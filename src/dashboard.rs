@@ -12,6 +12,7 @@ use crate::{client, count, protocol::Request, value};
 
 mod mobile;
 mod replay;
+pub(crate) mod steps;
 pub(crate) mod terminal;
 use langspan_core::{Command, DashboardEvent, DashboardEvents, Outcome};
 use std::{

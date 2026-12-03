@@ -241,13 +241,7 @@ mod tests {
     use super::*;
 
     fn tones() -> Tones {
-        Tones {
-            accent: Style::new(),
-            muted: Style::new(),
-            good: Style::new(),
-            warn: Style::new(),
-            bad: Style::new(),
-        }
+        Tones::default()
     }
 
     fn text(lines: &[Line<'_>]) -> Vec<String> {

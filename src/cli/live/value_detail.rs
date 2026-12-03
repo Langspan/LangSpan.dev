@@ -785,13 +785,7 @@ mod tests {
     }
 
     fn tones() -> Tones {
-        Tones {
-            accent: Style::new(),
-            muted: Style::new(),
-            good: Style::new(),
-            warn: Style::new(),
-            bad: Style::new(),
-        }
+        Tones::default()
     }
 
     fn shown(answer: &Value, open: bool) -> String {

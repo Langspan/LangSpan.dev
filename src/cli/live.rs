@@ -1,94 +1,96 @@
 //! Read-only terminal view of the local coordinator.
 mod chart;
+mod draw;
+mod lanes;
+mod palette;
+mod term;
+mod theme;
 mod value;
 mod value_detail;
 
-use crate::dashboard::terminal::{Live, Reader, Row};
+use crate::dashboard::terminal::{Live, Reader, Row, ago};
 use crossterm::{
     cursor::{Hide, Show},
-    event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
+    event::{
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
+        KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    },
     execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+    terminal::{
+        EnterAlternateScreen, LeaveAlternateScreen, SetTitle, disable_raw_mode, enable_raw_mode,
+    },
 };
-use ratatui::{
-    Frame, Terminal,
-    backend::CrosstermBackend,
-    layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
-    text::{Line, Span, Text},
-    widgets::{Block, BorderType, List, ListItem, ListState, Padding, Paragraph},
-};
+use palette::{Action, Entry};
+use ratatui::{Terminal, backend::CrosstermBackend, layout::Rect, widgets::ListState};
 use std::{
     collections::{HashMap, HashSet},
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Write},
     path::Path,
     process::Command,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
+use theme::Tones;
 
 const REFRESH: Duration = Duration::from_secs(2);
 const STALE: Duration = Duration::from_secs(6);
 /// How often the Value section reads its figures again while it is open.
 const VALUE_REFRESH: Duration = Duration::from_secs(60);
-const SECTIONS: [&str; 8] = [
+/// How long a notice stays on screen.
+const NOTICE: Duration = Duration::from_secs(6);
+const SECTIONS: [&str; 9] = [
     "Overview",
     "Refusals",
     "Queue",
     "Active holds",
     "Agents",
+    "Lanes",
     "Workspaces",
     "Activity",
     "Value",
 ];
+/// Each session's recent work on a line of time.
+const LANES: usize = 5;
 /// The section of delivery figures, drawn as text instead of a list.
-const VALUE: usize = 7;
-const EMPTY: [&str; 8] = [
-    "No recent activity",
-    "No recent write refusals",
-    "Landing queue is empty",
-    "No active write holds",
-    "No agents",
-    "No workspaces",
-    "No recent activity",
-    "",
-];
-const CORAL: Color = Color::Rgb(216, 120, 89);
-const SLATE: Color = Color::Rgb(161, 161, 170);
-/// Where the section rail starts: wide enough for a rail and a readable list.
-const RAIL: u16 = 100;
+const VALUE: usize = 8;
 /// Section names short enough for one row of tabs at 80 columns.
-const TABS: [&str; 8] = [
+const TABS: [&str; 9] = [
     "Overview",
     "Refusals",
     "Queue",
     "Holds",
     "Agents",
+    "Lanes",
     "Workspaces",
     "Activity",
     "Value",
 ];
-const HEADINGS: [&str; 8] = [
-    "",
-    "Recent write refusals",
-    "Landing queue",
-    "Active write holders",
-    "Agents",
-    "Workspaces",
-    "Recent activity",
-    "",
+/// The Overview's groups, in order, and how many rows each shows there. An
+/// 80×24 overview holds five groups with these limits, with their headings.
+const OVERVIEW: [(usize, usize); 7] = [
+    (0, usize::MAX),
+    (1, 2),
+    (2, 2),
+    (3, 1),
+    (4, 3),
+    (6, 1),
+    (7, 3),
 ];
 
-fn sections(live: &Live) -> [&[Row]; 6] {
-    [
-        &live.blocked_writes,
-        &live.landing_queue,
-        &live.held_writes,
-        &live.agents,
-        &live.workspaces,
-        &live.activity,
-    ]
+/// The rows of a list section, or of an Overview group. Group 0 is what
+/// keeps work from being coordinated.
+fn group(live: &Live, section: usize) -> &[Row] {
+    match section {
+        0 => &live.attention,
+        1 => &live.blocked_writes,
+        2 => &live.landing_queue,
+        3 => &live.held_writes,
+        4 => &live.agents,
+        6 => &live.workspaces,
+        7 => &live.activity,
+        _ => &[],
+    }
 }
 
 enum Destination {
@@ -101,8 +103,41 @@ enum Mode {
     #[default]
     Browse,
     Filter,
-    Details(String),
+    /// The inspector: the text shown, and what `y` copies from it.
+    Details(String, Option<String>),
     Help,
+    /// The command palette: what was typed, and the highlighted entry.
+    Palette(String, usize),
+}
+
+/// Something only the terminal loop can do, asked for by a key.
+#[derive(Debug, PartialEq, Eq)]
+enum Effect {
+    Copy(String),
+    Mouse(bool),
+}
+
+/// What a click on the screen lands on, as last drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hit {
+    Section(usize),
+    Row(usize),
+    Lane(usize),
+    Key(KeyCode),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tone {
+    Good,
+    Warn,
+    Bad,
+    Info,
+}
+
+struct Notice {
+    text: String,
+    tone: Tone,
+    at: Instant,
 }
 
 #[derive(Default)]
@@ -112,7 +147,7 @@ struct View {
     error: Option<String>,
     section: usize,
     destination: Option<Destination>,
-    colors: bool,
+    tones: Tones,
     animate: bool,
     changed: HashSet<(usize, String)>,
     selection: usize,
@@ -128,57 +163,84 @@ struct View {
     value_open: bool,
     /// The line each Value section's heading is on, as last drawn.
     value_marks: Vec<usize>,
+    /// Updates are held back while paused; the newest is kept.
+    paused: bool,
+    held_back: Option<Result<Live, crate::Error>>,
+    waiting: usize,
+    notices: Vec<Notice>,
+    /// Refusal and setup keys already seen, so only new ones are announced.
+    seen: HashSet<String>,
+    /// Sections with rows that arrived while another was shown.
+    unread: HashSet<usize>,
+    mouse: bool,
+    hits: Vec<(Rect, Hit)>,
+    effects: Vec<Effect>,
+    /// Which of `lanes::WINDOWS` the Lanes section shows; until `+` or `-`,
+    /// the narrowest that holds all the work drawn.
+    window: Option<usize>,
+    /// When the selected row was last clicked, to open it on a second click.
+    clicked: Option<(usize, Instant)>,
 }
 
 impl View {
+    fn new(tones: Tones, animate: bool) -> Self {
+        Self {
+            tones,
+            animate,
+            mouse: true,
+            ..Self::default()
+        }
+    }
+
     fn rows(&self) -> Vec<(usize, &Row)> {
         let Some(data) = &self.data else {
             return Vec::new();
         };
         let needle = self.filter.to_lowercase();
         let mut result = Vec::new();
-        // An 80×24 overview can hold five groups with these limits, including their headings.
-        let limits = [2, 2, 1, 3, usize::from(data.agents.is_empty()), 4];
-        for (source, rows) in sections(data).into_iter().enumerate() {
-            let group = source + 1;
-            if self.section != 0 && self.section != group {
-                continue;
-            }
-            let limit = if self.section == 0 {
-                limits[source]
-            } else {
-                usize::MAX
+        for (section, limit) in OVERVIEW {
+            let limit = match self.section {
+                0 if section == 6 && !data.agents.is_empty() => 0,
+                0 => limit,
+                s if s == section => usize::MAX,
+                _ => 0,
             };
             result.extend(
-                rows.iter()
+                group(data, section)
+                    .iter()
                     .filter(|row| needle.is_empty() || row.label.to_lowercase().contains(&needle))
                     .take(limit)
-                    .map(|r| (group, r)),
+                    .map(|r| (section, r)),
             );
         }
         result
     }
 
     fn update(&mut self, result: Result<Live, crate::Error>) {
+        if self.paused {
+            self.held_back = Some(result);
+            self.waiting += 1;
+            return;
+        }
         match result {
             Ok(data) => {
                 self.changed.clear();
                 if let Some(old) = &self.data
                     && self.animate
                 {
-                    for (i, (before, after)) in
-                        sections(old).into_iter().zip(sections(&data)).enumerate()
-                    {
-                        let labels: HashMap<_, _> =
-                            before.iter().map(|r| (&r.key, &r.label)).collect();
+                    for section in [1, 2, 3, 4, 6, 7] {
+                        let labels: HashMap<_, _> = (group(old, section).iter())
+                            .map(|r| (&r.key, &r.label))
+                            .collect();
                         self.changed.extend(
-                            after
+                            group(&data, section)
                                 .iter()
                                 .filter(|r| labels.get(&r.key) != Some(&&r.label))
-                                .map(|r| (i + 1, r.key.clone())),
+                                .map(|r| (section, r.key.clone())),
                         );
                     }
                 }
+                self.announce(&data);
                 let selected = self
                     .rows()
                     .get(self.selection)
@@ -191,7 +253,7 @@ impl View {
                         .and_then(|(group, key)| {
                             rows.iter().position(|(g, r)| g == group && &r.key == key)
                         })
-                        .unwrap_or_else(|| self.selection.min(rows.len().saturating_sub(1)))
+                        .unwrap_or_else(|| self.selection.min(self.last()))
                 };
                 self.error = None;
                 self.updated = Some(Instant::now());
@@ -209,7 +271,41 @@ impl View {
         }
     }
 
+    /// Notices for what arrived since the last update: a new refusal, a new
+    /// setup problem, and the coordinator answering again after failing.
+    fn announce(&mut self, data: &Live) {
+        let first = self.data.is_none();
+        if !first && self.error.is_some() {
+            self.notice("● The coordinator answers again", Tone::Good);
+        }
+        for (section, mark, tone) in [(1, "▲", Tone::Bad), (0, "⚠", Tone::Warn)] {
+            for row in group(data, section) {
+                if self.seen.insert(format!("{section} {}", row.key)) && !first {
+                    let subject = row.label.split(" · ").take(3).collect::<Vec<_>>();
+                    self.notice(&format!("{mark} {}", subject.join(" · ")), tone);
+                    if self.section != section {
+                        self.unread.insert(section);
+                    }
+                }
+            }
+        }
+    }
+
+    fn notice(&mut self, text: &str, tone: Tone) {
+        self.notices.push(Notice {
+            text: text.to_owned(),
+            tone,
+            at: Instant::now(),
+        });
+        // Three at most; the oldest goes first.
+        let extra = self.notices.len().saturating_sub(3);
+        self.notices.drain(..extra);
+    }
+
     fn status(&self, now: Instant) -> String {
+        if self.paused {
+            return format!("Paused · {} updates waiting", self.waiting);
+        }
         match (self.updated, &self.error) {
             (None, Some(e)) => format!("Coordinator unavailable · {e}"),
             (None, None) => "Connecting to coordinator…".into(),
@@ -233,6 +329,52 @@ impl View {
         self.scroll = 0;
         self.selection = 0;
         self.list = ListState::default();
+        self.unread.remove(&section);
+        if section == 0 {
+            self.unread.clear();
+        }
+    }
+
+    /// The index of the last selectable row or lane.
+    fn last(&self) -> usize {
+        if self.section == LANES {
+            return self
+                .data
+                .as_ref()
+                .map_or(0, |d| d.lanes.len().saturating_sub(1));
+        }
+        self.rows().len().saturating_sub(1)
+    }
+
+    /// The Lanes window shown: the one chosen, or the narrowest holding every step.
+    fn window(&self) -> usize {
+        self.window.unwrap_or_else(|| {
+            let data = self.data.as_ref();
+            let oldest = data
+                .and_then(|d| {
+                    d.lanes
+                        .iter()
+                        .flat_map(|l| &l.cards)
+                        .map(|c| c.first_ms)
+                        .min()
+                })
+                .map_or(0, |first| {
+                    data.map_or(0, |d| d.now_ms).saturating_sub(first)
+                });
+            (lanes::WINDOWS.iter())
+                .position(|w| *w > oldest)
+                .unwrap_or(lanes::WINDOWS.len() - 1)
+        })
+    }
+
+    fn toggle_pause(&mut self) {
+        self.paused = !self.paused;
+        if !self.paused {
+            self.waiting = 0;
+            if let Some(result) = self.held_back.take() {
+                self.update(result);
+            }
+        }
     }
 
     // Return true to leave the alternate screen.
@@ -240,20 +382,25 @@ impl View {
         if key.kind == KeyEventKind::Release {
             return false;
         }
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('c') {
             return true;
         }
-        if matches!(self.mode, Mode::Filter) {
-            match key.code {
-                KeyCode::Esc | KeyCode::Enter => self.mode = Mode::Browse,
-                KeyCode::Backspace => {
-                    self.filter.pop();
+        match self.mode {
+            Mode::Filter => {
+                match key.code {
+                    KeyCode::Esc | KeyCode::Enter => self.mode = Mode::Browse,
+                    KeyCode::Backspace => {
+                        self.filter.pop();
+                    }
+                    KeyCode::Char(c) if !c.is_control() => self.filter.push(c),
+                    _ => {}
                 }
-                KeyCode::Char(c) if !c.is_control() => self.filter.push(c),
-                _ => {}
+                self.selection = 0;
+                return false;
             }
-            self.selection = 0;
-            return false;
+            Mode::Palette(..) => return self.palette_key(key),
+            _ => {}
         }
         if key.code == KeyCode::Char('q') {
             return true;
@@ -269,27 +416,22 @@ impl View {
                 return true;
             }
         }
-        if matches!(self.mode, Mode::Details(_) | Mode::Help) {
-            let page = self.page.max(1).min(u16::MAX as usize) as u16;
+        if matches!(self.mode, Mode::Details(..) | Mode::Help) {
             match key.code {
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?') => self.mode = Mode::Browse,
-                KeyCode::Down | KeyCode::Char('j') => self.scroll = self.scroll.saturating_add(1),
-                KeyCode::Up | KeyCode::Char('k') => self.scroll = self.scroll.saturating_sub(1),
-                KeyCode::PageDown => self.scroll = self.scroll.saturating_add(page),
-                KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(page),
-                KeyCode::Home => self.scroll = 0,
-                _ => {}
+                KeyCode::Char(c @ ('y' | 'Y')) => {
+                    if let Mode::Details(text, copy) = &self.mode {
+                        let chosen = if c == 'y' { copy.clone() } else { None };
+                        let text = chosen.unwrap_or_else(|| text.clone());
+                        self.copy(text);
+                    }
+                }
+                _ => self.scroll_by(key.code),
             }
             return false;
         }
         if self.section == VALUE {
-            let page = self.page.max(1).min(u16::MAX as usize) as u16;
             match key.code {
-                KeyCode::Down | KeyCode::Char('j') => self.scroll = self.scroll.saturating_add(1),
-                KeyCode::Up | KeyCode::Char('k') => self.scroll = self.scroll.saturating_sub(1),
-                KeyCode::PageDown => self.scroll = self.scroll.saturating_add(page),
-                KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(page),
-                KeyCode::Home => self.scroll = 0,
                 KeyCode::Char('r') => self.value_asked = None,
                 KeyCode::Char('t') => self.value_open = !self.value_open,
                 KeyCode::Char(']') => {
@@ -303,7 +445,14 @@ impl View {
                     let back = self.value_marks.iter().rev().find(|m| **m < at);
                     self.scroll = back.map_or(0, |m| u16::try_from(*m).unwrap_or(u16::MAX));
                 }
-                KeyCode::Enter | KeyCode::Char('/') => {}
+                KeyCode::Down
+                | KeyCode::Up
+                | KeyCode::Char('j' | 'k')
+                | KeyCode::PageDown
+                | KeyCode::PageUp
+                | KeyCode::Home
+                | KeyCode::End => self.scroll_by(key.code),
+                KeyCode::Enter | KeyCode::Char('/' | 'y' | 'Y') => {}
                 _ => return self.browse(key),
             }
             return false;
@@ -311,28 +460,69 @@ impl View {
         self.browse(key)
     }
 
+    /// Scroll a page of text: the inspector, the keys or Value.
+    fn scroll_by(&mut self, code: KeyCode) {
+        let page = self.page.max(1).min(u16::MAX as usize) as u16;
+        self.scroll = match code {
+            KeyCode::Down | KeyCode::Char('j') => self.scroll.saturating_add(1),
+            KeyCode::Up | KeyCode::Char('k') => self.scroll.saturating_sub(1),
+            KeyCode::PageDown | KeyCode::Char(' ') => self.scroll.saturating_add(page),
+            KeyCode::PageUp => self.scroll.saturating_sub(page),
+            KeyCode::Home => 0,
+            KeyCode::End => u16::MAX,
+            _ => self.scroll,
+        };
+    }
+
     /// The keys of a section's list, and the keys every section shares.
     fn browse(&mut self, key: KeyEvent) -> bool {
-        let last = self.rows().len().saturating_sub(1);
+        let last = self.last();
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
+            KeyCode::Char('p') if control => self.mode = Mode::Palette(String::new(), 0),
             KeyCode::Tab | KeyCode::Right => self.switch((self.section + 1) % SECTIONS.len()),
             KeyCode::BackTab | KeyCode::Left => {
                 self.switch((self.section + SECTIONS.len() - 1) % SECTIONS.len())
             }
-            KeyCode::Char(c @ '0'..='7') => self.switch((c as u8 - b'0') as usize),
+            KeyCode::Char(c @ '0'..='8') => self.switch((c as u8 - b'0') as usize),
             KeyCode::Up | KeyCode::Char('k') => self.selection = self.selection.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 self.selection = self.selection.saturating_add(1).min(last)
             }
-            KeyCode::Home => self.selection = 0,
-            KeyCode::End => self.selection = last,
+            KeyCode::Home | KeyCode::Char('g') => self.selection = 0,
+            KeyCode::End | KeyCode::Char('G') => self.selection = last,
             KeyCode::PageDown => {
                 self.selection = self.selection.saturating_add(self.page.max(1)).min(last)
             }
             KeyCode::PageUp => self.selection = self.selection.saturating_sub(self.page.max(1)),
-            KeyCode::Char('/') => self.mode = Mode::Filter,
+            KeyCode::Char('+' | '=') if self.section == LANES => {
+                self.window = Some((self.window() + 1).min(lanes::WINDOWS.len() - 1))
+            }
+            KeyCode::Char('-') if self.section == LANES => {
+                self.window = Some(self.window().saturating_sub(1))
+            }
+            KeyCode::Char('/') if self.section != LANES => self.mode = Mode::Filter,
+            KeyCode::Char(':') => self.mode = Mode::Palette(String::new(), 0),
+            KeyCode::Char('p' | ' ') => self.toggle_pause(),
+            KeyCode::Char('m') => {
+                self.mouse = !self.mouse;
+                self.effects.push(Effect::Mouse(self.mouse));
+                let said = if self.mouse {
+                    "Mouse on: click and scroll"
+                } else {
+                    "Mouse off: drag to select text"
+                };
+                self.notice(said, Tone::Info);
+            }
+            KeyCode::Char(c @ ('y' | 'Y')) => {
+                if let Some((text, copy)) = self.inspect() {
+                    let chosen = if c == 'y' { copy } else { None };
+                    self.copy(chosen.unwrap_or(text));
+                }
+            }
             KeyCode::Esc => {
                 self.filter.clear();
+                self.notices.clear();
                 self.selection = 0;
             }
             KeyCode::Char('?') => {
@@ -340,8 +530,8 @@ impl View {
                 self.mode = Mode::Help;
             }
             KeyCode::Enter => {
-                if let Some((_, row)) = self.rows().get(self.selection) {
-                    self.mode = Mode::Details(row.label.clone());
+                if let Some((text, copy)) = self.inspect() {
+                    self.mode = Mode::Details(text, copy);
                     self.scroll = 0;
                 }
             }
@@ -350,438 +540,238 @@ impl View {
         false
     }
 
-    fn tones(&self) -> Tones {
-        let paint = |color: Color| {
-            if self.colors {
-                Style::new().fg(color)
-            } else {
-                Style::new()
-            }
-        };
-        Tones {
-            accent: paint(CORAL),
-            muted: if self.colors {
-                Style::new().fg(SLATE)
-            } else {
-                Style::new()
-            },
-            good: paint(Color::Green),
-            warn: paint(Color::Yellow),
-            bad: paint(Color::Red),
-        }
+    fn copy(&mut self, text: String) {
+        let flat = text
+            .split('\n')
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let shown: String = flat.chars().take(48).collect();
+        let more = if shown.len() < flat.len() { "…" } else { "" };
+        self.notice(&format!("Copied {shown}{more}"), Tone::Good);
+        self.effects.push(Effect::Copy(text));
     }
 
-    /// The count a section shows in the rail and tabs.
-    fn count(&self, section: usize) -> Option<usize> {
+    /// The inspector's text for the selection, and what `y` copies from it.
+    fn inspect(&self) -> Option<(String, Option<String>)> {
         let data = self.data.as_ref()?;
-        if section == VALUE {
-            return None;
+        if self.section == LANES {
+            let lane = data.lanes.get(self.selection)?;
+            let text = lanes::record(lane, &data.lanes, data.now_ms);
+            return Some((text, Some(lane.session.clone())));
         }
-        Some(if section == 0 {
-            data.blocked_writes.len() + data.held_writes.len() + data.landing_queue.len()
-        } else {
-            sections(data)[section - 1].len()
-        })
-    }
-
-    fn draw(&mut self, frame: &mut Frame<'_>) {
-        let area = frame.area();
-        if area.width < 18 || area.height < 5 {
-            frame.render_widget(Paragraph::new("LangSpan Live\nResize · q quits"), area);
-            return;
-        }
-        let t = self.tones();
-        let rail = area.width >= RAIL;
-        let [header, tabs, body, footer] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Length(if rail { 0 } else { 1 }),
-            Constraint::Min(1),
-            Constraint::Length(1),
-        ])
-        .areas(area);
-        self.draw_header(frame, header, &t);
-        let body = if rail {
-            let [side, main] =
-                Layout::horizontal([Constraint::Length(24), Constraint::Min(1)]).areas(body);
-            self.draw_rail(frame, side, &t);
-            main
-        } else {
-            self.draw_tabs(frame, tabs, &t);
-            body
-        };
-        self.page = usize::from(body.height.saturating_sub(2).max(1));
-        let hints: &[(&str, &str)] = match &self.mode {
-            Mode::Help => {
-                // Keys in an aligned column, so the list scans like a table.
-                let width = HELP
-                    .lines()
-                    .filter_map(|l| l.split_once("  "))
-                    .map(|(k, _)| k.chars().count())
-                    .max()
-                    .unwrap_or(0);
-                let table = HELP
-                    .lines()
-                    .map(|l| match l.split_once("  ") {
-                        Some((key, what)) => format!("{key:<width$}   {what}"),
-                        None => l.to_owned(),
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                self.reading(frame, body, "Keys", &table);
-                &[("esc", "back"), ("↑↓", "scroll"), ("q", "quit")]
-            }
-            Mode::Details(detail) => {
-                let detail = detail.replace(" · ", "\n");
-                self.reading(frame, body, SECTIONS[self.section], &detail);
-                &[("esc", "back"), ("↑↓", "scroll"), ("q", "quit")]
-            }
-            Mode::Browse | Mode::Filter if self.section == VALUE => {
-                self.draw_value(frame, body, &t);
-                if area.width < 54 {
-                    &[("tab", "section"), ("?", "keys"), ("q", "quit")]
-                } else {
-                    &[
-                        ("0-7", "section"),
-                        ("↑↓", "scroll"),
-                        ("[ ]", "section"),
-                        (
-                            "t",
-                            if self.value_open {
-                                "hide tables"
-                            } else {
-                                "tables"
-                            },
-                        ),
-                        ("r", "read again"),
-                        ("?", "keys"),
-                        ("q", "quit"),
-                    ]
-                }
-            }
-            Mode::Browse | Mode::Filter => {
-                if body.width >= 88 && !self.rows().is_empty() {
-                    let [list, detail] = Layout::horizontal([
-                        Constraint::Percentage(58),
-                        Constraint::Percentage(42),
-                    ])
-                    .spacing(1)
-                    .areas(body);
-                    self.draw_list(frame, list, &t);
-                    if let Some((_, row)) = self.rows().get(self.selection) {
-                        let block = panel(" Details ", &t);
-                        let width = block.inner(detail).width.max(1);
-                        let lines = wrap_details(&row.label.replace(" · ", "\n"), width);
-                        frame.render_widget(Paragraph::new(lines).block(block), detail);
-                    }
-                } else {
-                    self.draw_list(frame, body, &t);
-                }
-                if matches!(self.mode, Mode::Filter) {
-                    &[("type", "to filter"), ("enter", "keep"), ("esc", "clear")]
-                } else if area.width < 54 {
-                    &[("tab", "section"), ("?", "keys"), ("q", "quit")]
-                } else {
-                    &[
-                        ("0-7", "section"),
-                        ("↑↓", "select"),
-                        ("enter", "details"),
-                        ("/", "filter"),
-                        ("?", "keys"),
-                        ("q", "quit"),
-                    ]
-                }
-            }
-        };
-        let mut spans = vec![Span::raw(" ")];
-        for (key, what) in hints {
-            spans.push(Span::styled(*key, Style::new().bold()));
-            spans.push(Span::styled(format!(" {what}   "), t.muted));
-        }
-        if matches!(self.mode, Mode::Filter) {
-            spans.push(Span::styled(format!("/{}▏", self.filter), t.accent));
-        }
-        frame.render_widget(Line::from(spans), footer);
-    }
-
-    fn draw_header(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
-        frame.render_widget(
-            Line::from(vec![
-                Span::styled(" ◆ ", t.accent),
-                Span::styled("LangSpan Live", Style::new().bold()),
-            ]),
-            area,
-        );
-        let status = self.status(Instant::now());
-        let (mark, tone) = if status == "Live" {
-            ("●", t.good)
-        } else if self.updated.is_none() && self.error.is_some() {
-            ("✗", t.bad)
-        } else {
-            ("◌", t.warn)
-        };
-        // The title keeps its place: a long reason is cut, and the body says it whole.
-        let room = usize::from(area.width).saturating_sub(22);
-        let mut said: String = status.to_lowercase().chars().take(room).collect();
-        if said.chars().count() < status.chars().count() {
-            said.pop();
-            said.push('…');
-        }
-        let mut right = vec![
-            Span::styled(format!("{mark} "), tone),
-            Span::styled(said, tone),
-        ];
-        if let Some(data) = &self.data
-            && area.width >= 60
-        {
-            right.push(Span::styled(
-                format!(
-                    "  ·  {} agents  ·  {} holds  ·  queue {} ",
-                    data.active_agents,
-                    data.held_writes.len(),
-                    data.landing_queue.len()
-                ),
-                t.muted,
+        let (_, row) = self.rows().get(self.selection).copied()?;
+        let mut text = row.label.replace(" · ", "\n");
+        if let Some(at) = row.at_ms {
+            let since = ago(data.now_ms.saturating_sub(at));
+            let day = at / 1000 % 86_400;
+            text.push_str(&format!(
+                "\n\nWhen  {:02}:{:02}:{:02} UTC · {since} ago",
+                day / 3600,
+                day / 60 % 60,
+                day % 60
             ));
         }
-        if area.width >= 40 {
-            frame.render_widget(Line::from(right).right_aligned(), area);
-        }
-    }
-
-    fn draw_rail(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
-        let mut lines = vec![Line::raw("")];
-        for (index, name) in SECTIONS.iter().enumerate() {
-            if index == 1 {
-                lines.push(Line::raw(""));
-                lines.push(Line::styled("  Needs attention", t.muted));
-            } else if index == 4 {
-                lines.push(Line::raw(""));
-                lines.push(Line::styled("  Work", t.muted));
-            } else if index == VALUE {
-                lines.push(Line::raw(""));
-                lines.push(Line::styled("  Outcomes", t.muted));
+        if !row.facts.is_empty() {
+            text.push_str("\n\nWhat the coordinator knows");
+            for fact in &row.facts {
+                text.push_str("\n• ");
+                text.push_str(fact);
             }
-            let current = index == self.section;
-            let count = self
-                .count(index)
-                .filter(|n| *n > 0)
-                .map(|n| n.to_string())
-                .unwrap_or_default();
-            let pointer = if current { "›" } else { " " };
-            let style = if current {
-                t.accent.bold()
-            } else {
-                Style::new()
-            };
-            lines.push(Line::from(vec![
-                Span::styled(format!(" {pointer} "), t.accent),
-                Span::styled(format!("{index} "), t.muted),
-                Span::styled(format!("{name:<14}"), style),
-                Span::styled(format!("{count:>3}"), if current { style } else { t.muted }),
-            ]));
         }
-        frame.render_widget(Paragraph::new(lines), area);
+        if let Some(copy) = &row.copy {
+            text.push_str(&format!("\n\ny copies  {copy}"));
+        }
+        Some((text, row.copy.clone()))
     }
 
-    fn draw_tabs(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
-        let mut labels = Vec::new();
-        if area.width < 70 {
-            labels.push(Span::styled(
-                format!(" ‹ {} {} ›", self.section, SECTIONS[self.section]),
-                t.accent.bold(),
-            ));
+    /// Every section, action, row and lane, for the palette.
+    fn entries(&self) -> Vec<Entry> {
+        let mut entries: Vec<Entry> = SECTIONS
+            .iter()
+            .enumerate()
+            .map(|(i, name)| Entry {
+                label: format!("Go to {name}"),
+                hint: i.to_string(),
+                action: Action::Section(i),
+            })
+            .collect();
+        let pause = if self.paused {
+            "Resume updates"
         } else {
-            labels.push(Span::raw(" "));
-            for (index, name) in TABS.iter().enumerate() {
-                let label = match self.count(index).filter(|n| *n > 0 && index > 0) {
-                    Some(n) if area.width >= 96 => format!("{index} {name} {n}"),
-                    _ if area.width >= 90 => format!("{index} {name}"),
-                    _ => (*name).to_owned(),
-                };
-                let style = if index == self.section {
-                    t.accent.bold().underlined()
-                } else {
-                    t.muted
-                };
-                labels.push(Span::styled(label, style));
-                labels.push(Span::raw("  "));
-            }
-        }
-        frame.render_widget(Line::from(labels), area);
-    }
-
-    /// The Value section: the delivery figures, or why there are none yet.
-    fn draw_value(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
-        let block = panel(" Value delivery ", t);
-        let inside = block.inner(area);
-        frame.render_widget(block, area);
-        let (lines, marks) = match &self.value {
-            Some(answer) => value::lines(answer, t, inside.width, self.value_open),
-            None => (
-                vec![
-                    Line::raw(""),
-                    Line::styled(
-                        "◌ Reading releases, the work mix and the coordinator's log…",
-                        t.muted,
-                    ),
-                ],
-                Vec::new(),
+            "Pause updates"
+        };
+        let mouse = if self.mouse {
+            "Turn the mouse off to select text"
+        } else {
+            "Turn the mouse on"
+        };
+        for (label, hint, code) in [
+            (pause, "p", KeyCode::Char('p')),
+            (
+                "Copy the selected row's path, session or fix",
+                "y",
+                KeyCode::Char('y'),
             ),
+            ("Inspect the selected row", "enter", KeyCode::Enter),
+            ("Filter the list", "/", KeyCode::Char('/')),
+            (mouse, "m", KeyCode::Char('m')),
+            ("Show the keys", "?", KeyCode::Char('?')),
+            ("Open setup", "S", KeyCode::Char('S')),
+            ("Open the web dashboard", "W", KeyCode::Char('W')),
+            ("Quit", "q", KeyCode::Char('q')),
+        ] {
+            entries.push(Entry {
+                label: label.into(),
+                hint: hint.into(),
+                action: Action::Key(code),
+            });
+        }
+        let Some(data) = &self.data else {
+            return entries;
         };
-        self.value_marks = marks;
-        let max = lines.len().saturating_sub(usize::from(inside.height));
-        self.scroll = self.scroll.min(u16::try_from(max).unwrap_or(u16::MAX));
-        // Prose is wrapped already; a chart or table wider than the panel is cut, not broken.
-        let paragraph = Paragraph::new(lines);
-        frame.render_widget(paragraph.scroll((self.scroll, 0)), inside);
-    }
-
-    fn reading(&mut self, frame: &mut Frame<'_>, area: Rect, label: &str, text: &str) {
-        let t = self.tones();
-        let block = panel(&format!(" {label} "), &t);
-        let inside = block.inner(area);
-        frame.render_widget(block, area);
-        let lines = wrap_details(text, inside.width.max(1));
-        let max = lines.len().saturating_sub(usize::from(inside.height));
-        self.scroll = self.scroll.min(u16::try_from(max).unwrap_or(u16::MAX));
-        let paragraph = Paragraph::new(lines);
-        frame.render_widget(paragraph.scroll((self.scroll, 0)), inside);
-    }
-
-    fn draw_list(&mut self, frame: &mut Frame<'_>, body: Rect, t: &Tones) {
-        let mut state = std::mem::take(&mut self.list);
-        let rows = self.rows();
-        let title = if self.filter.is_empty() {
-            format!(" {} ", SECTIONS[self.section])
-        } else {
-            format!(
-                " {} · {} matching “{}” ",
-                SECTIONS[self.section],
-                rows.len(),
-                self.filter
-            )
-        };
-        let block = panel(&title, t);
-        if rows.is_empty() {
-            let mut lines = vec![Line::raw("")];
-            if let (None, Some(error)) = (&self.data, &self.error) {
-                lines.push(Line::styled(" ✗ The coordinator is not reachable.", t.bad));
-                lines.push(Line::styled(format!("   {error}"), t.muted));
-                lines.push(Line::raw(""));
-                lines.push(Line::raw("   Start it:     langspan daemon"));
-                lines.push(Line::raw("   Find out why: langspan doctor"));
-            } else if self.data.is_none() {
-                lines.push(Line::styled(" ◌ Waiting for coordinator data", t.muted));
-            } else if self.filter.is_empty() {
-                lines.push(Line::raw(format!(" {}", EMPTY[self.section])));
-                lines.push(Line::styled(format!(" {}", TEACH[self.section]), t.muted));
-            } else {
-                lines.push(Line::raw(" No matches"));
+        for section in [0, 1, 2, 3, 4, 6, 7] {
+            for row in group(data, section) {
+                entries.push(Entry {
+                    label: row.label.chars().take(120).collect(),
+                    hint: TABS.get(section).copied().unwrap_or_default().to_owned(),
+                    action: Action::Row(section, row.key.clone()),
+                });
             }
-            frame.render_widget(Paragraph::new(lines).block(block), body);
-        } else {
-            let flash = self.animate
-                && self
-                    .updated
-                    .is_some_and(|at| at.elapsed() < Duration::from_millis(750));
-            let mut items = Vec::new();
-            let mut previous_group = 0;
-            for (i, (group, row)) in rows.into_iter().enumerate() {
-                if self.section == 0 && previous_group != group {
-                    if previous_group != 0 {
-                        items.push(ListItem::new(""));
-                    }
-                    let count = self.count(group).unwrap_or(0);
-                    items.push(ListItem::new(Line::from(vec![
-                        Span::styled(HEADINGS[group], t.accent.bold()),
-                        Span::styled(format!("  {count}"), t.muted),
-                    ])));
-                }
-                previous_group = group;
-                if i == self.selection {
-                    state.select(Some(items.len()));
-                }
-                // The subject on the first line, the details dimmed under it.
-                let item = match row.label.split_once(" · ") {
-                    Some((subject, rest)) => ListItem::new(Text::from(vec![
-                        Line::raw(subject.to_owned()),
-                        Line::styled(format!("  {rest}"), t.muted),
-                    ])),
-                    None => ListItem::new(row.label.as_str()),
+        }
+        for lane in &data.lanes {
+            entries.push(Entry {
+                label: format!("{} · {}", lane.name, lane.agent),
+                hint: "Lanes".into(),
+                action: Action::Row(LANES, lane.session.clone()),
+            });
+        }
+        entries
+    }
+
+    fn palette_key(&mut self, key: KeyEvent) -> bool {
+        let Mode::Palette(query, pick) = &mut self.mode else {
+            return false;
+        };
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc => self.mode = Mode::Browse,
+            KeyCode::Up => *pick = pick.saturating_sub(1),
+            KeyCode::Char('p') if control => *pick = pick.saturating_sub(1),
+            KeyCode::Down => *pick += 1,
+            KeyCode::Char('n') if control => *pick += 1,
+            KeyCode::Backspace => {
+                query.pop();
+                *pick = 0;
+            }
+            KeyCode::Char(c) if !c.is_control() && !control => {
+                query.push(c);
+                *pick = 0;
+            }
+            KeyCode::Enter => {
+                let (query, pick) = (query.clone(), *pick);
+                let entries = self.entries();
+                let found = palette::find(&entries, &query);
+                let chosen = found.get(pick.min(found.len().saturating_sub(1)));
+                let action = chosen.map(|(e, _)| e.action.clone());
+                self.mode = Mode::Browse;
+                return action.is_some_and(|a| self.run(a));
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn run(&mut self, action: Action) -> bool {
+        match action {
+            Action::Section(section) => self.switch(section),
+            Action::Row(section, key) => {
+                self.switch(section);
+                self.filter.clear();
+                self.selection = if section == LANES {
+                    let lanes = self.data.as_ref().map(|d| d.lanes.as_slice());
+                    let at = lanes.and_then(|l| l.iter().position(|l| l.session == key));
+                    at.unwrap_or(0)
+                } else {
+                    let rows = self.rows();
+                    rows.iter().position(|(_, r)| r.key == key).unwrap_or(0)
                 };
-                items.push(
-                    if flash && self.changed.contains(&(group, row.key.clone())) {
-                        item.style(t.accent.bold())
-                    } else {
-                        item
-                    },
-                );
             }
-            let highlight = if self.colors {
-                Style::new().bold()
-            } else {
-                Style::new().add_modifier(Modifier::REVERSED)
-            };
-            let list = List::new(items)
-                .block(block)
-                .highlight_symbol(Span::styled("› ", t.accent))
-                .highlight_spacing(ratatui::widgets::HighlightSpacing::Always)
-                .highlight_style(highlight);
-            frame.render_stateful_widget(list, body, &mut state);
+            Action::Key(KeyCode::Char(c @ ('S' | 'W'))) => {
+                self.destination = Some(if c == 'S' {
+                    Destination::Setup
+                } else {
+                    Destination::Web
+                });
+                return true;
+            }
+            Action::Key(code) => return self.key(KeyEvent::new(code, KeyModifiers::NONE)),
         }
-        self.list = state;
+        false
+    }
+
+    fn mouse_event(&mut self, event: MouseEvent) -> bool {
+        let at = ratatui::layout::Position::new(event.column, event.row);
+        let hit = (self.hits.iter().rev())
+            .find(|(r, _)| r.contains(at))
+            .map(|(_, hit)| *hit);
+        match event.kind {
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                let down = event.kind == MouseEventKind::ScrollDown;
+                let code = if down { KeyCode::Down } else { KeyCode::Up };
+                let times = if self.section == VALUE { 3 } else { 1 };
+                for _ in 0..times {
+                    self.key(KeyEvent::new(code, KeyModifiers::NONE));
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) => match hit {
+                // With something open over the list, a click outside the
+                // footer closes it instead of reaching what is under it.
+                Some(Hit::Section(_) | Hit::Row(_) | Hit::Lane(_)) | None
+                    if !matches!(self.mode, Mode::Browse | Mode::Filter) =>
+                {
+                    self.mode = Mode::Browse
+                }
+                Some(Hit::Section(section)) => {
+                    self.mode = Mode::Browse;
+                    self.switch(section);
+                }
+                Some(Hit::Row(i) | Hit::Lane(i)) => {
+                    let quick = |(at, when): (usize, Instant)| {
+                        at == i && when.elapsed() < Duration::from_millis(600)
+                    };
+                    let again = self.selection == i && self.clicked.is_some_and(quick);
+                    self.selection = i;
+                    self.clicked = Some((i, Instant::now()));
+                    if again {
+                        return self.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                    }
+                }
+                Some(Hit::Key(code)) => return self.key(KeyEvent::new(code, KeyModifiers::NONE)),
+                None => {}
+            },
+            _ => {}
+        }
+        false
+    }
+
+    /// The window title for what is shown now.
+    fn title(&self) -> String {
+        self.data.as_ref().map_or_else(
+            || "LangSpan Live".into(),
+            |d| term::title(d.working, d.held_recent, d.attention.len()),
+        )
     }
 }
 
-struct Tones {
-    accent: Style,
-    muted: Style,
-    good: Style,
-    warn: Style,
-    bad: Style,
+/// Every adapter's file-changing tools, so the lanes draw their steps as
+/// edits: the web view's `EDIT_TOOLS`, from the same lists.
+fn edits(tool: &str) -> bool {
+    crate::claude_code::SUPPORTED_TOOLS.contains(&tool)
+        || crate::antigravity::EDIT_TOOLS.contains(&tool)
+        || (crate::cursor::ADMITTED_TOOLS.contains(&tool) && tool != crate::cursor::SHELL_TOOL)
+        || tool == "apply_patch"
 }
-
-/// A rounded panel with a quiet border, so content carries the weight.
-fn panel<'a>(title: &str, t: &Tones) -> Block<'a> {
-    Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(t.muted)
-        .padding(Padding::horizontal(1))
-        .title(Span::styled(title.to_owned(), Style::new().bold()))
-}
-
-/// One line under each empty section: what would appear there, and when.
-const TEACH: [&str; 8] = [
-    "Refusals, holds and landings appear here as agents work.",
-    "When two agents edit the same lines, the second is refused here with the name of the first.",
-    "Commits waiting for their turn to land on the integration branch appear here.",
-    "A file appears here while an agent holds it for an edit it has not saved.",
-    "Agent sessions appear after their first hook in this checkout.",
-    "A checkout appears after an agent starts a session in it.",
-    "Edits, briefings and landings appear here as they happen.",
-    "",
-];
-
-fn wrap_details(text: &str, width: u16) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    for source in text.split('\n') {
-        let mut line = String::new();
-        let mut columns = 0;
-        for glyph in Span::raw(source).styled_graphemes(Style::default()) {
-            let size = Span::raw(glyph.symbol).width();
-            if columns + size > usize::from(width) && !line.is_empty() {
-                lines.push(Line::from(std::mem::take(&mut line)));
-                columns = 0;
-            }
-            line.push_str(glyph.symbol);
-            columns += size;
-        }
-        lines.push(Line::from(line));
-    }
-    lines
-}
-
-const HELP: &str = "Tab / Shift-Tab or ← / →  Switch section\n0  Overview\n1–7  Open a section (7 is Value)\n↑ / ↓ or k / j  Select a row\nPgUp / PgDn  Move a page\nHome / End  First or last row\nr  Read the Value figures again\n[ / ]  Previous or next part of Value\nt  Show or hide Value's tables and charts by window\nEnter  Show the full selected row\n/  Filter the current list as you type\nEnter / Esc  Finish typing a filter\nEsc in the list  Clear the filter\n?  Show keys\nS  Leave Live and open setup\nW  Leave Live and open the web dashboard\nq or Ctrl-C  Quit";
 
 struct Screen;
 
@@ -819,7 +809,10 @@ impl Drop for Quiet {
 impl Drop for Screen {
     fn drop(&mut self) {
         let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), Show, LeaveAlternateScreen);
+        let mut out = io::stdout();
+        let _ = execute!(out, DisableMouseCapture, Show, LeaveAlternateScreen);
+        let _ = write!(out, "{}", term::RESTORE_TITLE);
+        let _ = out.flush();
     }
 }
 
@@ -867,7 +860,9 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let _screen = Screen;
     #[cfg(unix)]
     let _quiet = Quiet::start(state)?;
-    execute!(io::stdout(), EnterAlternateScreen, Hide)?;
+    let mut out = io::stdout();
+    write!(out, "{}", term::SAVE_TITLE)?;
+    execute!(out, EnterAlternateScreen, Hide, EnableMouseCapture)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
 
     let state = state.to_owned();
@@ -879,22 +874,18 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
         .spawn(move || {
             let mut reader = Reader::default();
             while requests.recv().is_ok() {
-                if send.send(reader.read(&state)).is_err() {
+                if send.send(reader.read(&state, edits)).is_err() {
                     break;
                 }
             }
         })?;
-    let colors = std::env::var_os("NO_COLOR").is_none()
-        && std::env::var("TERM")
-            .map(|term| term != "dumb")
-            .unwrap_or(false);
-    let mut view = View {
-        colors,
-        animate: colors && std::env::var_os("LANGSPAN_NO_ANIMATION").is_none(),
-        ..View::default()
-    };
+    let (depth, light) = theme::detect(|name| std::env::var(name).ok());
+    let animate =
+        depth != theme::Depth::None && std::env::var_os("LANGSPAN_NO_ANIMATION").is_none();
+    let mut view = View::new(Tones::new(depth, light), animate);
     refresh.send(())?;
     let mut next = None;
+    let mut title = String::new();
     loop {
         #[cfg(unix)]
         if signals.requested() {
@@ -923,11 +914,32 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
             refresh.send(())?;
             next = None;
         }
+        view.notices.retain(|n| n.at.elapsed() < NOTICE);
+        let now = view.title();
+        if now != title {
+            execute!(io::stdout(), SetTitle(&now))?;
+            title = now;
+        }
         terminal.draw(|f| view.draw(f))?;
-        if event::poll(Duration::from_millis(150))?
-            && let Event::Key(key) = event::read()?
-            && view.key(key)
-        {
+        let leave = if event::poll(Duration::from_millis(150))? {
+            match event::read()? {
+                Event::Key(key) => view.key(key),
+                Event::Mouse(mouse) if view.mouse => view.mouse_event(mouse),
+                _ => false,
+            }
+        } else {
+            false
+        };
+        for effect in std::mem::take(&mut view.effects) {
+            let mut out = io::stdout();
+            match effect {
+                Effect::Copy(text) => write!(out, "{}", term::copy(&text))?,
+                Effect::Mouse(true) => execute!(out, EnableMouseCapture)?,
+                Effect::Mouse(false) => execute!(out, DisableMouseCapture)?,
+            }
+            out.flush()?;
+        }
+        if leave {
             return Ok(view.destination);
         }
     }
@@ -966,189 +978,4 @@ fn value_reader(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ratatui::backend::TestBackend;
-
-    fn snapshot(holders: &[(&str, &str)]) -> Live {
-        Live {
-            active_agents: 2,
-            agents: vec![],
-            workspaces: vec![],
-            landing_queue: vec![],
-            activity: vec![],
-            blocked_writes: vec![],
-            held_writes: holders
-                .iter()
-                .map(|(key, label)| Row {
-                    key: (*key).to_owned(),
-                    label: (*label).to_owned(),
-                })
-                .collect(),
-        }
-    }
-
-    fn press(view: &mut View, key: KeyCode) -> bool {
-        view.key(KeyEvent::new(key, KeyModifiers::NONE))
-    }
-
-    #[test]
-    fn selection_tracks_the_holder_key_across_updates_and_failures() {
-        let mut view = View::default();
-        view.update(Ok(snapshot(&[("one", "first"), ("two", "second")])));
-        press(&mut view, KeyCode::Char('3'));
-        press(&mut view, KeyCode::Down);
-        view.update(Ok(snapshot(&[("two", "second updated"), ("one", "first")])));
-        assert_eq!(view.selection, 0);
-        view.update(Err("read failed".into()));
-        assert!(view.status(Instant::now()).contains("Stale"));
-        press(&mut view, KeyCode::Enter);
-        assert!(matches!(view.mode, Mode::Details(ref s) if s == "second updated"));
-        press(&mut view, KeyCode::Esc);
-        press(&mut view, KeyCode::Char('/'));
-        press(&mut view, KeyCode::Char('Q'));
-        assert!(view.rows().is_empty());
-        press(&mut view, KeyCode::Enter);
-        press(&mut view, KeyCode::Esc);
-        assert_eq!(view.rows().len(), 2);
-        assert!(press(&mut view, KeyCode::Char('q')));
-    }
-
-    #[test]
-    fn overview_shows_mixed_attention_agents_and_recent_rows_at_eighty_columns() {
-        let mut data = snapshot(&[("writer", "guide.txt held by writer")]);
-        let row = |key: &str, label: &str| Row {
-            key: key.into(),
-            label: label.into(),
-        };
-        data.landing_queue.push(row("ticket", "Queued change"));
-        data.blocked_writes.push(row(
-            "refusal",
-            "guide.txt · held by writer · reviewer refused",
-        ));
-        data.agents.push(row("writer", "writer · updating guide"));
-        data.activity.push(row("recent", "Session started"));
-        let mut view = View::default();
-        view.update(Ok(data));
-        assert_eq!(SECTIONS[view.section], "Overview");
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|f| view.draw(f)).unwrap();
-        let buf = terminal.backend().buffer();
-        let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
-        for text in [
-            "Recent write refusals",
-            "held by writer · reviewer refused",
-            "Landing queue",
-            "Queued change",
-            "Agents",
-            "updating guide",
-            "Recent activity",
-            "Session started",
-        ] {
-            assert!(screen.contains(text), "missing {text}");
-        }
-        press(&mut view, KeyCode::Down);
-        press(&mut view, KeyCode::Enter);
-        assert!(matches!(view.mode, Mode::Details(ref s) if s == "Queued change"));
-        press(&mut view, KeyCode::Esc);
-        press(&mut view, KeyCode::Char('3'));
-        assert_eq!(SECTIONS[view.section], "Active holds");
-        press(&mut view, KeyCode::Char('0'));
-        assert_eq!(SECTIONS[view.section], "Overview");
-        press(&mut view, KeyCode::Char('?'));
-        assert!(press(&mut view, KeyCode::Char('s')));
-        assert!(matches!(view.destination, Some(Destination::Setup)));
-    }
-
-    #[test]
-    fn small_layout_and_grapheme_wrapping_keep_details_accessible() {
-        let mut view = View::default();
-        view.update(Ok(snapshot(&[("hold", "writer holds src/lib.rs")])));
-        for (width, height) in [(12, 3), (26, 7), (80, 24), (112, 24)] {
-            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            terminal.draw(|f| view.draw(f)).unwrap();
-            if width >= 26 {
-                let buf = terminal.backend().buffer();
-                let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
-                assert!(screen.contains("writer holds"));
-                if width >= 110 {
-                    assert!(screen.contains("Details"));
-                }
-            }
-        }
-        assert_eq!(
-            wrap_details("a界b\ne\u{301}x", 3)
-                .iter()
-                .map(Line::to_string)
-                .collect::<Vec<_>>(),
-            ["a界", "b", "e\u{301}x"]
-        );
-    }
-
-    #[test]
-    fn value_section_draws_the_figures_scrolls_and_asks_again_on_r() {
-        let mut view = View::default();
-        view.update(Ok(snapshot(&[])));
-        press(&mut view, KeyCode::Char('7'));
-        assert_eq!(SECTIONS[view.section], "Value");
-        let draw = |view: &mut View, width, height| {
-            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            terminal.draw(|f| view.draw(f)).unwrap();
-            let buf = terminal.backend().buffer();
-            buf.content().iter().map(|c| c.symbol()).collect::<String>()
-        };
-        assert!(draw(&mut view, 80, 24).contains("Reading releases"));
-        view.value = Some(value::tests::answer());
-        let narrow = draw(&mut view, 80, 24);
-        for text in [
-            "Value delivery",
-            "Value delivered",
-            "v0.41.0",
-            "Overview  Refusals",
-            "read again",
-        ] {
-            assert!(narrow.contains(text), "missing {text:?}");
-        }
-        let wide = draw(&mut view, 120, 200);
-        for text in [
-            "Outcomes",
-            "Delivery performance",
-            "Work mix",
-            "Coordination",
-        ] {
-            assert!(wide.contains(text), "missing {text:?}");
-        }
-        press(&mut view, KeyCode::Down);
-        draw(&mut view, 80, 24);
-        assert_eq!(view.scroll, 1);
-        view.value_asked = Some(Instant::now());
-        press(&mut view, KeyCode::Char('r'));
-        assert!(view.value_asked.is_none());
-        assert!(!view.value_open);
-        press(&mut view, KeyCode::Char('t'));
-        assert!(view.value_open);
-        assert!(draw(&mut view, 80, 24).contains("hide tables"));
-        view.value_marks = vec![0, 9, 30];
-        view.scroll = 2;
-        press(&mut view, KeyCode::Char(']'));
-        assert_eq!(view.scroll, 9);
-        press(&mut view, KeyCode::Char('['));
-        assert_eq!(view.scroll, 0);
-        press(&mut view, KeyCode::Char('1'));
-        assert_eq!((view.section, view.scroll), (1, 0));
-    }
-
-    #[test]
-    fn a_long_unavailable_reason_leaves_the_title_in_the_header() {
-        let mut view = View::default();
-        view.update(Err("coordination unavailable at /tmp/a/very/long/state/directory/daemon.sock: connection refused (os error 61)".into()));
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|f| view.draw(f)).unwrap();
-        let header: String = (0..80)
-            .map(|x| terminal.backend().buffer()[(x, 0)].symbol().to_owned())
-            .collect();
-        assert!(header.contains("LangSpan Live"), "{header}");
-        assert!(header.contains("✗ coordinator unavailable"), "{header}");
-        assert!(header.trim_end().ends_with('…'), "{header}");
-    }
-}
+mod tests;
