@@ -1341,6 +1341,15 @@ fn spool_entry_survives_storage_error_at_batch_finish_and_replays_after_recovery
 
 #[test]
 fn multi_folder_antigravity_session_start_commits_once_pre_output() {
+    check_multi_folder_start(0);
+}
+
+#[test]
+fn a_user_hook_adopts_a_workspace_beyond_the_first_page_without_an_extra_commit() {
+    check_multi_folder_start(langspan_core::MAX_WORKSPACE_PAGE);
+}
+
+fn check_multi_folder_start(earlier_workspaces: usize) {
     let mut w = World::new("agy-multi");
     let repo2 = w.base.join("w2");
     fs::create_dir_all(&repo2).unwrap();
@@ -1351,6 +1360,32 @@ fn multi_folder_antigravity_session_start_commits_once_pre_output() {
     support::git(&repo2, &["add", "."]);
     support::git(&repo2, &["commit", "--quiet", "-m", "init"]);
 
+    // Fill the first page and register one checkout under a human-chosen
+    // ID on page two. The other checkout first appears in the hook.
+    if earlier_workspaces > 0 {
+        for i in 0..=earlier_workspaces {
+            let (id, root) = if i == earlier_workspaces {
+                ("zz-existing".to_owned(), w.work.clone())
+            } else {
+                let id = format!("seed-{i:03}");
+                let dir = w.base.join(&id);
+                fs::create_dir(&dir).unwrap();
+                (id, dir)
+            };
+            let reply = w.call(
+                &format!("register-{id}"),
+                Command::WorkspaceRegister {
+                    workspace_id: id,
+                    root: root.to_str().unwrap().to_owned(),
+                },
+            );
+            assert!(
+                matches!(reply.outcome, Outcome::Workspace { .. }),
+                "{reply:?}"
+            );
+        }
+        w.trace.drain();
+    }
     let payload = json!({
         "conversationId": "conv-multi-1",
         "workspacePaths": [w.work, repo2],
@@ -1397,6 +1432,22 @@ fn multi_folder_antigravity_session_start_commits_once_pre_output() {
     let Outcome::Status { state, .. } = status.outcome else {
         panic!("{status:?}");
     };
-    assert_eq!(state.workspaces().len(), 2, "{:?}", state.workspaces());
     assert_eq!(state.sessions().len(), 2, "{:?}", state.sessions());
+    let existing_id = if earlier_workspaces == 0 {
+        langspan::hook::user_workspace_id(&w.work.canonicalize().unwrap())
+    } else {
+        "zz-existing".to_owned()
+    };
+    for expected in [
+        existing_id,
+        langspan::hook::user_workspace_id(&repo2.canonicalize().unwrap()),
+    ] {
+        assert!(
+            state
+                .sessions()
+                .values()
+                .any(|s| s.workspace_id == expected),
+            "{expected}"
+        );
+    }
 }
