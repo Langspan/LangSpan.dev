@@ -49,14 +49,19 @@ def summarize(rows):
         rate = None
         if graded == len(attempts) and tokens_complete and tokens:
             rate = 1_000_000 * won / tokens
+        phases = [p for r in attempts for p in r["phases"]]
+        durations = [p.get("elapsed_s") for p in phases]
+        elapsed = sum(durations) if phases and all(d is not None for d in durations) else None
         report.append(dict(host=host, task=task, arm=arm, attempts=len(attempts),
-                           accepted=won, acceptance_known=graded,
+                           accepted=won, acceptance_known=graded, participant_seconds=elapsed,
                            final_oracle_scored=sum(type(r.get("final_grade")) is bool for r in attempts),
                            checkpoint_repairs=sum(r.get("checkpoint_repair") is True for r in attempts),
                            intervention_rows=sum(r.get("intervened") is not None for r in attempts),
                            known_interventions=sum(r["intervened"] for r in attempts
                                                    if r.get("intervened") is not None),
                            critical_violation_rows=sum(r.get("violations") is not None for r in attempts),
+                           known_violation_entries=sum(len(r["violations"]) for r in attempts
+                                                       if r.get("violations") is not None),
                            known_tokens=tokens, tokens_complete=tokens_complete,
                            known_usd=dollars, usd_complete=dollars_complete,
                            accepted_per_million=rate))
