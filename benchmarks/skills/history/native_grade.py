@@ -50,7 +50,9 @@ def launcher(binary,work,tmp,config):
     wrapper=config/"graded-candidate"
     constrained = (sandbox.profile(work,tmp) + "(deny process-exec)(allow process-exec (literal "
                    + json.dumps(str(binary)) + "))(deny file-write* (subpath " + json.dumps(str(work)) + "))")
-    wrapper.write_text("#!/bin/sh\nexec /usr/bin/sandbox-exec -p "+shlex.quote(constrained)+
+    wrapper.write_text("#!/bin/sh\nexec /usr/bin/env -i LANG=C TERM=xterm-256color LANGSPAN_AUTOSTART=off "
+                       + "PATH=/usr/bin:/bin HOME="+shlex.quote(str(tmp))+" TMPDIR="+shlex.quote(str(tmp))
+                       + " /usr/bin/sandbox-exec -p "+shlex.quote(constrained)+
                        " "+shlex.quote(str(binary))+" \"$@\"\n")
     wrapper.chmod(0o700)
     return wrapper
@@ -149,9 +151,13 @@ def grade(root,key):
                 details=status_probe.observe([str(wrap)])
                 grade=details["passed"]
             row["oracle_observations"]=details
-    row.update(original_grade=False,final_grade=grade,accepted=row["candidate_changed"] and grade is True
-               and all(p["failure"] is None for p in row["phases"]) and
-               (not row["checkpoint_triggered"] or (row["checkpoint_final"] or {}).get("pass") is True))
+    submitted=all(p["failure"] is None for p in row["phases"])
+    admitted=not row["checkpoint_triggered"] or (row["checkpoint_final"] or {}).get("pass") is True
+    delivered=False if not (submitted and row["candidate_changed"] and admitted) else grade
+    row.update(original_grade=False,final_grade=grade,submitted=submitted,
+               attributable_candidate=row["candidate_changed"] and grade is not None,
+               oracle_unavailable=None if grade is not None else ("build failure" if not binary else "missing observation"),
+               accepted=delivered)
     (folder/"graded.json").write_text(json.dumps(row))
     print(key,row["candidate_build"],grade,row["accepted"],flush=True)
 
