@@ -1,11 +1,13 @@
 //! Live's Value section: the figures of the dashboard's Value view
 //! (ADR 0045), from the same answer as `/api/value`, drawn as text. The
 //! order is the view's: value delivered, delivery performance, work mix,
-//! then what LangSpan did between agents. Each section that could not be
+//! backlog, what LangSpan did between agents and how it is measured, each
+//! with its charts and tables (`detail`). Each section that could not be
 //! read says why, and the others still show. Arrows compare with the 24
 //! hours before by the view's fixed rule; nothing here judges a figure.
 
 use super::Tones;
+use super::value_detail as detail;
 use ratatui::{
     style::Style,
     text::{Line, Span},
@@ -23,36 +25,91 @@ const DAY_MIN: i64 = 24 * 60;
 static NULL: Value = Value::Null;
 
 /// The value at `keys` under `v`, or null when any is missing.
-fn at<'a>(v: &'a Value, keys: &[&str]) -> &'a Value {
+pub(super) fn at<'a>(v: &'a Value, keys: &[&str]) -> &'a Value {
     keys.iter()
         .try_fold(v, |v, key| v.get(*key))
         .unwrap_or(&NULL)
 }
 
 /// Every line of the Value section for `answer`, with prose wrapped by word
-/// to `width`.
-pub(super) fn lines(answer: &Value, t: &Tones, width: u16) -> Vec<Line<'static>> {
+/// to `width` and the tables shown when `open`, and the line each section's
+/// heading is on.
+pub(super) fn lines(
+    answer: &Value,
+    t: &Tones,
+    width: u16,
+    open: bool,
+) -> (Vec<Line<'static>>, Vec<usize>) {
     let width = usize::from(width).max(20);
-    let mut out = Vec::new();
+    let mut doc = detail::Doc {
+        out: Vec::new(),
+        t,
+        width,
+        open,
+    };
+    let mut marks = Vec::new();
+    let mut section = |doc: &mut detail::Doc<'_>, draw: &dyn Fn(&mut detail::Doc<'_>)| {
+        let before = doc.out.len();
+        draw(doc);
+        if doc.out.len() > before {
+            marks.push(before + usize::from(before > 0));
+        }
+    };
     let asof = text(at(answer, &["asof"]));
     let now = minutes(&asof);
-    delivered(&mut out, at(answer, &["delivery"]), now, t);
-    performance(&mut out, answer, t);
-    mix(&mut out, at(answer, &["delivery"]), t);
-    coordination(&mut out, answer, t, width);
-    github(&mut out, at(answer, &["github"]), t, width);
+    let delivery = at(answer, &["delivery"]);
+    let delivery_ok = text(at(delivery, &["state"])) == "ok";
+    section(&mut doc, &|doc| {
+        delivered(&mut doc.out, delivery, now, t);
+        if delivery_ok {
+            detail::releases(doc, delivery);
+        }
+    });
+    section(&mut doc, &|doc| {
+        performance(&mut doc.out, answer, t);
+        detail::performance(doc, answer);
+    });
+    section(&mut doc, &|doc| {
+        mix(&mut doc.out, delivery, t);
+        if delivery_ok {
+            detail::mix(doc, answer);
+        }
+    });
+    section(&mut doc, &|doc| {
+        detail::backlog(doc, at(answer, &["github"]))
+    });
+    section(&mut doc, &|doc| {
+        coordination(&mut doc.out, answer, t, width);
+        detail::coordination(doc, answer);
+    });
+    section(&mut doc, &|doc| {
+        github(&mut doc.out, at(answer, &["github"]), t, width)
+    });
+    section(&mut doc, &|doc| detail::method(doc, answer));
+    let mut out = doc.out;
     out.push(Line::raw(""));
     let asof = asof.replace('T', " ");
     let note = format!(
-        "As of {} UTC. Arrows compare with the 24 hours before. The web dashboard's Value view has the charts, every number and how each is measured.",
+        "As of {} UTC. Arrows compare with the 24 hours before.",
         asof.trim_end_matches('Z')
     );
     prose(&mut out, &note, t.muted, 0, width);
-    out
+    (out, marks)
+}
+
+/// The array at `v`, or none.
+pub(super) fn list(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or(&[])
 }
 
 /// `text` wrapped by word to `width`, every line indented by `indent`.
-fn prose(out: &mut Vec<Line<'static>>, text: &str, style: Style, indent: usize, width: usize) {
+pub(super) fn prose(
+    out: &mut Vec<Line<'static>>,
+    text: &str,
+    style: Style,
+    indent: usize,
+    width: usize,
+) {
     let room = width.saturating_sub(indent).max(10);
     let mut line = String::new();
     for word in text.split(' ') {
@@ -70,7 +127,7 @@ fn prose(out: &mut Vec<Line<'static>>, text: &str, style: Style, indent: usize, 
     }
 }
 
-fn heading(out: &mut Vec<Line<'static>>, title: &str, sub: &str, t: &Tones) {
+pub(super) fn heading(out: &mut Vec<Line<'static>>, title: &str, sub: &str, t: &Tones) {
     if !out.is_empty() {
         out.push(Line::raw(""));
     }
@@ -448,7 +505,7 @@ fn github(out: &mut Vec<Line<'static>>, gh: &Value, t: &Tones, width: usize) {
     heading(out, title, "", t);
     prose(out, &why, t.muted, 2, width);
     if text(at(gh, &["state"])) == "off" {
-        out.push(Line::raw(format!("  {}", text(at(gh, &["command"])))));
+        prose(out, &text(at(gh, &["command"])), Style::new(), 2, width);
     }
 }
 
@@ -500,7 +557,7 @@ fn spark(values: &[Option<f64>]) -> String {
         .collect()
 }
 
-fn hours(h: f64) -> String {
+pub(super) fn hours(h: f64) -> String {
     if h < 1.0 {
         format!("{:.0} min", h * 60.0)
     } else if h < 48.0 {
@@ -515,7 +572,7 @@ fn age(minutes: i64) -> String {
 }
 
 /// A whole number without a decimal point, otherwise one decimal.
-fn trim(v: f64) -> String {
+pub(super) fn trim(v: f64) -> String {
     if v.fract() == 0.0 {
         format!("{v:.0}")
     } else {
@@ -525,24 +582,24 @@ fn trim(v: f64) -> String {
 
 /// A string of the answer as terminal text: control characters dropped, so
 /// an error from Git or `gh` cannot move the cursor or restyle the screen,
-/// and at most 240 characters.
-fn text(v: &Value) -> String {
+/// and at most 2,000 characters.
+pub(super) fn text(v: &Value) -> String {
     (v.as_str().unwrap_or("").chars())
         .filter(|c| !c.is_control())
-        .take(240)
+        .take(2000)
         .collect()
 }
 
-fn number(v: &Value) -> Option<f64> {
+pub(super) fn number(v: &Value) -> Option<f64> {
     v.as_f64()
 }
 
-fn whole(v: &Value) -> u64 {
+pub(super) fn whole(v: &Value) -> u64 {
     v.as_u64().unwrap_or(0)
 }
 
 /// `2026-12-03T07:24Z` as `3 Dec 07:24`.
-fn day_time(at: &str) -> String {
+pub(super) fn day_time(at: &str) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -560,7 +617,7 @@ fn day_time(at: &str) -> String {
 }
 
 /// Minutes since 1970 for the answer's UTC minute, `YYYY-MM-DDTHH:MMZ`.
-fn minutes(at: &str) -> Option<i64> {
+pub(super) fn minutes(at: &str) -> Option<i64> {
     let field = |range: std::ops::Range<usize>| at.get(range).and_then(|s| s.parse::<i64>().ok());
     let (y, m, d) = (field(0..4)?, field(5..7)?, field(8..10)?);
     let (hour, minute) = (field(11..13)?, field(14..16)?);
@@ -575,7 +632,7 @@ fn minutes(at: &str) -> Option<i64> {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(in crate::cli::live) mod tests {
     use super::*;
     use serde_json::json;
 
@@ -629,7 +686,8 @@ pub(super) mod tests {
     }
 
     fn shown(answer: &Value) -> String {
-        lines(answer, &tones(), 200)
+        lines(answer, &tones(), 200, true)
+            .0
             .iter()
             .map(Line::to_string)
             .collect::<Vec<_>>()

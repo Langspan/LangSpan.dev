@@ -1,5 +1,7 @@
 //! Read-only terminal view of the local coordinator.
+mod chart;
 mod value;
+mod value_detail;
 
 use crate::dashboard::terminal::{Live, Reader, Row};
 use crossterm::{
@@ -122,6 +124,10 @@ struct View {
     /// The Value section's last answer, and when it was asked for.
     value: Option<serde_json::Value>,
     value_asked: Option<Instant>,
+    /// The Value section's tables and folded charts are shown.
+    value_open: bool,
+    /// The line each Value section's heading is on, as last drawn.
+    value_marks: Vec<usize>,
 }
 
 impl View {
@@ -285,6 +291,18 @@ impl View {
                 KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(page),
                 KeyCode::Home => self.scroll = 0,
                 KeyCode::Char('r') => self.value_asked = None,
+                KeyCode::Char('t') => self.value_open = !self.value_open,
+                KeyCode::Char(']') => {
+                    let at = usize::from(self.scroll);
+                    if let Some(next) = self.value_marks.iter().find(|m| **m > at) {
+                        self.scroll = u16::try_from(*next).unwrap_or(u16::MAX);
+                    }
+                }
+                KeyCode::Char('[') => {
+                    let at = usize::from(self.scroll);
+                    let back = self.value_marks.iter().rev().find(|m| **m < at);
+                    self.scroll = back.map_or(0, |m| u16::try_from(*m).unwrap_or(u16::MAX));
+                }
                 KeyCode::Enter | KeyCode::Char('/') => {}
                 _ => return self.browse(key),
             }
@@ -425,6 +443,15 @@ impl View {
                     &[
                         ("0-7", "section"),
                         ("↑↓", "scroll"),
+                        ("[ ]", "section"),
+                        (
+                            "t",
+                            if self.value_open {
+                                "hide tables"
+                            } else {
+                                "tables"
+                            },
+                        ),
                         ("r", "read again"),
                         ("?", "keys"),
                         ("q", "quit"),
@@ -588,19 +615,24 @@ impl View {
         let block = panel(" Value delivery ", t);
         let inside = block.inner(area);
         frame.render_widget(block, area);
-        let lines = match &self.value {
-            Some(answer) => value::lines(answer, t, inside.width),
-            None => vec![
-                Line::raw(""),
-                Line::styled(
-                    "◌ Reading releases, the work mix and the coordinator's log…",
-                    t.muted,
-                ),
-            ],
+        let (lines, marks) = match &self.value {
+            Some(answer) => value::lines(answer, t, inside.width, self.value_open),
+            None => (
+                vec![
+                    Line::raw(""),
+                    Line::styled(
+                        "◌ Reading releases, the work mix and the coordinator's log…",
+                        t.muted,
+                    ),
+                ],
+                Vec::new(),
+            ),
         };
+        self.value_marks = marks;
         let max = lines.len().saturating_sub(usize::from(inside.height));
         self.scroll = self.scroll.min(u16::try_from(max).unwrap_or(u16::MAX));
-        let paragraph = Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: false });
+        // Prose is wrapped already; a chart or table wider than the panel is cut, not broken.
+        let paragraph = Paragraph::new(lines);
         frame.render_widget(paragraph.scroll((self.scroll, 0)), inside);
     }
 
@@ -749,7 +781,7 @@ fn wrap_details(text: &str, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
-const HELP: &str = "Tab / Shift-Tab or ← / →  Switch section\n0  Overview\n1–7  Open a section (7 is Value)\n↑ / ↓ or k / j  Select a row\nPgUp / PgDn  Move a page\nHome / End  First or last row\nr  Read the Value figures again\nEnter  Show the full selected row\n/  Filter the current list as you type\nEnter / Esc  Finish typing a filter\nEsc in the list  Clear the filter\n?  Show keys\nS  Leave Live and open setup\nW  Leave Live and open the web dashboard\nq or Ctrl-C  Quit";
+const HELP: &str = "Tab / Shift-Tab or ← / →  Switch section\n0  Overview\n1–7  Open a section (7 is Value)\n↑ / ↓ or k / j  Select a row\nPgUp / PgDn  Move a page\nHome / End  First or last row\nr  Read the Value figures again\n[ / ]  Previous or next part of Value\nt  Show or hide Value's tables and charts by window\nEnter  Show the full selected row\n/  Filter the current list as you type\nEnter / Esc  Finish typing a filter\nEsc in the list  Clear the filter\n?  Show keys\nS  Leave Live and open setup\nW  Leave Live and open the web dashboard\nq or Ctrl-C  Quit";
 
 struct Screen;
 
@@ -1077,7 +1109,7 @@ mod tests {
         ] {
             assert!(narrow.contains(text), "missing {text:?}");
         }
-        let wide = draw(&mut view, 120, 60);
+        let wide = draw(&mut view, 120, 200);
         for text in [
             "Outcomes",
             "Delivery performance",
@@ -1092,6 +1124,16 @@ mod tests {
         view.value_asked = Some(Instant::now());
         press(&mut view, KeyCode::Char('r'));
         assert!(view.value_asked.is_none());
+        assert!(!view.value_open);
+        press(&mut view, KeyCode::Char('t'));
+        assert!(view.value_open);
+        assert!(draw(&mut view, 80, 24).contains("hide tables"));
+        view.value_marks = vec![0, 9, 30];
+        view.scroll = 2;
+        press(&mut view, KeyCode::Char(']'));
+        assert_eq!(view.scroll, 9);
+        press(&mut view, KeyCode::Char('['));
+        assert_eq!(view.scroll, 0);
         press(&mut view, KeyCode::Char('1'));
         assert_eq!((view.section, view.scroll), (1, 0));
     }
