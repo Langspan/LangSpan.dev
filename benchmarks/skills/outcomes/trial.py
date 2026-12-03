@@ -262,7 +262,11 @@ def trial(host, task_id, arm, revision, slot):
         context_bytes=context,
         total_tokens=sum(tokens) if None not in tokens else None,
         cost_usd=sum(costs) if None not in costs else None,
-        known_tokens=sum(n for n in tokens if n is not None),
+        known_tokens=sum(n for n in tokens if n is not None)
+        if any(n is not None for n in tokens)
+        else None,
+        calls_reporting_tokens=sum(n is not None for n in tokens),
+        calls_reporting_usd=sum(n is not None for n in costs),
         known_cost_usd=sum(n for n in costs if n is not None)
         if any(n is not None for n in costs)
         else None,
