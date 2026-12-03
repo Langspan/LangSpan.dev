@@ -136,6 +136,7 @@ def grade(root,key):
     from native_run import TASKS,patch
     import hashlib
     row["changed_paths"],delta=patch(root/TASKS[row["task"]][1],folder/"workspace")
+    row["candidate_changed"]=bool(row["changed_paths"])
     row["patch_sha256"]=hashlib.sha256(delta.encode()).hexdigest()
     (folder/"source.patch").write_text(delta)
     with rebuild(row["task"],folder/"workspace",root) as (binary,work,tmp,config):
