@@ -619,7 +619,8 @@ impl Session<'_> {
             self.attach(ids)?;
             // Durations on the daemon's clock, read from the record written
             // when the command finished, so a redelivery keeps its window.
-            let (ran_ms, finished_ago_ms) = run.checkout_timing(crate::clock::now_ms());
+            let now = crate::clock::now_ms();
+            let (ran_ms, finished_ago_ms) = run.checkout_timing(now);
             match self.call(
                 wire_id(
                     "checkout-run",
@@ -632,6 +633,7 @@ impl Session<'_> {
                     to_head: left.head.clone(),
                     ran_ms,
                     finished_ago_ms,
+                    finished_clock_ms: run.checkout_finish_clock(now),
                     files_unchanged: left.files_unchanged,
                 },
             ) {

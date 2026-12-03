@@ -309,17 +309,24 @@ post-tool hook records a checkout run: the session, its redacted command line
 (at most 120 bytes), the branch and HEAD it left, how long it ran, and how
 long ago it finished. The hook reads the daemon's own clock (time since
 boot, sleep included; not wall time) when the command starts and finishes
-and keeps both readings in its record; it sends durations, not times, and
-the daemon places the run back from its own now by them, so the run never
-reaches past the daemon's now. A report redelivered after the daemon was
-unreachable sends the age measured at that delivery, so the run keeps its
-own window rather than moving to the retry's arrival: a retry neither loses
-the command's change nor credits a later one to it. A retry differing from
-a recorded report only in that age is the same request. A record written
-before these readings, or with a finish reading later than the clock now
-(taken before a reboot restarted it), reports the run as finishing on
-arrival; a run reported after a reboot is in a new generation and explains
-no change from before it. A duration counts as two hours at most. The
+and keeps both readings in its record. With the `checkout_clock` capability
+the hook sends the finish reading, duration and age at send. The local
+daemon checks that the implied send is no later than its own clock and that
+the counted duration fits between boot and finish. It uses the source
+finish unchanged even if delivery or request processing took time.
+An older daemon or a hook record without a usable finish reading retains
+the duration-and-age calculation. That calculation places the finish back
+from the daemon's processing time and can shift the run by the delivery
+delay. A missing or post-reboot future finish reading gives an age of zero.
+A retry may report a larger age. Two anchored deliveries must agree on the
+finish, and a receipt written before the anchor remains readable. Generation
+matching still excludes observations from before a daemon restart.
+The shell record has no boot identifier. After a machine reboot, a finish
+reading beyond the current clock is recognizable and the hook omits the
+anchor. Once the current uptime reaches the old finish reading, the two
+boots cannot be distinguished from the readings alone. A late report can
+then name the wrong window within the new generation.
+A duration counts as two hours at most. The
 run explains a checkout change the scan observed while it ran, or the first
 change observed after it, within 60 seconds, at the branch and HEAD it left.
 Once a scan while it ran has seen that branch and HEAD, no later change is

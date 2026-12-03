@@ -1,0 +1,1 @@
+the optional `finished_clock_ms` on a local checkout run report, which preserves the finish time across a delayed request (issue #1112)

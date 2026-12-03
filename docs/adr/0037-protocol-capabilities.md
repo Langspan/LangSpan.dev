@@ -42,6 +42,7 @@ order. The table below is generated: each row's fields are
 | `briefing_outcomes` | a delivery's `paths` in an event page (issue #43) | none |
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) | none |
 | `chained_events` | an event page's `digest`, `prev_digest` and `stored` on each event (ADR 0043, "The audit log"; issue #631) | none |
+| `checkout_clock` | the optional `finished_clock_ms` on a local checkout run report, which preserves the finish time across a delayed request (issue #1112) | none |
 | `collision_resolve` | the `collision_resolve` command, which marks an open collision resolved by hand, its `collision_resolved` outcome, and the `collision_resolved` event; `collisions` items carry `resolved_by` (roadmap B19) | none |
 | `collisions` | the `collisions` command and its `collisions` outcome: the refused writes and held commits of a workspace still to reconcile, derived from the event log (roadmap B19) | none |
 | `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) | none |

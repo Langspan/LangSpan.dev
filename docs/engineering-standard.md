@@ -28,6 +28,36 @@ neither a file nor a convention.
 | KISS | The least code that solves the problem. | Convention: no tool judges simplicity. The ratchets bound size, not clarity. |
 | YAGNI | No abstraction before its second use, no option nobody asked for. | `cargo machete` in `scripts/check.sh` catches unused dependencies; the rest is a convention, because no tool sees an unused option as unused. |
 
+## Engineering and product principles
+
+Use these names in designs and reviews. Every principle needs an enforcement mechanism, an acceptance test, or a reason a person must judge it. The last column gives an acceptance criterion for changes in that area. A linked suite is a place to exercise the criterion. Record which cases actually ran.
+
+| Principle | Meaning and application to LangSpan | Acceptance criterion |
+| --- | --- | --- |
+| Coyote time | Allow a reasonable timing error, retry or interruption. Replay a timed-out request with its original identity. Keep lease expiry and revocation authoritative. | Drop an acknowledgment and retry. Assert one durable effect. Retry after authority expires and verify that no new write is admitted. Exercise the relevant path alongside `tests/spool.rs`. |
+| Hitstop | Give a consequential action a brief, distinct response. When a landing finishes, mark its outcome immediately and keep input and execution responsive during feedback. | Convention: a reviewer must judge whether the feedback is noticeable. Trigger the next action while feedback is visible and verify it starts immediately, including with motion disabled. |
+| Impact frame | Break the usual visual pattern for a change that needs attention. Give a refused edit a reason and a next action. Keep routine refreshes quiet. | Convention: a reviewer judges the importance of the interruption. Compare a refusal with a routine refresh in a monochrome terminal and identify which needs intervention. |
+| Perceived latency | Reduce elapsed time first. During a remaining wait, show real progress such as the current queue holder or the check that started. | Measure the path with `benchmarks/hot-path/bench.py` where applicable. For a queue or check, hold it open and verify that each displayed transition follows an observed event. |
+| Optimistic UI | Acknowledge a reversible request immediately. Distinguish requested, pending and confirmed states. Reserve “landed” for a confirmed ref update. | Delay the reply, then deny the request. Observe the pending state and its correction. Verify that no success is shown before confirmation. Exercise landing outcomes with `tests/landing.rs`. |
+| Graceful degradation | Isolate a failed component and identify the protection or information lost. An unavailable coordinator can leave status stale while local reads continue. Keep protected writes subject to their admission policy. | Stop the coordinator, exercise an unaffected operation, check the degraded status and restore the connection. Verify retained observations replay once with `tests/spool.rs`. |
+| Progressive disclosure | Show what the user needs for the current decision. In setup, show the proposed change first and let the user inspect the full configuration before applying it. | Exercise both the short path and the detail path in `tests/setup/guide.rs`. Verify that either path still permits cancellation before any write. |
+| Information scent | Name a command, screen or action after the user's goal. A developer looking for a blocked edit should be able to find its cause from the words on screen. | Convention: ask a reviewer unfamiliar with the change to find the cause from the entry screen without coaching. Record their first choice and where the wording misled them. |
+| Liveness | Show that useful work eventually progresses under stated assumptions. For a landing queue, name the required gate termination, holder release and availability of the coordinator and remote. | Queue two eligible landings. Release the first holder and show the second gets a turn. Exercise expiry separately. Keep the assumptions with the test in `tests/landing.rs`. |
+| Deadlock freedom | Identify who holds each resource and what they wait for. Define acquisition order and recovery when a holder exits. | Force two contenders through opposing acquisition attempts and interrupt a holder. Assert completion or an explicit recoverable refusal within the bound. Use `tests/landing.rs` for push-turn changes. |
+| Linearizability | Define the instant an operation takes effect between invocation and reply. State what a concurrent reader or retry can observe on either side of that instant. | For message delivery, interleave two claimants and lose a confirmation. Check the history against the documented offer and output-confirmation boundaries in `tests/messages/output.rs`. |
+| Vacuous truth | A universal check can pass when it evaluates nothing. Before reporting verification, establish the expected cases and count those that executed. | Select zero tests or omit a required shard. Verify the result is failed or explicitly inconclusive. Check workflow changes against `tests/ci_workflows.rs` and inspect the actual test counts. |
+
+## Product experience standards
+
+Apply these to changes in setup, Live, the CLI and demonstrations. Review the changed path in a real terminal.
+
+- **TUI-first.** Start with the existing terminal flow. Before adding an interface, demonstrate the task the current flow cannot serve and record why extending it would fall short.
+- **Keyboard-first.** Complete the task using the keyboard, including back, cancel and recovery. Check focus, a narrow terminal and the return to the shell.
+- **Attention-first.** Put a blocked write or a failing gate ahead of routine activity. Seed both and ask a reviewer to find the item that needs action.
+- **Causal storytelling.** For one actual refusal or recovery, show what happened, why it mattered, how it resolved and what the user can do next. Label any outcome still unknown.
+- **Purposeful motion.** Name the state transition each animation communicates. Omit decorative motion. Try the next action while motion is playing and again with motion disabled. Input must respond immediately in both modes, and the state change must remain legible without animation.
+- **Authentic demonstrations.** Record the actual product, build and command. Label replayed or simulated inputs where they appear. A reviewer compares the recording with the retained run before publication.
+
 ## What must not be split
 
 These are single on purpose. A change that splits one needs an ADR.
