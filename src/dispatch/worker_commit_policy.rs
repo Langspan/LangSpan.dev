@@ -299,7 +299,7 @@ fn read_policy(state_dir: &Path) -> Result<PolicyFile, Error> {
 }
 
 // Lock a separate file because each policy update replaces the JSON inode.
-fn lock_policy(state_dir: &Path) -> Result<fs::File, Error> {
+pub(super) fn lock_policy(state_dir: &Path) -> Result<fs::File, Error> {
     local::check_private_directory(state_dir)?;
     let file = local::private_file(&state_dir.join("worker-commit-policy.lock"), true)?;
     file.lock()?;
