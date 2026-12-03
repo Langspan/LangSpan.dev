@@ -151,6 +151,12 @@ guide uses the same planner and guarded writes as scripted setup. Live reads
 the web dashboard's local projections and uses its own terminal renderer. The
 browser keeps its existing entry point.
 
+On 3 December 2026 the owner asked for Live to replace the web dashboard.
+Live now carries the Live view's lanes, its file details ("More about this
+file"), the Not coordinated card with its commands to copy, and the Value
+view. Moments, Replay, the demo and the phone page remain in the browser
+only; retiring the browser view is a later decision that has to settle each.
+
 On 2 December 2026 the owner decided that bare `langspan` opens the native
 guide without waiting for the five-developer review. The typed-prompt guide
 remains the fallback when standard input or output is not a terminal, or the
