@@ -1,6 +1,6 @@
 {
   "name": "@langspan/client",
-  "version": "0.46.1",
+  "version": "0.47.0",
   "description": "Typed TypeScript client for LangSpan, the shipping layer for AI coding agents.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/Langspan/LangSpan.dev/tree/main/clients/typescript",
