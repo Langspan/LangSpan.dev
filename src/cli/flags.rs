@@ -129,7 +129,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["setup"],
-        switches: &["--yes", "--skill", "--verbose"],
+        switches: &["--yes", "--skill", "--verbose", "--interactive"],
         values: INSTALL_VALUES,
         ..Flags::NONE
     },

@@ -43,6 +43,31 @@ mod option_matrix;
 #[path = "run/option_table.rs"]
 mod option_table;
 
+fn setup_command(
+    options: &mut std::collections::BTreeMap<String, String>,
+    apply: bool,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    if apply {
+        return Err(
+            "`setup` asks before it changes anything; use --yes to skip the question".into(),
+        );
+    }
+    if options.remove("--interactive").is_some() {
+        use std::io::IsTerminal;
+        let home = options.remove("--home");
+        no_unused_options(options)?;
+        if json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            return Err(
+                "Interactive setup needs a terminal. Run langspan setup for a plain preview."
+                    .into(),
+            );
+        }
+        return langspan::cli::setup::guide::interactive(home.as_ref());
+    }
+    setup(options, json)
+}
+
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     use std::io::IsTerminal;
     if std::io::stdin().is_terminal()
@@ -94,12 +119,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         return Ok(0);
     }
     if args == ["setup"] {
-        if apply {
-            return Err(
-                "`setup` asks before it changes anything; use --yes to skip the question".into(),
-            );
-        }
-        return setup(&mut options, json);
+        return setup_command(&mut options, apply, json);
     }
     if args == ["demo"] {
         return demo(&options, json);
@@ -217,6 +237,15 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
             "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove` and `graph import`"
                 .into(),
         );
+    }
+    if words == ["live"] {
+        no_unused_options(&options)?;
+        if json || !symbols.is_empty() || !tags.is_empty() {
+            return Err(
+                "Use langspan live in a terminal or langspan status --json for a snapshot.".into(),
+            );
+        }
+        return langspan::cli::live::run(&state_dir);
     }
     if words == ["dashboard"] {
         return dashboard(state_dir, options, json).await;

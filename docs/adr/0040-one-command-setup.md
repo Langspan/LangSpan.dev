@@ -142,3 +142,12 @@ records its ID. A successful `langspan_brief` call for that ID from an MCP
 server started in this checkout after the attempt began completes verification.
 The guide resumes from these records. If two sessions start during one
 attempt, ask the most recently started one for the briefing.
+
+## Terminal setup and Live
+
+Offer the native guide through `langspan setup --interactive` and the local
+read-only dashboard through `langspan live`. The guide uses the same planner
+and guarded writes as scripted setup. Live reads the web dashboard's local
+projections and uses its own terminal renderer. The browser keeps its existing
+entry point. Review recorded sessions and test with five developers before
+changing the meaning of bare `langspan` for returning users.

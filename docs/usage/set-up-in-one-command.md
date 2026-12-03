@@ -19,6 +19,14 @@ Run `langspan` without arguments to open the interactive guide. The logo unfolds
 in a color UTF-8 terminal. Set `LANGSPAN_NO_ANIMATION=1` for a still logo. At **Review
 changes**, enter `f` to see individual file paths, then approve or decline.
 
+### Use the keyboard-driven guide
+
+Run `langspan setup --interactive` in a terminal. Use the arrow keys and Space
+to choose agents, then review the changes before applying them. The connection
+screen shows when settings are saved, a startup hook arrives, and an agent uses
+its MCP briefing. You can reopen the guide from the same checkout to check
+again. Choose **Open LangSpan Live** for the terminal dashboard.
+
 ## Run setup
 
 ```sh

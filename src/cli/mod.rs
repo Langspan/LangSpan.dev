@@ -5,6 +5,7 @@
 
 pub mod conformance;
 pub mod doctor;
+pub mod live;
 pub mod options;
 pub mod render;
 pub mod replay;
