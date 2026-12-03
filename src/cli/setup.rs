@@ -4,6 +4,7 @@ mod brand;
 mod dashboard_offer;
 pub mod guide;
 mod hermes_guide;
+mod inline;
 use dashboard_offer::offer_dashboard;
 mod plan;
 
@@ -967,18 +968,28 @@ fn plan_service(
 /// coordinator's login service and the state directory; one question; then
 /// the install, the service, a running coordinator and `doctor`.
 pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, crate::Error> {
-    setup_plan(options, json, false).map(|_| 0)
+    setup_plan(options, json, None).map(|_| 0)
 }
 
-fn guided_plan(options: &mut BTreeMap<String, String>) -> Result<bool, crate::Error> {
-    setup_plan(options, false, true)
+#[derive(Clone, Copy)]
+enum Guide {
+    Plain,
+    Inline,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlanResult {
+    Applied,
+    Back,
+    Cancelled,
 }
 
 fn setup_plan(
     options: &mut BTreeMap<String, String>,
     json: bool,
-    guided: bool,
-) -> Result<bool, crate::Error> {
+    guide: Option<Guide>,
+) -> Result<PlanResult, crate::Error> {
+    let guided = guide.is_some();
     use std::io::IsTerminal;
     if json {
         return Err(
@@ -1045,7 +1056,7 @@ fn setup_plan(
             println!("Already set up; nothing to change.");
             next_steps();
         }
-        return Ok(true);
+        return Ok(PlanResult::Applied);
     }
     if !guided && !verbose {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
@@ -1055,16 +1066,23 @@ fn setup_plan(
             println!(
                 "Not run from a terminal and no --yes, so nothing was changed. Run `langspan setup --yes` to apply this plan."
             );
-            return Ok(false);
+            return Ok(PlanResult::Cancelled);
         }
         let prompt = if guided {
             "Apply these changes? [Y/n] (f lists files)"
         } else {
             "Set this up? [Y/n]"
         };
-        if !confirmed(prompt, guided.then_some(&*options))? {
+        let approved = if matches!(guide, Some(Guide::Inline)) {
+            inline::approve(options)?
+        } else if confirmed(prompt, guided.then_some(&*options))? {
+            PlanResult::Applied
+        } else {
+            PlanResult::Cancelled
+        };
+        if approved != PlanResult::Applied {
             println!("Nothing was changed.");
-            return Ok(false);
+            return Ok(approved);
         }
     }
     if files > 0 {
@@ -1113,7 +1131,7 @@ fn setup_plan(
         doctor(&state_dir, None, &home, false)?;
         next_steps();
     }
-    Ok(true)
+    Ok(PlanResult::Applied)
 }
 
 fn confirmed(

@@ -1,6 +1,9 @@
 //! Interactive first run. The existing setup planner owns the preview, approval and writes.
 
-use super::{UserHome, brand, guided_plan};
+use super::{UserHome, brand, setup_plan};
+#[path = "native.rs"]
+mod native;
+pub use native::interactive;
 #[path = "repository.rs"]
 mod repository;
 use crate::install::{Vendor, detect};
@@ -38,6 +41,18 @@ pub(super) fn display_name(host: Vendor) -> &'static str {
     }
 }
 
+fn host_status(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> &'static str {
+    match report.user_install {
+        _ if host == Vendor::ClaudeCode && claude_plugin => "Plugin installed",
+        detect::UserInstall::Current => "Configured",
+        detect::UserInstall::Outdated => "Needs update",
+        detect::UserInstall::OtherStateDir => "Uses another coordinator",
+        detect::UserInstall::Unknown => "Could not read settings",
+        _ if report.present == Some(true) => "Detected",
+        _ => "Not detected",
+    }
+}
+
 fn pick(
     reports: &[(Vendor, detect::HostReport)],
     claude_plugin: bool,
@@ -45,15 +60,7 @@ fn pick(
 ) -> Result<Vec<Vendor>, crate::Error> {
     heading("Choose agents");
     for (i, (host, report)) in reports.iter().enumerate() {
-        let label = match report.user_install {
-            _ if *host == Vendor::ClaudeCode && claude_plugin => "Plugin installed",
-            detect::UserInstall::Current => "Configured",
-            detect::UserInstall::Outdated => "Needs update",
-            detect::UserInstall::OtherStateDir => "Uses another coordinator",
-            detect::UserInstall::Unknown => "Could not read settings",
-            _ if report.present == Some(true) => "Detected",
-            _ => "Not detected",
-        };
+        let label = host_status(*host, report, claude_plugin);
         println!(
             "  {}  {:<13} {}",
             i + 1,
@@ -263,6 +270,35 @@ fn apply_hosts(
     hosts: Vec<Vendor>,
     add_status_line: bool,
 ) -> Result<u8, crate::Error> {
+    if let (super::PlanResult::Applied, before) = plan_hosts(
+        home,
+        home_option,
+        &hosts,
+        add_status_line,
+        super::Guide::Plain,
+    )? {
+        for (host, (old_hooks, old_mcp)) in hosts.into_iter().zip(before) {
+            let (hooks, mcp) = host_files(home, host)?;
+            if host == Vendor::ClaudeCode && mcp.is_none() {
+                connection(host, "Hooks saved", "Unchecked", "Needs setup");
+                println!("Start Claude Code once to create its MCP settings.");
+                println!("Then run langspan again and choose Claude Code.");
+            } else {
+                verify(host, root, state, hooks != old_hooks || mcp != old_mcp);
+            }
+        }
+        return finish(home, state, root);
+    }
+    Ok(0)
+}
+
+fn plan_hosts(
+    home: &UserHome,
+    home_option: Option<&String>,
+    hosts: &[Vendor],
+    add_status_line: bool,
+    guide: super::Guide,
+) -> Result<(super::PlanResult, Vec<HostFiles>), crate::Error> {
     let names = hosts
         .iter()
         .map(|host| host.name())
@@ -280,20 +316,7 @@ fn apply_hosts(
         .copied()
         .map(|host| host_files(home, host))
         .collect::<Result<Vec<_>, _>>()?;
-    if guided_plan(&mut options)? {
-        for (host, (old_hooks, old_mcp)) in hosts.into_iter().zip(before) {
-            let (hooks, mcp) = host_files(home, host)?;
-            if host == Vendor::ClaudeCode && mcp.is_none() {
-                connection(host, "Hooks saved", "Unchecked", "Needs setup");
-                println!("Start Claude Code once to create its MCP settings.");
-                println!("Then run langspan again and choose Claude Code.");
-            } else {
-                verify(host, root, state, hooks != old_hooks || mcp != old_mcp);
-            }
-        }
-        return finish(home, state, root);
-    }
-    Ok(0)
+    Ok((setup_plan(&mut options, false, Some(guide))?, before))
 }
 
 type HostFiles = (Option<Vec<u8>>, Option<Vec<u8>>);

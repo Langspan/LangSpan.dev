@@ -273,3 +273,92 @@ fn recommended_setup_keeps_an_existing_claude_status_line() {
     let value: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert_eq!(value["statusLine"], status);
 }
+
+fn native_guide(base: &Base, steps: &[(&str, &str)]) -> String {
+    let mut command = Process::new("python3");
+    support::in_home(&mut command, &base.home());
+    let output = command
+        .current_dir(&base.0)
+        .env("TERM", "xterm-256color")
+        .env("NO_COLOR", "1")
+        .env("LC_ALL", "C.UTF-8")
+        .args(["-I", "-B", "-c", include_str!("inline.py")])
+        .arg(serde_json::to_string(steps).unwrap())
+        .args([
+            env!("CARGO_BIN_EXE_langspan"),
+            "setup",
+            "--interactive",
+            "--home",
+        ])
+        .arg(base.home())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    text(&output)
+}
+
+#[test]
+fn inline_picker_can_toggle_agents_and_inspect_the_plan_before_cancelling() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let before = base.snapshot();
+    // Both detected hosts start checked. Uncheck Claude, then review only Codex.
+    let shown = native_guide(
+        &base,
+        &[
+            ("review", " \r"),
+            ("continue", "f"),
+            ("continue", "\x1b"),
+            ("review", "\r"),
+            ("continue", "q"),
+        ],
+    );
+    assert!(!shown.contains("\x1b[1;1H\x1b[J"), "{shown}");
+    assert_eq!(shown.matches("Review changes").count(), 2, "{shown}");
+    assert!(shown.contains(".codex/hooks.json"), "{shown}");
+    assert!(!shown.contains(".claude/settings.json"), "{shown}");
+    assert!(shown.contains("Nothing was changed."), "{shown}");
+    assert!(!shown.contains("\x1b[?1049h"), "{shown}");
+    assert_eq!(base.snapshot(), before);
+}
+
+#[test]
+fn inline_approval_saves_config_and_offers_live_without_opening_it() {
+    let base = Base::new();
+    let shown = native_guide(
+        &base,
+        &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
+    );
+    assert!(
+        base.home().join(".claude/settings.json").is_file(),
+        "{shown}"
+    );
+    assert!(shown.contains("Unchecked"), "{shown}");
+    assert!(shown.contains("Live"), "{shown}");
+    assert!(!shown.contains("\x1b[?1049h"), "{shown}");
+}
+
+#[test]
+fn inline_setup_resumes_a_saved_connection_in_the_same_checkout() {
+    let base = Base::new();
+    assert!(
+        Process::new("git")
+            .arg("init")
+            .arg("--quiet")
+            .arg(&base.0)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let shown = native_guide(
+        &base,
+        &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
+    );
+    assert!(shown.contains("Startup hook Waiting"), "{shown}");
+    assert!(shown.contains("MCP briefing Waiting"), "{shown}");
+    let before = base.snapshot_of_setup();
+    let resumed = native_guide(&base, &[("continue", "\r"), ("continue", "q")]);
+    assert!(resumed.contains("Claude Code connection"), "{resumed}");
+    assert!(!resumed.contains("Review changes"), "{resumed}");
+    assert_eq!(base.snapshot_of_setup(), before);
+}
