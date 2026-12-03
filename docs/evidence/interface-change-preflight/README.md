@@ -26,3 +26,13 @@ To repeat this check, use a Django Git checkout containing the commit above and 
 ```sh
 python docs/evidence/interface-change-preflight/rename_control.py /path/to/django
 ```
+
+## Target suites on all 12 unmodified bases
+
+Ten suites passed. Two HTML suites each ran 24 tests and failed two assertions. These were the unchanged bases for `escape` and `strip_tags`, which cover six tasks and 30 planned trials across five arms. This result applies to the recorded Python and dependency versions above. It establishes neither the cause of the failures nor the result of any agent trial.
+
+The [12 rows](base-checks.jsonl) retain the Git revision, suite, exit status, test count and pass condition for each base. To reproduce, use the same Python environment and a Django repository with all 12 pinned commits. The command exits unsuccessfully if any suite fails or discovers zero tests.
+
+```sh
+python -B docs/evidence/interface-change-preflight/check_bases.py /path/to/django
+```

@@ -1,0 +1,12 @@
+{"base": "6d1cf5375f6fbc1496095d2356357c3b08a46324", "suite": "utils_tests.test_text", "exit": 0, "tests": 20, "passed": true}
+{"base": "afe6634146d0fe70498976c49d2eb4d745aa9064", "suite": "utils_tests.test_text", "exit": 0, "tests": 20, "passed": true}
+{"base": "5244ecbd2259365ecd6bbf96747285a673b2ee69", "suite": "utils_tests.test_text", "exit": 0, "tests": 20, "passed": true}
+{"base": "c1257350ca118868bdfc867926dffad38b215162", "suite": "utils_tests.test_text", "exit": 0, "tests": 20, "passed": true}
+{"base": "cc9df52666b90e2e6fdebd2213493c1c396e804a", "suite": "utils_tests.test_text", "exit": 0, "tests": 20, "passed": true}
+{"base": "aa74c4083e047473ac385753e047e075e8f04890", "suite": "utils_tests.test_text", "exit": 0, "tests": 20, "passed": true}
+{"base": "500bd42b96fb2c668fb4e4d218869982b97fa552", "suite": "utils_tests.test_html", "exit": 1, "tests": 24, "passed": false}
+{"base": "0bff53b4138d8c6009e9040dbb8916a1271a68d7", "suite": "utils_tests.test_html", "exit": 1, "tests": 24, "passed": false}
+{"base": "4b2b4bf0ac2707dc9c4d51cabfa72168eaea95fe", "suite": "utils_tests.test_http", "exit": 0, "tests": 48, "passed": true}
+{"base": "d338c2243fa0786225e056c5d7003f7ad67d44de", "suite": "utils_tests.test_http", "exit": 0, "tests": 48, "passed": true}
+{"base": "0a341125d1f6ea8e5e80522a98725f906fb08350", "suite": "utils_tests.test_encoding", "exit": 0, "tests": 17, "passed": true}
+{"base": "12c1557060fc94fe5e1fbddc4578a4e29d38f77c", "suite": "utils_tests.test_http", "exit": 0, "tests": 48, "passed": true}

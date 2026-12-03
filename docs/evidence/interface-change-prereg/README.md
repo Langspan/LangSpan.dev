@@ -239,4 +239,6 @@ Publish all results and every attempt row regardless of outcome. Open a follow-u
 
 ## Amendments
 
-None. This document is the initial frozen pre-registration committed before any `#967` run.
+The initial pre-registration above is preserved. On 2 December 2026, before any agent trial, a [hand-written Django control](../interface-change-preflight/README.md) exposed an ambiguity in Check 1. On the isolated Task A tree, grade only the helper transformation and its contract. On the combined tree, grade both that transformation and the adapted consumer. The separate Task B solo oracle and combined reuse check still apply as specified.
+
+Before the first agent trial, require the assigned Django suite to pass on every unmodified base in the single recorded interpreter and dependency environment. Record failed preflights separately from agent attempts. If any base fails, stop before the matrix. Preserve the frozen tasks, tests, thresholds and repair budget.
