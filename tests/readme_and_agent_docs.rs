@@ -329,6 +329,140 @@ fn named_files_finds_backticked_paths_only() {
 }
 
 #[test]
+fn shared_instructions_preserve_each_named_review_principle() {
+    let standard = read("docs/engineering-standard.md");
+    let names: Vec<_> = standard
+        .lines()
+        .filter_map(|line| line.strip_prefix("| "))
+        .filter_map(|row| row.split_once(" | ").map(|(name, _)| name))
+        .collect();
+    for expected in [
+        "Coyote time",
+        "Hitstop",
+        "Impact frame",
+        "Perceived latency",
+        "Optimistic UI",
+        "Graceful degradation",
+        "Progressive disclosure",
+        "Information scent",
+        "Liveness",
+        "Deadlock freedom",
+        "Linearizability",
+        "Vacuous truth",
+    ] {
+        assert_eq!(
+            names.iter().filter(|&&name| name == expected).count(),
+            1,
+            "{expected}"
+        );
+    }
+
+    let shared = read("AGENTS.md");
+    for path in ["docs/engineering.md", "docs/engineering-standard.md"] {
+        assert!(shared.contains(&format!("]({path})")), "missing {path}");
+    }
+    assert!(read("CLAUDE.md").lines().any(|line| line == "@AGENTS.md"));
+}
+
+#[test]
+fn ambitious_practices_and_original_prompts_reach_agents_and_reviewers() {
+    let shared = read("AGENTS.md");
+    let standard = read("docs/engineering-standard.md");
+    for term in [
+        "Ambitious objectives",
+        "Hill climbing",
+        "Empirical verification",
+        "Adversarial verification",
+        "Research persistence",
+        "First-principles investigation",
+        "Constraint preservation",
+        "Make this 100× faster.",
+        "Delete half the codebase without breaking anything.",
+        "Turn every bug we’ve ever fixed into a property test.",
+        "Find all implicit invariants. Formally prove them or find counterexamples.",
+    ] {
+        assert!(
+            shared.contains(term),
+            "missing from agent instructions: {term}"
+        );
+        assert!(
+            standard.contains(term),
+            "missing from engineering standard: {term}"
+        );
+    }
+}
+
+#[test]
+fn each_review_group_and_stretch_target_has_an_application() {
+    let standard = read("docs/engineering-standard.md");
+    for group in [
+        "Product experience",
+        "Systems correctness",
+        "Engineering assurance",
+        "Ambitious execution",
+        "Interface design",
+        "Product communication",
+    ] {
+        assert!(
+            standard.contains(&format!("**{group}**")),
+            "missing group: {group}"
+        );
+    }
+    let practice = read("docs/engineering.md");
+    for area in [
+        "CI/CD",
+        "Hook performance",
+        "Coordination",
+        "Reliability",
+        "Storage",
+        "Review",
+        "TUI",
+        "Onboarding",
+        "Architecture",
+    ] {
+        let prefix = format!("| {area} | ");
+        let row = practice
+            .lines()
+            .find(|line| line.starts_with(&prefix))
+            .unwrap_or("");
+        let cells: Vec<_> = row.trim_matches('|').split('|').map(str::trim).collect();
+        assert!(
+            matches!(cells.as_slice(), [_, target, proof] if !target.is_empty() && !proof.is_empty()),
+            "{area} requires both a target and a measurement"
+        );
+    }
+}
+
+#[test]
+fn agents_can_find_each_review_practice_and_terminal_standard() {
+    let practice = read("docs/engineering.md");
+    for name in [
+        "Risk-based review",
+        "Fresh-context review",
+        "Review convergence",
+        "Incremental review",
+        "Evidence-bound verification",
+        "Regression capture",
+        "Independent verification",
+        "Human accountability",
+        "Outcome-driven engineering",
+    ] {
+        assert!(practice.contains(&format!("**{name}.**")), "missing {name}");
+    }
+    let standard = read("docs/engineering-standard.md");
+    for name in [
+        "TUI-first",
+        "Keyboard-first",
+        "Attention-first",
+        "Causal storytelling",
+        "Purposeful motion",
+        "Authentic demonstrations",
+    ] {
+        assert!(standard.contains(&format!("**{name}.**")), "missing {name}");
+    }
+}
+
+#[test]
 fn every_rule_in_the_engineering_standard_names_a_check_that_exists() {
     let standard = read("docs/engineering-standard.md");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

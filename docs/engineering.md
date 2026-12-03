@@ -73,6 +73,38 @@ The [engineering standard](engineering-standard.md) says what each principle mea
 - A timing test bounds only what load cannot shorten, with its limit far from the wrong value.
 - Benchmarks keep one row per item per run before aggregating, and keep failed and timed-out runs.
 
+## Stretch targets
+
+These are aspirational LangSpan targets. Establish a measured baseline before reporting progress. Follow the [seven ambitious execution practices](engineering-standard.md#ambitious-goals-and-empirical-verification). Preserve the authorized scope, budget and assurance depth.
+
+| Area | Target | Baseline and proof |
+| --- | --- | --- |
+| CI/CD | Build, verify and land in under 60 seconds. | Time submission through confirmed integration. Include queue time, required checks and failed attempts. Report cold and warm runs separately. |
+| Hook performance | Sub-millisecond p99 for common admission. | Freeze request mix, concurrency, store size and durability. Time the whole supported hook path and coordinator portion separately. Report p50, p95, p99 and timeouts. |
+| Coordination | Support 100 concurrent agents without starving independent work. | Mix conflicting and independent tasks across 100 active sessions. State fairness assumptions, define a wait bound and verify progress for every eligible independent task. |
+| Reliability | Convert every historical reproducible regression into executable evidence. | Inventory issues, commits, rollbacks and CI failures over a declared range. Count covered defects over all reproducible defects. Retain gaps and red/green demonstrations. |
+| Storage | Eliminate unbounded growth and avoidable database contention. | Exercise sustained writes, retention, compaction, restart and replay. Report growth per operation, retained history and lock waits. State the retention assumptions behind any bound. |
+| Review | Reduce human review effort by 90% without increasing escaped defects. | Compare hands-on reviewer minutes on matched accepted changes. Fix defect severity definitions and the follow-up window in advance. Report sample size and uncertainty. |
+| TUI | Identify every actionable problem within five seconds and reach it within two interactions. | Enumerate actionable states. Give independent reviewers seeded cases in a fresh terminal. Record time, inputs, misses and accessibility conditions for each case. |
+| Onboarding | Connect an agent and demonstrate verified coordination in under 60 seconds. | Time a documented clean setup to a real native event and observed coordination outcome. Record configuration written, hook received and MCP call answered separately. |
+| Architecture | Remove unnecessary code while preserving every supported contract. | Inventory contracts first. Compare production code size, observable outputs, denials and native-host behavior on the same fixtures. |
+
+Before experimenting, record the population, timing boundaries, environment, resource budget, baseline and protected constraints. Keep failed, skipped, timed-out and abandoned attempts visible. Report denominators and distributions. If the method or population changes, version it and repeat the baseline. Distinguish an accepted change from a verified release.
+
+## Reviewing agent changes
+
+Use the named principles and acceptance criteria in the [engineering standard](engineering-standard.md) when reviewing a change.
+
+- **Risk-based review.** Start with what a failure could affect. A copy change may need only a rendered check. A change to write admission, update delivery or CI needs failure-path tests and the human review required by repository policy.
+- **Fresh-context review.** For a nontrivial change, give an independent reviewer the requirement, candidate diff and evidence. Have them record their first concern and a counterexample before reading the implementer's rationale.
+- **Review convergence.** Follow the [review policy](development-process.md#review) for P2 findings after two rounds. Three automatic review-and-fix cycles are the ceiling for other findings. Stop automatic fixes at that point. Reassess the design, the remaining findings and the tests before anyone starts another cycle.
+- **Incremental review.** On later passes, review the delta from the last reviewed commit and carry unresolved findings forward. Reopen an earlier area when the delta changes its assumptions.
+- **Evidence-bound verification.** Record the candidate tree, command, environment and observed result, including the number of executed, failed and skipped cases. Recheck the affected behavior when the candidate changes.
+- **Regression capture.** Turn each reproducible defect into a regression test. Demonstrate failure on the affected revision and success on the fix. Use a property test when the same failure spans a class of inputs or schedules.
+- **Independent verification.** Use an executable test with an independent expected result. Inject a fault to exercise recovery, introduce a mutation to check that a test detects it, or use bounded model checking for concurrency. State the bounds and remaining gaps. Agreement between agents supplies no proof.
+- **Human accountability.** Record the accountable person and obtain any required human judgment or authorization on the candidate being landed. Agent approval cannot grant a workspace permission or replace a required human review.
+- **Outcome-driven engineering.** Measure work accepted against its requirements and verified for release. Retain abandoned attempts, repairs, elapsed team time and costs. Link the accepted change to the tested tree and release when claiming it shipped.
+
 ## Evidence
 - Every performance or cost number is measured, with the hardware, version and sample size, or it is labelled **Target**.
 - Never invent a number, a citation or a test result. Verify a source before citing it, and say so when one could not be reached.
