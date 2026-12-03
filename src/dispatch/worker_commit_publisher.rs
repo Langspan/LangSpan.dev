@@ -1454,14 +1454,13 @@ fn build_bound_commit(
             .map_err(|e| format!("cannot create temporary commit message file: {e}"))?;
         msg.write_all(cleaned_message.as_bytes())?;
     }
-    let sign = crate::git::run_with_env(
+    let sign = super::worker_commit_safety::optional_config(
         root,
         &["config", "--bool", "--get", "commit.gpgSign"],
-        &[],
         deadline,
         64,
-    )
-    .is_ok_and(|(status, value)| status.success() && value.trim_ascii() == b"true");
+    )?
+    .is_some_and(|value| value.trim_ascii() == b"true");
     let message_path = message_file.to_string_lossy().into_owned();
     let mut args = vec![
         "commit-tree",
@@ -2340,6 +2339,42 @@ mod tests {
         assert!(replayed.replayed, "{replayed:?}");
         assert_eq!(replayed.commit.as_deref(), Some(sha.as_str()));
         assert_eq!(fx.head(), sha);
+    }
+
+    #[test]
+    fn included_local_settings_and_invalid_signing_policy_stop_publication() {
+        let fx = LinkedFixture::new("config-scope");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let included = fx.base.join("included-config");
+        fs::write(&included, "[core]\n\tfsmonitor = true\n").unwrap();
+        run_git(
+            &fx.linked,
+            &[
+                "config",
+                "--local",
+                "include.path",
+                included.to_str().unwrap(),
+            ],
+        );
+        assert!(
+            check_repo_controlled_config(&fx.linked, deadline)
+                .unwrap_err()
+                .to_string()
+                .contains("fsmonitor")
+        );
+        run_git(
+            &fx.linked,
+            &["config", "--local", "commit.gpgSign", "invalid-boolean"],
+        );
+        assert!(
+            super::super::worker_commit_safety::optional_config(
+                &fx.linked,
+                &["config", "--bool", "--get", "commit.gpgSign"],
+                deadline,
+                64
+            )
+            .is_err()
+        );
     }
 
     #[cfg(unix)]

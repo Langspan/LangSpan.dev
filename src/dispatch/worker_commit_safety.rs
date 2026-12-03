@@ -35,20 +35,36 @@ pub(super) fn build_safe_prefix(root: &Path, deadline: Instant) -> Result<Vec<St
     Ok(prefix)
 }
 
+/// Git uses status 1 for an absent key. A timeout or configuration parse
+/// failure leaves the setting unknown and must stop a trusted publication.
+pub(super) fn optional_config(
+    root: &Path,
+    args: &[&str],
+    deadline: Instant,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, Error> {
+    let (status, bytes) = crate::git::run_with_env(root, args, &[], deadline, limit)?;
+    if status.success() {
+        return Ok(Some(bytes));
+    }
+    if status.code() == Some(1) {
+        return Ok(None);
+    }
+    Err(format!("cannot determine Git configuration ({status})").into())
+}
+
 /// Resolves the repository's effective hooks directory and refuses if any
 /// mandatory commit hook (`pre-commit`, `prepare-commit-msg`, `commit-msg`)
 /// exists as an executable file or symlink.
 pub(super) fn check_mandatory_hooks(root: &Path, deadline: Instant) -> Result<(), Error> {
-    let configured = crate::git::run_with_env(
+    let configured = optional_config(
         root,
         &["config", "--path", "--get", "core.hooksPath"],
-        &[],
         deadline,
         8192,
-    )
-    .ok()
-    .filter(|(status, _)| status.success())
-    .map(|(_, bytes)| String::from_utf8_lossy(&bytes).trim().to_owned())
+    )?
+    .map(|bytes| String::from_utf8(bytes).map(|s| s.trim().to_owned()))
+    .transpose()?
     .filter(|path| !path.is_empty());
 
     let hooks_dir = match configured {
@@ -104,65 +120,54 @@ pub(super) fn check_mandatory_hooks(root: &Path, deadline: Instant) -> Result<()
 /// filters, external diff/textconv tools, fsmonitor commands, or local signing
 /// programs.
 pub(super) fn check_repo_controlled_config(root: &Path, deadline: Instant) -> Result<(), Error> {
-    let mut scopes = vec!["--local"];
-    let worktree_cfg = crate::git::run_with_env(
+    let listing = crate::git::output(
         root,
-        &["config", "--bool", "--get", "extensions.worktreeConfig"],
-        &[],
+        &["config", "--includes", "--show-scope", "--null", "--list"],
         deadline,
-        64,
-    )
-    .is_ok_and(|(status, value)| status.success() && value.trim_ascii() == b"true");
-    if worktree_cfg {
-        scopes.push("--worktree");
-    }
-
-    for scope in scopes {
-        let (status, bytes) = crate::git::run_with_env(
-            root,
-            &["config", scope, "--null", "--list"],
-            &[],
-            deadline,
-            GIT_LIMIT,
-        )
-        .map_err(|e| format!("cannot inspect Git {scope} config: {e}"))?;
-        if !status.success() {
-            if scope == "--worktree" {
-                continue;
-            }
-            return Err(format!("cannot list Git {scope} config ({status})").into());
+        GIT_LIMIT,
+    )?;
+    let Some(listing) = listing.strip_suffix(&[0]) else {
+        return if listing.is_empty() {
+            Ok(())
+        } else {
+            Err("incomplete Git configuration".into())
+        };
+    };
+    let mut records = listing.split(|byte| *byte == 0);
+    while let Some(scope) = records.next() {
+        let record = records.next().ok_or("incomplete Git configuration entry")?;
+        if scope != b"local" && scope != b"worktree" {
+            continue;
         }
-        for record in bytes.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-            let entry = String::from_utf8_lossy(record);
-            let (key, value) = entry.split_once('\n').unwrap_or((entry.as_ref(), ""));
-            let trimmed = value.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if is_filter_exec_key(key) {
-                return Err(format!(
+        let entry = String::from_utf8_lossy(record);
+        let (key, value) = entry.split_once('\n').unwrap_or((entry.as_ref(), ""));
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if is_filter_exec_key(key) {
+            return Err(format!(
                     "repository-controlled Git filter `{key}` cannot run with the trusted writer's privileges (ADR 0062); nothing was committed"
                 )
                 .into());
-            }
-            if is_diff_exec_key(key) {
-                return Err(format!(
+        }
+        if is_diff_exec_key(key) {
+            return Err(format!(
                     "repository-controlled external diff tool `{key}` cannot run with the trusted writer's privileges (ADR 0062); nothing was committed"
                 )
                 .into());
-            }
-            if key == "core.fsmonitor" && !is_disabled_bool(trimmed) {
-                return Err(
+        }
+        if key == "core.fsmonitor" && !is_disabled_bool(trimmed) {
+            return Err(
                     "repository-controlled `core.fsmonitor` cannot run with the trusted writer's privileges (ADR 0062); nothing was committed"
                         .into(),
                 );
-            }
-            if is_gpg_program_key(key) {
-                return Err(format!(
+        }
+        if is_gpg_program_key(key) {
+            return Err(format!(
                     "repository-controlled signing program `{key}` cannot run with the trusted writer's privileges (ADR 0062); nothing was committed"
                 )
                 .into());
-            }
         }
     }
     Ok(())
@@ -216,9 +221,8 @@ pub(super) fn check_active_path_filters(
         let driver = value.as_ref();
         for suffix in ["clean", "smudge", "process"] {
             let key = format!("filter.{driver}.{suffix}");
-            let configured =
-                crate::git::run_with_env(root, &["config", "--get", &key], &[], deadline, 4096)
-                    .is_ok_and(|(status, val)| status.success() && !val.trim_ascii().is_empty());
+            let configured = optional_config(root, &["config", "--get", &key], deadline, 4096)?
+                .is_some_and(|value| !value.trim_ascii().is_empty());
             if configured {
                 return Err(format!(
                     "Git filter `{driver}` ({key}) applies to `{path}` and cannot run with the trusted writer's privileges (ADR 0062); nothing was committed"
