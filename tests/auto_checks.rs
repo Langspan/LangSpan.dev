@@ -17,7 +17,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -25,7 +24,6 @@ use std::{
 mod support;
 use support::git;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
 
 struct Fixture {
@@ -63,17 +61,21 @@ impl Fixture {
     }
     /// As `with_config`, with a debug build's idle limit in milliseconds
     /// (`LANGSPAN_TEST_IDLE_EXIT_MS`) and the daemon's log in `daemon.log`.
-    fn with_idle_exit(mut config_json: Value, idle_ms: Option<u64>) -> Self {
+    fn with_idle_exit(config_json: Value, idle_ms: Option<u64>) -> Self {
+        Self::with_timing(config_json, idle_ms, false)
+    }
+    fn with_timing(mut config_json: Value, idle_ms: Option<u64>, manual_clock: bool) -> Self {
         // Turning a check on is an owner grant: allowed as its owner would.
         config_json["owner_grants"] = json!(true);
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-auto-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
+        // A previous interrupted test can leave the same PID's first slot.
+        let base = loop {
+            let path = support::scratch_path("auto");
+            match fs::create_dir(&path) {
+                Ok(()) => break path,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create test directory {}: {error}", path.display()),
+            }
+        };
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
@@ -96,6 +98,13 @@ impl Fixture {
             .arg(&state)
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        daemon.env_remove("LANGSPAN_TEST_AUTO_CHECK_CLOCK");
+        if manual_clock {
+            let clock = state.join("debounce-clock");
+            fs::write(&clock, "0").unwrap();
+            fs::set_permissions(&clock, fs::Permissions::from_mode(0o600)).unwrap();
+            daemon.env("LANGSPAN_TEST_AUTO_CHECK_CLOCK", "1");
+        }
         if let Some(ms) = idle_ms {
             daemon
                 .env("LANGSPAN_TEST_IDLE_EXIT_MS", ms.to_string())
@@ -557,7 +566,6 @@ fn stops(pid: i32) -> bool {
 /// Appends a line to the log named by `$0`, prints a failure and exits 3.
 const FAILING: &str =
     r#"echo run >> "$0"; echo "running 2 tests"; echo "assertion failed: left == right"; exit 3"#;
-const FAILING_SLOWLY: &str = r#"echo run >> "$0"; sleep 1; echo "assertion failed"; exit 3"#;
 
 #[test]
 fn with_the_automatic_check_off_nothing_runs_after_a_batch_of_writes() {
@@ -625,37 +633,58 @@ fn a_batch_of_writes_runs_one_check_on_that_exact_tree_and_its_failure_is_delive
     });
 }
 
-/// Slow (about 13 s): the 5 s debounce must stay far longer than the gaps
-/// in a burst on a loaded machine, and the test then watches for a second
-/// run for longer than the debounce.
+#[cfg(debug_assertions)]
 #[test]
 fn slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left() {
-    // Far longer than the gaps between the three batches below.
-    let f = Fixture::new(5000);
-    // It logs as it starts and then takes a second, so a run started
-    // before the burst ended would be seen, stopped, as an extra line.
-    f.enable(60, FAILING_SLOWLY);
-    for (n, content) in ["one\n", "two\n", "three\n"].into_iter().enumerate() {
-        f.write_batch(&format!("call-{n}"), content);
-        // Longer than a snapshot of this checkout takes, so a check started
-        // at the first batch would see the next one change its tree.
-        support::holds_for(
-            "no check started during the burst",
-            Duration::from_millis(400),
-            || f.log_lines().is_empty(),
+    let f = Fixture::with_timing(json!({ "auto_check_debounce_ms": 100 }), None, true);
+    let clock = f.state_dir().join("debounce-clock");
+    let advance = |tick: u64| {
+        let next = clock.with_extension("next");
+        fs::write(&next, tick.to_string()).unwrap();
+        fs::set_permissions(&next, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::rename(next, &clock).unwrap();
+    };
+    // Know that the worker processed this time and these batches before
+    // counting starts. A later cancellation still counts as a start.
+    let observed = |tick, batches, starts: u64| {
+        let prefix = format!("{tick} {batches} ");
+        let actual: u64 = support::wait_for(
+            "automatic check scheduler",
+            support::DAEMON_START_HANG,
+            || {
+                let seen = fs::read_to_string(clock.with_extension("seen")).unwrap_or_default();
+                seen.strip_prefix(&prefix)
+                    .and_then(|n| n.parse().ok())
+                    .ok_or(seen)
+            },
         );
-    }
+        assert_eq!(actual, starts, "at {tick} ms after {batches} batches");
+    };
+    f.enable(60, FAILING);
+    f.write_batch("call-1", "one\n");
+    observed(0, 1, 0);
+    advance(60);
+    f.write_batch("call-2", "two\n");
+    observed(60, 2, 0);
+    advance(110);
+    observed(110, 2, 0);
+    f.write_batch("call-3", "three\n");
+    observed(110, 3, 0);
     let tree = f.tree();
+    // The earlier deadlines (100 and 160) have passed; the final one is 210.
+    advance(209);
+    observed(209, 3, 0);
+    assert!(f.log_lines().is_empty());
+    advance(210);
+    observed(210, 3, 1);
     let checks = f.wait_for_checks(1);
     assert_eq!(checks[0].tree_oid, tree);
-    // Longer than the debounce, so a run the burst started late would show.
-    support::holds_for("one burst, one run", Duration::from_millis(5500), || {
-        f.log_lines() == ["run"]
-    });
+    assert_eq!(checks[0].result, CheckResult::Failed { exit_code: 3 });
+    advance(500);
+    observed(500, 3, 1);
+    assert_eq!(f.log_lines(), ["run"]);
     assert_eq!(f.checks().len(), 1);
-    // The result reaches the session at its next batch, mid-turn.
-    // The result reaches the session at its next briefing point, mid-turn:
-    // here the completed call before the next batch.
+    // The result reaches the session at its next briefing point, mid-turn.
     let next = f.write_batch("call-9", "four\n");
     let context = next
         .context()
@@ -936,15 +965,19 @@ fn a_command_that_looks_like_it_holds_a_secret_is_refused() {
 
 #[test]
 fn a_check_that_changes_the_tree_itself_is_recorded_inconclusive_and_said_so() {
-    // The tree is taken here, well inside the debounce, before the check
-    // starts and adds its file.
-    let f = Fixture::new(3000);
+    let f = Fixture::new(50);
+    // The check can start during the batch hook. Let it change the tree
+    // only after that hook returned and we captured the input revision.
     f.enable(
         60,
-        r#"echo run >> "$0"; echo generated > generated.txt; exit 0"#,
+        concat!(
+            r#"echo run >> "$0"; while [ ! -f "$0.release" ]; do sleep 0.02; done; "#,
+            "echo generated > generated.txt"
+        ),
     );
     f.write_batch("call-1", "one\n");
     let tree = f.tree();
+    fs::write(f.base.join("runs.log.release"), "").unwrap();
     let checks = f.wait_for_checks(1);
     assert_eq!(checks[0].result, CheckResult::Inconclusive {});
     assert_eq!(checks[0].tree_oid, tree, "the tree it started on");
@@ -953,8 +986,47 @@ fn a_check_that_changes_the_tree_itself_is_recorded_inconclusive_and_said_so() {
         Duration::from_millis(1000),
         || f.log_lines() == ["run"],
     );
-    let context = f.prompt("p1").context().expect("delivered");
+    let session = format!("claude-code.{ALICE}");
+    assert!(
+        f.state().check_notices()[&session]
+            .iter()
+            .any(|n| n.check_id == checks[0].check_id)
+    );
+    // A timed-out prompt asks for redelivery. Keep its original identity.
+    let prompt = |id| {
+        let mut reply = f.prompt(id);
+        for _ in 0..4 {
+            if reply.coverage != "timeout" {
+                break;
+            }
+            reply = f.prompt(id);
+        }
+        reply
+    };
+    let reply = prompt("p1");
+    let context = reply.context().unwrap_or_else(|| {
+        panic!(
+            "no inconclusive notice: {} ({})",
+            reply.coverage, reply.detail
+        )
+    });
     assert!(context.contains("was inconclusive"), "{context}");
+    let later = prompt("p2");
+    assert!(
+        matches!(
+            later.coverage.as_str(),
+            "no_briefing" | "briefed" | "code_briefed"
+        ),
+        "{}: {}",
+        later.coverage,
+        later.detail
+    );
+    assert!(
+        !later
+            .context()
+            .unwrap_or_default()
+            .contains("was inconclusive")
+    );
 }
 
 /// A `cargo test`-shaped program that fails on a schedule: its runs are

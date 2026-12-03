@@ -101,6 +101,22 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  Run a command and record its result for the exact
                                  working tree it ran on
   check status WORKSPACE         Which recorded results apply to the tree as it is now
+  review [--since REV] [--to REV] [--root DIR] [--workspace ID]
+                                 Read-only local comparison between a reviewed revision
+                                 (default: the last review handoff) and the current
+                                 candidate (default: the working tree). Shows commit
+                                 and tree identity, per-step deltas, tree-bound checks
+                                 (including failed runs), missing evidence, the last
+                                 reviewer handoff and unresolved concerns
+  review handoff --summary TEXT [--checking-for TEXT] [--unverified TEXT]
+                 [--concern TEXT]... [--rev REV] [--root DIR]
+                                 Record a short local review handoff bound to REV
+                                 (default: current working tree) and append explicit
+                                 unresolved concerns while carrying earlier ones forward
+  review resolve CONCERN_ID --disposition addressed|accepted|dismissed
+                 (--evidence TEXT | --note TEXT) [--root DIR]
+                                 Mark a recorded review concern resolved with an
+                                 explicit reviewer disposition and evidence or a note
   check auto WORKSPACE --name NAME [--timeout-s N] -- COMMAND... | --off
                                  Off by default. When on, the daemon runs COMMAND after
                                  a session's batch of writes (Claude Code PostToolBatch,

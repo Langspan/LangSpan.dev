@@ -117,6 +117,14 @@ LangSpan can tell. Which host sandboxes can reach the socket, and which can
 write the state directory, has not been tested with a real sandboxed host run
 and is open evidence.
 
+A checkout report's optional finish time uses the local, sleep-inclusive
+boot clock. Its claimed send time must have occurred by the daemon's
+processing time, and its counted run must fit after boot. The existing
+two-hour duration cap, generation, branch and HEAD checks still govern
+attribution. A same-user client can misreport its timing, just as it can
+misreport the relative age. A checkout attribution is advisory and grants
+no write permission.
+
 ## The Windows named pipe
 
 [ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator

@@ -10,6 +10,14 @@ a session's writes; flaky tests; and worked examples.
 ([start the coordinator](start-the-coordinator.md)) and a registered
 workspace.
 
+## Compare revisions during review
+
+Run `langspan review --since REV` to compare a reviewed commit with the current working tree. To compare two commits, add `--to REV`. The output identifies commits and trees separately, lists files changed at each step, and shows which observed checks ran on the candidate tree. A docs-only commit can change the tree. A rewritten commit can retain it. If the history exceeds 64 commits, the comparison shows the net change between the two endpoints.
+
+Use `langspan review handoff --summary TEXT --checking-for TEXT --concern TEXT` to leave a concern for the next reviewer. A later `langspan review` carries that concern forward. Record a disposition with `langspan review resolve C1 --disposition addressed --evidence TEXT`, using the identifier from the review. Concerns and handoffs stay in the local state directory.
+
+Historical check coverage depends on retained coordinator events. The view reads up to 20 pages within the latest 20,000 event sequence numbers and reports missing coverage. A fresh state directory has no local checks for earlier reviews. See the [retained two-reviewer trial](../evidence/review-delta.md).
+
 ## Check a tree
 
 The CLI implements `check run`, `check status`, `integrate check`, and `land`.

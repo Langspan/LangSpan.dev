@@ -719,6 +719,7 @@ fn decide_checked(
             to_head,
             ran_ms,
             finished_ago_ms,
+            finished_clock_ms,
             files_unchanged,
         } => observation::decide_observe_checkout_run(
             state,
@@ -728,6 +729,7 @@ fn decide_checked(
             to_head,
             ran_ms,
             finished_ago_ms,
+            finished_clock_ms,
             files_unchanged,
             request_id,
             now_ms,

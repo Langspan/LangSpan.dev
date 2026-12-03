@@ -50,6 +50,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("briefing_outcomes", None),
     ("build_errors", None),
     ("chained_events", None),
+    ("checkout_clock", None),
     ("collision_resolve", None),
     ("collisions", None),
     ("composition_table", None),
@@ -851,6 +852,13 @@ pub fn fits(version: u16, command: &Command) -> bool {
 /// (issue #213). A hook's briefing is asked of a daemon without
 /// `confirmed_briefings` as before: told when decided (issue #531).
 pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
+    if let Command::ObserveCheckoutRun {
+        finished_clock_ms, ..
+    } = command
+        && !granted.has("checkout_clock")
+    {
+        *finished_clock_ms = None;
+    }
     if let Command::Brief {
         confirm_inflight, ..
     } = command

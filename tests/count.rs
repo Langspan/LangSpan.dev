@@ -105,25 +105,35 @@ impl World {
         assert_eq!(code, 0, "{out}{err}");
         serde_json::from_str(&out).unwrap()
     }
-    fn hook(&self, event: Value) -> Value {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "app", "--root"])
-            .arg(self.work())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        serde_json::from_slice(&output.stdout).unwrap_or(Value::Null)
+    fn hook(&self, event: Value) -> (Value, Value) {
+        // A timed-out hook fails open. Redeliver that exact event so the
+        // count fixture only records the intended admissions and refusals.
+        let mut retries_left = 4;
+        loop {
+            let output = support::hook_call(
+                &self.state(),
+                "claude-code",
+                "app",
+                &self.work(),
+                &["--budget-ms", "4000"],
+                &event,
+            );
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(output.status.success(), "{stderr}");
+            let diagnostic: Value =
+                serde_json::from_str(stderr.lines().last().unwrap_or("")).expect(&stderr);
+            if diagnostic["coverage"] == "timeout" && retries_left > 0 {
+                retries_left -= 1;
+                continue;
+            }
+            assert_ne!(diagnostic["coverage"], "timeout", "{diagnostic}");
+            let reply = if output.stdout.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_slice(&output.stdout).unwrap()
+            };
+            return (reply, diagnostic);
+        }
     }
     fn started(&self, session: &str) {
         self.hook(json!({
@@ -137,18 +147,27 @@ impl World {
     fn write(&self, session: &str, call: &str, file: &str, stage: &str) -> bool {
         let path = self.work().join(file);
         if stage == "PreToolUse" && path.is_file() {
-            self.hook(json!({
+            let (_, read) = self.hook(json!({
                 "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
                 "tool_name": "Read", "tool_use_id": format!("{call}-read"),
                 "tool_input": {"file_path": path},
             }));
+            assert_eq!(read["coverage"], "read_recorded", "{read}");
         }
-        let reply = self.hook(json!({
+        let (reply, diagnostic) = self.hook(json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": stage,
             "tool_name": "Write", "tool_use_id": call,
             "tool_input": {"file_path": path, "content": "x"},
         }));
-        reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+        let denied = reply["hookSpecificOutput"]["permissionDecision"] == "deny";
+        let expected = match (stage, denied) {
+            ("PreToolUse", true) => "denied",
+            ("PreToolUse", false) => "admitted",
+            ("PostToolUse", _) => "observed",
+            _ => panic!("unexpected Write stage {stage}"),
+        };
+        assert_eq!(diagnostic["coverage"], expected, "{diagnostic}");
+        denied
     }
     /// Start the local page; its port and token.
     fn dashboard(&mut self) -> (u16, String) {

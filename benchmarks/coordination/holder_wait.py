@@ -22,6 +22,7 @@ the harness itself. Stand-in runs are not results.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
@@ -55,9 +56,6 @@ TASK = (
     "with the comment `# {why}` above it. Keep every other setting, including any the other session adds. "
     "Do not change any other file, and do not commit. No person will answer questions during this session.\n"
 )
-# The stand-in's hold: how long its first session keeps its admission open,
-# as a write waiting at a permission prompt would.
-STANDIN_HOLD_S = 0.4
 STANDIN_RETRIES = 3
 # Between a refusal and the stand-in's retry, as an agent takes a turn.
 STANDIN_TURN_S = 0.2
@@ -143,11 +141,25 @@ class Hook:
                 "tool_response": {"filePath": tool_input.get("file_path")}}
 
 
-def standin_session(hook, index, hold, log):
+def wait_for_contender(hook, deadline):
+    # Each run has an isolated coordinator and just one pair. Its dashboard
+    # exposes the conflict receipt while the second hook is still waiting.
+    query = json.dumps({"version": 10, "request_id": "read", "command": {"op": "dashboard"}})
+    while time.monotonic() < deadline:
+        reply = json.loads(driver.langspan_cli(hook.langspan, hook.state_dir, "request", query, "--json"))
+        if reply["outcome"]["dashboard"]["denials"]["conflicts"]:
+            return
+        time.sleep(0.02)
+    raise TimeoutError("the second stand-in never met the first stand-in's admission")
+
+
+def standin_session(hook, index, admitted, deadline, log):
     """Read the file, then write it with this session's setting added. A
     refusal is followed by a fresh read and a retry, at most
     STANDIN_RETRIES times; then the session stops."""
     session = "00000000-0000-4000-8000-%012d" % index
+    if index == 2 and not admitted.wait(max(0, deadline - time.monotonic())):
+        raise TimeoutError("the first stand-in never acquired its admission")
     path = hook.checkout / SETTINGS
     key, value, why = SETTINGS_ADDED[index - 1]
     for attempt in range(STANDIN_RETRIES + 1):
@@ -160,8 +172,9 @@ def standin_session(hook, index, hold, log):
         coverage = hook.run(hook.event(session, call, "PreToolUse", "Write", tool_input))
         log.append({"session": index, "attempt": attempt, "coverage": coverage})
         if coverage == "admitted":
-            if hold:
-                time.sleep(STANDIN_HOLD_S)
+            if index == 1:
+                admitted.set()
+                wait_for_contender(hook, deadline)
             # The host writes what the tool was given, as Claude Code's
             # Write does, over whatever is on disk now.
             path.write_text(content, encoding="utf-8")
@@ -175,11 +188,12 @@ def standin_session(hook, index, hold, log):
 def run_standin(langspan, state_dir, checkout, time_limit):
     hook = Hook(langspan, state_dir, checkout)
     log = []
-    first = threading.Thread(target=standin_session, args=(hook, 1, True, log))
-    first.start()
-    time.sleep(STANDIN_HOLD_S / 4)
-    standin_session(hook, 2, False, log)
-    first.join(time_limit)
+    admitted = threading.Event()
+    deadline = time.monotonic() + min(30, time_limit)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        second = pool.submit(standin_session, hook, 2, admitted, deadline, log)
+        standin_session(hook, 1, admitted, deadline, log)
+        second.result()
     return [{"session": 1, "exit": 0}, {"session": 2, "exit": 0}], log
 
 

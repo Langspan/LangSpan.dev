@@ -110,7 +110,7 @@ Setup ends on two lines. The first, how to work, is also the line
 
 ```text
 Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.
-Watch agent activity with langspan dashboard --open.
+Watch agent activity with langspan live.
 ```
 
 To give each agent its own worktree instead, see
