@@ -42,11 +42,7 @@ use std::{
 mod receipts;
 use receipts::{discard_unpublished, read_receipts, save_receipt};
 
-const RECEIPTS_DIR: &str = "dispatch/worker-commit-receipts";
 const LOCKS_DIR: &str = "dispatch/publish-locks";
-const RECEIPT_VERSION: u32 = 1;
-const MAX_RECEIPTS_PER_JOB: usize = 512;
-const RECEIPT_FILE_LIMIT: u64 = 256 << 10;
 const MAX_REQUEST_ID_BYTES: usize = 128;
 const MAX_MESSAGE_BYTES: usize = 64 << 10;
 const MAX_REQUEST_PATHS: usize = 256;
@@ -269,24 +265,6 @@ struct ReceiptRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     expected_parent: Option<String>,
     recorded_at_ms: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReceiptFile {
-    version: u32,
-    job_id: String,
-    receipts: BTreeMap<String, ReceiptRecord>,
-}
-
-impl ReceiptFile {
-    fn empty(job_id: &str) -> Self {
-        Self {
-            version: RECEIPT_VERSION,
-            job_id: job_id.to_owned(),
-            receipts: BTreeMap::new(),
-        }
-    }
 }
 
 struct TempCleanup(Vec<PathBuf>);

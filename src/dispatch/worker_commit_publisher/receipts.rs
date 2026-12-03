@@ -1,10 +1,31 @@
 //! Private, synchronized write-ahead and final worker-commit receipts.
-use super::{
-    MAX_RECEIPTS_PER_JOB, RECEIPT_FILE_LIMIT, RECEIPT_VERSION, RECEIPTS_DIR, ReceiptFile,
-    ReceiptRecord,
-};
+use super::ReceiptRecord;
 use crate::{Error, local};
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::Path};
+
+const RECEIPTS_DIR: &str = "dispatch/worker-commit-receipts";
+const RECEIPT_VERSION: u32 = 1;
+const MAX_RECEIPTS_PER_JOB: usize = 512;
+const RECEIPT_FILE_LIMIT: u64 = 256 << 10;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReceiptFile {
+    version: u32,
+    job_id: String,
+    pub(super) receipts: BTreeMap<String, ReceiptRecord>,
+}
+
+impl ReceiptFile {
+    fn empty(job_id: &str) -> Self {
+        Self {
+            version: RECEIPT_VERSION,
+            job_id: job_id.to_owned(),
+            receipts: BTreeMap::new(),
+        }
+    }
+}
 
 pub(super) fn read_receipts(state_dir: &Path, job_id: &str) -> Result<ReceiptFile, Error> {
     let dir = state_dir.join(RECEIPTS_DIR);
