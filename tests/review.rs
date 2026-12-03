@@ -164,7 +164,7 @@ fn replay_1066_identifies_both_deltas_and_retains_earlier_tree_check_identity() 
         "{human}"
     );
     assert!(
-        human.contains(&format!("no check recorded for candidate tree {docs_tree}")),
+        human.contains(&format!("no check found for candidate tree {docs_tree}")),
         "{human}"
     );
 
@@ -620,4 +620,42 @@ fn concurrent_review_handoffs_and_resolutions_lose_no_concerns_or_dispositions()
         BTreeSet::from(["C1", "C2", "C3", "C4", "C5", "C6"]),
         "every concern ID C1..=C6 must be unique and preserved"
     );
+}
+
+#[test]
+fn long_review_history_includes_the_actual_candidate_delta() {
+    let fx = ReviewFixture::new("rev-long");
+    let (base, _) = fx.commit_file("source", "base", "base");
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut commits = String::new();
+    for n in 0..64 {
+        let parent = if n == 0 {
+            format!("from {base}\n")
+        } else {
+            String::new()
+        };
+        commits.push_str(&format!("commit refs/heads/main\ncommitter Test <test@example.org> {n} +0000\ndata 4\nstep\n{parent}\n"));
+    }
+    let mut import = Command::new("git")
+        .current_dir(&fx.repo)
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    import
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(commits.as_bytes())
+        .unwrap();
+    assert!(import.wait().unwrap().success());
+    let (head, tree) = fx.commit_file("source", "candidate", "candidate only change");
+    let json = fx.cli_json(&["review", "--since", &base, "--root", root_str(&fx.repo)]);
+    assert_eq!(json["steps_truncated"], true);
+    let last = json["deltas"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["to_commit"], head);
+    assert_eq!(last["to_tree"], tree);
+    assert_eq!(last["files"][0]["path"], "source");
 }

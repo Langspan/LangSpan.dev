@@ -175,6 +175,9 @@ fn format_candidate(out: &mut String, candidate: &CandidateState) {
 
 fn format_deltas(out: &mut String, deltas: &[DeltaStep], steps_truncated: bool) {
     let _ = writeln!(out, "\nDeltas:");
+    if steps_truncated {
+        let _ = writeln!(out, "  More than 64 commits. Showing the net tree change.");
+    }
     if deltas.is_empty() {
         let _ = writeln!(out, "  (none)");
         return;
@@ -213,9 +216,6 @@ fn format_deltas(out: &mut String, deltas: &[DeltaStep], steps_truncated: bool) 
             let more = step.total_files.saturating_sub(step.files.len());
             let _ = writeln!(out, "     ... and {more} more file(s)");
         }
-    }
-    if steps_truncated {
-        let _ = writeln!(out, "  (commit list truncated at 64 steps)");
     }
 }
 

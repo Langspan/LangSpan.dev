@@ -32,13 +32,35 @@ const EVENT_PAGE_LIMIT: u32 = 1000;
 /// Reads historical `CheckRecorded` events from the coordinator so a failed
 /// run that a later rerun of the same check name replaced in `State::checks`
 /// still appears in the review comparison.
-fn event_log_checks(state_dir: &Path, workspaces: &BTreeSet<&str>) -> Vec<CheckRecord> {
+fn event_log_checks(
+    state_dir: &Path,
+    workspaces: &BTreeSet<&str>,
+    missing: &mut Vec<String>,
+) -> Vec<CheckRecord> {
     let mut records = Vec::new();
     if workspaces.is_empty() {
         return records;
     }
-    let mut after = 0u64;
+    let bounds = crate::store::EventReader::open(&state_dir.join("state.sqlite3"))
+        .and_then(|reader| reader.kept());
+    let (first, head) = match bounds {
+        Ok(bounds) => bounds,
+        Err(error) => {
+            missing.push(format!("Historical check coverage is unavailable: {error}"));
+            return records;
+        }
+    };
+    let mut after = head.saturating_sub(u64::from(EVENT_PAGE_LIMIT) * MAX_EVENT_PAGES as u64);
+    if first > 1 || after >= first && first > 0 {
+        missing.push(format!(
+            "Earlier check history is outside this review. Coverage starts at event {}.",
+            first.max(after + 1)
+        ));
+    }
     for _ in 0..MAX_EVENT_PAGES {
+        if after >= head {
+            break;
+        }
         let request = Request::new(
             "read",
             Command::Events {
@@ -52,18 +74,23 @@ fn event_log_checks(state_dir: &Path, workspaces: &BTreeSet<&str>) -> Vec<CheckR
         let Outcome::Events { events } = response.outcome else {
             break;
         };
-        let count = events.len();
+        if events.is_empty() {
+            break;
+        }
         for recorded in events {
             after = recorded.seq;
-            if let Event::CheckRecorded { check, .. } = recorded.event
+            if after <= head
+                && let Event::CheckRecorded { check, .. } = recorded.event
                 && workspaces.contains(check.workspace_id.as_str())
             {
                 records.push(check);
             }
         }
-        if count < EVENT_PAGE_LIMIT as usize {
-            break;
-        }
+    }
+    if after < head {
+        missing.push(format!(
+            "Historical check coverage is incomplete after event {after} of {head}."
+        ));
     }
     records
 }
@@ -229,7 +256,7 @@ fn collect_checks_and_handoffs(
             }
         }
     }
-    for record in &event_log_checks(state_dir, &workspace_set) {
+    for record in &event_log_checks(state_dir, &workspace_set, missing) {
         push_check(record);
     }
 
@@ -247,7 +274,7 @@ fn collect_checks_and_handoffs(
         && !workspaces.is_empty()
         && !checks.iter().any(|check| check.applies_to_candidate)
     {
-        missing.push(format!("no check recorded for candidate tree {cand_tree}"));
+        missing.push(format!("no check found for candidate tree {cand_tree}"));
     }
 
     (

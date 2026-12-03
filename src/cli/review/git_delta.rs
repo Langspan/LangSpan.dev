@@ -571,9 +571,9 @@ pub(super) fn classify_identity(
             tree_changed: Some(true),
             has_uncommitted: dirty,
             summary: if dirty {
-                format!(
-                    "commit advanced ({commit_steps} commit step(s)) plus uncommitted working-tree changes"
-                )
+                "commit advanced with uncommitted working-tree changes".into()
+            } else if commit_steps == 0 {
+                "commit advanced and tree changed".into()
             } else {
                 format!("commit advanced ({commit_steps} commit step(s)) and tree changed")
             },
@@ -639,10 +639,10 @@ fn commit_chain(
         256 * 1024,
     )?;
     let text = String::from_utf8(bytes).map_err(|_| "Git rev-list output is not UTF-8")?;
-    let mut oids: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
+    let oids: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
     let truncated = oids.len() > MAX_COMMIT_STEPS;
     if truncated {
-        oids.truncate(MAX_COMMIT_STEPS);
+        return Ok((Vec::new(), true));
     }
     let mut commits = Vec::with_capacity(oids.len());
     for oid in oids {
@@ -671,11 +671,13 @@ fn build_commit_deltas(
     let empty = BTreeSet::new();
     let mut revisions = Vec::new();
     let mut deltas = Vec::new();
+    let mut truncated = false;
     if let Some(base_c) = base_commit
         && base_c != head.commit_oid
         && ancestor == Some(true)
     {
-        let (chain, truncated) = commit_chain(root, base_c, &head.commit_oid, deadline)?;
+        let (chain, too_long) = commit_chain(root, base_c, &head.commit_oid, deadline)?;
+        truncated = too_long;
         let mut prev_commit = Some(base_c.to_owned());
         let mut prev_tree = base_tree.to_owned();
         let step_count = chain.len();
@@ -710,12 +712,14 @@ fn build_commit_deltas(
             prev_commit = Some(commit.commit_oid.clone());
             prev_tree = commit.tree_oid.clone();
         }
-        return Ok(CommitDeltaResult {
-            revisions,
-            deltas,
-            steps: step_count,
-            truncated,
-        });
+        if !truncated {
+            return Ok(CommitDeltaResult {
+                revisions,
+                deltas,
+                steps: step_count,
+                truncated,
+            });
+        }
     }
 
     if base_commit != Some(head.commit_oid.as_str()) {
@@ -752,7 +756,7 @@ fn build_commit_deltas(
         revisions,
         deltas,
         steps: 0,
-        truncated: false,
+        truncated,
     })
 }
 
