@@ -687,11 +687,23 @@ mod review_tests {
                 .unwrap()
                 .map(|e| e.unwrap().path())
                 .collect();
-            assert_eq!(entries.len(), 1);
-            let mode = std::fs::metadata(&entries[0]).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600);
+            assert_eq!(entries.len(), 2);
+            for entry in &entries {
+                let mode = std::fs::metadata(entry).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600, "expected 0600 on {}", entry.display());
+            }
+            let json_path = entries
+                .iter()
+                .find(|p| p.extension().and_then(|e| e.to_str()) == Some("json"))
+                .expect("review store json file");
+            assert!(
+                entries
+                    .iter()
+                    .any(|p| p.extension().and_then(|e| e.to_str()) == Some("lock")),
+                "expected per-repo lock file alongside store"
+            );
             // Corrupt store fails fast instead of silently resetting.
-            std::fs::write(&entries[0], b"{not valid json").unwrap();
+            std::fs::write(json_path, b"{not valid json").unwrap();
             assert!(load(&state_dir, &repo_common).is_err());
         }
 

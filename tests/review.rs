@@ -493,3 +493,131 @@ fn unresolved_concerns_carry_forward_until_explicit_disposition_with_evidence() 
         "inspected src/retry.rs diff and verified transient error test passes"
     );
 }
+
+#[test]
+fn concurrent_review_handoffs_and_resolutions_lose_no_concerns_or_dispositions() {
+    use std::collections::BTreeSet;
+    use std::process::Stdio;
+
+    let fx = ReviewFixture::new("review-concurrent-writers");
+    fx.commit_file("src/lib.rs", "pub fn a() -> i32 { 1 }\n", "base commit");
+    let root = fx.repo.to_str().unwrap().to_string();
+
+    // Seed two concerns C1 and C2 so concurrent processes can resolve them
+    // while other processes concurrently append new handoffs and concerns.
+    let seeded = fx.cli_json(&[
+        "review",
+        "handoff",
+        "--summary",
+        "initial review",
+        "--concern",
+        "seeded C1",
+        "--concern",
+        "seeded C2",
+        "--root",
+        &root,
+    ]);
+    assert_eq!(seeded["added_concerns"].as_array().unwrap().len(), 2);
+
+    let spawn = |args: Vec<String>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut cmd, &fx.home)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(&fx.state)
+            .args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        cmd.spawn().expect("spawn concurrent langspan review")
+    };
+
+    // Launch 4 concurrent `review handoff` processes and 2 concurrent
+    // `review resolve` processes simultaneously against the same repo store.
+    let mut children = Vec::new();
+    for idx in 1..=4usize {
+        children.push((
+            format!("handoff-{idx}"),
+            spawn(vec![
+                "review".into(),
+                "handoff".into(),
+                "--summary".into(),
+                format!("reviewer {idx} pass"),
+                "--concern".into(),
+                format!("parallel concern {idx}"),
+                "--root".into(),
+                root.clone(),
+                "--json".into(),
+            ]),
+        ));
+    }
+    for cid in ["C1", "C2"] {
+        children.push((
+            format!("resolve-{cid}"),
+            spawn(vec![
+                "review".into(),
+                "resolve".into(),
+                cid.into(),
+                "--disposition".into(),
+                "addressed".into(),
+                "--evidence".into(),
+                format!("verified {cid} concurrently"),
+                "--root".into(),
+                root.clone(),
+                "--json".into(),
+            ]),
+        ));
+    }
+
+    for (label, child) in children {
+        let out = child.wait_with_output().expect("wait for child");
+        assert!(
+            out.status.success(),
+            "{label} failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let view = fx.cli_json(&["review", "--root", &root]);
+    let unresolved = view["unresolved_concerns"].as_array().unwrap();
+    let resolved = view["resolved_concerns"].as_array().unwrap();
+
+    assert_eq!(
+        unresolved.len(),
+        4,
+        "all 4 concurrently added concerns must survive: {view}"
+    );
+    assert_eq!(
+        resolved.len(),
+        2,
+        "both concurrently recorded dispositions must survive: {view}"
+    );
+
+    let unresolved_texts: BTreeSet<&str> = unresolved
+        .iter()
+        .map(|c| c["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        unresolved_texts,
+        BTreeSet::from([
+            "parallel concern 1",
+            "parallel concern 2",
+            "parallel concern 3",
+            "parallel concern 4",
+        ])
+    );
+
+    let resolved_ids: BTreeSet<&str> = resolved.iter().map(|c| c["id"].as_str().unwrap()).collect();
+    assert_eq!(resolved_ids, BTreeSet::from(["C1", "C2"]));
+
+    let all_ids: BTreeSet<&str> = unresolved
+        .iter()
+        .chain(resolved.iter())
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        all_ids,
+        BTreeSet::from(["C1", "C2", "C3", "C4", "C5", "C6"]),
+        "every concern ID C1..=C6 must be unique and preserved"
+    );
+}
