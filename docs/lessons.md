@@ -27,18 +27,3 @@ Patterns from the owner's corrections, recorded so they don't repeat.
 ## 29 November 2026
 
 - **Test what output must do, not its wording.** Golden copies of the CLI's help, option table and outcome transcripts were re-pinned by nearly every feature (30 and 28 times in a week for the two largest), and with many agents landing at once each new command conflicted with the next. Check fields, counts, exit codes, ordering and structure instead, and keep byte-for-byte goldens for wire formats, stored schemas and replies to recorded host events, where the bytes are the contract.
-
-## 2 December 2026
-
-- **A staged transaction belongs to one connection.** A finish succeeds only after that connection's commit returns, or after that connection's transaction is found empty. An absent, expired or aborted transaction is an error. Other clients' commands wait, and they are not part of the transaction.
-- **Run external effects after the durable commit.** An automatic check, a scan, a pushed message or a refusal note from a command that is still staged does not survive an abort. An export or an import writes a file, so it stays off the batch.
-- **Count every commit a whole hook causes.** A counter that keeps only the batch commit hides the post-output confirmation. Keep issue #963 open while "at most one commit" and that confirmation are both required.
-- **A batched command is still a command.** It takes the same authorization and validation as a command on its own connection.
-
-## 3 December 2026
-
-- **A wait must not hold the actor.** The hook that is waiting for a lease is the one parked in front of the release. Pause that batch so other clients commit, and decide the admission again when the hook continues.
-- **Disposal aborts.** Session and batch cleanup that commit, including while unwinding, make a partial phase durable. Commit only after the phase completes; a drop discards the batch.
-- **Leave the content check as it is.** A pull request may end with a session link. It may not end with an agent-page link, and a file in the tree may not either. Don't add an exception so a footer will pass.
-- **Write a boolean as its value.** A `matches!(0, 0)` stand-in is not a flag. A commit hook is not a reason to hide it.
-- **Assert a boolean directly.** An empty batch is `assert!(!committed)`. Comparing the flag with a literal is the wrong form.

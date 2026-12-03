@@ -248,13 +248,6 @@ fn write_reply(
     state_dir: &std::path::Path,
     deadline: std::time::Instant,
 ) -> u8 {
-    if let Some(detail) = langspan::client::take_batch_failure() {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"error","event":"langspan_hook","coverage":"unavailable","detail":detail})
-        );
-        return 0;
-    }
     if let Err(error) = write_output(reply.stdout.as_bytes()) {
         eprintln!(
             "{}",

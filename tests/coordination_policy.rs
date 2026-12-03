@@ -286,11 +286,19 @@ impl Fixture {
             ),
         )
     }
-    /// Returns once the hook run `run` of `session` (`vendor.id`) has stayed
-    /// in progress for 400 ms, twice the 200 ms a test finds recorded as
-    /// waited. Registration is staged with the rest of the hook until the
-    /// phase finishes, so the event log does not show it during the wait.
+    /// Returns once the hook run `run` of `session` (`vendor.id`) has
+    /// reached the coordinator and then gone on waiting for 400 ms, twice
+    /// the 200 ms a test finds recorded as waited. Its session is registered
+    /// before it asks for the admission it waits on.
     fn waits(&self, session: &str, run: &std::thread::ScopedJoinHandle<'_, Run>) {
+        support::event_recorded(
+            &self.base.join("state"),
+            &format!("{session} registered"),
+            |event| {
+                matches!(event, langspan_core::Event::SessionRegistered { session: s }
+                    if s.session_id == session)
+            },
+        );
         support::holds_for(
             &format!("{session}'s edit waiting"),
             Duration::from_millis(400),

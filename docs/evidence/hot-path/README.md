@@ -133,12 +133,9 @@ hook) in place of time.
 
 ## What is left
 
-- One connection's commands stage in memory and commit once, at that
-  connection's finish (issue #963), and each command keeps its receipt. A
-  hook that only reads, or only retries a known receipt, commits nothing.
-  Confirming message output, after stdout succeeds, remains its own commit,
-  so the issue stays open. How many times faster the staged commit is under
-  disk load is not measured here; issue #964 is that measurement.
+- The fsync per request under disk load is the largest remaining cost. A
+  hook's requests could commit in one transaction, keeping each request's
+  receipt, so a hook pays one fsync instead of three to six.
 - Process start sets a floor of 3 to 10 ms on every path. A 100x factor on a
   path that takes 40 ms would need the hook to answer in 0.4 ms, below that
   floor.
