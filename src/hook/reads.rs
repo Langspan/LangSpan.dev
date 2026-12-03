@@ -49,8 +49,11 @@ pub fn search(
         parent,
         headless: headless_host(source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
+    let _commit = session.commit_when_complete();
     let mut reply = record_search(&session, &ids, scope, cwd);
     if let Some(name) = pattern.and_then(super::search_context::plain_name) {
         let (stdout, why) = super::search_context::answer(&session, &ids, &name);
@@ -153,8 +156,11 @@ pub fn outline_read(
         parent,
         headless: headless_host(source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
+    let _commit = session.commit_when_complete();
     if let Err(failure) = session.attach(&ids) {
         return failure_reply(failure);
     }

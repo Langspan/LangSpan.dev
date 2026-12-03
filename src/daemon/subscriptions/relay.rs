@@ -83,6 +83,21 @@ impl Relay {
                 .send(with_push(pending.response, Err(PushReason::Timeout)));
         }
     }
+
+    /// Whether `response` would push a message to another session.
+    pub(in crate::daemon) fn wants_push(response: &Response) -> bool {
+        pushable(response).is_some()
+    }
+
+    /// Push `response` after its command is durable. The caller already
+    /// answered the connection that sent it.
+    pub(in crate::daemon) fn publish(&self, state: &State, response: Response) {
+        if !Self::wants_push(&response) {
+            return;
+        }
+        let (reply, _waiting) = oneshot::channel();
+        self.answer(state, response, reply);
+    }
 }
 
 fn pushable(response: &Response) -> Option<(String, String, Vec<u8>)> {

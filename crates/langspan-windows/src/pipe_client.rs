@@ -186,6 +186,11 @@ fn remaining_ms(deadline: Instant) -> io::Result<u32> {
 }
 
 impl PipeStream {
+    /// The deadline of later reads and writes. A hook batch moves it per call.
+    pub fn set_deadline(&mut self, deadline: Instant) {
+        self.deadline = deadline;
+    }
+
     /// Starts one overlapped read or write with `start`, then waits for it
     /// until the deadline. An operation still running then is canceled and
     /// waited for, since it owns the buffer and `overlapped` until it ends.

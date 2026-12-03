@@ -266,8 +266,7 @@ fn lifecycle(
     };
     let ids = identities_for(source, host_session, &nonce);
     let starting = kind == LifecycleKind::Start;
-    // An ended session runs nothing: its shell runs whose result never came
-    // are closed, whatever the coordinator answers.
+    // An ended session runs nothing: unfinished shell runs are closed.
     let closed = if kind == LifecycleKind::End {
         closed_runs(&config.state_dir, &ids.session_id, "the session ended")
     } else {
@@ -282,8 +281,11 @@ fn lifecycle(
         parent: derived_parent.as_deref(),
         headless: headless_host(source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
+    let _commit = session.commit_when_complete();
     let failed = |failure| {
         let mut reply = failure_reply(failure);
         reply.detail.push_str(&closed);
@@ -292,8 +294,7 @@ fn lifecycle(
     if let Err(failure) = session.attach(&ids) {
         return failed(failure);
     }
-    // The default is sent here, at each session event, so that a session
-    // whose hook turned presence back on is shown again.
+    // The default is sent at each session event, so a session shown again is recorded.
     if session.default_presence()
         && let Err(failure) = session.set_presence(&ids)
     {
@@ -816,8 +817,11 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
         parent: parent.as_deref(),
         headless: headless_host(source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
+    let _commit = session.commit_when_complete();
     // The prompt whose reply finished, which ends a between-step watcher
     // started for it (issue #214). A subagent's stop ends no prompt.
     let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);
