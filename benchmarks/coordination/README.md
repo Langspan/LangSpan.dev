@@ -319,6 +319,11 @@ lists its tools fails too.
   clones of one remote, and what crossed it.
 - `interface_arms.py`: the `broadcast`, `sequential` and `single_agent` arms,
   real-diff single-line broadcast extraction and per-attempt rows.
+- `django_fixture.py`, `django_grader.py`, `django_experiment.py`: pinned STALE
+  Django task preparation, amended Checks 1–3 grading, and the resumable,
+  budget-guarded five-arm experiment runner and statistical summarizer for
+  [#967](https://github.com/Langspan/LangSpan.dev/issues/967) (see
+  [Django preflight](../../docs/evidence/interface-change-preflight/README.md#turnkey-runner-for-the-approved-study)).
 - `runner.py`: validate-only by default; opt-in real-process execution.
 - `manifest.schema.json`: command manifest v1.
 - `manifest.template.json`: owner-filled template for the three required arms.
