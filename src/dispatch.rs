@@ -360,7 +360,7 @@ pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
             let mut record: Started = serde_json::from_str(line)
                 .map_err(|e| format!("{}: a line is not a start record: {e}", path.display()))?;
             if let Some(job_id) = &record.job_id {
-                let recorded = worker_commit_channel::load_job_commits(state_dir, job_id);
+                let recorded = worker_commit_channel::load_job_commits(state_dir, job_id)?;
                 if !recorded.is_empty() {
                     record.commits = recorded;
                 }

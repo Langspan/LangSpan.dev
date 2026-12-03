@@ -6,7 +6,7 @@
 use super::attribution::{is_live, is_own, lines_of};
 use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, body_lines};
-use super::commit_mine::{Choice, git_bounded, mine_reflog};
+use super::commit_mine::{Choice, git_bounded};
 use crate::journal::Entry;
 use serde::Serialize;
 use std::{
@@ -87,13 +87,11 @@ impl PeerLines {
             1024 * 1024,
         )?;
         let mut seen = BTreeSet::new();
-        let reflog = mine_reflog("");
         let literal: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
         for line in String::from_utf8_lossy(&listed).lines() {
-            let Some((commit, session)) = line
-                .split_once(' ')
-                .and_then(|(commit, msg)| Some((commit, msg.strip_prefix(&reflog)?)))
-            else {
+            let Some((commit, session)) = line.split_once(' ').and_then(|(commit, msg)| {
+                Some((commit, super::commit_mine::mine_session_from_reflog(msg)?))
+            }) else {
                 continue;
             };
             if !peer(session) || !seen.insert(commit.to_owned()) {
@@ -162,13 +160,11 @@ impl PeerLines {
             1024 * 1024,
         )?;
         let mut seen = BTreeSet::new();
-        let reflog = mine_reflog("");
         let literal: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
         for line in String::from_utf8_lossy(&listed).lines() {
-            let Some((commit, session)) = line
-                .split_once(' ')
-                .and_then(|(commit, msg)| Some((commit, msg.strip_prefix(&reflog)?)))
-            else {
+            let Some((commit, session)) = line.split_once(' ').and_then(|(commit, msg)| {
+                Some((commit, super::commit_mine::mine_session_from_reflog(msg)?))
+            }) else {
                 continue;
             };
             if !live_peer(session) || !seen.insert(commit.to_owned()) {
