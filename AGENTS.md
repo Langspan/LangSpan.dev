@@ -9,6 +9,16 @@ The product name is **LangSpan** and the CLI is **`langspan`**.
 - Read and follow [docs/engineering.md](docs/engineering.md) and [docs/engineering-standard.md](docs/engineering-standard.md): commands, workflow, design principles and the check behind each, security, testing and Git rules for every agent and person here.
 - Write docs, comments, CLI messages, commits and pull request text to [docs/writing-style.md](docs/writing-style.md). Keep public claims within [docs/positioning.md](docs/positioning.md).
 
+## Engineering decisions and evidence
+
+- Preserve safety and useful progress together. For coordination, review and landing changes, name the safety invariant, progress assumption, deadline and recovery path. Check circular waits, starvation, retries and crash recovery; never extend a lease or bypass a safety control to make progress.
+- Bind claims to evidence. Distinguish submitted, confirmed, failed, inconclusive, stale and unverified. Report actual test counts and skipped checks where available; zero executed tests or missing evidence is not verification.
+- Review according to risk. Use fresh-context review for non-trivial changes; for trust boundaries, admission, storage, landing, CI and release logic, require independent executable evidence and surface human decisions. Never count an agent as a human approver or bypass repository policy.
+- Bound automated review-and-fix cycles to three rounds before escalating the approach. Review subsequent deltas and unresolved concerns; do not reopen resolved findings without new evidence. Stop sooner for a safety or authority issue.
+- Make the terminal the primary product UI. Improve the existing `langspan live` experience before proposing another interface. Show what needs attention, why it matters and what happens next; keep raw evidence inspectable. Never show an optimistic success for a safety-critical operation.
+
+Read the detailed [engineering practices](docs/engineering.md) before implementing these rules. They do not authorize new product capabilities, policy changes or bypasses.
+
 ## What to work on
 
 Every capability still to build is a GitHub issue labeled `roadmap` ([the list](https://github.com/Langspan/LangSpan.dev/issues?q=label%3Aroadmap)); the issue is the full specification and names the ADR that decides it. [docs/roadmap.md](docs/roadmap.md) indexes them by area.
