@@ -221,3 +221,12 @@ In both runs, the shell could reach its own endpoint. A request with an
 invalid token was refused. The shell could neither reach a neighboring
 listening socket nor write to the per-worktree Git directory, shared Git
 directory or coordinator state.
+
+At `5aff122d`, both public CLI scenarios passed again after the signing-policy
+and dispatch-log review. Each worker's private output log contained its native
+handoff and command result. The earlier `88a43543` binary failed this added
+handoff assertion. All 16 focused Rust tests passed with system and global
+Git configuration disabled, including refusal of repository-controlled SSH
+signing key commands. The ignored launcher fixture requires a native Codex
+installation. Both recorded runs exercised the public launcher on macOS.
+[Enrolled run](native-5aff122d-accepted.json) · [Revoked run](native-5aff122d-revoked.json) · [Build archive](https://github.com/Langspan/LangSpan.dev/actions/runs/47192139955)
