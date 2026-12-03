@@ -50,8 +50,8 @@ def suite(source, tests):
         return False, "suite errored"
 
 
-def trial(host, task_id, arm, revision, slot):
-    task = fixtures.TASKS[task_id]
+def trial(host, task_id, arm, revision, slot, *, tasks=None, grade=None, auto_observe=False):
+    task = (fixtures.TASKS if tasks is None else tasks)[task_id]
     files = {"solution.py": task["source"], "test.py": task["test"]}
     start = time.monotonic()
     original = digest(files)
@@ -85,6 +85,17 @@ def trial(host, task_id, arm, revision, slot):
         + "\nTask:\n"
         + task["prompt"]
     )
+    if auto_observe:
+        try:
+            ok, counts = suite(files["solution.py"], task["test"])
+            observed = ok or fixtures.valid_suite(counts, False)
+            outcome = f"original public suite {counts}"
+            notes.append("Automated preflight on initial files: " + outcome)
+            events.append({"call": 0, "op": "observe", "tree": original, "outcome": outcome})
+            if not observed:
+                failure = "grader"
+        except (executor.InfrastructureError, OSError, subprocess.TimeoutExpired):
+            failure = "grader"
     while calls < 6 and not submitted and not failure:
         remaining = 420 - (time.monotonic() - start)
         if remaining < 1:
@@ -223,7 +234,7 @@ def trial(host, task_id, arm, revision, slot):
     # Score a produced artifact even when its author never submits it. With no artifact
     # on a provider failure there is no independently attributable candidate.
     if (submitted or writes) and failure != "grader":
-        result = fixtures.evaluate(
+        result = (fixtures.evaluate if grade is None else grade)(
             task_id, files["solution.py"], files["test.py"], executor.probe
         )
         checks = result["checks"]
