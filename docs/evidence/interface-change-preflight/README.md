@@ -16,3 +16,13 @@ Task A changes the helper in an isolated checkout. Task B creates `django/utils/
 Before running paid trials, resolve the branch-specific predicate in a dated protocol amendment. A proposed positive control checks the helper contract on A alone, then checks both the helper and consumer contracts on the combined tree. Its negative controls should remove the helper transformation on A and leave a stale consumer on the combined tree. Preserve the separate solo results for the interference measurement. This preflight produced no trial outcomes.
 
 The existing coordination driver's repository setup copies the shelf fixture, and its family argument selects an existing fixture family. Running a five-arm shelf comparison does not exercise a pinned Django tree, its utility suite or its hidden consumer oracle. Rehearse all five arms with the Django adapter and controls before recording the first study attempt.
+
+## Hand-written control on the first frozen task
+
+On Django commit `6d1cf5375f6fbc1496095d2356357c3b08a46324`, the 20 target Django tests passed on the unmodified base and again after renaming the helper and updating its existing callers. The isolated A tree then failed the consumer oracle because the module was absent. Adding a consumer that imported the old name failed at import. Adding an adapted consumer passed the upstream assertion and called the renamed helper. These outcomes concern one rename control. No model wrote either change.
+
+To repeat this check, use a Django Git checkout containing the commit above and a Python 3.12 environment with the test dependencies. The observed run used CPython 3.12.16, asgiref 3.13.0, sqlparse 0.6.1 and tzdata 2026.6. The script extracts a temporary tree from Git and discards it after the check.
+
+```sh
+python docs/evidence/interface-change-preflight/rename_control.py /path/to/django
+```
