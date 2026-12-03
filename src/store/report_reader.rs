@@ -17,6 +17,13 @@ pub struct ReportReader {
 impl ReportReader {
     /// Opens `path`, a store the state owner has already opened, read-only.
     pub fn open(path: &Path) -> StoreResult<Self> {
+        if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+            return Err(format!(
+                "refusing to open symbolic link {} as the coordination store",
+                path.display()
+            )
+            .into());
+        }
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -77,3 +84,38 @@ fn pause_for_test(path: &Path) {
 }
 #[cfg(not(debug_assertions))]
 fn pause_for_test(_path: &Path) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn report_reader_enforces_read_only_and_refuses_symlinks() {
+        let dir = std::env::temp_dir().join(format!("ls-report-reader-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.sqlite3");
+        let store = Store::open(&path).unwrap();
+        let reader = ReportReader::open(&path).unwrap();
+        for sql in [
+            "INSERT INTO events(event_json) VALUES ('{}')",
+            "DELETE FROM events",
+            "CREATE TABLE rogue (id INTEGER)",
+        ] {
+            let err = reader.connection.execute(sql, []).unwrap_err();
+            assert_eq!(
+                err.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::ReadOnly),
+                "ReportReader must enforce SQLITE_OPEN_READ_ONLY for {sql}: {err}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.sqlite3");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(ReportReader::open(&link).is_err());
+        }
+        drop((reader, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

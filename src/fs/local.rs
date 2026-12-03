@@ -15,14 +15,15 @@ use std::{
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(unix)]
-fn is_owner_only(metadata: &fs::Metadata) -> bool {
+fn is_owner_only(metadata: &fs::Metadata, directory: bool) -> bool {
+    let forbidden = if directory { 0o077 } else { 0o177 };
     metadata.uid() == rustix::process::geteuid().as_raw()
-        && metadata.permissions().mode() & 0o077 == 0
+        && metadata.permissions().mode() & forbidden == 0
 }
 
 #[cfg(unix)]
 fn check_owner(metadata: &fs::Metadata, directory: bool) -> Result<(), crate::Error> {
-    if !is_owner_only(metadata) {
+    if !is_owner_only(metadata, directory) {
         return Err("state files must belong to the current user and be owner-only (directory 0700, files 0600)".into());
     }
     if directory && !metadata.is_dir() || !directory && !metadata.is_file() {
@@ -429,7 +430,7 @@ pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
     use std::os::unix::fs::FileTypeExt;
     check_private_directory(state_dir)?;
     let socket = fs::symlink_metadata(state_dir.join("daemon.sock"))?;
-    if !socket.file_type().is_socket() || !is_owner_only(&socket) {
+    if !socket.file_type().is_socket() || !is_owner_only(&socket, false) {
         return Err(
             "daemon socket must be an owner-only socket belonging to the current user".into(),
         );
@@ -953,5 +954,109 @@ mod owner_only {
         let missing = scratch.0.join("missing");
         let missing_err = sync_parent_dir(&missing).unwrap_err();
         assert_eq!(missing_err.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn s15_exhaustive_permission_bitmasks_and_symlink_rejection() {
+        use std::os::unix::fs::symlink;
+        use std::os::unix::net::UnixListener;
+
+        let scratch = Scratch::new("s15-masks");
+        let state = scratch.0.join("state");
+        private_directory(&state).unwrap();
+
+        // Exhaustive over all 64 group/other masks for the state directory (0o700..=0o777).
+        for bits in 0_u32..=0o077 {
+            let mode = 0o700 | bits;
+            fs::set_permissions(&state, fs::Permissions::from_mode(mode)).unwrap();
+            let dir_check = check_private_directory(&state);
+            let dir_prep = private_directory(&state);
+            if bits == 0 {
+                assert!(dir_check.is_ok(), "0700 state dir must be accepted");
+                assert!(dir_prep.is_ok(), "0700 state dir must be accepted");
+            } else {
+                assert!(
+                    dir_check.is_err(),
+                    "state dir with mode {mode:04o} must be refused"
+                );
+                assert!(
+                    dir_prep.is_err(),
+                    "state dir with mode {mode:04o} must be refused"
+                );
+            }
+        }
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+
+        // Exhaustive over all 128 group/other/exec masks for a state file (0o600..=0o777).
+        let file = state.join("state.sqlite3");
+        private_file(&file, true).unwrap();
+        for bits in 0_u32..=0o177 {
+            let mode = 0o600 | bits;
+            fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+            let open_res = private_file(&file, false);
+            let exist_res = check_existing_file(&file);
+            let read_res = read_private(&file, 64);
+            if bits == 0 {
+                assert!(open_res.is_ok(), "0600 state file must be accepted");
+                assert!(exist_res.is_ok(), "0600 state file must be accepted");
+                assert!(read_res.is_ok(), "0600 state file must be accepted");
+            } else {
+                assert!(
+                    open_res.is_err(),
+                    "state file with mode {mode:04o} must be refused by private_file"
+                );
+                assert!(
+                    exist_res.is_err(),
+                    "state file with mode {mode:04o} must be refused by check_existing_file"
+                );
+                assert!(
+                    read_res.is_err(),
+                    "state file with mode {mode:04o} must be refused by read_private"
+                );
+            }
+        }
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+
+        // Exhaustive over all 128 group/other/exec masks for daemon.sock (0o600..=0o777).
+        let sock_path = state.join("daemon.sock");
+        let _listener = UnixListener::bind(&sock_path).unwrap();
+        for bits in 0_u32..=0o177 {
+            let mode = 0o600 | bits;
+            fs::set_permissions(&sock_path, fs::Permissions::from_mode(mode)).unwrap();
+            let res = check_endpoint(&state);
+            if bits == 0 {
+                assert!(res.is_ok(), "0600 daemon.sock must be accepted");
+            } else {
+                assert!(
+                    res.is_err(),
+                    "daemon.sock with mode {mode:04o} must be refused"
+                );
+            }
+        }
+        drop(_listener);
+        fs::remove_file(&sock_path).unwrap();
+
+        // Symlink state directory pointing to a valid 0700 directory is refused.
+        let link_dir = scratch.0.join("state-link");
+        symlink(&state, &link_dir).unwrap();
+        assert!(check_private_directory(&link_dir).is_err());
+        assert!(private_directory(&link_dir).is_err());
+        assert!(prepare_directory(&link_dir).is_err());
+
+        // Symlink state file pointing to a valid 0600 file is refused.
+        let link_file = state.join("link.sqlite3");
+        symlink(&file, &link_file).unwrap();
+        assert!(private_file(&link_file, false).is_err());
+        assert!(private_file(&link_file, true).is_err());
+        assert!(check_existing_file(&link_file).is_err());
+        assert!(read_private(&link_file, 64).is_err());
+
+        // Symlink daemon.sock pointing to a valid 0600 socket is refused.
+        let real_sock = scratch.0.join("real.sock");
+        let _real_listener = UnixListener::bind(&real_sock).unwrap();
+        fs::set_permissions(&real_sock, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&real_sock, &sock_path).unwrap();
+        assert!(check_endpoint(&state).is_err());
     }
 }

@@ -24,9 +24,17 @@
 //!   event-page budget (`2 * json.len() + 256 <= 48 * 1024`), and both
 //!   `events` and `chained_events` cursors always advance cleanly.
 //! - S12: exhaustive check that versions 3 to 10 map to their capability sets.
+//! - S13: one coordinator holds `daemon.lock` for its lifetime, rejecting
+//!   concurrent/repeated writers without mutating the lock/socket/store, while
+//!   read-only readers write zero bytes or rows and enforce `SQLITE_OPEN_READ_ONLY`.
 //! - S14: coordinator-generated internal request and wake IDs use a shared
 //!   monotonic sequence so same-millisecond calls never collide.
+//! - S15: owner-only `0700` state directory, `0600` state files, symbolic-link
+//!   refusal for directory and state files, and coordinator exit when opened to
+//!   others or replaced.
 
+#[cfg(unix)]
+use langspan::daemon::issue_token;
 use langspan::daemon::{coordinator_wire_id, internal_request_id, wake_step_request_id};
 use langspan::protocol::{
     CAPABILITIES, Capabilities, MAX_FRAME_BYTES, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION,
@@ -34,7 +42,9 @@ use langspan::protocol::{
 };
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
-use langspan::store::{PAGE_BUDGET_BYTES, Store, event_fits_page};
+use langspan::store::{PAGE_BUDGET_BYTES, ReportReader, Store, event_fits_page};
+#[cfg(unix)]
+use langspan::{autostart, client};
 use langspan_core::{
     AutoCheck, CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus,
     LivenessStatus, ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State,
@@ -43,7 +53,7 @@ use langspan_core::{
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read};
@@ -2993,4 +3003,872 @@ proptest! {
             prop_assert!(seen.insert(id.clone()), "duplicate request_id: {id}");
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// S13: single-writer daemon.lock and read-only store readers.
+// ---------------------------------------------------------------------------
+
+#[cfg(unix)]
+struct ShortScratch {
+    root: PathBuf,
+}
+
+#[cfg(unix)]
+impl ShortScratch {
+    fn new(label: &str) -> Self {
+        use std::os::unix::fs::DirBuilderExt;
+        // Short `/tmp` path so `daemon.sock` always fits within the 100-byte
+        // Unix socket path limit on macOS.
+        let root = PathBuf::from("/tmp").join(format!(
+            "ls-{label}-{}-{}",
+            std::process::id(),
+            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .expect("create short scratch dir");
+        Self { root }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ShortScratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+#[cfg(unix)]
+struct DaemonGuard {
+    child: Option<std::process::Child>,
+    log_path: PathBuf,
+}
+
+#[cfg(unix)]
+impl DaemonGuard {
+    fn start(root: &Path, state_dir: &Path) -> Self {
+        use std::process::{Command as Process, Stdio};
+        use std::time::{Duration, Instant};
+
+        let log_path = root.join(format!(
+            "daemon-{}.log",
+            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+        ));
+        let log = fs::File::create(&log_path).expect("create daemon log");
+        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env_remove("LANGSPAN_TEST_IDLE_EXIT_MS")
+            .args(["daemon", "--state-dir"])
+            .arg(state_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .expect("spawn daemon");
+        let mut guard = Self {
+            child: Some(child),
+            log_path,
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if client::call(state_dir, &Request::new("ready", Command::Status)).is_ok() {
+                break;
+            }
+            if let Some(status) = guard
+                .child
+                .as_mut()
+                .expect("child")
+                .try_wait()
+                .expect("try_wait")
+            {
+                let text = fs::read_to_string(&guard.log_path).unwrap_or_default();
+                panic!("daemon exited before readiness: {status}: {text}");
+            }
+            assert!(Instant::now() < deadline, "daemon did not become ready");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        guard
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn wait_exit(&mut self, limit: std::time::Duration) -> (std::process::ExitStatus, String) {
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + limit;
+        let child = self.child.as_mut().expect("child");
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("try_wait") {
+                break status;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "daemon still running after {limit:?}: {}",
+                fs::read_to_string(&self.log_path).unwrap_or_default()
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        self.child = None;
+        let log = fs::read_to_string(&self.log_path).unwrap_or_default();
+        (status, log)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for DaemonGuard {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn store_table_counts(path: &Path) -> (i64, i64, i64, i64) {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .expect("open read-only sqlite");
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .expect("count table")
+    };
+    (
+        count("events"),
+        count("receipts"),
+        count("snapshots"),
+        count("chain_gaps"),
+    )
+}
+
+fn store_bytes_snapshot(db_path: &Path) -> BTreeMap<String, (usize, String)> {
+    let Some(dir) = db_path.parent() else {
+        return BTreeMap::new();
+    };
+    let Some(base) = db_path.file_name().and_then(|n| n.to_str()) else {
+        return BTreeMap::new();
+    };
+    [base.to_owned(), format!("{base}-wal")]
+        .into_iter()
+        .filter_map(|name| {
+            let bytes = fs::read(dir.join(&name)).ok()?;
+            let digest = link("", &String::from_utf8_lossy(&bytes));
+            Some((name, (bytes.len(), digest)))
+        })
+        .collect()
+}
+
+fn assert_read_only_connection_blocks_writes(path: &Path) -> Result<(), TestCaseError> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| TestCaseError::fail(e.to_string()))?;
+    for sql in [
+        "INSERT INTO events(event_json) VALUES ('{\"type\":\"booted\",\"generation\":999}')",
+        "UPDATE events SET event_json = '{}'",
+        "DELETE FROM events",
+        "CREATE TABLE s13_rogue (id INTEGER)",
+    ] {
+        let err = conn.execute(sql, []).expect_err("read-only must fail");
+        prop_assert_eq!(
+            err.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::ReadOnly),
+            "expected SQLITE_READONLY for {}, got {}",
+            sql,
+            err
+        );
+    }
+    Ok(())
+}
+
+/// S13: while one coordinator holds `daemon.lock`, concurrent and repeated
+/// second-daemon starts fail cleanly without replacing `daemon.lock` or
+/// `daemon.sock` or mutating any store rows; stopping the owner lets the next
+/// coordinator acquire the lock and advance the generation by one.
+#[cfg(unix)]
+#[test]
+fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
+    use std::os::unix::fs::MetadataExt;
+    use std::process::{Command as Process, Stdio};
+    use std::sync::Barrier;
+
+    let scratch = ShortScratch::new("s13-lock");
+    let state_dir = scratch.root.join("state");
+    let workspace = scratch.root.join("ws");
+    fs::create_dir(&workspace).expect("create workspace");
+
+    let mut primary = DaemonGuard::start(&scratch.root, &state_dir);
+
+    let ws_cmd = Command::WorkspaceRegister {
+        workspace_id: "w1".into(),
+        root: workspace.to_str().expect("utf8").into(),
+    };
+    assert!(matches!(
+        client::call(&state_dir, &Request::new("s13-ws", ws_cmd))
+            .expect("register ws")
+            .outcome,
+        Outcome::Workspace { .. }
+    ));
+    let sess_cmd = Command::SessionRegister {
+        session_id: "alice".into(),
+        workspace_id: "w1".into(),
+        parent: None,
+        headless: false,
+    };
+    assert!(matches!(
+        client::call(&state_dir, &Request::new("s13-alice", sess_cmd))
+            .expect("register alice")
+            .outcome,
+        Outcome::Session { .. }
+    ));
+    let note_cmd = Command::Remember {
+        workspace_id: "w1".into(),
+        author: Some("alice".into()),
+        text: "single writer note".into(),
+        paths: vec!["src/a.rs".into()],
+        symbol: None,
+        tags: Vec::new(),
+    };
+    let note_reply = client::call(&state_dir, &Request::new("s13-note", note_cmd)).expect("note");
+    assert!(matches!(note_reply.outcome, Outcome::Remembered { .. }));
+    let gen_before = note_reply.generation;
+
+    let lock_meta_before = fs::symlink_metadata(state_dir.join("daemon.lock")).expect("lock meta");
+    let sock_meta_before = fs::symlink_metadata(state_dir.join("daemon.sock")).expect("sock meta");
+    let db_path = state_dir.join("state.sqlite3");
+    let boot_count = |path: &Path| -> i64 {
+        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .expect("open read-only sqlite")
+            .query_row(
+                "SELECT count(*) FROM events WHERE json_extract(event_json, '$.type') = 'booted'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count booted events")
+    };
+    let boots_before = boot_count(&db_path);
+    assert_eq!(boots_before, 1);
+
+    // 4 concurrent second-daemon attempts.
+    let contenders = 4;
+    let barrier = Arc::new(Barrier::new(contenders));
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..contenders {
+            let state_dir = state_dir.clone();
+            let barrier = Arc::clone(&barrier);
+            handles.push(scope.spawn(move || {
+                barrier.wait();
+                Process::new(env!("CARGO_BIN_EXE_langspan"))
+                    .env("LANGSPAN_AUTOSTART", "off")
+                    .args(["daemon", "--state-dir"])
+                    .arg(&state_dir)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .output()
+                    .expect("run second daemon")
+            }));
+        }
+        for handle in handles {
+            let output = handle.join().expect("join contender");
+            assert!(
+                !output.status.success(),
+                "concurrent second daemon must fail"
+            );
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("another daemon"),
+                "expected lock refusal, got: {stderr}"
+            );
+        }
+    });
+
+    // 2 repeated sequential second-daemon attempts.
+    for _ in 0..2 {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["daemon", "--state-dir"])
+            .arg(&state_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("run repeated second daemon");
+        assert!(!output.status.success(), "repeated second daemon must fail");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("another daemon"), "{stderr}");
+    }
+
+    // Lock, socket, and boot count remain untouched by all refused contenders.
+    let lock_meta_after = fs::symlink_metadata(state_dir.join("daemon.lock")).expect("lock meta");
+    let sock_meta_after = fs::symlink_metadata(state_dir.join("daemon.sock")).expect("sock meta");
+    assert_eq!(
+        (lock_meta_before.dev(), lock_meta_before.ino()),
+        (lock_meta_after.dev(), lock_meta_after.ino()),
+        "daemon.lock was replaced"
+    );
+    assert_eq!(
+        (sock_meta_before.dev(), sock_meta_before.ino()),
+        (sock_meta_after.dev(), sock_meta_after.ino()),
+        "daemon.sock was replaced"
+    );
+    assert_eq!(
+        boot_count(&db_path),
+        boots_before,
+        "a refused second daemon must never write a Booted event"
+    );
+    assert!(verify(&db_path).expect("verify after").ok);
+
+    // Primary coordinator still serves on the same generation.
+    let status = client::call(&state_dir, &Request::new("s13-status", Command::Status))
+        .expect("primary still answers");
+    assert_eq!(status.generation, gen_before);
+    assert!(matches!(status.outcome, Outcome::Status { .. }));
+
+    // Stopping primary releases daemon.lock so the next coordinator starts cleanly.
+    primary.stop();
+    let _replacement = DaemonGuard::start(&scratch.root, &state_dir);
+    let after_restart = client::call(&state_dir, &Request::new("s13-after", Command::Status))
+        .expect("replacement answers");
+    assert_eq!(after_restart.generation, gen_before + 1);
+    assert_eq!(boot_count(&db_path), boots_before + 1);
+}
+
+/// S13: against a live coordinator, exercising `ReportReader`, `rebuild::state_at`,
+/// `chain::verify`, and `Command::Events` with `chained_events` (which reads
+/// through `EventReader`) records no receipt and, once quiescent, writes zero
+/// bytes or rows to the coordinator's SQLite store.
+#[cfg(unix)]
+#[test]
+fn s13_live_coordinator_readers_and_chained_events_write_nothing() {
+    let scratch = ShortScratch::new("s13-live-ro");
+    let state_dir = scratch.root.join("state");
+    let workspace = scratch.root.join("ws");
+    fs::create_dir(&workspace).expect("create workspace");
+
+    let mut daemon = DaemonGuard::start(&scratch.root, &state_dir);
+    let ws_cmd = Command::WorkspaceRegister {
+        workspace_id: "w1".into(),
+        root: workspace.to_str().expect("utf8").into(),
+    };
+    client::call(&state_dir, &Request::new("ro-ws", ws_cmd)).expect("ws");
+    let sess_cmd = Command::SessionRegister {
+        session_id: "alice".into(),
+        workspace_id: "w1".into(),
+        parent: None,
+        headless: false,
+    };
+    client::call(&state_dir, &Request::new("ro-alice", sess_cmd)).expect("session");
+    let note_cmd = Command::Remember {
+        workspace_id: "w1".into(),
+        author: Some("alice".into()),
+        text: "read-only observation".into(),
+        paths: vec!["src/lib.rs".into()],
+        symbol: None,
+        tags: Vec::new(),
+    };
+    client::call(&state_dir, &Request::new("ro-note", note_cmd)).expect("note");
+
+    let db_path = state_dir.join("state.sqlite3");
+
+    // 1. Live coordinator reads: state_at, verify, ReportReader, and EventReader via chained_events.
+    let (head, _) = state_at(&db_path, None).expect("state_at head");
+    assert!(head >= 3);
+    state_at(&db_path, Some(1)).expect("state_at 1");
+    assert!(verify(&db_path).expect("verify").ok);
+    let mut reporter = ReportReader::open(&db_path).expect("ReportReader::open");
+    let report = reporter
+        .report("w1", 0, u64::MAX / 2)
+        .expect("ReportReader::report");
+    assert!(matches!(report, Outcome::Report { .. }));
+    drop(reporter);
+
+    {
+        use std::io::Write;
+        let mut stream = std::os::unix::net::UnixStream::connect(state_dir.join("daemon.sock"))
+            .expect("connect daemon.sock");
+        let frame = serde_json::json!({
+            "version": PROTOCOL_VERSION,
+            "request_id": "ro-events",
+            "capabilities": ["chained_events"],
+            "command": {"op": "events", "after": 0, "limit": 100}
+        });
+        writeln!(stream, "{frame}").expect("write chained_events request");
+        let reply_bytes = read_frame(stream).expect("read chained_events reply");
+        let reply: serde_json::Value =
+            serde_json::from_slice(&reply_bytes).expect("parse chained_events reply");
+        let events = reply["outcome"]["events"].as_array().expect("events array");
+        assert!(!events.is_empty());
+        assert!(
+            events
+                .iter()
+                .all(|e| e["digest"].as_str().is_some_and(|d| d.len() == 64)),
+            "chained_events must attach 64-hex digest links from EventReader: {reply}"
+        );
+    }
+    assert_eq!(
+        receipt_count(&db_path, "ro-events"),
+        0,
+        "read-only Events must write no receipt"
+    );
+
+    // 2. Stop the coordinator (eliminating background scan/host writes) and verify
+    //    every read-only reader leaves bytes, mtime, data_version, and rows identical.
+    daemon.stop();
+    let observer = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .expect("observer conn");
+    let data_version_before: i64 = observer
+        .pragma_query_value(None, "data_version", |r| r.get(0))
+        .expect("data_version");
+    let counts_before = store_table_counts(&db_path);
+    let bytes_before = store_bytes_snapshot(&db_path);
+    let mtime_before = fs::metadata(&db_path)
+        .expect("mtime")
+        .modified()
+        .expect("modified");
+
+    state_at(&db_path, None).expect("state_at head (stopped)");
+    state_at(&db_path, Some(1)).expect("state_at 1 (stopped)");
+    assert!(verify(&db_path).expect("verify (stopped)").ok);
+    let mut reporter = ReportReader::open(&db_path).expect("ReportReader (stopped)");
+    assert!(matches!(
+        reporter
+            .report("w1", 0, u64::MAX / 2)
+            .expect("report (stopped)"),
+        Outcome::Report { .. }
+    ));
+    drop(reporter);
+
+    let data_version_after: i64 = observer
+        .pragma_query_value(None, "data_version", |r| r.get(0))
+        .expect("data_version");
+    assert_eq!(data_version_after, data_version_before);
+    assert_eq!(store_table_counts(&db_path), counts_before);
+    assert_eq!(
+        store_bytes_snapshot(&db_path).get("state.sqlite3"),
+        bytes_before.get("state.sqlite3")
+    );
+    assert_eq!(
+        fs::metadata(&db_path)
+            .expect("mtime")
+            .modified()
+            .expect("modified"),
+        mtime_before
+    );
+    assert_read_only_connection_blocks_writes(&db_path).expect("read-only enforcement");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 8,
+        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/proptest-regressions/store_invariants.txt"
+        )))),
+        ..ProptestConfig::default()
+    })]
+
+    /// S13 property: across generated histories (both while the writer holds
+    /// the store open and after it closes), read-only readers (`state_at`,
+    /// `verify`, `ReportReader`) write zero bytes or rows, leave `data_version`
+    /// and file contents unchanged, and enforce `SQLITE_OPEN_READ_ONLY`.
+    #[test]
+    fn s13_read_only_readers_write_zero_rows_across_generated_histories(
+        steps in prop::collection::vec(history_step(), 6..14),
+    ) {
+        let scratch = Scratch::new("s13-ro");
+        let path = scratch.db("state.sqlite3");
+        let mut harness = StoreHarness::new(path.clone());
+        for step in &steps {
+            harness.apply_step(step, true);
+        }
+
+        // Phase 1: writer is still open (active WAL).
+        let observer = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .expect("observer");
+        let dv_open: i64 = observer
+            .pragma_query_value(None, "data_version", |r| r.get(0))
+            .expect("data_version");
+        let counts_open = store_table_counts(&path);
+        let bytes_open = store_bytes_snapshot(&path);
+
+        let (head, _) = state_at(&path, None).expect("state_at head (open)");
+        let verdict = verify(&path).expect("verify (open)");
+        prop_assert!(verdict.ok, "verify failed while open: {verdict:?}");
+        let mut reporter = ReportReader::open(&path).expect("ReportReader (open)");
+        let report = reporter
+            .report("w1", 0, START_WALL_MS + 365 * DAY_MS)
+            .expect("report (open)");
+        prop_assert!(
+            matches!(report, Outcome::Report { .. }),
+            "expected Report while open, got {:?}",
+            report
+        );
+        drop(reporter);
+
+        let dv_open_after: i64 = observer
+            .pragma_query_value(None, "data_version", |r| r.get(0))
+            .expect("data_version");
+        prop_assert_eq!(dv_open_after, dv_open);
+        prop_assert_eq!(store_table_counts(&path), counts_open);
+        prop_assert_eq!(store_bytes_snapshot(&path), bytes_open);
+        assert_read_only_connection_blocks_writes(&path)?;
+
+        // Phase 2: writer closed (checkpointed store).
+        drop(observer);
+        drop(harness);
+
+        let observer = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .expect("observer closed");
+        let dv_closed: i64 = observer
+            .pragma_query_value(None, "data_version", |r| r.get(0))
+            .expect("data_version");
+        let counts_closed = store_table_counts(&path);
+        let bytes_closed = store_bytes_snapshot(&path);
+        let mtime_closed = fs::metadata(&path).expect("mtime").modified().expect("modified");
+
+        let (head_closed, _) = state_at(&path, None).expect("state_at head (closed)");
+        prop_assert_eq!(head_closed, head);
+        let verdict_closed = verify(&path).expect("verify (closed)");
+        prop_assert!(verdict_closed.ok);
+        let mut reporter = ReportReader::open(&path).expect("ReportReader (closed)");
+        let report_closed = reporter
+            .report("w1", 0, START_WALL_MS + 365 * DAY_MS)
+            .expect("report (closed)");
+        prop_assert!(
+            matches!(report_closed, Outcome::Report { .. }),
+            "expected Report while closed, got {:?}",
+            report_closed
+        );
+        drop(reporter);
+
+        let dv_closed_after: i64 = observer
+            .pragma_query_value(None, "data_version", |r| r.get(0))
+            .expect("data_version");
+        prop_assert_eq!(dv_closed_after, dv_closed);
+        prop_assert_eq!(store_table_counts(&path), counts_closed);
+        let bytes_closed_after = store_bytes_snapshot(&path);
+        prop_assert_eq!(
+            bytes_closed_after.get("state.sqlite3"),
+            bytes_closed.get("state.sqlite3"),
+            "closed store db bytes changed"
+        );
+        prop_assert!(
+            bytes_closed_after
+                .get("state.sqlite3-wal")
+                .is_none_or(|(len, _)| *len == 0),
+            "read-only reader wrote WAL frames: {bytes_closed_after:?}"
+        );
+        prop_assert_eq!(
+            fs::metadata(&path).expect("mtime").modified().expect("modified"),
+            mtime_closed,
+            "closed store db mtime changed"
+        );
+        assert_read_only_connection_blocks_writes(&path)?;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// S15: owner-only 0700 state dir, 0600 state files, no symlinks, exit on widen.
+// ---------------------------------------------------------------------------
+
+#[cfg(unix)]
+fn run_daemon_expect_refused(state_dir: &Path) -> String {
+    use std::process::{Command as Process, Stdio};
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["daemon", "--state-dir"])
+        .arg(state_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run daemon");
+    assert!(
+        !output.status.success(),
+        "daemon must refuse state dir {}",
+        state_dir.display()
+    );
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// S15: verifies exhaustive `0o700..=0o777` state-directory masks, exact `0700`
+/// / `0600` creation of every coordinator state file, refusal of widened and
+/// executable (`0o700`) modes and symbolic links for state directory, lock,
+/// store + WAL/SHM sidecars, graph + WAL/SHM sidecars, socket, config, tokens,
+/// log, and read-only store openers.
+#[cfg(unix)]
+#[test]
+fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let scratch = ShortScratch::new("s15-all");
+
+    // 1. Exhaustive over all 64 group/other masks for state directory (0o700..=0o777).
+    let mask_dir = scratch.root.join("mask-dir");
+    autostart::prepare_state_dir(&mask_dir).expect("create 0700 state dir");
+    for bits in 0_u32..=0o077 {
+        let mode = 0o700 | bits;
+        fs::set_permissions(&mask_dir, fs::Permissions::from_mode(mode)).expect("chmod dir");
+        let res = autostart::prepare_state_dir(&mask_dir);
+        if bits == 0 {
+            assert!(res.is_ok(), "0700 state dir must be accepted");
+        } else {
+            assert!(
+                res.is_err(),
+                "prepare_state_dir must refuse state dir with mode {mode:04o}"
+            );
+        }
+    }
+    fs::set_permissions(&mask_dir, fs::Permissions::from_mode(0o700)).expect("restore 0700");
+
+    // 2. Real coordinator refuses every single-bit and combined widened state-dir mode
+    //    as well as a symlinked state directory pointing to a valid 0700 dir.
+    for mode in [0o701_u32, 0o702, 0o704, 0o710, 0o720, 0o740, 0o755, 0o777] {
+        fs::set_permissions(&mask_dir, fs::Permissions::from_mode(mode)).expect("chmod dir");
+        let stderr = run_daemon_expect_refused(&mask_dir);
+        assert!(
+            stderr.contains("owner-only"),
+            "expected owner-only refusal for mode {mode:04o}, got: {stderr}"
+        );
+    }
+    fs::set_permissions(&mask_dir, fs::Permissions::from_mode(0o700)).expect("restore 0700");
+    let link_dir = scratch.root.join("link-state");
+    symlink(&mask_dir, &link_dir).expect("symlink state dir");
+    run_daemon_expect_refused(&link_dir);
+    assert!(autostart::prepare_state_dir(&link_dir).is_err());
+
+    // 3. A live coordinator creates 0700 state dir and exact 0600 on every state file.
+    let live_dir = scratch.root.join("live");
+    let workspace = scratch.root.join("ws");
+    fs::create_dir(&workspace).expect("ws dir");
+    let mut daemon = DaemonGuard::start(&scratch.root, &live_dir);
+    let reg = Command::WorkspaceRegister {
+        workspace_id: "w1".into(),
+        root: workspace.to_str().expect("utf8").into(),
+    };
+    assert!(matches!(
+        client::call(&live_dir, &Request::new("s15-ws", reg))
+            .expect("ws")
+            .outcome,
+        Outcome::Workspace { .. }
+    ));
+    assert_eq!(
+        fs::symlink_metadata(&live_dir)
+            .expect("live dir meta")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    let mut seen_files = BTreeSet::new();
+    for entry in fs::read_dir(&live_dir).expect("read live state dir") {
+        let entry = entry.expect("entry");
+        let meta = fs::symlink_metadata(entry.path()).expect("meta");
+        assert!(!meta.file_type().is_symlink());
+        assert_eq!(
+            meta.permissions().mode() & 0o777,
+            0o600,
+            "state file {} must be 0600",
+            entry.path().display()
+        );
+        seen_files.insert(entry.file_name().to_string_lossy().into_owned());
+    }
+    for required in [
+        "daemon.lock",
+        "daemon.sock",
+        "state.sqlite3",
+        "graph.sqlite3",
+    ] {
+        assert!(
+            seen_files.contains(required),
+            "expected {required} in live state dir: {seen_files:?}"
+        );
+    }
+
+    // Client refuses daemon.sock widened to 0644 or 0700 or replaced with a symlink.
+    let sock_path = live_dir.join("daemon.sock");
+    for bad_mode in [0o644_u32, 0o700] {
+        fs::set_permissions(&sock_path, fs::Permissions::from_mode(bad_mode)).expect("chmod sock");
+        assert!(
+            client::call(&live_dir, &Request::new("bad-sock", Command::Status)).is_err(),
+            "client must refuse daemon.sock with mode {bad_mode:04o}"
+        );
+    }
+    fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600)).expect("restore sock");
+    assert!(client::call(&live_dir, &Request::new("good-sock", Command::Status)).is_ok());
+
+    daemon.stop();
+
+    // 4. Every coordinator state file refuses symlinks, widened modes (0644),
+    //    and executable mode (0700), leaving no orphaned daemon.sock.
+    let outside = scratch.root.join("outside.txt");
+    fs::write(&outside, b"untouched").expect("write outside");
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).expect("chmod outside");
+
+    for (idx, file_name) in [
+        "daemon.lock",
+        "config.json",
+        "state.sqlite3",
+        "state.sqlite3-wal",
+        "state.sqlite3-shm",
+        "graph.sqlite3",
+        "graph.sqlite3-wal",
+        "graph.sqlite3-shm",
+    ]
+    .iter()
+    .enumerate()
+    {
+        // Symlink test.
+        let dir = scratch.root.join(format!("sym-{idx}"));
+        autostart::prepare_state_dir(&dir).expect("prepare dir");
+        symlink(&outside, dir.join(file_name)).expect("symlink state file");
+        run_daemon_expect_refused(&dir);
+        assert_eq!(fs::read(&outside).expect("read outside"), b"untouched");
+        assert!(
+            !dir.join("daemon.sock").exists(),
+            "refused startup for symlink {file_name} must not leave daemon.sock"
+        );
+
+        // Widened (0644) and executable (0700) mode tests.
+        for bad_mode in [0o644_u32, 0o700] {
+            let dir = scratch.root.join(format!("mode-{idx}-{bad_mode:o}"));
+            autostart::prepare_state_dir(&dir).expect("prepare dir");
+            let target = dir.join(file_name);
+            let content: &[u8] = if *file_name == "config.json" {
+                b"{}"
+            } else {
+                b""
+            };
+            fs::write(&target, content).expect("write target");
+            fs::set_permissions(&target, fs::Permissions::from_mode(bad_mode)).expect("chmod");
+            let stderr = run_daemon_expect_refused(&dir);
+            assert!(
+                stderr.contains("owner-only"),
+                "expected owner-only refusal for {file_name} mode {bad_mode:04o}, got: {stderr}"
+            );
+            assert!(
+                !dir.join("daemon.sock").exists(),
+                "refused startup for {file_name} mode {bad_mode:04o} must not leave daemon.sock"
+            );
+        }
+    }
+
+    // Symlink at daemon.sock and daemon.bind is refused without touching target.
+    for sock_name in ["daemon.sock", "daemon.bind"] {
+        let dir = scratch.root.join(format!("sym-{sock_name}"));
+        autostart::prepare_state_dir(&dir).expect("prepare dir");
+        symlink(&outside, dir.join(sock_name)).expect("symlink socket");
+        run_daemon_expect_refused(&dir);
+        assert_eq!(fs::read(&outside).expect("read outside"), b"untouched");
+        assert!(
+            fs::symlink_metadata(dir.join(sock_name))
+                .expect("link kept")
+                .file_type()
+                .is_symlink()
+        );
+    }
+
+    // 5. Tokens file (`websocket-clients.json`) and daemon.log refuse symlinks, 0644, 0700.
+    let tok_dir = scratch.root.join("tokens");
+    autostart::prepare_state_dir(&tok_dir).expect("prepare tok dir");
+    let tok_file = tok_dir.join("websocket-clients.json");
+    symlink(&outside, &tok_file).expect("symlink tokens");
+    assert!(issue_token(&tok_dir, "web").is_err());
+    assert_eq!(fs::read(&outside).expect("outside"), b"untouched");
+    fs::remove_file(&tok_file).expect("rm link");
+    issue_token(&tok_dir, "web").expect("issue token");
+    assert_eq!(
+        fs::symlink_metadata(&tok_file)
+            .expect("tok meta")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    for bad_mode in [0o644_u32, 0o700] {
+        fs::set_permissions(&tok_file, fs::Permissions::from_mode(bad_mode)).expect("chmod tok");
+        assert!(
+            issue_token(&tok_dir, "web2").is_err(),
+            "issue_token must refuse mode {bad_mode:04o}"
+        );
+    }
+
+    let log_dir = scratch.root.join("logs");
+    autostart::prepare_state_dir(&log_dir).expect("prepare log dir");
+    let log_path = log_dir.join("daemon.log");
+    symlink(&outside, &log_path).expect("symlink log");
+    assert!(autostart::open_log(&log_dir).is_err());
+    fs::remove_file(&log_path).expect("rm log link");
+    fs::write(&log_path, b"").expect("write log");
+    for bad_mode in [0o644_u32, 0o700] {
+        fs::set_permissions(&log_path, fs::Permissions::from_mode(bad_mode)).expect("chmod log");
+        assert!(
+            autostart::open_log(&log_dir).is_err(),
+            "open_log must refuse mode {bad_mode:04o}"
+        );
+    }
+
+    // 6. Read-only store openers (`verify`, `state_at`, `ReportReader::open`) refuse symlinks.
+    let real_db = live_dir.join("state.sqlite3");
+    let sym_db = scratch.root.join("sym-state.sqlite3");
+    symlink(&real_db, &sym_db).expect("symlink db");
+    assert!(verify(&sym_db).is_err());
+    assert!(state_at(&sym_db, None).is_err());
+    assert!(ReportReader::open(&sym_db).is_err());
+}
+
+/// S15: a running coordinator exits with status 1 and logs `daemon_stopping`
+/// when its state directory is opened to others (across distinct group/other
+/// bits) or replaced with a symbolic link to the same directory.
+#[cfg(unix)]
+#[test]
+fn s15_coordinator_exits_when_state_dir_opened_to_others_or_symlinked() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::time::Duration;
+
+    let cases: [(&str, Option<u32>, &str); 4] = [
+        ("other-exec", Some(0o701), "state_directory_not_private"),
+        ("group-read", Some(0o740), "state_directory_not_private"),
+        ("world-rx", Some(0o755), "state_directory_not_private"),
+        ("symlink-replace", None, "state_directory_replaced"),
+    ];
+
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for (label, widened_mode, expected_reason) in cases {
+            handles.push(scope.spawn(move || {
+                let scratch = ShortScratch::new(&format!("s15-exit-{label}"));
+                let state_dir = scratch.root.join("state");
+                let mut daemon = DaemonGuard::start(&scratch.root, &state_dir);
+
+                if let Some(mode) = widened_mode {
+                    fs::set_permissions(&state_dir, fs::Permissions::from_mode(mode))
+                        .expect("widen state dir");
+                } else {
+                    let moved = scratch.root.join("moved");
+                    fs::rename(&state_dir, &moved).expect("rename state dir");
+                    symlink(&moved, &state_dir).expect("replace with symlink");
+                }
+
+                let (status, log) = daemon.wait_exit(Duration::from_secs(10));
+                assert!(
+                    !status.success(),
+                    "{label}: expected non-zero exit, got {status}: {log}"
+                );
+                let line = log
+                    .lines()
+                    .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                    .find(|v| v["event"] == "daemon_stopping")
+                    .unwrap_or_else(|| panic!("{label}: missing daemon_stopping line in {log}"));
+                assert_eq!(line["reason"], expected_reason, "{label}: {log}");
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("join exit case");
+        }
+    });
 }
