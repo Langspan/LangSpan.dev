@@ -1311,3 +1311,309 @@ fn an_issue_parked_between_two_passes_does_not_start() {
     fs::write(&parked, "9\n").unwrap();
     assert_eq!(started(&world.pass(&queue, &extra)), [2], "unparked");
 }
+
+#[test]
+fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
+    use std::os::unix::fs::symlink;
+
+    let world = World::new("wcp-cli", "exit");
+    world.grant(true);
+    let root = world.root();
+    let root_str = root.to_str().unwrap();
+
+    // Off by default: status reports 0 grants and allowed=false.
+    let status = world.langspan(&["dispatch", "worker-commit", "status", "--json"], &[]);
+    assert!(status.status.success(), "{status:?}");
+    let body: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(body["grants"], json!([]));
+
+    let check_off = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "status",
+            "--root",
+            root_str,
+            "--branch",
+            "trunk",
+            "--json",
+        ],
+        &[],
+    );
+    assert!(check_off.status.success(), "{check_off:?}");
+    let body: Value = serde_json::from_slice(&check_off.stdout).unwrap();
+    assert_eq!(body["allowed"], false);
+
+    // Rejects relative paths, symlinks, detached/non-local refs, and overlapping state dir.
+    let rel = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "enable",
+            "--root",
+            "relative/path",
+            "--branch",
+            "trunk",
+        ],
+        &[],
+    );
+    assert!(!rel.status.success());
+
+    let root_link = world.base.join("root-link");
+    symlink(&root, &root_link).unwrap();
+    let sym = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "enable",
+            "--root",
+            root_link.to_str().unwrap(),
+            "--branch",
+            "trunk",
+        ],
+        &[],
+    );
+    assert!(!sym.status.success());
+
+    for bad_branch in [
+        "HEAD",
+        "refs/remotes/origin/trunk",
+        "refs/tags/v1",
+        "another-branch",
+    ] {
+        let bad = world.langspan(
+            &[
+                "dispatch",
+                "worker-commit",
+                "enable",
+                "--root",
+                root_str,
+                "--branch",
+                bad_branch,
+            ],
+            &[],
+        );
+        assert!(!bad.status.success(), "expected {bad_branch} refused");
+    }
+
+    // State dir inside checkout is refused before creating the directory.
+    let inside_state = root.join("embedded-state");
+    let overlap = Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .current_dir(&root)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args([
+            "--state-dir",
+            inside_state.to_str().unwrap(),
+            "dispatch",
+            "worker-commit",
+            "enable",
+            "--root",
+            root_str,
+            "--branch",
+            "trunk",
+        ])
+        .output()
+        .unwrap();
+    assert!(!overlap.status.success(), "{overlap:?}");
+    assert!(
+        !inside_state.exists(),
+        "enable must not create a state directory inside the checkout"
+    );
+
+    let unregistered = world.base.join("unregistered");
+    support::git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "unregistered",
+            unregistered.to_str().unwrap(),
+        ],
+    );
+    let missing_workspace = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "enable",
+            "--root",
+            unregistered.to_str().unwrap(),
+            "--branch",
+            "unregistered",
+        ],
+        &[],
+    );
+    assert!(!missing_workspace.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing_workspace.stderr).contains("Register this worktree"),
+        "{missing_workspace:?}"
+    );
+
+    // Enable for exact canonical worktree + local branch: creates 0600 policy file.
+    let enabled = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "enable",
+            "--root",
+            root_str,
+            "--branch",
+            "trunk",
+            "--json",
+        ],
+        &[],
+    );
+    assert!(enabled.status.success(), "{enabled:?}");
+    let body: Value = serde_json::from_slice(&enabled.stdout).unwrap();
+    assert_eq!(body["enabled"], true);
+    assert_eq!(body["worktree_root"], root_str);
+    assert_eq!(body["branch"], "refs/heads/trunk");
+
+    let policy_path = world.state().join("worker-commit-policy.json");
+    let mode = fs::symlink_metadata(&policy_path)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600);
+
+    // Status immediately sees allowed=true for exact match and false for other branch.
+    let check_on = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "status",
+            "--root",
+            root_str,
+            "--branch",
+            "trunk",
+            "--json",
+        ],
+        &[],
+    );
+    assert!(check_on.status.success(), "{check_on:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&check_on.stdout).unwrap()["allowed"],
+        true
+    );
+    let check_other = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "status",
+            "--root",
+            root_str,
+            "--branch",
+            "other",
+            "--json",
+        ],
+        &[],
+    );
+    assert!(check_other.status.success(), "{check_other:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&check_other.stdout).unwrap()["allowed"],
+        false
+    );
+
+    // Enrolled Codex dispatch runs the policy-boundary probe and refuses launch
+    // when the sandbox cannot prove write denial in the policy directory.
+    world.issues(&[(1, &[])]);
+    let queue = world.queue("1 -\n");
+    let codex_bin = world.base.join("bin/codex");
+    let worker_body = CLAUDE
+        .replace("$CLAUDE_CONFIG_DIR", "$CODEX_HOME")
+        .replace("claude-starts", "codex-starts");
+    let leaky_codex = format!(
+        r#"#!/bin/sh
+case "$1" in
+  login) exit 0 ;;
+  sandbox)
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = "--" ]; then shift; break; fi
+      shift
+    done
+    exec "$@"
+    ;;
+  exec) ;;
+  *) exit 100 ;;
+esac
+{worker_body}
+"#
+    );
+    fs::write(&codex_bin, leaky_codex).unwrap();
+    fs::set_permissions(&codex_bin, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let run_codex = [
+        "dispatch",
+        "run",
+        "--once",
+        "--json",
+        "--queue",
+        queue.to_str().unwrap(),
+        "--host",
+        "codex",
+        "--model",
+        "test-openai-model",
+    ];
+    let blocked = world.langspan(&run_codex, &[]);
+    assert!(!blocked.status.success(), "{blocked:?}");
+    let stderr = String::from_utf8_lossy(&blocked.stderr);
+    assert!(stderr.contains("policy directory"), "{stderr}");
+    assert!(world.records().is_empty(), "blocked launch started nothing");
+
+    // Live revocation via disable immediately returns to default un-enrolled dispatch.
+    let disabled = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "disable",
+            "--root",
+            root_str,
+            "--branch",
+            "trunk",
+            "--json",
+        ],
+        &[],
+    );
+    assert!(disabled.status.success(), "{disabled:?}");
+    let body: Value = serde_json::from_slice(&disabled.stdout).unwrap();
+    assert_eq!(body["enabled"], false);
+    assert_eq!(body["removed"], true);
+
+    let check_revoked = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "status",
+            "--root",
+            root_str,
+            "--branch",
+            "trunk",
+            "--json",
+        ],
+        &[],
+    );
+    assert!(check_revoked.status.success(), "{check_revoked:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&check_revoked.stdout).unwrap()["allowed"],
+        false
+    );
+
+    // With worker-commit off again, default Codex dispatch runs normally.
+    let un_enrolled = world.langspan(&run_codex, &[]);
+    assert!(un_enrolled.status.success(), "{un_enrolled:?}");
+    assert_eq!(world.records().len(), 1);
+}
+
+/// In process: the MCP server serves exactly `TOOL_NAMES` (`tests/mcp.rs`),
+/// and none of them exposes or modifies dispatch or worker-commit policy, so
+/// a confined worker cannot enable or widen commit authority through MCP.
+#[test]
+fn no_mcp_tool_exposes_or_modifies_worker_commit_policy() {
+    for name in langspan::mcp::TOOL_NAMES {
+        assert!(!name.contains("dispatch"), "{name}");
+        assert!(!name.contains("worker_commit"), "{name}");
+        assert!(!name.contains("worker-commit"), "{name}");
+    }
+    assert!(langspan::mcp::compare_tool_names(["langspan_dispatch_worker_commit"]).is_err());
+}
