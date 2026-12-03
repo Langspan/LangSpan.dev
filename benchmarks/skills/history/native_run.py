@@ -62,6 +62,8 @@ def run(root, host, task, arm, repeat, order):
     p=("Work on this actual offline Rust checkout using your native coding tools. Inspect, implement, "
        "and execute a focused Rust check before you finish. Cargo and rustc are on the tool PATH. "
        "You have only this local snapshot and the task. Do not contact any service.\n"+request)
+    if task=="performance":
+        p+="\nPublic wire contract:\n"+(HERE/"status_contract.md").read_text()
     if arm=="skill":
         p+="\nSelected playbook:\n"+subprocess.check_output(["git","-C",ROOT,"show",
             f"54cc8c8d:.agents/skills/{skill}/SKILL.md"],text=True)
