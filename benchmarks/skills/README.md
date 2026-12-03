@@ -16,6 +16,10 @@ skill, the way the owner would.
 The grades are deterministic and read only the event stream. They measure
 behavior, not whether the agent can recite a principle.
 
+For claims about delivered work, use the [engineering outcomes harness](outcomes/README.md).
+It grades the submitted implementation on protected tasks. The trigger and
+tool-call grades below describe the original discovery study.
+
 ## Run it
 
 Compare a revision without the skills with one that has them:

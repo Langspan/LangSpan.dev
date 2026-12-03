@@ -32,6 +32,14 @@ fn the_skill_runner_reports_incomplete_host_sessions() {
 }
 
 #[test]
+fn independent_engineering_oracles_reject_the_known_defects() {
+    // This target runs only repository-owned controls. Live model candidates
+    // use the offline container in benchmarks/skills/outcomes/executor.py.
+    let (ok, report) = python(&["benchmarks/skills/outcomes/test_fixtures.py"]);
+    assert!(ok, "{report}");
+}
+
+#[test]
 fn the_catalog_skills_principles_and_coverage_agree() {
     let (ok, report) = python(&["scripts/knowledge-check.py", "--check", "."]);
     assert!(ok, "{report}");
