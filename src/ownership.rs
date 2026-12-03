@@ -2,7 +2,7 @@
 pub(crate) mod attribution;
 pub mod commit;
 pub(crate) mod commit_diff;
-mod commit_mine;
+pub(crate) mod commit_mine;
 mod git_hook;
-mod reverts;
-mod status_mine;
+pub(crate) mod reverts;
+pub(crate) mod status_mine;

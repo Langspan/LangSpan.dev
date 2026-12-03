@@ -40,9 +40,9 @@ pub use super::commit_diff::{FileDiff, Hunk, parse_diff};
 pub mod git_hook {
     pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
 }
+use super::commit_mine::git_in;
 pub(crate) use super::commit_mine::mine_reflog;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
-use super::commit_mine::{git_bounded, git_in};
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};
 #[cfg(test)]
 use super::{attribution::*, commit_diff::*, commit_mine::*, status_mine::*};
@@ -111,6 +111,23 @@ pub(super) fn diff(
     parse_diff(&bytes)
 }
 
+/// As `diff`, prepending `prefix` Git `-c` flags (such as disabling hooks,
+/// fsmonitor, and filter drivers) for the unattended worker-commit publisher.
+pub(crate) fn diff_safe(
+    dir: &Path,
+    prefix: &[String],
+    extra: &[&str],
+    pathspecs: &[String],
+    deadline: Instant,
+) -> Result<Vec<FileDiff>, crate::Error> {
+    let mut args: Vec<&str> = DIFF.to_vec();
+    args.extend_from_slice(extra);
+    args.push("--");
+    args.extend(pathspecs.iter().map(String::as_str));
+    let bytes = super::commit_mine::git_safe(dir, prefix, &args, None, deadline, MAX_DIFF_BYTES)?;
+    parse_diff(&bytes).map_err(Into::into)
+}
+
 /// Untracked, unignored files under `pathspecs`, each as a new file whose
 /// every line is added.
 pub(super) fn untracked(
@@ -119,6 +136,27 @@ pub(super) fn untracked(
     pathspecs: &[String],
     deadline: Instant,
 ) -> Result<Vec<FileDiff>, String> {
+    untracked_with_prefix(root, dir, &[], pathspecs, deadline).map_err(|e| e.to_string())
+}
+
+/// As `untracked`, prepending `prefix` Git `-c` flags.
+pub(crate) fn untracked_safe(
+    root: &Path,
+    dir: &Path,
+    prefix: &[String],
+    pathspecs: &[String],
+    deadline: Instant,
+) -> Result<Vec<FileDiff>, crate::Error> {
+    untracked_with_prefix(root, dir, prefix, pathspecs, deadline)
+}
+
+fn untracked_with_prefix(
+    root: &Path,
+    dir: &Path,
+    prefix: &[String],
+    pathspecs: &[String],
+    deadline: Instant,
+) -> Result<Vec<FileDiff>, crate::Error> {
     let mut args = vec![
         "ls-files",
         "-z",
@@ -132,11 +170,11 @@ pub(super) fn untracked(
         args.push(":/");
     }
     args.extend(pathspecs.iter().map(String::as_str));
-    let listed = git_bounded(dir, &args, None, deadline, 1024 * 1024)?;
+    let listed = super::commit_mine::git_safe(dir, prefix, &args, None, deadline, 1024 * 1024)?;
     let mut files = Vec::new();
     for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         if files.len() >= MAX_UNTRACKED {
-            return Err(format!("more than {MAX_UNTRACKED} untracked files"));
+            return Err(format!("more than {MAX_UNTRACKED} untracked files").into());
         }
         let path = std::str::from_utf8(path).map_err(|_| "an untracked path that is not UTF-8")?;
         let full = root.join(path);
@@ -557,6 +595,7 @@ mod tests {
                 removed: removed.iter().map(|l| journal::line_key(l)).collect(),
             }),
             partial: false,
+            adopted_from: None,
         }
     }
 

@@ -1,6 +1,10 @@
 //! Fixed command lines for the host selected for the whole queue.
 
-use super::{Models, Pick, Setup, worker_commit_policy};
+use super::{
+    Models, Pick, Setup,
+    worker_commit_channel::{EnrolledChannelEnv, SOCKET_ENV, TOKEN_ENV},
+    worker_commit_policy,
+};
 use crate::{Error, local};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -97,10 +101,20 @@ impl Host {
         }
     }
 
-    pub(super) fn worker(self, setup: &Setup, pick: &Pick) -> Result<Command, Error> {
+    pub(super) fn worker(
+        self,
+        setup: &Setup,
+        pick: &Pick,
+        channel: Option<&EnrolledChannelEnv>,
+    ) -> Result<Command, Error> {
         let mut command = Command::new(&setup.host);
         match self {
             Self::ClaudeCode => {
+                if channel.is_some() {
+                    return Err(
+                        "confined worker-commit channel is restricted to Codex workers".into(),
+                    );
+                }
                 command.args([
                     "-p",
                     "--model",
@@ -115,11 +129,30 @@ impl Host {
                 }
             }
             Self::Codex => {
-                if codex_worker_commit_enrolled(setup)? {
+                let enrolled = codex_worker_commit_enrolled(setup)?;
+                if enrolled {
+                    let Some(ch) = channel else {
+                        return Err(
+                            "refusing worker-commit launch: enrolled Codex worker requires a verified confined request channel"
+                                .into(),
+                        );
+                    };
                     verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
+                    command.arg("exec");
+                    codex(&mut command, setup, true)?;
+                    strip_remote_credentials(&mut command);
+                    command.env(SOCKET_ENV, &ch.socket_path);
+                    command.env(TOKEN_ENV, &ch.token);
+                } else {
+                    if channel.is_some() {
+                        return Err(
+                            "refusing to attach worker-commit channel when worker-commit policy is off"
+                                .into(),
+                        );
+                    }
+                    command.arg("exec");
+                    codex(&mut command, setup, false)?;
                 }
-                command.arg("exec");
-                codex(&mut command, setup)?;
                 command
                     .args(["--strict-config", "--model", &pick.model, "-c"])
                     .arg(format!("model_reasoning_effort={:?}", pick.effort))
@@ -129,6 +162,11 @@ impl Host {
             // it. These flags are the whole command: no trust, force, yolo,
             // or MCP auto-approval.
             Self::Cursor => {
+                if channel.is_some() {
+                    return Err(
+                        "confined worker-commit channel is restricted to Codex workers".into(),
+                    );
+                }
                 command.args(["-p", "--output-format", "text", "--model", &pick.model]);
                 cursor_env(&mut command, setup)?;
             }
@@ -153,12 +191,13 @@ impl Host {
         if !succeeds(&mut login, setup)? {
             return Err("Codex needs a sign-in in CODEX_HOME. Sign in there and retry.".into());
         }
-        let mut probe = codex_probe(setup)?;
-        if !succeeds(&mut probe, setup)? {
-            return Err("The Codex sandbox could not create a private file in this checkout's Git directory. The issue is pending. Check the workspace permissions for langspan commit --mine.".into());
-        }
         if enrolled {
             probe_codex_policy_boundary(setup)?;
+        } else {
+            let mut probe = codex_probe(setup)?;
+            if !succeeds(&mut probe, setup)? {
+                return Err("The Codex sandbox could not create a private file in this checkout's Git directory. The issue is pending. Check the workspace permissions for langspan commit --mine.".into());
+            }
         }
         Ok(())
     }
@@ -288,10 +327,18 @@ fn clean_env(command: &mut Command) {
     }
 }
 
+/// Enrolled Codex workers receive no remote Git credentials (ADR 0062).
+fn strip_remote_credentials(command: &mut Command) {
+    for key in ["GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "SSH_AUTH_SOCK"] {
+        command.env_remove(key);
+    }
+    command.env("GIT_TERMINAL_PROMPT", "0");
+}
+
 fn codex_probe(setup: &Setup) -> Result<Command, Error> {
     let mut probe = Command::new(&setup.host);
     probe.arg("sandbox");
-    codex(&mut probe, setup)?;
+    codex(&mut probe, setup, false)?;
     // mktemp creates only our file. The probe runs inside the same permissions
     // profile as the worker, checking both the worktree Git directory (for
     // commit --mine's private index) and the common Git directory (for objects
@@ -341,15 +388,19 @@ fn git_metadata_dirs(root: &Path) -> Result<Vec<String>, Error> {
     Ok(dirs)
 }
 
-fn codex(command: &mut Command, setup: &Setup) -> Result<(), Error> {
+fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Error> {
     clean_env(command);
     let root = setup.root.canonicalize()?;
     let root_str = root
         .to_str()
         .ok_or("Codex needs a UTF-8 checkout directory")?;
     let mut git_writes = Vec::new();
-    for path in git_metadata_dirs(&root)? {
-        git_writes.push(format!("{}=\"write\"", serde_json::to_string(&path)?));
+    // Enrolled workers (ADR 0062) get ZERO direct write access to git_dir or
+    // git_common_dir; they request commits solely through the per-job channel.
+    if !enrolled {
+        for path in git_metadata_dirs(&root)? {
+            git_writes.push(format!("{}=\"write\"", serde_json::to_string(&path)?));
+        }
     }
     let mut sockets = Vec::new();
     for dir in [&setup.state_dir, &std::env::temp_dir()] {
@@ -431,7 +482,7 @@ impl Drop for ProbeCleanup {
 
 /// Returns the checkout's current exact local branch (`refs/heads/<branch>`),
 /// or `None` when `HEAD` is detached or does not point at a local branch.
-fn current_local_branch(root: &Path) -> Result<Option<String>, Error> {
+pub(super) fn current_local_branch(root: &Path) -> Result<Option<String>, Error> {
     let deadline = Instant::now() + Duration::from_secs(15);
     let (status, out) =
         crate::git::run_with_env(root, &["symbolic-ref", "-q", "HEAD"], &[], deadline, 4096)
@@ -450,7 +501,7 @@ fn current_local_branch(root: &Path) -> Result<Option<String>, Error> {
 
 /// Returns whether the owner has turned on worker-commit policy for this
 /// checkout's canonical worktree root and current exact local branch.
-fn codex_worker_commit_enrolled(setup: &Setup) -> Result<bool, Error> {
+pub(super) fn codex_worker_commit_enrolled(setup: &Setup) -> Result<bool, Error> {
     let canonical_root = fs::canonicalize(&setup.root)
         .map_err(|e| format!("cannot resolve checkout root {}: {e}", setup.root.display()))?;
     let Some(branch) = current_local_branch(&canonical_root)? else {
@@ -686,7 +737,7 @@ fn codex_policy_boundary_probe(
 ) -> Result<Command, Error> {
     let mut probe = Command::new(&setup.host);
     probe.arg("sandbox");
-    codex(&mut probe, setup)?;
+    codex(&mut probe, setup, true)?;
     probe.args([
         "-P",
         "langspan-dispatch",
@@ -873,7 +924,7 @@ mod tests {
 
         // Regular checkout: only its .git directory is added to :workspace.
         let regular_setup = setup_for(main.clone(), state.clone(), models.clone());
-        let regular_worker = Host::Codex.worker(&regular_setup, &pick).unwrap();
+        let regular_worker = Host::Codex.worker(&regular_setup, &pick, None).unwrap();
         let regular_args = args(&regular_worker);
         let regular_git = main.join(".git").canonicalize().unwrap();
         let regular_perms = regular_args
@@ -892,7 +943,7 @@ mod tests {
         // git-dir and git-common-dir writable, empty domain allowlist, state and
         // temp unix sockets allowed, trusted hooks enabled, zero forbidden flags.
         let linked_setup = setup_for(linked_alias, state.clone(), models);
-        let worker = Host::Codex.worker(&linked_setup, &pick).unwrap();
+        let worker = Host::Codex.worker(&linked_setup, &pick, None).unwrap();
         let probe = codex_probe(&linked_setup).unwrap();
         let canonical_linked = linked.canonicalize().unwrap();
         let common_git = main.join(".git").canonicalize().unwrap();
@@ -1225,8 +1276,19 @@ mod tests {
         let mut setup = setup_for(canonical_linked.clone(), state.clone(), models);
         setup.host = stub.clone();
 
-        // Worker profile and policy-boundary probe profile match identically.
-        let worker = Host::Codex.worker(&setup, &pick).unwrap();
+        // Enrolled worker refuses launch without a confined channel.
+        assert!(Host::Codex.worker(&setup, &pick, None).is_err());
+
+        // Enrolled worker profile removes git_dir and git_common_dir from
+        // filesystem writes, passes channel env vars, and matches the policy
+        // boundary probe profile identically.
+        let ch_env = EnrolledChannelEnv {
+            socket_path: state.join("wc/deadbeef.s"),
+            token: "a".repeat(64),
+            job_id: "wcj-test-1".into(),
+            session_id: "codex.dispatch-wcj-test-1".into(),
+        };
+        let worker = Host::Codex.worker(&setup, &pick, Some(&ch_env)).unwrap();
         let probe = codex_policy_boundary_probe(
             &setup,
             &state.join(".create"),
@@ -1243,6 +1305,19 @@ mod tests {
             .find(|arg| arg.starts_with("permissions={langspan-dispatch={"))
             .expect("probe permissions profile");
         assert_eq!(worker_perms, probe_perms);
+        assert!(
+            worker_perms.contains("extends=\":workspace\",filesystem={}"),
+            "enrolled worker must have zero direct Git metadata write access: {worker_perms}"
+        );
+        let common_git = main.join(".git").canonicalize().unwrap();
+        let worktree_git = common_git.join("worktrees/linked").canonicalize().unwrap();
+        assert!(!worker_perms.contains(common_git.to_str().unwrap()));
+        assert!(!worker_perms.contains(worktree_git.to_str().unwrap()));
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = worker.get_envs().collect();
+        assert!(envs.contains(&(OsStr::new(SOCKET_ENV), Some(ch_env.socket_path.as_os_str()))));
+        assert!(envs.contains(&(OsStr::new(TOKEN_ENV), Some(OsStr::new(&ch_env.token)))));
+        assert!(envs.contains(&(OsStr::new("SSH_AUTH_SOCK"), None)));
+        assert!(envs.contains(&(OsStr::new("GIT_ASKPASS"), None)));
 
         // 1. Unconfined stub that runs the probe script directly: policy dir is writable -> refused.
         let write_stub = |script: &str| {

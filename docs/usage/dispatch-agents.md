@@ -88,13 +88,13 @@ every issue pending, reports why, and starts no other host. Give the worker a
 local brief through `--prompt` when the task needs issue details. Dispatch
 records the host and model started for every attempt, including retries.
 
-### Worker-commit policy boundary (ADR 0062, Slice 1)
+### Unattended Codex worker commits (ADR 0062)
 
 Unattended Codex worker commits ([ADR 0062](../adr/0062-codex-worker-commit-permission.md))
-are off by default and remain unavailable until the confined request channel,
-trusted commit publisher, and real linked-checkout run ship in Slice 2.
-
-Slice 1 provides the out-of-band owner policy CLI and sandbox boundary checks:
+are off by default for every workspace and branch. Turning the permission on
+enrolls Codex workers for one exact canonical worktree and one exact local
+branch over a confined per-job request channel instead of granting direct write
+access to Git metadata:
 
 ```sh
 langspan dispatch worker-commit status
@@ -108,13 +108,33 @@ langspan dispatch worker-commit disable --root /canonical/path/to/worktree --bra
 - `enable` refuses relative paths, symbolic links, detached `HEAD`, non-local
   refs, and any state directory or ancestor path that overlaps the checkout or
   its Git directories.
-- When a worktree and current local branch are enrolled, the Codex preflight
-  also probes inside the `langspan-dispatch` sandbox that the worker cannot
-  create, modify, or unlink a probe file in `STATE_DIR`, blocking launch if
-  denial cannot be verified.
-- `disable` revokes the grant on disk immediately; every check re-reads the
-  policy file without caching. Default dispatch behavior stays unchanged when
-  no grant applies.
+- When a worktree and current local branch are enrolled, Codex preflight probes
+  inside the enrolled `langspan-dispatch` sandbox (`filesystem={}`, zero direct
+  write access to `git_dir` or `git_common_dir`) that the worker cannot create,
+  modify, or unlink a probe file in `STATE_DIR`, blocking launch if enrollment
+  or confinement fails.
+- Each enrolled Codex worker receives `LANGSPAN_WORKER_COMMIT_SOCKET` (an
+  owner-only `0600` per-job Unix socket in `STATE_DIR/wc/`) and
+  `LANGSPAN_WORKER_COMMIT_TOKEN` (a per-job 256-bit bearer token) and requests
+  commits with:
+
+  ```sh
+  langspan dispatch worker-commit request --request-id ID -m "Commit message" [--path PATH]...
+  ```
+
+- The trusted publisher commits only lines positively attributed to the
+  worker's bound session (no path-based claiming of unobserved lines, no
+  session adoption, no hold overrides, no shared-index takeover), refuses
+  repository-controlled mandatory hooks, filters, external diff drivers,
+  `core.fsmonitor`, or local signing programs from running with trusted rights,
+  rechecks revocation immediately before updating the bound local branch ref,
+  and durably records request-ID-to-SHA receipts for idempotent replay and
+  parent SHA recovery.
+- `disable` revokes the grant on disk immediately, including for workers
+  already running. Default dispatch behavior stays unchanged when no grant
+  applies. Native-host Codex `workspace-write` rollout verification
+  ([ADR 0062 release gates](../adr/0062-codex-worker-commit-permission.md#release-evidence-and-rollout-gates))
+  remains pending separately.
 
 ### Run Cursor
 

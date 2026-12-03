@@ -48,11 +48,56 @@ unattended commit execution:
   and unlinking a probe file in the state directory. Default dispatch behavior
   stays unchanged when no grant applies.
 
-## What remains pending (Slice 2)
+## Slice 2 implementation (confined channel and trusted publisher)
 
-Slice 1 covers unit and real-binary CLI tests with stand-in host scripts; it
-provides no native-host Codex evidence. Unattended worker commits remain
-unavailable until Slice 2 ships the confined per-job request channel, the
-trusted commit publisher (with publish-time revocation rechecks), and the
-retained real linked-checkout run required by
-[ADR 0062](../../adr/0062-codex-worker-commit-permission.md#release-evidence-and-rollout-gates).
+Slice 2 of [issue #981](https://github.com/Langspan/LangSpan.dev/issues/981)
+implements the confined per-job request channel, the strict ADR 0026 trusted
+commit publisher, and dispatch integration:
+
+- **Immutable job enrollment and confined per-job socket
+  (`src/dispatch/worker_commit_channel.rs`).** Each enrolled Codex worker is
+  bound at launch to its registered workspace, canonical linked-worktree
+  identity (`canonical_worktree_root`, `canonical_git_dir`,
+  `canonical_git_common_dir`), exact local work branch (`refs/heads/<branch>`),
+  host (`codex`), trusted-side session ID, unique job ID, 256-bit OS-random
+  bearer token (verified in constant time), and expiry. The per-job Unix domain
+  socket (`0600`) lives in `STATE_DIR/wc/` (`0700`, verified outside checkout
+  and Git dirs) with kernel peer-UID checks (`SO_PEERCRED` / `getpeereid`) and
+  a single typed `commit` request (`#[serde(deny_unknown_fields)]`). Enrolled
+  workers receive zero direct write access to `git_dir` or `git_common_dir`,
+  send requests through `langspan dispatch worker-commit request`, and have
+  their socket shut down and unlinked on exit while exposing recorded commit
+  SHAs for parent recovery.
+- **Strict ADR 0026 unattended commit publisher
+  (`src/dispatch/worker_commit_publisher.rs`).** Requires positive attribution
+  in the trusted line journal, disables path-based claiming of unobserved lines
+  (`claimed`), excludes adopted entries (`langspan adopt`), never overrides
+  peer revert holds on retry, never takes another session's staged work from
+  the shared index, and refuses ambiguous attribution with a recoverable
+  conflict naming only paths, lines, session IDs, and reasons (never peer line
+  content). Repository-controlled mandatory hooks (`pre-commit`,
+  `prepare-commit-msg`, `commit-msg`), filters, external diff drivers,
+  `core.fsmonitor`, and local signing programs never execute with the trusted
+  writer's rights and invalidate the attempt without committing. Publish
+  attempts serialize per `(git_common_dir, branch)`, recheck owner revocation
+  and job liveness immediately before `git update-ref` expected-`HEAD` CAS,
+  retry boundedly on concurrent `HEAD` moves, persist durable `0600`
+  request-ID-to-SHA receipts for idempotent replay across restarts, and report
+  post-commit shared-index reconciliation failures together with the committed
+  SHA.
+- **Verified with real Git linked worktrees and stand-in host scripts.** Unit
+  tests in `src/dispatch/worker_commit_publisher.rs`,
+  `src/dispatch/worker_commit_channel.rs`, and `src/dispatch/host.rs`, plus
+  real-binary integration tests in `tests/worker_commit.rs` and
+  `tests/dispatch.rs`, exercise linked worktrees, overlapping peer staged and
+  unstaged edits, unobserved edits, live revocation, CAS races, idempotent
+  replay, hook/filter refusal, and SHA recovery.
+
+## What remains pending before rollout
+
+Slices 1 and 2 establish unit and real-binary linked-worktree tests with
+stand-in host scripts; they provide no native-host Codex evidence. Native-host
+Codex `workspace-write` verification against [ADR 0062 release evidence gates
+1–5](../../adr/0062-codex-worker-commit-permission.md#release-evidence-and-rollout-gates)
+remains pending separately before unattended Codex worker commits are turned on
+for rollout.

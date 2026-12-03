@@ -314,7 +314,7 @@ pub(super) fn current_head(root: &Path, deadline: Instant) -> Result<String, Str
 
 /// A name for this run's private index and patch, unique within the
 /// machine's processes and within this one.
-pub(super) fn private_name() -> String {
+pub(crate) fn private_name() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     format!(
         "langspan-mine-{}-{}-{}",

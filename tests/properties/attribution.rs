@@ -230,6 +230,7 @@ fn build_hunk_case(
                 .collect(),
         }),
         partial: false,
+        adopted_from: None,
     };
     let entries = vec![entry_for("me", Side::Mine), entry_for("them", Side::Theirs)];
 
