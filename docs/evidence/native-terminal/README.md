@@ -17,9 +17,11 @@ waiting for the agent host. Record whether the participant can distinguish
 saved settings from a received hook and a verified MCP briefing. Keep private
 session details out of the results.
 
-The default entry point is gated on an uncoached trial with five developers
-unfamiliar with the new flow. At least four must complete each task, and all
-five must distinguish the three connection states. The trial is pending.
+Bare `langspan` opens this flow by the owner's decision of 2 December 2026
+([ADR 0040](../../adr/0040-one-command-setup.md#terminal-setup-and-live)). The
+uncoached trial with five developers unfamiliar with the flow still decides
+whether it stays: at least four must complete each task, and all five must
+distinguish the three connection states. The trial is pending.
 
 ## Prototype checks on macOS arm64
 
@@ -38,3 +40,26 @@ CPU seconds in eight elapsed seconds with an empty local coordinator. Help
 appeared within 55 ms while the coordinator process was suspended. These
 single-machine spot checks exclude daemon CPU and do not establish a latency
 bound.
+
+## Recordings of this branch
+
+[onboarding.mp4](onboarding.mp4) and [live.mp4](live.mp4) record a debug build
+of this branch on macOS arm64, 2 December 2026. Each is 17 seconds at 8 frames
+per second. They are screen recordings of the real binary, not mock-ups:
+
+- **Onboarding.** Bare `langspan` in a fresh home with Claude Code and Codex
+  folders and a new Git checkout, at 100 × 46. The run unchecks and rechecks
+  Codex, reviews the plan, applies it and waits at the connection step. Midway,
+  the recording sends one Claude Code `SessionStart` hook through the installed
+  hook command, and the checklist ticks **Observed**. No MCP briefing was sent,
+  so **Verified** stays **Waiting**. A stand-in `launchctl` on `PATH` started
+  the coordinator for the temporary home, so nothing was registered with
+  launchd.
+- **Live.** `langspan live` at 120 × 34 against a coordinator fed real hook
+  events for three Claude Code sessions: one holds `a.txt`, a second is refused
+  on it, and a third holds `b.txt`. The run moves through the overview,
+  details, each section, a filter and the key list.
+
+The terminal was a pseudo-terminal replayed through the `pyte` emulator and
+rendered with Menlo. Dim text renders at full brightness in this renderer; real
+terminals dim it.
