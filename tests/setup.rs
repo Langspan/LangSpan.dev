@@ -337,7 +337,7 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     // Setup ends on the next step, after whatever doctor found (issue #290).
     assert_eq!(
         last_line(&output),
-        "Watch agent activity with langspan dashboard --open.",
+        "Watch agent activity with langspan live.",
         "{shown}"
     );
     // Once: install's own line is not printed again inside setup.
@@ -364,7 +364,7 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     assert!(!shown.contains("Wrote "), "{shown}");
     assert_eq!(
         last_line(&again),
-        "Watch agent activity with langspan dashboard --open.",
+        "Watch agent activity with langspan live.",
         "{shown}"
     );
     assert_eq!(line_from_end(&again, 1), ONE_CHECKOUT, "{shown}");

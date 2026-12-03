@@ -1,4 +1,4 @@
-//! Hand an approved interactive session to the existing local dashboard.
+//! Hand an approved interactive session to LangSpan Live, in the same terminal.
 use super::{UserHome, brand};
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::Path;
@@ -8,10 +8,10 @@ pub(super) fn offer_dashboard(home: &UserHome, state: &Path) -> Result<(), crate
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Ok(());
     }
-    brand::heading("Live dashboard");
-    println!("Watch agent sessions and file edits in your browser.");
-    println!("Keep this terminal open while watching. Ctrl-C stops the dashboard.");
-    print!("Open the local dashboard now? [y/N] ");
+    brand::heading("Watch your agents");
+    println!("LangSpan Live shows each agent's work, and what LangSpan held, in this terminal.");
+    println!("Press q in Live to come back to the shell.");
+    print!("Open LangSpan Live now? [y/N] ");
     std::io::stdout().flush()?;
     let mut choice = String::new();
     std::io::stdin().lock().take(256).read_line(&mut choice)?;
@@ -21,12 +21,12 @@ pub(super) fn offer_dashboard(home: &UserHome, state: &Path) -> Result<(), crate
     if !accepted {
         return Ok(());
     }
-    // Replace the wizard so the dashboard owns this terminal and Ctrl-C.
+    // Replace the wizard so Live owns this terminal and Ctrl-C.
     let mut command = Command::new(std::env::current_exe()?);
     command
         .arg("--state-dir")
         .arg(state)
-        .args(["dashboard", "--open"]);
+        .arg("live");
     if home.explicit() {
         command
             .env("HOME", &home.home)
@@ -43,7 +43,7 @@ pub(super) fn offer_dashboard(home: &UserHome, state: &Path) -> Result<(), crate
         if status.success() {
             Ok(())
         } else {
-            Err(format!("The dashboard exited with {status}.").into())
+            Err(format!("LangSpan Live exited with {status}.").into())
         }
     }
 }
