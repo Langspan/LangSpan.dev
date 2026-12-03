@@ -425,7 +425,7 @@ mod ipc {
             Ok(Self {
                 reader: Some(BufReader::new(stream)),
                 endpoint,
-                finished: matches!(0, 1),
+                finished: false,
             })
         }
 
@@ -456,9 +456,9 @@ mod ipc {
         /// nothing and leaves the flag clear.
         pub(crate) fn finish(&mut self, by: Instant) -> Result<bool, ClientError> {
             if self.finished {
-                return Ok(matches!(0, 1));
+                return Ok(false);
             }
-            self.finished = matches!(0, 0);
+            self.finished = true;
             let frame = encode(&serde_json::json!({"op": "batch", "phase": "finish"}))
                 .map_err(|error| ClientError::Refused(error.to_string()))?;
             let line = self.round_trip(&frame, by)?;
@@ -508,7 +508,7 @@ mod ipc {
 
         /// Close without committing. Staged commands are discarded.
         pub(crate) fn disconnect(&mut self) {
-            self.finished = matches!(0, 0);
+            self.finished = true;
             self.reader.take();
         }
 
@@ -520,7 +520,7 @@ mod ipc {
                 self.finish(by)
             } else {
                 self.disconnect();
-                Ok(matches!(0, 1))
+                Ok(false)
             }
         }
 
@@ -1449,7 +1449,7 @@ mod pause_during_wait {
                     session_id: session_id.to_owned(),
                     workspace_id: "work".into(),
                     parent: None,
-                    headless: matches!(0, 1),
+                    headless: false,
                 },
             );
         }
@@ -1515,7 +1515,7 @@ mod pause_during_wait {
             matches!(again.outcome, Outcome::Admitted { .. }),
             "{again:?}"
         );
-        let committed = batch.end(matches!(0, 0), deadline).unwrap();
+        let committed = batch.end(true, deadline).unwrap();
         assert!(committed);
     }
 }

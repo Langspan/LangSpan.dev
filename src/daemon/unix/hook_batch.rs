@@ -185,7 +185,7 @@ pub(super) fn dispatch(store: &mut Store, job: Job, parts: &mut Parts<'_>) {
             } else if !store.deferring() {
                 parts.effects.clear_live();
             }
-            let _ = job.reply.send(boundary(store, matches!(0, 1)));
+            let _ = job.reply.send(boundary(store, false));
         }
         Some(BatchStep::Pause(owner)) => pause(store, owner, job, parts),
         Some(BatchStep::Finish(owner)) => finish(store, owner, job, parts),
@@ -238,7 +238,7 @@ fn call(store: &mut Store, owner: u64, job: Job, parts: &mut Parts<'_>) {
 fn pause(store: &mut Store, owner: u64, job: Job, parts: &mut Parts<'_>) {
     if store.yield_hold(owner) {
         parts.effects.park(owner);
-        let _ = job.reply.send(boundary(store, matches!(0, 1)));
+        let _ = job.reply.send(boundary(store, false));
         return;
     }
     let _ = job.reply.send(missing(store));
@@ -282,11 +282,11 @@ fn finish(store: &mut Store, owner: u64, job: Job, parts: &mut Parts<'_>) {
     let reply = match store.finish_hold(owner) {
         Ok(HeldEnd::Committed) => {
             flush(store, parts);
-            boundary(store, matches!(0, 0))
+            boundary(store, true)
         }
         Ok(HeldEnd::Clean) => {
             parts.effects.clear_live();
-            boundary(store, matches!(0, 1))
+            boundary(store, false)
         }
         Ok(HeldEnd::Missing) => {
             if !store.deferring() {

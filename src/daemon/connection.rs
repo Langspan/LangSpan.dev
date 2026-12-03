@@ -342,7 +342,7 @@ async fn serve_batch(
                 )
                 .await;
                 let ok = !matches!(reply.outcome, Outcome::Error { .. });
-                let _ = timeout(io_timeout, writer.write_all(&batch_ack(ok, matches!(0, 1)))).await;
+                let _ = timeout(io_timeout, writer.write_all(&batch_ack(ok, false))).await;
                 if !ok {
                     enqueue_abort(context, owner);
                     return;

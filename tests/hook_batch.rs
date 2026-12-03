@@ -120,7 +120,7 @@ fn join(workspace_id: &str) -> Command {
         session_id: String::from("session-1"),
         workspace_id: workspace_id.to_owned(),
         parent: None,
-        headless: matches!(0, 1),
+        headless: false,
     }
 }
 
@@ -148,7 +148,7 @@ fn a_hook_batch_commits_once_and_replays_after_restart() {
             deadline,
         )
         .unwrap();
-    let committed = batch.end(matches!(0, 0), deadline).unwrap();
+    let committed = batch.end(true, deadline).unwrap();
     assert!(committed);
     assert!(!workspace.replayed);
     assert!(!session.replayed);
@@ -171,8 +171,8 @@ fn a_hook_batch_commits_once_and_replays_after_restart() {
             deadline,
         )
         .unwrap();
-    let committed = batch.end(matches!(0, 0), deadline).unwrap();
-    assert_eq!(committed, matches!(0, 1));
+    let committed = batch.end(true, deadline).unwrap();
+    assert_eq!(committed, false);
     assert!(workspace.replayed);
     assert!(session.replayed);
     assert_eq!(batch_commits(&trace), before + 1);
@@ -194,8 +194,8 @@ fn a_read_only_hook_batch_commits_nothing() {
         )
         .unwrap();
     assert!(matches!(response.outcome, Outcome::Status { .. }));
-    let committed = batch.end(matches!(0, 0), deadline).unwrap();
-    assert_eq!(committed, matches!(0, 1));
+    let committed = batch.end(true, deadline).unwrap();
+    assert_eq!(committed, false);
     assert_eq!(batch_commits(&trace), before);
 }
 
@@ -217,7 +217,7 @@ fn a_dropped_hook_batch_leaves_no_partial_registration() {
         )
         .unwrap();
     assert!(!response.replayed);
-    batch.end(matches!(0, 1), deadline).unwrap();
+    batch.end(false, deadline).unwrap();
     assert!(!registered(&state_dir, "lost-work"));
     assert_eq!(batch_commits(&trace), before);
 
@@ -229,7 +229,7 @@ fn a_dropped_hook_batch_leaves_no_partial_registration() {
             deadline,
         )
         .unwrap();
-    batch.end(matches!(0, 0), deadline).unwrap();
+    batch.end(true, deadline).unwrap();
     assert!(!response.replayed);
     assert!(registered(&state_dir, "lost-work"));
     assert_eq!(batch_commits(&trace), before + 1);
@@ -389,7 +389,7 @@ fn a_finish_without_a_transaction_is_refused() {
     let before = trace_lines(&trace);
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut batch = Batch::open(&state_dir, deadline).unwrap();
-    let error = batch.end(matches!(0, 0), deadline).unwrap_err();
+    let error = batch.end(true, deadline).unwrap_err();
     assert!(error.to_string().contains("did not commit"), "{error}");
     assert_eq!(batches(added(&before, &trace_lines(&trace))), 0);
 }
@@ -425,8 +425,8 @@ fn a_batched_owner_grant_and_a_bad_request_id_are_refused() {
         )
         .unwrap();
     assert_eq!(error_code(&invalid), "invalid_request_id");
-    let committed = batch.end(matches!(0, 0), deadline).unwrap();
-    assert_eq!(committed, matches!(0, 1));
+    let committed = batch.end(true, deadline).unwrap();
+    assert_eq!(committed, false);
     assert_eq!(batch_commits(&trace), before);
 }
 
@@ -461,7 +461,7 @@ fn a_second_batch_commits_on_its_own() {
                 deadline,
             )
             .unwrap();
-        second.end(matches!(0, 0), deadline).unwrap()
+        second.end(true, deadline).unwrap()
     });
     opened_rx
         .recv_timeout(Duration::from_secs(5))
@@ -471,7 +471,7 @@ fn a_second_batch_commits_on_its_own() {
         Duration::from_millis(200),
         || !other.is_finished(),
     );
-    let committed = first.end(matches!(0, 0), deadline).unwrap();
+    let committed = first.end(true, deadline).unwrap();
     assert!(committed);
     let other_committed = other.join().unwrap();
     assert!(other_committed);
@@ -508,7 +508,7 @@ fn a_dropped_batch_does_not_discard_another_hook() {
         Duration::from_millis(250),
         || !hook.is_finished(),
     );
-    first.end(matches!(0, 1), deadline).unwrap();
+    first.end(false, deadline).unwrap();
     hook.join().unwrap();
     assert!(!registered(&state_dir, "held-work"));
     assert!(registered(&state_dir, "work"));
@@ -545,7 +545,7 @@ fn an_expired_batch_does_not_finish_successfully() {
         Duration::from_secs(5),
         || reader.is_finished(),
     );
-    let error = batch.end(matches!(0, 0), deadline).unwrap_err();
+    let error = batch.end(true, deadline).unwrap_err();
     assert!(error.to_string().contains("did not commit"), "{error}");
     let status = reader.join().unwrap();
     assert!(matches!(status.outcome, Outcome::Status { .. }));
@@ -658,8 +658,8 @@ fn a_real_hook_replays_stored_requests_after_restart() {
             .unwrap();
         assert!(response.replayed, "{id} {response:?}");
     }
-    let committed = batch.end(matches!(0, 0), deadline).unwrap();
-    assert_eq!(committed, matches!(0, 1));
+    let committed = batch.end(true, deadline).unwrap();
+    assert_eq!(committed, false);
     let after = trace_lines(&trace);
     assert_eq!(
         batches(&after),

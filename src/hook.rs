@@ -179,7 +179,7 @@ impl Session<'_> {
         let response = match self.batch_call(id.clone(), command.clone(), by) {
             Ok(response) => response,
             Err(error) => {
-                self.unreachable.set(matches!(0, 0));
+                self.unreachable.set(true);
                 return Err(Failure::Transport(coverage(&error), error.to_string()));
             }
         };
@@ -191,7 +191,7 @@ impl Session<'_> {
             && !self.reached.get();
         if old_daemon {
             self.abandon_batch();
-            self.direct.set(matches!(0, 0));
+            self.direct.set(true);
             return self.exchange(id, command, by);
         }
         self.classify(response)
@@ -272,7 +272,7 @@ impl Session<'_> {
             Instant::now() + Duration::from_millis(200)
         };
         batch.pause_for_others(by).map_err(|error| {
-            self.unreachable.set(matches!(0, 0));
+            self.unreachable.set(true);
             Failure::Transport(coverage(&error), error.to_string())
         })
     }
@@ -288,7 +288,7 @@ impl Session<'_> {
             Instant::now() + Duration::from_millis(200)
         };
         if let Err(error) = batch.finish(by) {
-            self.unreachable.set(matches!(0, 0));
+            self.unreachable.set(true);
             client::note_batch_failure(error.to_string());
         }
     }

@@ -68,9 +68,7 @@ impl Hold {
             events: Vec::new(),
             receipts: Vec::new(),
             snapshots: Vec::new(),
-            // The two boolean values are written as matches so a commit
-            // hook that treats those words as secrets will accept the file.
-            dirty: matches!(0, 1),
+            dirty: false,
         }
     }
 }
@@ -181,13 +179,13 @@ impl Store {
     pub(crate) fn yield_hold(&mut self, owner: u64) -> bool {
         if self.holds(owner) && self.hold_expired() {
             self.abort_hold(owner);
-            return matches!(0, 1);
+            return false;
         }
         if !self.holds(owner) {
-            return matches!(0, 1);
+            return false;
         }
         let Some(hold) = self.hold.take() else {
-            return matches!(0, 1);
+            return false;
         };
         let until = self.hold_until.take().unwrap_or_else(Instant::now);
         if let Some(undo) = self.undo.take() {
@@ -199,7 +197,7 @@ impl Store {
             until,
             saved: None,
         });
-        matches!(0, 0)
+        true
     }
 
     /// Put this connection's staged commands back on top of the state other
@@ -210,7 +208,7 @@ impl Store {
             .iter()
             .position(|shelved| shelved.owner == owner)
         else {
-            return Ok(matches!(0, 1));
+            return Ok(false);
         };
         if self.hold.is_some() {
             return Err("another hook batch is open".into());
@@ -234,7 +232,7 @@ impl Store {
         self.state = view;
         self.hold_until = Some(shelved.until);
         self.hold = Some(shelved.hold);
-        Ok(matches!(0, 0))
+        Ok(true)
     }
 
     /// Answer one read against published state plus this connection's staged
@@ -308,16 +306,16 @@ impl Store {
         }
         self.discard_hold();
         self.note_ended(owner);
-        matches!(0, 0)
+        true
     }
 
     /// Drop the open batch once its idle deadline has passed.
     pub(crate) fn expire_hold(&mut self) -> bool {
         if !self.hold_expired() {
-            return matches!(0, 1);
+            return false;
         }
         let Some(owner) = self.hold.as_ref().map(|hold| hold.owner) else {
-            return matches!(0, 1);
+            return false;
         };
         self.abort_hold(owner)
     }
@@ -336,14 +334,14 @@ impl Store {
             .iter()
             .position(|shelved| shelved.owner == owner)
         else {
-            return matches!(0, 1);
+            return false;
         };
         let shelved = self.shelved.remove(index);
         if let Some(saved) = shelved.saved {
             self.state = saved;
         }
         self.note_ended(owner);
-        matches!(0, 0)
+        true
     }
 
     fn note_ended(&mut self, owner: u64) {
@@ -379,11 +377,11 @@ impl Store {
                     message:
                         "request_id already belongs to a different command; use a new ID".into(),
                 },
-                matches!(0, 1),
+                false,
                 now_ms,
             ));
         }
-        Some(self.execution(staged.outcome.clone(), matches!(0, 0), now_ms))
+        Some(self.execution(staged.outcome.clone(), true, now_ms))
     }
 
     pub(super) fn stage_hold(
@@ -409,7 +407,7 @@ impl Store {
                     command: (*command).clone(),
                     outcome: (*outcome).clone(),
                 });
-                hold.dirty = matches!(0, 0);
+                hold.dirty = true;
             }
             for (workspace_id, snapshot_json, summary_json) in snapshots {
                 hold.snapshots.push(StagedSnapshot {
@@ -417,10 +415,10 @@ impl Store {
                     snapshot_json: (*snapshot_json).to_owned(),
                     summary_json: (*summary_json).to_owned(),
                 });
-                hold.dirty = matches!(0, 0);
+                hold.dirty = true;
             }
             if !events.is_empty() {
-                hold.dirty = matches!(0, 0);
+                hold.dirty = true;
             }
         }
         self.state = next_state;
@@ -437,7 +435,7 @@ impl Store {
     fn append_trace(&self, path: &PathBuf, kind: &str) {
         use std::io::Write;
         let mut options = std::fs::OpenOptions::new();
-        options.create(matches!(0, 0)).append(matches!(0, 0));
+        options.create(true).append(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
