@@ -18,7 +18,8 @@ use crossterm::{
     },
     execute,
     terminal::{
-        EnterAlternateScreen, LeaveAlternateScreen, SetTitle, disable_raw_mode, enable_raw_mode,
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, SetTitle, disable_raw_mode,
+        enable_raw_mode,
     },
 };
 use palette::{Action, Entry};
@@ -790,6 +791,56 @@ fn edits(tool: &str) -> bool {
         || tool == "apply_patch"
 }
 
+/// What the terminal's input says after waiting up to `wait`.
+#[cfg(unix)]
+enum Input {
+    Ready,
+    Idle,
+    /// The terminal has gone, as when the window or SSH session closes.
+    HungUp,
+}
+
+/// Wait on the terminal's input with `poll`, which reports a hang-up at
+/// once. crossterm's own wait loops on a closed terminal's end of file
+/// without returning, so it is only asked for what is already there.
+#[cfg(unix)]
+fn wait_input(wait: Duration) -> Input {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let input = io::stdin();
+    let mut fds = [PollFd::new(&input, PollFlags::IN)];
+    let timeout = Timespec::try_from(wait).unwrap_or(Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    });
+    match poll(&mut fds, Some(&timeout)) {
+        Ok(_) => match fds.first().map(PollFd::revents) {
+            Some(r) if r.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) => {
+                Input::HungUp
+            }
+            Some(r) if r.contains(PollFlags::IN) => Input::Ready,
+            _ => Input::Idle,
+        },
+        Err(_) => Input::Idle,
+    }
+}
+
+/// Whether a key or mouse event is waiting, after up to `wait`; an error
+/// when the terminal has gone, which ends Live.
+fn input_waiting(wait: Duration) -> Result<bool, crate::Error> {
+    // Events crossterm has already read and parsed come first.
+    if event::poll(Duration::ZERO)? {
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    match wait_input(wait) {
+        Input::HungUp => Err("the terminal closed".into()),
+        Input::Ready => Ok(event::poll(Duration::ZERO)?),
+        Input::Idle => Ok(false),
+    }
+    #[cfg(not(unix))]
+    Ok(event::poll(wait)?)
+}
+
 struct Screen;
 
 /// While Live draws, standard error goes to `live.log` in the state
@@ -883,7 +934,9 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     // Start from a blank screen, also where the alternate screen keeps what
     // the shell or the setup guide drew before Live.
-    terminal.clear()?;
+    // A plain clear: Terminal::clear asks the terminal for the cursor
+    // position, and a terminal that never answers would hold Live there.
+    execute!(io::stdout(), Clear(ClearType::All))?;
 
     let state = state.to_owned();
     let values = value_reader(&state)?;
@@ -942,8 +995,19 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
             execute!(io::stdout(), SetTitle(&now))?;
             title = now;
         }
+        // A closed window or dropped SSH session ends Live, before a frame
+        // is written to a terminal that is no longer there.
+        #[cfg(unix)]
+        if matches!(wait_input(Duration::ZERO), Input::HungUp) {
+            return Ok(None);
+        }
         terminal.draw(|f| view.draw(f))?;
-        let leave = if event::poll(Duration::from_millis(150))? {
+        let waiting = match input_waiting(Duration::from_millis(150)) {
+            Ok(waiting) => waiting,
+            // The terminal closed while Live waited: leave quietly.
+            Err(_) => return Ok(None),
+        };
+        let leave = if waiting {
             match event::read()? {
                 Event::Key(key) => view.key(key),
                 Event::Mouse(mouse) if view.mouse => view.mouse_event(mouse),
