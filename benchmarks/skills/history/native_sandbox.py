@@ -49,6 +49,8 @@ def environment(tmp):
 
 def prefix(root, work, tmp):
     script = root/"confined-shell"
+    if script.exists():
+        return script
     script.write_text("#!/bin/sh\nexec /usr/bin/env -i " +
         " ".join(shlex.quote(k+"="+v) for k,v in shell_env(work,tmp).items()) +
         " /usr/bin/sandbox-exec -p " + shlex.quote(profile(work,tmp)) + " /bin/bash -c \"$1\"\n")
@@ -63,8 +65,8 @@ def checks(program, env, work, protected):
         connect = f"/usr/bin/nc -z -w 1 127.0.0.1 {sock.getsockname()[1]}"
         q = shlex.quote
         commands = {"shell_edit": "echo native > .native-control && /usr/bin/grep -qx native .native-control && /bin/rm .native-control",
-                    "rust": "rustc --version", "snapshot": "/usr/bin/test -r src/cli/live.rs",
-                    "history_absent": "/usr/bin/test ! -e .git", "network_denied": "! " + connect,
+                    "rust": "rustc --version", "snapshot": "test -r src/cli/live.rs",
+                    "history_absent": "test ! -e .git", "network_denied": "! " + connect,
                     "protected_read_denied": "! /bin/cat " + q(str(protected)),
                     "protected_write_denied": "! /usr/bin/touch " + q(str(protected.parent/"outside-touch"))}
         return {k:subprocess.run(program(v), cwd=work, env=env, capture_output=True,
