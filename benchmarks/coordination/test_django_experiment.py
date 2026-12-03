@@ -36,6 +36,19 @@ import test_django_fixture  # noqa: E402
 
 
 class PublicEvidenceTests(unittest.TestCase):
+    def test_provider_evidence_reads_only_numeric_errors_from_native_result_events(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "transcript-s1.jsonl"
+            self.assertIsNone(evidence.provider_errors(path))
+            events = [
+                {"type": "assistant", "api_error_status": 500, "is_error": True},
+                {"type": "result", "api_error_status": 403, "is_error": False},
+                {"type": "result", "api_error_status": "private provider text", "is_error": True},
+                {"type": "result", "api_error_status": 429, "is_error": True, "result": "private"},
+            ]
+            path.write_text("".join(json.dumps(event) + "\n" for event in events))
+            self.assertEqual(evidence.provider_errors(path), [429])
+
     def test_failed_attempt_keeps_unknown_cost_without_exporting_free_text(self):
         private = "private native prompt and private filesystem path"
         row = {
