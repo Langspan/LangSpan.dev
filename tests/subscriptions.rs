@@ -147,6 +147,27 @@ fn a_subscriber_that_stops_reading_past_the_io_timeout_is_closed() {
     for n in 0..edits {
         sent.push(coordinator.edit(&format!("e-{n}"), "alice", "src/a.rs"));
     }
+    // Keep the receive buffer full until the peer closes. A space without a
+    // newline probes the connection without completing a protocol frame.
+    let Client::Socket(reader) = &mut client else {
+        unreachable!()
+    };
+    support::wait_until(
+        "the stalled subscriber to close",
+        transports::FRAME_WAIT,
+        || {
+            use std::io::{ErrorKind, Write};
+            match reader.get_mut().write_all(b" ") {
+                Ok(()) => false,
+                Err(e)
+                    if matches!(e.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset) =>
+                {
+                    true
+                }
+                Err(e) => panic!("probing the subscriber connection: {e}"),
+            }
+        },
+    );
     while let Some(frame) = client.next() {
         assert_eq!(frame["type"], "event", "{frame}");
         delivered.push(frame["seq"].as_u64().unwrap());
