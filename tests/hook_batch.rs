@@ -172,7 +172,7 @@ fn a_hook_batch_commits_once_and_replays_after_restart() {
         )
         .unwrap();
     let committed = batch.end(true, deadline).unwrap();
-    assert_eq!(committed, false);
+    assert!(!committed);
     assert!(workspace.replayed);
     assert!(session.replayed);
     assert_eq!(batch_commits(&trace), before + 1);
@@ -195,7 +195,7 @@ fn a_read_only_hook_batch_commits_nothing() {
         .unwrap();
     assert!(matches!(response.outcome, Outcome::Status { .. }));
     let committed = batch.end(true, deadline).unwrap();
-    assert_eq!(committed, false);
+    assert!(!committed);
     assert_eq!(batch_commits(&trace), before);
 }
 
@@ -426,7 +426,7 @@ fn a_batched_owner_grant_and_a_bad_request_id_are_refused() {
         .unwrap();
     assert_eq!(error_code(&invalid), "invalid_request_id");
     let committed = batch.end(true, deadline).unwrap();
-    assert_eq!(committed, false);
+    assert!(!committed);
     assert_eq!(batch_commits(&trace), before);
 }
 
@@ -659,7 +659,7 @@ fn a_real_hook_replays_stored_requests_after_restart() {
         assert!(response.replayed, "{id} {response:?}");
     }
     let committed = batch.end(true, deadline).unwrap();
-    assert_eq!(committed, false);
+    assert!(!committed);
     let after = trace_lines(&trace);
     assert_eq!(
         batches(&after),
