@@ -37,8 +37,9 @@ behavior case up to `--max-turns` turns.
 
 A behavior case pre-approves only the commands its tasks need: building and
 testing, the hot-path benchmark, `scripts/test-integrity.py`, `hyperfine`,
-read-only `git` and the shell's reading commands (`cat`, `grep`, `head`,
-`wc`, `sed -n`). Building and testing still run the checked-out revision's
+and read-only `git`. Shell reading commands such as `cat` and `sed` are
+left out because they can read outside the copy; the agent reads with its
+Read, Grep and Glob tools. Building and testing still run the checked-out revision's
 code with your privileges, so evaluate only revisions you trust.
 
 ## Hosts
