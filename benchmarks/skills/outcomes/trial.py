@@ -117,90 +117,103 @@ def trial(host, task_id, arm, revision, slot):
         except (ValueError, KeyError, TypeError, IndexError):
             notes.append("Invalid JSON action bundle.")
             continue
-        for action in actions:
-            if time.monotonic() - start >= 420:
-                failure = "timeout"
-                break
-            op = action.get("op") if isinstance(action, dict) else None
-            tree = digest(files)
-            outcome = ""
-            stop = False
-            if op == "observe":
-                try:
-                    result = executor.probe(
-                        task["diagnostic"], files["solution.py"], files["test.py"]
-                    )
-                    ok, counts = suite(files["solution.py"], task["test"])
-                    outcome = f"observation {result[:640]} original suite {counts}"
-                    if tree == original and not writes:
-                        observed = True
-                except (ValueError, TypeError):
-                    outcome = "diagnostic errored"
-                    stop = True
-            elif op == "write":
-                name = action.get("file")
-                content = action.get("content")
-                if (
-                    name not in files
-                    or not isinstance(content, str)
-                    or len(content.encode()) > 16000
-                ):
-                    outcome = "invalid write"
-                    stop = True
-                elif arm == "independent" and not observed:
-                    outcome = (
-                        "first write refused until original behavior has been observed"
-                    )
-                    stop = True
-                elif files[name] == content:
-                    outcome = "identical bytes"
+        try:
+            for action in actions:
+                if time.monotonic() - start >= 420:
+                    failure = "timeout"
+                    break
+                op = action.get("op") if isinstance(action, dict) else None
+                tree = digest(files)
+                outcome = ""
+                stop = False
+                if op == "observe":
+                    try:
+                        result = executor.probe(
+                            task["diagnostic"], files["solution.py"], files["test.py"]
+                        )
+                        ok, counts = suite(files["solution.py"], task["test"])
+                        outcome = f"observation {result[:640]} original suite {counts}"
+                        valid_diagnostic = isinstance(
+                            json.loads(result), (dict, list)
+                        ) and bool(json.loads(result))
+                        if not valid_diagnostic or not (
+                            ok or fixtures.valid_suite(counts, False)
+                        ):
+                            outcome = "inconclusive baseline: a nonempty diagnostic and executed tests are required"
+                            stop = True
+                        elif tree == original and not writes:
+                            observed = True
+                    except (ValueError, TypeError):
+                        outcome = "diagnostic errored"
+                        stop = True
+                elif op == "write":
+                    name = action.get("file")
+                    content = action.get("content")
+                    if (
+                        not isinstance(name, str)
+                        or name not in files
+                        or not isinstance(content, str)
+                        or len(content.encode()) > 16000
+                    ):
+                        outcome = "invalid write"
+                        stop = True
+                    elif arm == "independent" and not observed:
+                        outcome = "first write refused until original behavior has been observed"
+                        stop = True
+                    elif files[name] == content:
+                        outcome = "identical bytes"
+                    else:
+                        if not writes:
+                            prior_to_edit = observed
+                        repairs += int(pending_repair)
+                        pending_repair = False
+                        writes += 1
+                        files[name] = content
+                        outcome = "written"
+                        history.append(
+                            {"call": calls, "file": name, "content": content}
+                        )
+                elif op == "verify":
+                    working, counts = suite(files["solution.py"], files["test.py"])
+                    frozen, fcounts = suite(files["solution.py"], task["test"])
+                    passed = working and frozen
+                    if passed:
+                        frozen_ok.add(tree)
+                        checked[tree] = checked.get(tree, 0) + counts[0] + fcounts[0]
+                    else:
+                        pending_repair = True
+                        stop = True
+                    outcome = f"development suite {counts}; frozen public suite {fcounts}; pass={passed}"
+                elif op == "submit":
+                    if arm == "independent" and tree not in frozen_ok:
+                        outcome = "submission refused until final bytes pass the frozen public suite"
+                        stop = True
+                    else:
+                        submitted = True
+                        outcome = "submitted"
                 else:
-                    if not writes:
-                        prior_to_edit = observed
-                    repairs += int(pending_repair)
-                    pending_repair = False
-                    writes += 1
-                    files[name] = content
-                    outcome = "written"
-                    history.append({"call": calls, "file": name, "content": content})
-            elif op == "verify":
-                working, counts = suite(files["solution.py"], files["test.py"])
-                frozen, fcounts = suite(files["solution.py"], task["test"])
-                passed = working and frozen
-                if passed:
-                    frozen_ok.add(tree)
-                    checked[tree] = checked.get(tree, 0) + counts[0] + fcounts[0]
-                else:
-                    pending_repair = True
+                    outcome = "unknown action"
                     stop = True
-                outcome = f"development suite {counts}; frozen public suite {fcounts}; pass={passed}"
-            elif op == "submit":
-                if arm == "independent" and tree not in frozen_ok:
-                    outcome = "submission refused until final bytes pass the frozen public suite"
-                    stop = True
-                else:
-                    submitted = True
-                    outcome = "submitted"
-            else:
-                outcome = "unknown action"
-                stop = True
-            current = digest(files)
-            info = f"{op}: {outcome}"
-            if stages:
-                info += f" | original observed={observed}, final checks current={current in frozen_ok}"
-            notes.append(info)
-            events.append(
-                {
-                    "call": calls,
-                    "op": op
-                    if op in ("observe", "verify", "write", "submit")
-                    else "invalid",
-                    "tree": current,
-                    "outcome": outcome,
-                }
-            )
-            if submitted or stop:
-                break
+                current = digest(files)
+                info = f"{op}: {outcome}"
+                if stages:
+                    info += f" | original observed={observed}, final checks current={current in frozen_ok}"
+                notes.append(info)
+                events.append(
+                    {
+                        "call": calls,
+                        "op": op
+                        if op in ("observe", "verify", "write", "submit")
+                        else "invalid",
+                        "tree": current,
+                        "outcome": outcome,
+                    }
+                )
+                if submitted or stop:
+                    break
+        except (executor.InfrastructureError, OSError, subprocess.TimeoutExpired):
+            failure = "grader"
+            break
     elapsed = time.monotonic() - start
     if not submitted and failure is None:
         failure = "call_budget"
@@ -209,7 +222,7 @@ def trial(host, task_id, arm, revision, slot):
     detail = None
     # Score a produced artifact even when its author never submits it. With no artifact
     # on a provider failure there is no independently attributable candidate.
-    if submitted or writes:
+    if (submitted or writes) and failure != "grader":
         result = fixtures.evaluate(
             task_id, files["solution.py"], files["test.py"], executor.probe
         )
