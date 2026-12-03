@@ -29,9 +29,63 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import django_evidence as evidence  # noqa: E402
 import django_experiment as exp  # noqa: E402
 import driver  # noqa: E402
 import test_django_fixture  # noqa: E402
+
+
+class PublicEvidenceTests(unittest.TestCase):
+    def test_recovered_trial_links_to_its_own_complete_attempt_file(self):
+        identity = {"run_id": "0123", "task_id": "task", "arm": "broadcast"}
+        attempt = {"attempt": 1}
+        record = {**identity, "attempts": [attempt]}
+        with tempfile.TemporaryDirectory() as tmp:
+            trials = Path(tmp)
+            recovered = trials / "task-broadcast-0123"
+            recovered.mkdir()
+            (recovered / "record.json").write_text(json.dumps(record))
+            attempts = recovered / "attempts.jsonl"
+            attempts.write_text(json.dumps({**identity, **attempt}) + "\n")
+            self.assertEqual(evidence.reconcile_attempt_files(trials, [record]), {"0123": recovered})
+            attempts.write_text("")
+            with self.assertRaisesRegex(ValueError, "per-attempt file"):
+                evidence.reconcile_attempt_files(trials, [record])
+
+    def test_provider_evidence_reads_only_numeric_errors_from_native_result_events(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "transcript-s1.jsonl"
+            self.assertIsNone(evidence.provider_errors(path))
+            events = [
+                {"type": "assistant", "api_error_status": 500, "is_error": True},
+                {"type": "result", "api_error_status": 403, "is_error": False},
+                {"type": "result", "api_error_status": "private provider text", "is_error": True},
+                {"type": "result", "api_error_status": 429, "is_error": True, "result": "private"},
+            ]
+            path.write_text("".join(json.dumps(event) + "\n" for event in events))
+            self.assertEqual(evidence.provider_errors(path), [429])
+
+    def test_failed_attempt_keeps_unknown_cost_without_exporting_free_text(self):
+        private = "private native prompt and private filesystem path"
+        row = {
+            "task_id": exp.FROZEN_TASK_IDS[0], "arm": "broadcast",
+            "status": "auth_quota_error", "tokens": None, "cost_usd": None,
+            "broadcast": {"status": "none", "bytes": 0, "line": private},
+            "error": private, "attempts": [{
+                "attempt": 1, "kind": "initial", "outcome": "auth_quota_error",
+                "wall_clock_s": 2, "reason": private, "cost_usd": None,
+                "tool_check": {"status": "passed", "unexpected": [private]},
+            }],
+        }
+        trial, attempts = evidence.public_trial(row)
+        self.assertNotIn(private, json.dumps([trial, attempts]))
+        self.assertIsNone(trial["cost_usd"])
+        self.assertIsNone(attempts[0]["cost_usd"])
+        self.assertEqual(attempts[0]["reason"], "auth_quota_error")
+        self.assertEqual(attempts[0]["tool_check"], {"status": "passed"})
+        row["status"] = private
+        with self.assertRaisesRegex(ValueError, "unreviewed public value in status"):
+            evidence.public_trial(row)
 
 
 def _make_synthetic_catalog(root, base_commit, task_ids=None):
