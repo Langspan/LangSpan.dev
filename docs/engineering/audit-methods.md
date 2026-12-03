@@ -5,7 +5,7 @@ Review boundary: main at `54cc8c8d`, compared with sections 4.2, 4.3, 4.8, 6 and
 | Grade | Meaning in this matrix |
 | --- | --- |
 | F | Fully preserved and actionable |
-| A | Preserved but insufficiently actionable |
+| I | Preserved but insufficiently actionable |
 | P | Partially represented |
 | M | Missing |
 | X | Intentionally excluded, with justification |
@@ -22,7 +22,7 @@ Review boundary: main at `54cc8c8d`, compared with sections 4.2, 4.3, 4.8, 6 and
 | EXE-006, architectural leverage | F | The performance method names subprocesses, repeated I/O, polling and serial waits. Compare the end-to-end result after removing a category of work. |
 | EXE-007, preserving contracts | F | The [equivalence playbook](../../.agents/skills/behavioral-equivalence/SKILL.md) compares stored state, side effects, exit codes, and refusals as well as positive outputs. |
 | EXE-008, mining historic failures | P | The [regression playbook](../../.agents/skills/regression-elimination/SKILL.md) inventories a bounded history, runs defective and repaired revisions, and generalizes to a property when meaningful. Its stopping instruction could abandon independent defects after one missing reproducer. This change keeps the unverified row and continues. |
-| EXE-009, discovering invariants, proof or counterexample | A | The [concurrency playbook](../../.agents/skills/invariants-and-concurrency/SKILL.md) already distinguished safety, progress, fairness and bounds. This change adds the executable interface-hold search, its separate ledger, shortest witness and the fairness assumption a stronger conclusion would require. |
+| EXE-009, discovering invariants, proof or counterexample | I | The [concurrency playbook](../../.agents/skills/invariants-and-concurrency/SKILL.md) already distinguished safety, progress, fairness and bounds. This change adds the executable interface-hold search, its separate ledger, shortest witness and the fairness assumption a stronger conclusion would require. |
 | EXE-010, constructive assumption in exploratory research | F | The [examples](examples.md) identify the assumed affirmative answer as a search hypothesis. Revise or reject it on independent evidence. |
 | Four original objectives | F | 100× faster → profile and repeat identical end-to-end workloads. Halve the code → freeze production-size scope and run native contract checks. Every historic bug → inventory and reproduce each or record its disposition. Every implicit invariant → identify assumptions, model bounds and residual gaps. The [playbooks](catalog.md) route these to different evidence. |
 | Math prompt, first failed wave, adversarial agents, at least eight hours | F | Retained as a reported historical prompt in [examples](examples.md), including uncertainty about the problem's identity. |
@@ -40,14 +40,14 @@ Review boundary: main at `54cc8c8d`, compared with sections 4.2, 4.3, 4.8, 6 and
 | VER-006, mutation and triage | F | [Regression elimination](../../.agents/skills/regression-elimination/SKILL.md) tests a meaningful fault in an isolated copy. Separate killed, surviving, equivalent and timed-out/inconclusive mutations; preserve the reasoning for equivalence. Coverage alone cannot show that a fault would be noticed. |
 | VER-007, preserving or legitimately changing tests | F | The [integrity playbook](../../.agents/skills/test-integrity/SKILL.md) distinguishes ordinary test additions, approved contract changes and weakening to obtain green. Capture the old check failing and the final check passing. |
 | VER-008, correlated oracle failures | F | The equivalence playbook calls for a separately specified case, invariant or third implementation when code is shared. This audit also fixes its inverted real-request denominator. |
-| VER-009, comparisons through time | A | The performance ledger preserves candidate order and failures. A continuous repository-wide differential report for every subsystem remains unestablished. Compare successive revisions on a fixed corpus; retain anomalies and observation gaps. |
+| VER-009, comparisons through time | I | The performance ledger preserves candidate order and failures. A continuous repository-wide differential report for every subsystem remains unestablished. Compare successive revisions on a fixed corpus; retain anomalies and observation gaps. |
 | VER-010, disposable implementations | F | The equivalence method rejects a candidate when it misses the declared behavior, size or performance threshold. Retain the reference and failed candidate evidence. |
 | VER-011, independent authorization | P | The base check, current owner policy and deferred second reviewer are documented. Distinct-reviewer enforcement awaits a second authorized maintainer. Local deny rules, stop hooks and CODEOWNERS without an effective required-review rule cannot supply that guarantee. [Owner decision](https://github.com/Langspan/LangSpan.dev/issues/1118) |
 | Entire test suite protected as if it were an established contract | X | Ordinary test additions take normal review. Material changes to protected acceptance are governed by the owner decision. |
 | Fuzzing vs generated properties vs mutation | F | [Fuzz targets and corpus](../../fuzz/README.md) seek new inputs; a property states the contract over those inputs. Differential testing compares outcomes; mutation evaluates whether an existing test detects a particular defect. Preserve seed, corpus, minimized counterexample, attempts and time bound as applicable. |
 | Tool names as requirements | X | `proptest` and the repository fuzz targets are available. `fast-check`, Stryker and mutmut are examples from other ecosystems; cargo-mutants, Loom and TLA+ need a suitable task and availability check. No new project dependency follows from their mention. |
-| Formal methods and scope of proof | A | The interface-hold search explores three sessions, two worktrees and three files to depth three. The separate [Kani waiter proof](../evidence/hot-path/kani/README.md) checks a symbolic deadline predicate and documents excluded state. A predicate proof cannot establish queue fairness. Concrete commands and witness expectations are now in the concurrency playbook. |
-| Test harness can affect the defect observed | A | The registry retains the bundled vs isolated defect counts. When a case fails only alone, change harness context as a controlled variable, keep the same input, and preserve both outcomes. |
+| Formal methods and scope of proof | I | The interface-hold search explores three sessions, two worktrees and three files to depth three. The separate [Kani waiter proof](../evidence/hot-path/kani/README.md) checks a symbolic deadline predicate and documents excluded state. A predicate proof cannot establish queue fairness. Concrete commands and witness expectations are now in the concurrency playbook. |
+| Test harness can affect the defect observed | I | The registry retains the bundled vs isolated defect counts. When a case fails only alone, change harness context as a controlled variable, keep the same input, and preserve both outcomes. |
 
 ### Reported quantitative evidence
 
@@ -73,13 +73,13 @@ These are source-reported figures from the supplied collection. No external stud
 | PAR-004, durable external state | F | Use the existing coordinator for open/claimed/blocked/verified/done and ownership. Check restart/rejoin and competing claims; a shared scratch file is insufficient. |
 | PAR-005, contention and recovery | F | Short claims, bounded waits, lost-worker recovery and one authority. Verify fairness separately from safety; liveness never extends a LangSpan lease. |
 | PAR-006, physical isolation and combined integration | F | Separate worktrees preserve physical domains. Run the checker on the combined candidate, including overlap, repairs and failed landings. |
-| PAR-007, reference-assisted partitioning | A | The playbook names reference partitioning. The compiler example below specifies what stays known-good, what varies, and why whole-system verification remains necessary. |
+| PAR-007, reference-assisted partitioning | I | The playbook names reference partitioning. The compiler example below specifies what stays known-good, what varies, and why whole-system verification remains necessary. |
 | PAR-008, adaptive decomposition | F | Repartition a bottleneck only if the children have separate inputs and meaningful checkers. Verify the parent's integrated obligation afterwards. |
 | PAR-009, externally checked completion | F | Protect the statement/contract identity, record the exact candidate, observe a meaningful checker pass, then verify integration. A checker for a formal statement does not certify the surrounding product. |
 | PAR-010, capability before scale | F | Run a representative task on the intended model before increasing worker count. Equal worker counts and a common checker can still yield different verified progress. |
-| PAR-011, marginal economics | A | The playbook required throughput and cost but lacked a numeric go/no-go example. The new worked example compares elapsed speedup, efficiency and cost per accepted change at the same verified output. |
+| PAR-011, marginal economics | I | The playbook required throughput and cost but lacked a numeric go/no-go example. The new worked example compares elapsed speedup, efficiency and cost per accepted change at the same verified output. |
 | PAR-012, bounded delegation | P | The source calls for fan-out, depth, time, budget and stop conditions. The prior playbook prohibited recursion outright. The revision requires explicit ceilings, an accountable owner and a stop condition before further delegation. It grants no additional authority. |
-| PAR-013, human judgment | A | The original escalation rule named subjective work. The new checkout example gives design ownership to one person and permits bounded comparative prototypes for a specified question. |
+| PAR-013, human judgment | I | The original escalation rule named subjective work. The new checkout example gives design ownership to one person and permits bounded comparative prototypes for a specified question. |
 
 | SRC-008 reported example or figure | Grade | What the original index retained and what the fuller record adds |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ These are source-reported figures from the supplied collection. No external stud
 | Matched source playbook | Grade | Operational pointer and remaining boundary |
 | --- | --- | --- |
 | PB-PERF, PB-SIMPLIFY | F | The respective skills freeze workload/size boundaries, profile the limiting path, compare alternative designs and restore behavioral checks. Keep native-host behavior and failed trials, including a smaller design that fails the contract. |
-| PB-CONCUR | A | Now linked to a concrete bounded search and a separately scoped symbolic proof. With a liveness claim, record fairness, timing and excluded schedules in addition to the model's safety result. |
+| PB-CONCUR | I | Now linked to a concrete bounded search and a separately scoped symbolic proof. With a liveness claim, record fairness, timing and excluded schedules in addition to the model's safety result. |
 | PB-REGRESS | P | The historical inventory survives. The fix distinguishes a missing reproducer from the disposition of all other cases. |
 | PB-EQUIV, PB-ASSURE | P | Expected behavior, unsupported outcomes, fresh independent review, exact-tree evidence, mutations and owner decisions survive. A reversed real-request example was corrected. A required second-reviewer identity is deferred. |
 | PB-DELIVERY, PB-VALUE | F | Separate gate compute from queue, retries, fetch, promotion and release. Preserve denominators, actual commit/tree identity and confidence limits. A faster agent response alone does not demonstrate faster verified release. [Delivery method](../../.agents/skills/delivery-engineering/SKILL.md) · [Value research method](../../.agents/skills/product-value-research/SKILL.md) |
