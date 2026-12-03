@@ -629,7 +629,11 @@ The stand-in agent makes one of the fixed edits its task defines:
   `discovered_change` first reads `shelf/dates.py` and the package's caller,
   `shelf/orders.py`, as an agent reads how a helper is called. In the
   LangSpan arm, a session whose task depends on a peer's waits until
-  LangSpan has told it every peer's task. Before it ends, it waits until
+  LangSpan has told it every peer's task. In a staggered run across
+  worktrees, a dependent whose first reads miss the notice polls the briefing.
+  When a notice is pending, it reads again so a hook can deliver it before
+  the first write attempt. The [cold-reader trial](../../docs/evidence/staggered-first-write/README.md)
+  records the order of reads, notices and write attempts. Before it ends, it waits until
   every peer shows edits and, for a new caller or a dependent, until
   LangSpan's notice of the change has arrived; the session whose task changes
   the interface waits until every peer has ended. Each wait lasts at most
