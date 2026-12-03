@@ -56,3 +56,7 @@ python3 -IB scripts/knowledge-check.py --check .
 ```
 
 Both checks were executed during the review. These are structural completeness checks. They cannot verify an unavailable primary source, prove an external study causal, grade aesthetic preference, establish who actually read a diff, or prove behavior beyond the tested schedules. The 91-term design vocabulary is reported as a resource with only some definitions supplied. SRC-007 still lacks retrievable content; the audit cannot grade its unknown concepts.
+
+The interface-hold model was also executed on the audited checkout. The single Rust test reported 56,216 states checked to depth three, with 1,312 distinct states below that depth. It checked the admission invariant over three sessions, two workspaces and three files in this model. Scheduler fairness and unbounded progress remain outside that result. To recover the state counts, pass `-- --nocapture` to `cargo test --locked -p langspan-core --test interface_hold_model`.
+
+For context consumption, the shared entry files retained exactly 4,876 bytes (`AGENTS.md`) and 790 bytes (`CLAUDE.md`) from the baseline. The initial inline additions brought the concurrency and scaling playbooks together to 9,444 bytes; moving their worked examples to on-demand references reduced that to 8,266 bytes (baseline 7,814). These are UTF-8 source bytes. Actual loaded tokens depend on the host, task and references selected.
