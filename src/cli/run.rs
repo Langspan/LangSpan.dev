@@ -74,7 +74,8 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
     {
-        return langspan::cli::setup::guide::run(input.get(1)).map(Some);
+        // The inline guide falls back to the plain one in a small terminal.
+        return langspan::cli::setup::guide::interactive(input.get(1)).map(Some);
     }
     if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {
         print!("{HELP}");

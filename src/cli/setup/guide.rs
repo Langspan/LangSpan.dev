@@ -111,12 +111,40 @@ fn activation(host: Vendor) -> &'static str {
 
 fn connection(host: Vendor, settings: &str, hook: &str, mcp: &str) {
     heading(&format!("{} connection", display_name(host)));
-    println!(
-        "  Settings {} · Startup hook {} · MCP briefing {}",
-        brand::status(settings),
-        brand::status(hook),
-        brand::status(mcp)
-    );
+    // One row per state, so the difference between saved, observed and
+    // verified is visible at a glance and as words without color.
+    for (label, state) in [
+        ("Settings", settings),
+        ("Startup hook", hook),
+        ("MCP briefing", mcp),
+    ] {
+        let mark = match state {
+            "Saved" | "Observed" | "Verified" => brand::glyph("✓", "[ok]"),
+            "Waiting" => brand::glyph("◌", "[..]"),
+            _ => brand::glyph("○", "[  ]"),
+        };
+        println!("  {mark} {label:<12} {}", brand::status(state));
+    }
+}
+
+/// One line for each state that changed since the connection was shown, so a
+/// receipt adds a tick instead of repeating the whole block.
+fn connection_changes(host: Vendor, before: (bool, bool), hook: bool, mcp: bool) {
+    for (was, now, label, word) in [
+        (before.0, hook, "Startup hook", "Observed"),
+        (before.1, mcp, "MCP briefing", "Verified"),
+    ] {
+        if now && !was {
+            let tick = brand::glyph("✓", "[ok]");
+            println!("  {tick} {label:<12} {}", brand::status(word));
+        }
+    }
+    if hook && mcp {
+        println!(
+            "\n  {} is connected. Run langspan live to watch this checkout.\n",
+            display_name(host)
+        );
+    }
 }
 
 fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
@@ -127,20 +155,33 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
         if mcp { "Verified" } else { "Waiting" },
     );
     if mcp {
-        println!("Run langspan status to see current work.");
-        return;
-    }
-    if !hook {
-        println!("{}", activation(host));
         println!(
-            "Start a fresh {} session in this checkout",
+            "\n  {} is connected. Run langspan live to watch this checkout.",
             display_name(host)
         );
-        println!("  {}", brand::literal(root.display()));
-    } else {
-        println!("In your current {} session:", display_name(host));
+        println!();
+        return;
     }
-    println!("  Ask: Use langspan_brief with your startup session ID. Who is working here?");
+    // The next steps, numbered in the order the developer does them.
+    println!();
+    let mut step = 0;
+    let mut next = |text: String| {
+        step += 1;
+        println!("  {step}. {text}");
+    };
+    if !hook {
+        next(format!(
+            "Start a fresh {} session in this checkout:",
+            display_name(host)
+        ));
+        println!("       {}", brand::literal(root.display()));
+    } else {
+        next(format!("In your current {} session,", display_name(host)));
+    }
+    next(
+        "Ask it: \"Use langspan_brief with your startup session ID. Who is working here?\"".into(),
+    );
+    next(activation(host).into());
 }
 
 pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {

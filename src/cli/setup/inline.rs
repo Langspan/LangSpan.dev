@@ -7,14 +7,31 @@ use crossterm::{
 use ratatui::{
     Terminal, TerminalOptions, Viewport,
     backend::CrosstermBackend,
-    style::{Modifier, Style},
-    text::Line,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
     widgets::Paragraph,
 };
 use std::{
+    cell::Cell,
     collections::BTreeMap,
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Write},
 };
+
+use super::brand;
+
+thread_local! {
+    static STEP: Cell<Option<(u8, u8)>> = const { Cell::new(None) };
+}
+
+/// Label the menus that follow as step `n` of `total`, until the next call.
+pub(super) fn step(n: u8, total: u8) {
+    STEP.with(|step| step.set(Some((n, total))));
+}
+
+/// Menus that follow are not part of the numbered steps.
+pub(super) fn no_step() {
+    STEP.with(|step| step.set(None));
+}
 
 pub(super) fn supported() -> bool {
     io::stdin().is_terminal()
@@ -65,7 +82,7 @@ pub(super) fn menu(
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     terminal::enable_raw_mode()?;
     let _raw = RawMode;
-    let height = labels.len() as u16 + 3;
+    let height = labels.len() as u16 + 4;
     let mut terminal = Terminal::with_options(
         CrosstermBackend::new(io::stdout()),
         TerminalOptions {
@@ -77,28 +94,68 @@ pub(super) fn menu(
         let mut origin = 0;
         terminal.draw(|frame| {
             origin = frame.area().y;
-            let mut lines = vec![Line::styled(
+            let color = brand::colors();
+            let accent = if color {
+                Style::new().fg(Color::Rgb(216, 120, 89))
+            } else {
+                Style::new()
+            };
+            let muted = if color {
+                Style::new().add_modifier(Modifier::DIM)
+            } else {
+                Style::new()
+            };
+            let mut header = vec![Span::styled(
                 title,
                 Style::new().add_modifier(Modifier::BOLD),
             )];
+            if let Some((n, total)) = STEP.with(Cell::get) {
+                let dot = brand::glyph("·", "-");
+                header.push(Span::styled(format!("  {dot}  {n} of {total}"), muted));
+            }
+            let mut lines = vec![Line::raw(""), Line::from(header)];
             for (i, label) in labels.iter().enumerate() {
-                let pointer = if i == selected { ">" } else { " " };
+                let current = i == selected;
+                let pointer = if current { brand::glyph("›", ">") } else { " " };
                 let mark = match checked.as_ref() {
-                    Some(flags) if flags[i] => "[x] ",
-                    Some(_) => "[ ] ",
-                    None => "",
+                    Some(flags) if flags[i] => format!("{} ", brand::glyph("◉", "[x]")),
+                    Some(_) => format!("{} ", brand::glyph("○", "[ ]")),
+                    None => String::new(),
                 };
-                lines.push(Line::raw(format!("{pointer} {mark}{label}")));
+                let style = if current {
+                    accent.add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new()
+                };
+                // A name, then its state: the state in its color, or dimmed.
+                let (name, state) = label.split_once("  ").unwrap_or((label, ""));
+                let tone = match state.trim() {
+                    "Detected" | "Configured" => Style::new().fg(Color::Green),
+                    "Needs setup" | "Needs update" => Style::new().fg(Color::Yellow),
+                    _ => muted,
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{pointer} "), accent),
+                    Span::styled(format!("{mark}{name}"), style),
+                    Span::styled(
+                        format!("  {state}"),
+                        if color { tone } else { Style::new() },
+                    ),
+                ]));
             }
             lines.push(Line::raw(""));
+            let arrows = brand::glyph("↑↓", "up/down");
+            let dot = brand::glyph("·", "-");
             let keys = if checked.is_some() {
-                "Up/Down  Space to select  Enter to review  Esc to exit"
+                format!(
+                    "{arrows} move {dot} space select {dot} enter review {dot} esc exit {dot} q quit"
+                )
             } else if review {
-                "Enter to continue  f files  Esc back  q quit"
+                format!("enter continue {dot} f list files {dot} esc back {dot} q quit")
             } else {
-                "Up/Down to choose  Enter to continue  Esc to exit"
+                format!("{arrows} choose {dot} enter continue {dot} esc exit")
             };
-            lines.push(Line::raw(keys));
+            lines.push(Line::styled(keys, muted));
             frame.render_widget(Paragraph::new(lines), frame.area());
         })?;
         let result = loop {
@@ -153,6 +210,9 @@ pub(super) fn menu(
             cursor::MoveTo(0, origin),
             terminal::Clear(terminal::ClearType::FromCursorDown)
         )?;
+        if let (Answer::Selected(_), Some(flags)) = (&result, checked.as_ref()) {
+            receipt(title, labels, flags)?;
+        }
         return Ok(result);
     }
 }
@@ -176,4 +236,19 @@ pub(super) fn approve(
             _ => return Ok(super::PlanResult::Cancelled),
         }
     }
+}
+
+/// A finished choice of agents stays in scrollback as one receipt line.
+fn receipt(title: &str, labels: &[&str], flags: &[bool]) -> io::Result<()> {
+    let chosen = labels
+        .iter()
+        .zip(flags.iter())
+        .filter(|(_, on)| **on)
+        .map(|(label, _)| label.split("  ").next().unwrap_or(label).trim())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let tick = brand::primary(brand::glyph("✓", "[ok]"));
+    let mut out = io::stdout();
+    write!(out, "{tick} {title}  {chosen}\r\n")?;
+    out.flush()
 }

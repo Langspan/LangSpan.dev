@@ -145,9 +145,15 @@ attempt, ask the most recently started one for the briefing.
 
 ## Terminal setup and Live
 
-Offer the native guide through `langspan setup --interactive` and the local
-read-only dashboard through `langspan live`. The guide uses the same planner
-and guarded writes as scripted setup. Live reads the web dashboard's local
-projections and uses its own terminal renderer. The browser keeps its existing
-entry point. Review recorded sessions and test with five developers before
-changing the meaning of bare `langspan` for returning users.
+Offer the native guide through bare `langspan` and `langspan setup
+--interactive`, and the local read-only dashboard through `langspan live`. The
+guide uses the same planner and guarded writes as scripted setup. Live reads
+the web dashboard's local projections and uses its own terminal renderer. The
+browser keeps its existing entry point.
+
+On 2 December 2026 the owner decided that bare `langspan` opens the native
+guide without waiting for the five-developer review. The typed-prompt guide
+remains the fallback when standard input or output is not a terminal, or the
+terminal is smaller than 58 × 14. The
+[native terminal review](../evidence/native-terminal/README.md) still measures
+the flow; its result can reverse this choice.

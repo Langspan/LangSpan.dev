@@ -836,8 +836,8 @@ Run the [native terminal review](../evidence/native-terminal/README.md) after
 slice 5 and again after slice 8, with five developers new to the flow each
 time. Record, per participant, the time from running `langspan` to the first
 **Verified** state, and whether they can say what **Observed** means without a
-hint. Keep the bare `langspan` behavior unchanged until the review passes, as
-the pull request already does.
+hint. Bare `langspan` already opens the flow by the owner's decision; the
+review can reverse that.
 
 ## Open questions for the owner
 

@@ -1,7 +1,7 @@
 //! Onboarding in the current terminal, using the same install plan as plain setup.
 use super::{
-    ClaudeSetup, UserHome, Vendor, brand, detect, display_name, host_files, plan_hosts, report,
-    repository, verify,
+    ClaudeSetup, UserHome, Vendor, brand, connection_changes, detect, display_name, host_files,
+    plan_hosts, report, repository, verify,
 };
 use crate::cli::setup::{Guide, PlanResult, hermes_guide, inline, offer_dashboard};
 use std::path::{Path, PathBuf};
@@ -21,8 +21,13 @@ fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
     let claude = ClaudeSetup::inspect(&home);
     let plugin = claude.as_ref().is_ok_and(|config| config.plugin);
-    brand::intro()?;
-    println!("Connect your coding agents to see who is working in this checkout.");
+    // The full mark is for the first run on this computer; after that, one line.
+    if state.exists() {
+        brand::mark_line("Connect your coding agents to this checkout.");
+    } else {
+        brand::intro()?;
+        println!("Connect your coding agents to see who is working in this checkout.");
+    }
     if let Some(result) = resume(&home, &state, root, &reports)? {
         return Ok(result);
     }
@@ -45,6 +50,7 @@ fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
         selected.push(false);
     }
     loop {
+        inline::step(1, 3);
         if inline::menu(
             "Choose agents",
             &labels.iter().map(String::as_str).collect::<Vec<_>>(),
@@ -74,6 +80,7 @@ fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
                     .as_ref()
                     .map_err(|e| e.to_string())?
                     .offer_status_line;
+            inline::step(2, 3);
             let (decision, before) =
                 plan_hosts(&home, home_option, &hosts, status_line, Guide::Inline)?;
             match decision {
@@ -138,6 +145,7 @@ fn resume(
         }
     }
     if !resume.is_empty() {
+        inline::no_step();
         let pending = resume
             .iter()
             .filter(|(_, (hook, mcp))| !hook || !mcp)
@@ -180,14 +188,20 @@ fn resume(
 }
 
 fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crate::Error> {
+    inline::step(3, 3);
     let Some(root) = root else {
         verify(host, None, state, false);
         return Ok(true);
     };
+    let mut shown = None;
     loop {
         let progress = crate::setup_connection::progress(state, root, host.name());
         if let Some((hook, mcp)) = progress {
-            report(host, root, hook, mcp);
+            match shown {
+                None => report(host, root, hook, mcp),
+                Some(before) => connection_changes(host, before, hook, mcp),
+            }
+            shown = Some((hook, mcp));
             if hook && mcp {
                 return Ok(true);
             }
@@ -213,6 +227,7 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
 }
 
 fn finish(home: &UserHome, root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
+    inline::no_step();
     match inline::choice("Setup", &["Open LangSpan Live", "More actions", "Done"])? {
         Some(0) => crate::cli::live::run(state),
         Some(1) => more(home, root, state),
