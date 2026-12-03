@@ -5,7 +5,7 @@
 
 use super::{Execution, Store, StoreResult, encode_events_for_commit};
 use crate::text::redact;
-use langspan_core::{Command, Event, Outcome, apply};
+use langspan_core::{Command, Event, Outcome, State, apply};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -31,6 +31,15 @@ pub(super) struct Hold {
     receipts: Vec<StagedReceipt>,
     snapshots: Vec<StagedSnapshot>,
     dirty: bool,
+}
+
+/// A hold set aside so other clients can commit. `saved` is the published
+/// state while a read is answered against the staged events.
+pub(super) struct Shelved {
+    owner: u64,
+    hold: Hold,
+    until: Instant,
+    saved: Option<State>,
 }
 
 /// Whether `begin_hold` opened this connection's transaction.
@@ -163,11 +172,139 @@ impl Store {
         Ok(HeldEnd::Committed)
     }
 
+    pub(crate) fn yielded(&self, owner: u64) -> bool {
+        self.shelved.iter().any(|shelved| shelved.owner == owner)
+    }
+
+    /// Set this connection's hold aside and restore published state, so
+    /// other clients can commit. The staged commands stay uncommitted.
+    pub(crate) fn yield_hold(&mut self, owner: u64) -> bool {
+        if self.holds(owner) && self.hold_expired() {
+            self.abort_hold(owner);
+            return matches!(0, 1);
+        }
+        if !self.holds(owner) {
+            return matches!(0, 1);
+        }
+        let Some(hold) = self.hold.take() else {
+            return matches!(0, 1);
+        };
+        let until = self.hold_until.take().unwrap_or_else(Instant::now);
+        if let Some(undo) = self.undo.take() {
+            self.state = undo;
+        }
+        self.shelved.push(Shelved {
+            owner,
+            hold,
+            until,
+            saved: None,
+        });
+        matches!(0, 0)
+    }
+
+    /// Put this connection's staged commands back on top of the state other
+    /// clients have published. The clear flag means nothing was shelved.
+    pub(crate) fn resume_hold(&mut self, owner: u64) -> StoreResult<bool> {
+        let Some(index) = self
+            .shelved
+            .iter()
+            .position(|shelved| shelved.owner == owner)
+        else {
+            return Ok(matches!(0, 1));
+        };
+        if self.hold.is_some() {
+            return Err("another hook batch is open".into());
+        }
+        if let Some(saved) = self.shelved[index].saved.take() {
+            self.state = saved;
+        }
+        let shelved = self.shelved.remove(index);
+        if Instant::now() >= shelved.until {
+            self.note_ended(owner);
+            return Err("this connection's hook batch expired while it was paused".into());
+        }
+        let mut view = self.state.clone();
+        for event in &shelved.hold.events {
+            if let Err(error) = apply(&mut view, event) {
+                self.note_ended(owner);
+                return Err(error.into());
+            }
+        }
+        self.undo = Some(self.state.clone());
+        self.state = view;
+        self.hold_until = Some(shelved.until);
+        self.hold = Some(shelved.hold);
+        Ok(matches!(0, 0))
+    }
+
+    /// Answer one read against published state plus this connection's staged
+    /// events, without taking the actor back.
+    pub(crate) fn project_shelved(&mut self, owner: u64) -> StoreResult<()> {
+        let events = self
+            .shelved
+            .iter()
+            .find(|shelved| shelved.owner == owner)
+            .ok_or("this connection has no paused hook batch")?
+            .hold
+            .events
+            .clone();
+        let saved = self.state.clone();
+        let mut view = saved.clone();
+        for event in &events {
+            apply(&mut view, event)?;
+        }
+        let shelved = self
+            .shelved
+            .iter_mut()
+            .find(|shelved| shelved.owner == owner)
+            .ok_or("this connection has no paused hook batch")?;
+        shelved.saved = Some(saved);
+        self.state = view;
+        Ok(())
+    }
+
+    pub(crate) fn restore_shelved(&mut self, owner: u64, until: Instant) {
+        let Some(shelved) = self
+            .shelved
+            .iter_mut()
+            .find(|shelved| shelved.owner == owner)
+        else {
+            return;
+        };
+        if let Some(saved) = shelved.saved.take() {
+            self.state = saved;
+        }
+        shelved.until = until;
+    }
+
+    /// Owners whose paused batch has passed its idle deadline.
+    pub(crate) fn expire_shelved(&mut self) -> Vec<u64> {
+        let now = Instant::now();
+        let mut ended = Vec::new();
+        let mut kept = Vec::new();
+        for shelved in self.shelved.drain(..) {
+            if now >= shelved.until {
+                if let Some(saved) = shelved.saved {
+                    self.state = saved;
+                }
+                ended.push(shelved.owner);
+            } else {
+                kept.push(shelved);
+            }
+        }
+        self.shelved = kept;
+        for owner in &ended {
+            self.note_ended(*owner);
+        }
+        ended
+    }
+
     /// Drop this connection's staged commands. Published state is unchanged.
     /// A different connection's batch is left as it is.
     pub(crate) fn abort_hold(&mut self, owner: u64) -> bool {
+        let shelved = self.discard_shelved(owner);
         if !self.holds(owner) {
-            return matches!(0, 1);
+            return shelved;
         }
         self.discard_hold();
         self.note_ended(owner);
@@ -191,6 +328,22 @@ impl Store {
         }
         self.hold = None;
         self.hold_until = None;
+    }
+
+    fn discard_shelved(&mut self, owner: u64) -> bool {
+        let Some(index) = self
+            .shelved
+            .iter()
+            .position(|shelved| shelved.owner == owner)
+        else {
+            return matches!(0, 1);
+        };
+        let shelved = self.shelved.remove(index);
+        if let Some(saved) = shelved.saved {
+            self.state = saved;
+        }
+        self.note_ended(owner);
+        matches!(0, 0)
     }
 
     fn note_ended(&mut self, owner: u64) {

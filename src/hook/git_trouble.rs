@@ -57,6 +57,7 @@ pub(crate) fn execute_shell(
         direct: Default::default(),
         reached: Default::default(),
     };
+    let _commit = session.commit_when_complete();
     reply.detail = format!(
         "{}{}",
         reply.detail,

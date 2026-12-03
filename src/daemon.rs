@@ -193,6 +193,7 @@ mod unix {
         Call(u64),
         Finish(u64),
         Abort(u64),
+        Pause(u64),
     }
 
     pub(super) struct Job {

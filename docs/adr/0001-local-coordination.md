@@ -26,7 +26,12 @@ identities, and observable recovery. The owner has authorized implementation.
 - A hook may send several commands on one connection and name an explicit
   finish. The daemon stages that connection's commands in memory. Another
   connection's commands, including another hook batch, wait until this one
-  ends, and they are not part of it. At finish the daemon writes this
+  ends, and they are not part of it. While a hook waits for another session
+  to release a lease, it pauses that batch: other clients, including the
+  release, commit, and the admission after the wait is decided again against
+  what they published. A client that drops the batch, including while the
+  phase is unwinding, aborts it. Only the phase's explicit finish commits.
+  At finish the daemon writes this
   connection's events, receipts and snapshots in one `commit_with_snapshot`
   transaction. The finish succeeds only after that commit returns. A hook
   that only retries known receipts, or only reads, writes nothing, and its
@@ -107,8 +112,10 @@ shared network volume. Same-user processes are inside the trust boundary.
 A hook batch is one connection's durable commit, or none when that
 connection only read or replayed. The finish acknowledges that connection's
 commit after it returns. After finish, each request id replays across a
-restart. Before finish, a crash leaves no half-applied hook. A whole hook
-still commits the output confirmation separately.
+restart. Before finish, a crash leaves no half-applied hook. Dropping the
+batch aborts it, including while the phase unwinds. A wait pauses the batch
+so the holder can release, and the next admission is decided again. A whole
+hook still commits the output confirmation separately.
 
 A future graph may be rebuildable and revision-scoped; no graph facts are in this
 implementation. Cross-machine intent publication, source/check evidence, code

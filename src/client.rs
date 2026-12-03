@@ -392,7 +392,7 @@ mod ipc {
     type Live = langspan_windows::PipeStream;
 
     /// One hook's calls on a single connection. `finish` commits them once.
-    /// Dropping the batch without `disconnect` finishes it.
+    /// Dropping the batch discards it, including while unwinding.
     pub struct Batch {
         reader: Option<BufReader<Live>>,
         endpoint: String,
@@ -481,6 +481,31 @@ mod ipc {
             Ok(committed)
         }
 
+        /// Let other clients commit while this connection keeps its staged
+        /// commands. The next call that writes takes the batch back and is
+        /// decided against what those clients published.
+        pub(crate) fn pause_for_others(&mut self, by: Instant) -> Result<(), ClientError> {
+            if self.finished {
+                return Err(ClientError::Unavailable("the hook batch is closed".into()));
+            }
+            let frame = encode(&serde_json::json!({"op": "batch", "phase": "pause"}))
+                .map_err(|error| ClientError::Refused(error.to_string()))?;
+            let line = self.round_trip(&frame, by)?;
+            let ack: serde_json::Value = serde_json::from_slice(&line).map_err(corrupt)?;
+            let ok = ack
+                .get("ok")
+                .and_then(serde_json::Value::as_bool)
+                .ok_or_else(|| {
+                    corrupt("hook batch pause did not say whether other clients could run")
+                })?;
+            if !ok {
+                return Err(ClientError::Unavailable(
+                    "the hook batch could not pause; retry its request ids".into(),
+                ));
+            }
+            Ok(())
+        }
+
         /// Close without committing. Staged commands are discarded.
         pub(crate) fn disconnect(&mut self) {
             self.finished = matches!(0, 0);
@@ -539,7 +564,7 @@ mod ipc {
     impl Drop for Batch {
         fn drop(&mut self) {
             if !self.finished {
-                let _ = self.finish(Instant::now() + Duration::from_secs(2));
+                self.disconnect();
             }
         }
     }
@@ -1289,4 +1314,208 @@ pub fn status_from(
 ) -> Result<(langspan_core::State, langspan_core::StatusSummary), ClientError> {
     let mut generation = 0;
     status_with(|command| read(state_dir, &mut generation, command), needed)
+}
+
+/// The waiting connection pauses its batch. The holder releases during that
+/// pause, and the next admission is decided again against the release.
+#[cfg(test)]
+mod pause_during_wait {
+    use super::{call, call_until, ipc::Batch};
+    use crate::protocol::Request;
+    use langspan_core::{Command, Outcome};
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    struct Owned(Option<std::process::Child>);
+
+    impl Owned {
+        fn spawn(command: &mut std::process::Command) -> Self {
+            Self(Some(command.spawn().expect("start the coordinator")))
+        }
+    }
+
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    fn coordinator() -> PathBuf {
+        let exe = std::env::current_exe().expect("this test's executable");
+        let name = if cfg!(windows) {
+            "langspan.exe"
+        } else {
+            "langspan"
+        };
+        exe.ancestors()
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file() && path != &exe)
+            .unwrap_or_else(|| panic!("the langspan binary is not beside {}", exe.display()))
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        std::env::temp_dir().join(format!(
+            "ls-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        ))
+    }
+
+    fn private_dir(path: &Path) {
+        std::fs::create_dir(path).unwrap();
+        #[cfg(unix)]
+        {
+            let mode =
+                <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700);
+            std::fs::set_permissions(path, mode).unwrap();
+        }
+        #[cfg(windows)]
+        langspan_windows::create_private_directory(path).unwrap();
+    }
+
+    fn start(state_dir: &Path) -> Owned {
+        let mut daemon = Owned::spawn(
+            std::process::Command::new(coordinator())
+                .env("LANGSPAN_AUTOSTART", "off")
+                .args(["daemon", "--state-dir"])
+                .arg(state_dir)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null()),
+        );
+        let status = Request::new(String::from("read"), Command::Status);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Ok(Some(exit)) = daemon.0.as_mut().unwrap().try_wait() {
+                panic!("the coordinator exited before it answered: {exit}");
+            }
+            if call(state_dir, &status).is_ok() {
+                return daemon;
+            }
+            if Instant::now() > deadline {
+                panic!("the coordinator did not answer");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn send(state_dir: &Path, id: &str, command: Command) -> crate::protocol::Response {
+        call(state_dir, &Request::new(String::from(id), command)).expect(id)
+    }
+
+    fn admit(session_id: &str, operation_id: &str) -> Command {
+        Command::AdmitTool {
+            session_id: session_id.to_owned(),
+            paths: vec!["a.rs".into()],
+            ttl_ms: 30_000,
+            operation: langspan_core::ToolIdentity {
+                operation_id: operation_id.to_owned(),
+                source: "codex".into(),
+                tool: "apply_patch".into(),
+                input_digest: "ab".repeat(32),
+            },
+            base: Vec::new(),
+            regions: Vec::new(),
+            overwrites: Vec::new(),
+            whole_file: Vec::new(),
+            keys: Vec::new(),
+            called: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_paused_batch_lets_the_holder_release_and_the_admission_is_revalidated() {
+        let state_dir = scratch("hook-batch-pause");
+        private_dir(&state_dir);
+        let root = scratch("hook-batch-pause-root");
+        std::fs::create_dir(&root).unwrap();
+        let _daemon = start(&state_dir);
+        send(
+            &state_dir,
+            "ws",
+            Command::WorkspaceRegister {
+                workspace_id: "work".into(),
+                root: root.display().to_string(),
+            },
+        );
+        for session_id in ["alice", "bob"] {
+            send(
+                &state_dir,
+                session_id,
+                Command::SessionRegister {
+                    session_id: session_id.to_owned(),
+                    workspace_id: "work".into(),
+                    parent: None,
+                    headless: matches!(0, 1),
+                },
+            );
+        }
+        let held = send(&state_dir, "alice-lease", admit("alice", "alice-edit"));
+        let Outcome::Admitted { lease } = held.outcome else {
+            panic!("alice was not admitted: {held:?}");
+        };
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut batch = Batch::open(&state_dir, deadline).unwrap();
+        let conflict = batch
+            .call(
+                &Request::new(String::from("bob-wait"), admit("bob", "bob-edit")),
+                deadline,
+            )
+            .unwrap();
+        assert!(
+            matches!(conflict.outcome, Outcome::Conflict { .. }),
+            "{conflict:?}"
+        );
+        batch.pause_for_others(deadline).unwrap();
+
+        let release_by = Instant::now() + Duration::from_secs(2);
+        call_until(
+            &state_dir,
+            &Request::new(
+                String::from("alice-done"),
+                Command::Complete {
+                    session_id: "alice".into(),
+                    lease_id: lease.lease_id,
+                },
+            ),
+            release_by,
+        )
+        .expect("the holder released while the other hook was paused");
+
+        let holders = batch
+            .call(
+                &Request::new(
+                    String::from("bob-holders"),
+                    Command::Holders {
+                        session_id: "bob".into(),
+                        paths: vec!["a.rs".into()],
+                        base: Vec::new(),
+                        regions: Vec::new(),
+                    },
+                ),
+                deadline,
+            )
+            .unwrap();
+        let Outcome::Holders { holders } = holders.outcome else {
+            panic!("holders read failed: {holders:?}");
+        };
+        assert!(holders.is_empty(), "{holders:?}");
+
+        let again = batch
+            .call(
+                &Request::new(String::from("bob-again"), admit("bob", "bob-edit")),
+                deadline,
+            )
+            .unwrap();
+        assert!(
+            matches!(again.outcome, Outcome::Admitted { .. }),
+            "{again:?}"
+        );
+        let committed = batch.end(matches!(0, 0), deadline).unwrap();
+        assert!(committed);
+    }
 }

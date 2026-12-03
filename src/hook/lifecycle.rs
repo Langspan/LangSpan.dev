@@ -285,6 +285,7 @@ fn lifecycle(
         direct: Default::default(),
         reached: Default::default(),
     };
+    let _commit = session.commit_when_complete();
     let failed = |failure| {
         let mut reply = failure_reply(failure);
         reply.detail.push_str(&closed);
@@ -293,8 +294,7 @@ fn lifecycle(
     if let Err(failure) = session.attach(&ids) {
         return failed(failure);
     }
-    // The default is sent here, at each session event, so that a session
-    // whose hook turned presence back on is shown again.
+    // The default is sent at each session event, so a session shown again is recorded.
     if session.default_presence()
         && let Err(failure) = session.set_presence(&ids)
     {
@@ -821,6 +821,7 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
         direct: Default::default(),
         reached: Default::default(),
     };
+    let _commit = session.commit_when_complete();
     // The prompt whose reply finished, which ends a between-step watcher
     // started for it (issue #214). A subagent's stop ends no prompt.
     let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);

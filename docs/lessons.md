@@ -34,3 +34,8 @@ Patterns from the owner's corrections, recorded so they don't repeat.
 - **Run external effects after the durable commit.** An automatic check, a scan, a pushed message or a refusal note from a command that is still staged does not survive an abort. An export or an import writes a file, so it stays off the batch.
 - **Count every commit a whole hook causes.** A counter that keeps only the batch commit hides the post-output confirmation. Keep issue #963 open while "at most one commit" and that confirmation are both required.
 - **A batched command is still a command.** It takes the same authorization and validation as a command on its own connection.
+
+## 3 December 2026
+
+- **A wait must not hold the actor.** The hook that is waiting for a lease is the one parked in front of the release. Pause that batch so other clients commit, and decide the admission again when the hook continues.
+- **Disposal aborts.** Session and batch cleanup that commit, including while unwinding, make a partial phase durable. Commit only after the phase completes; a drop discards the batch.

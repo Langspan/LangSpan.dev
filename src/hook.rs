@@ -254,6 +254,29 @@ impl Session<'_> {
         }
     }
 
+    /// Commit when this phase returns. An unwind discards the batch.
+    fn commit_when_complete(&self) -> PhaseCommit<'_> {
+        PhaseCommit { session: self }
+    }
+
+    /// Set the batch aside so the holder of a lease can release it. Direct
+    /// calls, with no batch open, already leave the actor free.
+    fn pause_for_others(&self) -> Result<(), Failure> {
+        let mut slot = self.batch.borrow_mut();
+        let Some(batch) = slot.as_mut() else {
+            return Ok(());
+        };
+        let by = if self.deadline > Instant::now() {
+            self.deadline
+        } else {
+            Instant::now() + Duration::from_millis(200)
+        };
+        batch.pause_for_others(by).map_err(|error| {
+            self.unreachable.set(matches!(0, 0));
+            Failure::Transport(coverage(&error), error.to_string())
+        })
+    }
+
     /// Commit the hook's staged commands before the reply is written.
     fn ensure_finished(&self) {
         let Some(mut batch) = self.batch.borrow_mut().take() else {
@@ -384,9 +407,25 @@ impl Session<'_> {
     }
 }
 
+/// Commits the hook batch when the phase returns. Dropping the session
+/// itself discards a batch that no phase completed, including on unwind.
+struct PhaseCommit<'a> {
+    session: &'a Session<'a>,
+}
+
+impl Drop for PhaseCommit<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.session.abandon_batch();
+        } else {
+            self.session.ensure_finished();
+        }
+    }
+}
+
 impl Drop for Session<'_> {
     fn drop(&mut self) {
-        self.ensure_finished();
+        self.abandon_batch();
     }
 }
 

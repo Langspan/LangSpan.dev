@@ -1,10 +1,11 @@
 //! One connection's commands, staged until that connection says it is finished.
 //!
-//! Another connection's batch waits. A hook that drops the connection, or
-//! stays quiet past the idle limit, loses only its own staged commands.
-//! Nothing from the hook is durable until its finish, and that finish
-//! succeeds only when this connection's commit returns. Checks, scans,
-//! pushes and refusal notes wait for that commit.
+//! Another connection's batch waits, except while this one has paused so a
+//! holder can release a lease. A hook that drops the connection, or stays
+//! quiet past the idle limit, loses only its own staged commands. Nothing
+//! from the hook is durable until its finish, and that finish succeeds only
+//! when this connection's commit returns. Checks, scans, pushes and refusal
+//! notes wait for that commit.
 
 use super::super::connection::owner_grant_refusal;
 use super::super::report_worker::ReportJob;
@@ -32,9 +33,20 @@ pub(super) enum PollWait {
 }
 
 /// Effects of staged commands. They run after this connection's commit
-/// returns, and they are dropped if the batch ends another way.
+/// returns, and they are dropped if the batch ends another way. `parked`
+/// belongs to a connection that paused, and stays there while other
+/// clients commit.
 #[derive(Default)]
 pub(super) struct Effects {
+    checks: Vec<auto_check::Message>,
+    urgent: Vec<String>,
+    pushes: Vec<Response>,
+    conflicts: Vec<(String, String)>,
+    parked: Vec<(u64, Parked)>,
+}
+
+#[derive(Default)]
+struct Parked {
     checks: Vec<auto_check::Message>,
     urgent: Vec<String>,
     pushes: Vec<Response>,
@@ -42,8 +54,38 @@ pub(super) struct Effects {
 }
 
 impl Effects {
-    fn clear(&mut self) {
-        *self = Self::default();
+    fn clear_live(&mut self) {
+        self.checks.clear();
+        self.urgent.clear();
+        self.pushes.clear();
+        self.conflicts.clear();
+    }
+
+    fn park(&mut self, owner: u64) {
+        self.parked.push((
+            owner,
+            Parked {
+                checks: std::mem::take(&mut self.checks),
+                urgent: std::mem::take(&mut self.urgent),
+                pushes: std::mem::take(&mut self.pushes),
+                conflicts: std::mem::take(&mut self.conflicts),
+            },
+        ));
+    }
+
+    fn restore(&mut self, owner: u64) {
+        let Some(at) = self.parked.iter().position(|(id, _)| *id == owner) else {
+            return;
+        };
+        let (_, parked) = self.parked.remove(at);
+        self.checks = parked.checks;
+        self.urgent = parked.urgent;
+        self.pushes = parked.pushes;
+        self.conflicts = parked.conflicts;
+    }
+
+    fn drop_owner(&mut self, owner: u64) {
+        self.parked.retain(|(id, _)| *id != owner);
     }
 }
 
@@ -76,9 +118,12 @@ pub(in crate::daemon) fn job(
 
 fn step_owner(job: &Job) -> Option<u64> {
     match job.batch {
-        Some(BatchStep::Call(owner) | BatchStep::Finish(owner) | BatchStep::Abort(owner)) => {
-            Some(owner)
-        }
+        Some(
+            BatchStep::Call(owner)
+            | BatchStep::Finish(owner)
+            | BatchStep::Abort(owner)
+            | BatchStep::Pause(owner),
+        ) => Some(owner),
         None => None,
     }
 }
@@ -113,7 +158,10 @@ pub(super) fn poll(
             Ok(job) => return Ok(job),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if store.expire_hold() {
-                    effects.clear();
+                    effects.clear_live();
+                }
+                for owner in store.expire_shelved() {
+                    effects.drop_owner(owner);
                 }
                 return Err(PollWait::Idle);
             }
@@ -125,11 +173,21 @@ pub(super) fn poll(
 pub(super) fn dispatch(store: &mut Store, job: Job, parts: &mut Parts<'_>) {
     match job.batch {
         Some(BatchStep::Abort(owner)) => {
-            if store.abort_hold(owner) || !store.deferring() {
-                parts.effects.clear();
+            let open = store.holds(owner);
+            let paused = store.yielded(owner);
+            if store.abort_hold(owner) {
+                if open {
+                    parts.effects.clear_live();
+                }
+                if paused {
+                    parts.effects.drop_owner(owner);
+                }
+            } else if !store.deferring() {
+                parts.effects.clear_live();
             }
             let _ = job.reply.send(boundary(store, matches!(0, 1)));
         }
+        Some(BatchStep::Pause(owner)) => pause(store, owner, job, parts),
         Some(BatchStep::Finish(owner)) => finish(store, owner, job, parts),
         Some(BatchStep::Call(owner)) => call(store, owner, job, parts),
         None => act(store, job, parts),
@@ -137,6 +195,18 @@ pub(super) fn dispatch(store: &mut Store, job: Job, parts: &mut Parts<'_>) {
 }
 
 fn call(store: &mut Store, owner: u64, job: Job, parts: &mut Parts<'_>) {
+    if store.yielded(owner) && matches!(job.request.command.route(), langspan_core::Route::Read) {
+        if let Some(message) = owner_grant_refusal(parts.owner_directory, &job.request.command) {
+            refuse(job, store, ErrorCode::OwnerGrantOff, message);
+            return;
+        }
+        yielded_read(store, owner, job, parts);
+        return;
+    }
+    if let Err(message) = resume_for(store, owner, parts) {
+        refuse(job, store, ErrorCode::StorageError, message);
+        return;
+    }
     match store.begin_hold(owner, std::time::Instant::now() + hold_limit()) {
         HoldStart::Open => {}
         HoldStart::Ended => {
@@ -165,24 +235,67 @@ fn call(store: &mut Store, owner: u64, job: Job, parts: &mut Parts<'_>) {
     act(store, job, parts);
 }
 
+fn pause(store: &mut Store, owner: u64, job: Job, parts: &mut Parts<'_>) {
+    if store.yield_hold(owner) {
+        parts.effects.park(owner);
+        let _ = job.reply.send(boundary(store, matches!(0, 1)));
+        return;
+    }
+    let _ = job.reply.send(missing(store));
+}
+
+fn resume_for(store: &mut Store, owner: u64, parts: &mut Parts<'_>) -> Result<(), String> {
+    match store.resume_hold(owner) {
+        Ok(resumed) if resumed => {
+            parts.effects.restore(owner);
+            Ok(())
+        }
+        Ok(_) => Ok(()),
+        Err(error) => {
+            parts.effects.drop_owner(owner);
+            Err(error.to_string())
+        }
+    }
+}
+
+/// A read while this connection is paused. Other clients keep the actor.
+fn yielded_read(store: &mut Store, owner: u64, job: Job, parts: &mut Parts<'_>) {
+    let until = std::time::Instant::now() + hold_limit();
+    if let Err(message) = store.project_shelved(owner) {
+        refuse(job, store, ErrorCode::StorageError, message.to_string());
+        return;
+    }
+    act(store, job, parts);
+    store.restore_shelved(owner, until);
+}
+
 fn finish(store: &mut Store, owner: u64, job: Job, parts: &mut Parts<'_>) {
+    if let Err(message) = resume_for(store, owner, parts) {
+        let _ = job.reply.send(error(
+            String::new(),
+            store.state().generation(),
+            ErrorCode::StorageError,
+            message,
+        ));
+        return;
+    }
     let reply = match store.finish_hold(owner) {
         Ok(HeldEnd::Committed) => {
             flush(store, parts);
             boundary(store, matches!(0, 0))
         }
         Ok(HeldEnd::Clean) => {
-            parts.effects.clear();
+            parts.effects.clear_live();
             boundary(store, matches!(0, 1))
         }
         Ok(HeldEnd::Missing) => {
             if !store.deferring() {
-                parts.effects.clear();
+                parts.effects.clear_live();
             }
             missing(store)
         }
         Err(message) => {
-            parts.effects.clear();
+            parts.effects.clear_live();
             error(
                 String::new(),
                 store.state().generation(),
@@ -228,7 +341,12 @@ fn boundary(store: &Store, committed: bool) -> Response {
 }
 
 fn flush(store: &Store, parts: &mut Parts<'_>) {
-    let effects = std::mem::take(parts.effects);
+    let effects = Parked {
+        checks: std::mem::take(&mut parts.effects.checks),
+        urgent: std::mem::take(&mut parts.effects.urgent),
+        pushes: std::mem::take(&mut parts.effects.pushes),
+        conflicts: std::mem::take(&mut parts.effects.conflicts),
+    };
     for message in effects.checks {
         // Never waits: a full queue loses this one trigger.
         if let Err(send_error) = parts.check_sender.try_send(message) {

@@ -214,6 +214,7 @@ fn is_batch(bytes: &[u8]) -> bool {
 enum BatchPhase {
     Call(Box<Request>),
     Finish,
+    Pause,
 }
 
 fn batch_phase(bytes: &[u8]) -> Option<BatchPhase> {
@@ -229,6 +230,7 @@ fn batch_phase(bytes: &[u8]) -> Option<BatchPhase> {
             .request
             .map(|request| BatchPhase::Call(Box::new(request))),
         "finish" => Some(BatchPhase::Finish),
+        "pause" => Some(BatchPhase::Pause),
         _ => None,
     }
 }
@@ -331,6 +333,20 @@ async fn serve_batch(
                 let committed = ok && reply.replayed;
                 let _ = timeout(io_timeout, writer.write_all(&batch_ack(ok, committed))).await;
                 return;
+            }
+            Some(BatchPhase::Pause) => {
+                let reply = submit_batch(
+                    context,
+                    Request::new(String::from("batch-pause"), Command::Status),
+                    super::unix::BatchStep::Pause(owner),
+                )
+                .await;
+                let ok = !matches!(reply.outcome, Outcome::Error { .. });
+                let _ = timeout(io_timeout, writer.write_all(&batch_ack(ok, matches!(0, 1)))).await;
+                if !ok {
+                    enqueue_abort(context, owner);
+                    return;
+                }
             }
             None => {
                 let reply = error(

@@ -169,6 +169,9 @@ pub struct Store {
     /// Connections whose batch ended, expired, or was aborted. A late call
     /// on one of them does not open a second transaction.
     ended_batches: std::collections::VecDeque<u64>,
+    /// Holds set aside so other clients can commit while this connection
+    /// waits. The staged commands stay uncommitted.
+    shelved: Vec<batch::Shelved>,
     /// When set, each durable commit appends its kind (`write` or `batch`).
     commit_trace: Option<std::path::PathBuf>,
 }
@@ -337,9 +340,7 @@ impl Store {
         connection.execute_batch(usage::USAGE_INDEX)?;
 
         if version < 4 {
-            // Version 4 adds retention: each record's wall-clock time and the
-            // snapshots compaction writes. Records from before it have no
-            // time of their own, so they count from this upgrade.
+            // Version 4 adds retention. Older records count from this upgrade.
             let now = i64::try_from(wall_ms()).unwrap_or(i64::MAX);
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -383,6 +384,7 @@ impl Store {
             undo: None,
             hold_until: None,
             ended_batches: std::collections::VecDeque::new(),
+            shelved: Vec::new(),
             commit_trace: std::env::var_os("LANGSPAN_COMMIT_TRACE").map(std::path::PathBuf::from),
         };
         // The generation clock and the wall clock share this anchor, so a

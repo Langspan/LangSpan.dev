@@ -649,3 +649,29 @@ fn a_real_hook_replays_stored_requests_after_restart() {
         added(&before, &after).join(",")
     );
 }
+
+/// Dropping a batch while its phase unwinds discards the staged commands.
+#[test]
+fn a_partial_batch_is_discarded_when_its_phase_unwinds() {
+    let state_dir = scratch_path("hook-batch-unwind");
+    private_dir(&state_dir);
+    let root = scratch_path("hook-batch-unwind-root");
+    std::fs::create_dir(&root).unwrap();
+    let trace = state_dir.join("commits.log");
+    let _daemon = start(&state_dir, &trace);
+    let before = batch_commits(&trace);
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut batch = Batch::open(&state_dir, deadline).unwrap();
+        batch
+            .call(
+                &Request::new(String::from("ws-unwind"), register("unwound-work", &root)),
+                deadline,
+            )
+            .unwrap();
+        panic!("the phase unwound before it finished");
+    }));
+    assert!(caught.is_err());
+    assert!(!registered(&state_dir, "unwound-work"));
+    assert_eq!(batch_commits(&trace), before);
+}
