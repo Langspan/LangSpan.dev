@@ -442,9 +442,16 @@ impl View {
         } else {
             ("◌", t.warn)
         };
+        // The title keeps its place: a long reason is cut, and the body says it whole.
+        let room = usize::from(area.width).saturating_sub(22);
+        let mut said: String = status.to_lowercase().chars().take(room).collect();
+        if said.chars().count() < status.chars().count() {
+            said.pop();
+            said.push('…');
+        }
         let mut right = vec![
             Span::styled(format!("{mark} "), tone),
-            Span::styled(status.to_lowercase(), tone),
+            Span::styled(said, tone),
         ];
         if let Some(data) = &self.data
             && area.width >= 60
@@ -891,5 +898,19 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["a界", "b", "e\u{301}x"]
         );
+    }
+
+    #[test]
+    fn a_long_unavailable_reason_leaves_the_title_in_the_header() {
+        let mut view = View::default();
+        view.update(Err("coordination unavailable at /tmp/a/very/long/state/directory/daemon.sock: connection refused (os error 61)".into()));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| view.draw(f)).unwrap();
+        let header: String = (0..80)
+            .map(|x| terminal.backend().buffer()[(x, 0)].symbol().to_owned())
+            .collect();
+        assert!(header.contains("LangSpan Live"), "{header}");
+        assert!(header.contains("✗ coordinator unavailable"), "{header}");
+        assert!(header.trim_end().ends_with('…'), "{header}");
     }
 }
