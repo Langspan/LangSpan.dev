@@ -192,12 +192,18 @@ impl World {
     }
 
     fn run_claude_hook(&self, payload: &Value) -> (String, String, i32) {
+        self.claude_hook_with(
+            &["--workspace", "work", "--root", self.work.to_str().unwrap()],
+            payload,
+        )
+    }
+
+    fn claude_hook_with(&self, scope: &[&str], payload: &Value) -> (String, String, i32) {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", "claude-code", "--budget-ms", "4000", "--state-dir"])
             .arg(&self.state)
-            .args(["--workspace", "work", "--root"])
-            .arg(&self.work)
+            .args(scope)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1450,4 +1456,76 @@ fn check_multi_folder_start(earlier_workspaces: usize) {
             "{expected}"
         );
     }
+}
+
+#[test]
+fn user_hook_looks_up_an_omitted_session_without_registering_outside_the_batch() {
+    let mut w = World::new("omitted-binding");
+    let old_root = w.base.join("original");
+    fs::create_dir(&old_root).unwrap();
+    let registration = w.call(
+        "original-workspace",
+        Command::WorkspaceRegister {
+            workspace_id: "original".into(),
+            root: old_root.to_str().unwrap().into(),
+        },
+    );
+    assert!(
+        matches!(registration.outcome, Outcome::Workspace { .. }),
+        "{registration:?}"
+    );
+    let existing = "claude-code.alice";
+    let register = |id: &str| {
+        let r = w.call(
+            id,
+            Command::SessionRegister {
+                workspace_id: "original".into(),
+                session_id: id.into(),
+                headless: false,
+                parent: None,
+            },
+        );
+        assert!(matches!(r.outcome, Outcome::Session { .. }), "{r:?}");
+    };
+    register(existing);
+    // Enough recent bindings to force the real daemon to shorten Status.
+    for i in 0..400 {
+        register(&format!("seed-{i:03}-{}", "s".repeat(75)));
+    }
+    let response = w.call("status-before", Command::Status);
+    let Outcome::Status {
+        state,
+        summary: Some(summary),
+    } = response.outcome
+    else {
+        panic!("expected bounded status");
+    };
+    assert!(summary.omitted_sessions > 0 && !state.sessions().contains_key(existing));
+    w.trace.drain();
+
+    for host in ["alice", "new-session"] {
+        let (_, stderr, code) = w.claude_hook_with(&[], &json!({
+            "session_id": host, "cwd": w.work, "hook_event_name": "SessionStart", "source": "startup",
+        }));
+        assert_eq!(code, 0, "{stderr}");
+        let commits = w.trace.drain();
+        assert_eq!(
+            (commits.batch, commits.write),
+            (1, 0),
+            "{commits:?}: {stderr}"
+        );
+    }
+    let state = client::full_state(&w.state).unwrap();
+    let here = langspan::hook::user_workspace_id(&w.work.canonicalize().unwrap());
+    assert_eq!(state.sessions()[existing].workspace_id, "original");
+    assert!(
+        state
+            .sessions()
+            .values()
+            .any(|s| s.workspace_id == here && s.parent.as_deref() == Some(existing))
+    );
+    assert_eq!(
+        state.sessions()["claude-code.new-session"].workspace_id,
+        here
+    );
 }

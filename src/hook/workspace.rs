@@ -212,71 +212,7 @@ pub(crate) fn enter_session(
         return (host_session, parent);
     }
     let plain = format!("{source}.{host_session}");
-    // Check current bindings with a pure read first so user-level hooks pay
-    // zero extra commits before their staged batch starts.
-    let bound_elsewhere = match client::call_until(
-        &config.state_dir,
-        &Request::new("read", Command::Status),
-        deadline,
-    ) {
-        Ok(Response {
-            outcome: Outcome::Status { state, summary },
-            ..
-        }) => {
-            if let Some(existing) = state.sessions().get(&plain) {
-                Some(existing.workspace_id != config.workspace_id)
-            } else if summary.as_ref().is_none_or(|s| s.omitted_sessions == 0) {
-                Some(false)
-            } else {
-                None
-            }
-        }
-        _ => None,
-    };
-    let bound_elsewhere = match bound_elsewhere {
-        Some(bound) => bound,
-        None => {
-            let nonce = format!(
-                "{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos())
-                    .unwrap_or(0)
-            );
-            let call = |kind: &str, command| {
-                client::call_until(
-                    &config.state_dir,
-                    &Request::new(wire_id(kind, &[source, &host_session, &nonce]), command),
-                    deadline,
-                )
-            };
-            if call(
-                "enter-workspace",
-                Command::WorkspaceRegister {
-                    workspace_id: config.workspace_id.clone(),
-                    root: config.root.to_string_lossy().into_owned(),
-                },
-            )
-            .is_err()
-            {
-                return (host_session, parent);
-            }
-            call(
-                "enter-session",
-                Command::SessionRegister {
-                    session_id: plain.clone(),
-                    workspace_id: config.workspace_id.clone(),
-                    parent: parent.clone(),
-                    headless: headless_host(source),
-                },
-            )
-            .is_ok_and(|response| {
-                matches!(response.outcome, Outcome::Error { code, .. }
-                    if code == ErrorCode::SessionConflict.as_str())
-            })
-        }
-    };
+    let bound_elsewhere = bound_to_other_workspace(config, &plain, deadline).unwrap_or(false);
     let digest = sha256::hex(&sha256::digest(config.workspace_id.as_bytes()));
     let derived = digest
         .get(..8)
@@ -285,6 +221,60 @@ pub(crate) fn enter_session(
     match derived {
         Some(derived) if bound_elsewhere => (derived, Some(plain)),
         _ => (host_session, parent),
+    }
+}
+
+/// Look up an existing binding without registering the session before the
+/// hook batch. Status can omit old sessions or trim them to fit one frame.
+fn bound_to_other_workspace(config: &Config, plain: &str, deadline: Instant) -> Option<bool> {
+    use langspan_core::StatusRecord;
+
+    let read = |command| {
+        client::call_until(&config.state_dir, &Request::new("read", command), deadline)
+            .ok()
+            .map(|response| response.outcome)
+    };
+    match read(Command::Status)? {
+        Outcome::Status { state, summary } => {
+            if let Some(session) = state.sessions().get(plain) {
+                return Some(session.workspace_id != config.workspace_id);
+            }
+            if summary.is_none_or(|s| s.omitted_sessions == 0) {
+                return Some(false);
+            }
+        }
+        Outcome::Error { code, .. } if code == ErrorCode::ResponseTooLarge.as_str() => {}
+        _ => return None,
+    }
+
+    // Status pages order workspaces, then sessions by ID, then other data.
+    // A session record fits the default page. Skip parts of larger records.
+    let mut after = None;
+    loop {
+        let Outcome::StatusRecords { records, next } = read(Command::StatusRecords {
+            after,
+            page_bytes: None,
+        })?
+        else {
+            return None;
+        };
+        for record in records {
+            match record {
+                StatusRecord::Workspace { .. } | StatusRecord::Part { .. } => {}
+                StatusRecord::Session { session, .. } => {
+                    match session.session_id.as_str().cmp(plain) {
+                        std::cmp::Ordering::Equal => {
+                            return Some(session.workspace_id != config.workspace_id);
+                        }
+                        std::cmp::Ordering::Greater => return Some(false),
+                        std::cmp::Ordering::Less => {}
+                    }
+                }
+                _ => return Some(false),
+            }
+        }
+        let Some(next) = next else { return Some(false) };
+        after = Some(next);
     }
 }
 
