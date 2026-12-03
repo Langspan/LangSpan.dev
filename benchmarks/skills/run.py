@@ -21,7 +21,7 @@ Compare two revisions, such as main and a branch, to see what the skills
 change. Results are one JSON line per run, written to --out.
 
 Hosts: `claude` (Claude Code) is exercised. `codex` follows the event shape
-of `codex exec --json` and is untested here; see README.md.
+of `codex exec --json`; see README.md for retained host evidence.
 
 Usage: run.py --rev REV --out FILE [--host claude|codex] [--kind trigger|behavior|all]
               [--runs N] [--model MODEL] [--max-turns N] [--only ID,...]
@@ -30,12 +30,15 @@ Usage: run.py --rev REV --out FILE [--host claude|codex] [--kind trigger|behavio
 import argparse
 import json
 import os
+import queue
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -109,12 +112,8 @@ def command(host, prompt, kind, model, max_turns):
     raise SystemExit(f"unknown host {host}")
 
 
-def events(host, line):
-    """Normalize one line of a host's stream into (tool, input) pairs and text."""
-    try:
-        ev = json.loads(line)
-    except json.JSONDecodeError:
-        return [], ""
+def events(host, ev):
+    """Normalize one host event into tool calls and text."""
     tools, text = [], ""
     if host == "claude":
         if ev.get("type") == "assistant":
@@ -151,51 +150,147 @@ def skill_of(tool, inp):
     return None
 
 
+def stream_events(stream, deadline):
+    """Wait for complete protocol frames without blocking the deadline on a pipe."""
+    messages = queue.Queue(maxsize=8)
+    done = threading.Event()
+    limit = 2 * 1024 * 1024
+
+    def read():
+        with stream:
+            while not done.is_set():
+                line = stream.readline(limit + 1)
+                while not done.is_set():
+                    try:
+                        messages.put(line, timeout=0.1)
+                        break
+                    except queue.Full:
+                        continue
+                if not line or len(line) > limit:
+                    return
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            try:
+                line = messages.get(timeout=remaining)
+            except queue.Empty:
+                raise TimeoutError from None
+            if not line:
+                return
+            if len(line) > limit:
+                raise ValueError("agent event exceeded the frame limit")
+            try:
+                event = json.loads(line)
+            except (ValueError, UnicodeDecodeError):
+                raise ValueError("invalid agent event") from None
+            if not isinstance(event, dict):
+                raise ValueError("invalid agent event")
+            yield event
+    finally:
+        done.set()
+
+
+def stop_process(proc):
+    # A host can leave a tool subprocess holding stdout after its own exit.
+    if os.name == "posix":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif proc.poll() is None:
+        proc.kill()
+    return proc.wait(timeout=5)
+
+
 def run_case(case, host, rev, model, max_turns, timeout, ours):
     kind = case["kind"]
     path = checkout(rev)
     started = time.monotonic()
+    deadline = started + timeout
     loaded, calls, text = [], [], ""
     lines = 0
-    proc = subprocess.Popen(command(host, case["prompt"], kind, model, max_turns),
-                            cwd=path, env=agent_env(), stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
-    stopped_early = False
+    complete = stopped_early = False
+    error = None
+    proc = None
+    code = None
     try:
-        for line in proc.stdout:
-            if time.monotonic() - started > timeout:
-                stopped_early = True
-                proc.kill()
-                break
-            tools, t = events(host, line)
-            if tools or t:
-                lines += 1
-            text += t
-            for tool, inp in tools:
-                calls.append((tool, inp))
-                s = skill_of(tool, inp)
-                if s and s in ours and s not in loaded:
-                    loaded.append(s)
-            if kind == "trigger":
-                expected = set(case.get("expect", []))
-                if (expected and expected <= set(loaded)) or len(calls) >= TRIGGER_TOOL_LIMIT \
-                        or (case.get("avoid_all") and loaded):
-                    stopped_early = True
-                    proc.kill()
+        proc = subprocess.Popen(command(host, case["prompt"], kind, model, max_turns),
+                                cwd=path, env=agent_env(), stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                start_new_session=os.name == "posix")
+        stream = stream_events(proc.stdout, deadline)
+        try:
+            for ev in stream:
+                event_type = ev.get("type")
+                if host == "claude" and event_type == "result":
+                    if ev.get("is_error") or ev.get("subtype") != "success":
+                        error = "Claude reported an unsuccessful result"
+                        break
+                    complete = True
+                elif host == "codex" and event_type in ("error", "turn.failed"):
+                    error = "Codex reported a failed turn"
                     break
-        proc.wait(timeout=60)
-        stderr = proc.stderr.read()[-400:] if proc.stderr else ""
+                elif host == "codex" and event_type == "turn.completed":
+                    complete = True
+                tools, t = events(host, ev)
+                if tools or t:
+                    lines += 1
+                text += t
+                for tool, inp in tools:
+                    calls.append((tool, inp))
+                    skill = skill_of(tool, inp)
+                    if skill in ours and skill not in loaded:
+                        loaded.append(skill)
+                if kind == "trigger" and not complete and proc.poll() is None:
+                    expected = set(case.get("expect", []))
+                    if (expected and expected <= set(loaded)) or (case.get("avoid_all") and loaded):
+                        stopped_early = True
+                        break
+                    if len(calls) >= TRIGGER_TOOL_LIMIT:
+                        error = "trigger observation limit reached before an outcome"
+                        break
+        finally:
+            stream.close()
+        if stopped_early or error:
+            code = proc.poll()
+        else:
+            code = proc.wait(timeout=max(0, deadline - time.monotonic()))
+        if code not in (None, 0):
+            error = f"agent exited with status {code}"
+        elif not error and not stopped_early and not complete:
+            error = "agent exited without a completed result"
+        elif not error and not lines:
+            error = "the agent produced no observable events"
+    except (TimeoutError, subprocess.TimeoutExpired):
+        error = "agent exceeded the time limit"
+    except OSError as exc:
+        error = f"agent I/O failed (OS error {exc.errno})"
+    except ValueError as exc:
+        error = str(exc)
     finally:
-        if proc.poll() is None:
-            proc.kill()
-        shutil.rmtree(path, ignore_errors=True)
+        try:
+            if proc is not None:
+                final_code = stop_process(proc)
+                if code is None and os.name == "posix" and final_code != -signal.SIGKILL:
+                    code = final_code
+                    if code and not error:
+                        error = f"agent exited with status {code}"
+        except (OSError, subprocess.TimeoutExpired):
+            error = "agent cleanup failed"
+        finally:
+            shutil.rmtree(path, ignore_errors=True)
     result = {
         "case": case["id"], "kind": kind, "host": host, "rev": rev, "model": model,
         "loaded": loaded, "tool_calls": len(calls), "seconds": round(time.monotonic() - started, 1),
-        "stopped_early": stopped_early,
+        "stopped_early": stopped_early, "exit_code": code,
     }
-    if lines == 0:
-        result["error"] = stderr.strip() or "the agent produced no events"
+    if error:
+        result["error"] = error
         result["pass"] = False
         return result
     if kind == "trigger":
@@ -269,7 +364,7 @@ def main():
     with open(args.out, "a", encoding="utf-8") as out:
         for case in selected:
             for n in range(args.runs):
-                timeout = args.timeout if case["kind"] == "behavior" else 300
+                timeout = args.timeout if case["kind"] == "behavior" else min(300, args.timeout)
                 r = run_case(case, args.host, args.rev, args.model, args.max_turns, timeout, ours)
                 r["run"] = n + 1
                 out.write(json.dumps(r) + "\n")

@@ -46,11 +46,19 @@ code with your privileges, so evaluate only revisions you trust.
 
 | Host | Status |
 | --- | --- |
-| Claude Code | Exercised; results in `results/`. |
-| Codex | Supported by `--host codex` from the documented `codex exec --json` events; not run, because Codex wasn't installed. |
+| Claude Code | The retained study used Claude Code. [Study and per-run results](results/2026-12-03/README.md) |
+| Codex | The runner reads `codex exec --json` events. The retained Claude study does not evaluate Codex. |
 | Cursor, Gemini CLI, Antigravity, GitHub Copilot | Not supported by the runner yet. Gemini CLI asks the user to confirm each skill, so a headless run needs its approval mode. |
 
 ## Results
 
-`results/` keeps the summary of each published run, with the date, host,
-model and revisions. Small samples: read the counts, not the percentages.
+The December 3 study records 48 trigger attempts and six behavior attempts per revision.
+Both revisions satisfied all conduct checks other than skill loading in 3 of 6 behavior
+attempts. The older runner did not record host exit status or require a successful terminal
+event. The retained rows cannot establish these outcomes retroactively.
+[Claude study and ledger](results/2026-12-03/README.md)
+
+New runs record host exits, deadlines, failed turns and incomplete streams as errors.
+The summary keeps these attempts in the denominator. A trigger may stop early when
+the requested skill has been observed, or a near miss has already loaded a skill.
+The trigger tool-call limit caps cost. Hitting it without an outcome is inconclusive.

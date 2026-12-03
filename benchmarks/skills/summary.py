@@ -45,13 +45,19 @@ def main(argv):
         t[2] += ap
         t[3] += len(a)
         if kind == "behavior":
-            conduct[0] += sum(all(ok for g, ok in r["grades"].items() if g != "skill_loaded") for r in b)
-            conduct[1] += sum(all(ok for g, ok in r["grades"].items() if g != "skill_loaded") for r in a)
+            for index, attempts in enumerate((b, a)):
+                for attempt in attempts:
+                    grades = attempt.get("grades", {})
+                    if grades and "error" not in attempt:
+                        conduct[index] += all(passed for grade, passed in grades.items() if grade != "skill_loaded")
         loaded = sorted({s for r in a for s in r["loaded"]})
         extra = ""
         if kind == "behavior" and a:
-            failed = sorted({g for r in a for g, ok in r["grades"].items() if not ok})
+            failed = sorted({g for r in a for g, ok in r.get("grades", {}).items() if not ok})
             extra = f"; failed: {', '.join(failed)}" if failed else ""
+        errors = sum("error" in r for r in b), sum("error" in r for r in a)
+        if any(errors):
+            extra += f"; errors before/after: {errors[0]}/{errors[1]}"
         print(f"| {case} | {bp}/{len(b)} | {ap}/{len(a)} | {', '.join(loaded) or 'none'}{extra} |")
     print()
     for kind, (bp, bn, ap, an) in totals.items():
