@@ -130,8 +130,7 @@ pub struct Record {
     /// When the command started and finished on the daemon's clock
     /// (`crate::clock`, time since boot, the same in every process on this
     /// machine), unlike the wall-clock `started_ms` and `finished_ms`. A
-    /// checkout run's report sends durations measured on it, so a
-    /// redelivered report keeps the command's window (issue #139). `None`
+    /// checkout report can preserve this window across delayed delivery. `None`
     /// in a record written before they were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_clock_ms: Option<u64>,
@@ -161,6 +160,13 @@ impl Record {
                 0,
             ),
         }
+    }
+
+    /// A source finish usable by a coordinator sharing this boot clock.
+    pub(crate) fn checkout_finish_clock(&self, now_clock: u64) -> Option<u64> {
+        let started = self.started_clock_ms?;
+        let finished = self.finished_clock_ms?;
+        (started <= finished && finished <= now_clock).then_some(finished)
     }
 
     /// Of `changed`, the paths this run's session is credited with: neither
@@ -1700,5 +1706,9 @@ mod checkout_timing {
         assert_eq!(record.checkout_timing(5_000), (250, 3_750));
         // A finish reading later than the clock now: finished now.
         assert_eq!(record.checkout_timing(100), (250, 0));
+        assert_eq!(record.checkout_finish_clock(5_000), Some(1_250));
+        assert_eq!(record.checkout_finish_clock(100), None);
+        record.started_clock_ms = None;
+        assert_eq!(record.checkout_finish_clock(5_000), None);
     }
 }

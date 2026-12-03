@@ -5141,3 +5141,25 @@ fn a_message_only_client_preserves_its_inflight_delivery_behavior() {
     assert!(!langspan::protocol::fits_with(earlier, &confirm));
     assert!(langspan::protocol::fits_with(Capabilities::ALL, &confirm));
 }
+
+#[test]
+fn an_older_daemon_receives_the_relative_checkout_time_and_can_replay_its_receipt() {
+    let fixture = include_str!("../fixtures/observe-checkout-run-command-v10.json");
+    let legacy: Request = serde_json::from_str(fixture).unwrap();
+    let report = |finish| {
+        let mut request: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        request["command"]["finished_clock_ms"] = serde_json::json!(finish);
+        serde_json::from_value::<Request>(request).unwrap().command
+    };
+    let mut anchored = report(50_000);
+    assert!(legacy.command.same_request(&anchored));
+    assert!(anchored.same_request(&legacy.command));
+    assert!(!anchored.same_request(&report(50_001)));
+    for_capabilities(Capabilities::ALL, &mut anchored);
+    assert_eq!(anchored, report(50_000));
+    for_capabilities(
+        Capabilities::negotiate(PROTOCOL_VERSION, None),
+        &mut anchored,
+    );
+    assert_eq!(anchored, legacy.command);
+}
