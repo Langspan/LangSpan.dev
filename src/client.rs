@@ -450,10 +450,13 @@ mod ipc {
             Ok(response)
         }
 
-        /// Commit the staged commands. A second call does nothing.
-        pub(crate) fn finish(&mut self, by: Instant) -> Result<(), ClientError> {
+        /// Commit the staged commands. The flag says the commit returned.
+        /// A clean transaction, one that wrote nothing, returns that flag
+        /// clear and is still this connection's finish. A second call does
+        /// nothing and leaves the flag clear.
+        pub(crate) fn finish(&mut self, by: Instant) -> Result<bool, ClientError> {
             if self.finished {
-                return Ok(());
+                return Ok(matches!(0, 1));
             }
             self.finished = matches!(0, 0);
             let frame = encode(&serde_json::json!({"op": "batch", "phase": "finish"}))
@@ -464,12 +467,18 @@ mod ipc {
                 .get("ok")
                 .and_then(serde_json::Value::as_bool)
                 .ok_or_else(|| corrupt("hook batch finish did not say whether it committed"))?;
+            let committed = ack
+                .get("committed")
+                .and_then(serde_json::Value::as_bool)
+                .ok_or_else(|| {
+                    corrupt("hook batch finish did not say whether the commit returned")
+                })?;
             if !ok {
                 return Err(ClientError::Unavailable(
                     "the hook batch did not commit; retry its request ids".into(),
                 ));
             }
-            Ok(())
+            Ok(committed)
         }
 
         /// Close without committing. Staged commands are discarded.
@@ -479,12 +488,14 @@ mod ipc {
         }
 
         /// Commit the staged commands when `commit` is set, or drop them.
-        pub fn end(&mut self, commit: bool, by: Instant) -> Result<(), ClientError> {
+        /// The flag says the commit returned. Dropping the batch leaves
+        /// the flag clear.
+        pub fn end(&mut self, commit: bool, by: Instant) -> Result<bool, ClientError> {
             if commit {
                 self.finish(by)
             } else {
                 self.disconnect();
-                Ok(())
+                Ok(matches!(0, 1))
             }
         }
 

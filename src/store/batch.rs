@@ -1,12 +1,17 @@
-//! A hook batch: several commands staged in memory, one durable commit at
-//! an explicit finish (issue #963). Other connections do not see the staged
-//! state. A drop or a crash before finish discards it.
+//! A hook batch: one connection's commands staged in memory, one durable
+//! commit at that connection's explicit finish (issue #963). Another
+//! connection does not see the staged state and is not part of the
+//! transaction. A drop, an expiry, or a crash before finish discards it.
 
 use super::{Execution, Store, StoreResult, encode_events_for_commit};
 use crate::text::redact;
 use langspan_core::{Command, Event, Outcome, apply};
 use std::path::PathBuf;
 use std::time::Instant;
+
+/// How many connections whose batch already ended are remembered, so a
+/// late call on one of them cannot open a second transaction.
+const ENDED_LIMIT: usize = 64;
 
 pub(super) struct StagedReceipt {
     request_id: String,
@@ -21,15 +26,36 @@ pub(super) struct StagedSnapshot {
 }
 
 pub(super) struct Hold {
+    owner: u64,
     events: Vec<Event>,
     receipts: Vec<StagedReceipt>,
     snapshots: Vec<StagedSnapshot>,
     dirty: bool,
 }
 
+/// Whether `begin_hold` opened this connection's transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HoldStart {
+    Open,
+    /// This connection's transaction already ended, expired, or was aborted.
+    Ended,
+    /// Another connection's transaction is open.
+    Busy,
+}
+
+/// How this connection's finish ended. `Committed` is returned only after
+/// the SQLite commit succeeds. `Missing` is not an acknowledgement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeldEnd {
+    Committed,
+    Clean,
+    Missing,
+}
+
 impl Hold {
-    pub(super) fn empty() -> Self {
+    pub(super) fn empty(owner: u64) -> Self {
         Self {
+            owner,
             events: Vec::new(),
             receipts: Vec::new(),
             snapshots: Vec::new(),
@@ -45,26 +71,56 @@ impl Store {
         self.hold.is_some()
     }
 
+    pub(crate) fn holds(&self, owner: u64) -> bool {
+        self.hold.as_ref().is_some_and(|hold| hold.owner == owner)
+    }
+
     pub(crate) fn hold_expired(&self) -> bool {
         self.hold_until.is_some_and(|until| Instant::now() >= until)
     }
 
-    /// Start staging, or keep an open hold and move its idle deadline.
-    /// A hook that keeps sending stays staged. Silence past `until` drops it.
-    pub(crate) fn begin_hold(&mut self, until: Instant) {
-        if self.hold.is_none() {
-            self.undo = Some(self.state.clone());
-            self.hold = Some(Hold::empty());
-        }
-        self.hold_until = Some(until);
+    pub(crate) fn batch_ended(&self, owner: u64) -> bool {
+        self.ended_batches.contains(&owner)
     }
 
-    /// Commit the staged commands in one transaction, or commit nothing when
-    /// they only replayed known receipts or read state. The flag says whether
-    /// a transaction was committed.
-    pub(crate) fn finish_hold(&mut self) -> StoreResult<bool> {
+    /// Start this connection's staging, or keep its open hold and move the
+    /// idle deadline. A different connection is refused. A connection whose
+    /// batch already ended cannot open another one.
+    pub(crate) fn begin_hold(&mut self, owner: u64, until: Instant) -> HoldStart {
+        if self.batch_ended(owner) {
+            return HoldStart::Ended;
+        }
+        if self.holds(owner) && self.hold_expired() {
+            self.abort_hold(owner);
+            return HoldStart::Ended;
+        }
+        if let Some(hold) = &self.hold {
+            if hold.owner != owner {
+                return HoldStart::Busy;
+            }
+            self.hold_until = Some(until);
+            return HoldStart::Open;
+        }
+        self.undo = Some(self.state.clone());
+        self.hold = Some(Hold::empty(owner));
+        self.hold_until = Some(until);
+        HoldStart::Open
+    }
+
+    /// Commit this connection's staged commands in one transaction, or
+    /// commit nothing when they only replayed known receipts or read
+    /// state. `Missing` means this connection has nothing to finish: the
+    /// batch was absent, belonged to someone else, or had expired.
+    pub(crate) fn finish_hold(&mut self, owner: u64) -> StoreResult<HeldEnd> {
+        if self.holds(owner) && self.hold_expired() {
+            self.abort_hold(owner);
+            return Ok(HeldEnd::Missing);
+        }
+        if !self.holds(owner) {
+            return Ok(HeldEnd::Missing);
+        }
         let Some(hold) = self.hold.take() else {
-            return Ok(matches!(0, 1));
+            return Ok(HeldEnd::Missing);
         };
         let undo = self.undo.take();
         self.hold_until = None;
@@ -72,7 +128,7 @@ impl Store {
             if let Some(undo) = undo {
                 self.state = undo;
             }
-            return Ok(matches!(0, 1));
+            return Ok(HeldEnd::Clean);
         }
         if let Some(undo) = undo {
             self.state = undo;
@@ -99,17 +155,52 @@ impl Store {
                 )
             })
             .collect();
-        self.commit_with_snapshot(&hold.events, &receipts, &snapshots, "batch")?;
-        Ok(matches!(0, 0))
+        if let Err(error) = self.commit_with_snapshot(&hold.events, &receipts, &snapshots, "batch")
+        {
+            self.note_ended(owner);
+            return Err(error);
+        }
+        Ok(HeldEnd::Committed)
     }
 
-    /// Drop staged commands. Published state is unchanged.
-    pub(crate) fn abort_hold(&mut self) {
+    /// Drop this connection's staged commands. Published state is unchanged.
+    /// A different connection's batch is left as it is.
+    pub(crate) fn abort_hold(&mut self, owner: u64) -> bool {
+        if !self.holds(owner) {
+            return matches!(0, 1);
+        }
+        self.discard_hold();
+        self.note_ended(owner);
+        matches!(0, 0)
+    }
+
+    /// Drop the open batch once its idle deadline has passed.
+    pub(crate) fn expire_hold(&mut self) -> bool {
+        if !self.hold_expired() {
+            return matches!(0, 1);
+        }
+        let Some(owner) = self.hold.as_ref().map(|hold| hold.owner) else {
+            return matches!(0, 1);
+        };
+        self.abort_hold(owner)
+    }
+
+    fn discard_hold(&mut self) {
         if let Some(undo) = self.undo.take() {
             self.state = undo;
         }
         self.hold = None;
         self.hold_until = None;
+    }
+
+    fn note_ended(&mut self, owner: u64) {
+        if self.ended_batches.contains(&owner) {
+            return;
+        }
+        if self.ended_batches.len() == ENDED_LIMIT {
+            self.ended_batches.pop_front();
+        }
+        self.ended_batches.push_back(owner);
     }
 
     /// The staged reply for `request_id`, when this hold already decided it.

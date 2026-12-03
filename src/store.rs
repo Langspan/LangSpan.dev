@@ -44,6 +44,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 #[macro_use]
 mod sql;
 mod batch;
+pub(crate) use batch::{HeldEnd, HoldStart};
 pub mod chain;
 mod collisions;
 mod event_reader;
@@ -165,6 +166,9 @@ pub struct Store {
     undo: Option<State>,
     /// When an open hold is discarded because the client stopped sending.
     hold_until: Option<Instant>,
+    /// Connections whose batch ended, expired, or was aborted. A late call
+    /// on one of them does not open a second transaction.
+    ended_batches: std::collections::VecDeque<u64>,
     /// When set, each durable commit appends its kind (`write` or `batch`).
     commit_trace: Option<std::path::PathBuf>,
 }
@@ -378,6 +382,7 @@ impl Store {
             hold: None,
             undo: None,
             hold_until: None,
+            ended_batches: std::collections::VecDeque::new(),
             commit_trace: std::env::var_os("LANGSPAN_COMMIT_TRACE").map(std::path::PathBuf::from),
         };
         // The generation clock and the wall clock share this anchor, so a

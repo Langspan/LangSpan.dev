@@ -27,3 +27,10 @@ Patterns from the owner's corrections, recorded so they don't repeat.
 ## 29 November 2026
 
 - **Test what output must do, not its wording.** Golden copies of the CLI's help, option table and outcome transcripts were re-pinned by nearly every feature (30 and 28 times in a week for the two largest), and with many agents landing at once each new command conflicted with the next. Check fields, counts, exit codes, ordering and structure instead, and keep byte-for-byte goldens for wire formats, stored schemas and replies to recorded host events, where the bytes are the contract.
+
+## 2 December 2026
+
+- **A staged transaction belongs to one connection.** A finish succeeds only after that connection's commit returns, or after that connection's transaction is found empty. An absent, expired or aborted transaction is an error. Other clients' commands wait, and they are not part of the transaction.
+- **Run external effects after the durable commit.** An automatic check, a scan, a pushed message or a refusal note from a command that is still staged does not survive an abort. An export or an import writes a file, so it stays off the batch.
+- **Count every commit a whole hook causes.** A counter that keeps only the batch commit hides the post-output confirmation. Keep issue #963 open while "at most one commit" and that confirmation are both required.
+- **A batched command is still a command.** It takes the same authorization and validation as a command on its own connection.

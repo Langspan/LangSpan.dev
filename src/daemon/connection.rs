@@ -233,19 +233,23 @@ fn batch_phase(bytes: &[u8]) -> Option<BatchPhase> {
     }
 }
 
-fn batch_ack(ok: bool) -> Vec<u8> {
-    let mut bytes =
-        serde_json::to_vec(&serde_json::json!({ "op": "batch", "ok": ok })).unwrap_or_default();
+fn batch_ack(ok: bool, committed: bool) -> Vec<u8> {
+    let mut bytes = serde_json::to_vec(&serde_json::json!({
+        "op": "batch",
+        "ok": ok,
+        "committed": committed,
+    }))
+    .unwrap_or_default();
     bytes.push(b'\n');
     bytes
 }
 
-fn enqueue_abort(context: &Context) {
+fn enqueue_abort(context: &Context, owner: u64) {
     let (tx, _rx) = oneshot::channel();
     let _ = context.sender.try_send(super::unix::hook_batch::job(
         Request::new(String::from("batch-abort"), Command::Status),
         tx,
-        super::unix::BatchStep::Abort,
+        super::unix::BatchStep::Abort(owner),
     ));
 }
 
@@ -289,6 +293,7 @@ async fn serve_batch(
     _permit: OwnedSemaphorePermit,
     context: &Context,
 ) {
+    let owner = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
     let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
     let mut pending = Some(first);
     loop {
@@ -297,7 +302,7 @@ async fn serve_batch(
             None => match timeout(io_timeout, read_line(&mut reader)).await {
                 Ok(Ok(Some(bytes))) => bytes,
                 _ => {
-                    enqueue_abort(context);
+                    enqueue_abort(context, owner);
                     return;
                 }
             },
@@ -306,10 +311,11 @@ async fn serve_batch(
             Some(BatchPhase::Call(request)) => {
                 let mut request = *request;
                 crate::text::redact::redact_command(&mut request.command);
-                let reply = submit_batch(context, request, super::unix::BatchStep::Call).await;
+                let reply =
+                    submit_batch(context, request, super::unix::BatchStep::Call(owner)).await;
                 let frame = protocol::encode(&reply).unwrap_or_default();
                 if timeout(io_timeout, writer.write_all(&frame)).await.is_err() {
-                    enqueue_abort(context);
+                    enqueue_abort(context, owner);
                     return;
                 }
             }
@@ -317,11 +323,13 @@ async fn serve_batch(
                 let reply = submit_batch(
                     context,
                     Request::new(String::from("batch-finish"), Command::Status),
-                    super::unix::BatchStep::Finish,
+                    super::unix::BatchStep::Finish(owner),
                 )
                 .await;
                 let ok = !matches!(reply.outcome, Outcome::Error { .. });
-                let _ = timeout(io_timeout, writer.write_all(&batch_ack(ok))).await;
+                // `replayed` carries whether this connection's commit returned.
+                let committed = ok && reply.replayed;
+                let _ = timeout(io_timeout, writer.write_all(&batch_ack(ok, committed))).await;
                 return;
             }
             None => {
@@ -333,7 +341,7 @@ async fn serve_batch(
                 );
                 let frame = protocol::encode(&reply).unwrap_or_default();
                 let _ = timeout(io_timeout, writer.write_all(&frame)).await;
-                enqueue_abort(context);
+                enqueue_abort(context, owner);
                 return;
             }
         }
@@ -352,7 +360,10 @@ fn invalid_request() -> String {
 /// `config.json` doesn't allow owner grants now (issue #335, ADR 0039).
 /// The file is read again for each one, so the owner turns the setting
 /// on and off without a restart; a file that can't be read refuses.
-fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
+pub(in crate::daemon) fn owner_grant_refusal(
+    directory: &Path,
+    command: &Command,
+) -> Option<String> {
     let effect = langspan_core::owner_grant_effect(command)?;
     let path = directory.join("config.json");
     let path = path.display();

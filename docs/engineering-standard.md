@@ -39,7 +39,8 @@ These are single on purpose. A change that splits one needs an ADR.
   one event stream, so a second event type would be a second history.
 - The store's write path: `commit_with_snapshot` in `src/store.rs` applies
   the events to a copy of the state and writes them in one transaction.
-  A hook batch calls it once, at the hook's finish, for every command staged.
+  A hook batch calls it once, at that connection's finish, for every command
+  staged there. Checks, scans, pushes and refusal notes run after it returns.
 - The frozen protocol shape functions in `src/protocol.rs`
   (`encode_for`, `earlier_shape` and the `without_*` functions). Versions 3
   to 10 answer in their own shape; changing one breaks a client of that

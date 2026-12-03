@@ -187,11 +187,12 @@ mod unix {
             }
         }
     }
-    /// Where a job sits in a hook batch. `None` is a request of its own.
+    /// Where a job sits in a hook batch. The number is the connection that
+    /// owns the batch. `None` is a request of its own.
     pub(super) enum BatchStep {
-        Call,
-        Finish,
-        Abort,
+        Call(u64),
+        Finish(u64),
+        Abort(u64),
     }
 
     pub(super) struct Job {
@@ -666,14 +667,11 @@ mod unix {
                 let mut next_watch = Instant::now() + WATCH_EVERY;
                 let mut refusals = langspan_core::Refusals::default();
                 let mut parked = std::collections::VecDeque::new();
+                let mut effects = hook_batch::Effects::default();
                 loop {
-                    match hook_batch::poll(&mut parked, &receiver, &store) {
+                    match hook_batch::poll(&mut parked, &receiver, &mut store, &mut effects) {
                         Err(hook_batch::PollWait::Stop) => break,
-                        Err(hook_batch::PollWait::Idle) => {
-                            if store.hold_expired() {
-                                store.abort_hold();
-                            }
-                        }
+                        Err(hook_batch::PollWait::Idle) => {}
                         Ok(job) => {
                             hook_batch::dispatch(
                                 &mut store,
@@ -688,6 +686,7 @@ mod unix {
                                     check_sender: &check_sender,
                                     urgent: &mut urgent,
                                     relay: &owner_hub.1,
+                                    effects: &mut effects,
                                 },
                             );
                         }
