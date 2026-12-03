@@ -130,6 +130,12 @@ repository asks for snapshots (below).**
   branches such as `milestone/SHA`). A squash merge leaves the branch's
   commits off the default branch for ever, so counting from the default
   branch alone listed 180 commits on 29 November 2026 where 19 were new.
+  If a recorded head was rewritten, a commit with the same tree places it.
+  An unplaceable head from the same repository's integration branch or
+  snapshot (`promote/<12 hex digits>` or the older `milestone/<8 hex digits>`)
+  leaves the pull request for review. A fetched release, dependency update,
+  or fork branch can leave unrelated objects in the local Git database.
+  Their presence alone provides no evidence of a lost promotion.
   Without such a pull request, it counts from the default branch. The body lists each commit's ID and subject, and
   a `Fixes #N` line for each issue a listed commit closes, read as `land`
   reads them, so GitHub closes them when the pull request merges into the

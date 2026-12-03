@@ -166,7 +166,7 @@ fn check_persisted_repair(
     allow_same_head: bool,
     deadline: Instant,
 ) -> Result<Option<Candidate>, crate::Error> {
-    let (promoted_list, _) = promoted(root, tip, merged.to_vec(), deadline);
+    let (promoted_list, _) = promoted(root, tip, &config.onto, merged.to_vec(), deadline);
     let ctx = Context {
         state_dir,
         root,
@@ -272,7 +272,13 @@ pub(super) fn resolve_candidate(
     let mut repair_summary = None;
     if failed {
         let line = record_line(state_dir, root, &open.head_ref_oid, true, deadline);
-        let (open_promoted, _) = promoted(root, &open.head_ref_oid, merged.to_vec(), deadline);
+        let (open_promoted, _) = promoted(
+            root,
+            &open.head_ref_oid,
+            &config.onto,
+            merged.to_vec(),
+            deadline,
+        );
         let ctx = Context {
             state_dir,
             root,
@@ -330,7 +336,7 @@ pub(super) fn suppressed_promotion(
     else {
         return Err("expected a suppressed promotion candidate".into());
     };
-    let (promoted_list, _) = promoted(root, &head, merged, deadline);
+    let (promoted_list, _) = promoted(root, &head, &config.onto, merged, deadline);
     let since = promoted_list.first().cloned();
     let (total, _, fixes, oldest) = landed(root, &head, main, &promoted_list, deadline)?;
     let batch = Batch::new(total, oldest, config.max_batch, crate::shell::now_ms());

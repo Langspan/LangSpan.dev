@@ -492,8 +492,26 @@ fn open_snapshot(
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Merged {
+    head_ref_name: String,
+    is_cross_repository: bool,
     head_ref_oid: String,
     merged_at: Option<String>,
+}
+
+impl Merged {
+    /// A snapshot may advance after creation. Its branch keeps the original
+    /// short ID even when GitHub records a different final head.
+    fn promotion_branch(&self, onto: &str) -> bool {
+        !self.is_cross_repository
+            && (self.head_ref_name == onto
+                || [(SNAPSHOT, 12), ("milestone/", 8)]
+                    .iter()
+                    .any(|(prefix, len)| {
+                        self.head_ref_name.strip_prefix(prefix).is_some_and(|id| {
+                            id.len() == *len && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    }))
+    }
 }
 
 /// The names of the status checks a branch's rules require, from GitHub's
@@ -781,14 +799,13 @@ fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, crate::E
 ///
 /// A rewritten history keeps a promoted commit's tree under a new ID, so a
 /// recorded head that is no longer an ancestor is placed by its tree. The
-/// second return is true when a recorded head is known to this repository
-/// (its object is here) but no commit in `head`'s history carries its tree:
-/// the last promotion then cannot be established, and the listing may
-/// repeat changes already promoted. A head whose object is not here at all
-/// belongs to another branch's pull request and is passed over, as before.
+/// second return is true when a merged same-repository integration or
+/// snapshot branch cannot be placed. Unrelated PR objects are often present
+/// after fetching review branches and do not establish a missing promotion.
 fn promoted(
     root: &Path,
     head: &str,
+    onto: &str,
     mut merged: Vec<Merged>,
     deadline: Instant,
 ) -> (Vec<String>, bool) {
@@ -812,8 +829,10 @@ fn promoted(
     let mut placed = Vec::new();
     let mut lost = false;
     for pr in merged {
+        let expected = pr.promotion_branch(onto);
         let commit = pr.head_ref_oid;
         if !oid(&commit) {
+            lost |= expected;
             continue;
         }
         if ancestor(&commit) {
@@ -821,6 +840,7 @@ fn promoted(
             continue;
         }
         let Some(tree) = tree(&commit) else {
+            lost |= expected;
             continue;
         };
         let by_tree = by_tree.get_or_insert_with(|| {
@@ -838,7 +858,7 @@ fn promoted(
         });
         match by_tree.get(&tree) {
             Some(found) => placed.push(found.clone()),
-            None => lost = true,
+            None => lost |= expected,
         }
     }
     (placed, lost)
@@ -1144,7 +1164,7 @@ pub fn promote(
         &into,
         "merged",
         None,
-        "headRefOid,mergedAt",
+        "headRefName,headRefOid,isCrossRepository,mergedAt",
         deadline,
     )?;
     let (head, branch, pushed, initial_repair) = match repair::resolve_candidate(
@@ -1179,7 +1199,7 @@ pub fn promote(
             );
         }
     };
-    let (promoted, lost) = promoted(root, &head, merged, deadline);
+    let (promoted, lost) = promoted(root, &head, onto, merged, deadline);
     let since = promoted.first().cloned();
     let (total, changes, fixes, oldest) = landed(root, &head, &main, &promoted, deadline)?;
     let batch = Batch::new(total, oldest, config.max_batch, crate::shell::now_ms());
@@ -1456,8 +1476,7 @@ pub(crate) mod tests {
     /// `promoted` decides where the last promotion is, with no pull request
     /// opened or merged: a recorded head still in the history is kept, one
     /// rewritten away is placed by its tree, one whose tree no commit
-    /// carries is reported as lost, and one this repository does not know
-    /// is passed over.
+    /// carries is reported as lost, as is a missing promotion head.
     #[test]
     fn the_previous_promotion_is_placed_without_opening_a_pull_request() {
         let root = std::env::temp_dir().join(format!("ls-promoted-{}", std::process::id()));
@@ -1498,6 +1517,8 @@ pub(crate) mod tests {
         ]);
         let tip = head();
         let merged = |oid: &str, at: &str| Merged {
+            head_ref_name: "trunk".into(),
+            is_cross_repository: false,
             head_ref_oid: oid.to_owned(),
             merged_at: Some(at.to_owned()),
         };
@@ -1505,6 +1526,7 @@ pub(crate) mod tests {
         let (placed, lost) = promoted(
             &root,
             &tip,
+            "trunk",
             vec![
                 merged(&kept, "2026-11-27T10:00:00Z"),
                 merged(&rewritten, "2026-11-28T10:00:00Z"),
@@ -1523,6 +1545,7 @@ pub(crate) mod tests {
         let (placed, lost) = promoted(
             &root,
             &tip,
+            "trunk",
             vec![merged(&stray, "2026-11-29T10:00:00Z")],
             deadline,
         );
@@ -1530,16 +1553,25 @@ pub(crate) mod tests {
             placed.is_empty() && lost,
             "its tree is on no commit in the history"
         );
+        for name in ["milestone/0123abcd", "promote/012345abcdef"] {
+            let mut pr = merged(&stray, "2026-11-29T10:00:00Z");
+            pr.head_ref_name = name.into();
+            assert!(
+                promoted(&root, &tip, "trunk", vec![pr], deadline).1,
+                "an advanced or rewritten snapshot stays under review"
+            );
+        }
         let unknown = "f".repeat(40);
         let (placed, lost) = promoted(
             &root,
             &tip,
+            "trunk",
             vec![merged(&unknown, "2026-11-29T10:00:00Z")],
             deadline,
         );
         assert!(
-            placed.is_empty() && !lost,
-            "another branch's pull request is passed over"
+            placed.is_empty() && lost,
+            "a missing integration branch head requires review"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

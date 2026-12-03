@@ -183,8 +183,8 @@ fn the_pull_request_lists_only_what_landed_since_the_last_promotion_merged() {
     let elsewhere = "f".repeat(40);
     world.github(
         "merged",
-        json!([{"headRefOid": elsewhere, "mergedAt": "2026-11-29T10:00:00Z"},
-            {"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+        json!([{"headRefOid": elsewhere, "headRefName": "feature", "isCrossRepository": false, "mergedAt": "2026-11-29T10:00:00Z"},
+            {"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-28T10:00:00Z"}]),
     );
     world.calls();
     let (code, opened) = world.promote(&[]);
@@ -262,7 +262,7 @@ fn a_rewritten_promotion_head_is_placed_by_its_tree() {
     git(&work, &["push", "-q", "--force", "origin", "trunk"]);
     world.github(
         "merged",
-        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+        json!([{"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-28T10:00:00Z"}]),
     );
     let (code, opened) = world.promote(&["--dry-run"]);
     assert_eq!(code, 0, "{opened}");
@@ -286,10 +286,25 @@ fn an_unplaceable_promotion_head_leaves_the_pull_request_for_review() {
     git(&work, &["checkout", "-q", "-b", "elsewhere"]);
     let stray = world.commit("stray.txt", "feat: stray\n\nFixes #77");
     git(&work, &["checkout", "-q", "trunk"]);
+    // Fetching an unrelated PR head (including one from a fork with an
+    // integration-like branch name) cannot make an ordinary promotion stop.
+    world.github("merged", json!([
+        {"headRefOid": stray, "headRefName": "release-please", "isCrossRepository": false, "mergedAt": "2026-11-29"},
+        {"headRefOid": stray, "headRefName": "trunk", "isCrossRepository": true, "mergedAt": "2026-11-28"},
+        {"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-27"}
+    ]));
+    let (_, unrelated) = world.promote(&["--dry-run"]);
+    assert!(
+        !unrelated["body"]
+            .as_str()
+            .unwrap()
+            .contains("could not be placed"),
+        "{unrelated}"
+    );
     world.github(
         "merged",
-        json!([{"headRefOid": stray, "mergedAt": "2026-11-28T10:00:00Z"},
-               {"headRefOid": old, "mergedAt": "2026-11-27T10:00:00Z"}]),
+        json!([{"headRefOid": stray, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-28T10:00:00Z"},
+               {"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-27T10:00:00Z"}]),
     );
     let (_, plan) = world.promote(&["--dry-run"]);
     let body = plan["body"].as_str().unwrap();
@@ -314,7 +329,7 @@ fn merge_waits_for_every_check_on_the_head_and_never_pushes() {
     let (world, old, c) = World::new();
     world.github(
         "merged",
-        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+        json!([{"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-28T10:00:00Z"}]),
     );
     let (_, plan) = world.promote(&["--dry-run"]);
     let main = git(&world.work(), &["ls-remote", "origin", "main"]);
@@ -403,7 +418,7 @@ fn merge_with_required_checks_running_asks_github_to_merge_at_the_head_once_they
     let (world, old, c) = World::new();
     world.github(
         "merged",
-        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+        json!([{"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-28T10:00:00Z"}]),
     );
     fs::write(
         world.base.join("bin/rules.json"),
@@ -457,7 +472,7 @@ fn each_promotion_records_its_batch_and_warns_over_max_batch() {
     let (world, old, _) = World::new();
     world.github(
         "merged",
-        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+        json!([{"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-28T10:00:00Z"}]),
     );
     let (code, small) = world.promote(&["--dry-run"]);
     assert_eq!(code, 0, "{small}");
@@ -529,7 +544,7 @@ fn nothing_is_opened_when_the_default_branch_has_every_change() {
     let (world, _, c) = World::new();
     world.github(
         "merged",
-        json!([{"headRefOid": c, "mergedAt": "2026-11-29T10:00:00Z"}]),
+        json!([{"headRefOid": c, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-29T10:00:00Z"}]),
     );
     let (code, said) = world.promote(&[]);
     assert_eq!(
@@ -560,7 +575,7 @@ fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
     );
     world.github(
         "merged",
-        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+        json!([{"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false, "mergedAt": "2026-11-28T10:00:00Z"}]),
     );
     let branch = format!("promote/{}", &c[..12]);
     let remote_branch = |name: &str| git(&work, &["ls-remote", "origin", name]);
