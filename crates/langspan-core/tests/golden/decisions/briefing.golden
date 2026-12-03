@@ -207,7 +207,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## brief-prepared-inflight
@@ -246,7 +246,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## forget-told-alice
@@ -264,7 +264,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## trails-app
@@ -383,6 +383,6 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }

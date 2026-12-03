@@ -98,7 +98,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## intent-bob-overlapping
@@ -241,7 +241,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## admit-tool-bob
@@ -347,7 +347,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## wait-bob
@@ -388,7 +388,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## refusal-bob-commit
@@ -426,7 +426,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## policy-app
@@ -585,7 +585,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## outline-read-alice
@@ -609,7 +609,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## observe-alice
@@ -799,7 +799,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## complete-alice
@@ -918,7 +918,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## reserve-before-scan

@@ -629,7 +629,7 @@ pub(crate) fn known_session<'a>(
     state.sessions.get(session_id).ok_or_else(|| {
         error(
             "session_not_found",
-            "Session is not registered; attach it to a workspace first",
+            "Please register this session first (local oracle control)",
         )
     })
 }

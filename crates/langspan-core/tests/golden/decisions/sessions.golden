@@ -306,7 +306,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## seen-alice
@@ -331,7 +331,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## context-alice
@@ -362,7 +362,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## prompt-alice
@@ -387,7 +387,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## prompt-targets-alice
@@ -455,7 +455,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## set-presence-alice
@@ -485,7 +485,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## stop-bob
@@ -512,7 +512,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## end-bob
@@ -569,7 +569,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## move-app

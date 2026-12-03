@@ -245,7 +245,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## between-steps-bob
@@ -264,7 +264,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## acknowledge-bob
@@ -292,7 +292,7 @@
   "outcome": {
     "type": "error",
     "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "message": "Please register this session first (local oracle control)"
   }
 }
 ## graph-symbol
