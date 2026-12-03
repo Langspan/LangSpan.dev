@@ -1710,7 +1710,10 @@ STALE Git object in an operator-supplied local repository. It fetches the
 selected 40-digit Django object ID over a local file URL into a new shallow
 repository. The participant checkouts contain the base tree with no upstream
 remote. The two assignments print together on the operator's stdout, which
-must stay outside participant checkouts.
+must stay outside participant checkouts. The Django grader
+(`benchmarks/coordination/django_grader.py`) executes Check 1, Check 2 and
+Django's target unit test suite in bounded child Python processes pointing at
+the tree under test rather than importing participant code into the driver.
 Its test suite starts only the stand-in agent and small shell scripts in
 place of the CLI, never a model.
 
