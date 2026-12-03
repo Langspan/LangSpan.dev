@@ -15,7 +15,17 @@ import time
 
 master, slave = pty.openpty()
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 96, 0, 0))
-initial = termios.tcgetattr(slave)
+
+
+def terminal_settings():
+    # Darwin marks input for reprocessing on return to canonical mode.
+    # A reader's readiness check settles that state without taking any bytes.
+    if sys.platform == "darwin":
+        select.select([slave], [], [], 0)
+    return termios.tcgetattr(slave)
+
+
+initial = terminal_settings()
 steps = json.loads(sys.argv[1])
 tail = b""
 queries = b""
@@ -56,7 +66,7 @@ with subprocess.Popen(sys.argv[2:], stdin=slave, stdout=slave, stderr=slave) as 
             child.kill()
         child.wait()
     assert not steps, steps
-    assert termios.tcgetattr(slave) == initial, "terminal attributes changed"
+    assert terminal_settings() == initial, "terminal attributes changed"
     os.close(slave)
     os.close(master)
     sys.exit(child.returncode)
