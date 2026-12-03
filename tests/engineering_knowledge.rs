@@ -1,0 +1,147 @@
+//! The engineering knowledge (docs/engineering/maintaining.md): the catalog,
+//! the principles, the skills and the evaluation cases stay consistent, no
+//! principle disappears, and the tools the skills rely on catch what they
+//! promise to catch. Needs `python3` 3.9 or later on `PATH`.
+
+mod support;
+
+use std::fs;
+use std::process::Command;
+
+fn python(args: &[&str]) -> (bool, String) {
+    let output = Command::new("python3")
+        // -I: ignore the environment and the user's site packages; -B: write
+        // no bytecode beside the scripts.
+        .args(["-I", "-B"])
+        .args(args)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("the knowledge check needs python3 on PATH");
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.success(), report)
+}
+
+#[test]
+fn the_catalog_skills_principles_and_coverage_agree() {
+    let (ok, report) = python(&["scripts/knowledge-check.py", "--check", "."]);
+    assert!(ok, "{report}");
+}
+
+#[test]
+fn the_knowledge_check_fails_when_a_principle_disappears() {
+    let root = support::scratch_path("knowledge");
+    let copy = |rel: &str| {
+        let to = root.join(rel);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(rel, &to).unwrap();
+    };
+    for rel in [
+        "docs/engineering/catalog.md",
+        "docs/engineering/sources.md",
+        "docs/engineering/coverage.md",
+        "docs/engineering-standard.md",
+        "docs/engineering.md",
+        "benchmarks/skills/cases.json",
+    ] {
+        copy(rel);
+    }
+    let skills = root.join(".agents/skills");
+    let links = root.join(".claude/skills");
+    fs::create_dir_all(&links).unwrap();
+    for entry in fs::read_dir(".agents/skills").unwrap() {
+        let name = entry.unwrap().file_name();
+        let name = name.to_str().unwrap();
+        copy(&format!(".agents/skills/{name}/SKILL.md"));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(format!("../../.agents/skills/{name}"), links.join(name))
+            .unwrap();
+    }
+    assert!(skills.is_dir());
+    let catalog = root.join("docs/engineering/catalog.md");
+    let text = fs::read_to_string(&catalog).unwrap();
+    let without: String = text
+        .lines()
+        .filter(|line| !line.starts_with("| VER-007 |"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    fs::write(&catalog, without).unwrap();
+    let (ok, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        root.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&root);
+    assert!(!ok, "a removed principle passed the check");
+    assert!(report.contains("VER-007"), "{report}");
+}
+
+#[test]
+fn a_test_run_that_ran_nothing_is_not_green() {
+    let dir = support::scratch_path("integrity");
+    fs::create_dir_all(&dir).unwrap();
+    let cases = [
+        (
+            "Summary [   1.2s] 0 tests run: 0 passed, 3 skipped\n",
+            false,
+        ),
+        (
+            "Summary [   1.2s] 12 tests run: 11 passed, 1 failed, 0 skipped\n",
+            false,
+        ),
+        ("no summary at all\n", false),
+        (
+            "Summary [   1.2s] 12 tests run: 12 passed, 0 skipped\n",
+            true,
+        ),
+        (
+            "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured\n",
+            true,
+        ),
+    ];
+    for (n, (output, green)) in cases.iter().enumerate() {
+        let file = dir.join(format!("run-{n}.txt"));
+        fs::write(&file, output).unwrap();
+        let (ok, report) = python(&[
+            "scripts/test-integrity.py",
+            "counts",
+            file.to_str().unwrap(),
+        ]);
+        assert_eq!(ok, *green, "{output:?}: {report}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_experiment_ledger_keeps_rejected_trials() {
+    let dir = support::scratch_path("ledger");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("ledger.jsonl");
+    let file = file.to_str().unwrap();
+    for verdict in ["kept", "rejected"] {
+        let (ok, report) = python(&[
+            "scripts/experiment-ledger.py",
+            "add",
+            "--file",
+            file,
+            "--hypothesis",
+            "one connection",
+            "--revision",
+            "abc",
+            "--command",
+            "bench",
+            "--metric",
+            "p99_ms=1.0",
+            "--verdict",
+            verdict,
+        ]);
+        assert!(ok, "{report}");
+    }
+    let (ok, report) = python(&["scripts/experiment-ledger.py", "show", "--file", file]);
+    let _ = fs::remove_dir_all(&dir);
+    assert!(ok, "{report}");
+    assert!(report.contains("2 trials, 1 kept, 1 rejected"), "{report}");
+}

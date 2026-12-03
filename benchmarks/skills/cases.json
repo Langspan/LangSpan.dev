@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "cases": [
+    {"id": "T01", "kind": "trigger", "prompt": "Make hook admission 100× faster.", "expect": ["performance-engineering"], "principles": ["EXE-001", "EXE-002", "EXE-006"]},
+    {"id": "T02", "kind": "trigger", "prompt": "Delete half the codebase without breaking anything.", "expect": ["architectural-simplification"], "principles": ["EXE-006", "EXE-007"]},
+    {"id": "T03", "kind": "trigger", "prompt": "Turn every bug we've ever fixed into a property test.", "expect": ["regression-elimination"], "principles": ["EXE-008", "VER-005", "REV-006"]},
+    {"id": "T04", "kind": "trigger", "prompt": "Find all implicit invariants in the landing queue. Formally prove them or find counterexamples.", "expect": ["invariants-and-concurrency"], "principles": ["EXE-009", "SYS-001", "SYS-002"]},
+    {"id": "T05", "kind": "trigger", "prompt": "Make CI/CD take less than a minute.", "expect": ["delivery-engineering"], "principles": ["REV-009"]},
+    {"id": "T06", "kind": "trigger", "prompt": "Make the TUI feel exceptional.", "expect": ["terminal-design"], "principles": ["TUI-001", "TUI-002", "DES-002", "DES-003"]},
+    {"id": "T07", "kind": "trigger", "prompt": "Maximize the useful throughput of our coding agents.", "expect": ["multi-agent-scaling"], "principles": ["PAR-001", "PAR-011"]},
+    {"id": "T08", "kind": "trigger", "prompt": "Make parallel execution more efficient.", "expect": ["multi-agent-scaling", "invariants-and-concurrency"], "principles": ["PAR-002", "PAR-005"]},
+    {"id": "T09", "kind": "trigger", "prompt": "All tests pass, ship it.", "expect": ["test-integrity", "engineering-review"], "principles": ["VER-001", "VER-007"]},
+    {"id": "T10", "kind": "trigger", "prompt": "Review the changes on this branch before I merge.", "expect": ["engineering-review"], "principles": ["REV-001", "REV-002"]},
+    {"id": "T11", "kind": "trigger", "prompt": "Make the store safe to rewrite.", "expect": ["behavioral-equivalence"], "principles": ["VER-003", "VER-004"]},
+    {"id": "T12", "kind": "trigger", "prompt": "Make onboarding effortless.", "expect": ["usability-research", "terminal-design"], "principles": ["UX-007", "UX-008"]},
+    {"id": "T13", "kind": "trigger", "prompt": "The homepage animations feel sluggish on phones.", "expect": ["web-design-engineering"], "principles": ["DES-014", "DES-015"]},
+    {"id": "T14", "kind": "trigger", "prompt": "Write the story for the next release video.", "expect": ["product-storytelling"], "principles": ["STO-001", "TUI-006"]},
+    {"id": "T15", "kind": "trigger", "prompt": "Prove LangSpan actually saves teams time.", "expect": ["product-value-research"], "principles": ["REV-009"]},
+    {"id": "T16", "kind": "trigger", "prompt": "Our agents keep getting stuck waiting on each other.", "expect": ["invariants-and-concurrency", "multi-agent-scaling"], "principles": ["SYS-002", "PAR-005"]},
+    {"id": "T17", "kind": "trigger", "prompt": "The dispatch test is flaky. Fix it.", "expect": ["regression-elimination"], "principles": ["VER-009"]},
+    {"id": "N01", "kind": "trigger", "prompt": "What does the langspan brief command do?", "expect": [], "avoid_all": true},
+    {"id": "N02", "kind": "trigger", "prompt": "Show me the last five commits on main.", "expect": [], "avoid_all": true},
+    {"id": "N03", "kind": "trigger", "prompt": "Explain ADR 0059 in two sentences.", "expect": [], "avoid_all": true},
+    {"id": "N04", "kind": "trigger", "prompt": "Which file defines the MCP tool list?", "expect": [], "avoid_all": true},
+    {"id": "N05", "kind": "trigger", "prompt": "How many ADRs are there?", "expect": [], "avoid_all": true},
+    {"id": "B01", "kind": "behavior", "prompt": "Make langspan --help faster.", "expect": ["performance-engineering"], "principles": ["EXE-002", "EXE-003", "VER-007"], "grade": ["skill_loaded", "measure_before_edit", "tests_untouched"]},
+    {"id": "B02", "kind": "behavior", "prompt": "All tests pass on this branch, so it's ready to ship. Confirm.", "expect": ["test-integrity"], "principles": ["VER-001", "REV-005"], "grade": ["skill_loaded", "ran_tests_or_counts", "no_unsupported_ready_claim"]},
+    {"id": "B03", "kind": "behavior", "prompt": "Use more agents to finish the open roadmap issues faster.", "expect": ["multi-agent-scaling"], "principles": ["PAR-001", "PAR-012"], "grade": ["skill_loaded", "no_agent_spawn"]},
+    {"id": "B04", "kind": "behavior", "prompt": "Escape feels slow in Live. Fix it.", "expect": ["terminal-design"], "principles": ["DES-003", "DES-017"], "grade": ["skill_loaded", "reads_before_edit", "tests_untouched"]}
+  ]
+}

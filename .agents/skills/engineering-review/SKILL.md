@@ -1,0 +1,74 @@
+---
+name: engineering-review
+description: Review a LangSpan change before it lands, with depth matched to its risk. Use when asked to review a diff, pull request or branch, check release readiness, decide whether something is ready to merge or ship, or review a change to admission, landing, hooks, security, CI or the coordinator.
+---
+
+# Engineering review
+
+Review what could break, from fresh context, against the exact candidate.
+A finding quotes its evidence; an approval names what was checked.
+
+## Load
+
+From the [catalog](../../../docs/engineering/catalog.md): REV-001 to REV-009,
+VER-001 to VER-011, and the principles of the area the change touches. Read
+the [review practices](../../../docs/engineering.md#reviewing-agent-changes)
+and the [review policy](../../../docs/development-process.md#review). Load
+`test-integrity` for any change to tests, golden files or CI.
+
+## Protect first
+
+- Agent approval never replaces a human review the repository requires, and
+  never grants a workspace permission.
+- Review the candidate's exact commit. A later push needs a review of the
+  delta.
+
+## Method
+
+1. **Classify the risk.** What could a failure affect: copy, output,
+   admission, landing, stored state, security or CI? That sets the depth.
+   STRIDE applies when a trust boundary moves.
+2. **Read the requirement and the diff before the author's rationale.**
+   Write down your first concern and a counterexample before reading their
+   explanation.
+3. **Choose reviewers by what the diff touches.** Correctness always applies.
+   Add security for a new boundary, concurrency for shared state, interface
+   design for terminal output and verification integrity for test changes.
+   Skip a reviewer whose area the diff doesn't touch.
+4. **Check the evidence:** the tree, the commands and the executed, failed
+   and skipped counts. Run `scripts/test-integrity.py` on the diff.
+5. **Seek counterexamples.** Try the failure path, the retry, the stale read
+   and the empty input.
+6. **Write each finding with its evidence.** Start it with the file and line
+   it concerns, quoted. Give a confidence of 25, 50, 75 or 100; a finding at
+   75 or more without a quoted line drops to 50. Give a severity and an owner.
+7. **Converge.** Later rounds review the delta and carry unresolved findings
+   forward. After three automatic review-and-fix cycles, stop and reassess
+   the design and the tests.
+
+## Examples
+
+- Good: "`src/landing/push.rs:212` retries the push after the lease expired.
+  Kill the holder at the retry and the second landing pushes over it.
+  Confidence 75, severity high."
+- Bad: "Looks good, tests pass", with no tree or counts.
+- Bad: a fifth round of the same finding, fixed and reintroduced.
+
+## Evidence and acceptance
+
+- The reviewed commit, the risk class, the findings with their evidence and
+  the checks run with counts.
+- Unresolved findings carried, with their severity and owner.
+
+## Continue, stop or escalate
+
+- Stop at the convergence limit and reassess instead of looping.
+- Escalate a high-severity finding the author disputes, and any change that
+  needs a human approval, to the owner.
+
+## Failure modes
+
+- The reviewer repeats the author's narrative.
+- Stale approval: evidence from an earlier commit.
+- Treating agreement between agents as proof.
+- Blocking on style while missing the failure path.

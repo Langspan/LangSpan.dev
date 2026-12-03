@@ -1,0 +1,46 @@
+# Skill benchmark
+
+Measures whether the engineering skills in `.agents/skills/` change what an
+agent does. Each case gives the agent a short objective that doesn't name a
+skill, the way the owner would.
+
+- **Trigger cases** (`T` and `N`) check that the agent loads the right skill
+  for an objective, and none for a near miss. The agent runs in plan mode,
+  and the run stops as soon as the answer is known.
+- **Behavior cases** (`B`) let the agent work, with edits allowed, in a
+  disposable worktree for at most `--max-turns` turns. The runner grades its
+  tool calls: the skill it loaded, whether it measured before editing,
+  whether it touched tests, whether it started more agents, and whether it
+  claimed "ready" without running anything.
+
+The grades are deterministic and read only the event stream. They measure
+behavior, not whether the agent can recite a principle.
+
+## Run it
+
+Compare a revision without the skills with one that has them:
+
+```sh
+python3 -I -B benchmarks/skills/run.py --rev origin/main --out before.jsonl --kind all
+python3 -I -B benchmarks/skills/run.py --rev HEAD --out after.jsonl --kind all
+python3 -I -B benchmarks/skills/summary.py before.jsonl after.jsonl
+```
+
+Each run checks REV out into a temporary worktree and removes it afterwards.
+The agent uses only the project's settings (`--setting-sources project`), so
+your own hooks, plugins and skills stay out of the measurement. It still
+uses your sign-in and spends tokens: a trigger case costs a few cents, and a
+behavior case up to `--max-turns` turns.
+
+## Hosts
+
+| Host | Status |
+| --- | --- |
+| Claude Code | Exercised; results in `results/`. |
+| Codex | Supported by `--host codex` from the documented `codex exec --json` events; not run, because Codex wasn't installed. |
+| Cursor, Gemini CLI, Antigravity, GitHub Copilot | Not supported by the runner yet. Gemini CLI asks the user to confirm each skill, so a headless run needs its approval mode. |
+
+## Results
+
+`results/` keeps the summary of each published run, with the date, host,
+model and revisions. Small samples: read the counts, not the percentages.

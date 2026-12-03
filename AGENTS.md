@@ -6,7 +6,7 @@ The product name is **LangSpan** and the CLI is **`langspan`**.
 
 ## Before any change
 
-- Follow [engineering practice](docs/engineering.md) and the [engineering standard](docs/engineering-standard.md). Apply the twelve named principles and terminal standards. Each principle needs enforcement, an acceptance test, or a reason for human judgment.
+- Follow [engineering practice](docs/engineering.md) and the [engineering standard](docs/engineering-standard.md). Each principle needs enforcement, an acceptance test, or a reason for human judgment.
 - Write docs, comments, CLI messages, commits and pull request text to [docs/writing-style.md](docs/writing-style.md). Keep public claims within [docs/positioning.md](docs/positioning.md).
 
 ## What to work on
@@ -32,9 +32,11 @@ Every capability still to build is a GitHub issue labeled `roadmap` ([the list](
 - Retain actual native-host evidence. Parser fixtures and manually issued CLI calls establish narrower results.
 - A delivered message or a successful status query shows receipt, not an observable change in approach. The [mission](docs/mission.md#what-success-means) defines the measures.
 
-## Ambitious goals and empirical verification
+## Priorities and skills
 
-Pursue ambitious outcomes through the simplest correct implementation. Apply **Ambitious objectives**, **Hill climbing**, **Empirical verification**, **Adversarial verification**, **Research persistence**, **First-principles investigation** and **Constraint preservation**. Start with source and a baseline. Define runnable success criteria, ask an independent agent for counterexamples, and try another method within budget. Retain verified improvements that preserve security, correctness and supported behavior. Freeze the measurements and retain failures. Report delivered value and evidence gaps.
+In order: correctness, security, data integrity, authorization, privacy and supported behavior; then an independent acceptance check before a material change, honest tests and evidence as observed; then the authorized scope and budget. Agreement between agents is not proof or approval.
+
+For an ambitious or specialized objective, load the matching skill in `.agents/skills/` (Claude Code: `.claude/skills/`). [The catalog](docs/engineering/catalog.md) routes objectives to skills, gives every principle an ID and holds the improvement loop. Skills apply **Ambitious objectives**, **Hill climbing**, **Empirical verification**, **Adversarial verification**, **Research persistence**, **First-principles investigation** and **Constraint preservation**: baseline first, a check you can't edit, failures kept.
 
 Lauren’s four prompts:
 
@@ -43,20 +45,18 @@ Lauren’s four prompts:
 - Turn every bug we’ve ever fixed into a property test.
 - Find all implicit invariants. Formally prove them or find counterexamples.
 
-Use the [six groups and proof criteria](docs/engineering-standard.md#the-six-review-groups) and [LangSpan stretch targets](docs/engineering.md#stretch-targets).
-
 ## Where things are
 
 [Architecture](docs/architecture.md), [implementation status](docs/IMPLEMENTATION_STATUS.md), [usage](docs/usage.md), [development process](docs/development-process.md), [ADRs](docs/adr/0001-local-coordination.md), [threat model](docs/security/threat-model.md), [coordination benchmark](benchmarks/coordination/README.md) and [product overview](README.md).
 
 ## How to work
 
-**Think before coding.** State assumptions and plausible readings. Ask when uncertain. Propose simpler approaches.
+**Think before coding.** State assumptions and plausible readings. Ask when uncertain.
 
 **Simplicity first.** Use the least code that solves the problem. Avoid speculative options and single-use abstractions.
 
 **Surgical changes.** Trace every changed line to the task. Keep unrelated refactors and formatting out. Keep an extraction to moves.
 
-**Goal-driven execution.** Define what success looks like and loop until it's verified. For a multi-step task, state a short plan with a check for each step.
+**Goal-driven execution.** Define success and loop until it's verified. For a multi-step task, state a plan with a check per step.
 
 **No session links in public text.** Don't put a link to an agent session (a `Claude-Session:` trailer or any `claude.ai/code/session` URL) in commits, pull requests, issues or comments. A `Co-Authored-By:` trailer and a "Generated with Claude Code" line are fine.
