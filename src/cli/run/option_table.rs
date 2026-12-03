@@ -14,6 +14,7 @@ use std::path::Path;
 pub(crate) const COMMANDS: &[&str] = &[
     "setup",
     "setup repository",
+    "setup --interactive",
     "live",
     "demo",
     "daemon",
