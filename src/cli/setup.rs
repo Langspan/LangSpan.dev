@@ -5,7 +5,7 @@ mod dashboard_offer;
 pub mod guide;
 mod hermes_guide;
 mod inline;
-use dashboard_offer::offer_dashboard;
+use dashboard_offer::{offer_dashboard, offer_live};
 mod plan;
 
 use super::doctor::doctor;
@@ -1166,7 +1166,7 @@ fn confirmed(
 /// Setup's last two lines: how to work, then the next step.
 fn next_steps() {
     println!("{ONE_CHECKOUT}");
-    println!("Watch agent activity with langspan dashboard --open.");
+    println!("Watch agent activity with langspan live.");
 }
 
 /// How to work, after `install --apply` and before setup's last line: one
