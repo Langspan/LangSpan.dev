@@ -16,8 +16,9 @@ PRs #57 and #58 fixed four of the five faults the launch validation found.
 **Codex mid-turn delivery.** On Codex CLI 0.172.0, a successful patch
 delivered a peer's edit during the turn. In a separate run, the receiver
 changed its next patch in response to a directed message. The daemon
-recorded one acknowledgment. Bash still waits for an eligible patch or
-prompt because the native shell hook lacks an exit status. The mixed-host
+recorded one acknowledgment. On CLI 0.173.0, Bash exit 0 and exit 2
+produced identical hook output. A message pending across a failed Bash
+call arrived in the resumed briefing and was acknowledged once. The mixed-host
 Codex and Claude Code run remains pending.
 [Evidence and limits](evidence/codex-mid-turn/README.md).
 

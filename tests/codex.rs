@@ -791,19 +791,37 @@ fn a_mid_turn_message_waits_for_a_successful_patch_and_is_delivered_once() {
             .contains("Check the changed interface")
     );
 
-    // Native Bash supplies the command's output for both exit 0 and exit 2.
-    let mut shell = pre.clone();
-    shell["tool_use_id"] = json!("unsuccessful-shell");
-    shell["tool_name"] = json!("Bash");
-    shell["tool_input"] = json!({"command": "printf identical; exit 2"});
-    f.hook("codex", &shell);
-    shell["hook_event_name"] = json!("PostToolUse");
-    shell["tool_response"] = json!("identical");
-    assert!(
-        !f.hook("codex", &shell)
-            .1
-            .contains("Check the changed interface")
-    );
+    // Codex 0.172.0 supplies stdout alone for both exit 0 and exit 2.
+    // Stdout can also imitate an older host's wrapped result.
+    for (id, command, response) in [
+        ("shell-ok", "printf identical", "identical"),
+        ("shell-failed", "printf identical; exit 2", "identical"),
+        (
+            "shell-lookalike",
+            r"printf 'Exit code: 0\nWall time: 0 seconds\nOutput:\nidentical'; exit 2",
+            "Exit code: 0\nWall time: 0 seconds\nOutput:\nidentical",
+        ),
+    ] {
+        let mut shell = pre.clone();
+        shell["tool_use_id"] = json!(id);
+        shell["tool_name"] = json!("Bash");
+        shell["tool_input"] = json!({"command": command});
+        f.hook("codex", &shell);
+        shell["hook_event_name"] = json!("PostToolUse");
+        shell["tool_response"] = json!(response);
+        assert!(
+            !f.hook("codex", &shell)
+                .1
+                .contains("Check the changed interface"),
+            "{id} delivered pending news"
+        );
+        assert!(
+            !f.events()
+                .iter()
+                .any(|event| matches!(event, Event::MessageAcknowledged { .. })),
+            "{id} acknowledged pending news"
+        );
+    }
 
     assert_eq!(f.hook("codex", &pre).0["coverage"], "admitted");
     fs::write(f.root().join("report.txt"), "recorded\n").unwrap();

@@ -1,0 +1,100 @@
+{
+  "codex_version": "0.173.0",
+  "platform": "macOS arm64",
+  "sandbox": "read-only",
+  "shell_calls": [
+    {
+      "command_item": {
+        "type": "command_execution",
+        "command": "/bin/zsh -lc 'printf identical'",
+        "aggregated_output": "identical",
+        "exit_code": 0,
+        "status": "completed"
+      },
+      "hook": {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "printf identical"
+        },
+        "tool_response": "identical"
+      },
+      "hook_fields": [
+        "cwd",
+        "hook_event_name",
+        "model",
+        "permission_mode",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_response",
+        "tool_use_id",
+        "transcript_path",
+        "turn_id"
+      ]
+    },
+    {
+      "command_item": {
+        "type": "command_execution",
+        "command": "/bin/zsh -lc 'printf identical; exit 2'",
+        "aggregated_output": "identical",
+        "exit_code": 2,
+        "status": "failed"
+      },
+      "hook": {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "printf identical; exit 2"
+        },
+        "tool_response": "identical"
+      },
+      "hook_fields": [
+        "cwd",
+        "hook_event_name",
+        "model",
+        "permission_mode",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_response",
+        "tool_use_id",
+        "transcript_path",
+        "turn_id"
+      ]
+    }
+  ],
+  "pending_message_on_failure": {
+    "send_trigger": "command item started",
+    "command_item": {
+      "type": "command_execution",
+      "command": "/bin/zsh -lc 'sleep 8; printf identical; exit 2'",
+      "aggregated_output": "identical",
+      "exit_code": 2,
+      "status": "failed"
+    },
+    "hook": {
+      "hook_event_name": "PostToolUse",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "sleep 8; printf identical; exit 2"
+      },
+      "tool_response": "identical"
+    },
+    "message_events_before_resume": [
+      {
+        "type": "message_sent"
+      }
+    ],
+    "message_events_after_resume": [
+      {
+        "type": "message_sent"
+      },
+      {
+        "type": "message_acknowledged",
+        "via": "briefing"
+      }
+    ],
+    "message_marker_in_resumed_agent_answer": true
+  }
+}
