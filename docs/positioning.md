@@ -37,10 +37,10 @@ relevant briefings into supported events, checks supported local edits,
 tracks session-attributed changes and records check evidence against an exact
 tree. People choose priorities and review the result.
 
-As an option, LangSpan can start a crew: the owner names the task, the lead
-and the crew, LangSpan starts and briefs the sessions, and the agents work it
-through themselves ([ADR 0063](adr/0063-start-a-crew-from-langspan.md)).
-Agents people start themselves are coordinated as before.
+The proposed crew launcher would let an owner name a task, lead and crew.
+The agents would plan the work themselves. Keep this separate from claims
+about released coordination or issue dispatch until a crew launch is
+verified and released. [Crew launcher proposal](adr/0063-start-a-crew-from-langspan.md)
 
 The [technical guide](https://langspan.dev/technical.html) includes a clean
 Git merge that fails a combined check. Its briefing-assisted recovery is an

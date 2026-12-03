@@ -8,7 +8,7 @@ the terminal interface. Builds on [ADR 0009](0009-agent-messages-and-handoff.md)
 agents through fixed host command lines),
 [ADR 0054](0054-landing-gate-declared-in-the-repository.md) (landing) and
 [ADR 0040](0040-one-command-setup.md#terminal-setup-and-live) (the terminal
-interface).
+interface). The crew launcher, its autonomy modes and its run view are proposed.
 
 ## Context
 
@@ -21,7 +21,7 @@ This is how the owner works with several agents today:
 3. Give the lead the task and tell it to work with the registered
    sessions.
 4. The sessions message each other, split the work, hand pieces over and
-   work the task through, while LangSpan keeps their edits from colliding.
+   work the task through. LangSpan can hold overlapping writes observed by its hooks.
 5. Watch them.
 
 The coordination already works: messages, handoffs, admissions, held edits
@@ -31,8 +31,7 @@ together, on every task. Step 5 means switching between terminals.
 
 An earlier draft of this record had LangSpan run a one-shot planner and
 start one session per group of the plan. That made LangSpan the
-orchestrator, which it isn't meant to be: the lead agent already plans,
-delegates and adapts better than a fixed plan can.
+orchestrator, which it isn't meant to be: the owner wants the lead agent to plan, delegate and adapt as work proceeds.
 
 ## Decision
 
@@ -53,8 +52,10 @@ coordinated exactly as before.**
    review, because LangSpan doesn't plan.
 3. **LangSpan starts and registers the sessions.** Every session, the lead
    included, starts headless through `dispatch`'s fixed host command lines
-   in this checkout, where LangSpan holds overlapping edits and each
-   session commits only its own lines. Each is registered as part of the
+   in this checkout. Existing shared-checkout admission and commit rules
+   apply. Crew membership grants no commit permission. Unattended Codex
+   commits still require the separate workspace permission and ownership
+   checks in [ADR 0062](0062-codex-worker-commit-permission.md). Each is registered as part of the
    crew before its first turn, and its output is recorded.
 4. **Every session gets the same brief:** the task, who is on the crew and
    who leads, how to reach each other (`langspan message --to`, `handoff`),
@@ -70,7 +71,7 @@ coordinated exactly as before.**
    rest of the crew carries on.
 6. **The run is live while it works.** The run view shows the crew as one:
    each session's lane and current work, the messages between them, held
-   edits and how far the run has got. Nothing there needs the owner. The
+   edits and how far the run has got. Questions and approval requests identify when the owner is needed. The
    owner can message any session or the whole crew (`--now` reaches an
    open session), pause or stop the run. Opening a session's own terminal
    is deferred.
@@ -80,8 +81,10 @@ coordinated exactly as before.**
    watches and never replaces; and on through the backlog, taking the next
    ranked issue under the same limits. A run set to production merges its
    pull request once CI passes; starting the run that way is the owner's
-   consent. Otherwise a run stops at an open pull request. Either way,
-   LangSpan never merges past what the repository's own protections allow.
+   consent for that run. A checks-only run ends at verification; a landing
+   run ends at the integration branch. If the selected workflow opens a
+   promotion pull request, it stays open for review unless the owner chose
+   production. Required human approvals and branch protections still apply.
    A backlog run ends when its scoped queue is empty or a limit is
    reached.
 8. **Autonomy is chosen in onboarding, and can be changed per run:**
@@ -89,9 +92,10 @@ coordinated exactly as before.**
      harness settings and allowlists, never bypass. A command those
      settings would ask about is refused, and the session tells the lead.
    - *Manual*: such a command waits, and LangSpan shows it to the owner to
-     approve or deny. Claude Code does this through its permission prompt
-     tool, served by LangSpan's MCP server; other hosts follow when they
-     offer an equivalent.
+     approve or deny. The proposed Claude Code adapter uses its permission prompt
+     tool, served by LangSpan's MCP server. Offer Manual on a host only
+     after verifying that approval, denial and a missing response are
+     honored by a real headless session.
    - *Fully autonomous*: sessions run in the host's bypass mode, so nothing
      asks. ADR 0059 refuses bypass for `dispatch`; for crews it is allowed
      only when the owner chooses this mode, and the start screen says so.
@@ -118,10 +122,9 @@ coordinated exactly as before.**
 
 ## Consequences
 
-- LangSpan can now start agents for the owner. This is a new trust
-  boundary: the interface stops being read-only, and the threat model gains
-  a section for crews (who may start one, what the brief may contain, the
-  sessions' permissions, the limits that stop them).
+- Starting agents from the interface would add a trust boundary. Before
+  enabling it, document who may start a crew, permitted brief content,
+  session permissions and the limits that stop it in the threat model.
 - Headless sessions can't ask the owner before a command in their own
   terminal. Semi-autonomous refuses what the owner's settings would ask
   about, Manual routes it to the owner, and Fully autonomous is an explicit,
@@ -134,8 +137,20 @@ coordinated exactly as before.**
   messages and the landing gate.
 - Positioning holds: LangSpan coordinates the agents people run; a crew is
   an optional way to start them. [Positioning](../positioning.md) says so.
-- Token spend moves into LangSpan's view; the spend limit and Value's
-  figures report it, and nothing claims a saving.
+- A spend bound needs accounting for every running session. Before offering
+  a hard bound, demonstrate enforcement across concurrent sessions, missing
+  usage reports and in-flight work. Report partial measurements as partial.
+
+## Acceptance evidence
+
+- In a fresh checkout, capture a supported headless lead and worker joining
+  the same run, receiving the brief, exchanging a message, and stopping.
+  Show which operations each host actually performed.
+- Exercise the selected authority and stopping limits. Include a manual
+  denial, a revoked worker permission, a full crew, a red integration
+  branch and a production run waiting for required human review.
+- Record a real terminal run before describing crew startup as available.
+  Include a keyboard-only path and reduced-motion output.
 
 ## Revisit when
 
