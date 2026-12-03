@@ -104,11 +104,9 @@ fn lit_rows(light: impl Fn(usize, usize) -> f64) -> Vec<String> {
         };
         let mix =
             |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * glow).round() as u8;
-        Some([
-            mix(base[0], peak[0]),
-            mix(base[1], peak[1]),
-            mix(base[2], peak[2]),
-        ])
+        let [r, g, b] = base;
+        let [lit_r, lit_g, lit_b] = peak;
+        Some([mix(r, lit_r), mix(g, lit_g), mix(b, lit_b)])
     };
     mark::cells(true)
         .into_iter()
