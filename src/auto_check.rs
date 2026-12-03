@@ -401,12 +401,13 @@ pub fn worker(
     let fixture = fixture_clock.map(|path| (path, Instant::now()));
     let clock = || {
         #[cfg(debug_assertions)]
-        if let Some((path, start)) = &fixture {
-            let tick = crate::local::read_private(path, 20)
-                .expect("private fixture clock")
-                .expect("fixture debounce clock");
-            let tick = std::str::from_utf8(&tick).expect("fixture clock text");
-            return *start + Duration::from_millis(tick.parse().expect("fixture millisecond"));
+        if let Some((path, start)) = &fixture
+            && let Ok(Some(bytes)) = crate::local::read_private(path, 20)
+            && let Ok(text) = std::str::from_utf8(&bytes)
+            && let Ok(ms) = text.parse::<u64>()
+            && let Some(tick) = start.checked_add(Duration::from_millis(ms))
+        {
+            return tick;
         }
         Instant::now()
     };
@@ -692,8 +693,13 @@ pub fn worker(
         if let Some((path, start)) = &fixture {
             let tick = now.duration_since(*start).as_millis();
             let checkpoint = format!("{tick} {batches_seen} {next_run}");
-            crate::local::replace_file(&path.with_extension("seen"), checkpoint.as_bytes(), false)
-                .expect("fixture checkpoint");
+            if let Err(error) = crate::local::replace_file(
+                &path.with_extension("seen"),
+                checkpoint.as_bytes(),
+                false,
+            ) {
+                log("test_clock_checkpoint_failed", "", &error.to_string());
+            }
         }
     }
 }
