@@ -7,6 +7,8 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+mod support;
+
 fn scratch_path(name: &str) -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     std::env::temp_dir().join(format!(
@@ -448,9 +450,11 @@ fn a_second_batch_commits_on_its_own() {
         )
         .unwrap();
     let state = state_dir.clone();
+    let (opened, opened_rx) = std::sync::mpsc::channel();
     let other = std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut second = Batch::open(&state, deadline).unwrap();
+        opened.send(()).expect("the test is still waiting");
         second
             .call(
                 &Request::new(String::from("ws-b"), register("work-b", &root_b)),
@@ -459,7 +463,14 @@ fn a_second_batch_commits_on_its_own() {
             .unwrap();
         second.end(matches!(0, 0), deadline).unwrap()
     });
-    std::thread::sleep(Duration::from_millis(200));
+    opened_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the other batch opened");
+    support::holds_for(
+        "the other batch stays parked behind the first",
+        Duration::from_millis(200),
+        || !other.is_finished(),
+    );
     let committed = first.end(matches!(0, 0), deadline).unwrap();
     assert!(committed);
     let other_committed = other.join().unwrap();
@@ -492,7 +503,11 @@ fn a_dropped_batch_does_not_discard_another_hook() {
     let hook = std::thread::spawn(move || {
         hook_event(&state, &root, "work", &session_start(&root, "alice"))
     });
-    std::thread::sleep(Duration::from_millis(250));
+    support::holds_for(
+        "the hook stays parked behind the open batch",
+        Duration::from_millis(250),
+        || !hook.is_finished(),
+    );
     first.end(matches!(0, 1), deadline).unwrap();
     hook.join().unwrap();
     assert!(!registered(&state_dir, "held-work"));
@@ -525,7 +540,11 @@ fn an_expired_batch_does_not_finish_successfully() {
         )
         .expect("a later client still gets an answer")
     });
-    std::thread::sleep(Duration::from_millis(500));
+    support::wait_until(
+        "the held batch to expire and let the later client answer",
+        Duration::from_secs(5),
+        || reader.is_finished(),
+    );
     let error = batch.end(matches!(0, 0), deadline).unwrap_err();
     assert!(error.to_string().contains("did not commit"), "{error}");
     let status = reader.join().unwrap();

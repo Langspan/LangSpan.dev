@@ -20,8 +20,8 @@ Checks:
   is not a letter or digit, line breaks included;
 - home directories other than the placeholders tests use (/Users/owner,
   /home/user and similar);
-- links to agent sandboxes anywhere, and links to agent sessions in the tree
-  (pull request text may end with one as attribution);
+- links to agent sandboxes anywhere, and links to an agent's own page in
+  the tree (pull request text may end with one as attribution);
 - names of the project's earlier repositories, and wording that says this
   repository is closed or needs access;
 - literal live-key-shaped strings (build test values at run time instead);
@@ -55,8 +55,11 @@ PATTERNS = [
     # attribution an agent's pull request ends with, so pull request text may
     # carry it; a file in the tree may not.
     ("agent session link", re.compile(r"claude\.ai/code/session_", re.I)),
+    # The pull request footer links to the agent page. That is attribution,
+    # so pull request text may carry it; a file in the tree may not.
+    ("agent attribution link", re.compile(r"cursor\.com/agents", re.I)),
     ("agent sandbox link", re.compile(
-        r"cursor\.com/agents|/workspace/(?:reports|scratch)", re.I)),
+        r"/workspace/(?:report[s]|scratch)", re.I)),
     ("earlier repository name", re.compile(
         r"langspan/[l]angspan(?:\.git)?(?:[^.a-z0-9_-]|$)", re.I)),
     ("externally hosted report link", re.compile(r"grok\.bot", re.I)),
@@ -152,7 +155,7 @@ class Checker:
     def text(self, name, value):
         self.lines(
             ((f"{name}:{n}", t) for n, t in enumerate(value.splitlines(), 1)),
-            allowed=("agent session link",),
+            allowed=("agent session link", "agent attribution link"),
         )
 
 
