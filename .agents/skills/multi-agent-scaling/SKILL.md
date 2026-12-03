@@ -64,13 +64,7 @@ result.
 - Good: 200 red tests after an upgrade. One agent fixes the shared breaking
   change, 150 go green, the remaining 50 fall into 4 causes, and 4 agents fix
   them.
-- For example, suppose one worker lands four checked changes in an hour and
-  four workers land those same four in half an hour at twice the total
-  compute. Elapsed speedup is 2×, worker efficiency is 2/4, and compute per
-  accepted change doubles. Check queue and review time before buying another
-  worker. Count failed attempts in total elapsed time and spend.
-- For a subjective checkout redesign, keep one decision owner. Two bounded
-  prototypes can still answer a named design question.
+- Compare the [worked critical path and marginal cost example](references/worker-economics.md) before expanding a crew.
 - Bad: 200 agents, one per failing test, all fixing the same first failure.
 - Bad: 700 agents reviewing each other's findings with no end condition and
   no final report.
