@@ -11,8 +11,6 @@ REGISTRY = Path.home() / ".cargo/registry"
 RG = Path("/opt/homebrew/Cellar/ripgrep/15.2.0/bin")
 DENY = ("/Users", "/Volumes", "/private/tmp", "/private/var", "/opt", "/Network",
         "/usr/bin/security", "/usr/bin/osascript", "/usr/bin/open")
-SYSTEM = ("/System", "/usr", "/bin", "/sbin", "/Library/Developer", "/Library/Apple",
-          "/private/etc", "/dev")
 
 
 def options(work, tmp):

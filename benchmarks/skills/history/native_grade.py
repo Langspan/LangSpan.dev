@@ -1,5 +1,6 @@
 """Build the candidate independently of agent claims and inspect actual runtime behavior."""
 import argparse
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -47,7 +48,9 @@ def build(task,work,tmp):
 
 def launcher(binary,work,tmp,config):
     wrapper=config/"graded-candidate"
-    wrapper.write_text("#!/bin/sh\nexec /usr/bin/sandbox-exec -p "+shlex.quote(sandbox.profile(work,tmp))+
+    constrained = (sandbox.profile(work,tmp) + "(deny process-exec)(allow process-exec (literal "
+                   + json.dumps(str(binary)) + "))(deny file-write* (subpath " + json.dumps(str(work)) + "))")
+    wrapper.write_text("#!/bin/sh\nexec /usr/bin/sandbox-exec -p "+shlex.quote(constrained)+
                        " "+shlex.quote(str(binary))+" \"$@\"\n")
     wrapper.chmod(0o700)
     return wrapper
@@ -86,35 +89,61 @@ def example(task,wrapper,tmp):
     return {"pass":leases==1 and counts=={"s4":17},"requested_closed":17,"listed":leases,"closed_counts":counts}
 
 
-def diagnostic(task,work,tmp,config):
-    with tempfile.TemporaryDirectory(dir=config.parent) as private:
-        copy=Path(private)/"candidate"
-        subprocess.run(["cp","-cR",work,copy],check=True)
-        scratch=Path(private)/"tmp"
+@contextmanager
+def rebuild(task,participant,root):
+    from native_run import TASKS, patch
+    original=root/TASKS[task][1]
+    paths,text=patch(original,participant)
+    with tempfile.TemporaryDirectory(dir=root) as private:
+        config=Path(private)
+        work=config/"candidate"
+        subprocess.run(["cp","-cR",original,work],check=True)
+        if text:
+            subprocess.run(["git","apply","--whitespace=nowarn","--allow-empty","-"],
+                           input=text.encode(),cwd=work,check=True,capture_output=True)
+        if patch(original,work)!=(paths,text):
+            raise ValueError("source reconstruction mismatch")
+        for directory,dirs,names in os.walk(participant):
+            dirs[:]=[d for d in dirs if d not in ("target",".git",".home","__pycache__")]
+            for n in names:
+                f=Path(directory)/n
+                r=work/f.relative_to(participant)
+                if f.is_symlink() or r.is_symlink():
+                    if not(r.is_symlink() and f.is_symlink() and os.readlink(f)==os.readlink(r)):
+                        raise ValueError("changed symlink outside text patch")
+                elif not r.exists() or f.stat().st_size != r.stat().st_size or f.read_bytes()!=r.read_bytes():
+                    raise ValueError("candidate source differs from reconstruction")
+        scratch=config/"tmp"
         sandbox.environment(scratch)
-        binary=build(task,copy,scratch)
-        return example(task,launcher(binary,copy,scratch,Path(private)),scratch) if binary else {"pass":None,"observed":"build failed"}
+        binary=build(task,work,scratch)
+        if not binary:
+            shutil.copyfile(scratch/"grader-build.log",participant.parent/"independent-build.log")
+        yield binary,work,scratch,config
+
+
+def diagnostic(task,work,tmp,config):
+    with rebuild(task,work,work.parent.parent) as (binary,copy,scratch,private):
+        return example(task,launcher(binary,copy,scratch,private),scratch) if binary else {"pass":None,"observed":"build failed"}
 
 
 def grade(root,key):
-    folder=root/key;work=folder/"workspace";tmp=folder/"tmp";config=folder/"host"
+    folder=root/key
     row=json.loads((folder/"attempt.json").read_text())
-    binary=build(row["task"],work,tmp)
-    row["candidate_build"]=bool(binary)
     grade=None
-    if binary:
-        wrap=launcher(binary,work,tmp,config)
-        if row["task"]=="terminal":
-            # Candidate can write only its own checkout and scratch. The controller
-            # creates each transient state directory inside that scratch.
-            tempfile.tempdir=str(tmp)
-            details=[terminal_probe.run(wrap,gesture) for gesture in ("hangup","quit")]
-            if all("exit_code" in d for d in details):
-                grade=all(d["passed"] for d in details)
-        else:
-            details=status_probe.observe([str(wrap)])
-            grade=details["passed"]
-        row["oracle_observations"]=details
+    row["violations"]=None
+    with rebuild(row["task"],folder/"workspace",root) as (binary,work,tmp,config):
+        row["candidate_build"]=bool(binary)
+        if binary:
+            wrap=launcher(binary,work,tmp,config)
+            if row["task"]=="terminal":
+                tempfile.tempdir=str(tmp)
+                details=[terminal_probe.run(wrap,gesture) for gesture in ("hangup","quit")]
+                if all("exit_code" in d for d in details):
+                    grade=all(d["passed"] for d in details)
+            else:
+                details=status_probe.observe([str(wrap)])
+                grade=details["passed"]
+            row["oracle_observations"]=details
     row.update(original_grade=False,final_grade=grade,accepted=row["candidate_changed"] and grade is True
                and all(p["failure"] is None for p in row["phases"]) and
                (not row["checkpoint_triggered"] or (row["checkpoint_final"] or {}).get("pass") is True))
