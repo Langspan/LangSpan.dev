@@ -1,8 +1,8 @@
 # LangSpan project context
 
-LangSpan helps teams keep building together as their agents write more code. It gives people and their coding agents a shared view of work in progress. The hypothesis: relevant information delivered before the next affected decision reduces avoidable rework and manual relay, while preserving useful parallel work and human review. [The mission](docs/mission.md) owns the direction and the evidence needed to establish that benefit.
+LangSpan gives teams and their coding agents a shared view of work in progress. The hypothesis: relevant information delivered before the next affected decision reduces avoidable rework and manual relay, while preserving useful parallel work and human review. [The mission](docs/mission.md) owns the direction and the evidence needed to establish that benefit.
 
-The product name is **LangSpan** and the CLI is **`langspan`**.
+Product: **LangSpan**. CLI: **`langspan`**.
 
 ## Before any change
 
@@ -36,7 +36,8 @@ Every capability still to build is a GitHub issue labeled `roadmap` ([the list](
 
 In order: correctness, security, data integrity, authorization, privacy and supported behavior; then an independent acceptance check before a material change, honest tests and evidence as observed; then the authorized scope and budget. Agreement between agents is not proof or approval.
 
-For an ambitious or specialized objective, load the matching skill in `.agents/skills/` (Claude Code: `.claude/skills/`). [The catalog](docs/engineering/catalog.md) routes objectives to skills, gives every principle an ID and holds the improvement loop. Skills apply **Ambitious objectives**, **Hill climbing**, **Empirical verification**, **Adversarial verification**, **Research persistence**, **First-principles investigation** and **Constraint preservation**: baseline first, a check you can't edit, failures kept.
+For an ambitious or specialized objective, load the matching skill in `.agents/skills/` (Claude Code: `.claude/skills/`). [The catalog](docs/engineering/catalog.md) routes objectives to skills, gives every principle an ID and holds the improvement loop. Skills apply **Ambitious objectives**, **Hill climbing**, **Empirical verification**, **Adversarial verification**, **Research persistence**, **First-principles investigation** and **Constraint preservation**: baseline first, a check you can't edit, failures kept. Freeze acceptance criteria before implementation. Record the owner’s decision on contract changes. Follow the [verification integrity rules](docs/engineering-standard.md#verification-integrity).
+
 
 Lauren’s four prompts:
 

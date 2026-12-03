@@ -23,7 +23,7 @@ import subprocess
 import sys
 
 NEXTEST = re.compile(r"Summary \[[^\]]*\]\s+(\d+) tests? run: (.*)")
-CARGO = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored")
+CARGO = re.compile(r"test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored")
 ERROR = re.compile(r"^error(\[|:)", re.M)
 TEST_PATH = re.compile(r"(^|/)(tests/|fuzz/)|(^|/)tests?\.rs$|_tests?\.rs$")
 GOLDEN = re.compile(r"(^|/)tests/golden/")
@@ -37,15 +37,19 @@ def counts(path, summaries=None):
     text = open(path, encoding="utf-8", errors="replace").read()
     run = passed = 0
     found = 0
+    invalid_summary = False
     for m in NEXTEST.finditer(text):
         found += 1
+        invalid_summary |= int(m.group(1)) == 0
         run += int(m.group(1))
         tally = dict((word, int(n)) for n, word in re.findall(r"(\d+) ([a-z ]+?)(?:,|$)", m.group(2)))
         passed += tally.get("passed", 0)
     for m in CARGO.finditer(text):
         found += 1
-        run += int(m.group(1)) + int(m.group(2))
-        passed += int(m.group(1))
+        observed = int(m.group(2)) + int(m.group(3))
+        invalid_summary |= m.group(1) != "ok" or observed == 0
+        run += observed
+        passed += int(m.group(2))
     if not found:
         print("test-integrity: inconclusive: no test summary in the output")
         return 1
@@ -53,8 +57,8 @@ def counts(path, summaries=None):
     if summaries is not None and found != summaries:
         print(f"test-integrity: inconclusive: expected {summaries} summaries, found {found}")
         return 1
-    if run == 0:
-        print("test-integrity: inconclusive: no test ran")
+    if invalid_summary:
+        print("test-integrity: a summary failed or ran zero tests")
         return 1
     if ERROR.search(text):
         print("test-integrity: failed: the output reports an error")

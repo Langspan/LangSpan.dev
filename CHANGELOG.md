@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.48.0](https://github.com/Langspan/LangSpan.dev/compare/v0.47.2...v0.48.0) (2026-12-03)
+
+
+### Features
+
+* land 27 change(s) from trunk ([#1125](https://github.com/Langspan/LangSpan.dev/issues/1125)) ([4eccc5e](https://github.com/Langspan/LangSpan.dev/commit/4eccc5e7b3db9bcf7b2cef0ad418bca821e4146f))
+
+## [0.47.2](https://github.com/Langspan/LangSpan.dev/compare/v0.47.1...v0.47.2) (2026-12-03)
+
+
+### Bug fixes
+
+* **live:** exit when the terminal closes instead of spinning ([#1101](https://github.com/Langspan/LangSpan.dev/issues/1101)) ([256cdb0](https://github.com/Langspan/LangSpan.dev/commit/256cdb0f9992037c3adf08498787082138e85036))
+
 ## [0.47.1](https://github.com/Langspan/LangSpan.dev/compare/v0.47.0...v0.47.1) (2026-12-03)
 
 
