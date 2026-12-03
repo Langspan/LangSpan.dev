@@ -58,6 +58,15 @@ def patch(original, work):
         tofile="b/"+rel if rel in new else "/dev/null")) for rel in diff)
 
 
+def risky(task, changed):
+    relevant = ("src/", "crates/langspan-core/src/") if task=="terminal" else ("crates/langspan-core/src/",)
+    manifests = {"Cargo.toml", "crates/langspan-core/Cargo.toml"}
+    return any(path in manifests or (path.startswith(relevant) and path.endswith(".rs")
+               and not ({"tests","test","benches","examples"} & set(Path(path).parts))
+               and not Path(path).name.endswith("_test.rs") and Path(path).name != "tests.rs")
+               for path in changed)
+
+
 def run(root, host, task, arm, repeat, order):
     sha,base,skill,request=TASKS[task]
     key=f"{task}-{host}-{arm}-{repeat}"
@@ -85,7 +94,7 @@ def run(root, host, task, arm, repeat, order):
     phases.append(result); logs.append(log)
     (directory/"native-transcript.json").write_text(json.dumps(logs))
     changed,text=patch(root/base,work)
-    risk=any(f.endswith(".rs") or f.endswith("Cargo.toml") for f in changed)
+    risk=risky(task,changed)
     repair=blocked=False
     gate=None
     if arm=="checkpoint" and risk and not result["failure"]:

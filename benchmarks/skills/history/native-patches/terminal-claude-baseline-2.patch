@@ -1,0 +1,14 @@
+--- a/src/cli/live.rs
++++ b/src/cli/live.rs
+@@ -913,6 +913,11 @@
+         if signals.requested() {
+             return Ok(None);
+         }
++        // A vanished controlling terminal stops being a terminal; leave
++        // instead of spinning on a dead input.
++        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
++            return Ok(None);
++        }
+         match updates.try_recv() {
+             Ok(result) => {
+                 view.update(result);
