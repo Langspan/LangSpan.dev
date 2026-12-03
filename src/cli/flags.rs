@@ -205,6 +205,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| matches!(before, ["run", "plan", _]),
+        values: &["--task", "--host", "--model", "--root"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| before == ["dispatch", "run"],
         switches: &["--once", "--dry-run"],
         values: &[

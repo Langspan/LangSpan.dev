@@ -162,3 +162,27 @@ in the prompt: the agent reads the issue itself.
 Set `"dispatch": false` in `config.json` to stop new starts; agents that run
 go on. Stop the loop's process to end the loop. Only one loop runs per state
 directory: a second is refused and names the first.
+
+## Plan a run from one prompt
+
+The first step of a run ([ADR 0063](../adr/0063-start-a-run-from-one-prompt.md))
+plans work for several agents without starting any of them:
+
+```sh
+langspan run plan WORKSPACE --task "Add backoff to retry(), cap it at 5 s, document the limit"
+```
+
+One planner session of Claude Code (`--host claude-code`, the only host so
+far; `--model` picks its model) starts read-only in the checkout
+(`--permission-mode plan`), reads what it needs and answers with the pieces:
+a title, a prompt and the files each will change, as JSON. LangSpan checks
+the answer (1 to 8 pieces, each path inside the checkout) and asks the
+coordinator to group the pieces as `plan WORKSPACE --units` does: pieces
+that share a file, or that a symbol links, join one group, and the files
+another session holds now are named. Each group is one agent.
+
+The command prints the groups (`--json` for the whole plan) and keeps the plan
+owner-only under `runs/` in the state directory, for the step that starts the
+agents. It checks that the coordinator answers before it starts the planner,
+so a stopped coordinator costs nothing. The planner runs on the host's own
+sign-in and is stopped after 10 minutes.

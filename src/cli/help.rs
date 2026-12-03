@@ -244,6 +244,13 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  --dry-run says what one pass would start
   dispatch status                Whether dispatch is on, its loop, and the agents it
                                  started that still run
+  run plan WORKSPACE --task TEXT [--host claude-code] [--model M] [--root DIR]
+                                 Plan the work in TEXT for several agents: one
+                                 read-only planner session in the host splits it into
+                                 pieces, and LangSpan joins pieces that would edit the
+                                 same files and names the files held now. Prints the
+                                 groups, one agent each, and keeps the plan in the
+                                 state directory. Starts nothing
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID

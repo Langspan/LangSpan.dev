@@ -202,6 +202,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["dispatch", "run"] => return crate::dispatch::run(&state_dir, &mut options, json),
         ["dispatch", "status"] => return crate::dispatch::status(&state_dir, &mut options, json),
+        ["run", "plan", workspace] => {
+            return crate::dispatch::run_plan(&state_dir, workspace, &mut options, json);
+        }
         // a hyphen.
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
