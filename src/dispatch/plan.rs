@@ -105,7 +105,11 @@ fn validate(pieces: Vec<Piece>) -> Result<Vec<Piece>, Error> {
                 || path
                     .components()
                     .any(|c| matches!(c, std::path::Component::ParentDir));
-            if file.is_empty() || file.len() > MAX_PATH || escapes || file.contains('\0') {
+            // Control, bidirectional and zero-width characters would print
+            // as something else on the owner's terminal.
+            let hidden = crate::text::clean(&file, MAX_PATH) != file;
+            if file.is_empty() || file.len() > MAX_PATH || escapes || hidden || file.contains('\0')
+            {
                 return Err(format!(
                     "piece {n} names {file:?}, which is not a path inside the checkout"
                 )
@@ -137,8 +141,11 @@ pub(crate) fn planner(host: Host, model: &str) -> Result<Command, Error> {
                 "json",
                 "--model",
                 model,
+                // The user's own settings only: a repository's project or
+                // local settings can define hooks, which run even in plan
+                // mode, and the planner reads untrusted repository content.
                 "--setting-sources",
-                "project,local",
+                "user",
             ]);
             Ok(command)
         }
@@ -310,7 +317,9 @@ fn describe(pieces: &[Piece], checked: &langspan_core::Outcome) -> String {
         let _ = writeln!(
             out,
             "Held now: {} (piece {}) by {}",
-            held.path, held.unit, held.holder
+            crate::text::clean(&held.path, MAX_PATH),
+            crate::text::clean(&held.unit, MAX_TITLE),
+            crate::text::clean(&held.holder, MAX_TITLE)
         );
     }
     if *by_files_only {

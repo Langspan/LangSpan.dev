@@ -1085,6 +1085,20 @@ Accepted in [ADR 0059](../adr/0059-dispatch-agents-from-an-issue-queue.md) (issu
 | Denial of service | At most `--max` (1 to 64) agents, counted from this loop's live hosts and the coordinator's live headless sessions in the workspace, each process once; a coordinator that cannot be asked starts nothing that pass. One loop per state directory, by a lock. Every Git and `gh` call of a pass shares a 120-second bound, and `gh` reads at most 10 pages. Each agent uses the agents' model quota; nothing stops an agent but its own end, so an agent that never ends keeps its slot until the owner stops it. |
 | Elevation of privilege | **Each agent runs outside any caller's sandbox**, as the owner, in the checkout, under the checkout's project and local Claude Code settings and the `--host-settings` file. The command line is fixed (`tests/dispatch.rs` checks it) and carries no trust, bypass or permission-skipping flag; a project, local or given settings file that sets `permissions.defaultMode` to `bypassPermissions` stops the loop before it starts anything. What the settings allow without asking is the owner's choice and the effective limit on each agent. |
 
+## Planning a run from one prompt
+
+[ADR 0063](../adr/0063-start-a-run-from-one-prompt.md), slice 1:
+`langspan run plan` starts one Claude Code session to plan the owner's task.
+The new boundary is a child process that reads untrusted repository content
+and whose answer LangSpan parses.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Elevation of privilege | The planner runs read-only (`--permission-mode plan`) on the owner's own sign-in, in the checkout, with the user's settings only (`--setting-sources user`): a repository's project or local settings could define hooks, which run even in plan mode. It is stopped after 10 minutes. It starts nothing else; starting agents is a later slice behind the owner's approval. |
+| Tampering | The planner's answer is data. LangSpan reads at most 1 MiB and accepts only JSON pieces of a title, a prompt and paths: 1 to 8 pieces, bounded sizes, every path relative, inside the checkout, without `..` and without control, bidirectional or zero-width characters. A repository that steers the planner can only shape the pieces the owner then reviews. |
+| Information disclosure | The planner sends what it reads to the host's model, as any session of that host does. The plan is kept owner-only (`0600`) under `runs/` in the state directory. |
+| Denial of service | The coordinator is checked before the planner starts, so a stopped coordinator spends nothing; the planner's time is bounded. |
+
 ## Unattended Codex worker commits (ADR 0062)
 
 Accepted in [ADR 0062](../adr/0062-codex-worker-commit-permission.md) (issue

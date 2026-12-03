@@ -64,6 +64,7 @@ fn a_planner_drafts_pieces_and_langspan_joins_those_that_share_files() {
     assert!(text.contains("Saved the plan: "), "{text}");
     let args = fs::read_to_string(record.join("args")).unwrap();
     assert!(args.contains("-p\n--permission-mode\nplan\n"), "{args}");
+    assert!(args.contains("--setting-sources\nuser\n"), "{args}");
     assert!(
         fs::read_to_string(record.join("prompt"))
             .unwrap()
