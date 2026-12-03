@@ -17,7 +17,9 @@ def usage(rows, field):
             value = phase.get(field)
             if value is None:
                 complete = False
-                continue
+                value = phase.get("known_tokens" if field == "tokens" else "known_usd")
+                if value is None:
+                    continue
             if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
                 raise ValueError(f"invalid {field} in {row['run_id']}")
             known.append(value)
