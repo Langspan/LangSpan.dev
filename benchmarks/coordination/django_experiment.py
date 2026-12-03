@@ -660,14 +660,17 @@ def build_repair_prompt(task, grade, conflicted):
 
 
 def build_claude_argv(executable, prompt, arm, model, denied_paths, python_exe=None,
-                      skill=None, max_turns=None, is_repair=False):
+                      skill=None, max_turns=None, is_repair=False, *, max_budget_usd):
     """Build the exact frozen Claude Code argv enforcing all preregistered controls."""
+    if not math.isfinite(max_budget_usd) or max_budget_usd <= 0:
+        raise ValueError("a native session requires a positive finite USD allowance")
     effective_arm = driver.REPAIR_ARM if is_repair else arm
     argv = [
         executable,
         "-p", prompt,
         "--permission-mode", "default",
         "--permission-prompts", "none",
+        "--max-budget-usd", str(max_budget_usd),
         "--output-format", "stream-json",
         "--verbose",
         "--tools", ",".join(driver.SESSION_TOOLS),
@@ -796,6 +799,7 @@ def parse_claude_stream(stdout_text, stderr_text, exit_code, wall_clock_s, timed
         "wall_clock_s": round(wall_clock_s, 3),
         "tool_check": tcheck,
         "models": sorted(totals["models"]),
+        "host_budget_exhausted": any(r.get("subtype") == "error_max_budget_usd" for r in results),
         "auth_quota_error": auth_quota,
         "zero_turn_crash": zero_turn_crash,
     }
@@ -1228,6 +1232,17 @@ def _classify_attempt_outcome(status, integrated_tests, interface_change):
     return "unknown"
 
 
+def initial_session_budget(trial_usd, session_count):
+    """Reserve one third for repair, with the same initial pool in every arm."""
+    return trial_usd * 2 / 3 / session_count
+
+
+def repair_usd_allowance(trial_usd, initial):
+    """If a session reported no USD, keep its entire native allocation charged."""
+    charged = sum(s["max_budget_usd"] if s["cost_usd"] is None else s["cost_usd"] for s in initial)
+    return max(0, trial_usd - charged)
+
+
 def _budget_reached(total_tokens, cost_usd, token_cap, usd_cap):
     if token_cap is not None and total_tokens is not None and total_tokens >= token_cap:
         return True, f"token ceiling reached ({total_tokens} >= {token_cap})"
@@ -1320,6 +1335,7 @@ def run_trial(item, config, out_dir):
     sessions_a1 = []
     attempt_1 = None
     repair_started = False
+    launch_attempted = False
     coordinator = None
     state_dir = None
     broadcast_info = None
@@ -1371,6 +1387,7 @@ def run_trial(item, config, out_dir):
                 config["standin_tokens"], config["standin_cost_usd"],
             )
         else:
+            launch_attempted = True
             sessions_a1 = _execute_claude_attempt_1(
                 arm=arm, checkouts=checkouts, prompts=prompts, config=config,
                 work=work, trial_dir=trial_dir, state_dir=state_dir, plan=plan,
@@ -1473,6 +1490,13 @@ def run_trial(item, config, out_dir):
                 config["per_trial_token_cap"],
                 config["per_trial_usd_cap"],
             )
+            repair_limit = None
+            if agent == "claude":
+                repair_limit = repair_usd_allowance(config["launch_usd"], sessions_a1)
+                if attempt_1["cost_usd"] is None and attempt_1["total_tokens"] is None:
+                    hit_trial_cap, cap_reason = True, "both USD and token usage are unknown"
+                if repair_limit <= 0:
+                    hit_trial_cap, cap_reason = True, "no remaining native USD allowance"
             if hit_trial_cap:
                 repair_status = "not_run"
                 repair_reason = f"per-trial budget ceiling reached after attempt 1: {cap_reason}"
@@ -1481,7 +1505,7 @@ def run_trial(item, config, out_dir):
                 repair_started = True
                 attempt_2 = _execute_repair_attempt(
                     task=task, arm=arm, work=work, repo=repo, base=base,
-                    checkouts=checkouts, grade_a1=grade_a1, config=config,
+                    checkouts=checkouts, grade_a1=grade_a1, config=config, max_budget_usd=repair_limit,
                     trial_dir=trial_dir,
                 )
         else:
@@ -1513,9 +1537,9 @@ def run_trial(item, config, out_dir):
             "status": status, "outcome": status, "interface_change": "unknown", "excluded_as": status,
             "integrated_tests": "unknown", "tasks_accepted": 0, "solo_a_pass": None, "solo_b_pass": None,
             "textual_conflict": False, "merged_pass": False, "silent_interference": False,
-            "tokens": metrics["tokens"] if metrics else None,
-            "total_tokens": metrics["total_tokens"] if metrics else None,
-            "cost_usd": metrics["cost_usd"] if metrics else None,
+            "tokens": metrics["tokens"] if metrics else (None if launch_attempted else _zero_tokens()),
+            "total_tokens": metrics["total_tokens"] if metrics else (None if launch_attempted else 0),
+            "cost_usd": metrics["cost_usd"] if metrics else (None if launch_attempted else 0.0),
             "turns": metrics["turns"] if metrics else None,
             "wall_clock_s": round(time.monotonic() - trial_start -
                                   (attempt_1["wall_clock_s"] if repair_started else 0), 3),
@@ -1607,7 +1631,9 @@ def _execute_claude_attempt_1(arm, checkouts, prompts, config, work, trial_dir, 
     )
     use_hooks = arm in ("langspan", "broadcast")
 
-    def run_one(index):
+    session_limit = initial_session_budget(config["launch_usd"], count)
+
+    def run_one(index, max_budget_usd=session_limit):
         checkout = checkouts[index - 1]
         denied = driver.peer_paths(work, count, index, arm)
         skill = driver.skill_text(checkout) if arm == "langspan" else None
@@ -1620,7 +1646,7 @@ def _execute_claude_attempt_1(arm, checkouts, prompts, config, work, trial_dir, 
             python_exe=python_exe,
             skill=skill,
             max_turns=max_turns,
-            is_repair=False,
+            is_repair=False, max_budget_usd=max_budget_usd,
         )
         env = build_session_env(
             os.environ, "claude", arm, python_exe,
@@ -1638,6 +1664,7 @@ def _execute_claude_attempt_1(arm, checkouts, prompts, config, work, trial_dir, 
         )
         if arm == "broadcast" and index == 1 and plan is not None:
             interface_arms.publish_broadcast(plan, final=True)
+        res["max_budget_usd"] = max_budget_usd
         res["session"] = index
         return res
 
@@ -1646,7 +1673,12 @@ def _execute_claude_attempt_1(arm, checkouts, prompts, config, work, trial_dir, 
     if arm == "sequential":
         s1_res = run_one(1)
         interface_arms.handoff_checkout(checkouts[0], checkouts[1], 1)
-        s2_res = run_one(2)
+        available = repair_usd_allowance(config["launch_usd"], [s1_res])
+        if available <= 0 or (s1_res["cost_usd"] is None and s1_res["total_tokens"] is None):
+            s1_res["second_session_skipped"] = ("no_usd_allowance" if available <= 0
+                                                 else "unknown_usage")
+            return [s1_res]
+        s2_res = run_one(2, min(session_limit, available))
         return [s1_res, s2_res]
     # Concurrent arms (worktrees, broadcast, langspan): stagger 0, 2 sessions at once.
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -1655,7 +1687,7 @@ def _execute_claude_attempt_1(arm, checkouts, prompts, config, work, trial_dir, 
         return [f1.result(), f2.result()]
 
 
-def _execute_repair_attempt(task, arm, work, repo, base, checkouts, grade_a1, config, trial_dir):
+def _execute_repair_attempt(task, arm, work, repo, base, checkouts, grade_a1, config, trial_dir, max_budget_usd):
     """Execute attempt 2 (single budgeted repair) on the combined tree and re-grade."""
     r_start = time.monotonic()
     merge_sources = [checkouts[0]] if arm == "single_agent" else (
@@ -1706,7 +1738,7 @@ def _execute_repair_attempt(task, arm, work, repo, base, checkouts, grade_a1, co
             python_exe=python_exe,
             skill=None,
             max_turns=config.get("max_turns"),
-            is_repair=True,
+            is_repair=True, max_budget_usd=max_budget_usd,
         )
         env = build_session_env(
             os.environ, "claude", driver.REPAIR_ARM, python_exe,
@@ -1723,6 +1755,7 @@ def _execute_repair_attempt(task, arm, work, repo, base, checkouts, grade_a1, co
             hooks=False,
         )
         sess["session"] = 0
+        sess["max_budget_usd"] = max_budget_usd
 
     r_wall = round(time.monotonic() - r_start, 3)
     can_grade = sess["status"] in ("succeeded", "failed", "timed_out")
@@ -1743,6 +1776,8 @@ def _execute_repair_attempt(task, arm, work, repo, base, checkouts, grade_a1, co
     return {
         "attempt": 2,
         "kind": "repair",
+        "max_budget_usd": max_budget_usd,
+        "host_budget_exhausted": sess.get("host_budget_exhausted"),
         "status": sess["status"],
         "outcome": r_outcome,
         "interface_change": r_iface,
@@ -1936,6 +1971,7 @@ class StoppingTracker:
         self.total_tokens = 0
         self.total_usd = 0.0
         self.total_missing_usd = False
+        self.total_missing_tokens = False
         self.infra_streak = 0
         self.auth_streak = 0
         self.capped_arms = {}
@@ -1948,6 +1984,8 @@ class StoppingTracker:
             self.arm_tokens[arm] = self.arm_tokens.get(arm, 0) + int(toks)
             self.total_tokens += int(toks)
         usd = row.get("cost_usd")
+        if row.get("agent") == "claude-code" and toks is None:
+            self.total_missing_tokens = True
         if usd is None:
             self.arm_missing_usd[arm] = True
             self.total_missing_usd = True
@@ -1984,6 +2022,9 @@ class StoppingTracker:
                 "stopped_auth_quota",
                 f"{self.auth_streak} consecutive trials ended refused, auth/quota error, or zero-turn host crash",
             )
+        if self.total_missing_usd and self.total_missing_tokens:
+            return (EXIT_BUDGET_STOP, "stopped_unknown_usage",
+                    "USD coverage is incomplete and token totals cannot be reconciled")
         if self.total_tokens >= self.total_token_cap:
             return (
                 EXIT_BUDGET_STOP,
@@ -1996,13 +2037,15 @@ class StoppingTracker:
                 "stopped_budget",
                 f"full-experiment USD ceiling reached (${self.total_usd:.2f} >= ${self.total_usd_cap:.2f})",
             )
-        if self.total_missing_usd and self.total_usd >= self.total_usd_cap:
-            return (
-                EXIT_BUDGET_STOP,
-                "stopped_budget",
-                f"full-experiment USD ceiling reached on reported sessions (${self.total_usd:.2f} >= ${self.total_usd_cap:.2f})",
-            )
         return None
+
+    def trial_usd_allowance(self, arm, trial_cap):
+        limits = [trial_cap]
+        if not self.arm_missing_usd[arm]:
+            limits.append(self.per_condition_usd_cap - self.arm_usd[arm])
+        if not self.total_missing_usd:
+            limits.append(self.total_usd_cap - self.total_usd)
+        return max(0, min(limits))
 
     def check_arm_budget(self, arm):
         """Return reason string if ARM has reached its per-condition ceiling, else None."""
@@ -2012,7 +2055,7 @@ class StoppingTracker:
             self.capped_arms[arm] = reason
             return reason
         usd = self.arm_usd.get(arm, 0.0)
-        if usd >= self.per_condition_usd_cap:
+        if not self.arm_missing_usd[arm] and usd >= self.per_condition_usd_cap:
             reason = f"arm {arm} USD ceiling reached (${usd:.2f} >= ${self.per_condition_usd_cap:.2f})"
             self.capped_arms[arm] = reason
             return reason
@@ -2890,7 +2933,8 @@ def cmd_run(args):
             skipped_arm_budget += 1
             continue
 
-        record = run_trial(item, config, out_dir)
+        trial_config = dict(config, launch_usd=tracker.trial_usd_allowance(item["arm"], args.per_trial_usd_cap))
+        record = run_trial(item, trial_config, out_dir)
         append_attempt_jsonl(attempts_path, record)
         completed_pairs.add(pair)
         tracker.record_spend(record, count_streak=True)
@@ -2902,7 +2946,8 @@ def cmd_run(args):
 
         # Re-check global consecutive-failure stop immediately after recording the trial.
         post_stop = tracker.check_global_stop()
-        if post_stop is not None and post_stop[0] in (EXIT_INFRA_STOP, EXIT_AUTH_STOP):
+        if post_stop is not None and (post_stop[0] in (EXIT_INFRA_STOP, EXIT_AUTH_STOP)
+                                      or post_stop[1] == "stopped_unknown_usage"):
             stop_code, stop_status, stop_reason = post_stop
             break
 

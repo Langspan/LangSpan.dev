@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -483,6 +484,47 @@ class ClaudeControlsAndPreflightTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_native_launch_caps_share_trial_allowance_and_release_unused_spend(self):
+        argv = exp.build_claude_argv("claude", "p", "worktrees", exp.DEFAULT_MODEL, [],
+                                    max_budget_usd=5.0)
+        self.assertEqual(float(argv[argv.index("--max-budget-usd") + 1]), 5)
+        tracker = exp.StoppingTracker()
+        tracker.record_spend({"arm": "broadcast", "total_tokens": 100, "cost_usd": 177})
+        self.assertEqual(tracker.trial_usd_allowance("broadcast", 15), 3)
+        self.assertEqual(tracker.trial_usd_allowance("langspan", 15), 15)
+        self.assertEqual(exp.initial_session_budget(15, 2), 5)
+        self.assertEqual(exp.initial_session_budget(15, 1), 10)
+        initial = [{"max_budget_usd": 5, "cost_usd": None}, {"max_budget_usd": 5, "cost_usd": 2}]
+        self.assertEqual(exp.repair_usd_allowance(15, initial), 8)
+        self.assertEqual(exp.repair_usd_allowance(15, [{"max_budget_usd": 10, "cost_usd": 16}]), 0)
+        tracker.record_spend({"arm": "broadcast", "total_tokens": 4, "cost_usd": None})
+        self.assertEqual(tracker.trial_usd_allowance("broadcast", 15), 15)
+
+    def test_native_workers_receive_their_allocations_and_record_host_exhaustion(self):
+        config = dict(launch_usd=12, single_agent_time_limit_s=2400, time_limit_s=1200,
+                      python_exe=sys.executable)
+        checkouts = [self.root / "s1", self.root / "s2"]
+        def fake_session(**kwargs):
+            argv = kwargs["argv"]
+            amount = float(argv[argv.index("--max-budget-usd") + 1])
+            result = json.dumps({"type": "result", "subtype": "error_max_budget_usd",
+                                 "total_cost_usd": amount, "num_turns": 1})
+            return exp.parse_claude_stream(result, "", 1, 1)
+        with patch.object(driver, "agent_home", return_value=self.root), \
+             patch.object(exp, "_run_bounded_guarded_session", side_effect=fake_session):
+            sessions = exp._execute_claude_attempt_1(
+                arm="worktrees", checkouts=checkouts, prompts=["A", "B"], config=config,
+                work=self.root, trial_dir=self.root, state_dir=None, plan=None)
+        self.assertEqual([s["max_budget_usd"] for s in sessions], [4, 4])
+        self.assertTrue(all(s["host_budget_exhausted"] for s in sessions))
+        self.assertEqual(exp.repair_usd_allowance(12, sessions), 4)
+        tracker = exp.StoppingTracker()
+        tracker.record_spend({"arm": "broadcast", "agent": "claude-code", "cost_usd": 1,
+                              "total_tokens": None})
+        tracker.record_spend({"arm": "langspan", "agent": "claude-code", "cost_usd": None,
+                              "total_tokens": 123})
+        self.assertEqual(tracker.check_global_stop()[1], "stopped_unknown_usage")
+
     def test_agent_path_uses_the_virtual_environment_when_python_is_a_symlink(self):
         bindir = self.root / "venv" / "bin"
         bindir.mkdir(parents=True)
@@ -502,7 +544,7 @@ class ClaudeControlsAndPreflightTests(unittest.TestCase):
             python_exe="/opt/venv/bin/python",
             skill="SKILL TEXT",
             max_turns=60,
-            is_repair=False,
+            is_repair=False, max_budget_usd=5,
         )
         self.assertIn("--strict-mcp-config", argv)
         self.assertIn("--disable-slash-commands", argv)
@@ -528,7 +570,7 @@ class ClaudeControlsAndPreflightTests(unittest.TestCase):
             denied_paths=denied,
             python_exe="/opt/venv/bin/python",
             skill=None,
-            is_repair=True,
+            is_repair=True, max_budget_usd=5,
         )
         self.assertNotIn("--append-system-prompt", r_argv)
         for lt in driver.LANGSPAN_TOOLS:
