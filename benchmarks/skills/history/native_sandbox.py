@@ -25,8 +25,9 @@ def options(work, tmp):
 def profile(work, tmp):
     def at(path):
         return "(subpath " + json.dumps(str(path)) + ")"
-    reads = " ".join(map(at, (*SYSTEM, RUST, REGISTRY, RG, work, tmp)))
-    return ('(version 1)(allow default)(deny network*)(deny file-read-data)'
+    reads = " ".join(map(at, (RUST, REGISTRY, RG, work, tmp)))
+    denied = " ".join(map(at, ("/Users", "/Volumes", "/private/tmp", "/private/var/folders", "/opt", "/Network")))
+    return ('(version 1)(allow default)(deny network*)(deny file-read-data ' + denied + ')'
             '(allow file-read-data ' + reads + ')(deny file-write*)(allow file-write* '
             + at(work) + ' ' + at(tmp) + ' (subpath "/dev"))'
             '(deny mach-lookup (global-name-regex #"(?i)securityd|keychain|appleevent|pasteboard"))'

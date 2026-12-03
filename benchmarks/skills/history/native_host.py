@@ -28,7 +28,7 @@ def invoke(host, work, tmp, config, prompt, seconds, tool_limit, budget=.5):
         argv += ["-"]
     else:
         wrapper = sandbox.prefix(config, work, tmp)
-        environment.update(HOME=str(Path.home()), CLAUDE_CODE_SHELL_PREFIX=str(wrapper),
+        environment.update(HOME=str(Path.home()), USER=os.environ["USER"], CLAUDE_CODE_SHELL_PREFIX=str(wrapper),
                            CLAUDE_CODE_SUBPROCESS_ENV_SCRUB="1", CLAUDE_CODE_SKIP_PROMPT_HISTORY="1")
         argv = [str(hosts.executable(host)), "-p", "--safe-mode", "--setting-sources", "",
                 "--tools", "Bash", "--allowedTools", "Bash", "--strict-mcp-config",
