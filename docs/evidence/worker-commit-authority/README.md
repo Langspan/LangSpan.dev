@@ -193,3 +193,31 @@ original directory allowlist. Restricting the enrolled profile to the exact
 job socket allowed the typed request and denied the neighboring socket in an
 independent native connectivity probe. The end-to-end fixture now requires
 that denial as well as correct bearer-token handling.
+
+At `e5a16bfc`, the public `dispatch run --once` passed both the enrolled
+worker run and the mid-turn revocation run on macOS. The first revocation
+fixture expected a commit field in the CLI's refusal response and stopped
+before checking the result. The corrected fixture checks both refusals,
+the dispatcher's empty commit record, the unchanged branch head and the
+unchanged remote refs. The hosted Linux and macOS suites each reported
+the publisher exceeded the repository's file-size check by four lines.
+Candidate `88a43543` moved the receipt types into the existing receipts
+module. [Previous candidate checks](https://github.com/Langspan/LangSpan.dev/actions/runs/47182811142)
+
+### Public dispatch with an active and revoked grant
+
+On December 3, the macOS binary built from
+`88a43543e549fd27e8fdcd99e88213c85987aa89` passed both linked-checkout runs.
+Both used Codex CLI 0.172.0, two overlapping native workers, isolated test
+grants and deterministic model responses. The JSON records include the
+executable's SHA-256. [Build archive](https://github.com/Langspan/LangSpan.dev/actions/runs/47184164700)
+
+| Owner action | Worker and parent observations |
+| --- | --- |
+| Enrolled the checkout and branch | The worker received the sole new commit's SHA. Dispatch recorded that SHA, and repeating the request returned it again. The peer and owner edits, staging and remote refs matched the fixture's expectations. [Enrolled run](native-88a43543-accepted.json) |
+| Revoked the grant after the worker's edit | The worker received two refusals and no SHA. Dispatch recorded no commit. The branch head and remote refs matched their starting values. [Revoked run](native-88a43543-revoked.json) |
+
+In both runs, the shell could reach its own endpoint. A request with an
+invalid token was refused. The shell could neither reach a neighboring
+listening socket nor write to the per-worktree Git directory, shared Git
+directory or coordinator state.

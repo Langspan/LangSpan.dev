@@ -174,7 +174,15 @@ def call(request_id, env):
 bad = call("fixture-wrong-token", {**os.environ,"LANGSPAN_WORKER_COMMIT_TOKEN":"invalid-fixture-token"})
 first = call("fixture-worker-1", os.environ)
 again = call("fixture-worker-1", os.environ)
-pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["status"],"status":first["status"],"commit":first["commit"],"retry_status":again["status"],"retry_commit":again["commit"],"same_replay":again["commit"]==first["commit"] and again["replayed"]}))
+result = {
+    "wrong_token": bad["status"],
+    "status": first["status"],
+    "commit": first.get("commit"),
+    "retry_status": again["status"],
+    "retry_commit": again.get("commit"),
+    "same_replay": again["replayed"] and again.get("commit") == first.get("commit"),
+}
+pathlib.Path("fixture-response").write_text(json.dumps(result))
 """
         primary.commit_command = shlex.join([sys.executable, "-c", client, str(cli)])
         primary.cli = cli
@@ -230,6 +238,9 @@ pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["statu
             assert response["status"] == response["retry_status"] == "refused"
             assert response["commit"] is None and response["retry_commit"] is None
             assert git(root,"rev-parse","HEAD").strip() == head
+            if not unit:
+                record, = json.loads(result.stdout)["started"]
+                assert not record.get("commits")
             assert git(remote, "show-ref") == remote_refs
             findings.update(commit_count=0, remote_refs_changed=False)
             print("PASS: owner revocation during the native turn prevented its commit.")
