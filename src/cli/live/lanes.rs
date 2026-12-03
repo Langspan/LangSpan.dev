@@ -133,6 +133,21 @@ pub(super) fn record(lane: &Lane, lanes: &[Lane], now_ms: u64) -> String {
     text
 }
 
+fn draw_empty(frame: &mut Frame<'_>, inside: Rect, t: &Tones) {
+    let lines = vec![
+        Line::raw(""),
+        Line::raw("No timed work yet"),
+        Line::styled(
+            "Each agent's reads, edits, held writes and messages draw here as they happen.",
+            t.muted,
+        ),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: false }),
+        inside,
+    );
+}
+
 /// Draw the lanes in `area`; return the screen row of each lane drawn, for clicks.
 pub(super) fn draw(
     frame: &mut Frame<'_>,
@@ -148,18 +163,7 @@ pub(super) fn draw(
     let inside = block.inner(area);
     frame.render_widget(block, area);
     if lanes.is_empty() {
-        let lines = vec![
-            Line::raw(""),
-            Line::raw("No timed work yet"),
-            Line::styled(
-                "Each agent's reads, edits, held writes and messages draw here as they happen.",
-                t.muted,
-            ),
-        ];
-        frame.render_widget(
-            Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: false }),
-            inside,
-        );
+        draw_empty(frame, inside, t);
         return Vec::new();
     }
     let name = (inside.width / 4).clamp(8, 24);
