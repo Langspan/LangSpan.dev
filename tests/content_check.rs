@@ -110,7 +110,11 @@ fn pull_request_text_may_end_with_a_sandbox_attribution() {
 #[test]
 fn a_sandbox_link_in_the_tree_still_fails() {
     let t = tree("tree-sandbox-bad");
-    fs::write(t.0.join("docs/note.md"), format!("{}\n", sandbox_attribution())).unwrap();
+    fs::write(
+        t.0.join("docs/note.md"),
+        format!("{}\n", sandbox_attribution()),
+    )
+    .unwrap();
     let out = check(&t.0);
     assert_eq!(out.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&out.stdout);
