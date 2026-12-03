@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://github.com/Langspan/LangSpan.dev/compare/v0.42.0...v0.43.0) (2026-12-03)
+
+
+### Features
+
+* **live:** a design sweep that brings the web dashboard's views to Live ([#1077](https://github.com/Langspan/LangSpan.dev/issues/1077)) ([533b0ec](https://github.com/Langspan/LangSpan.dev/commit/533b0ec9249189dd19bb30a4d9fe2ee064976cbb))
+
 ## [0.42.0](https://github.com/Langspan/LangSpan.dev/compare/v0.41.0...v0.42.0) (2026-12-03)
 
 
