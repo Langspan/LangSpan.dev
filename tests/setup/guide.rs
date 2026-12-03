@@ -179,7 +179,7 @@ fn antigravity_is_recommended_from_native_settings_then_recognized_as_configured
     fs::create_dir_all(base.home().join(".gemini/antigravity-cli")).unwrap();
     let shown = guide(&base, "\ny\nn\n", true);
     assert!(shown.contains("Set up Antigravity"), "{shown}");
-    assert!(shown.contains("Open the local dashboard now?"), "{shown}");
+    assert!(shown.contains("Open LangSpan Live now?"), "{shown}");
     assert!(base.home().join(".gemini/config/hooks.json").is_file());
     assert!(base.home().join(".gemini/config/mcp_config.json").is_file());
     let shown = guide(&base, "q\n", true);

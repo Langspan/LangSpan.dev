@@ -881,6 +881,9 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     write!(out, "{}", term::SAVE_TITLE)?;
     execute!(out, EnterAlternateScreen, Hide, EnableMouseCapture)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    // Start from a blank screen, also where the alternate screen keeps what
+    // the shell or the setup guide drew before Live.
+    terminal.clear()?;
 
     let state = state.to_owned();
     let values = value_reader(&state)?;

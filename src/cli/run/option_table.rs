@@ -40,6 +40,9 @@ pub(crate) const COMMANDS: &[&str] = &[
     "remote sent w",
     "check run w --name n -- true",
     "check status w",
+    "review",
+    "review handoff --summary text",
+    "review resolve C1 --disposition addressed --evidence text",
     "check auto w",
     "wake enable w --host claude-code --request-id r1",
     "wake disable w --request-id r1",
@@ -252,6 +255,13 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--refill", Some("5")),
     ("--every-s", Some("60")),
     ("--once", None),
+    ("--checking-for", Some("text")),
+    ("--unverified", Some("text")),
+    ("--concern", Some("text")),
+    ("--rev", Some("HEAD")),
+    ("--disposition", Some("addressed")),
+    ("--evidence", Some("text")),
+    ("--note", Some("text")),
 ];
 
 /// The command line for `form` with `option` added before any `--`, its

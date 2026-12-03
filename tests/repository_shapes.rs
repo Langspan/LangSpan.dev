@@ -635,7 +635,7 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     let command = "git merge origin/main";
     let started = Instant::now();
     let pre = w.shell_hook(ALICE, "alice-merge", command, "PreToolUse");
-    assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
+    assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     ok(&w.work(), &["merge", "--quiet", "origin/main"]);
     let merged = w.wait("the merge's checkout change", || {
         w.state().checkouts().get("work")?.first().cloned()
@@ -662,19 +662,40 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
         later + Duration::from_secs(5),
         || reported.elapsed() >= later,
     );
-    let post = w.shell_hook(ALICE, "alice-merge", command, "PostToolUse");
-    assert!(!post.coverage.starts_with("unavailable"), "{post:?}");
-    let own = post.context.unwrap_or_default();
-    assert!(!own.contains("The checkout changed"), "{own}");
-    let own = w.prompt(ALICE).context.unwrap_or_default();
+    // A timed-out reply leaves delivery unknown. Redeliver the same event
+    // before judging what the coordinator tells Alice or Bob.
+    let mut post = w.shell_hook(ALICE, "alice-merge", command, "PostToolUse");
+    for _ in 0..3 {
+        if post.coverage != "timeout" {
+            break;
+        }
+        post = w.shell_hook(ALICE, "alice-merge", command, "PostToolUse");
+    }
     assert!(
-        !own.contains("The checkout changed"),
-        "Alice's own merge is not news to her after a redelivery: {own}"
+        !matches!(post.coverage.as_str(), "timeout" | "unavailable"),
+        "{post:?}"
     );
-    let run = w.state().checkout_runs()["work"][0].clone();
+    let state = w.state();
+    let runs = state.checkout_runs().get("work").map(Vec::as_slice);
+    let Some([run]) = runs else {
+        panic!("expected one recorded merge after redelivery, got {runs:?}; hook: {post:?}");
+    };
+    assert_eq!(run.session_id, format!("claude-code.{ALICE}"));
     assert!(
         run.started_ms <= merged.at_ms && merged.at_ms <= run.finished_ms,
         "the run's window holds the scan's observation: {run:?} {merged:?}"
+    );
+    let own = post.context.unwrap_or_default();
+    assert!(!own.contains("The checkout changed"), "{own}");
+    let prompt = w.prompt(ALICE);
+    assert!(
+        matches!(prompt.coverage.as_str(), "briefed" | "no_briefing"),
+        "{prompt:?}"
+    );
+    let own = prompt.context.unwrap_or_default();
+    assert!(
+        !own.contains("The checkout changed"),
+        "Alice's own merge is not news to her after a redelivery: {own}"
     );
     // A report the daemon recorded but whose reply was lost is sent again
     // with a larger age: answered from its receipt, not refused.

@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.46.1](https://github.com/Langspan/LangSpan.dev/compare/v0.46.0...v0.46.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **setup:** unpack ribbon colours without indexing ([#1096](https://github.com/Langspan/LangSpan.dev/issues/1096)) ([cdcf65f](https://github.com/Langspan/LangSpan.dev/commit/cdcf65fd3f426267330a57585e76773551fffcbd))
+
+## [0.46.0](https://github.com/Langspan/LangSpan.dev/compare/v0.45.0...v0.46.0) (2026-12-03)
+
+
+### Features
+
+* **setup:** a glint across the mark when the guide opens ([#1094](https://github.com/Langspan/LangSpan.dev/issues/1094)) ([c742f68](https://github.com/Langspan/LangSpan.dev/commit/c742f68d4a10f6180ce3e1d12da60c74cf9ad0a0))
+
+## [0.45.0](https://github.com/Langspan/LangSpan.dev/compare/v0.44.1...v0.45.0) (2026-12-03)
+
+
+### Features
+
+* **review:** show changes, tree-bound checks and unresolved concerns ([#1090](https://github.com/Langspan/LangSpan.dev/issues/1090)) ([3ace741](https://github.com/Langspan/LangSpan.dev/commit/3ace741ac5cc94de0d86ec51d88868761e58c24e))
+* **setup:** end the guide by offering LangSpan Live, not the browser ([#1081](https://github.com/Langspan/LangSpan.dev/issues/1081)) ([bbaee81](https://github.com/Langspan/LangSpan.dev/commit/bbaee819c24c79cf7085c2f68d87e480b8242f9e))
+
+## [0.44.1](https://github.com/Langspan/LangSpan.dev/compare/v0.44.0...v0.44.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **bench:** hold the stand-in write until its peer meets it ([#1087](https://github.com/Langspan/LangSpan.dev/issues/1087)) ([9498551](https://github.com/Langspan/LangSpan.dev/commit/94985513e47323a7f1dbe6510edf54c42dc19447)), closes [#1085](https://github.com/Langspan/LangSpan.dev/issues/1085)
+
 ## [0.44.0](https://github.com/Langspan/LangSpan.dev/compare/v0.43.0...v0.44.0) (2026-12-03)
 
 
