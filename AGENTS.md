@@ -34,7 +34,7 @@ Every capability still to build is a GitHub issue labeled `roadmap` ([the list](
 
 ## Ambitious goals and empirical verification
 
-Pursue ambitious outcomes through the simplest correct implementation. Apply **Ambitious objectives**, **Hill climbing**, **Empirical verification**, **Adversarial verification**, **Research persistence**, **First-principles investigation** and **Constraint preservation**. Start with source and a baseline. Define runnable success criteria, ask an independent agent for counterexamples, and try another method within budget. Retain verified improvements that preserve security, correctness and supported behavior. Retain failures. Follow the [verification integrity rules](docs/engineering-standard.md#verification-integrity). Freeze acceptance criteria before implementation. An independent authorized reviewer must approve contract changes.
+Pursue ambitious outcomes through the simplest correct implementation. Apply **Ambitious objectives**, **Hill climbing**, **Empirical verification**, **Adversarial verification**, **Research persistence**, **First-principles investigation** and **Constraint preservation**. Start with source and a baseline. Define runnable success criteria, ask an independent agent for counterexamples, and try another method within budget. Retain verified improvements that preserve security, correctness and supported behavior. Retain failures. Follow the [verification integrity rules](docs/engineering-standard.md#verification-integrity). Freeze acceptance criteria before implementation. Record the project owner’s decision on contract changes.
 
 Lauren’s four prompts:
 
