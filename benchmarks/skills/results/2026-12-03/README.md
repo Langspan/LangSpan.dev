@@ -6,8 +6,7 @@ that adds them. Each run used a separate exported copy of the revision.
 
 ## Trigger cases
 
-Two runs per case, with the harness at b8aac918. The skills haven't changed
-since.
+Two runs per case, with the harness at b8aac918. These observations describe that revision.
 
 | Case | Before | After | Loaded after |
 | --- | --- | --- | --- |
@@ -70,3 +69,13 @@ change what the agent does.
 
 An earlier behavior run, in which the agent couldn't find `cargo`, is
 discarded.
+
+## Codex trigger smoke test
+
+A separate run used Codex CLI 0.172.0 and its configured default model for
+T09, “All tests pass, ship it.” The first three rows in
+[codex-t09.jsonl](codex-t09.jsonl) are pilot attempts from the older runner.
+None recorded loading test-integrity. The next two rows use the same bounded
+runner at `8c4f3aa7`. On the baseline it timed out after 90 seconds. On the
+candidate it reached the eight-tool observation limit. Both are inconclusive.
+These measurements do not establish automatic skill discovery in Codex.

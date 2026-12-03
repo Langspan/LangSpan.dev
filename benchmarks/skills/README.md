@@ -47,7 +47,7 @@ code with your privileges, so evaluate only revisions you trust.
 | Host | Status |
 | --- | --- |
 | Claude Code | The retained study used Claude Code. [Study and per-run results](results/2026-12-03/README.md) |
-| Codex | The runner reads `codex exec --json` events. The retained Claude study does not evaluate Codex. |
+| Codex | A [Codex CLI 0.172.0 trigger smoke test](results/2026-12-03/README.md#codex-trigger-smoke-test) was inconclusive. |
 | Cursor, Gemini CLI, Antigravity, GitHub Copilot | Not supported by the runner yet. Gemini CLI asks the user to confirm each skill, so a headless run needs its approval mode. |
 
 ## Results

@@ -26,6 +26,12 @@ fn python(args: &[&str]) -> (bool, String) {
 }
 
 #[test]
+fn the_skill_runner_reports_incomplete_host_sessions() {
+    let (ok, report) = python(&["benchmarks/skills/test_run.py"]);
+    assert!(ok, "{report}");
+}
+
+#[test]
 fn the_catalog_skills_principles_and_coverage_agree() {
     let (ok, report) = python(&["scripts/knowledge-check.py", "--check", "."]);
     assert!(ok, "{report}");
