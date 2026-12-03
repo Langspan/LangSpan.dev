@@ -96,6 +96,10 @@ struct ActiveFailure {
 /// Cached outcome of a focused repair verification on one candidate commit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct VerifiedCandidate {
+    #[serde(default)]
+    candidate: String,
+    #[serde(default)]
+    failed_candidate: String,
     passed: bool,
     at_ms: u64,
     check_key: String,
@@ -280,7 +284,7 @@ pub(super) fn resolve_candidate(
             config,
             deadline,
         };
-        let recorded = record_failure(&ctx, &open, required.as_ref());
+        let recorded = record_failure(&ctx, &open, required.as_ref())?;
         match evaluate_candidate(&ctx, tip)? {
             Decision::Suppress { mut repair, reason } => {
                 repair.notice_sent |= recorded.is_some_and(|r| r.notice_sent);
@@ -401,14 +405,40 @@ fn write_json<T: Serialize>(directory: &Path, name: &str, value: &T) {
     }
 }
 
-fn load_state(state_dir: &Path, repository: &str, onto: &str) -> RepairState {
-    read_json(&dir(state_dir).join(state_file_name(repository, onto)))
+fn load_state(state_dir: &Path, repository: &str, onto: &str) -> Result<RepairState, crate::Error> {
+    let path = dir(state_dir).join(state_file_name(repository, onto));
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(RepairState::default());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if !meta.is_file() || meta.len() > MAX_STATE_BYTES {
+        return Err(format!("cannot read promotion repair state at {}", path.display()).into());
+    }
+    serde_json::from_slice(&fs::read(&path)?).map_err(|error| {
+        format!(
+            "invalid promotion repair state at {}: {error}",
+            path.display()
+        )
+        .into()
+    })
 }
 
-fn save_state(state_dir: &Path, repository: &str, onto: &str, state: &mut RepairState) {
+fn save_state(
+    state_dir: &Path,
+    repository: &str,
+    onto: &str,
+    state: &mut RepairState,
+) -> Result<(), crate::Error> {
     prune_map(&mut state.notified, MAX_NOTIFIED, |v| *v);
     prune_map(&mut state.verified, MAX_VERIFIED, |v| v.at_ms);
-    write_json(&dir(state_dir), &state_file_name(repository, onto), state);
+    let bytes = serde_json::to_vec(state)?;
+    if bytes.len() as u64 > MAX_STATE_BYTES {
+        return Err("promotion repair state exceeds its size limit".into());
+    }
+    local::replace_private(&dir(state_dir), &state_file_name(repository, onto), &bytes)
 }
 
 fn prune_map<V>(map: &mut BTreeMap<String, V>, limit: usize, ts: impl Fn(&V) -> u64) {
@@ -498,18 +528,45 @@ pub(super) fn record_failure(
     ctx: &Context<'_>,
     open: &Open,
     required: Option<&BTreeSet<String>>,
-) -> Option<Repair> {
-    let job = first_failing_required_job(&open.status_check_rollup, required)?;
+) -> Result<Option<Repair>, crate::Error> {
+    let Some(job) = first_failing_required_job(&open.status_check_rollup, required) else {
+        return Ok(None);
+    };
     let job_key = job.job_id.clone().unwrap_or_else(|| job.job_name.clone());
-    let mut repair_state = load_state(ctx.state_dir, ctx.repository, ctx.onto);
+    let mut repair_state = load_state(ctx.state_dir, ctx.repository, ctx.onto)?;
 
     // If this exact candidate + job is already tracked as active, reuse its
     // original timestamps and avoid re-fetching logs or sending a second notice.
-    if let Some(existing) = repair_state.active.as_ref()
-        && existing.candidate == open.head_ref_oid
-        && existing.job_key == job_key
+    if let Some(active) = repair_state
+        .active
+        .as_mut()
+        .filter(|failure| failure.candidate == open.head_ref_oid && failure.job_key == job_key)
     {
-        return Some(to_public(existing, false, false, None, None));
+        if active.notified_at_ms.is_some() {
+            return Ok(Some(to_public(active, false, false, None, None)));
+        }
+        let (workspace, _) = read_coordinator(ctx.state_dir, ctx.root, ctx.deadline);
+        let notice_key = format!("{}:{job_key}", active.candidate);
+        let (sent, at) = deliver_notice(
+            ctx,
+            workspace.as_deref(),
+            &mut repair_state.notified,
+            &notice_key,
+            &active.target,
+            &format_notice(
+                &active.candidate,
+                &active.job_name,
+                active.job_url.as_deref(),
+                active.location.as_deref(),
+                &active.diagnostic,
+                &active.target,
+            ),
+            &active.blamed_paths,
+        );
+        active.notified_at_ms = at;
+        let summary = to_public(active, sent, false, None, None);
+        save_state(ctx.state_dir, ctx.repository, ctx.onto, &mut repair_state)?;
+        return Ok(Some(summary));
     }
 
     let raw_log = job
@@ -523,7 +580,7 @@ pub(super) fn record_failure(
         raw_log.as_deref(),
         ctx.deadline,
     );
-    let now = crate::shell::now_ms();
+    let detected_at_ms = crate::shell::now_ms();
     let range_commits = unpromoted_commits(
         ctx.root,
         &open.head_ref_oid,
@@ -545,17 +602,18 @@ pub(super) fn record_failure(
 
     let notice_key = format!("{}:{job_key}", open.head_ref_oid);
     let (notice_sent, notified_at_ms) = deliver_notice(
-        ctx.state_dir,
+        ctx,
         workspace.as_deref(),
         &mut repair_state.notified,
         &notice_key,
         &target,
         &format_notice(
             &open.head_ref_oid,
-            &job,
-            &parsed,
+            &job.job_name,
+            job.job_url.as_deref(),
+            parsed.location.as_deref(),
+            &parsed.diagnostic,
             &target,
-            &open.head_ref_oid,
         ),
         &parsed.blamed_paths,
     );
@@ -575,7 +633,7 @@ pub(super) fn record_failure(
         repair_paths,
         fingerprint: parsed.fingerprint,
         target,
-        detected_at_ms: now,
+        detected_at_ms,
         job_completed_at_ms: job.completed_at.as_deref().and_then(parse_iso_ms),
         notified_at_ms,
         first_corrected_candidate: None,
@@ -583,14 +641,14 @@ pub(super) fn record_failure(
     };
     let summary = to_public(&active, notice_sent, false, None, None);
     repair_state.active = Some(active);
-    save_state(ctx.state_dir, ctx.repository, ctx.onto, &mut repair_state);
-    Some(summary)
+    save_state(ctx.state_dir, ctx.repository, ctx.onto, &mut repair_state)?;
+    Ok(Some(summary))
 }
 
 /// Decide whether integration tip `tip` may launch or replace a promotion given
 /// any active persisted failure for `(repository, onto)`.
 pub(super) fn evaluate_candidate(ctx: &Context<'_>, tip: &str) -> Result<Decision, crate::Error> {
-    let mut repair_state = load_state(ctx.state_dir, ctx.repository, ctx.onto);
+    let mut repair_state = load_state(ctx.state_dir, ctx.repository, ctx.onto)?;
     let Some(active) = repair_state.active.clone() else {
         return Ok(Decision::Proceed(None));
     };
@@ -599,7 +657,7 @@ pub(super) fn evaluate_candidate(ctx: &Context<'_>, tip: &str) -> Result<Decisio
     if active.kind != FailureKind::Reproducible {
         if tip != active.candidate {
             repair_state.active = None;
-            save_state(ctx.state_dir, ctx.repository, ctx.onto, &mut repair_state);
+            save_state(ctx.state_dir, ctx.repository, ctx.onto, &mut repair_state)?;
         }
         return Ok(Decision::Proceed(None));
     }
@@ -608,7 +666,7 @@ pub(super) fn evaluate_candidate(ctx: &Context<'_>, tip: &str) -> Result<Decisio
     let in_tip = integrate::is_ancestor(ctx.root, &active.candidate, tip, ctx.deadline)?;
     if in_main || !in_tip {
         repair_state.active = None;
-        save_state(ctx.state_dir, ctx.repository, ctx.onto, &mut repair_state);
+        save_state(ctx.state_dir, ctx.repository, ctx.onto, &mut repair_state)?;
         return Ok(Decision::Proceed(None));
     }
     if tip == active.candidate {
@@ -638,36 +696,30 @@ pub(super) fn record_green(
     repository: &str,
     onto: &str,
     head: &str,
-) -> Option<Repair> {
-    let mut repair_state = load_state(state_dir, repository, onto);
-    let mut active = repair_state.active.take()?;
-    if active.first_corrected_candidate.is_none() && head != active.candidate {
-        active.first_corrected_candidate = Some(head.to_owned());
-        active.corrected_at_ms = Some(crate::shell::now_ms());
+) -> Result<Option<Repair>, crate::Error> {
+    let mut repair_state = load_state(state_dir, repository, onto)?;
+    let Some(active) = repair_state.active.take() else {
+        return Ok(None);
+    };
+    let verified = repair_state
+        .verified
+        .values()
+        .find(|v| v.passed && v.candidate == head && v.failed_candidate == active.candidate);
+    if head != active.candidate
+        && verified.is_none()
+        && active.first_corrected_candidate.as_deref() != Some(head)
+    {
+        return Ok(None);
     }
-    let focused = active
-        .first_corrected_candidate
-        .as_deref()
-        .and_then(|cand| {
-            repair_state
-                .verified
-                .values()
-                .find(|v| v.log_path.contains(short(cand)))
-                .map(|v| {
-                    (
-                        if v.passed { "passed" } else { "failed" },
-                        v.log_path.clone(),
-                    )
-                })
-        });
-    save_state(state_dir, repository, onto, &mut repair_state);
-    Some(to_public(
+    let focused = verified.map(|v| ("passed", v.log_path.clone()));
+    save_state(state_dir, repository, onto, &mut repair_state)?;
+    Ok(Some(to_public(
         &active,
         false,
         false,
         focused.as_ref().map(|(status, _)| *status),
         focused.map(|(_, log)| log),
-    ))
+    )))
 }
 
 /// Return the currently tracked repair summary for `head` if `head` is the
@@ -677,13 +729,15 @@ pub(super) fn active_for_head(
     repository: &str,
     onto: &str,
     head: &str,
-) -> Option<Repair> {
-    let repair_state = load_state(state_dir, repository, onto);
-    let active = repair_state.active.as_ref()?;
+) -> Result<Option<Repair>, crate::Error> {
+    let repair_state = load_state(state_dir, repository, onto)?;
+    let Some(active) = repair_state.active.as_ref() else {
+        return Ok(None);
+    };
     if active.first_corrected_candidate.as_deref() == Some(head) {
-        Some(to_public(active, false, false, Some("passed"), None))
+        Ok(Some(to_public(active, false, false, Some("passed"), None)))
     } else {
-        None
+        Ok(None)
     }
 }
 
@@ -756,18 +810,34 @@ fn verify_repair_candidate(
     mut active: ActiveFailure,
     tip: &str,
 ) -> Result<Decision, crate::Error> {
+    if let Some(platform) = &active.platform
+        && platform != std::env::consts::OS
+    {
+        let summary = to_public(&active, false, true, Some("platform_unavailable"), None);
+        return Ok(Decision::Suppress {
+            reason: summary.next_step.clone(),
+            repair: summary,
+        });
+    }
     let Some((check_key, argv)) = match_repair_check(ctx.config, &active) else {
-        if active.first_corrected_candidate.is_none() {
-            active.first_corrected_candidate = Some(tip.to_owned());
-            active.corrected_at_ms = Some(crate::shell::now_ms());
-        }
-        let summary = to_public(&active, false, false, Some("not_configured"), None);
-        repair_state.active = Some(active);
-        save_state(ctx.state_dir, ctx.repository, ctx.onto, repair_state);
-        return Ok(Decision::Proceed(Some(summary)));
+        let summary = to_public(&active, false, true, Some("not_configured"), None);
+        return Ok(Decision::Suppress {
+            reason: summary.next_step.clone(),
+            repair: summary,
+        });
     };
 
-    let cache_key = format!("{tip}:{check_key}");
+    let cache_key = crate::ids::wire_id(
+        "promotion-focused-check",
+        &[
+            tip,
+            &active.candidate,
+            &active.job_key,
+            &check_key,
+            &serde_json::to_string(argv)?,
+            std::env::consts::OS,
+        ],
+    );
     let cached = repair_state.verified.get(&cache_key).cloned();
     let verified = match cached {
         Some(existing) => existing,
@@ -791,7 +861,7 @@ fn verify_repair_candidate(
             Some(verified.log_path),
         );
         repair_state.active = Some(active);
-        save_state(ctx.state_dir, ctx.repository, ctx.onto, repair_state);
+        save_state(ctx.state_dir, ctx.repository, ctx.onto, repair_state)?;
         return Ok(Decision::Proceed(Some(summary)));
     }
 
@@ -822,7 +892,7 @@ fn verify_repair_candidate(
         &target,
     );
     let (notice_sent, _) = deliver_notice(
-        ctx.state_dir,
+        ctx,
         workspace.as_deref(),
         &mut repair_state.notified,
         &notice_key,
@@ -848,7 +918,7 @@ fn verify_repair_candidate(
     summary.routed_to = target.routed_to();
     summary.fallback_reason = target.fallback_reason();
     repair_state.active = Some(active);
-    save_state(ctx.state_dir, ctx.repository, ctx.onto, repair_state);
+    save_state(ctx.state_dir, ctx.repository, ctx.onto, repair_state)?;
     Ok(Decision::Suppress {
         repair: summary,
         reason,
@@ -889,9 +959,13 @@ fn run_focused_check(
     let (diagnostic, location) = if passed {
         (None, None)
     } else {
-        let raw = fs::read(&log_path).ok().map(|mut bytes| {
-            bytes.truncate(LOG_READ_LIMIT);
-            bytes
+        let raw = fs::File::open(&log_path).ok().and_then(|file| {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            file.take(LOG_READ_LIMIT as u64)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            Some(bytes)
         });
         let synthetic = FailedJob {
             required_check: active.required_check.clone(),
@@ -906,6 +980,8 @@ fn run_focused_check(
         (Some(parsed.diagnostic), parsed.location)
     };
     Ok(VerifiedCandidate {
+        candidate: tip.to_owned(),
+        failed_candidate: active.candidate.clone(),
         passed,
         at_ms: crate::shell::now_ms(),
         check_key: check_key.to_owned(),
@@ -1014,35 +1090,36 @@ fn attribute_failure(
         }
     }
 
-    // 1. Narrow by commits that touched blamed source files when available.
-    if !blamed_paths.is_empty() {
-        let mut blamed_sessions: BTreeSet<String> = BTreeSet::new();
-        for commit in range_commits {
-            let Some(&session) = by_commit.get(commit.as_str()) else {
-                continue;
-            };
-            let files = commit_files(root, commit, deadline);
-            if files.iter().any(|f| blamed_paths.contains(f)) {
-                blamed_sessions.insert(session.to_owned());
-            }
-        }
-        if blamed_sessions.len() > 1 {
-            return Target::Owner {
-                reason: "ambiguous attribution: multiple landing sessions modified blamed files"
-                    .into(),
-            };
-        }
-        if let Some(session) = blamed_sessions.into_iter().next() {
-            return verify_live_session(state, workspace, session);
+    if range_commits.len() >= MAX_RANGE_COMMITS {
+        return Target::Owner {
+            reason: "the attribution commit range reached its limit".into(),
+        };
+    }
+    // A missing attribution must not make the only known editor look responsible.
+    let mut relevant = Vec::new();
+    for commit in range_commits {
+        if !blamed_paths.is_empty()
+            && commit_files(root, commit, deadline)
+                .iter()
+                .any(|file| blamed_paths.contains(file))
+        {
+            relevant.push(commit.clone());
         }
     }
-
-    // 2. Otherwise check whether a single session landed all unpromoted commits.
-    let mut all_sessions: BTreeSet<String> = BTreeSet::new();
-    for commit in range_commits {
-        if let Some(&session) = by_commit.get(commit.as_str()) {
-            all_sessions.insert(session.to_owned());
-        }
+    let candidates = if relevant.is_empty() {
+        range_commits
+    } else {
+        &relevant
+    };
+    let mut all_sessions = BTreeSet::new();
+    for commit in candidates {
+        let Some(session) = by_commit.get(commit.as_str()) else {
+            return Target::Owner {
+                reason: "ambiguous attribution: a candidate commit has no recorded landing session"
+                    .into(),
+            };
+        };
+        all_sessions.insert((*session).to_owned());
     }
     match all_sessions.len() {
         1 => match all_sessions.into_iter().next() {
@@ -1088,35 +1165,36 @@ fn verify_live_session(state: Option<&State>, workspace: Option<&str>, session: 
 /// candidate SHA, job URL, source location and quoted log data.
 fn format_notice(
     candidate: &str,
-    job: &FailedJob,
-    parsed: &ParsedFailure,
+    job_name: &str,
+    job_url: Option<&str>,
+    location: Option<&str>,
+    diagnostic: &str,
     target: &Target,
-    fix_target: &str,
 ) -> String {
     let prefix = match target {
         Target::Session { .. } => format!(
             "Promotion {} failed required {}",
             candidate,
-            sanitize_text(&job.job_name, 40)
+            sanitize_text(job_name, 40)
         ),
         Target::Owner { .. } => format!(
             "Owner action: promotion {} failed required {}",
             candidate,
-            sanitize_text(&job.job_name, 40)
+            sanitize_text(job_name, 40)
         ),
     };
     let mut head = prefix;
-    if let Some(url) = &job.job_url {
+    if let Some(url) = job_url {
         head.push_str(" (");
         head.push_str(url);
         head.push(')');
     }
-    if let Some(loc) = &parsed.location {
+    if let Some(loc) = location {
         head.push_str(" at ");
         head.push_str(&sanitize_text(loc, 80));
     }
-    let tail = format!(". Repair with Fixes-promotion: {}", short(fix_target));
-    assemble_bounded_notice(&head, &parsed.diagnostic, &tail)
+    let tail = format!(". Repair with Fixes-promotion: {}", short(candidate));
+    assemble_bounded_notice(&head, diagnostic, &tail)
 }
 
 fn format_focused_failure_notice(
@@ -1184,7 +1262,7 @@ fn truncate_utf8(text: &str, max_bytes: usize) -> String {
 /// Send at most one coordinator message per `notice_key`, returning whether a
 /// new notice was sent and the timestamp when it was notified.
 fn deliver_notice(
-    state_dir: &Path,
+    ctx: &Context<'_>,
     workspace: Option<&str>,
     notified: &mut BTreeMap<String, u64>,
     notice_key: &str,
@@ -1195,13 +1273,28 @@ fn deliver_notice(
     if let Some(&earlier) = notified.get(notice_key) {
         return (false, Some(earlier));
     }
+    let Target::Session { session } = target else {
+        let directory = dir(ctx.state_dir).join("owner");
+        let name = state_file_name(ctx.repository, ctx.onto);
+        let path = directory.join(&name);
+        let now = crate::shell::now_ms();
+        let notice = serde_json::json!({"failure": notice_key, "text": text, "created_ms": now});
+        match local::replace_private(&directory, &name, notice.to_string().as_bytes()) {
+            Ok(()) => {
+                eprintln!("Promotion repair for the owner: {}", path.display());
+                notified.insert(notice_key.to_owned(), now);
+                return (true, Some(now));
+            }
+            Err(error) => {
+                eprintln!("Cannot save the owner's promotion repair notice: {error}");
+                return (false, None);
+            }
+        }
+    };
     let Some(workspace) = workspace else {
         return (false, None);
     };
-    let to = match target {
-        Target::Session { session } => Some(session.clone()),
-        Target::Owner { .. } => None,
-    };
+    let to = Some(session.clone());
     let request = crate::protocol::Request::new(
         crate::ids::wire_id("promote-repair-notice", &[workspace, notice_key]),
         Command::SendMessage {
@@ -1218,7 +1311,7 @@ fn deliver_notice(
         },
     );
     let deadline = Instant::now() + TELL_BUDGET;
-    let answer = crate::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
+    let answer = crate::client::call_until(ctx.state_dir, &request, deadline).map(|r| r.outcome);
     match answer {
         Ok(Outcome::MessageSent { .. }) => {
             let now = crate::shell::now_ms();
@@ -1247,11 +1340,26 @@ fn to_public(
 ) -> Repair {
     let failure_to_notice_ms = active
         .notified_at_ms
-        .map(|at| at.saturating_sub(active.detected_at_ms));
+        .zip(active.job_completed_at_ms)
+        .map(|(at, failed)| at.saturating_sub(failed));
     let failure_to_corrected_ms = active
         .corrected_at_ms
-        .map(|at| at.saturating_sub(active.detected_at_ms));
+        .zip(active.job_completed_at_ms)
+        .map(|(at, failed)| at.saturating_sub(failed));
     let next_step = match (&active.target, focused_check) {
+        (_, Some("platform_unavailable")) => format!(
+            "Run promotion verification for {} on {}. This host runs {}.",
+            active.job_name,
+            active
+                .platform
+                .as_deref()
+                .unwrap_or("the affected platform"),
+            std::env::consts::OS
+        ),
+        (_, Some("not_configured")) => format!(
+            "Configure repair_checks for {} on the affected platform, then run langspan promote again.",
+            active.job_name
+        ),
         (_, Some("passed")) => format!(
             "Focused check passed on {}; wait for full promotion checks to complete.",
             active
@@ -1323,7 +1431,14 @@ mod tests {
         let target = Target::Session {
             session: "codex.worker".into(),
         };
-        let text = format_notice(candidate, &job, &parsed, &target, candidate);
+        let text = format_notice(
+            candidate,
+            &job.job_name,
+            job.job_url.as_deref(),
+            parsed.location.as_deref(),
+            &parsed.diagnostic,
+            &target,
+        );
         assert!(text.len() <= MESSAGE_BYTES, "len={}: {text}", text.len());
         assert!(!text.chars().any(char::is_control), "{text}");
         assert!(text.contains(candidate), "{text}");

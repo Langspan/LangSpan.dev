@@ -135,7 +135,8 @@ pub(super) fn first_failing_required_job(
     checks: &[Check],
     required: Option<&BTreeSet<String>>,
 ) -> Option<FailedJob> {
-    let deciding_checks = deciding(checks, required);
+    let required = required.filter(|names| !names.is_empty())?;
+    let deciding_checks = deciding(checks, Some(required));
     let mut candidates: Vec<(bool, Option<&str>, usize, FailedJob)> = Vec::new();
     for (idx, check) in deciding_checks.iter().enumerate() {
         if !is_failed(check) {
@@ -207,7 +208,7 @@ pub(super) fn first_failing_required_job(
     fn time_key(t: Option<&str>) -> (bool, &str) {
         (t.is_none(), t.unwrap_or(""))
     }
-    candidates.sort_by(|a, b| (a.0, time_key(a.1), a.2).cmp(&(b.0, time_key(b.1), b.2)));
+    candidates.sort_by(|a, b| (time_key(a.1), a.0, a.2).cmp(&(time_key(b.1), b.0, b.2)));
     candidates.into_iter().next().map(|(_, _, _, job)| job)
 }
 
@@ -663,11 +664,15 @@ mod tests {
         )
         .unwrap();
         let required: BTreeSet<String> = ["Linux".into(), "Content".into()].into();
+        assert!(first_failing_required_job(&checks, None).is_none());
         let picked = first_failing_required_job(&checks, Some(&required)).unwrap();
         assert_eq!(picked.required_check, "Linux");
         assert_eq!(picked.job_name, "Linux lint");
         assert_eq!(picked.job_id.as_deref(), Some("143457077046"));
         assert_eq!(picked.platform.as_deref(), Some("linux"));
+        let required_with_cla = ["Linux".into(), "CLA signatures".into()].into();
+        let standalone = first_failing_required_job(&checks, Some(&required_with_cla)).unwrap();
+        assert_eq!(standalone.job_name, "CLA signatures");
     }
 
     #[test]

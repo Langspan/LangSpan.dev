@@ -18,6 +18,17 @@ use std::{
 mod support;
 use support::{Owned, git};
 
+const HOST_CHECK: &str = if cfg!(target_os = "macos") {
+    "macOS"
+} else {
+    "Linux"
+};
+const HOST_BUILD: &str = if cfg!(target_os = "macos") {
+    "macOS build"
+} else {
+    "Linux build"
+};
+
 const URL: &str = "https://github.com/acme/shop.git";
 
 /// Stand-in `gh` script that records every invocation in `calls/N`, answers
@@ -64,17 +75,19 @@ case "$1 $2" in
 esac
 "#;
 
-/// Focused Linux check script: fails with the exact rustc private-field
-/// diagnostic when `src/daemon/prepare.rs` still accesses `state.workspaces`
-/// directly, and exits 0 once it reads `state.workspaces()`.
-const FOCUSED_LINUX_CHECK: &str = r#"#!/bin/sh
+/// Compile the fixture as two crates so Rust checks visibility on this host.
+const FOCUSED_CHECK: &str = r#"#!/bin/sh
 set -eu
-if grep -q 'state\.workspaces;' src/daemon/prepare.rs; then
-  echo "error[E0616]: field \`workspaces\` of struct \`langspan_core::State\` is private"
-  echo "   --> src/daemon/prepare.rs:2:19"
-  exit 1
-fi
-exit 0
+cat > repair_state.rs <<'RS'
+include!("crates/langspan-core/src/state.rs");
+impl State { pub fn workspaces(&self) -> usize { self.workspaces } }
+RS
+cat > repair_consumer.rs <<'RS'
+use api::State;
+include!("src/daemon/prepare.rs");
+RS
+rustc --edition 2024 --crate-name api --crate-type rlib repair_state.rs -o libapi.rlib
+rustc --edition 2024 --crate-type lib --extern api=libapi.rlib repair_consumer.rs
 "#;
 
 struct World {
@@ -107,7 +120,7 @@ impl World {
                 "type": "required_status_checks",
                 "parameters": {
                     "required_status_checks": [
-                        {"context": "Linux"},
+                        {"context": HOST_CHECK},
                         {"context": "Content"}
                     ]
                 }
@@ -134,8 +147,8 @@ impl World {
         fs::create_dir_all(work.join("src/daemon")).unwrap();
         fs::create_dir_all(work.join("crates/langspan-core/src")).unwrap();
 
-        let check_script = work.join("scripts/focused-linux-check.sh");
-        fs::write(&check_script, FOCUSED_LINUX_CHECK).unwrap();
+        let check_script = work.join("scripts/focused-compile.sh");
+        fs::write(&check_script, FOCUSED_CHECK).unwrap();
         fs::set_permissions(&check_script, fs::Permissions::from_mode(0o755)).unwrap();
 
         let mut land_cfg = json!({
@@ -146,7 +159,7 @@ impl World {
         });
         if with_repair_check {
             land_cfg["repair_checks"] = json!({
-                "Linux": ["sh", "scripts/focused-linux-check.sh"]
+                (HOST_CHECK): ["sh", "scripts/focused-compile.sh"]
             });
         }
         fs::write(work.join(".langspan/land.json"), land_cfg.to_string()).unwrap();
@@ -309,17 +322,17 @@ impl World {
 }
 
 /// Deterministic replay of the `#1039 -> #1040 -> #1041` sequence:
-/// 1. First required Linux failure on `#1039` routes ONE bounded notice (with
+/// 1. First required platform failure on `#1039` routes ONE bounded notice (with
 ///    candidate SHA, job URL, source location and quoted log data) to the
 ///    responsible landing session and records failure-to-notice timing.
 /// 2. Duplicate poll / follower restart sends ZERO additional notices.
 /// 3. Unrelated dashboard landing `#1040` does NOT close `#1039`, push a repeat
 ///    snapshot branch or open a repeat PR, and emits ZERO extra notices.
-/// 4. An incomplete fix declaring `Fixes-promotion:` fails the focused Linux
+/// 4. An incomplete fix declaring `Fixes-promotion:` fails the focused native
 ///    check and still suppresses full promotion.
-/// 5. The real repair `#1041` passes the focused Linux check, closes `#1039`,
-///    opens full promotion PR `#1041` (carrying `#1040` + `#1041`), passes full
-///    CI, merges to `main`, merges back and records failure-to-corrected timing.
+/// 5. The modeled repair `#1041` passes the focused native check, closes `#1039`,
+///    opens full promotion PR `#1041` (carrying `#1040` + `#1041`), receives a simulated green
+///    CI result, merges to `main`, merges back and records failure-to-corrected timing.
 #[test]
 fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merges() {
     let w = World::new(true);
@@ -368,10 +381,10 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
              "completedAt": "2026-12-02T12:21:30Z"},
             {"name": "Content", "status": "COMPLETED", "conclusion": "SUCCESS",
              "completedAt": "2026-12-02T12:21:43Z"},
-            {"name": "Linux build", "status": "COMPLETED", "conclusion": "FAILURE",
+            {"name": HOST_BUILD, "status": "COMPLETED", "conclusion": "FAILURE",
              "detailsUrl": job_url,
              "completedAt": "2026-12-02T12:23:27Z"},
-            {"name": "Linux", "status": "COMPLETED", "conclusion": "FAILURE",
+            {"name": HOST_CHECK, "status": "COMPLETED", "conclusion": "FAILURE",
              "detailsUrl": "https://github.com/acme/shop/actions/runs/46880253133/job/143458433529",
              "completedAt": "2026-12-02T12:23:51Z"}
         ]
@@ -390,8 +403,8 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
     );
     let r = &red["repair"];
     assert_eq!(r["candidate"].as_str(), Some(sha_1039.as_str()), "{r}");
-    assert_eq!(r["check"].as_str(), Some("Linux"), "{r}");
-    assert_eq!(r["job"].as_str(), Some("Linux build"), "{r}");
+    assert_eq!(r["check"].as_str(), Some(HOST_CHECK), "{r}");
+    assert_eq!(r["job"].as_str(), Some(HOST_BUILD), "{r}");
     assert_eq!(r["job_url"].as_str(), Some(job_url), "{r}");
     assert_eq!(r["kind"].as_str(), Some("reproducible"), "{r}");
     assert_eq!(
@@ -405,7 +418,11 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
         "{r}"
     );
     assert_eq!(r["notice_sent"].as_bool(), Some(true), "{r}");
-    assert!(r["failure_to_notice_ms"].as_u64().is_some(), "{r}");
+    let notified = r["notified_at_ms"].as_u64().unwrap();
+    assert_eq!(
+        r["failure_to_notice_ms"].as_u64().unwrap(),
+        notified.saturating_sub(1_796_214_207_000)
+    );
 
     let msgs = w.messages();
     assert_eq!(msgs.len(), 1, "exactly one notice sent: {msgs:?}");
@@ -551,7 +568,7 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
         "headRefOid": sha_1041,
         "headRefName": branch_1041,
         "statusCheckRollup": [
-            {"name": "Linux", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"name": HOST_CHECK, "status": "COMPLETED", "conclusion": "SUCCESS"},
             {"name": "Content", "status": "COMPLETED", "conclusion": "SUCCESS"}
         ]
     }]));
@@ -607,10 +624,18 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
         "headRefOid": sha,
         "headRefName": format!("promote/{}", &sha[..12]),
         "statusCheckRollup": [{
-            "name": "Linux", "status": "COMPLETED", "conclusion": "FAILURE",
+            "name": HOST_CHECK, "status": "COMPLETED", "conclusion": "FAILURE",
             "detailsUrl": "https://github.com/acme/shop/actions/runs/50/job/555"
         }]
     }]));
+    // Simulate an unavailable owner inbox. Keeping the active failure must not
+    // suppress delivery once the destination is writable again.
+    let owner_dir = w.base.join("state/promote-repair/owner");
+    fs::write(&owner_dir, "unavailable").unwrap();
+    let (_, unsent) = w.promote(&["--merge"]);
+    assert_eq!(unsent["repair"]["notice_sent"], false);
+    assert!(unsent["repair"]["notified_at_ms"].is_null());
+    fs::remove_file(&owner_dir).unwrap();
     let (code, res) = w.promote(&["--merge"]);
     assert_eq!(
         (code, res["result"].as_str()),
@@ -633,13 +658,89 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
     );
     assert_eq!(res["repair"]["notice_sent"].as_bool(), Some(true));
     let msgs = w.messages();
-    assert_eq!(msgs.len(), 1);
-    assert_eq!(msgs[0]["to"]["kind"], "everyone");
+    assert!(msgs.is_empty(), "an owner notice must not be broadcast");
 
     // Duplicate poll does not spam owner.
     let (_, dup) = w.promote(&["--merge"]);
     assert_eq!(dup["repair"]["notice_sent"].as_bool(), Some(false));
-    assert_eq!(w.messages().len(), 1);
+    assert!(w.messages().is_empty());
+
+    let notice_path = fs::read_dir(&owner_dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let notice: Value = serde_json::from_slice(&fs::read(notice_path).unwrap()).unwrap();
+    assert!(notice["text"].as_str().unwrap().contains(&sha));
+
+    w.register_session("codex.fix");
+    w.land_commit(
+        "codex.fix",
+        "src/daemon/prepare.rs",
+        "// candidate repair",
+        "fix: change reported file",
+    );
+    w.calls();
+    let (status, hold) = w.promote(&["--merge"]);
+    assert_eq!(status, 1, "{hold}");
+    assert_eq!(hold["result"], "repair_pending");
+    assert_eq!(hold["repair"]["focused_check"], "not_configured");
+    assert!(hold["repair"]["first_corrected_candidate"].is_null());
+    assert!(
+        w.calls()
+            .iter()
+            .all(|c| !matches!(c[1].as_str(), "create" | "close"))
+    );
+
+    // A platform-specific defect cannot be verified by running a command on
+    // another OS, even when the local command would succeed.
+    let work = w.work();
+    let config_path = work.join(".langspan/land.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["repair_checks"] = json!({"*": ["true"]});
+    fs::write(config_path, config.to_string()).unwrap();
+    git(&work, &["add", ".langspan/land.json"]);
+    git(
+        &work,
+        &["commit", "-q", "-m", "configure local focused command"],
+    );
+    let state_path = fs::read_dir(w.base.join("state/promote-repair"))
+        .unwrap()
+        .flatten()
+        .find(|entry| entry.file_name().to_string_lossy().starts_with("repo-"))
+        .unwrap()
+        .path();
+    let mut state: Value = serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+    state["active"]["platform"] = json!(if cfg!(target_os = "linux") {
+        "macos"
+    } else {
+        "linux"
+    });
+    fs::write(&state_path, state.to_string()).unwrap();
+    let (status, incompatible) = w.promote(&["--merge"]);
+    assert_eq!(status, 1, "{incompatible}");
+    assert_eq!(
+        incompatible["repair"]["focused_check"],
+        "platform_unavailable"
+    );
+    assert!(incompatible["repair"]["first_corrected_candidate"].is_null());
+
+    fs::write(&state_path, b"invalid repair state").unwrap();
+    w.calls();
+    let (status, corrupt) = w.promote(&["--merge"]);
+    assert_ne!(status, 0, "{corrupt}");
+    assert!(
+        corrupt
+            .to_string()
+            .contains("invalid promotion repair state"),
+        "{corrupt}"
+    );
+    assert!(
+        w.calls()
+            .iter()
+            .all(|c| !matches!(c[1].as_str(), "create" | "close"))
+    );
 
     // Subcase B: two live sessions landed commits; neither touched blamed prepare.rs -> ambiguous.
     let w2 = World::new(false);
@@ -664,7 +765,7 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
         "headRefOid": sha2,
         "headRefName": format!("promote/{}", &sha2[..12]),
         "statusCheckRollup": [{
-            "name": "Linux", "status": "COMPLETED", "conclusion": "FAILURE",
+            "name": HOST_CHECK, "status": "COMPLETED", "conclusion": "FAILURE",
             "detailsUrl": "https://github.com/acme/shop/actions/runs/70/job/777"
         }]
     }]));
@@ -678,7 +779,32 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
             .contains("ambiguous"),
         "{res2}"
     );
-    assert_eq!(w2.messages().len(), 1);
+    assert!(w2.messages().is_empty());
+
+    // Replay with one unknown landing: the remaining attributed commit is
+    // unrelated, so it cannot make its session responsible for the batch.
+    let directory = w2.base.join("state/promote-repair");
+    for entry in fs::read_dir(&directory).unwrap().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("repo-") {
+            fs::remove_file(entry.path()).unwrap();
+        }
+    }
+    let path = directory.join("landings.json");
+    let mut attributions: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    attributions["entries"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| e["session"] != "codex.two");
+    fs::write(path, attributions.to_string()).unwrap();
+    let (_, incomplete) = w2.promote(&["--merge"]);
+    assert_eq!(incomplete["repair"]["routed_to"], "owner", "{incomplete}");
+    assert!(
+        incomplete["repair"]["fallback_reason"]
+            .as_str()
+            .unwrap()
+            .contains("no recorded")
+    );
+    assert!(w2.messages().is_empty());
 }
 
 #[test]
@@ -699,7 +825,7 @@ fn infrastructure_failures_and_superseded_heads_are_handled_separately() {
         "headRefOid": sha1,
         "headRefName": format!("promote/{}", &sha1[..12]),
         "statusCheckRollup": [{
-            "name": "Linux", "status": "COMPLETED", "conclusion": "FAILURE",
+            "name": HOST_CHECK, "status": "COMPLETED", "conclusion": "FAILURE",
             "detailsUrl": "https://github.com/acme/shop/actions/runs/80/job/888"
         }]
     }]));
@@ -749,7 +875,7 @@ fn infrastructure_failures_and_superseded_heads_are_handled_separately() {
         "headRefOid": bad,
         "headRefName": format!("promote/{}", &bad[..12]),
         "statusCheckRollup": [{
-            "name": "Linux", "status": "COMPLETED", "conclusion": "FAILURE",
+            "name": HOST_CHECK, "status": "COMPLETED", "conclusion": "FAILURE",
             "detailsUrl": "https://github.com/acme/shop/actions/runs/90/job/999"
         }]
     }]));

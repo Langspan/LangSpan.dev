@@ -1201,7 +1201,7 @@ pub fn promote(
         ..promotion.clone()
     };
     if total == 0 {
-        return Ok(reconcile_empty(
+        return reconcile_empty(
             state_dir,
             root,
             remote,
@@ -1213,7 +1213,7 @@ pub fn promote(
             dry_run,
             promotion,
             deadline,
-        ));
+        );
     }
     let (title, body) = text(
         onto,
@@ -1339,7 +1339,7 @@ fn reconcile_empty(
     dry_run: bool,
     mut outcome: Promotion,
     deadline: Instant,
-) -> Promotion {
+) -> Result<Promotion, crate::Error> {
     if !dry_run && head == tip {
         outcome.line =
             reconcile::merged_verdict(state_dir, root, remote, gh, repository, &outcome, deadline)
@@ -1349,10 +1349,10 @@ fn reconcile_empty(
                     })
                 });
         if matches!(outcome.line, Some(Line::Green)) {
-            outcome.repair = repair::record_green(state_dir, repository, onto, head);
+            outcome.repair = repair::record_green(state_dir, repository, onto, head)?;
         }
     }
-    outcome
+    Ok(outcome)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1380,14 +1380,13 @@ fn update_open(
     let decided = open.head_ref_oid == head && (failed || names.is_empty());
     let line = decided.then(|| record_line(state_dir, root, head, failed, deadline));
     let repair = if decided && failed {
-        repair::record_failure(repair_ctx, open, required.as_ref())
+        repair::record_failure(repair_ctx, open, required.as_ref())?
     } else if decided && !failed {
-        repair::record_green(state_dir, repository, &promotion.onto, head)
+        repair::record_green(state_dir, repository, &promotion.onto, head)?
+    } else if promotion.repair.is_some() {
+        promotion.repair.clone()
     } else {
-        promotion
-            .repair
-            .clone()
-            .or_else(|| repair::active_for_head(state_dir, repository, &promotion.onto, head))
+        repair::active_for_head(state_dir, repository, &promotion.onto, head)?
     };
     let done = |result| Promotion {
         line: line.clone(),
