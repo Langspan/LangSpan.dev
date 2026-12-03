@@ -506,8 +506,7 @@ emphasis.
 
 - A section rail with counts replaces the tab row, grouped into "Needs
   attention" (Refusals, Holds) and "Work".
-- Live opens on the first section with items, as the pull request already
-  does for a nonempty attention section.
+- Live opens on the Overview, as the pull request now does.
 - The detail pane ends with a "Next" line: what resolves the row, and the
   command that does it, which `c` copies. Live stays read-only; it never
   sends a message or changes state itself.
@@ -535,9 +534,9 @@ emphasis.
 
 ### Every Live screen
 
-Live today has six sections in this order: Refusals, Queue, Active holds,
-Agents, Workspaces and Activity (`SECTIONS` in `src/cli/live.rs`), and four
-modes: browse, filter, details and help. It refreshes every 2 seconds and
+Live has seven sections: Overview, which it opens on, then Refusals, Queue,
+Active holds, Agents, Workspaces and Activity (`SECTIONS` in
+`src/cli/live.rs`), and four modes: browse, filter, details and help. It refreshes every 2 seconds and
 marks data older than 6 seconds as stale. Each row is one text label
 (`Row { key, label }` in `src/dashboard/terminal.rs`). The wireframes below
 need a few typed fields per row (path, session, holder, time, state), so
@@ -571,6 +570,33 @@ All screens below are 100 columns wide unless marked.
 ──────────────────────────────────────────────────────────────────────────────────
  r retry now  ? keys  q quit
 ```
+
+#### 0 Overview
+
+Live opens here. The overview answers "does anything need me?" first, then
+"who is working?", then "what just happened?".
+
+```text
+◆ LangSpan Live   ~/src/acme/api · trunk                 ● coordinator · 2 agents
+──────────────────────────────────────────────────────────────────────────────────
+ › 0 Overview        │ Needs attention                                    2
+                     │   ✗ src/session.rs  codex 9c1e held by claude 3f2a  14:02
+ Needs attention     │   ◐ queue  claude 3f2a  3 commits · checking        14:05
+   1 Refusals     2  │
+   2 Queue        1  │ Agents                                             2
+   3 Holds        1  │   ● claude 3f2a  Claude Code  editing src/session.rs
+                     │   ● codex 9c1e   Codex        refused on src/session.rs
+ Work                │
+   4 Agents       2  │ Recent activity                                     
+   5 Workspaces   1  │   14:02:44  briefing delivered   claude 3f2a
+   6 Activity        │   14:02:31  refused              codex 9c1e
+                     │   14:02:12  edit admitted        claude 3f2a
+──────────────────────────────────────────────────────────────────────────────────
+ 0-6 section  ↑↓ select  enter open  ? keys  q quit
+```
+
+When nothing needs attention, that block reads `Nothing needs you. 2 agents
+working.` in green, so a calm state is visible at a glance.
 
 #### 1 Refusals
 
@@ -716,6 +742,7 @@ the two ways out of Live that exist today.
 
 ```text
 ┌ Keys ───────────────────────────────────────────────┐
+│  0          overview                                │
 │  1-6        jump to a section                       │
 │  tab ⇧tab   next or previous section                │
 │  ↑↓  jk     move                                    │
@@ -780,7 +807,7 @@ on the current screen, in dim text, with the Enter action named.
 | `q` or `ctrl-c` | Leave (setup saves progress first) |
 | `?` | Show every key for this screen |
 | `/` | Filter (Live) |
-| `1` to `6` | Jump to a Live section |
+| `0` to `6` | Jump to a Live section; `0` is the overview |
 | `r` | Retry the coordinator now (Live) |
 | `c` | Copy the shown command |
 | `d` | Show the exact edits (review step) |
