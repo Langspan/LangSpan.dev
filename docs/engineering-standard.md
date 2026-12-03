@@ -58,6 +58,27 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 
 A reviewer checks whether a new viewer can explain what happened, why it mattered and which evidence supports the ending. Label simulated inputs. [Tuan Le’s original framework](https://x.com/tuanle/status/2127094045239566601).
 
+## Verification integrity
+
+The implementing agent cannot decide alone what counts as correct. Before a rewrite, record the baseline revision, supported behavior, workloads and acceptance criteria. The objective is to make a substantial rewrite independently verifiable while people concentrate on the contracts and remaining risks.
+
+| Principle | What to do and what the reviewer checks | Evidence to inspect |
+| --- | --- | --- |
+| Independent test oracle | Derive expected results from a reviewed contract, retained observations or a separately implemented reference. Record who established the expectation and at which revision. | Convention: a reviewer traces the expectation to a source independent of the candidate. |
+| Characterization testing | Capture externally visible results on the unchanged revision before refactoring or optimizing. Identify known defects separately so a recorded bug cannot silently become a requirement. | Replay the recorded baseline with `crates/langspan-core/tests/replay.rs` for core state changes. |
+| Differential testing | Replay identical inputs, clocks, seeds and schedules against baseline and candidate. Retain both outputs and explain each difference before acceptance. | Compare ordered decisions using `crates/langspan-core/tests/decision_golden.rs`. |
+| Property-based testing | Generate inputs and interleavings for a stated invariant. Record the generator, seed, schedule bound, case count and minimized counterexample so someone else can replay it. | Replay minimized inputs with their original generator in `tests/parser_properties.rs` for parser changes. |
+| Mutation testing | Inject a representative wrong decision or state transition. Confirm that the intended assertion fails for that defect. Record surviving and equivalent mutants separately. | Convention: a reviewer checks the mutant changes the intended behavior and reproduces the failing assertion. |
+| Test integrity | Preserve assertions, cases, expected values, failure reporting and the set of checks that actually run. Reject changes that weaken or suppress a check to turn a failing result green. | Convention: a reviewer checks disputed assertion changes against the authorized contract and the old failing input. |
+| Oracle independence | Identify shared parsers, transition code and assumptions. Two agreeing implementations can share a defect. Challenge agreement with a hand-derived vector or independently observed outcome. | Convention: a reviewer traces common dependencies and chooses an observation outside them. |
+| Continuous regression detection | Compare successive candidate trees with retained correctness and performance baselines under the same conditions. Keep failures, timeouts and sample counts alongside timing distributions. | For storage correctness, rerun `tests/store_invariants.rs` alongside the retained workload. |
+| Disposable implementations | Discard a candidate that misses correctness, performance or complexity criteria after the agreed budget. Keep its evidence and counterexamples for the next attempt. | Convention: the reviewer weighs complexity against the stated budget and inspects the recorded rejection. |
+| Protected acceptance criteria | Version behavioral contracts and their reference evidence. While LangSpan has one maintainer, the owner can authorize an intentional change to either. Record the affected revision and the intended difference. | Convention: the owner judges whether the new behavior is intended. Separate GitHub reviewer approval is a future step once another maintainer is available. |
+
+For a large rewrite, aim to exercise millions of relevant inputs and schedules within the authorized budget. Report actual counts, bounds and coverage. Retain every distinct counterexample and its replay input. Track defects that escape to integration or release alongside the versions and workloads examined. Accept a candidate when it meets the frozen contract and demonstrates the intended improvement.
+
+Fuzzing finds new inputs, differential testing compares outputs, and mutation testing measures whether tests detect defects. Use them together. Report mutations as killed, surviving, equivalent, timed out or inconclusive; an equivalent mutant is not a gap in the tests. For Rust, the candidate tools are `proptest` (already a dependency), cargo-fuzz (used by `fuzz/`), cargo-mutants and Loom. Run fault injection and mutations in a disposable copy, never in the shared checkout. Don't add a dependency only because this page names a technique; follow [dependencies and supply chain](engineering.md#dependencies-and-supply-chain).
+
 ## Standards are enforced in CI
 
 A rule that matters has a check: a test, a lint or a script that CI runs. A
@@ -123,25 +144,6 @@ Apply these to changes in setup, Live, the CLI and demonstrations. Review the ch
 - **Causal storytelling.** For one actual refusal or recovery, show what happened, why it mattered, how it resolved and what the user can do next. Label any outcome still unknown.
 - **Purposeful motion.** Name the state transition each animation communicates. Omit decorative motion. Try the next action while motion is playing and again with motion disabled. Input must respond immediately in both modes, and the state change must remain legible without animation.
 - **Authentic demonstrations.** Record the actual product, build and command. Label replayed or simulated inputs where they appear. A reviewer compares the recording with the retained run before publication.
-
-## Verification integrity
-
-The agent that writes a change must not be the only judge of whether it passes. A green run on tests the candidate edited is not independent assurance. Apply these principles to tests, golden files, benchmarks and the checks that gate a landing.
-
-| Principle | Meaning and application to LangSpan | Acceptance criterion |
-| --- | --- | --- |
-| Independent test oracle | Take the expected result from something the candidate can't change: a documented contract, a reference revision, an independent model or an example a person approved. Never set it to whatever the new code returns. | Record where each expected value came from. The byte vectors that `tests/outcome_vectors.rs` checks change only through `LANGSPAN_UPDATE_GOLDEN=1` and a reviewed diff. |
-| Characterization testing | Before a refactor or rewrite that keeps behavior, record what the old code does on representative inputs. This captures what the code does, not what it ought to do. | Run the old revision, keep its outputs and review each difference on the candidate. Use the vectors that `tests/protocol.rs` checks for wire behavior. |
-| Differential testing | Run the reference and the candidate on the same inputs and compare. Keep mismatches and refused cases; a refused case is not a pass. Normalize only fields the contract allows to vary. | Convention: no shared differential harness exists. Record the inputs, both revisions and the counts of same, refused and different results, and classify every difference. |
-| Property-based testing | Generate inputs and schedules to test a general property, such as "a retry never produces a second durable effect". | Report the property, seed, case count and any minimized counterexample. Existing suites: `tests/parser_properties.rs` and `crates/langspan-core/tests/properties.rs`. |
-| Mutation testing | Break the guarded code on purpose to see whether a test notices. Passing tests and line coverage don't show that a test detects anything. | Convention: no mutation tool runs in CI. For a critical path, break the guard once in a scratch copy and record the test that fails. Report killed, surviving and equivalent mutations separately. |
-| Test integrity | Never weaken an assertion, delete a case, change an expected value or hide a failure to get a green run. Fix the code. Justify a deliberate contract change on its own. | Convention: a reviewer reads every changed test and expected value against the base revision. A changed golden file states its reason in the pull request. |
-| Oracle independence | Two implementations that share faulty logic can agree and both be wrong. Agreement is evidence, not proof. | Convention: no tool finds shared logic. Name what the reference and the candidate share, inject a fault there and check that something still catches it. |
-| Continuous regression detection | Compare each candidate with a retained baseline under the same workload, not only the final version. | Keep one row per run, failed runs included, as `benchmarks/hot-path/bench.py` does. CI names a test that passes only on retry in the issue "Flaky tests seen on main", configured in `.github/workflows/check.yml`. |
-| Disposable implementations | Reject a candidate that misses its correctness, complexity or performance threshold, however much work it took. Keep the reference. | Convention: thresholds are judged per change. Set them before building, and record each rejected candidate and why. |
-| Protected acceptance criteria | Changes to golden contracts, critical invariants, the regression corpus or the verification policy need review by someone other than their author. Ordinary new tests go through ordinary review. | Convention: only GitHub branch protection can enforce this. Local deny rules and stop hooks give feedback but are not a security boundary. CODEOWNERS alone is not enough without required review, and CI that runs the candidate's own edited checks is not independent. Verify the effective protection before relying on it. |
-
-Fuzzing finds new inputs, differential testing compares outputs, and mutation testing measures whether tests detect defects. Use them together. Report mutations as killed, surviving, equivalent, timed out or inconclusive; an equivalent mutant is not a gap in the tests. For Rust, the candidate tools are `proptest` (already a dependency), cargo-fuzz (used by `fuzz/`), cargo-mutants and Loom. Run fault injection and mutations in a disposable copy, never in the shared checkout. Don't add a dependency only because this page names a technique; follow [dependencies and supply chain](engineering.md#dependencies-and-supply-chain).
 
 ## Interaction design
 

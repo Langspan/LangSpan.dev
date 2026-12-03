@@ -73,8 +73,7 @@ criteria and REV-005 Evidence-bound verification.
 
 - Stop and report "inconclusive" when counts are missing or zero; don't call
   it green.
-- Escalate a change to a protected check, a golden contract or the CI
-  workflows for review by someone other than its author.
+- Ask the project owner to authorize intentional changes to protected checks, golden contracts or CI. During solo maintenance, record the owner’s decision and the independent baseline result.
 
 ## Failure modes
 

@@ -974,6 +974,7 @@ mod tests {
                 removed,
             }),
             partial: false,
+            adopted_from: None,
         };
         let live: BTreeSet<String> = ["s-live".to_owned()].into_iter().collect();
         // Live session did NOT remove `key`: not owned.

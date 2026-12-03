@@ -12,9 +12,70 @@ const MAX_EVERY_S: u64 = 3600;
 /// The most agents one dispatcher keeps working.
 const MAX_AGENTS: u64 = 64;
 
+/// Routes `langspan dispatch ...` subcommands.
+pub(crate) fn dispatch(
+    state_dir: &std::path::Path,
+    rest: &[&str],
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    match rest {
+        ["run"] => run(state_dir, options, json),
+        ["status"] => status(state_dir, options, json),
+        ["worker-commit", action @ ("enable" | "disable" | "status")] => {
+            worker_commit(state_dir, action, &[], options, json)
+        }
+        ["worker-commit", "request", extra_paths @ ..] => {
+            worker_commit(state_dir, "request", extra_paths, options, json)
+        }
+        _ => Err(
+            "usage: langspan dispatch run|status, dispatch worker-commit enable|disable|status [--root DIR] [--branch BRANCH], or dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]..."
+                .into(),
+        ),
+    }
+}
+
+/// `dispatch worker-commit enable|disable|status|request`.
+fn worker_commit(
+    state_dir: &std::path::Path,
+    action: &str,
+    extra_paths: &[&str],
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let (root, branch, request_id, message, mut paths) = if action == "request" {
+        let request_id = options.remove("--request-id");
+        let message = options.remove("--message");
+        let mut paths: Vec<String> = options
+            .remove("--path")
+            .map(|joined| joined.split('\n').map(str::to_owned).collect())
+            .unwrap_or_default();
+        paths.extend(extra_paths.iter().map(|p| (*p).to_owned()));
+        (None, None, request_id, message, paths)
+    } else {
+        let root = options.remove("--root").map(PathBuf::from);
+        let branch = options.remove("--branch");
+        (root, branch, None, None, Vec::new())
+    };
+    no_unused_options(options)?;
+    let (code, out) = dispatch::worker_commit(
+        state_dir,
+        action,
+        root.as_deref(),
+        branch.as_deref(),
+        request_id.as_deref(),
+        message.as_deref(),
+        &paths,
+        json,
+    )?;
+    paths.clear();
+    println!("{out}");
+    Ok(code)
+}
+
 /// `dispatch run`: one pass with `--once` or `--dry-run`, else a pass every
 /// `--every-s` seconds until stopped.
-pub(crate) fn run(
+fn run(
     state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
@@ -40,15 +101,36 @@ pub(crate) fn run(
     } else {
         Some(dispatch::lock(state_dir)?)
     };
-    let mut children: Vec<Child> = Vec::new();
+    type ActiveWorker = (Child, Option<Box<dyn FnOnce() -> Vec<String> + Send>>);
+    let mut children: Vec<ActiveWorker> = Vec::new();
     loop {
-        children.retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+        children.retain_mut(|(child, cleanup)| match child.try_wait() {
+            Ok(None) => true,
+            _ => {
+                if let Some(finish) = cleanup.take() {
+                    let _ = finish();
+                }
+                false
+            }
+        });
         if !dry_run && !granted(state_dir)? {
             eprintln!("{}", off(state_dir));
         } else {
             match dispatch::pass(&setup, dry_run) {
-                Ok((pass, started)) => {
-                    children.extend(started);
+                Ok((mut pass, mut started)) => {
+                    if once {
+                        for (index, (child, cleanup)) in started.iter_mut().enumerate() {
+                            if let Some(finish) = cleanup.take() {
+                                let _ = child.wait();
+                                let commits = finish();
+                                if let Some(record) = pass.started.get_mut(index) {
+                                    record.commits = commits;
+                                }
+                            }
+                        }
+                    } else {
+                        children.extend(started);
+                    }
                     print(&pass, dry_run, json)?;
                 }
                 // A pass that cannot read what it needs starts nothing; the
@@ -171,7 +253,7 @@ fn print(pass: &Pass, dry_run: bool, json: bool) -> Result<(), langspan::Error> 
 
 /// `dispatch status`: the switch, the loop holding the lock, and the agents
 /// started here whose host still runs.
-pub(crate) fn status(
+fn status(
     state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
     json: bool,

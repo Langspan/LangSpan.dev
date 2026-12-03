@@ -1,0 +1,32 @@
+name: Frozen core decisions
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  decisions:
+    name: Frozen core decisions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Compare the candidate core with the base revision's decisions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          runner_ref="$BASE_SHA"
+          if ! git cat-file -e "$runner_ref:scripts/frozen-decision-oracle.sh"; then
+            # The first promotion to main has the vectors but predates the runner.
+            runner_ref=6ad34918d9b34998cc4048cb89441314807294f5
+            git fetch --no-tags --depth=1 origin "$runner_ref"
+          fi
+          ORACLE_RUNNER=$(mktemp)
+          trap 'rm -f "$ORACLE_RUNNER"' EXIT
+          git show "$runner_ref:scripts/frozen-decision-oracle.sh" > "$ORACLE_RUNNER"
+          bash "$ORACLE_RUNNER" "$BASE_SHA" "$HEAD_SHA"
