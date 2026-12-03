@@ -11,8 +11,8 @@ use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, List, ListItem, ListState, Paragraph},
+    text::{Line, Span, Text},
+    widgets::{Block, BorderType, List, ListItem, ListState, Padding, Paragraph},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -46,6 +46,27 @@ const EMPTY: [&str; 7] = [
 ];
 const CORAL: Color = Color::Rgb(216, 120, 89);
 const SLATE: Color = Color::Rgb(161, 161, 170);
+/// Where the section rail starts: wide enough for a rail and a readable list.
+const RAIL: u16 = 100;
+/// Section names short enough for one row of tabs at 80 columns.
+const TABS: [&str; 7] = [
+    "Overview",
+    "Refusals",
+    "Queue",
+    "Holds",
+    "Agents",
+    "Workspaces",
+    "Activity",
+];
+const HEADINGS: [&str; 7] = [
+    "",
+    "Recent write refusals",
+    "Landing queue",
+    "Active write holders",
+    "Agents",
+    "Workspaces",
+    "Recent activity",
+];
 
 fn sections(live: &Live) -> [&[Row]; 6] {
     [
@@ -278,124 +299,232 @@ impl View {
         false
     }
 
+    fn tones(&self) -> Tones {
+        let paint = |color: Color| {
+            if self.colors {
+                Style::new().fg(color)
+            } else {
+                Style::new()
+            }
+        };
+        Tones {
+            accent: paint(CORAL),
+            muted: if self.colors {
+                Style::new().fg(SLATE)
+            } else {
+                Style::new()
+            },
+            good: paint(Color::Green),
+            warn: paint(Color::Yellow),
+            bad: paint(Color::Red),
+        }
+    }
+
+    /// The count a section shows in the rail and tabs.
+    fn count(&self, section: usize) -> Option<usize> {
+        let data = self.data.as_ref()?;
+        Some(if section == 0 {
+            data.blocked_writes.len() + data.held_writes.len() + data.landing_queue.len()
+        } else {
+            sections(data)[section - 1].len()
+        })
+    }
+
     fn draw(&mut self, frame: &mut Frame<'_>) {
         let area = frame.area();
         if area.width < 18 || area.height < 5 {
             frame.render_widget(Paragraph::new("LangSpan Live\nResize · q quits"), area);
             return;
         }
-        let [title, tabs, status, body, footer] = Layout::vertical([
+        let t = self.tones();
+        let rail = area.width >= RAIL;
+        let [header, tabs, body, footer] = Layout::vertical([
             Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(if rail { 0 } else { 1 }),
             Constraint::Min(1),
             Constraint::Length(1),
         ])
         .areas(area);
-        let accent = if self.colors {
-            Style::new().fg(CORAL)
+        self.draw_header(frame, header, &t);
+        let body = if rail {
+            let [side, main] =
+                Layout::horizontal([Constraint::Length(24), Constraint::Min(1)]).areas(body);
+            self.draw_rail(frame, side, &t);
+            main
         } else {
-            Style::new()
+            self.draw_tabs(frame, tabs, &t);
+            body
         };
-        let muted = if self.colors {
-            Style::new().fg(SLATE)
-        } else {
-            Style::new()
-        };
-        let mut heading = vec![Span::styled("LangSpan Live", accent.bold())];
-        if let Some(data) = &self.data {
-            if area.width >= 34 {
-                heading.push(Span::raw(format!(
-                    "   {} active agents",
-                    data.active_agents
-                )));
-            }
-            if area.width >= 56 {
-                heading.push(Span::raw(format!(
-                    " · {} active holds · Queue {}",
-                    data.held_writes.len(),
-                    data.landing_queue.len()
-                )));
-            }
-            if area.width >= 80 {
-                heading.push(Span::raw(format!(" · Generation {}", data.generation)));
-            }
-        }
-        frame.render_widget(Line::from(heading), title);
-        let mut labels = Vec::new();
-        if area.width < 70 {
-            labels.push(Span::styled(
-                format!(
-                    "‹ {} / {}  {} ›",
-                    self.section + 1,
-                    SECTIONS.len(),
-                    SECTIONS[self.section]
-                ),
-                Style::new().reversed(),
-            ));
-        } else {
-            for (index, name) in SECTIONS.iter().enumerate() {
-                let style = if index == self.section {
-                    accent.reversed()
-                } else {
-                    muted
-                };
-                labels.push(Span::styled(
-                    if area.width < 90 {
-                        format!(" {name} ")
-                    } else {
-                        format!(" {index} {name} ")
-                    },
-                    style,
-                ));
-            }
-        }
-        frame.render_widget(Line::from(labels), tabs);
-        frame.render_widget(
-            Paragraph::new(self.status(Instant::now())).style(muted),
-            status,
-        );
         self.page = usize::from(body.height.saturating_sub(2).max(1));
-        let hints = match &self.mode {
+        let hints: &[(&str, &str)] = match &self.mode {
             Mode::Help => {
-                self.reading(frame, body, "Help", HELP);
-                "Esc back · ↑↓ scroll · q quit".to_owned()
+                // Keys in an aligned column, so the list scans like a table.
+                let width = HELP
+                    .lines()
+                    .filter_map(|l| l.split_once("  "))
+                    .map(|(k, _)| k.chars().count())
+                    .max()
+                    .unwrap_or(0);
+                let table = HELP
+                    .lines()
+                    .map(|l| match l.split_once("  ") {
+                        Some((key, what)) => format!("{key:<width$}   {what}"),
+                        None => l.to_owned(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.reading(frame, body, "Keys", &table);
+                &[("esc", "back"), ("↑↓", "scroll"), ("q", "quit")]
             }
             Mode::Details(detail) => {
-                let detail = detail.clone();
+                let detail = detail.replace(" · ", "\n");
                 self.reading(frame, body, SECTIONS[self.section], &detail);
-                "Esc back · ↑↓ scroll · q quit".to_owned()
+                &[("esc", "back"), ("↑↓", "scroll"), ("q", "quit")]
             }
             Mode::Browse | Mode::Filter => {
-                if area.width >= 110 && !self.rows().is_empty() {
+                if body.width >= 88 && !self.rows().is_empty() {
                     let [list, detail] = Layout::horizontal([
-                        Constraint::Percentage(55),
-                        Constraint::Percentage(45),
+                        Constraint::Percentage(58),
+                        Constraint::Percentage(42),
                     ])
+                    .spacing(1)
                     .areas(body);
-                    self.draw_list(frame, list);
+                    self.draw_list(frame, list, &t);
                     if let Some((_, row)) = self.rows().get(self.selection) {
-                        let block = Block::bordered().title("Details");
-                        let lines = wrap_details(&row.label, block.inner(detail).width.max(1));
+                        let block = panel(" Details ", &t);
+                        let width = block.inner(detail).width.max(1);
+                        let lines = wrap_details(&row.label.replace(" · ", "\n"), width);
                         frame.render_widget(Paragraph::new(lines).block(block), detail);
                     }
                 } else {
-                    self.draw_list(frame, body);
+                    self.draw_list(frame, body, &t);
                 }
                 if matches!(self.mode, Mode::Filter) {
-                    format!("Filter: {}▏", self.filter)
+                    &[("type", "to filter"), ("enter", "keep"), ("esc", "clear")]
                 } else if area.width < 54 {
-                    "Tab section · ? keys · q quit".into()
+                    &[("tab", "section"), ("?", "keys"), ("q", "quit")]
                 } else {
-                    "Tab section · ↑↓ select · Enter details · / filter · ? keys · q quit".into()
+                    &[
+                        ("0-6", "section"),
+                        ("↑↓", "select"),
+                        ("enter", "details"),
+                        ("/", "filter"),
+                        ("?", "keys"),
+                        ("q", "quit"),
+                    ]
                 }
             }
         };
-        frame.render_widget(Paragraph::new(hints), footer);
+        let mut spans = vec![Span::raw(" ")];
+        for (key, what) in hints {
+            spans.push(Span::styled(*key, Style::new().bold()));
+            spans.push(Span::styled(format!(" {what}   "), t.muted));
+        }
+        if matches!(self.mode, Mode::Filter) {
+            spans.push(Span::styled(format!("/{}▏", self.filter), t.accent));
+        }
+        frame.render_widget(Line::from(spans), footer);
+    }
+
+    fn draw_header(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
+        frame.render_widget(
+            Line::from(vec![
+                Span::styled(" ◆ ", t.accent),
+                Span::styled("LangSpan Live", Style::new().bold()),
+            ]),
+            area,
+        );
+        let status = self.status(Instant::now());
+        let (mark, tone) = if status == "Live" {
+            ("●", t.good)
+        } else if self.updated.is_none() && self.error.is_some() {
+            ("✗", t.bad)
+        } else {
+            ("◌", t.warn)
+        };
+        let mut right = vec![
+            Span::styled(format!("{mark} "), tone),
+            Span::styled(status.to_lowercase(), tone),
+        ];
+        if let Some(data) = &self.data
+            && area.width >= 60
+        {
+            right.push(Span::styled(
+                format!(
+                    "  ·  {} agents  ·  {} holds  ·  queue {} ",
+                    data.active_agents,
+                    data.held_writes.len(),
+                    data.landing_queue.len()
+                ),
+                t.muted,
+            ));
+        }
+        if area.width >= 40 {
+            frame.render_widget(Line::from(right).right_aligned(), area);
+        }
+    }
+
+    fn draw_rail(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
+        let mut lines = vec![Line::raw("")];
+        for (index, name) in SECTIONS.iter().enumerate() {
+            if index == 1 {
+                lines.push(Line::raw(""));
+                lines.push(Line::styled("  Needs attention", t.muted));
+            } else if index == 4 {
+                lines.push(Line::raw(""));
+                lines.push(Line::styled("  Work", t.muted));
+            }
+            let current = index == self.section;
+            let count = self
+                .count(index)
+                .filter(|n| *n > 0)
+                .map(|n| n.to_string())
+                .unwrap_or_default();
+            let pointer = if current { "›" } else { " " };
+            let style = if current {
+                t.accent.bold()
+            } else {
+                Style::new()
+            };
+            lines.push(Line::from(vec![
+                Span::styled(format!(" {pointer} "), t.accent),
+                Span::styled(format!("{index} "), t.muted),
+                Span::styled(format!("{name:<14}"), style),
+                Span::styled(format!("{count:>3}"), if current { style } else { t.muted }),
+            ]));
+        }
+        frame.render_widget(Paragraph::new(lines), area);
+    }
+
+    fn draw_tabs(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
+        let mut labels = Vec::new();
+        if area.width < 70 {
+            labels.push(Span::styled(
+                format!(" ‹ {} {} ›", self.section, SECTIONS[self.section]),
+                t.accent.bold(),
+            ));
+        } else {
+            labels.push(Span::raw(" "));
+            for (index, name) in TABS.iter().enumerate() {
+                let label = match self.count(index).filter(|n| *n > 0 && index > 0) {
+                    Some(n) if area.width >= 96 => format!("{index} {name} {n}"),
+                    _ => format!("{index} {name}"),
+                };
+                let style = if index == self.section {
+                    t.accent.bold().underlined()
+                } else {
+                    t.muted
+                };
+                labels.push(Span::styled(label, style));
+                labels.push(Span::raw("  "));
+            }
+        }
+        frame.render_widget(Line::from(labels), area);
     }
 
     fn reading(&mut self, frame: &mut Frame<'_>, area: Rect, label: &str, text: &str) {
-        let block = Block::bordered().title(label);
+        let t = self.tones();
+        let block = panel(&format!(" {label} "), &t);
         let inside = block.inner(area);
         frame.render_widget(block, area);
         let lines = wrap_details(text, inside.width.max(1));
@@ -405,29 +534,37 @@ impl View {
         frame.render_widget(paragraph.scroll((self.scroll, 0)), inside);
     }
 
-    fn draw_list(&mut self, frame: &mut Frame<'_>, body: Rect) {
+    fn draw_list(&mut self, frame: &mut Frame<'_>, body: Rect, t: &Tones) {
         let mut state = std::mem::take(&mut self.list);
         let rows = self.rows();
         let title = if self.filter.is_empty() {
-            format!("{} ({})", SECTIONS[self.section], rows.len())
+            format!(" {} ", SECTIONS[self.section])
         } else {
             format!(
-                "{} ({}) · Filter: {}",
+                " {} · {} matching “{}” ",
                 SECTIONS[self.section],
                 rows.len(),
                 self.filter
             )
         };
-        let block = Block::bordered().title(title);
+        let block = panel(&title, t);
         if rows.is_empty() {
-            let empty = if self.data.is_none() {
-                "Waiting for coordinator data"
+            let mut lines = vec![Line::raw("")];
+            if let (None, Some(error)) = (&self.data, &self.error) {
+                lines.push(Line::styled(" ✗ The coordinator is not reachable.", t.bad));
+                lines.push(Line::styled(format!("   {error}"), t.muted));
+                lines.push(Line::raw(""));
+                lines.push(Line::raw("   Start it:     langspan daemon"));
+                lines.push(Line::raw("   Find out why: langspan doctor"));
+            } else if self.data.is_none() {
+                lines.push(Line::styled(" ◌ Waiting for coordinator data", t.muted));
             } else if self.filter.is_empty() {
-                EMPTY[self.section]
+                lines.push(Line::raw(format!(" {}", EMPTY[self.section])));
+                lines.push(Line::styled(format!(" {}", TEACH[self.section]), t.muted));
             } else {
-                "No matches"
-            };
-            frame.render_widget(Paragraph::new(empty).block(block), body);
+                lines.push(Line::raw(" No matches"));
+            }
+            frame.render_widget(Paragraph::new(lines).block(block), body);
         } else {
             let flash = self.animate
                 && self
@@ -437,45 +574,78 @@ impl View {
             let mut previous_group = 0;
             for (i, (group, row)) in rows.into_iter().enumerate() {
                 if self.section == 0 && previous_group != group {
-                    let headings = [
-                        "",
-                        "Recent write refusals",
-                        "Landing queue",
-                        "Active write holders",
-                        "Agents",
-                        "Workspaces",
-                        "Recent activity",
-                    ];
-                    let heading = Style::new().bold();
-                    let heading = if self.colors {
-                        heading.fg(SLATE)
-                    } else {
-                        heading
-                    };
-                    items.push(ListItem::new(Span::styled(headings[group], heading)));
+                    if previous_group != 0 {
+                        items.push(ListItem::new(""));
+                    }
+                    let count = self.count(group).unwrap_or(0);
+                    items.push(ListItem::new(Line::from(vec![
+                        Span::styled(HEADINGS[group], t.accent.bold()),
+                        Span::styled(format!("  {count}"), t.muted),
+                    ])));
                 }
                 previous_group = group;
                 if i == self.selection {
                     state.select(Some(items.len()));
                 }
-                let item = ListItem::new(row.label.as_str());
+                // The subject on the first line, the details dimmed under it.
+                let item = match row.label.split_once(" · ") {
+                    Some((subject, rest)) => ListItem::new(Text::from(vec![
+                        Line::raw(subject.to_owned()),
+                        Line::styled(format!("  {rest}"), t.muted),
+                    ])),
+                    None => ListItem::new(row.label.as_str()),
+                };
                 items.push(
                     if flash && self.changed.contains(&(group, row.key.clone())) {
-                        item.style(Style::new().fg(CORAL).bold())
+                        item.style(t.accent.bold())
                     } else {
                         item
                     },
                 );
             }
+            let highlight = if self.colors {
+                Style::new().bold()
+            } else {
+                Style::new().add_modifier(Modifier::REVERSED)
+            };
             let list = List::new(items)
                 .block(block)
-                .highlight_symbol("› ")
-                .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+                .highlight_symbol(Span::styled("› ", t.accent))
+                .highlight_spacing(ratatui::widgets::HighlightSpacing::Always)
+                .highlight_style(highlight);
             frame.render_stateful_widget(list, body, &mut state);
         }
         self.list = state;
     }
 }
+
+struct Tones {
+    accent: Style,
+    muted: Style,
+    good: Style,
+    warn: Style,
+    bad: Style,
+}
+
+/// A rounded panel with a quiet border, so content carries the weight.
+fn panel<'a>(title: &str, t: &Tones) -> Block<'a> {
+    Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(t.muted)
+        .padding(Padding::horizontal(1))
+        .title(Span::styled(title.to_owned(), Style::new().bold()))
+}
+
+/// One line under each empty section: what would appear there, and when.
+const TEACH: [&str; 7] = [
+    "Refusals, holds and landings appear here as agents work.",
+    "When two agents edit the same lines, the second is refused here with the name of the first.",
+    "Commits waiting for their turn to land on the integration branch appear here.",
+    "A file appears here while an agent holds it for an edit it has not saved.",
+    "Agent sessions appear after their first hook in this checkout.",
+    "A checkout appears after an agent starts a session in it.",
+    "Edits, briefings and landings appear here as they happen.",
+];
 
 fn wrap_details(text: &str, width: u16) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
@@ -610,7 +780,6 @@ mod tests {
 
     fn snapshot(holders: &[(&str, &str)]) -> Live {
         Live {
-            generation: 3,
             active_agents: 2,
             agents: vec![],
             workspaces: vec![],
@@ -676,11 +845,11 @@ mod tests {
         let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
         for text in [
             "Recent write refusals",
-            "guide.txt · held by writer",
+            "held by writer · reviewer refused",
             "Landing queue",
             "Queued change",
             "Agents",
-            "writer · updating guide",
+            "updating guide",
             "Recent activity",
             "Session started",
         ] {

@@ -25,7 +25,6 @@ impl Row {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Live {
-    pub(crate) generation: u64,
     pub(crate) active_agents: u32,
     pub(crate) agents: Vec<Row>,
     pub(crate) workspaces: Vec<Row>,
@@ -100,6 +99,8 @@ impl Reader {
             additions.append(&mut page.events);
         }
         hide_snapshot_ignored(&snapshot, &mut additions);
+        // Keep the window for events people read; heartbeats would fill it.
+        additions.retain(|e| e.kind != "session_liveness_observed");
         if start > self.after {
             self.events.clear();
         }
@@ -110,6 +111,37 @@ impl Reader {
 
         Ok(project(&snapshot, &self.events))
     }
+}
+
+/// A session as people read it: the host and the first 8 characters of its ID,
+/// the same form the agents list uses.
+fn who(session: &str) -> String {
+    match session.split_once('.') {
+        Some((host, id)) => format!("{host} {}", id.chars().take(8).collect::<String>()),
+        None => session.chars().take(24).collect(),
+    }
+}
+
+/// A refusal as people scan it: the file, who was refused, who holds it.
+fn refusal(
+    e: &DashboardEvent,
+    session: Option<String>,
+    reason: langspan_core::RefusalKind,
+) -> String {
+    let mut brief = e.paths.first().map_or("Write", String::as_str).to_owned();
+    if let Some(session) = session {
+        brief.push_str(&format!(" · {session} refused"));
+    }
+    if let Some(peer) = &e.peer_session_id {
+        let role = if reason == langspan_core::RefusalKind::Conflict {
+            "held by"
+        } else {
+            "peer"
+        };
+        brief.push_str(&format!(" · {role} {}", who(peer)));
+    }
+    brief.push_str(&format!(" · {}", reason.name().replace('_', " ")));
+    brief
 }
 
 fn project(snapshot: &langspan_core::Dashboard, events: &[DashboardEvent]) -> Live {
@@ -128,9 +160,13 @@ fn project(snapshot: &langspan_core::Dashboard, events: &[DashboardEvent]) -> Li
                 langspan_core::AgentState::EarlierRun => "earlier run",
             };
             let mut row = format!("{} {} · {}", a.host, a.session, status);
+            let branch = a
+                .branch_ref
+                .as_deref()
+                .map(|b| b.trim_start_matches("refs/heads/").to_owned());
             for detail in [
                 a.machine.as_ref(),
-                a.branch_ref.as_ref(),
+                branch.as_ref(),
                 a.task.as_ref().or(a.intent.as_ref()),
                 a.editing.first(),
             ]
@@ -167,7 +203,12 @@ fn project(snapshot: &langspan_core::Dashboard, events: &[DashboardEvent]) -> Li
         .map(|e| {
             Row::new(
                 format!("{:?}", (&e.workspace_id, &e.path, &e.session_id)),
-                format!("{} · held by {}", e.path, e.session_id),
+                format!(
+                    "{} · held by {} · {}s left",
+                    e.path,
+                    who(&e.session_id),
+                    e.expires_in_ms / 1000
+                ),
             )
         })
         .collect();
@@ -179,7 +220,10 @@ fn project(snapshot: &langspan_core::Dashboard, events: &[DashboardEvent]) -> Li
                 format!(
                     "{} · turn held by {}",
                     target.onto,
-                    target.holder_session.as_deref().unwrap_or("terminal")
+                    target
+                        .holder_session
+                        .as_deref()
+                        .map_or("terminal".into(), who)
                 ),
             ));
         }
@@ -190,7 +234,7 @@ fn project(snapshot: &langspan_core::Dashboard, events: &[DashboardEvent]) -> Li
                     "{} · waiting #{} · {}",
                     target.onto,
                     waiter.position,
-                    waiter.session_id.as_deref().unwrap_or("terminal")
+                    waiter.session_id.as_deref().map_or("terminal".into(), who)
                 ),
             ));
         }
@@ -198,12 +242,17 @@ fn project(snapshot: &langspan_core::Dashboard, events: &[DashboardEvent]) -> Li
     let mut activity = Vec::new();
     let mut blocked_writes = Vec::new();
     for e in events.iter().rev() {
-        let mut label = format!("#{}  {}", e.seq, e.kind.replace('_', " "));
+        // Heartbeats say a session is alive; the agents list already shows that.
+        if e.kind == "session_liveness_observed" {
+            continue;
+        }
+        let mut label = e.kind.replace('_', " ");
         if let Some(kind) = e.refusal {
             label.push_str(" · ");
             label.push_str(&kind.name().replace('_', " "));
         }
-        for detail in [e.session_id.as_ref(), e.tool.as_ref(), e.paths.first()]
+        let session = e.session_id.as_deref().map(who);
+        for detail in [session.as_ref(), e.tool.as_ref(), e.paths.first()]
             .into_iter()
             .flatten()
         {
@@ -216,34 +265,16 @@ fn project(snapshot: &langspan_core::Dashboard, events: &[DashboardEvent]) -> Li
             } else {
                 " · peer "
             });
-            label.push_str(peer);
+            label.push_str(&who(peer));
         }
+        label.push_str(&format!(" · #{}", e.seq));
         let row = Row::new(e.seq.to_string(), label);
         if let Some(reason) = e.refusal {
-            let path = e.paths.first().map(String::as_str).unwrap_or("Write");
-            let mut brief = path.to_owned();
-            if let Some(peer) = &e.peer_session_id {
-                let role = if reason == langspan_core::RefusalKind::Conflict {
-                    "held by"
-                } else {
-                    "peer"
-                };
-                brief.push_str(&format!(" · {role} {peer}"));
-            }
-            if let Some(session) = &e.session_id {
-                brief.push_str(&format!(" · {session}"));
-            }
-            brief.push_str(&format!(
-                " · {} · #{}",
-                reason.name().replace('_', " "),
-                e.seq
-            ));
-            blocked_writes.push(Row::new(row.key.clone(), brief));
+            blocked_writes.push(Row::new(row.key.clone(), refusal(e, session, reason)));
         }
         activity.push(row);
     }
     Live {
-        generation: snapshot.generation,
         active_agents: snapshot.active_agents,
         agents,
         workspaces,
@@ -295,10 +326,10 @@ mod tests {
         assert!(
             waiting.blocked_writes[0]
                 .label
-                .starts_with("f · held by codex.owner")
+                .starts_with("f · codex writer refused · held by codex owner")
         );
         let held = &waiting.held_writes[0].label;
-        assert!(held.contains("line break") && held.contains("codex.owner"));
+        assert!(held.contains("line break") && held.contains("held by codex owner"));
         let target = &mut dashboard.push_turns[0];
         target.waiting.clear();
         target.holder = Some("ticket".into());
