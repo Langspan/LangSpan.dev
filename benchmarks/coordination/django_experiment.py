@@ -45,6 +45,7 @@ import driver  # noqa: E402
 import interface_arms  # noqa: E402
 import runner  # noqa: E402
 
+EXPECTED_CLAUDE_VERSION = "2.1.332"
 SCHEMA_VERSION = 1
 PREREG_RELPATH = Path("docs/evidence/interface-change-prereg/README.md")
 PREREG_PATH = REPO_ROOT / PREREG_RELPATH
@@ -708,7 +709,7 @@ def build_session_env(base_env, agent, arm, python_exe, config_dir=None,
                       langspan=None, state_dir=None, is_repair=False):
     """Build isolated session env with pre-warmed read-only venv and PYTHONPATH=.."""
     env = dict(base_env)
-    path_entries = [str(Path(python_exe).resolve().parent)]
+    path_entries = [str(Path(python_exe).absolute().parent)]
     if not is_repair and arm == "langspan" and langspan and state_dir:
         path_entries.insert(0, str(Path(langspan).resolve().parent))
         env["LANGSPAN_STATE_DIR"] = str(state_dir)
@@ -1060,11 +1061,10 @@ def _standin_usage(standin_mode, standin_tokens, standin_cost_usd, is_repair=Fal
 def _run_guard_child_main(spec_path):
     """Internal entry point invoked as a child process to run one guarded session."""
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
-    env = spec["env"]
     argv = spec["argv"]
     allowed = spec["allowed"]
     hooks = bool(spec.get("hooks"))
-    return driver.guard_session(argv, env, allowed, sys.stdout.buffer, hooks=hooks)
+    return driver.guard_session(argv, os.environ, allowed, sys.stdout.buffer, hooks=hooks)
 
 
 def _run_bounded_guarded_session(argv, env, cwd, transcript_path, stderr_path,
@@ -1077,7 +1077,6 @@ def _run_bounded_guarded_session(argv, env, cwd, transcript_path, stderr_path,
         spec_path,
         {
             "argv": argv,
-            "env": env,
             "allowed": list(driver.SESSION_TOOLS),
             "hooks": hooks,
         },
@@ -1090,6 +1089,7 @@ def _run_bounded_guarded_session(argv, env, cwd, transcript_path, stderr_path,
         proc = subprocess.Popen(
             [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "_run-session", str(spec_path)],
             cwd=str(cwd),
+            env=env,
             stdin=subprocess.DEVNULL,
             stdout=out_f,
             stderr=err_f,
@@ -1236,6 +1236,19 @@ def _budget_reached(total_tokens, cost_usd, token_cap, usd_cap):
     return False, None
 
 
+def save_trial_record(trial_dir, record):
+    """Keep one row per initial or repair attempt as specified by the protocol."""
+    for attempt in record["attempts"]:
+        attempt.setdefault("excluded_as", None)
+        attempt["elapsed_s"] = attempt["wall_clock_s"]
+        append_attempt_jsonl(trial_dir / "attempts.jsonl", {
+            "run_id": record["run_id"], "task_id": record["task_id"], "arm": record["arm"],
+            **attempt,
+        })
+    _write_json_0600(trial_dir / "record.json", record)
+    return record
+
+
 def run_trial(item, config, out_dir):
     """Execute one (task, arm) trial: attempt 1, Checks 1-3 grading, and optional repair."""
     task = item["task"]
@@ -1302,9 +1315,11 @@ def run_trial(item, config, out_dir):
             auth_quota_error=(standin_mode == "auth_quota_error"),
             zero_turn_crash=(standin_mode == "zero_turn_crash"),
         )
-        _write_json_0600(trial_dir / "record.json", record)
-        return record
+        return save_trial_record(trial_dir, record)
 
+    sessions_a1 = []
+    attempt_1 = None
+    repair_started = False
     coordinator = None
     state_dir = None
     broadcast_info = None
@@ -1463,6 +1478,7 @@ def run_trial(item, config, out_dir):
                 repair_reason = f"per-trial budget ceiling reached after attempt 1: {cap_reason}"
             else:
                 repair_status = "ran"
+                repair_started = True
                 attempt_2 = _execute_repair_attempt(
                     task=task, arm=arm, work=work, repo=repo, base=base,
                     checkouts=checkouts, grade_a1=grade_a1, config=config,
@@ -1480,46 +1496,42 @@ def run_trial(item, config, out_dir):
             auth_quota_error=agg_a1["auth_quota_error"] or bool(attempt_2 and attempt_2.get("auth_quota_error")),
             zero_turn_crash=agg_a1["zero_turn_crash"] or bool(attempt_2 and attempt_2.get("zero_turn_crash")),
         )
-        _write_json_0600(trial_dir / "record.json", record)
-        return record
-    except BaseException as exc:
-        if isinstance(exc, KeyboardInterrupt):
-            raise
-        wall_s = round(time.monotonic() - trial_start, 3)
+        return save_trial_record(trial_dir, record)
+    except (Exception, KeyboardInterrupt) as exc:
+        # Guard output remains available even when merging or grading failed after a session.
         err_msg = f"{type(exc).__name__}: {exc}"
-        attempt_1 = {
-            "attempt": 1,
-            "kind": "initial",
-            "status": "setup_failed",
-            "outcome": "setup_failed",
-            "interface_change": "unknown",
-            "excluded_as": None,
-            "integrated_tests": "unknown",
-            "tasks_accepted": 0,
-            "solo_a_pass": None,
-            "solo_b_pass": None,
-            "textual_conflict": False,
-            "merged_pass": False,
-            "silent_interference": False,
-            "tokens": _zero_tokens(),
-            "total_tokens": 0,
-            "cost_usd": 0.0,
-            "wall_clock_s": wall_s,
-            "turns": 0,
-            "tool_check": {"status": "unknown"},
-            "checks": None,
-            "reason": err_msg,
-            "sessions": [],
+        status = "interrupted" if isinstance(exc, KeyboardInterrupt) else "setup_failed"
+        transcript_paths = ([trial_dir / "transcript-repair.jsonl"] if repair_started else
+                            sorted(trial_dir.glob("transcript-s*.jsonl")))
+        observed = [parse_claude_stream(path.read_text(errors="replace"), "", 1, 0)
+                    for path in transcript_paths if path.exists()]
+        sessions = observed or ([] if repair_started else sessions_a1)
+        metrics = _combine_session_metrics(sessions) if sessions else None
+        # A host may have failed before writing a result line. Keep unknown usage unknown.
+        failed = {
+            "attempt": 2 if repair_started else 1, "kind": "repair" if repair_started else "initial",
+            "status": status, "outcome": status, "interface_change": "unknown", "excluded_as": status,
+            "integrated_tests": "unknown", "tasks_accepted": 0, "solo_a_pass": None, "solo_b_pass": None,
+            "textual_conflict": False, "merged_pass": False, "silent_interference": False,
+            "tokens": metrics["tokens"] if metrics else None,
+            "total_tokens": metrics["total_tokens"] if metrics else None,
+            "cost_usd": metrics["cost_usd"] if metrics else None,
+            "turns": metrics["turns"] if metrics else None,
+            "wall_clock_s": round(time.monotonic() - trial_start -
+                                  (attempt_1["wall_clock_s"] if repair_started else 0), 3),
+            "tool_check": {"status": metrics["tool_check_status"] if metrics else "unknown"},
+            "checks": None, "reason": err_msg, "sessions": sessions,
         }
         record = _assemble_trial_record(
             item=item, config=config, run_id=run_id, started_at=started_at,
-            status="setup_failed", error=err_msg, attempt_1=attempt_1, attempt_2=None,
-            repair_needed=False, repair_status="not_run", repair_reason=err_msg,
+            status=status, error=err_msg, attempt_1=attempt_1 if repair_started else failed,
+            attempt_2=failed if repair_started else None, repair_needed=repair_started,
+            repair_status="ran" if repair_started else "not_run", repair_reason=err_msg,
             broadcast_info=broadcast_info, langspan_info=langspan_info,
-            auth_quota_error=False, zero_turn_crash=False,
+            auth_quota_error=bool(metrics and metrics["auth_quota_error"]),
+            zero_turn_crash=bool(metrics and metrics["zero_turn_crash"]),
         )
-        _write_json_0600(trial_dir / "record.json", record)
-        return record
+        return save_trial_record(trial_dir, record)
     finally:
         if coordinator is not None:
             coordinator.stop()
@@ -1811,7 +1823,7 @@ def _assemble_trial_record(item, config, run_id, started_at, status, error, atte
     if first_pass_passed:
         correct_result = True
         tasks_accepted = 2
-    elif attempt_2 is not None and attempt_2["integrated_tests"] == "passed" and (
+    elif attempt_2 is not None and attempt_2["status"] != "timed_out" and attempt_2["integrated_tests"] == "passed" and (
         (attempt_2.get("tool_check") or {}).get("status") != "failed"
     ):
         correct_result = True
@@ -2619,7 +2631,8 @@ def cmd_run(args):
             "exit_code": EXIT_PREFLIGHT,
             "finished_at": utc_now(),
         }
-        _write_json_0600(summary_path, payload)
+        if not summary_path.exists():
+            _write_json_0600(summary_path, payload)
         print(json.dumps({"error": message}), file=sys.stderr)
         return EXIT_PREFLIGHT
 
@@ -2672,6 +2685,21 @@ def cmd_run(args):
     except RuntimeError as exc:
         return preflight_fail(str(exc))
 
+    if args.agent == "claude":
+        if cli_version.split()[0] != EXPECTED_CLAUDE_VERSION:
+            return preflight_fail(f"the frozen study requires Claude Code {EXPECTED_CLAUDE_VERSION}")
+        if (args.model != DEFAULT_MODEL or args.max_turns is not None or args.skip_base_check
+                or py_ver != EXPECTED_PYTHON_VERSION or args.tasks or args.limit_tasks or args.arms
+                or (args.time_limit, args.single_agent_time_limit, args.repair_time_limit) !=
+                (DEFAULT_TIME_LIMIT_S, DEFAULT_SINGLE_AGENT_TIME_LIMIT_S, DEFAULT_REPAIR_TIME_LIMIT_S)
+                or (args.per_trial_token_cap, args.per_condition_token_cap, args.total_token_cap) !=
+                (PER_TRIAL_TOKEN_CAP, PER_CONDITION_TOKEN_CAP, TOTAL_TOKEN_CAP)
+                or (args.per_trial_usd_cap, args.per_condition_usd_cap, args.total_usd_cap) !=
+                (PER_TRIAL_USD_CAP, PER_CONDITION_USD_CAP, TOTAL_USD_CAP)):
+            return preflight_fail("live runs require the frozen model, full schedule, time limits, budgets and base checks")
+        if str(driver.langspan_commit()).endswith("-dirty"):
+            return preflight_fail("commit the study runner before starting a measured run")
+
     arms = tuple(args.arms) if args.arms else ARMS
     langspan_sha = None
     if "langspan" in arms and args.agent == "claude":
@@ -2706,18 +2734,21 @@ def cmd_run(args):
     except ValueError as exc:
         return preflight_fail(str(exc))
 
+    ledger_size = len(existing_rows)
+    if args.agent == "claude":
+        recorded_ids = {r.get("run_id") for r in existing_rows}
+        for trial_dir in sorted((out_dir / "trials").glob("*")):
+            record_path = trial_dir / "record.json"
+            if not record_path.exists():
+                return preflight_fail(f"interrupted trial in {trial_dir.name}; reconcile its retained evidence before resuming")
+            record = json.loads(record_path.read_text())
+            if record.get("run_id") not in recorded_ids:
+                # A crash between writing record.json and appending the matrix ledger must not rerun a paid trial.
+                if record.get("agent") != "claude-code" or record.get("dry_run") is not False:
+                    return preflight_fail(f"unexpected rehearsal in {trial_dir.name}; select the measured output directory")
+                existing_rows.append(record)
+                recorded_ids.add(record["run_id"])
     completed_pairs = {(r.get("task_id"), r.get("arm")) for r in existing_rows}
-
-    # Verify unmodified Django bases before the first live agent trial (2 Dec 2026 amendment).
-    should_verify_bases = args.verify_bases or (args.agent == "claude" and not existing_rows and not args.skip_base_check)
-    if should_verify_bases:
-        bases_ok, base_rows = verify_unmodified_bases(args.django, python_exe, tasks, out_dir)
-        if not bases_ok:
-            failed = [r["base_commit"][:12] for r in base_rows if not r["passed"]]
-            return preflight_fail(
-                f"unmodified Django base check failed for base commit(s) {', '.join(failed)}; "
-                f"see {out_dir / 'preflight-bases.jsonl'}"
-            )
 
     tracker = StoppingTracker(
         per_condition_token_cap=args.per_condition_token_cap,
@@ -2725,8 +2756,6 @@ def cmd_run(args):
         total_token_cap=args.total_token_cap,
         total_usd_cap=args.total_usd_cap,
     )
-    for row in existing_rows:
-        tracker.record_spend(row, count_streak=False)
 
     standin_cost_usd = None
     if args.standin_cost_usd is not None:
@@ -2793,11 +2822,65 @@ def cmd_run(args):
             for s in schedule
         ],
     }
-    _write_json_0600(out_dir / "manifest.json", manifest)
+    manifest["time_limits_s"] = [args.time_limit, args.single_agent_time_limit, args.repair_time_limit]
+    if existing_rows:
+        try:
+            previous = json.loads((out_dir / "manifest.json").read_text())
+        except (OSError, ValueError) as exc:
+            return preflight_fail(f"cannot verify the original run manifest: {exc}")
+        for key, value in manifest.items():
+            if key not in ("started_at", "scheduled_trials", "schedule") and previous.get(key) != value:
+                return preflight_fail(f"cannot resume with changed {key}")
+        manifest["started_at"] = previous["started_at"]
+        resume_boundaries = previous.get("resumed_after", [])
+        manifest["resumed_after"] = list(resume_boundaries)
+        scheduled = {(s["task_id"], s["arm"]): s for s in schedule}
+        if len(completed_pairs) != len(existing_rows):
+            return preflight_fail("duplicate completed trials in attempts.jsonl")
+        for row in existing_rows:
+            item = scheduled.get((row.get("task_id"), row.get("arm")))
+            if item is None:
+                return preflight_fail("an existing trial is outside the requested schedule")
+            expected = {
+                "agent": "claude-code" if args.agent == "claude" else args.agent,
+                "dry_run": args.agent == "standin",
+                "base_commit": item["task"]["base_commit"],
+                "arm_order": item["arm_order"],
+            }
+            for key in ("model", "runner_commit", "prereg_commit", "stale_commit",
+                        "agent_cli_version", "python_version", "langspan_binary_sha256"):
+                expected[key] = manifest[key]
+            for key, value in expected.items():
+                if key not in row or row[key] != value:
+                    return preflight_fail(f"attempts.jsonl contains a different {key}")
+            tracker.record_spend(row)
+            if row["run_id"] in resume_boundaries:
+                tracker.auth_streak = tracker.infra_streak = 0
+        if args.resume_after_outage:
+            stop = tracker.check_global_stop()
+            if not stop or stop[0] not in (EXIT_INFRA_STOP, EXIT_AUTH_STOP):
+                return preflight_fail("no recorded outage to resume after")
+            manifest["resumed_after"].append(existing_rows[-1]["run_id"])
+            tracker.auth_streak = tracker.infra_streak = 0
+
+    # Verify unmodified Django bases before the first live agent trial (2 Dec 2026 amendment).
+    should_verify_bases = args.verify_bases or (args.agent == "claude" and not existing_rows and not args.skip_base_check)
+    if should_verify_bases:
+        bases_ok, base_rows = verify_unmodified_bases(args.django, python_exe, tasks, out_dir)
+        if not bases_ok:
+            failed = [r["base_commit"][:12] for r in base_rows if not r["passed"]]
+            return preflight_fail(
+                f"unmodified Django base check failed for base commit(s) {', '.join(failed)}; "
+                f"see {out_dir / 'preflight-bases.jsonl'}"
+            )
 
     if args.plan_only:
         print(json.dumps(manifest, indent=2))
         return EXIT_OK
+
+    for recovered in existing_rows[ledger_size:]:
+        append_attempt_jsonl(attempts_path, recovered)
+    _write_json_0600(out_dir / "manifest.json", manifest)
 
     # 6. Execute scheduled trials one at a time, checking stopping rules BEFORE every launch.
     executed = 0
@@ -2828,6 +2911,10 @@ def cmd_run(args):
         completed_pairs.add(pair)
         tracker.record_spend(record, count_streak=True)
         executed += 1
+
+        if record["status"] == "interrupted":
+            stop_code, stop_status, stop_reason = 130, "interrupted", "operator interrupted the trial"
+            break
 
         # Re-check global consecutive-failure stop immediately after recording the trial.
         post_stop = tracker.check_global_stop()
@@ -2918,6 +3005,8 @@ def build_parser():
     p_run.add_argument("--tasks", nargs="+", help="optional subset of frozen task IDs")
     p_run.add_argument("--limit-tasks", type=int, help="run only the first N tasks")
     p_run.add_argument("--arms", nargs="+", choices=ARMS, help="optional subset of arms")
+    p_run.add_argument("--resume-after-outage", action="store_true",
+                       help="resume at the next unrun trial after repairing a recorded host or quota outage")
     p_run.add_argument("--plan-only", action="store_true", help="print manifest and schedule without executing")
     p_run.add_argument("--keep-work", action="store_true", help="retain per-trial temporary git checkouts")
     # Offline testing / standin options.
@@ -2943,6 +3032,17 @@ def main(argv=None):
         return _run_guard_child_main(argv[1])
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "run" and args.agent == "claude":
+        # Native measured sessions run on POSIX. The kernel releases the matrix lock on exit.
+        import fcntl
+        args.out_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+        with (args.out_dir / ".matrix.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("a measured run is already using this output directory", file=sys.stderr)
+                return EXIT_PREFLIGHT
+            return cmd_run(args)
     if args.command == "run":
         return cmd_run(args)
     if args.command == "summarize":
