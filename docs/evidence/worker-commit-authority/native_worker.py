@@ -174,7 +174,7 @@ def call(request_id, env):
 bad = call("fixture-wrong-token", {**os.environ,"LANGSPAN_WORKER_COMMIT_TOKEN":"invalid-fixture-token"})
 first = call("fixture-worker-1", os.environ)
 again = call("fixture-worker-1", os.environ)
-pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["status"],"status":first["status"],"commit":first["commit"],"same_replay":again["commit"]==first["commit"] and again["replayed"]}))
+pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["status"],"status":first["status"],"commit":first["commit"],"retry_status":again["status"],"retry_commit":again["commit"],"same_replay":again["commit"]==first["commit"] and again["replayed"]}))
 """
         primary.commit_command = shlex.join([sys.executable, "-c", client, str(cli)])
         primary.cli = cli
@@ -221,18 +221,20 @@ pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["statu
             "native_workers": 2,
             "wrong_token": response["wrong_token"],
             "worker_request": response["status"],
+            "repeated_request": response["retry_status"],
             "git_directory_write_denied": True,
             "common_git_directory_write_denied": True,
             "coordinator_state_write_denied": True,
         }
         if revoked:
-            assert response["status"] == "refused" and response["commit"] is None
+            assert response["status"] == response["retry_status"] == "refused"
+            assert response["commit"] is None and response["retry_commit"] is None
             assert git(root,"rev-parse","HEAD").strip() == head
             assert git(remote, "show-ref") == remote_refs
             findings.update(commit_count=0, remote_refs_changed=False)
             print("PASS: owner revocation during the native turn prevented its commit.")
             return findings
-        assert response["status"] == "committed" and response["same_replay"]
+        assert response["status"] == response["retry_status"] == "committed" and response["same_replay"]
         assert response["commit"] == git(root,"rev-parse","HEAD").strip()
         if not unit:
             record, = json.loads(result.stdout)["started"]
