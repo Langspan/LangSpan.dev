@@ -2,6 +2,9 @@
 import ast
 import json
 import itertools
+import subprocess
+
+from executor import InfrastructureError
 from textwrap import dedent, indent
 
 
@@ -385,6 +388,8 @@ def evaluate(task_id, source, public_test, probe):
                   "delivery after output error, retry or session isolation")
         else:
             raise ValueError("unknown task")
+    except (InfrastructureError, OSError, subprocess.TimeoutExpired):
+        return {"passed": False, "checks": checks, "detail": "InfrastructureError"}
     except CheckFailed as error:
         return {"passed": False, "checks": checks, "detail": str(error)}
     except Exception as error:

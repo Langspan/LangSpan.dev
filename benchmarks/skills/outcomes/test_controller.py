@@ -101,6 +101,21 @@ print(json.dumps([sorted(os.listdir("/task")), Path({str(canary)!r}).exists(),
         self.assertFalse(row["verified_final"])
         self.assertFalse(row["independent_score"])
 
+    def test_submitted_tree_without_a_working_executor_has_no_score(self):
+        with mock.patch.object(executor, "probe", side_effect=FileNotFoundError):
+            row, _ = run_script("instructions", [{"op": "submit"}])
+        self.assertIsNone(row["independent_score"])
+        self.assertEqual(row["failure_kind"], "grader")
+        self.assertEqual(row["oracle_checks"], 0)
+
+    def test_failed_verification_counts_executed_tests_on_submitted_bytes(self):
+        with mock.patch.object(trial, "suite", side_effect=[
+            (False, [3, 1, 0, 1, 0, 0]), (False, [1, 1, 0, 0, 0, 0]),
+        ]), mock.patch.object(fixtures, "evaluate", return_value={"passed": False, "checks": 1}):
+            row, _ = run_script("instructions", [{"op": "verify"}], [{"op": "submit"}])
+        self.assertEqual(row["exact_tree_checks"], 3)
+        self.assertFalse(row["verified_final"])
+
     def test_executor_unavailable_records_inconclusive_cell(self):
         with mock.patch.object(executor, "probe", side_effect=executor.InfrastructureError):
             row, trace = run_script("independent", [{"op": "observe"}])

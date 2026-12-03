@@ -194,10 +194,16 @@ def trial(host, task_id, arm, revision, slot, *, tasks=None, grade=None, auto_ob
                     working, counts = suite(files["solution.py"], files["test.py"])
                     frozen, fcounts = suite(files["solution.py"], task["test"])
                     passed = working and frozen
+                    for report in (counts, fcounts):
+                        if (isinstance(report, list) and len(report) == 6
+                                and all(type(n) is int and n >= 0 for n in report)
+                                and report[3] <= report[0]):
+                            # unittest includes skipped cases in testsRun.
+                            checked[tree] = checked.get(tree, 0) + report[0] - report[3]
                     if passed:
                         frozen_ok.add(tree)
-                        checked[tree] = checked.get(tree, 0) + counts[0] + fcounts[0]
                     else:
+                        frozen_ok.discard(tree)
                         pending_repair = True
                         stop = True
                     outcome = f"development suite {counts}; frozen public suite {fcounts}; pass={passed}"
