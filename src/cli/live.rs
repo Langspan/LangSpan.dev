@@ -193,10 +193,26 @@ impl View {
         }
     }
 
+    /// Nothing to show yet: no agents and nothing needing attention. The
+    /// Overview is then a home screen, and its activity only the
+    /// coordinator's own start.
+    fn quiet(&self) -> bool {
+        self.data.as_ref().is_some_and(|d| {
+            d.attention.is_empty()
+                && d.blocked_writes.is_empty()
+                && d.landing_queue.is_empty()
+                && d.held_writes.is_empty()
+                && d.agents.is_empty()
+        })
+    }
+
     fn rows(&self) -> Vec<(usize, &Row)> {
         let Some(data) = &self.data else {
             return Vec::new();
         };
+        if self.section == 0 && self.quiet() {
+            return Vec::new();
+        }
         let needle = self.filter.to_lowercase();
         let mut result = Vec::new();
         for (section, limit) in OVERVIEW {

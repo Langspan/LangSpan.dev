@@ -17,6 +17,11 @@ pub(super) struct Tones {
     pub(super) bad: Style,
     /// Whether any colour is drawn; without it, selection is reversed.
     pub(super) colors: bool,
+    /// The selected row's background, where the terminal can show one
+    /// that stays quiet on its theme.
+    pub(super) select: Option<Color>,
+    /// Whether colours can be blended, for the waiting line's shimmer.
+    pub(super) blend: bool,
 }
 
 /// How many colours the terminal says it can show.
@@ -66,7 +71,16 @@ impl Tones {
                 fg(color)
             }
         };
+        let select = match (depth, light) {
+            (Depth::True, false) => Some(Color::Rgb(42, 41, 38)),
+            (Depth::True, true) => Some(Color::Rgb(228, 226, 219)),
+            (Depth::Indexed, false) => Some(Color::Indexed(236)),
+            (Depth::Indexed, true) => Some(Color::Indexed(254)),
+            _ => None,
+        };
         Self {
+            select,
+            blend: depth == Depth::True,
             accent,
             muted,
             good: paint(Color::Green),
@@ -78,7 +92,9 @@ impl Tones {
 
     /// The selected row: bold in colour, reversed without it.
     pub(super) fn selected(&self) -> Style {
-        if self.colors {
+        if let Some(select) = self.select {
+            Style::new().bg(select).bold()
+        } else if self.colors {
             Style::new().bold()
         } else {
             Style::new().add_modifier(Modifier::REVERSED)

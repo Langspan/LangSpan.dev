@@ -371,3 +371,24 @@ fn lanes_show_each_sessions_steps_and_zoom() {
     press(&mut view, KeyCode::Char('y'));
     assert_eq!(view.effects.last(), Some(&Effect::Copy("codex.b".into())));
 }
+
+#[test]
+fn a_quiet_overview_is_a_home_screen_with_the_lockup_and_first_steps() {
+    let mut view = View::default();
+    let mut data = snapshot(&[]);
+    data.activity
+        .push(Row::new("1".into(), "Booted · #1".into()));
+    view.update(Ok(data.clone()));
+    assert!(view.rows().is_empty());
+    let home = screen(&mut view, 120, 34);
+    for part in ["LangSpan Live", "Nothing needs you", "langspan demo", "▄"] {
+        assert!(home.contains(part), "missing {part:?}");
+    }
+    assert!(!home.contains("Booted"));
+    data.agents
+        .push(Row::new("a".into(), "claude-code a · active".into()));
+    view.update(Ok(data));
+    let busy = screen(&mut view, 120, 34);
+    assert!(!busy.contains("Nothing needs you"));
+    assert!(busy.contains("Booted"));
+}

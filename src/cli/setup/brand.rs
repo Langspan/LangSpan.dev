@@ -126,6 +126,7 @@ pub(super) fn intro(animate: bool) -> io::Result<()> {
             std::thread::sleep(std::time::Duration::from_millis(45));
         }
     }
+    writeln!(out)?;
     Ok(())
 }
 

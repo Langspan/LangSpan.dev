@@ -1,30 +1,35 @@
 //! The LangSpan mark as pixel art, shared by the setup guide and Live:
-//! `docs/assets/brand/langspan-icon-light.svg` sampled to 16 × 16 and drawn
+//! `docs/assets/brand/langspan-icon-light.svg` sampled at 24 × 24 and cropped to 20 × 20 and drawn
 //! with half blocks, two pixels to a terminal cell.
 
 /// `k` ink, `c` coral, `s` slate, `.` empty: the icon's three colours.
-const PIXELS: [&str; 16] = [
-    ".......kkk......",
-    ".....kkkkccccs..",
-    "...kkkkccccsss..",
-    ".kkkkccccssss...",
-    "kkkccccssss.....",
-    "kkcccssss.kkk...",
-    "kkccsss.ccc.kkk.",
-    "kkccc....cccckkk",
-    "kkkcccc....ccckk",
-    ".kkk.ccc.ssscckk",
-    "...kkk.ssssccckk",
-    ".....sssscccckkk",
-    "...sssscccckkkk.",
-    "..ssscccckkkk...",
-    "..scccc.kkk.....",
-    "......kkk.......",
+const PIXELS: [&str; 20] = [
+    "..........kkk.......",
+    "........kkkk.ccc....",
+    "......kkkk.ccccsss..",
+    "....kkkkkccccsssss..",
+    "..kkkkkcccccssss....",
+    ".kkkkcccccssss......",
+    "kkkcccccssss.kk.....",
+    "kkccccssss.c.kkkk...",
+    "kkcccsss..cccc.kkkk.",
+    "kkkccc......cccckkkk",
+    "kkkkcccc......ccckkk",
+    ".kkkk.cccc..sssccckk",
+    "...kkkk.c.sssscccckk",
+    ".....kk.ssssccccckkk",
+    "......ssssccccckkkk.",
+    "....ssssccccckkkkk..",
+    "..ssssscccckkkkk....",
+    "..ssscccc.kkkk......",
+    "....ccc.kkkk........",
+    ".......kkk..........",
 ];
 
 /// Columns and rows the mark takes.
-pub(crate) const WIDTH: u16 = 16;
-pub(crate) const HEIGHT: u16 = 8;
+pub(crate) const WIDTH: u16 = 20;
+#[cfg(test)]
+pub(crate) const HEIGHT: u16 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ink {
@@ -73,7 +78,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_mark_is_sixteen_pixels_square_and_text_ink_is_never_a_background() {
+    fn the_mark_is_twenty_pixels_square_and_text_ink_is_never_a_background() {
         assert!(PIXELS.iter().all(|row| row.len() == usize::from(WIDTH)));
         for colour in [true, false] {
             let rows = cells(colour);
