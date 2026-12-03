@@ -899,7 +899,9 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let (depth, light) = theme::detect(|name| std::env::var(name).ok());
     let animate =
         depth != theme::Depth::None && std::env::var_os("LANGSPAN_NO_ANIMATION").is_none();
-    let mut view = View::new(Tones::new(depth, light), animate);
+    let mut tones = Tones::new(depth, light);
+    tones.blend &= animate;
+    let mut view = View::new(tones, animate);
     refresh.send(())?;
     let mut next = None;
     let mut title = String::new();

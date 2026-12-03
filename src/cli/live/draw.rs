@@ -1,7 +1,7 @@
 //! Drawing Live: the header, the section rail or tabs, the body of the
 //! current section, the footer of keys, and what opens over them.
 
-use super::theme::{Tones, overlay, panel};
+use super::theme::{Tones, focused, overlay, sheet};
 use super::{
     Hit, LANES, Mode, SECTIONS, TABS, Tone, VALUE, View, group, lanes, logo, palette, value,
 };
@@ -413,6 +413,13 @@ impl View {
     }
 
     fn draw_rail(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
+        // The rail is a filled surface where the terminal can show one.
+        if let Some(surface) = t.surface {
+            frame.render_widget(
+                ratatui::widgets::Block::new().style(Style::new().bg(surface)),
+                area,
+            );
+        }
         let mut lines = vec![Line::raw("")];
         for (index, name) in SECTIONS.iter().enumerate() {
             let heading = match index {
@@ -518,7 +525,7 @@ impl View {
                     .areas(body);
             self.draw_list(frame, list, t);
             if let Some((text, _)) = self.inspect() {
-                let block = panel(" Inspector ", t);
+                let block = sheet(" Inspector ", t);
                 let width = block.inner(detail).width.max(1);
                 let lines = wrap_details(&text, width);
                 frame.render_widget(Paragraph::new(lines).block(block), detail);
@@ -531,7 +538,7 @@ impl View {
     /// The Overview's line of figures: what needs attention, then the work.
     fn draw_now(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
         let Some(data) = &self.data else { return };
-        let block = panel(" Now ", t);
+        let block = sheet(" Now ", t);
         let inside = block.inner(area);
         frame.render_widget(block, area);
         let mut tiles: Vec<(String, Style, &str, usize)> = Vec::new();
@@ -597,7 +604,7 @@ impl View {
                 Line::raw(""),
                 Line::styled(" ◌ Waiting for coordinator data", t.muted),
             ];
-            frame.render_widget(Paragraph::new(lines).block(panel(" Lanes ", t)), body);
+            frame.render_widget(Paragraph::new(lines).block(focused(" Lanes ", t)), body);
             return;
         };
         let window = lanes::WINDOWS
@@ -621,7 +628,7 @@ impl View {
 
     /// The Value section: the delivery figures, or why there are none yet.
     fn draw_value(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
-        let block = panel(" Value delivery ", t);
+        let block = focused(" Value delivery ", t);
         let inside = block.inner(area);
         frame.render_widget(block, area);
         let (lines, marks) = match &self.value {
@@ -883,7 +890,7 @@ impl View {
         } else {
             format!(" {name} · {} matching “{}” ", rows.len(), self.filter)
         };
-        let block = panel(&title, t);
+        let block = focused(&title, t);
         let inside = block.inner(body);
         if rows.is_empty() {
             self.draw_empty(frame, body, block, t);

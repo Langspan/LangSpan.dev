@@ -2,7 +2,7 @@
 //! line from a held write to the lane that held the file, and the selected
 //! lane's steps in words beneath. The terminal form of the web Live view.
 
-use super::theme::{Tones, panel};
+use super::theme::{Tones, focused};
 use crate::dashboard::steps::{Card, Lane, Step};
 use crate::dashboard::terminal::ago;
 use ratatui::{
@@ -22,6 +22,8 @@ pub(super) const WINDOWS: [u64; 6] = [
     15 * 60_000,
     60 * 60_000,
 ];
+/// A lane whose last step is this recent counts as working now.
+const WORKING_MS: u64 = 15_000;
 /// Steps closer than this are joined by a solid line; a longer pause is dotted.
 const IDLE_MS: u64 = 30_000;
 
@@ -142,7 +144,7 @@ pub(super) fn draw(
     t: &Tones,
 ) -> Vec<(u16, usize)> {
     let title = format!(" Lanes · last {} · {} sessions ", ago(window), lanes.len());
-    let block = panel(&title, t);
+    let block = focused(&title, t);
     let inside = block.inner(area);
     frame.render_widget(block, area);
     if lanes.is_empty() {
@@ -234,11 +236,25 @@ pub(super) fn draw(
         } else {
             Style::new()
         };
-        let mut spans = vec![
-            Span::styled(pointer, t.accent),
-            Span::styled(fit(&lane.name, usize::from(name)), style),
-            Span::raw(" "),
-        ];
+        let mut spans = vec![Span::styled(pointer, t.accent)];
+        let label = fit(&lane.name, usize::from(name));
+        // A lane with a step in the last 15 seconds is working: a soft
+        // coral sweep crosses its name, where colours blend and motion is on.
+        let working = lane
+            .cards
+            .last()
+            .is_some_and(|c| now_ms.saturating_sub(c.last_ms) <= WORKING_MS);
+        if working && !current && t.blend {
+            spans.extend(super::logo::sweep(
+                &label,
+                [232, 230, 224],
+                [216, 120, 89],
+                crate::store::wall_now_ms(),
+            ));
+        } else {
+            spans.push(Span::styled(label, style));
+        }
+        spans.push(Span::raw(" "));
         spans.extend(row.iter().map(|(c, s, _)| Span::styled(c.to_string(), *s)));
         hits.push((inside.y + u16::try_from(lines.len()).unwrap_or(0), i));
         lines.push(Line::from(spans));

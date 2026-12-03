@@ -20,8 +20,14 @@ pub(super) struct Tones {
     /// The selected row's background, where the terminal can show one
     /// that stays quiet on its theme.
     pub(super) select: Option<Color>,
-    /// Whether colours can be blended, for the waiting line's shimmer.
+    /// Whether colours can be blended and may move: the shimmers. Turned
+    /// off with the other motion by `LANGSPAN_NO_ANIMATION`.
     pub(super) blend: bool,
+    /// A surface one step off the terminal's background, for panels drawn
+    /// as filled areas instead of boxes; none where it can't be chosen safely.
+    pub(super) surface: Option<Color>,
+    /// The border of the pane the keys move in.
+    pub(super) focus: Style,
 }
 
 /// How many colours the terminal says it can show.
@@ -78,8 +84,24 @@ impl Tones {
             (Depth::Indexed, true) => Some(Color::Indexed(254)),
             _ => None,
         };
+        let surface = match (depth, light) {
+            (Depth::True, false) => Some(Color::Rgb(29, 28, 26)),
+            (Depth::True, true) => Some(Color::Rgb(236, 234, 228)),
+            (Depth::Indexed, false) => Some(Color::Indexed(234)),
+            (Depth::Indexed, true) => Some(Color::Indexed(255)),
+            _ => None,
+        };
+        let focus = match (depth, light) {
+            (Depth::True, false) => fg(Color::Rgb(150, 92, 72)),
+            (Depth::True, true) => fg(Color::Rgb(206, 148, 126)),
+            (Depth::Indexed, false) => fg(Color::Indexed(131)),
+            (Depth::Indexed, true) => fg(Color::Indexed(181)),
+            _ => muted,
+        };
         Self {
             select,
+            surface,
+            focus,
             blend: depth == Depth::True,
             accent,
             muted,
@@ -117,13 +139,35 @@ pub(super) fn panel<'a>(title: &str, t: &Tones) -> Block<'a> {
         .title(Span::styled(title.to_owned(), Style::new().bold()))
 }
 
+/// The pane the keys move in: its border warmer than the others'.
+pub(super) fn focused<'a>(title: &str, t: &Tones) -> Block<'a> {
+    panel(title, t).border_style(t.focus)
+}
+
+/// A secondary panel: a filled surface with its title on the first row, no
+/// box, where the terminal can show one; otherwise a quiet box.
+pub(super) fn sheet<'a>(title: &str, t: &Tones) -> Block<'a> {
+    match t.surface {
+        Some(surface) => Block::new()
+            .style(Style::new().bg(surface))
+            .padding(Padding::horizontal(2))
+            .title(Span::styled(format!("  {}", title.trim()), t.muted.bold())),
+        None => panel(title, t),
+    }
+}
+
 /// A panel drawn over the screen: its border in the accent, so it reads as on top.
 pub(super) fn overlay<'a>(title: &str, t: &Tones) -> Block<'a> {
-    Block::bordered()
+    let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(t.accent)
         .padding(Padding::horizontal(1))
-        .title(Span::styled(title.to_owned(), t.accent.bold()))
+        .title(Span::styled(title.to_owned(), t.accent.bold()));
+    // Raised on the surface colour, where there is one.
+    match t.surface {
+        Some(surface) => block.style(Style::new().bg(surface)),
+        None => block,
+    }
 }
 
 #[cfg(test)]

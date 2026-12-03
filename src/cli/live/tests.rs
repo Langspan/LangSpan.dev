@@ -392,3 +392,24 @@ fn a_quiet_overview_is_a_home_screen_with_the_lockup_and_first_steps() {
     assert!(!busy.contains("Nothing needs you"));
     assert!(busy.contains("Booted"));
 }
+
+#[test]
+fn true_colour_draws_the_rail_and_inspector_as_surfaces_and_marks_the_focused_pane() {
+    let tones = theme::Tones::new(theme::Depth::True, false);
+    let (surface, focus) = (tones.surface, tones.focus.fg);
+    let mut view = View::new(tones, false);
+    view.update(Ok(snapshot(&[("one", "a.rs · held by codex b")])));
+    press(&mut view, KeyCode::Char('3'));
+    let mut terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
+    terminal.draw(|f| view.draw(f)).unwrap();
+    let buf = terminal.backend().buffer();
+    // The rail, at the left of the body, is filled; the list's corner is warm.
+    assert_eq!(buf[(2, 20)].bg, surface.unwrap());
+    let corner = (0..140).find(|x| buf[(*x, 1)].symbol() == "╭").unwrap();
+    assert_eq!(Some(buf[(corner, 1)].fg), focus);
+    // The inspector has no box of its own: one rounded corner on its row.
+    let corners = (0..140).filter(|x| buf[(*x, 1)].symbol() == "╭").count();
+    assert_eq!(corners, 1);
+    let plain = screen(&mut View::default(), 140, 30);
+    assert!(plain.contains("╭"));
+}

@@ -104,21 +104,29 @@ pub(super) fn shimmer(text: &str, t: &Tones, animate: bool, now_ms: u64) -> Line
     if !(animate && t.blend) {
         return Line::styled(text.to_owned(), t.muted);
     }
+    Line::from(sweep(text, [161, 161, 170], [244, 243, 239], now_ms))
+}
+
+/// `text` coloured `from`, with a band of `to` crossing it every two seconds.
+pub(super) fn sweep(text: &str, from: [u8; 3], to: [u8; 3], now_ms: u64) -> Vec<Span<'static>> {
     let count = text.chars().count().max(1) as f64;
     let phase = (now_ms % 2000) as f64 / 2000.0;
     let centre = phase * (count + 12.0) - 6.0;
-    let spans: Vec<Span> = text
-        .chars()
+    text.chars()
         .enumerate()
         .map(|(i, c)| {
             let distance = (i as f64 - centre).abs();
             let glow = (1.0 - distance / 6.0).clamp(0.0, 1.0);
-            let mix = |a: f64, b: f64| (a + (b - a) * glow).round() as u8;
-            let colour = Color::Rgb(mix(161.0, 244.0), mix(161.0, 243.0), mix(170.0, 239.0));
+            let mix =
+                |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * glow).round() as u8;
+            let colour = Color::Rgb(
+                mix(from[0], to[0]),
+                mix(from[1], to[1]),
+                mix(from[2], to[2]),
+            );
             Span::styled(c.to_string(), Style::new().fg(colour))
         })
-        .collect();
-    Line::from(spans)
+        .collect()
 }
 
 #[cfg(test)]
