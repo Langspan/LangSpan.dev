@@ -1,6 +1,9 @@
 //! Interactive first run. The existing setup planner owns the preview, approval and writes.
 
-use super::{UserHome, brand, guided_plan};
+use super::{UserHome, brand, setup_plan};
+#[path = "native.rs"]
+mod native;
+pub use native::interactive;
 #[path = "repository.rs"]
 mod repository;
 use crate::install::{Vendor, detect};
@@ -14,7 +17,7 @@ fn answer(prompt: &str) -> Result<Option<String>, crate::Error> {
 }
 
 fn input(prompt: &str, limit: usize) -> Result<Option<String>, crate::Error> {
-    print!("{prompt}");
+    print!("{}", brand::literal(prompt));
     std::io::stdout().flush()?;
     let mut line = String::new();
     std::io::stdin()
@@ -38,6 +41,18 @@ pub(super) fn display_name(host: Vendor) -> &'static str {
     }
 }
 
+fn host_status(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> &'static str {
+    match report.user_install {
+        _ if host == Vendor::ClaudeCode && claude_plugin => "Plugin installed",
+        detect::UserInstall::Current => "Configured",
+        detect::UserInstall::Outdated => "Needs update",
+        detect::UserInstall::OtherStateDir => "Uses another coordinator",
+        detect::UserInstall::Unknown => "Could not read settings",
+        _ if report.present == Some(true) => "Detected",
+        _ => "Not detected",
+    }
+}
+
 fn pick(
     reports: &[(Vendor, detect::HostReport)],
     claude_plugin: bool,
@@ -45,15 +60,7 @@ fn pick(
 ) -> Result<Vec<Vendor>, crate::Error> {
     heading("Choose agents");
     for (i, (host, report)) in reports.iter().enumerate() {
-        let label = match report.user_install {
-            _ if *host == Vendor::ClaudeCode && claude_plugin => "Plugin installed",
-            detect::UserInstall::Current => "Configured",
-            detect::UserInstall::Outdated => "Needs update",
-            detect::UserInstall::OtherStateDir => "Uses another coordinator",
-            detect::UserInstall::Unknown => "Could not read settings",
-            _ if report.present == Some(true) => "Detected",
-            _ => "Not detected",
-        };
+        let label = host_status(*host, report, claude_plugin);
         println!(
             "  {}  {:<13} {}",
             i + 1,
@@ -64,9 +71,8 @@ fn pick(
     if hermes {
         println!("  h  Set up Hermes profile hooks");
     }
-    println!("Enter names or numbers separated by commas.");
     'prompt: loop {
-        let Some(line) = answer("Agents (q to quit) > ")? else {
+        let Some(line) = answer("Names or numbers, comma-separated (q to quit) > ")? else {
             return Ok(Vec::new());
         };
         if line.is_empty() || line == "q" {
@@ -105,10 +111,40 @@ fn activation(host: Vendor) -> &'static str {
 
 fn connection(host: Vendor, settings: &str, hook: &str, mcp: &str) {
     heading(&format!("{} connection", display_name(host)));
-    println!("  Settings       {}", brand::status(settings));
-    println!("  Startup hook   {}", brand::status(hook));
-    println!("  MCP briefing   {}", brand::status(mcp));
-    println!();
+    // One row per state, so the difference between saved, observed and
+    // verified is visible at a glance and as words without color.
+    for (label, state) in [
+        ("Settings", settings),
+        ("Startup hook", hook),
+        ("MCP briefing", mcp),
+    ] {
+        let mark = match state {
+            "Saved" | "Observed" | "Verified" => brand::glyph("✓", "[ok]"),
+            "Waiting" => brand::glyph("◌", "[..]"),
+            _ => brand::glyph("○", "[  ]"),
+        };
+        println!("  {mark} {label:<12} {}", brand::status(state));
+    }
+}
+
+/// One line for each state that changed since the connection was shown, so a
+/// receipt adds a tick instead of repeating the whole block.
+fn connection_changes(host: Vendor, before: (bool, bool), hook: bool, mcp: bool) {
+    for (was, now, label, word) in [
+        (before.0, hook, "Startup hook", "Observed"),
+        (before.1, mcp, "MCP briefing", "Verified"),
+    ] {
+        if now && !was {
+            let tick = brand::glyph("✓", "[ok]");
+            println!("  {tick} {label:<12} {}", brand::status(word));
+        }
+    }
+    if hook && mcp {
+        println!(
+            "\n  {} is connected. Run langspan live to watch this checkout.\n",
+            display_name(host)
+        );
+    }
 }
 
 fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
@@ -119,23 +155,33 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
         if mcp { "Verified" } else { "Waiting" },
     );
     if mcp {
-        println!("Ready to use in this checkout.");
-        println!("Run langspan status to see current work.");
-        return;
-    }
-    if !hook {
-        println!("{}", activation(host));
         println!(
-            "Start a fresh {} session in this checkout",
+            "\n  {} is connected. Run langspan live to watch this checkout.",
             display_name(host)
         );
-        println!("  {}", root.display());
-        println!("Ask that session");
-    } else {
-        println!("Ask your most recent {} session", display_name(host));
+        println!();
+        return;
     }
-    println!("  Use langspan_brief with the session ID from your startup briefing.");
-    println!("  Who else is working in this checkout?");
+    // The next steps, numbered in the order the developer does them.
+    println!();
+    let mut step = 0;
+    let mut next = |text: String| {
+        step += 1;
+        println!("  {step}. {text}");
+    };
+    if !hook {
+        next(format!(
+            "Start a fresh {} session in this checkout:",
+            display_name(host)
+        ));
+        println!("       {}", brand::literal(root.display()));
+    } else {
+        next(format!("In your current {} session,", display_name(host)));
+    }
+    next(
+        "Ask it: \"Use langspan_brief with your startup session ID. Who is working here?\"".into(),
+    );
+    next(activation(host).into());
 }
 
 pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
@@ -147,31 +193,27 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
     let claude = ClaudeSetup::inspect(&home);
     let claude_plugin = claude.as_ref().is_ok_and(|settings| settings.plugin);
-    let first_run = !claude_plugin
-        && reports
-            .iter()
-            .all(|(_, report)| report.user_install == detect::UserInstall::None);
-    brand::intro(first_run)?;
+    brand::intro()?;
     println!("Connected agents can see who is working on the same files.");
     let mut verified = 0;
     for (host, status) in &reports {
         if *host == Vendor::ClaudeCode && claude_plugin {
-            heading("Claude Code connection");
             println!("Claude Code already enables the LangSpan plugin.");
-            println!("It supplies your hooks and MCP server.");
-            println!("{}", activation(*host));
         } else if status.user_install == detect::UserInstall::Current {
-            if let Some((root, (hook, mcp))) = root.and_then(|root| {
-                crate::setup_connection::progress(&state, root, host.name())
-                    .map(|progress| (root, progress))
-            }) {
-                report(*host, root, hook, mcp);
+            if let Some((hook, mcp)) =
+                root.and_then(|root| crate::setup_connection::progress(&state, root, host.name()))
+            {
+                connection(
+                    *host,
+                    "Saved",
+                    if hook { "Observed" } else { "Waiting" },
+                    if mcp { "Verified" } else { "Waiting" },
+                );
                 if mcp {
                     verified += 1;
                 }
             } else {
                 println!("{} already has LangSpan settings.", display_name(*host));
-                println!("To verify its connection, choose the agent in your Git checkout.");
             }
         }
     }
@@ -269,6 +311,35 @@ fn apply_hosts(
     hosts: Vec<Vendor>,
     add_status_line: bool,
 ) -> Result<u8, crate::Error> {
+    if let (super::PlanResult::Applied, before) = plan_hosts(
+        home,
+        home_option,
+        &hosts,
+        add_status_line,
+        super::Guide::Plain,
+    )? {
+        for (host, (old_hooks, old_mcp)) in hosts.into_iter().zip(before) {
+            let (hooks, mcp) = host_files(home, host)?;
+            if host == Vendor::ClaudeCode && mcp.is_none() {
+                connection(host, "Hooks saved", "Unchecked", "Needs setup");
+                println!("Start Claude Code once to create its MCP settings.");
+                println!("Then run langspan again and choose Claude Code.");
+            } else {
+                verify(host, root, state, hooks != old_hooks || mcp != old_mcp);
+            }
+        }
+        return finish(home, state, root);
+    }
+    Ok(0)
+}
+
+fn plan_hosts(
+    home: &UserHome,
+    home_option: Option<&String>,
+    hosts: &[Vendor],
+    add_status_line: bool,
+    guide: super::Guide,
+) -> Result<(super::PlanResult, Vec<HostFiles>), crate::Error> {
     let names = hosts
         .iter()
         .map(|host| host.name())
@@ -286,20 +357,7 @@ fn apply_hosts(
         .copied()
         .map(|host| host_files(home, host))
         .collect::<Result<Vec<_>, _>>()?;
-    if guided_plan(&mut options)? {
-        for (host, (old_hooks, old_mcp)) in hosts.into_iter().zip(before) {
-            let (hooks, mcp) = host_files(home, host)?;
-            if host == Vendor::ClaudeCode && mcp.is_none() {
-                connection(host, "Hooks saved", "Unchecked", "Needs setup");
-                println!("Start Claude Code once to create its MCP settings.");
-                println!("Then run langspan again and choose Claude Code.");
-            } else {
-                verify(host, root, state, hooks != old_hooks || mcp != old_mcp);
-            }
-        }
-        return finish(home, state, root);
-    }
-    Ok(0)
+    Ok((setup_plan(&mut options, false, Some(guide))?, before))
 }
 
 type HostFiles = (Option<Vec<u8>>, Option<Vec<u8>>);
@@ -344,7 +402,7 @@ fn finish(home: &UserHome, state: &Path, checkout: Option<&Path>) -> Result<u8, 
         if end_of_input(&error) {
             return Ok(0);
         }
-        println!("Repository setup stopped. {error}");
+        println!("Repository setup stopped. {}", brand::literal(error));
     }
     super::offer_dashboard(home, state)?;
     Ok(0)
@@ -381,7 +439,7 @@ fn verify(host: Vendor, root: Option<&Path>, state: &Path, changed: bool) {
                 println!("Connection verification could not reach the coordinator.");
             } else {
                 println!("Connection verification could not start.");
-                println!("{error}");
+                println!("{}", brand::literal(error));
             }
         }
     }

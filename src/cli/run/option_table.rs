@@ -14,6 +14,8 @@ use std::path::Path;
 pub(crate) const COMMANDS: &[&str] = &[
     "setup",
     "setup repository",
+    "setup --interactive",
+    "live",
     "demo",
     "daemon",
     "mcp",
@@ -162,6 +164,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--purge", None),
     ("--create", None),
     ("--yes", None),
+    ("--interactive", None),
     ("--verbose", None),
     ("--switch", None),
     ("--off", None),

@@ -12,6 +12,7 @@ fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool)
     command
         .current_dir(&base.0)
         .env("TERM", "xterm-256color")
+        .env("LC_ALL", "C.UTF-8")
         .args(["-I", "-B", "-c", include_str!("terminal.py")])
         .arg(answers)
         .arg(env!("CARGO_BIN_EXE_langspan"));
@@ -19,7 +20,6 @@ fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool)
         command
             .env_remove("NO_COLOR")
             .env("COLORTERM", "truecolor")
-            .env("LC_ALL", "C.UTF-8")
             .env("LANGSPAN_NO_ANIMATION", "1");
     } else {
         command.env("NO_COLOR", "1");
@@ -46,6 +46,29 @@ fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
             .count(),
         7
     );
+    assert_eq!(base.snapshot(), before);
+}
+
+#[test]
+fn a_monochrome_terminal_shows_the_weave_without_color_codes() {
+    let base = Base::new();
+    let shown = guide(&base, "q\n", true);
+    assert!(shown.contains("⢀⣠⡄"), "{shown}");
+    assert!(!shown.contains('\x1b'), "{shown}");
+}
+
+#[test]
+fn the_file_list_expands_before_approval_and_cancel_writes_nothing() {
+    let base = Base::new();
+    let before = base.snapshot();
+    let shown = guide(&base, "\nyesx\nf\nn\n", true);
+    let (summary, details) = shown.split_once("(f lists files)").expect(&shown);
+    assert!(summary.contains("Claude Code task skill files"));
+    assert!(!summary.contains("langspan-recover/SKILL.md"));
+    assert!(details.contains("Enter y to apply, n to cancel, or f to list files."));
+    assert_eq!(shown.matches("Apply these changes?").count(), 3);
+    assert!(details.contains("langspan-recover/SKILL.md"));
+    assert!(details.contains("Apply these changes?"));
     assert_eq!(base.snapshot(), before);
 }
 
@@ -249,4 +272,147 @@ fn recommended_setup_keeps_an_existing_claude_status_line() {
     );
     let value: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert_eq!(value["statusLine"], status);
+}
+
+fn native_guide(base: &Base, steps: &[(&str, &str)]) -> String {
+    native_guide_in(&base.home(), &base.0, steps)
+}
+
+fn native_guide_in(
+    home: &std::path::Path,
+    cwd: &std::path::Path,
+    steps: &[(&str, &str)],
+) -> String {
+    let mut command = Process::new("python3");
+    support::in_home(&mut command, home);
+    let output = command
+        .current_dir(cwd)
+        .env("TERM", "xterm-256color")
+        .env("NO_COLOR", "1")
+        .env("LC_ALL", "C.UTF-8")
+        .args(["-I", "-B", "-c", include_str!("inline.py")])
+        .arg(serde_json::to_string(steps).unwrap())
+        .args([
+            env!("CARGO_BIN_EXE_langspan"),
+            "setup",
+            "--interactive",
+            "--home",
+        ])
+        .arg(home)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    text(&output)
+}
+
+#[test]
+fn inline_picker_can_toggle_agents_and_inspect_the_plan_before_cancelling() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let before = base.snapshot();
+    // Both detected hosts start checked. Uncheck Claude, then review only Codex.
+    let shown = native_guide(
+        &base,
+        &[
+            ("review", " \r"),
+            ("continue", "f"),
+            ("continue", "\x1b"),
+            ("review", "\r"),
+            ("continue", "q"),
+        ],
+    );
+    assert!(!shown.contains("\x1b[1;1H\x1b[J"), "{shown}");
+    assert_eq!(shown.matches("Review changes").count(), 2, "{shown}");
+    assert!(shown.contains(".codex/hooks.json"), "{shown}");
+    assert!(!shown.contains(".claude/settings.json"), "{shown}");
+    assert!(shown.contains("Nothing was changed."), "{shown}");
+    assert!(!shown.contains("\x1b[?1049h"), "{shown}");
+    assert_eq!(base.snapshot(), before);
+}
+
+#[test]
+fn inline_approval_saves_config_and_offers_live_without_opening_it() {
+    let base = Base::new();
+    let shown = native_guide(
+        &base,
+        &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
+    );
+    assert!(
+        base.home().join(".claude/settings.json").is_file(),
+        "{shown}"
+    );
+    assert!(shown.contains("Unchecked"), "{shown}");
+    assert!(shown.contains("Live"), "{shown}");
+    assert!(!shown.contains("\x1b[?1049h"), "{shown}");
+}
+
+#[test]
+fn inline_setup_resumes_a_saved_connection_in_the_same_checkout() {
+    let base = Base::new();
+    assert!(
+        Process::new("git")
+            .arg("init")
+            .arg("--quiet")
+            .arg(&base.0)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let shown = native_guide(
+        &base,
+        &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
+    );
+    assert!(shown.contains("Startup hook Waiting"), "{shown}");
+    assert!(shown.contains("MCP briefing Waiting"), "{shown}");
+    let before = base.snapshot_of_setup();
+    let resumed = native_guide(&base, &[("continue", "\r"), ("continue", "q")]);
+    assert!(resumed.contains("Claude Code connection"), "{resumed}");
+    assert!(!resumed.contains("Review changes"), "{resumed}");
+    assert_eq!(base.snapshot_of_setup(), before);
+}
+
+#[test]
+fn external_exit_signals_restore_the_inline_menu_without_applying() {
+    let base = Base::new();
+    let before = base.snapshot();
+    for signal in ["SIGTERM", "SIGHUP", "SIGINT"] {
+        let shown = native_guide(&base, &[("review", "\r"), ("continue", signal)]);
+        assert!(shown.contains("\x1b[?25h"), "{shown}");
+        assert_eq!(base.snapshot(), before);
+    }
+}
+
+#[test]
+fn paths_are_escaped_in_the_full_file_preview_and_connection_instructions() {
+    let base = Base::new();
+    let parent = base.0.join("check\x1b[2J\u{202e}out");
+    fs::create_dir(&parent).unwrap();
+    assert!(
+        Process::new("git")
+            .args(["init", "--quiet"])
+            .arg(&parent)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::create_dir(parent.join(".codex")).unwrap();
+    let detail = native_guide_in(
+        &parent,
+        &base.0,
+        &[("review", "\r"), ("continue", "f"), ("continue", "q")],
+    );
+    assert!(!detail.contains("check\x1b[2J"), "{detail}");
+    assert!(!detail.contains('\u{202e}'), "{detail}");
+    assert!(
+        detail.contains(r"check\u{1b}[2J\u{202e}out/.codex/hooks.json"),
+        "{detail}"
+    );
+    let shown = native_guide_in(
+        &base.home(),
+        &parent,
+        &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
+    );
+    assert!(!shown.contains("check\x1b[2J"), "{shown}");
+    assert!(!shown.contains('\u{202e}'), "{shown}");
+    assert!(shown.contains(r"check\u{1b}[2J\u{202e}out"), "{shown}");
 }

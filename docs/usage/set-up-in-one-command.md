@@ -15,6 +15,21 @@ overlapping edits there, and each agent commits only its own lines with
 `langspan commit --mine`
 ([commits in a shared checkout](commits-in-a-shared-checkout.md)).
 
+Run `langspan` without arguments to open the keyboard-driven guide described
+below. In a terminal smaller than 58 × 14, or when input or output is not a
+terminal, the guide asks typed questions instead. The logo unfolds on the
+first run in a color UTF-8 terminal; later runs show a one-line mark. Set `LANGSPAN_NO_ANIMATION=1` for a still logo. At **Review
+changes**, enter `f` to see individual file paths, then approve or decline.
+
+### Use the keyboard-driven guide
+
+Run `langspan`, or `langspan setup --interactive`, in a terminal. The guide
+has three numbered steps. Use the arrow keys and Space to choose agents, then
+review the changes before applying them. The connection step lists three
+states, one per line: settings **Saved**, startup hook **Observed** and MCP
+briefing **Verified**, and numbers what to do next in the agent. You can reopen the guide from the same checkout to check
+again. Choose **Open LangSpan Live** for the terminal dashboard.
+
 ## Run setup
 
 ```sh

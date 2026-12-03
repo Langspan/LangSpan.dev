@@ -4,6 +4,7 @@ mod brand;
 mod dashboard_offer;
 pub mod guide;
 mod hermes_guide;
+mod inline;
 use dashboard_offer::offer_dashboard;
 mod plan;
 
@@ -866,7 +867,9 @@ pub fn user_install(
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
     if !mode.guided() {
-        notes.iter().for_each(|note| println!("{note}"));
+        notes
+            .iter()
+            .for_each(|note| println!("{}", brand::literal(note)));
     }
     Ok(changed)
 }
@@ -967,18 +970,28 @@ fn plan_service(
 /// coordinator's login service and the state directory; one question; then
 /// the install, the service, a running coordinator and `doctor`.
 pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, crate::Error> {
-    setup_plan(options, json, false).map(|_| 0)
+    setup_plan(options, json, None).map(|_| 0)
 }
 
-fn guided_plan(options: &mut BTreeMap<String, String>) -> Result<bool, crate::Error> {
-    setup_plan(options, false, true)
+#[derive(Clone, Copy)]
+enum Guide {
+    Plain,
+    Inline,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlanResult {
+    Applied,
+    Back,
+    Cancelled,
 }
 
 fn setup_plan(
     options: &mut BTreeMap<String, String>,
     json: bool,
-    guided: bool,
-) -> Result<bool, crate::Error> {
+    guide: Option<Guide>,
+) -> Result<PlanResult, crate::Error> {
+    let guided = guide.is_some();
     use std::io::IsTerminal;
     if json {
         return Err(
@@ -1014,8 +1027,6 @@ fn setup_plan(
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
     let mode = if guided {
         brand::heading("Review changes");
-        println!("Hooks coordinate edits. MCP lets your agents ask who is working here.");
-        println!("LangSpan will update the agent settings and instructions listed below.");
         if options
             .get("--statusline")
             .is_some_and(|choice| choice == "on")
@@ -1047,7 +1058,7 @@ fn setup_plan(
             println!("Already set up; nothing to change.");
             next_steps();
         }
-        return Ok(true);
+        return Ok(PlanResult::Applied);
     }
     if !guided && !verbose {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
@@ -1057,11 +1068,23 @@ fn setup_plan(
             println!(
                 "Not run from a terminal and no --yes, so nothing was changed. Run `langspan setup --yes` to apply this plan."
             );
-            return Ok(false);
+            return Ok(PlanResult::Cancelled);
         }
-        if !confirmed(guided)? {
+        let prompt = if guided {
+            "Apply these changes? [Y/n] (f lists files)"
+        } else {
+            "Set this up? [Y/n]"
+        };
+        let approved = if matches!(guide, Some(Guide::Inline)) {
+            inline::approve(options)?
+        } else if confirmed(prompt, guided.then_some(&*options))? {
+            PlanResult::Applied
+        } else {
+            PlanResult::Cancelled
+        };
+        if approved != PlanResult::Applied {
             println!("Nothing was changed.");
-            return Ok(false);
+            return Ok(approved);
         }
     }
     if files > 0 {
@@ -1110,24 +1133,34 @@ fn setup_plan(
         doctor(&state_dir, None, &home, false)?;
         next_steps();
     }
-    Ok(true)
+    Ok(PlanResult::Applied)
 }
 
-fn confirmed(guided: bool) -> Result<bool, crate::Error> {
+fn confirmed(
+    prompt: &str,
+    options: Option<&BTreeMap<String, String>>,
+) -> Result<bool, crate::Error> {
     use std::io::{BufRead, Read, Write};
-    if guided {
-        eprint!("Apply these changes? [Y/n] ");
-    } else {
-        eprint!("Set this up? [Y/n] ");
+    loop {
+        eprint!("{prompt} ");
+        std::io::stderr().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().lock().take(256).read_line(&mut answer)?;
+        if !answer.ends_with('\n') {
+            return Ok(false);
+        }
+        match answer.trim().to_ascii_lowercase().as_str() {
+            "f" if let Some(options) = options => {
+                user_install(true, &mut options.clone(), Mode::Brief)?;
+            }
+            "" | "y" | "yes" => return Ok(true),
+            "n" | "no" | "q" => return Ok(false),
+            _ if options.is_some() => {
+                eprintln!("Enter y to apply, n to cancel, or f to list files.")
+            }
+            _ => return Ok(false),
+        }
     }
-    std::io::stderr().flush()?;
-    let mut answer = String::new();
-    std::io::stdin().lock().take(256).read_line(&mut answer)?;
-    Ok(answer.ends_with('\n')
-        && matches!(
-            answer.trim().to_ascii_lowercase().as_str(),
-            "" | "y" | "yes"
-        ))
 }
 
 /// Setup's last two lines: how to work, then the next step.
@@ -1197,7 +1230,7 @@ fn install_service(
     } else {
         println!(
             "Started the login service, but the coordinator did not accept connections within 5 seconds; see {}.",
-            crate::autostart::log_path(state_dir).display()
+            brand::literal(crate::autostart::log_path(state_dir).display())
         );
     }
     Ok(())

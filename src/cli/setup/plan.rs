@@ -1,4 +1,5 @@
 //! Presentation of the changes approved by `setup` and the interactive guide.
+use super::brand::literal;
 use super::{FilePlan, Mode, Planned, ServicePlan, UserHome};
 use crate::install::{self as hooks, Vendor};
 use std::path::Path;
@@ -19,13 +20,13 @@ impl Mode {
 
 fn short_path(path: &Path, home: &UserHome) -> String {
     if home.explicit() && std::env::var_os("HOME").as_deref() != Some(home.home.as_os_str()) {
-        return path.display().to_string();
+        return literal(path.display());
     }
-    path.strip_prefix(&home.home)
+    let path = path
+        .strip_prefix(&home.home)
         .map(|relative| Path::new("~").join(relative))
-        .unwrap_or_else(|_| path.to_owned())
-        .display()
-        .to_string()
+        .unwrap_or_else(|_| path.to_owned());
+    literal(path.display())
 }
 
 pub(super) struct FileOutput<'a> {
@@ -36,14 +37,17 @@ pub(super) struct FileOutput<'a> {
 impl FileOutput<'_> {
     fn unchanged(&self, path: &Path) {
         if !self.mode.guided() {
-            println!("{} already matches; nothing to change.", path.display());
+            println!(
+                "{} already matches; nothing to change.",
+                literal(path.display())
+            );
         }
     }
 
     fn applied(&self, path: &Path, removed: bool) {
         if !self.mode.guided() {
             let action = if removed { "Removed" } else { "Wrote" };
-            println!("{action} {}.", path.display());
+            println!("{action} {}.", literal(path.display()));
         }
     }
 
@@ -60,7 +64,7 @@ impl FileOutput<'_> {
                 short_path(path, self.home)
             );
         } else {
-            println!("{} would be {classic}.", path.display());
+            println!("{} would be {classic}.", literal(path.display()));
         }
     }
 
@@ -175,6 +179,13 @@ impl FileOutput<'_> {
         plans: &[(&crate::task_skills::TaskSkill, crate::task_skills::Plan)],
         install: bool,
     ) -> Result<usize, crate::Error> {
+        if self.mode == Mode::GuidePreview {
+            let changed = plans.iter().filter(|(_, plan)| !plan.unchanged()).count();
+            if changed > 0 {
+                println!("  Install or update {changed} Claude Code task skill files");
+            }
+            return Ok(changed);
+        }
         let mut changed = 0;
         for (skill, plan) in plans {
             if plan.unchanged() {
@@ -283,8 +294,10 @@ pub(super) fn show_start(outcome: crate::autostart::Outcome, state_dir: &Path, g
             Outcome::Skipped("disabled") => {
                 println!("Autostart is off. Start the coordinator with langspan daemon.")
             }
-            Outcome::Skipped(reason) => println!("Coordinator startup skipped ({reason})."),
-            Outcome::Failed(error) => println!("Coordinator could not start: {error}."),
+            Outcome::Skipped(reason) => {
+                println!("Coordinator startup skipped ({}).", literal(reason))
+            }
+            Outcome::Failed(error) => println!("Coordinator could not start: {}.", literal(error)),
         }
         return;
     }
