@@ -39,7 +39,7 @@ def scoped_launcher(binary, work, scratch, directory):
     return wrapper
 
 
-def replay(task, patch_path, expected_sha, temp_parent=None):
+def replay(task, patch_path, expected_sha, temp_parent=None, observations_per_binary=1):
     if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
         raise RuntimeError("this native pilot requires macOS with sandbox-exec")
     patch = patch_path.read_bytes()
@@ -76,11 +76,16 @@ def replay(task, patch_path, expected_sha, temp_parent=None):
         wrapper = scoped_launcher(binary, work, scratch, area)
         if task == "terminal":
             previous_tmp = tempfile.tempdir
+            attempts = []
             try:
                 tempfile.tempdir = str(scratch)
-                observations = [terminal_probe.run(wrapper, action) for action in ("hangup", "quit")]
+                for _ in range(observations_per_binary):
+                    attempts.append([terminal_probe.run(wrapper, action) for action in ("hangup", "quit")])
             finally:
                 tempfile.tempdir = previous_tmp
+            result["probe_attempts"] = attempts
+            # Score only the first attempt. Extra observations expose run-to-run sensitivity.
+            observations = attempts[0]
             if all("exit_code" in r for r in observations):
                 result["grade"] = all(r["passed"] for r in observations)
         else:
@@ -100,5 +105,6 @@ if __name__ == "__main__":
     parser.add_argument("patch", type=Path)
     parser.add_argument("sha256", help="expected digest from the study ledger")
     parser.add_argument("--scratch-parent", type=Path, help="existing directory with space for a fresh build")
+    parser.add_argument("--probe-repetitions", type=int, choices=(1,2,3), default=1)
     args = parser.parse_args()
-    print(json.dumps(replay(args.task, args.patch, args.sha256, args.scratch_parent), sort_keys=True))
+    print(json.dumps(replay(args.task, args.patch, args.sha256, args.scratch_parent, args.probe_repetitions), sort_keys=True))
