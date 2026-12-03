@@ -2326,6 +2326,20 @@ mod tests {
         );
 
         // Replaying the same request_id + same payload recovers the exact recorded SHA without duplicating!
+        let denied = publish_with_hooks(
+            &fx.state,
+            &job,
+            &PublishInput {
+                request_id: "after-disable".into(),
+                message: "save a later change".into(),
+                paths: vec![],
+            },
+            &|| Ok(()),
+            &PublishHooks::default(),
+        );
+        assert_eq!(denied.status, "refused", "{denied:?}");
+        assert_eq!(fx.head(), sha);
+        worker_commit_policy::enable(&fx.state, &fx.linked, "work/981").unwrap();
         let replayed = publish_with_hooks(
             &fx.state,
             &job,
