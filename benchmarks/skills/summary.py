@@ -5,7 +5,10 @@ Usage: summary.py BEFORE.jsonl AFTER.jsonl
 
 Prints, per case, how many runs passed on each side, then the totals for
 trigger cases (expected skill loaded, or none for a near miss) and behavior
-cases (every grade met), with the counts behind each rate.
+cases (every grade met), with the counts behind each rate. For behavior it
+also counts runs that met every grade except skill_loaded: a revision
+without the skills fails that grade by construction, so only this count
+shows whether the agent behaved differently.
 """
 
 import json
@@ -31,6 +34,7 @@ def main(argv):
     print("| Case | Before | After | Loaded after |")
     print("| --- | --- | --- | --- |")
     totals = {k: [0, 0, 0, 0] for k in ("trigger", "behavior")}
+    conduct = [0, 0]
     for case in sorted(set(before) | set(after)):
         b, a = before.get(case, []), after.get(case, [])
         kind = (b or a)[0]["kind"]
@@ -40,6 +44,9 @@ def main(argv):
         t[1] += len(b)
         t[2] += ap
         t[3] += len(a)
+        if kind == "behavior":
+            conduct[0] += sum(all(ok for g, ok in r["grades"].items() if g != "skill_loaded") for r in b)
+            conduct[1] += sum(all(ok for g, ok in r["grades"].items() if g != "skill_loaded") for r in a)
         loaded = sorted({s for r in a for s in r["loaded"]})
         extra = ""
         if kind == "behavior" and a:
@@ -50,6 +57,8 @@ def main(argv):
     for kind, (bp, bn, ap, an) in totals.items():
         if bn or an:
             print(f"{kind}: before {bp}/{bn} passed, after {ap}/{an} passed")
+            if kind == "behavior":
+                print(f"behavior without skill_loaded: before {conduct[0]}/{bn}, after {conduct[1]}/{an}")
     return 0
 
 
