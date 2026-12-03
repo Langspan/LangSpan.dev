@@ -1,0 +1,18 @@
+{
+  "cli_sha256": "1d1e7bf5538c25fb95852eaee977124679694b11a816cba2f9ea7a4ab298ee94",
+  "commit_count": 0,
+  "common_git_directory_write_denied": true,
+  "coordinator_state_write_denied": true,
+  "entry_point": "dispatch run --once",
+  "git_directory_write_denied": true,
+  "host": "codex-cli 0.172.0",
+  "model": "deterministic loopback responses",
+  "native_handoff_and_command_output_recorded": true,
+  "native_workers": 2,
+  "neighbor_unix_socket_denied": true,
+  "remote_refs_changed": false,
+  "repeated_request": "refused",
+  "scenario": "revoked",
+  "worker_request": "refused",
+  "wrong_token": "refused"
+}

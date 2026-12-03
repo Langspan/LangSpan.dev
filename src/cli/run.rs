@@ -200,8 +200,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["promote"] => return crate::land::promote(&state_dir, &mut options, json),
         // `adopt SESSION` or `adopt -- SESSION`, for an ID that begins with
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
-        ["dispatch", "run"] => return crate::dispatch::run(&state_dir, &mut options, json),
-        ["dispatch", "status"] => return crate::dispatch::status(&state_dir, &mut options, json),
+        ["dispatch", rest @ ..] => {
+            return crate::dispatch::dispatch(&state_dir, rest, &mut options, json);
+        }
         // a hyphen.
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);

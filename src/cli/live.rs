@@ -18,7 +18,8 @@ use crossterm::{
     },
     execute,
     terminal::{
-        EnterAlternateScreen, LeaveAlternateScreen, SetTitle, disable_raw_mode, enable_raw_mode,
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, SetTitle, disable_raw_mode,
+        enable_raw_mode,
     },
 };
 use palette::{Action, Entry};
@@ -790,6 +791,22 @@ fn edits(tool: &str) -> bool {
         || tool == "apply_patch"
 }
 
+/// A terminal that closes while waiting for input can no longer draw.
+#[cfg(unix)]
+fn terminal_closed() -> io::Result<bool> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let input = io::stdin();
+    let mut fds = [PollFd::new(&input, PollFlags::IN)];
+    match poll(&mut fds, Some(&Timespec::default())) {
+        Ok(_) => Ok(fds.first().is_some_and(|fd| {
+            fd.revents()
+                .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
+        })),
+        Err(rustix::io::Errno::INTR) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 struct Screen;
 
 /// While Live draws, standard error goes to `live.log` in the state
@@ -834,8 +851,15 @@ impl Drop for Screen {
 }
 
 pub fn run(state: &Path) -> Result<u8, crate::Error> {
-    let Some(destination) = interactive(state)? else {
-        return Ok(0);
+    #[cfg(unix)]
+    let had_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    let destination = match interactive(state) {
+        Ok(Some(destination)) => destination,
+        Ok(None) => return Ok(0),
+        // The terminal can vanish between the hangup check and a frame write.
+        #[cfg(unix)]
+        Err(_) if had_terminal && terminal_closed().unwrap_or(false) => return Ok(0),
+        Err(error) => return Err(error),
     };
     let mut command = Command::new(std::env::current_exe()?);
     match destination {
@@ -876,6 +900,8 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     enable_raw_mode()?;
     let _screen = Screen;
     #[cfg(unix)]
+    crate::cli::allow_partial_terminal_input()?;
+    #[cfg(unix)]
     let _quiet = Quiet::start(state)?;
     let mut out = io::stdout();
     write!(out, "{}", term::SAVE_TITLE)?;
@@ -883,7 +909,9 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     // Start from a blank screen, also where the alternate screen keeps what
     // the shell or the setup guide drew before Live.
-    terminal.clear()?;
+    // A plain clear: Terminal::clear asks the terminal for the cursor
+    // position, and a terminal that never answers would hold Live there.
+    execute!(io::stdout(), Clear(ClearType::All))?;
 
     let state = state.to_owned();
     let values = value_reader(&state)?;
@@ -942,8 +970,19 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
             execute!(io::stdout(), SetTitle(&now))?;
             title = now;
         }
+        // A closed window or dropped SSH session ends Live, before a frame
+        // is written to a terminal that is no longer there.
+        #[cfg(unix)]
+        if terminal_closed()? {
+            return Ok(None);
+        }
         terminal.draw(|f| view.draw(f))?;
-        let leave = if event::poll(Duration::from_millis(150))? {
+        let waiting = match event::poll(Duration::from_millis(150)) {
+            Ok(waiting) => waiting,
+            // The terminal closed while Live waited: leave quietly.
+            Err(_) => return Ok(None),
+        };
+        let leave = if waiting {
             match event::read()? {
                 Event::Key(key) => view.key(key),
                 Event::Mouse(mouse) if view.mouse => view.mouse_event(mouse),

@@ -1,0 +1,20 @@
+{
+  "cli_sha256": "ae606ecec020fc671d423db32e7f668be3ce177263747ff6fece4ee2cb190d79",
+  "commit_count": 1,
+  "common_git_directory_write_denied": true,
+  "concurrent_peer_hunk_preserved": true,
+  "coordinator_state_write_denied": true,
+  "entry_point": "launcher",
+  "git_directory_write_denied": true,
+  "host": "codex-cli 0.172.0",
+  "model": "deterministic loopback responses",
+  "native_workers": 2,
+  "owner_hunk_preserved": true,
+  "remote_refs_changed": false,
+  "replay_returned_same_sha": true,
+  "scenario": "accepted",
+  "staged_peer_file_preserved": true,
+  "staged_peer_hunk_preserved": true,
+  "worker_request": "committed",
+  "wrong_token": "refused"
+}

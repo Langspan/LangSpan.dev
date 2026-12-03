@@ -4,6 +4,71 @@ The design principles LangSpan's code follows, and the check that enforces
 each one. [Engineering practice](engineering.md) owns the commands and the
 workflow; this page says what each principle means here and how CI holds it.
 
+## The six review groups
+
+Every principle requires an enforcement mechanism, an acceptance test, or an explanation of the judgment a person must make.
+
+1. **Product experience** uses the [twelve named principles](#engineering-and-product-principles) to review what developers can see, understand and do during coordination.
+2. **Systems correctness** covers safety, liveness, consistency and invariants. State the forbidden outcome, conditions for progress and authoritative transition. Exercise concurrency, ordering, identity, retries and recovery. Retain counterexamples and proof bounds.
+3. **Engineering assurance** uses the [nine review practices](engineering.md#reviewing-agent-changes) to match verification to risk, preserve independent judgment and bind evidence to the candidate.
+4. **Ambitious execution** uses the [seven practices below](#ambitious-goals-and-empirical-verification) to challenge assumed limits and verify measurable gains.
+5. **Interface design** applies the [terminal experience standards](#product-experience-standards), including TUI-first, keyboard-first and attention-first. Verify the task in a real terminal.
+6. **Product communication** applies [Stop → Stay → Feel → Finish → Send](#product-communication) to demonstrations, field notes and release stories. Give readers evidence they can inspect and share.
+
+## Ambitious goals and empirical verification
+
+Pursue ambitious outcomes through the simplest correct implementation. Give a change one measurable objective. Keep its implementation surgical and preserve the existing assurance requirements. Use the [LangSpan stretch targets](engineering.md#stretch-targets) to choose an outcome.
+
+| Principle | Mandatory agent behavior | Acceptance criterion |
+| --- | --- | --- |
+| Ambitious objectives | Challenge an assumed limit. For slow admission, investigate whether a whole round trip can be removed. | Convention: a reviewer judges whether the outcome matters to users. Record baseline, stretch target and the assumption under test. |
+| Hill climbing | Establish a baseline, experiment, measure, retain improvements and repeat. | For hook latency, alternate builds with `benchmarks/hot-path/bench.py`. Retain unsuccessful runs. Recheck improvements under the same load. |
+| Empirical verification | Specify success before work begins. Give an independent person an executable check on named inputs and a specific tree. | Convention: a reviewer judges whether the measure represents the objective. Have them reproduce the result with counts, failures and environment. |
+| Adversarial verification | Ask an independent agent to disprove the conclusion, break an invariant or find a counterexample. | Convention: independence and the relevance of the challenge require review. Record the attempted counterexample, executable check or argument and remaining gap. |
+| Research persistence | Preserve a failed hypothesis and try a fundamentally different method within authorized time and resources. | Convention: a reviewer judges whether the alternative tests a different explanation. Record the failed method, alternative and stopping condition. Respect the budget. |
+| First-principles investigation | Start from source, raw measurements, events or reproducible failures. Trace a delivery claim to its check, tree and release. | Convention: provenance requires review. Retain the reproducer or ledger and demonstrate how another person reconstructs a result. |
+| Constraint preservation | Define correctness, security and required functionality before optimizing. | Run the same applicable contracts, denied operations and recovery cases on both revisions. Use `tests/protocol.rs` for wire contracts. Reject gains obtained by weakening checks or dropping supported behavior. |
+
+### Lauren’s four engineering prompts
+
+Apply a prompt to a scoped, authorized objective. The earlier repository-wide [code reduction proposal](https://github.com/Langspan/LangSpan.dev/issues/763) was closed. A local equivalence experiment still needs a named contract and a baseline.
+
+- **Make this 100× faster.** Profile the complete execution path, from host invocation to observable result. Challenge the architecture before tuning functions. Retain comparable before-and-after samples with p50, p95 and p99 latency, including timeouts.
+- **Delete half the codebase without breaking anything.** Find redundant abstractions, duplicated implementations and unnecessary state. Count production code consistently. Demonstrate behavioral equivalence with contract tests, native-host tests and security-boundary checks.
+- **Turn every bug we’ve ever fixed into a property test.** Mine historical issues, commits, rollbacks and CI failures. Generalize each reproducible defect into an invariant where possible. Demonstrate failure on the defective revision or an equivalent injected fault. When generalization fails, retain the regression and explain its scope.
+- **Find all implicit invariants. Formally prove them or find counterexamples.** Investigate assumptions about concurrency, ordering, identity, state transitions, retries and recovery. Supply formal arguments, bounded model checks or property tests as appropriate. Retain counterexamples. State the proven domain, explored bounds and unresolved cases.
+
+### Product communication
+
+Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story five jobs. Apply it to a recorded checkout conflict:
+
+- **Stop** earns attention with a recognizable situation and a meaningful change. Open where the second worker encounters a held file.
+- **Stay** gives a reason to continue. Show who holds the file, who needs it and the question the run will answer.
+- **Feel** makes the consequence concrete. Show the interrupted task and the options available to the developer.
+- **Finish** resolves the opening question. Show the retry, ref update and check result, or the actual point where the attempt stopped.
+- **Send** makes the result useful to a teammate. Give them a one-sentence takeaway and a privacy-safe recording, command or evidence link they can verify.
+
+A reviewer checks whether a new viewer can explain what happened, why it mattered and which evidence supports the ending. Label simulated inputs. [Tuan Le’s original framework](https://x.com/tuanle/status/2127094045239566601).
+
+## Verification integrity
+
+The implementing agent cannot decide alone what counts as correct. Before a rewrite, record the baseline revision, supported behavior, workloads and acceptance criteria. The objective is to make a substantial rewrite independently verifiable while people concentrate on the contracts and remaining risks.
+
+| Principle | What to do and what the reviewer checks | Evidence to inspect |
+| --- | --- | --- |
+| Independent test oracle | Derive expected results from a reviewed contract, retained observations or a separately implemented reference. Record who established the expectation and at which revision. | Convention: a reviewer traces the expectation to a source independent of the candidate. |
+| Characterization testing | Capture externally visible results on the unchanged revision before refactoring or optimizing. Identify known defects separately so a recorded bug cannot silently become a requirement. | Replay the recorded baseline with `crates/langspan-core/tests/replay.rs` for core state changes. |
+| Differential testing | Replay identical inputs, clocks, seeds and schedules against baseline and candidate. Retain both outputs and explain each difference before acceptance. | Compare ordered decisions using `crates/langspan-core/tests/decision_golden.rs`. |
+| Property-based testing | Generate inputs and interleavings for a stated invariant. Record the generator, seed, schedule bound, case count and minimized counterexample so someone else can replay it. | Replay minimized inputs with their original generator in `tests/parser_properties.rs` for parser changes. |
+| Mutation testing | Inject a representative wrong decision or state transition. Confirm that the intended assertion fails for that defect. Record surviving and equivalent mutants separately. | Convention: a reviewer checks the mutant changes the intended behavior and reproduces the failing assertion. |
+| Test integrity | Preserve assertions, cases, expected values, failure reporting and the set of checks that actually run. Reject changes that weaken or suppress a check to turn a failing result green. | Convention: a reviewer checks disputed assertion changes against the authorized contract and the old failing input. |
+| Oracle independence | Identify shared parsers, transition code and assumptions. Two agreeing implementations can share a defect. Challenge agreement with a hand-derived vector or independently observed outcome. | Convention: a reviewer traces common dependencies and chooses an observation outside them. |
+| Continuous regression detection | Compare successive candidate trees with retained correctness and performance baselines under the same conditions. Keep failures, timeouts and sample counts alongside timing distributions. | For storage correctness, rerun `tests/store_invariants.rs` alongside the retained workload. |
+| Disposable implementations | Discard a candidate that misses correctness, performance or complexity criteria after the agreed budget. Keep its evidence and counterexamples for the next attempt. | Convention: the reviewer weighs complexity against the stated budget and inspects the recorded rejection. |
+| Protected acceptance criteria | Version behavioral contracts and their reference evidence. While LangSpan has one maintainer, the owner can authorize an intentional change to either. Record the affected revision and the intended difference. | Convention: the owner judges whether the new behavior is intended. Separate GitHub reviewer approval is a future step once another maintainer is available. |
+
+For a large rewrite, aim to exercise millions of relevant inputs and schedules within the authorized budget. Report actual counts, bounds and coverage. Retain every distinct counterexample and its replay input. Track defects that escape to integration or release alongside the versions and workloads examined. Accept a candidate when it meets the frozen contract and demonstrates the intended improvement.
+
 ## Standards are enforced in CI
 
 A rule that matters has a check: a test, a lint or a script that CI runs. A
