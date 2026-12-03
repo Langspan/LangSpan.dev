@@ -15,6 +15,7 @@
 // layer: application
 
 mod host;
+mod worker_commit_policy;
 pub use host::Host;
 
 use std::{
@@ -769,6 +770,180 @@ fn start(
     line.push(b'\n');
     file.write_all(&line)?;
     Ok((started, child))
+}
+
+/// Confirms `worktree_root` is the canonical top-level directory of a Git
+/// worktree, not a non-Git folder or subdirectory.
+fn verify_git_worktree_root(worktree_root: &Path) -> Result<(), Error> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let out = crate::git::output(
+        worktree_root,
+        &["rev-parse", "--show-toplevel"],
+        deadline,
+        8192,
+    )
+    .map_err(|e| format!("{} is not a Git worktree: {e}", worktree_root.display()))?;
+    let text = String::from_utf8(out).map_err(|_| "Git returned a non-UTF-8 worktree root")?;
+    let toplevel = std::fs::canonicalize(text.trim()).map_err(|e| {
+        format!(
+            "cannot resolve Git worktree top-level for {}: {e}",
+            worktree_root.display()
+        )
+    })?;
+    if toplevel != worktree_root {
+        return Err(format!(
+            "{} is inside Git worktree {}; pass the worktree's top-level canonical path",
+            worktree_root.display(),
+            toplevel.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Manages the owner-only per-worktree, per-branch worker-commit policy
+/// (`langspan dispatch worker-commit enable|disable|status`, ADR 0062,
+/// issue #981). Returns the formatted stdout text (plain text or JSON).
+pub fn worker_commit(
+    state_dir: &Path,
+    action: &str,
+    root: Option<&Path>,
+    branch: Option<&str>,
+    json: bool,
+) -> Result<String, Error> {
+    let policy_file = worker_commit_policy::policy_path(state_dir);
+    match action {
+        "enable" => {
+            let cwd;
+            let worktree_root = match root {
+                Some(path) => path,
+                None => {
+                    cwd = std::env::current_dir()?;
+                    cwd.as_path()
+                }
+            };
+            let branch = branch
+                .ok_or("--branch BRANCH is required; pass an exact local branch name")?;
+            let _ = worker_commit_policy::validate_worktree_root(worktree_root, true)?;
+            let _ = worker_commit_policy::normalize_local_branch(branch)?;
+            verify_git_worktree_root(worktree_root)?;
+            host::verify_codex_policy_boundary_for_prepare(state_dir, worktree_root, &[])?;
+            local::private_directory(state_dir)?;
+            host::verify_codex_policy_boundary(state_dir, worktree_root, &[])?;
+            let grant = worker_commit_policy::enable(state_dir, worktree_root, branch)?;
+            if json {
+                Ok(serde_json::to_string(&serde_json::json!({
+                    "enabled": true,
+                    "worktree_root": grant.worktree_root,
+                    "branch": grant.branch,
+                    "policy_path": policy_file,
+                }))?)
+            } else {
+                Ok(format!(
+                    "Worker-commit policy is on for {} ({}). Unattended commit execution remains unavailable until the confined commit channel ships.",
+                    grant.worktree_root, grant.branch
+                ))
+            }
+        }
+        "disable" => {
+            let cwd;
+            let worktree_root = match root {
+                Some(path) => path,
+                None => {
+                    cwd = std::env::current_dir()?;
+                    cwd.as_path()
+                }
+            };
+            let branch = branch
+                .ok_or("--branch BRANCH is required; pass an exact local branch name")?;
+            let (grant, removed) =
+                worker_commit_policy::disable(state_dir, worktree_root, branch)?;
+            if json {
+                Ok(serde_json::to_string(&serde_json::json!({
+                    "enabled": false,
+                    "removed": removed,
+                    "worktree_root": grant.worktree_root,
+                    "branch": grant.branch,
+                    "policy_path": policy_file,
+                }))?)
+            } else if removed {
+                Ok(format!(
+                    "Worker-commit policy is off for {} ({}).",
+                    grant.worktree_root, grant.branch
+                ))
+            } else {
+                Ok(format!(
+                    "Worker-commit policy was already off for {} ({}).",
+                    grant.worktree_root, grant.branch
+                ))
+            }
+        }
+        "status" => worker_commit_status(state_dir, root, branch, json),
+        _ => Err(
+            "usage: langspan dispatch worker-commit enable|disable|status [--root DIR] [--branch BRANCH]"
+                .into(),
+        ),
+    }
+}
+
+fn worker_commit_status(
+    state_dir: &Path,
+    root: Option<&Path>,
+    branch: Option<&str>,
+    json: bool,
+) -> Result<String, Error> {
+    if let (Some(worktree_root), Some(local_branch)) = (root, branch) {
+        let canonical = worker_commit_policy::validate_worktree_root(worktree_root, true)?;
+        let normalized = worker_commit_policy::normalize_local_branch(local_branch)?;
+        let allowed =
+            worker_commit_policy::is_worker_commit_allowed(state_dir, worktree_root, local_branch)?;
+        let grants = worker_commit_policy::grants(state_dir)?;
+        if json {
+            return Ok(serde_json::to_string(&serde_json::json!({
+                "allowed": allowed,
+                "worktree_root": canonical,
+                "branch": normalized,
+                "grants": grants,
+            }))?);
+        }
+        return Ok(format!(
+            "Worker-commit policy is {} for {canonical} ({normalized}).",
+            if allowed { "on" } else { "off" }
+        ));
+    }
+    let root_filter = root
+        .map(|path| worker_commit_policy::validate_worktree_root(path, false))
+        .transpose()?;
+    let branch_filter = branch
+        .map(worker_commit_policy::normalize_local_branch)
+        .transpose()?;
+    let grants: Vec<_> = worker_commit_policy::grants(state_dir)?
+        .into_iter()
+        .filter(|grant| {
+            root_filter
+                .as_deref()
+                .is_none_or(|wanted| grant.worktree_root == wanted)
+                && branch_filter
+                    .as_deref()
+                    .is_none_or(|wanted| grant.branch == wanted)
+        })
+        .collect();
+    if json {
+        return Ok(serde_json::to_string(
+            &serde_json::json!({"grants": grants}),
+        )?);
+    }
+    if grants.is_empty() {
+        return Ok("Worker-commit policy is off (0 grants).".into());
+    }
+    let mut lines = vec![format!(
+        "Worker-commit policy has {} grant(s):",
+        grants.len()
+    )];
+    for grant in grants {
+        lines.push(format!("  {} ({})", grant.worktree_root, grant.branch));
+    }
+    Ok(lines.join("\n"))
 }
 
 #[cfg(test)]

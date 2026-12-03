@@ -223,6 +223,16 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| {
+            matches!(
+                before,
+                ["dispatch", "worker-commit", "enable" | "disable" | "status"]
+            )
+        },
+        values: &["--root", "--branch"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| before == ["catch-up"],
         switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root", "--timeout-s"],
