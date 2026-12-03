@@ -91,6 +91,30 @@ These are aspirational LangSpan targets. Establish a measured baseline before re
 
 Before experimenting, record the population, timing boundaries, environment, resource budget, baseline and protected constraints. Keep failed, skipped, timed-out and abandoned attempts visible. Report denominators and distributions. If the method or population changes, version it and repeat the baseline. Distinguish an accepted change from a verified release.
 
+## Protect the evidence used for acceptance
+
+**Protected verification** includes reference implementations, behavioral contracts, golden inputs and expected results, critical invariants, historical regression cases, and the machinery that selects or runs them. Keep a trusted baseline revision outside the candidate’s control. Protect changes to this evidence with path-scoped GitHub review rules and independent authorization on the final revision. Protect the path policy and CI entry point themselves. A local hook or a green candidate-authored test alone cannot enforce this boundary.
+
+**Development tests** include new feature tests, exploratory cases, implementation tests and added coverage. Extend these through normal review. Promote a case to protected verification when a contract or resolved defect depends on it. If a change intentionally alters behavior, record the old and new expectations, the affected callers, the failing baseline comparison and the independent authorization. Preserve historical vectors for supported versions.
+
+At promotion to main, use a GitHub ruleset with one approval from a designated team for matching paths, stale approvals dismissed, and zero blanket approvals for other paths. Require the baseline CI result on the merge candidate. Keep the team’s credentials separate from implementing agents. Record the active rule in `.github/desired-settings.json` and check it with `scripts/github-drift.py`. Before declaring enforcement active, use two trial PRs: weakening a protected vector must block promotion, while adding an ordinary test must follow normal review. Recheck rejection after a push invalidates approval.
+
+Start the protected inventory with the core decision harness and vectors, protocol vectors, integration goldens and their comparison helpers, the invariant catalog and its critical checks, and retained regression inputs. Include the workflow, baseline runner and policy that select them. Register each additional oracle with its paths and reviewer when adopting it. A path rule alone cannot detect lost coverage when a caller stops invoking a protected check.
+
+For differential checks, use the same inputs for both revisions. Select observations before running the candidate. Record which outputs count, any normalization and why that normalization preserves the contract.
+
+| Component | Replay and compare |
+| --- | --- |
+| Admission engine | Submit the same concurrent writes at controlled decision points. Compare grants, refusals and outstanding leases against the ownership invariant. |
+| SQLite storage | Replay the same ordered events into fresh stores. Reopen them and compare reconstructed state, including retries and interrupted transactions. |
+| Landing queue | Generate competing submissions, interruptions, expired leases and moving Git heads. Compare the accepted tree, order allowed by the contract and progress of independent requests. |
+| Hook performance | Verify decisions, protocol responses and durability first. Then compare latency distributions under the same request mix, including timeouts. |
+| CLI and MCP | Replay equivalent requests. Compare structured results, CLI exit status, errors and observable side effects, including an unchanged store for rejected writes. |
+| TUI | Replay the same coordinator events, keyboard input and terminal sizes. Check displayed state, focus, navigation and recovery after interruption. |
+| Historical defects | Run the regression against the defective revision or an equivalent injected fault. Retain the failure and show that the fixed candidate passes for the intended reason. |
+
+Use the existing proptest dependency for generated properties and the nightly cargo-fuzz targets for supported fuzz inputs. Evaluate cargo-mutants for assertion sensitivity and Loom or an equivalent model checker for bounded schedules where concurrency warrants it. Report actual executions and limitations for each tool.
+
 ## Reviewing agent changes
 
 Use the named principles and acceptance criteria in the [engineering standard](engineering-standard.md) when reviewing a change.
