@@ -15,7 +15,10 @@
 // layer: application
 
 mod host;
+pub(crate) mod worker_commit_channel;
 mod worker_commit_policy;
+pub(crate) mod worker_commit_publisher;
+mod worker_commit_safety;
 pub use host::Host;
 
 use std::{
@@ -334,6 +337,15 @@ pub struct Started {
     pub process: Option<ProcessIdentity>,
     pub at_ms: u64,
     pub log: String,
+    /// Enrolled worker-commit job ID when started under ADR 0062 policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<String>,
+    /// Trusted worker session identity bound at launch for an enrolled job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// Local commit SHAs recorded by the trusted publisher for this job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<String>,
 }
 
 /// Every start recorded in `state_dir`, oldest first.
@@ -345,9 +357,15 @@ pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
     (String::from_utf8_lossy(&bytes).lines())
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
-            serde_json::from_str(line).map_err(|e| {
-                format!("{}: a line is not a start record: {e}", path.display()).into()
-            })
+            let mut record: Started = serde_json::from_str(line)
+                .map_err(|e| format!("{}: a line is not a start record: {e}", path.display()))?;
+            if let Some(job_id) = &record.job_id {
+                let recorded = worker_commit_channel::load_job_commits(state_dir, job_id);
+                if !recorded.is_empty() {
+                    record.commits = recorded;
+                }
+            }
+            Ok(record)
         })
         .collect()
 }
@@ -488,9 +506,16 @@ pub fn check_settings(setup: &Setup) -> Result<(), Error> {
     Ok(())
 }
 
+type WorkerCleanup = Box<dyn FnOnce() -> Vec<String> + Send>;
+
 /// One pass: read, choose, and unless `dry_run`, start the picks and
-/// refill the queue. The started hosts are returned for the caller to reap.
-pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
+/// refill the queue. The started hosts (plus optional enrolled worker-commit
+/// channel finalizers) are returned for the caller to reap.
+#[allow(clippy::type_complexity)]
+pub fn pass(
+    setup: &Setup,
+    dry_run: bool,
+) -> Result<(Pass, Vec<(Child, Option<WorkerCleanup>)>), Error> {
     let deadline = Instant::now() + PASS_LIMIT;
     let config = crate::landing::gate::read(&setup.root, "HEAD", deadline)?;
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
@@ -558,9 +583,9 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
             Ok(pick) => {
                 if !dry_run {
                     let last = records.iter().rev().find(|r| r.issue == issue);
-                    let (started, child) = start(setup, &pick, &repository, last)?;
+                    let (started, child, cleanup) = start(setup, &pick, &repository, last)?;
                     pass.started.push(started);
-                    children.push(child);
+                    children.push((child, cleanup));
                 }
                 (Some(pick), None)
             }
@@ -706,6 +731,66 @@ fn working(setup: &Setup, records: &[Started]) -> Result<Vec<Option<u64>>, Error
     Ok(by_pid.into_values().collect())
 }
 
+/// Resolves the registered workspace ID for canonical `root` from the
+/// coordinator; fails closed if the checkout is not registered.
+fn registered_workspace_id(state_dir: &Path, canonical_root: &Path) -> Result<String, Error> {
+    let (state, _) = crate::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
+        format!(
+            "cannot enroll worker-commit job without registered workspace from coordinator: {e}"
+        )
+    })?;
+    state
+        .workspaces()
+        .values()
+        .find(|w| std::fs::canonicalize(&w.root).ok().as_deref() == Some(canonical_root))
+        .map(|w| w.workspace_id.clone())
+        .ok_or_else(|| {
+            format!(
+                "refusing worker-commit launch: checkout {} is not a registered LangSpan workspace",
+                canonical_root.display()
+            )
+            .into()
+        })
+}
+
+/// Starts a confined per-job worker-commit channel when Codex worker-commit
+/// policy is on for `setup`'s checkout and exact local branch. Returns `Ok(None)`
+/// when policy is off; fails closed on any enrollment or confinement error.
+fn enroll_codex_worker(
+    setup: &Setup,
+    pick: &Pick,
+    at_ms: u64,
+) -> Result<Option<worker_commit_channel::WorkerCommitChannel>, Error> {
+    if setup.models.host != Host::Codex || !host::codex_worker_commit_enrolled(setup)? {
+        return Ok(None);
+    }
+    let canonical_root = std::fs::canonicalize(&setup.root).map_err(|e| {
+        format!(
+            "cannot resolve checkout root {} for worker-commit enrollment: {e}",
+            setup.root.display()
+        )
+    })?;
+    let branch = host::current_local_branch(&canonical_root)?
+        .ok_or("refusing worker-commit launch: HEAD is detached or not on a local branch")?;
+    let workspace_id = registered_workspace_id(&setup.state_dir, &canonical_root)?;
+    let nonce = worker_commit_channel::random_token()?;
+    let short = nonce.get(..8).unwrap_or("00000000");
+    let job_id = format!("wcj-{}-{}-{at_ms}-{short}", pick.issue, pick.attempt);
+    let session_id = format!("codex.dispatch-{job_id}");
+    let job = worker_commit_publisher::WorkerCommitJob::enroll(
+        &setup.state_dir,
+        workspace_id,
+        &canonical_root,
+        &branch,
+        Host::Codex,
+        session_id,
+        job_id,
+        worker_commit_channel::DEFAULT_JOB_TTL_MS,
+    )?;
+    let channel = worker_commit_channel::WorkerCommitChannel::start(&setup.state_dir, job)?;
+    Ok(Some(channel))
+}
+
 /// Start the host for `pick` in the checkout, with the rendered prompt on
 /// its standard input and its output to a log, and record it.
 fn start(
@@ -713,7 +798,7 @@ fn start(
     pick: &Pick,
     repository: &str,
     last: Option<&Started>,
-) -> Result<(Started, Child), Error> {
+) -> Result<(Started, Child, Option<WorkerCleanup>), Error> {
     let mut template = String::new();
     for path in &setup.prompts {
         if !template.is_empty() && !template.ends_with("\n\n") {
@@ -741,7 +826,15 @@ fn start(
         .map_err(|e| format!("{}: {e}", prompt_path.display()))?;
     let log =
         local::new_private_file(&log_path).map_err(|e| format!("{}: {e}", log_path.display()))?;
-    let mut command = setup.models.host.worker(setup, pick)?;
+    if setup.models.host == Host::Codex && host::codex_worker_commit_enrolled(setup)? {
+        return Err("Worker dispatch is paused for this enrollment until the confined commit channel passes native verification.".into());
+    }
+    let channel = enroll_codex_worker(setup, pick, at_ms)?;
+    let channel_env = channel.as_ref().map(|ch| ch.env());
+    let mut command = setup
+        .models
+        .host
+        .worker(setup, pick, channel_env.as_ref())?;
     let root = setup
         .root
         .canonicalize()
@@ -763,13 +856,20 @@ fn start(
         process: crate::process::identify(child.id()).ok(),
         at_ms,
         log: log_path.to_string_lossy().into_owned(),
+        job_id: channel_env.as_ref().map(|e| e.job_id.clone()),
+        session_id: channel_env.as_ref().map(|e| e.session_id.clone()),
+        commits: Vec::new(),
     };
     let mut file = local::private_file(&dir.join(RECORDS), true)?;
     std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0))?;
     let mut line = serde_json::to_vec(&started)?;
     line.push(b'\n');
     file.write_all(&line)?;
-    Ok((started, child))
+    let cleanup: Option<WorkerCleanup> = channel.map(|ch| {
+        let cb: WorkerCleanup = Box::new(move || ch.finish());
+        cb
+    });
+    Ok((started, child, cleanup))
 }
 
 /// Confirms `worktree_root` is the canonical top-level directory of a Git
@@ -802,15 +902,21 @@ fn verify_git_worktree_root(worktree_root: &Path) -> Result<(), Error> {
 }
 
 /// Manages the owner-only per-worktree, per-branch worker-commit policy
-/// (`langspan dispatch worker-commit enable|disable|status`, ADR 0062,
-/// issue #981). Returns the formatted stdout text (plain text or JSON).
+/// (`langspan dispatch worker-commit enable|disable|status`) and sends typed
+/// commit requests from an enrolled worker (`langspan dispatch worker-commit
+/// request --request-id ID -m MESSAGE [--path PATH]...`) (ADR 0062, issue #981).
+/// Returns `(exit_code, formatted_stdout)`.
+#[allow(clippy::too_many_arguments)]
 pub fn worker_commit(
     state_dir: &Path,
     action: &str,
     root: Option<&Path>,
     branch: Option<&str>,
+    request_id: Option<&str>,
+    message: Option<&str>,
+    paths: &[String],
     json: bool,
-) -> Result<String, Error> {
+) -> Result<(u8, String), Error> {
     let policy_file = worker_commit_policy::policy_path(state_dir);
     match action {
         "enable" => {
@@ -843,16 +949,22 @@ pub fn worker_commit(
             }
             let grant = worker_commit_policy::enable(state_dir, worktree_root, branch)?;
             if json {
-                Ok(serde_json::to_string(&serde_json::json!({
-                    "enabled": true,
-                    "worktree_root": grant.worktree_root,
-                    "branch": grant.branch,
-                    "policy_path": policy_file,
-                }))?)
+                Ok((
+                    0,
+                    serde_json::to_string(&serde_json::json!({
+                        "enabled": true,
+                        "worktree_root": grant.worktree_root,
+                        "branch": grant.branch,
+                        "policy_path": policy_file,
+                    }))?,
+                ))
             } else {
-                Ok(format!(
-                    "Worker-commit policy is on for {} ({}). Unattended commit execution remains unavailable until the confined commit channel ships.",
-                    grant.worktree_root, grant.branch
+                Ok((
+                    0,
+                    format!(
+                        "Worker-commit policy is on for {} ({}). Enrolled Codex workers use a confined per-job commit channel with zero direct Git metadata write access.",
+                        grant.worktree_root, grant.branch
+                    ),
                 ))
             }
         }
@@ -870,31 +982,109 @@ pub fn worker_commit(
             let (grant, removed) =
                 worker_commit_policy::disable(state_dir, worktree_root, branch)?;
             if json {
-                Ok(serde_json::to_string(&serde_json::json!({
-                    "enabled": false,
-                    "removed": removed,
-                    "worktree_root": grant.worktree_root,
-                    "branch": grant.branch,
-                    "policy_path": policy_file,
-                }))?)
+                Ok((
+                    0,
+                    serde_json::to_string(&serde_json::json!({
+                        "enabled": false,
+                        "removed": removed,
+                        "worktree_root": grant.worktree_root,
+                        "branch": grant.branch,
+                        "policy_path": policy_file,
+                    }))?,
+                ))
             } else if removed {
-                Ok(format!(
-                    "Worker-commit policy is off for {} ({}).",
-                    grant.worktree_root, grant.branch
+                Ok((
+                    0,
+                    format!(
+                        "Worker-commit policy is off for {} ({}).",
+                        grant.worktree_root, grant.branch
+                    ),
                 ))
             } else {
-                Ok(format!(
-                    "Worker-commit policy was already off for {} ({}).",
-                    grant.worktree_root, grant.branch
+                Ok((
+                    0,
+                    format!(
+                        "Worker-commit policy was already off for {} ({}).",
+                        grant.worktree_root, grant.branch
+                    ),
                 ))
             }
         }
-        "status" => worker_commit_status(state_dir, root, branch, json),
+        "status" => Ok((0, worker_commit_status(state_dir, root, branch, json)?)),
+        "request" => worker_commit_request(request_id, message, paths, json),
         _ => Err(
-            "usage: langspan dispatch worker-commit enable|disable|status [--root DIR] [--branch BRANCH]"
+            "usage: langspan dispatch worker-commit enable|disable|status [--root DIR] [--branch BRANCH], or dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]..."
                 .into(),
         ),
     }
+}
+
+fn worker_commit_request(
+    request_id: Option<&str>,
+    message: Option<&str>,
+    paths: &[String],
+    json: bool,
+) -> Result<(u8, String), Error> {
+    let request_id = request_id.ok_or("--request-id ID is required for worker-commit requests")?;
+    let message = message.ok_or("-m MESSAGE (or --message MESSAGE) is required")?;
+    let response = worker_commit_channel::request_from_env(request_id, message, paths)?;
+    let code = response.exit_code();
+    if json {
+        return Ok((code, serde_json::to_string(&response)?));
+    }
+    let text = format_publish_response(&response);
+    Ok((code, text))
+}
+
+fn format_publish_response(response: &worker_commit_publisher::PublishResponse) -> String {
+    let mut lines = Vec::new();
+    match response.status.as_str() {
+        "committed" => {
+            let sha = response.commit.as_deref().unwrap_or("?");
+            let replayed = if response.replayed { " (replayed)" } else { "" };
+            lines.push(format!(
+                "Committed {sha}{replayed}: {}.",
+                response.paths.join(", ")
+            ));
+        }
+        "nothing_to_commit" => {
+            lines.push("Nothing positively attributed to this worker to commit.".into());
+        }
+        "reconciliation_failed" => {
+            if let Some(err) = &response.error {
+                lines.push(err.clone());
+            } else if let Some(sha) = &response.commit {
+                lines.push(format!(
+                    "Committed {sha}, but shared-index reconciliation failed."
+                ));
+            }
+        }
+        _ => {
+            if let Some(err) = &response.error {
+                lines.push(err.clone());
+            } else {
+                lines.push(format!(
+                    "Worker commit {}: nothing was committed.",
+                    response.status
+                ));
+            }
+            for conflict in &response.conflicts {
+                let who = if conflict.sessions.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", conflict.sessions.join(", "))
+                };
+                lines.push(format!(
+                    "  {} ({}){who}: {}",
+                    conflict.path, conflict.lines, conflict.reason
+                ));
+            }
+        }
+    }
+    if !response.left.is_empty() {
+        lines.push(format!("Left untouched: {}.", response.left.join(", ")));
+    }
+    lines.join("\n")
 }
 
 fn worker_commit_status(

@@ -232,17 +232,23 @@ pub(crate) fn request(
                 path: absolute_option(&mut options, "--in")?,
                 apply,
             },
-            ["graph", "history", workspace, name] => Command::History {
-                workspace_id: (*workspace).into(),
-                name: (*name).into(),
-                path: options.remove("--path"),
-                limit: u32::try_from(number(&mut options, "--limit", 10)?)
-                    .map_err(|_| "--limit is too large")?,
-                before_seq: options
-                    .remove("--before")
-                    .map(|seq| seq.parse().map_err(|_| "--before must be an integer"))
-                    .transpose()?,
-            },
+            ["graph", "history", workspace, name] => {
+                let path = options.remove("--path");
+                if path.as_deref().is_some_and(|p| p.contains('\n')) {
+                    return Err("duplicate option --path".into());
+                }
+                Command::History {
+                    workspace_id: (*workspace).into(),
+                    name: (*name).into(),
+                    path,
+                    limit: u32::try_from(number(&mut options, "--limit", 10)?)
+                        .map_err(|_| "--limit is too large")?,
+                    before_seq: options
+                        .remove("--before")
+                        .map(|seq| seq.parse().map_err(|_| "--before must be an integer"))
+                        .transpose()?,
+                }
+            }
             ["check-write", session, paths @ ..] if !paths.is_empty() => Command::CheckWrite {
                 session_id: (*session).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
@@ -284,13 +290,19 @@ pub(crate) fn request(
                 ),
             },
             // The words may come quoted as one argument or as several.
-            ["recall", workspace, query @ ..] if !query.is_empty() => Command::Recall {
-                workspace_id: (*workspace).into(),
-                query: query.join(" "),
-                path: options.remove("--path"),
-                limit: u32::try_from(number(&mut options, "--limit", 10)?)
-                    .map_err(|_| "--limit is too large")?,
-            },
+            ["recall", workspace, query @ ..] if !query.is_empty() => {
+                let path = options.remove("--path");
+                if path.as_deref().is_some_and(|p| p.contains('\n')) {
+                    return Err("duplicate option --path".into());
+                }
+                Command::Recall {
+                    workspace_id: (*workspace).into(),
+                    query: query.join(" "),
+                    path,
+                    limit: u32::try_from(number(&mut options, "--limit", 10)?)
+                        .map_err(|_| "--limit is too large")?,
+                }
+            }
             ["today", workspace @ ..] if workspace.len() <= 1 => Command::Today {
                 workspace_id: workspace.first().map(|id| (*id).into()),
                 from_ms: langspan::today::window_start(

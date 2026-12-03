@@ -233,6 +233,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| before.starts_with(&["dispatch", "worker-commit", "request"]),
+        values: &["--message", "--path"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| before == ["catch-up"],
         switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root", "--timeout-s"],
@@ -602,14 +607,17 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                     arg
                 };
                 let value = input.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                if arg == "--allow-host" && value.contains('\n') {
-                    return Err("--allow-host must not contain a line break".into());
+                if matches!(arg.as_str(), "--allow-host" | "--path") && value.contains('\n') {
+                    return Err(format!("{arg} must not contain a line break").into());
                 }
-                // `decide` repeats `--keep`/`--avoid` and `dashboard` repeats
-                // `--allow-host`; none of their values holds a line break, so a
-                // line break joins the values unambiguously.
-                if matches!(arg.as_str(), "--keep" | "--avoid" | "--allow-host")
-                    && let Some(earlier) = options.get_mut(&arg)
+                // `decide` repeats `--keep`/`--avoid`, `dashboard` repeats
+                // `--allow-host`, and `dispatch worker-commit request` repeats
+                // `--path`; none of their values holds a line break, so a line
+                // break joins the values unambiguously.
+                if matches!(
+                    arg.as_str(),
+                    "--keep" | "--avoid" | "--allow-host" | "--path"
+                ) && let Some(earlier) = options.get_mut(&arg)
                 {
                     earlier.push('\n');
                     earlier.push_str(&value);

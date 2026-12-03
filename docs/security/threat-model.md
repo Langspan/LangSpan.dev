@@ -25,7 +25,7 @@ been written down since this index was added.
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
 | Another machine | [Cross-machine publication](#cross-machine-publication), [Messages to other machines](#messages-to-other-machines) | 2026-11-25: publication through Git refs, in two-machine run 3 ([evidence](../evidence/two-machine/README.md)). Messages to other machines: not recorded. |
 | Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes), [Waking an agent](#waking-an-agent), [Dispatching agents from an issue queue](#dispatching-agents-from-an-issue-queue) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). 2026-11-29: a wake's command line, worktree, run limit, failures, refused push and handoff by `tests/wake.rs`, and one real Claude Code run ([evidence](../evidence/wake-claude-code/README.md), issue #22). 2026-11-30: dispatch's command line, switch, sign-in check, lock, refused bypass settings and session counting by `tests/dispatch.rs` (issue #883). |
-| Enrolled Codex worker → trusted commit writer | [Unattended Codex worker commits (ADR 0062)](#unattended-codex-worker-commits-adr-0062) | Accepted design 2026-12-02 (issue #981); not yet shipped. Real linked-checkout verification pending. |
+| Enrolled Codex worker → trusted commit writer | [Unattended Codex worker commits (ADR 0062)](#unattended-codex-worker-commits-adr-0062) | 2026-12-03: policy store, sandbox boundary probe, confined per-job socket, and strict ADR 0026 publisher verified with linked-worktree tests and stand-in host scripts (`tests/worker_commit.rs`, `tests/dispatch.rs`, issue #981). Native-host Codex `workspace-write` verification (gates 1–5) pending before rollout. |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
 | Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
@@ -1088,10 +1088,14 @@ Accepted in [ADR 0059](../adr/0059-dispatch-agents-from-an-issue-queue.md) (issu
 ## Unattended Codex worker commits (ADR 0062)
 
 Accepted in [ADR 0062](../adr/0062-codex-worker-commit-permission.md) (issue
-#981); **not yet shipped**. The currently released permission model stays in
-effect until the implementation ships, the real linked-checkout verification
-passes, and the owner turns the permission on for one registered workspace and
-its exact local work branch. This design extends
+#981). The owner policy store (`src/dispatch/worker_commit_policy.rs`),
+confined per-job request channel (`src/dispatch/worker_commit_channel.rs`),
+strict ADR 0026 publisher (`src/dispatch/worker_commit_publisher.rs`), and
+Codex dispatch integration are implemented and verified with real Git linked
+worktrees and stand-in host scripts; native-host Codex `workspace-write`
+verification (ADR 0062 gates 1–5) remains pending before unattended rollout.
+The permission stays off by default until the owner explicitly turns it on for
+one registered workspace and its exact local work branch. This design extends
 [ADR 0039](../adr/0039-caller-authority.md) ([caller authority](#caller-authority))
 and [ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)
 ([commits in a shared checkout](#commits-in-a-shared-checkout)). The new

@@ -363,6 +363,7 @@ mod tests {
                 removed: removed.iter().map(|k| (*k).to_owned()).collect(),
             }),
             partial: false,
+            adopted_from: None,
         };
         let changed = |added: &[&str], removed: &[&str]| Lines {
             added: added.iter().map(|k| (*k).to_owned()).collect(),
