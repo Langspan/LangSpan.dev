@@ -791,54 +791,20 @@ fn edits(tool: &str) -> bool {
         || tool == "apply_patch"
 }
 
-/// What the terminal's input says after waiting up to `wait`.
+/// A terminal that closes while waiting for input can no longer draw.
 #[cfg(unix)]
-enum Input {
-    Ready,
-    Idle,
-    /// The terminal has gone, as when the window or SSH session closes.
-    HungUp,
-}
-
-/// Wait on the terminal's input with `poll`, which reports a hang-up at
-/// once. crossterm's own wait loops on a closed terminal's end of file
-/// without returning, so it is only asked for what is already there.
-#[cfg(unix)]
-fn wait_input(wait: Duration) -> Input {
+fn terminal_closed() -> io::Result<bool> {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let input = io::stdin();
     let mut fds = [PollFd::new(&input, PollFlags::IN)];
-    let timeout = Timespec::try_from(wait).unwrap_or(Timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    });
-    match poll(&mut fds, Some(&timeout)) {
-        Ok(_) => match fds.first().map(PollFd::revents) {
-            Some(r) if r.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) => {
-                Input::HungUp
-            }
-            Some(r) if r.contains(PollFlags::IN) => Input::Ready,
-            _ => Input::Idle,
-        },
-        Err(_) => Input::Idle,
+    match poll(&mut fds, Some(&Timespec::default())) {
+        Ok(_) => Ok(fds.first().is_some_and(|fd| {
+            fd.revents()
+                .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
+        })),
+        Err(rustix::io::Errno::INTR) => Ok(false),
+        Err(error) => Err(error.into()),
     }
-}
-
-/// Whether a key or mouse event is waiting, after up to `wait`; an error
-/// when the terminal has gone, which ends Live.
-fn input_waiting(wait: Duration) -> Result<bool, crate::Error> {
-    // Events crossterm has already read and parsed come first.
-    if event::poll(Duration::ZERO)? {
-        return Ok(true);
-    }
-    #[cfg(unix)]
-    match wait_input(wait) {
-        Input::HungUp => Err("the terminal closed".into()),
-        Input::Ready => Ok(event::poll(Duration::ZERO)?),
-        Input::Idle => Ok(false),
-    }
-    #[cfg(not(unix))]
-    Ok(event::poll(wait)?)
 }
 
 struct Screen;
@@ -885,8 +851,15 @@ impl Drop for Screen {
 }
 
 pub fn run(state: &Path) -> Result<u8, crate::Error> {
-    let Some(destination) = interactive(state)? else {
-        return Ok(0);
+    #[cfg(unix)]
+    let had_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    let destination = match interactive(state) {
+        Ok(Some(destination)) => destination,
+        Ok(None) => return Ok(0),
+        // The terminal can vanish between the hangup check and a frame write.
+        #[cfg(unix)]
+        Err(_) if had_terminal && terminal_closed().unwrap_or(false) => return Ok(0),
+        Err(error) => return Err(error),
     };
     let mut command = Command::new(std::env::current_exe()?);
     match destination {
@@ -926,6 +899,8 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     enable_raw_mode()?;
     let _screen = Screen;
+    #[cfg(unix)]
+    crate::cli::allow_partial_terminal_input()?;
     #[cfg(unix)]
     let _quiet = Quiet::start(state)?;
     let mut out = io::stdout();
@@ -998,11 +973,11 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
         // A closed window or dropped SSH session ends Live, before a frame
         // is written to a terminal that is no longer there.
         #[cfg(unix)]
-        if matches!(wait_input(Duration::ZERO), Input::HungUp) {
+        if terminal_closed()? {
             return Ok(None);
         }
         terminal.draw(|f| view.draw(f))?;
-        let waiting = match input_waiting(Duration::from_millis(150)) {
+        let waiting = match event::poll(Duration::from_millis(150)) {
             Ok(waiting) => waiting,
             // The terminal closed while Live waited: leave quietly.
             Err(_) => return Ok(None),
