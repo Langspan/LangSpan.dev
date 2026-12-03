@@ -36,6 +36,14 @@ Public numbers follow `docs/claims.json`, checked by `scripts/claims.py`.
 7. **Report** individual results, the sample size, the uncertainty and the
    trade-offs.
 
+## Tools
+
+- The Value view and `langspan status --json` for the coordinator's records.
+- `gh` for pull requests, issues and releases.
+- `docs/claims.json` and `python3 -I -B scripts/claims.py` for any public
+  number.
+- `python3 -I -B scripts/experiment-ledger.py` for the trial record.
+
 ## Examples
 
 - Good: six matched pairs of runs, repair time down in four, up in one, equal

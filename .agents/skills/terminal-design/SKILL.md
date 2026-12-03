@@ -12,7 +12,8 @@ state.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): TUI-001 to TUI-006,
-UX-001 to UX-008, DES-001 to DES-020 as they apply, and the
+UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
+DES-020, and the
 [interaction design](../../../docs/engineering-standard.md#interaction-design)
 frequency model and test matrix. Load `performance-engineering` for
 responsiveness and CPU, and `usability-research` for a task people get lost
@@ -48,6 +49,14 @@ in.
    the owner decide.
 8. **Review the rendered result** with someone who didn't build it, doing the
    task without coaching, Escape included.
+
+## Tools
+
+- `tmux new-session -d`, `tmux send-keys` and `tmux capture-pane -p` to drive
+  and capture the real binary at a chosen size.
+- `LANGSPAN_NO_ANIMATION=1` for the still version.
+- `src/cli/live/tests.rs` and `tests/live_terminal.rs` for automated checks.
+- `ps -o %cpu` on the running process for idle CPU.
 
 ## Examples
 

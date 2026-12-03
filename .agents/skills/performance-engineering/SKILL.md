@@ -35,7 +35,9 @@ change also restructures code, load `behavioral-equivalence`.
    wall-clock time including waits, CPU, memory or cost. If the target is a
    stretch goal, write down the assumed limit it challenges.
 2. **Measure the baseline** with the benchmark for that path, such as
-   `python3 -I -B benchmarks/hot-path/bench.py` for hook admission. Keep raw
+   `python3 -I -B benchmarks/hot-path/bench.py --langspan BASE_BIN --langspan
+   CANDIDATE_BIN --base SCRATCH_DIR` for hook admission, which interleaves the
+   builds it is given. Keep raw
    rows, failed runs and timeouts, not only a summary.
 3. **Profile the whole path** before touching code: CPU, allocation,
    subprocesses, file and socket I/O, SQLite query plans (`EXPLAIN QUERY
@@ -47,7 +49,9 @@ change also restructures code, load `behavioral-equivalence`.
    refute it.
 6. **Hill-climb.** Make one isolated change, rerun the same workload, run the
    behavior checks, then keep it or revert it. Record every trial with
-   `python3 -I -B scripts/experiment-ledger.py add`, kept and rejected alike.
+   `python3 -I -B scripts/experiment-ledger.py add --file target/ledger.jsonl`
+   with its hypothesis, revision, command, metrics and verdict, kept and
+   rejected alike.
 7. **Escape a plateau** with a larger design change: batching, an index,
    incremental computation, or parallel independent work where safety
    allows.

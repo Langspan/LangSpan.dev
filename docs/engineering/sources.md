@@ -42,6 +42,12 @@ and a handoff plan. This repository carries it as follows:
 - The draft's own text stays with the owner; this repository doesn't keep a
   second copy.
 
+## Where the IDs come from
+
+The condensed draft in the owner's downloads defines UX, SYS, VER and EXE.
+The DES, REV, TUI, STO and PAR IDs come from the living knowledge-system page
+and its sources above; the condensed file names them but doesn't define them.
+
 ## Reported figures
 
 These figures come from the sources and illustrate a principle. They are
@@ -63,6 +69,12 @@ unverified, their units differ, and none is a LangSpan measurement.
   - 12 of 31 known defects found with a bundled test runner, against 27 of 31
     run one at a time;
   - five compiler attempts, four of them rejected.
+- SRC-004, Bun's compiler attempts: about 1 GB of output, an unsound
+  naming shortcut, an attempt with about 140 agents, and a compile time cut
+  from about 50 seconds to under 20, with about 4× less memory and 2× faster
+  startup, compared hourly against the reference.
+- SRC-004, Ethan Leonard reportedly went from 15 to 160 pull requests a day,
+  after which CI became the bottleneck.
 - SRC-004, a Python-to-Rust port, as reported. Over 100 checks were weakened.
   About 98% of the Rust tests passed, while only about a quarter of real
   requests matched.

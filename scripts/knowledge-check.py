@@ -5,17 +5,19 @@ The catalog (docs/engineering/catalog.md) names every principle once, with a
 stable ID, the page that defines it and its source. This script checks that:
 
 - every ID is well formed and unique, and every name is unique;
-- each principle's name appears in the page the catalog says defines it, and
-  the linked heading exists there;
+- each principle's name is defined, as a table row or a bold name, in the
+  page the catalog says defines it, and the linked heading exists there;
+- each principle has a good and a bad example in docs/engineering/examples.md;
 - each source ID is in the source registry (docs/engineering/sources.md);
 - every skill in .agents/skills/ is in the catalog, and the reverse;
 - each skill's frontmatter meets the Agent Skills specification, its body
-  stays within the size limits, and Claude Code's link to it resolves;
+  has the required sections and stays within the size limits, and Claude
+  Code's link to it resolves;
 - every ID a skill or an evaluation case names is in the catalog, every skill
   an evaluation or the routing table names exists, and every principle is
   carried by at least one skill;
-- every principle ID the knowledge system draft defined is still in the
-  catalog (REQUIRED below), so none disappears silently.
+- every principle ID in REQUIRED below is still in the catalog, so none
+  disappears silently. A retired principle stays, marked "Superseded by".
 
 It then writes docs/engineering/coverage.md from those sources. With
 --check it fails instead when the file is out of date.
@@ -34,10 +36,14 @@ COVERAGE = "docs/engineering/coverage.md"
 SKILLS = ".agents/skills"
 CLAUDE_SKILLS = ".claude/skills"
 CASES = "benchmarks/skills/cases.json"
+EXAMPLES = "docs/engineering/examples.md"
+SECTIONS = ["## Load", "## Protect first", "## Method", "## Tools", "## Examples",
+            "## Evidence and acceptance", "## Continue, stop or escalate", "## Failure modes"]
 
-# Every ID the knowledge system draft (v0.2) defined, plus the two the
-# repository added. Retiring one means marking it superseded in the catalog,
-# never deleting it, so this list only grows.
+# Every ID the knowledge system draft (the living page, v0.2) defined, plus
+# EXE-011 and STO-001, which this repository numbered. Retiring one means
+# marking it superseded in the catalog, never deleting it, so this list only
+# grows.
 REQUIRED = (
     [f"UX-{n:03}" for n in range(1, 9)]
     + [f"SYS-{n:03}" for n in range(1, 4)]
@@ -133,15 +139,22 @@ def principle_rows(text):
     return rows
 
 
-def checks_named(cell):
+def checks_named(root, cell):
+    """The test files an acceptance criterion names, unless it is a
+    convention: those are where the criterion runs. Only files that exist."""
+    if cell.startswith("Convention:"):
+        return []
     return [s for s in cell.split("`")[1::2]
-            if " " not in s and re.search(r"\.(rs|py|sh|toml|yml|json)$", s)]
+            if " " not in s and re.search(r"(^|/)tests/.*\.rs$", s)
+            and os.path.isfile(os.path.join(root, s))]
 
 
 def run(root, write):
     errors = []
     catalog = read(root, CATALOG)
     sources = read(root, SOURCES)
+    examples = {cells[0] for cells in table(read(root, EXAMPLES), "## Good and bad examples")
+                if len(cells) == 3 and cells[1] and cells[2]}
 
     principles = table(catalog, "## Principles")
     seen_ids, seen_names = set(), set()
@@ -159,6 +172,10 @@ def run(root, write):
             errors.append(f"{CATALOG}: duplicate principle name {name!r}")
         seen_ids.add(pid)
         seen_names.add(name)
+        if defined.startswith("Superseded by"):
+            continue
+        if pid not in examples:
+            errors.append(f"{EXAMPLES}: {pid} needs a good and a bad example")
         m = LINK.search(defined)
         if not m:
             errors.append(f"{CATALOG}: {pid} has no link to its definition")
@@ -172,7 +189,7 @@ def run(root, write):
         page = read(root, rel)
         if anchor and anchor not in anchors(page):
             errors.append(f"{CATALOG}: {pid} links to a missing heading {rel}#{anchor}")
-        if not (f"| {name} |" in page or f"**{name}.**" in page or f"**{name}**" in page or name in page):
+        if not (f"| {name} |" in page or f"**{name}.**" in page or f"**{name}**" in page):
             errors.append(f"{CATALOG}: {pid} {name!r} isn't defined in {rel}")
         if f"| {source} |" not in sources:
             errors.append(f"{CATALOG}: {pid} cites {source}, which isn't in {SOURCES}")
@@ -220,6 +237,9 @@ def run(root, write):
             errors.append(f"{rel}: description must be 1-1024 characters with no angle brackets")
         if "Use when" not in desc:
             errors.append(f"{rel}: description must say when to use the skill (\"Use when ...\")")
+        for section in SECTIONS:
+            if f"\n{section}\n" not in body:
+                errors.append(f"{rel}: missing the section \"{section[3:]}\"")
         if len(text.encode()) > MAX_SKILL_BYTES or text.count("\n") > MAX_SKILL_LINES:
             errors.append(f"{rel}: over {MAX_SKILL_BYTES} bytes or {MAX_SKILL_LINES} lines; move detail to references/")
         for _, target in LINK.findall(body):
@@ -242,14 +262,18 @@ def run(root, write):
             errors.append(f"{CLAUDE_SKILLS}/{name}: no skill of that name in {SKILLS}")
 
     for cells in table(catalog, "## Routing"):
+        if len(cells) != 3:
+            errors.append(f"{CATALOG}: a routing row needs 3 cells: {cells}")
+            continue
         for skill in [cells[1]] + [s.strip() for s in cells[2].split(",")]:
             if skill and skill not in present:
                 errors.append(f"{CATALOG}: routing names a missing skill {skill}")
 
     for pid, names in carried.items():
-        if not names:
+        if not names and pid in by_id:
             errors.append(f"{pid}: no skill carries this principle")
 
+    routed = {pid: [] for pid in by_id}
     evaluated = {pid: [] for pid in by_id}
     cases = json.loads(read(root, CASES))
     case_ids = set()
@@ -258,14 +282,16 @@ def run(root, write):
         if cid in case_ids:
             errors.append(f"{CASES}: duplicate case {cid}")
         case_ids.add(cid)
-        for skill in case.get("expect", []) + case.get("avoid", []):
+        for skill in case.get("expect", []) + case.get("also", []):
             if skill not in present:
                 errors.append(f"{CASES}: {cid} names a missing skill {skill}")
         for pid in case.get("principles", []):
             if pid not in by_id:
                 errors.append(f"{CASES}: {cid} names {pid}, which isn't in the catalog")
-            else:
+            elif case["kind"] == "behavior":
                 evaluated[pid].append(cid)
+            else:
+                routed[pid].append(cid)
 
     pages = {}
     lines = [
@@ -275,37 +301,43 @@ def run(root, write):
         "[catalog](catalog.md), the principles' pages, the skills and the",
         "[evaluation cases](../../benchmarks/skills/README.md). Don't edit it by hand.",
         "",
-        "For each principle the matrix shows where it is documented, which skills",
-        "carry it into practice, how it is enforced and which evaluation cases",
-        "exercise it. \"Check\" names an automated check; \"review\" means a person",
-        "or an independent agent holds it, for the reason its definition gives.",
+        "For each principle the matrix shows where it is defined, which skills",
+        "carry it, where its acceptance criterion runs and which evaluation cases",
+        "exercise it. \"Test\" names the suite where the criterion can be exercised;",
+        "the suite doesn't necessarily enforce the whole principle. \"Review\" means",
+        "a person or an independent agent holds it, for the reason its definition",
+        "gives. A routing case checks that an objective loads the skill; a",
+        "behavior case grades what the agent then did.",
         "",
-        "| ID | Principle | Skills | Enforced by | Evaluated by |",
-        "| --- | --- | --- | --- | --- |",
+        "| ID | Principle | Skills | Acceptance criterion runs in | Routing cases | Behavior cases |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
-    counts = {"checked": 0, "evaluated": 0}
+    counts = {"checked": 0, "evaluated": 0, "routed": 0}
     for pid, p in by_id.items():
         if p["page"] not in pages:
             pages[p["page"]] = principle_rows(read(root, p["page"]))
         cell = pages[p["page"]].get(p["name"], "")
-        named = checks_named(cell)
-        enforced = "check: " + ", ".join(f"`{c}`" for c in named) if named else "review"
+        named = checks_named(root, cell)
+        enforced = "test: " + ", ".join(f"`{c}`" for c in named) if named else "review"
         if named:
             counts["checked"] += 1
         if evaluated[pid]:
             counts["evaluated"] += 1
+        if routed[pid]:
+            counts["routed"] += 1
         link = f"[{p['name']}]({os.path.relpath(p['page'], 'docs/engineering')}#{p['anchor']})"
         lines.append(
             f"| {pid} | {link} | {', '.join(sorted(set(carried[pid]))) or 'none'} "
-            f"| {enforced} | {', '.join(evaluated[pid]) or 'none'} |"
+            f"| {enforced} | {', '.join(routed[pid]) or 'none'} | {', '.join(evaluated[pid]) or 'none'} |"
         )
     total = len(by_id)
     lines += [
         "",
-        f"Of {total} principles, all {total} are documented, "
+        f"Of {total} principles, {total} are defined with examples, "
         f"{sum(1 for v in carried.values() if v)} are carried by a skill, "
-        f"{counts['checked']} name an automated check and "
-        f"{counts['evaluated']} are exercised by an evaluation case.",
+        f"{counts['checked']} have an acceptance criterion that runs in a test suite, "
+        f"{counts['routed']} are named by a routing case and "
+        f"{counts['evaluated']} by a behavior case.",
         "",
     ]
     generated = "\n".join(lines)

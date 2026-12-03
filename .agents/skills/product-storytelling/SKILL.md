@@ -40,6 +40,13 @@ demonstrations, UX-003, UX-007, UX-008 and REV-009. Follow
 5. **Make it readable** at phone width, with motion reduced and in plain
    words.
 
+## Tools
+
+- The recording tools in the website repository, and VHS or `tmux` for
+  terminal recordings of the real binary.
+- `docs/positioning.md` for what may be claimed, and `docs/claims.json` with
+  `scripts/claims.py` for public numbers.
+
 ## Examples
 
 - Good: "Held, re-read, saved", with the final file shown, and the recording

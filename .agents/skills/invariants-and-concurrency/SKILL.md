@@ -1,6 +1,6 @@
 ---
 name: invariants-and-concurrency
-description: Find, state and check LangSpan's invariants for safety, progress and consistency, and reason about concurrent behavior. Use when asked to find implicit invariants, prove or disprove a property, investigate a race, deadlock, starvation, stall or agents stuck waiting, review leases, admission, landing or message delivery, or make a concurrent path reliable.
+description: Find, state and check LangSpan's invariants for safety, progress and consistency, and reason about concurrent behavior. Use when asked to find implicit invariants, prove or disprove a property, investigate a race, deadlock, starvation, stall or agents stuck waiting, or change how leases, admission, the landing queue or message delivery order and wait. Not for a routine edit that leaves concurrency unchanged.
 ---
 
 # Invariants and concurrency
@@ -48,6 +48,15 @@ admission is cooperative.
 7. **Keep counterexamples** minimized, as regression tests.
 8. **Report the scope:** what is proved, what is checked to which bounds, and
    what is open.
+
+## Tools
+
+- `proptest`, already a dependency, as in
+  `crates/langspan-core/tests/properties.rs`.
+- Real processes, sockets and SQLite in tests, as `tests/landing.rs`,
+  `tests/spool.rs` and `tests/messages/output.rs` use them.
+- A bounded model checker such as Loom or TLA+ only after checking its fit
+  and adding it through [dependencies and supply chain](../../../docs/engineering.md#dependencies-and-supply-chain).
 
 ## Examples
 

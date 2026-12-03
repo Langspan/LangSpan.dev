@@ -1,6 +1,6 @@
 ---
 name: engineering-review
-description: Review a LangSpan change before it lands, with depth matched to its risk. Use when asked to review a diff, pull request or branch, check release readiness, decide whether something is ready to merge or ship, or review a change to admission, landing, hooks, security, CI or the coordinator.
+description: Review a LangSpan change before it lands, with depth matched to its risk. Use when asked to review a diff, pull request or branch, check release readiness, or decide whether something is ready to merge or ship. Not for writing the change itself.
 ---
 
 # Engineering review
@@ -46,11 +46,19 @@ and the [review policy](../../../docs/development-process.md#review). Load
    forward. After three automatic review-and-fix cycles, stop and reassess
    the design and the tests.
 
+## Tools
+
+- `git diff BASE...HEAD` and `gh pr diff N` for the candidate.
+- `python3 -I -B scripts/test-integrity.py diff --base BASE` for changes to
+  tests, golden files and test selection.
+- `python3 -I -B scripts/test-integrity.py counts LOG` for each result relied on.
+- `docs/security/threat-model.md` for a moved boundary.
+
 ## Examples
 
-- Good: "`src/landing/push.rs:212` retries the push after the lease expired.
-  Kill the holder at the retry and the second landing pushes over it.
-  Confidence 75, severity high."
+- Good: a finding that opens with the quoted line of `src/landing/turn.rs`
+  that retries a push, says "kill the holder at the retry and the second
+  landing pushes over it", and gives confidence 75 and severity high.
 - Bad: "Looks good, tests pass", with no tree or counts.
 - Bad: a fifth round of the same finding, fixed and reintroduced.
 

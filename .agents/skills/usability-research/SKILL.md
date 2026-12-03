@@ -36,6 +36,13 @@ measurement. Load `terminal-design` for the fix.
    states, and a narrow terminal.
 7. **Repeat the observation** and compare with the baseline.
 
+## Tools
+
+- A fresh terminal and a scratch home (`HOME=$(mktemp -d)`) for an uncoached
+  first run.
+- `tmux` or VHS to record what the tester saw.
+- A fresh agent session given only the goal, as a stand-in tester.
+
 ## Examples
 
 - Good: three of four testers looked for "Settings" to see what setup wrote.

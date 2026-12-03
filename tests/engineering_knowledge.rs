@@ -43,6 +43,7 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
         "docs/engineering/catalog.md",
         "docs/engineering/sources.md",
         "docs/engineering/coverage.md",
+        "docs/engineering/examples.md",
         "docs/engineering-standard.md",
         "docs/engineering.md",
         "benchmarks/skills/cases.json",
@@ -76,7 +77,9 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
     ]);
     let _ = fs::remove_dir_all(&root);
     assert!(!ok, "a removed principle passed the check");
-    assert!(report.contains("VER-007"), "{report}");
+    // The skills that name VER-007 also complain; this line comes only from
+    // the list of principles that must never disappear.
+    assert!(report.contains("principle VER-007 disappeared"), "{report}");
 }
 
 #[test]

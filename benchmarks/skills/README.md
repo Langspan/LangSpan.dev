@@ -32,6 +32,11 @@ your own hooks, plugins and skills stay out of the measurement. It still
 uses your sign-in and spends tokens: a trigger case costs a few cents, and a
 behavior case up to `--max-turns` turns.
 
+A behavior case pre-approves only the commands its tasks need: building and
+testing, the hot-path benchmark, `scripts/test-integrity.py`, `hyperfine` and
+read-only `git`. Building and testing still run the checked-out revision's
+code with your privileges, so evaluate only revisions you trust.
+
 ## Hosts
 
 | Host | Status |

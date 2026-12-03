@@ -1,54 +1,65 @@
 #!/usr/bin/env python3
 """Check that a green test result is real.
 
-  test-integrity.py counts FILE
-      Read the saved output of cargo nextest or cargo test and fail when no
-      test ran, a test failed, or no summary line is present. A run that
-      selected nothing is inconclusive, not green.
+  test-integrity.py counts FILE [--summaries N]
+      Read the saved output of cargo nextest or cargo test. Green means a
+      summary is present, at least one test ran, every test that ran passed
+      (none failed or timed out), and no line reports an error such as a
+      failed build. With --summaries N, the output must hold N summaries,
+      one per shard or per test binary, so a missing shard is caught.
+      Anything else is inconclusive or failed, never green.
 
   test-integrity.py diff [--base REV]
-      List what the change from REV (default origin/main) to the working
-      tree does to the checks: removed test functions, removed assertions,
-      new #[ignore] markers, deleted or renamed test files, changed golden
-      files and changed CI workflows. Exit 1 when anything is listed, so each
-      item gets a stated reason in the pull request. It reports; it judges
-      nothing.
+      List what the change from the merge base with REV (default
+      origin/main) to the working tree does to the checks: removed test
+      functions, removed assertions, new ignore markers, deleted or renamed
+      test files, changed golden files, and changed CI workflows or test
+      selection. Exit 1 when anything is listed, so each item gets a stated
+      reason in the pull request. It reports; it judges nothing.
 """
 
 import re
 import subprocess
 import sys
 
-NEXTEST = re.compile(r"Summary \[.*?\]\s+(\d+) tests? run: (\d+) passed(?:.*?(\d+) failed)?(?:.*?(\d+) skipped)?")
+NEXTEST = re.compile(r"Summary \[[^\]]*\]\s+(\d+) tests? run: (.*)")
 CARGO = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored")
-TEST_PATH = re.compile(r"^(tests/|crates/[^/]+/tests/|src/.*tests?\.rs$|fuzz/)")
-GOLDEN = re.compile(r"^tests/golden/")
-WORKFLOW = re.compile(r"^\.github/workflows/")
-ASSERT = re.compile(r"\b(assert(_eq|_ne)?!|prop_assert(_eq|_ne)?!|expect\(|should_panic)")
+ERROR = re.compile(r"^error(\[|:)", re.M)
+TEST_PATH = re.compile(r"(^|/)(tests/|fuzz/)|(^|/)tests?\.rs$|_tests?\.rs$")
+GOLDEN = re.compile(r"(^|/)tests/golden/")
+SELECTION = re.compile(r"^(\.github/workflows/|\.config/nextest\.toml$|scripts/check\.sh$|scripts/ci-test-times\.tsv$|scripts/ci-changes\.sh$)")
+ASSERT = re.compile(r"\b(assert(_eq|_ne|_matches)?!|prop_assert(_eq|_ne)?!|should_panic)")
+TEST_ATTR = re.compile(r"#\[(test|tokio::test|rstest)\b|proptest!")
+IGNORE = re.compile(r"#\[ignore|cfg_attr\([^)]*ignore")
 
 
-def counts(path):
+def counts(path, summaries=None):
     text = open(path, encoding="utf-8", errors="replace").read()
-    run = passed = failed = 0
-    found = False
+    run = passed = 0
+    found = 0
     for m in NEXTEST.finditer(text):
-        found = True
+        found += 1
         run += int(m.group(1))
-        passed += int(m.group(2))
-        failed += int(m.group(3) or 0)
+        tally = dict((word, int(n)) for n, word in re.findall(r"(\d+) ([a-z ]+?)(?:,|$)", m.group(2)))
+        passed += tally.get("passed", 0)
     for m in CARGO.finditer(text):
-        found = True
+        found += 1
         run += int(m.group(1)) + int(m.group(2))
         passed += int(m.group(1))
-        failed += int(m.group(2))
     if not found:
         print("test-integrity: inconclusive: no test summary in the output")
         return 1
-    print(f"test-integrity: {run} run, {passed} passed, {failed} failed")
+    print(f"test-integrity: {found} summaries, {run} run, {passed} passed, {run - passed} not passed")
+    if summaries is not None and found != summaries:
+        print(f"test-integrity: inconclusive: expected {summaries} summaries, found {found}")
+        return 1
     if run == 0:
         print("test-integrity: inconclusive: no test ran")
         return 1
-    return 1 if failed else 0
+    if ERROR.search(text):
+        print("test-integrity: failed: the output reports an error")
+        return 1
+    return 0 if passed == run else 1
 
 
 def git(*args):
@@ -57,8 +68,9 @@ def git(*args):
 
 
 def diff(base):
+    since = git("merge-base", base, "HEAD").strip()
     findings = []
-    for line in git("diff", "--name-status", "-M", base).splitlines():
+    for line in git("diff", "--name-status", "-M", since).splitlines():
         status, *paths = line.split("\t")
         path = paths[-1]
         if status.startswith("D") and TEST_PATH.search(paths[0]):
@@ -67,32 +79,36 @@ def diff(base):
             findings.append(f"renamed test file: {paths[0]} -> {path}")
         if GOLDEN.search(path) and not status.startswith("A"):
             findings.append(f"changed golden file: {path}")
-        if WORKFLOW.search(path):
-            findings.append(f"changed CI workflow: {path}")
+        if SELECTION.search(path):
+            findings.append(f"changed CI or test selection: {path}")
     current = None
-    for line in git("diff", "-U0", base, "--", "*.rs").splitlines():
+    for line in git("diff", "-U0", since, "--", "*.rs").splitlines():
+        if line.startswith("--- a/"):
+            current = line[6:]
+            continue
         if line.startswith("+++ "):
-            current = line[6:] if line.startswith("+++ b/") else None
+            if line.startswith("+++ b/"):
+                current = line[6:]
             continue
         if not current or line.startswith("---"):
             continue
-        if line.startswith("-") and re.search(r"#\[(test|tokio::test)\]|^\-\s*fn \w+\(\)|proptest!", line):
-            if TEST_PATH.search(current) or "#[test]" in line:
-                findings.append(f"removed test code in {current}: {line[1:].strip()[:80]}")
+        if line.startswith("-") and TEST_ATTR.search(line):
+            findings.append(f"removed test in {current}: {line[1:].strip()[:80]}")
         elif line.startswith("-") and ASSERT.search(line):
             findings.append(f"removed assertion in {current}: {line[1:].strip()[:80]}")
-        elif line.startswith("+") and "#[ignore" in line:
-            findings.append(f"new #[ignore] in {current}")
+        elif line.startswith("+") and IGNORE.search(line):
+            findings.append(f"new ignore marker in {current}")
     for f in findings:
         print(f"test-integrity: {f}")
     if not findings:
-        print(f"test-integrity: no test, assertion, golden file or workflow removed or weakened since {base}")
+        print(f"test-integrity: no test, assertion, golden file or test selection removed or weakened since {since[:10]}")
     return 1 if findings else 0
 
 
 def main(argv):
-    if len(argv) == 2 and argv[0] == "counts":
-        return counts(argv[1])
+    if len(argv) >= 2 and argv[0] == "counts":
+        summaries = int(argv[argv.index("--summaries") + 1]) if "--summaries" in argv else None
+        return counts(argv[1], summaries)
     if argv and argv[0] == "diff":
         base = argv[argv.index("--base") + 1] if "--base" in argv else "origin/main"
         return diff(base)

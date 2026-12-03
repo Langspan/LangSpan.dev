@@ -27,7 +27,8 @@ Put each fact in one place and link to it from the others.
 ## How hosts find the skills
 
 The skills live once, in `.agents/skills/`. Codex, Cursor, Gemini CLI,
-Antigravity and GitHub Copilot read that directory. Claude Code reads only
+Antigravity and GitHub Copilot document that they read that directory; only
+Claude Code has been checked here, through the links below. Claude Code reads only
 `.claude/skills/`, so each skill has a relative link there:
 `.claude/skills/NAME` points to `../../.agents/skills/NAME`.
 `scripts/knowledge-check.py` fails when a link is missing or points elsewhere.

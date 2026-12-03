@@ -4,7 +4,9 @@
 # jobs start together. check.yml reads `code`; bench.yml reads `dry_runs`.
 #
 # A pull request or merge-queue commit that changes only Markdown builds
-# nothing: no test or build step reads a .md file. Other files under docs/
+# nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
+# the engineering knowledge and the skills, which tests read
+# (tests/engineering_knowledge.rs, tests/readme_and_agent_docs.rs). Other files under docs/
 # count as code, since a test replays a recorded host session kept in
 # docs/evidence/. The jobs still run and pass, so a required check is never
 # left waiting, as it would be with a workflow-level paths filter. Pushes to
@@ -40,6 +42,8 @@ BENCH_PATHS='^benchmarks/
 |^\.github/workflows/(check|bench)\.yml$
 |^scripts/(check|test-foreign-home|ci-changes)\.sh$'
 
+KNOWLEDGE_PATHS='^(AGENTS|CLAUDE)\.md$|^docs/engineering(-standard)?\.md$|^docs/engineering/|^\.agents/skills/'
+
 code=true
 dry_runs=run
 from=
@@ -54,7 +58,8 @@ elif [ "$EVENT" = push ] && [ "$(git rev-parse HEAD^1)" = "$BEFORE" ]; then
 fi
 if [ -n "$from" ]; then
   changed=$(git diff --name-only "$from" "$to")
-  if [ "$EVENT" != push ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q .; then
+  if [ "$EVENT" != push ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
+      && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS"; then
     code=false
   fi
   pattern=$(printf '%s' "$BENCH_PATHS" | tr -d '\n ')

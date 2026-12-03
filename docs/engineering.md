@@ -75,7 +75,7 @@ The [engineering standard](engineering-standard.md) says what each principle mea
 
 ## Stretch targets
 
-These are aspirational LangSpan targets. Establish a measured baseline before reporting progress. Follow the [seven ambitious execution practices](engineering-standard.md#ambitious-goals-and-empirical-verification). Preserve the authorized scope, budget and assurance depth.
+These are aspirational LangSpan targets. Establish a measured baseline before reporting progress. Follow the [ambitious execution practices](engineering-standard.md#ambitious-goals-and-empirical-verification). Preserve the authorized scope, budget and assurance depth.
 
 | Area | Target | Baseline and proof |
 | --- | --- | --- |

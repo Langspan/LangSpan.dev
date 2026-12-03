@@ -56,6 +56,15 @@ ordering, retries or several actors.
 8. **Account for every defect** in the range: covered, not reproducible (and
    why) or out of scope.
 
+## Tools
+
+- `git log`, `git bisect` and `gh issue list` for mining.
+- `git worktree add --detach DIR REV` to reproduce on the defective revision.
+- `proptest`, already a dependency, for properties; `cargo +nightly fuzz run
+  TARGET` for the fuzz targets in `fuzz/`.
+- `cargo mutants`, if installed, or a hand-made mutation in a scratch copy.
+- `python3 -I -B scripts/test-integrity.py diff` to show nothing was weakened.
+
 ## Examples
 
 - Good: issue #374 traced to tests that each defined their own `git` helper.

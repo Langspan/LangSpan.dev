@@ -13,7 +13,8 @@ principle or a skill.
 ## Priorities
 
 These apply to every task, in this order. A lower priority never overrides a
-higher one.
+higher one. `AGENTS.md` repeats this order in one sentence; change both
+together.
 
 | Priority | Kind | Rule |
 | --- | --- | --- |

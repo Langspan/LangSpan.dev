@@ -48,6 +48,14 @@ result.
 10. **Shrink or stop** when progress stalls or the marginal gain falls, and
     always end with a report.
 
+## Tools
+
+- `langspan dispatch run --max N` and `langspan dispatch status` for agents
+  started from the issue queue.
+- `langspan status` and Live for who holds what and who waits.
+- `langspan message` and `langspan handoff` for the lead and workers.
+- `python3 -I -B scripts/experiment-ledger.py` to compare crew sizes.
+
 ## Examples
 
 - Good: 200 red tests after an upgrade. One agent fixes the shared breaking

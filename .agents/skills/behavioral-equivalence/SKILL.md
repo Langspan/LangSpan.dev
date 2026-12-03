@@ -46,11 +46,24 @@ Independent verification and REV-008 Human accountability.
 8. **Keep candidates disposable.** A candidate that fails its thresholds is
    rejected, however much work it took.
 
+## Tools
+
+- `tests/outcome_vectors.rs`, `tests/command_vectors.rs` and
+  `tests/event_vectors.rs` pin wire bytes; `tests/protocol.rs` checks each
+  protocol version's shape; `tests/cli_golden.rs` pins help and usage text.
+  `tests/cli_transcript.rs` checks what output must contain, not its bytes.
+- `git worktree add --detach DIR REV` for the pinned reference.
+- `proptest`, already a dependency, for generated inputs; `cargo +nightly
+  fuzz run TARGET` for the fuzz targets in `fuzz/`.
+- `cargo mutants`, if installed, for mutations; otherwise break the code by
+  hand in a scratch copy.
+- `python3 -I -B scripts/test-integrity.py diff`.
+
 ## Examples
 
-- Good: before moving the outcome formatter, the human and `--json` output of
-  every `Outcome` is pinned by `tests/cli_transcript.rs`. After the move the
-  same file passes with no changed bytes.
+- Good: before moving the outcome encoder, the bytes of every `Outcome` are
+  pinned by `tests/outcome_vectors.rs`. After the move the same vectors pass
+  with no changed bytes, and `tests/cli_transcript.rs` still passes.
 - Bad: porting the code and its tests together, then reporting that the new
   tests pass.
 - Bad: "98% of tests pass" while a quarter of real requests differ.

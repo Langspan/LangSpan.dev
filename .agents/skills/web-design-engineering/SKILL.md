@@ -42,6 +42,13 @@ website repository's own instructions and checks.
 7. **Review the rendered page** as before, after and why, on a phone and a
    desktop.
 
+## Tools
+
+- The website repository's own review scripts and browser checks.
+- A browser's device emulation and a real phone; the browser's performance
+  panel for frame and input timing.
+- The reduced-motion setting of the operating system.
+
 ## Examples
 
 - Good: the menu took 400 ms with ease-in. At 180 ms with the fast-start

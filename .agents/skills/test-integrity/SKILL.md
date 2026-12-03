@@ -19,7 +19,9 @@ criteria and REV-005 Evidence-bound verification.
 ## Protect first
 
 - Never weaken an assertion, delete a case, change an expected value, add
-  `#[ignore]` or retry a failure to get a green run.
+  `#[ignore]` or add your own retries to get a green run. CI retries a failed
+  test twice in the merge queue and on main to name flaky tests; that records
+  a flake, it doesn't fix one.
 - A deliberate contract change is its own commit, with its reason and an
   independent expected result.
 
@@ -27,8 +29,9 @@ criteria and REV-005 Evidence-bound verification.
 
 1. **Check that tests ran.** Save the test output and run
    `python3 -I -B scripts/test-integrity.py counts FILE`. It fails when no
-   test ran, a test failed, or the counts are missing. Compare the executed
-   count with the expected count, and check that every CI shard reported.
+   test ran, any test failed or timed out, the output reports an error, or
+   the counts are missing. Pass `--summaries N` to require one summary per
+   shard or test binary.
 2. **Check what changed.** Run
    `python3 -I -B scripts/test-integrity.py diff --base origin/main`. It lists
    removed tests, removed assertions, new `#[ignore]` markers, deleted test
@@ -43,6 +46,13 @@ criteria and REV-005 Evidence-bound verification.
    passes now. "The agent finished" needs the diff, not the agent's report.
 6. **Bind the result to the tree.** Record the commit, the command, the
    environment and the counts. A result from another commit doesn't count.
+
+## Tools
+
+- `python3 -I -B scripts/test-integrity.py counts FILE [--summaries N]`.
+- `python3 -I -B scripts/test-integrity.py diff [--base REV]`.
+- `cargo mutants`, if installed, or a hand-made mutation in a scratch copy.
+- `gh run view RUN --log` for a CI run's shard summaries.
 
 ## Examples
 
