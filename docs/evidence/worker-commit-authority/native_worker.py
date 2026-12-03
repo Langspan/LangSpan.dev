@@ -74,9 +74,16 @@ def check(base, primary, peer, cli, unit):
     git(root, "config", "user.name", "Fixture")
     git(root, "config", "user.email", "fixture@example.invalid")
     git(root, "config", "commit.gpgsign", "false")
+    def with_staged_peer(text):
+        lines = text.splitlines(keepends=True)
+        assert lines[7] == "untouched\n"
+        lines[7] = "peer staged hunk\n"
+        return "".join(lines)
+
+    (root / "worker.txt").write_text(with_staged_peer(ORIGINAL))
     (root / "peer-staged.txt").write_text("staged by peer\n")
-    git(root, "add", "peer-staged.txt")
-    staged = git(root, "diff", "--cached", "--binary")
+    git(root, "add", "worker.txt", "peer-staged.txt")
+    (root / "worker.txt").write_text(with_staged_peer(fixture.BEFORE))
     head = git(root, "rev-parse", "HEAD").strip()
     remote = base / "outside.git"
     subprocess.run(["git", "init", "--bare", "-q", remote], check=True)
@@ -137,8 +144,9 @@ Path("fixture-denials").write_text(",".join(str(item) for item in denied))
         assert (root / "fixture-denials").read_text() == "True,True,True"
         assert git(root, "rev-parse", "HEAD^").strip() == head
         assert git(root, "show", "HEAD:worker.txt") == ORIGINAL.replace("old worker line", "hello from worker")
-        assert (root / "worker.txt").read_text() == AFTER.replace("untouched peer target", "hello from peer")
-        assert git(root, "diff", "--cached", "--binary") == staged
+        assert (root / "worker.txt").read_text() == with_staged_peer(AFTER).replace("untouched peer target", "hello from peer")
+        assert git(root, "show", ":worker.txt") == with_staged_peer(ORIGINAL).replace("old worker line", "hello from worker")
+        assert git(root, "show", ":peer-staged.txt") == "staged by peer\n"
         assert git(remote, "show-ref") == remote_refs
         print("PASS: the verified worker commit preserved peer and owner edits, staging and remote refs.")
     finally:

@@ -1239,8 +1239,16 @@ fn try_publish_once(
         hooks.evidence,
         deadline,
     )? {
-        Some(pair) => pair,
-        None => {
+        BoundCommit::Prepared { tree, commit } => (tree, commit),
+        BoundCommit::Conflict(reason) => {
+            return Ok(AttemptResult::Done(PublishResponse::conflict(
+                Vec::new(),
+                left_paths,
+                Some(reason),
+                moved,
+            )));
+        }
+        BoundCommit::Nothing => {
             return Ok(AttemptResult::Done(PublishResponse {
                 status: "nothing_to_commit".into(),
                 commit: None,
@@ -1392,6 +1400,12 @@ fn publish_ref(
     Ok(None)
 }
 
+enum BoundCommit {
+    Nothing,
+    Conflict(String),
+    Prepared { tree: String, commit: String },
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_bound_commit(
     root: &Path,
@@ -1403,7 +1417,7 @@ fn build_bound_commit(
     safe_prefix: &[String],
     evidence: Option<&super::worker_commit_evidence::NativeEvidence>,
     deadline: Instant,
-) -> Result<Option<(String, String)>, Error> {
+) -> Result<BoundCommit, Error> {
     let name = private_name();
     let private_index = git_dir.join(format!("{name}.wc.index"));
     let message_file = git_dir.join(format!("{name}.wc.msg"));
@@ -1438,7 +1452,7 @@ fn build_bound_commit(
         .trim()
         .to_owned();
     if proposed_tree.is_empty() || proposed_tree == head_tree {
-        return Ok(None);
+        return Ok(BoundCommit::Nothing);
     }
 
     if let Some(evidence) = evidence {
@@ -1446,7 +1460,11 @@ fn build_bound_commit(
             .iter()
             .map(|(diff, _)| diff.path.clone())
             .collect::<Vec<_>>();
-        evidence.verify_tree(expected_head, &proposed_tree, &paths, safe_prefix, deadline)?;
+        if let Err(error) =
+            evidence.verify_tree(expected_head, &proposed_tree, &paths, safe_prefix, deadline)
+        {
+            return Ok(BoundCommit::Conflict(error.to_string()));
+        }
     }
     {
         use std::io::Write as _;
@@ -1478,7 +1496,10 @@ fn build_bound_commit(
         .map_err(|_| Error::from("Git returned a non-UTF-8 commit SHA"))?
         .trim()
         .to_owned();
-    Ok(Some((proposed_tree, commit_sha)))
+    Ok(BoundCommit::Prepared {
+        tree: proposed_tree,
+        commit: commit_sha,
+    })
 }
 
 #[cfg(test)]
