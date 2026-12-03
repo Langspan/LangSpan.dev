@@ -454,7 +454,15 @@ When a required promotion check fails, `promote` identifies the first failing re
 - **Suppress unchanged failures.** For a reproducible compile, lint, format, or test failure, an unrelated landing that neither touches a blamed file nor declares `Fixes-promotion:` does not launch a repeat promotion (`result: "repair_pending"`, exit 1). Infrastructure failures (timeouts, runner shutdowns, network errors) and superseded heads (rewritten integration history) are handled separately and are not suppressed.
 - **Focused verification before retry.** When a repaired candidate arrives, `promote` runs the matching `repair_checks` command in a temporary checkout of that exact commit without holding the push turn. A missing check command or a host OS different from the failed job’s platform keeps promotion pending. If focused verification fails, full promotion stays suppressed and one diagnostic notice is routed. Once focused verification passes, `promote` retries full promotion with the normal required checks and gated merge-back, recording elapsed timings from first failure to notification (`failure_to_notice_ms`) and to the first corrected candidate (`failure_to_corrected_ms`).
 
-See [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#stop-the-line).
+If the result says `not_configured`, add the failing build or test command to
+`repair_checks` in `.langspan/land.json` and commit the configuration. For
+example, a Rust workspace whose failed Linux check is `cargo check --locked
+--all-targets` can use `"repair_checks": {"Linux": ["cargo", "check",
+"--locked", "--all-targets"]}`. Run `langspan promote --merge` from the
+checkout containing that configuration on the affected platform.
+
+See [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#stop-the-line)
+and the [promotion repair replay](../evidence/promotion-repair.md).
 
 ## An agent's push to the default branch
 

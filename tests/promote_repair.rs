@@ -660,6 +660,13 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
     let msgs = w.messages();
     assert!(msgs.is_empty(), "an owner notice must not be broadcast");
 
+    // A later normal CLI invocation surfaces the retained owner diagnostic.
+    let human = w.run(&["promote", "--merge"]);
+    let report = String::from_utf8(human.stdout).unwrap();
+    for expected in ["Owner fallback:", "Fixes-promotion:", "workspaces", &sha] {
+        assert!(report.contains(expected), "{report}");
+    }
+
     // Duplicate poll does not spam owner.
     let (_, dup) = w.promote(&["--merge"]);
     assert_eq!(dup["repair"]["notice_sent"].as_bool(), Some(false));
@@ -679,7 +686,7 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
         "codex.fix",
         "src/daemon/prepare.rs",
         "// candidate repair",
-        "fix: change reported file",
+        &format!("fix: change reported file\n\nFixes-promotion: {sha}"),
     );
     w.calls();
     let (status, hold) = w.promote(&["--merge"]);

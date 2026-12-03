@@ -1357,7 +1357,7 @@ fn to_public(
             std::env::consts::OS
         ),
         (_, Some("not_configured")) => format!(
-            "Configure repair_checks for {} on the affected platform, then run langspan promote again.",
+            "Commit a repair_checks entry for {} in .langspan/land.json that runs the failing build or test. Run langspan promote --merge from that commit on the affected platform.",
             active.job_name
         ),
         (_, Some("passed")) => format!(
