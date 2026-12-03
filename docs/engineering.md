@@ -79,7 +79,7 @@ Use the named principles and acceptance criteria in the [engineering standard](e
 
 - **Risk-based review.** Start with what a failure could affect. A copy change may need only a rendered check. A change to write admission, update delivery or CI needs failure-path tests and the human review required by repository policy.
 - **Fresh-context review.** For a nontrivial change, give an independent reviewer the requirement, candidate diff and evidence. Have them record their first concern and a counterexample before reading the implementer's rationale.
-- **Review convergence.** After three automatic review-and-fix cycles, stop automatic fixes. Reassess the design, the remaining findings and the tests before anyone starts another cycle.
+- **Review convergence.** Follow the [review policy](development-process.md#review) for P2 findings after two rounds. Three automatic review-and-fix cycles are the ceiling for other findings. Stop automatic fixes at that point. Reassess the design, the remaining findings and the tests before anyone starts another cycle.
 - **Incremental review.** On later passes, review the delta from the last reviewed commit and carry unresolved findings forward. Reopen an earlier area when the delta changes its assumptions.
 - **Evidence-bound verification.** Record the candidate tree, command, environment and observed result, including the number of executed, failed and skipped cases. Recheck the affected behavior when the candidate changes.
 - **Regression capture.** Turn each reproducible defect into a regression test. Demonstrate failure on the affected revision and success on the fix. Use a property test when the same failure spans a class of inputs or schedules.

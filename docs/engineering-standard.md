@@ -55,7 +55,7 @@ Apply these to changes in setup, Live, the CLI and demonstrations. Review the ch
 - **Keyboard-first.** Complete the task using the keyboard, including back, cancel and recovery. Check focus, a narrow terminal and the return to the shell.
 - **Attention-first.** Put a blocked write or a failing gate ahead of routine activity. Seed both and ask a reviewer to find the item that needs action.
 - **Causal storytelling.** For one actual refusal or recovery, show what happened, why it mattered, how it resolved and what the user can do next. Label any outcome still unknown.
-- **Purposeful motion.** Name the state transition each animation communicates. Omit decorative motion. Disable motion and verify the same information remains visible and the next action is immediately available.
+- **Purposeful motion.** Name the state transition each animation communicates. Omit decorative motion. Try the next action while motion is playing and again with motion disabled. Input must respond immediately in both modes, and the state change must remain legible without animation.
 - **Authentic demonstrations.** Record the actual product, build and command. Label replayed or simulated inputs where they appear. A reviewer compares the recording with the retained run before publication.
 
 ## What must not be split

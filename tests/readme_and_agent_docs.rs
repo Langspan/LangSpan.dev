@@ -365,6 +365,35 @@ fn shared_instructions_preserve_each_named_review_principle() {
 }
 
 #[test]
+fn agents_can_find_each_review_practice_and_terminal_standard() {
+    let practice = read("docs/engineering.md");
+    for name in [
+        "Risk-based review",
+        "Fresh-context review",
+        "Review convergence",
+        "Incremental review",
+        "Evidence-bound verification",
+        "Regression capture",
+        "Independent verification",
+        "Human accountability",
+        "Outcome-driven engineering",
+    ] {
+        assert!(practice.contains(&format!("**{name}.**")), "missing {name}");
+    }
+    let standard = read("docs/engineering-standard.md");
+    for name in [
+        "TUI-first",
+        "Keyboard-first",
+        "Attention-first",
+        "Causal storytelling",
+        "Purposeful motion",
+        "Authentic demonstrations",
+    ] {
+        assert!(standard.contains(&format!("**{name}.**")), "missing {name}");
+    }
+}
+
+#[test]
 fn every_rule_in_the_engineering_standard_names_a_check_that_exists() {
     let standard = read("docs/engineering-standard.md");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
