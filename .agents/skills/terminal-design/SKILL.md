@@ -58,6 +58,8 @@ in.
 - `src/cli/live/tests.rs` and `tests/live_terminal.rs` for automated checks.
 - `ps -o %cpu` on the running process for idle CPU.
 
+For a live comparison, use the [worked interaction review](../web-design-engineering/references/comparing-interactions.md).
+
 ## Examples
 
 - Good: a held edit shows "held: src/auth.rs, read by claude-2 3 s ago,

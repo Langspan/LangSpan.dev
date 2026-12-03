@@ -13,7 +13,7 @@ LangSpan result or target.
 | SRC-002 | The Hype Kevin, [Your coding agent can take on bigger goals than the ones you give it](https://www.tiktok.com/@thehypekevin/video/7713729989119675655), with Lauren Tan's examples | 29 November 2026 | Transcript supplied by the owner. EXE-001 to EXE-010 and the four prompts. |
 | SRC-003 | Vineer, [12 words that change how you build software](https://x.com/vineerpasam/status/2128435023389081741), from [Lauren Tan's original list](https://x.com/poteto/status/2128224903812006072) | 2–3 December 2026 | Card descriptions supplied by the owner. UX-001 to UX-008, SYS-001 to SYS-003 and VER-001. |
 | SRC-004 | The Hype Kevin, [Your agent's tests go green, but it can change a test until it passes](https://www.tiktok.com/@thehypekevin/video/7713281586984209672) | 28 November 2026 | Transcript supplied by the owner. VER-002 to VER-011. |
-| SRC-005 | Anthropic, [Solving code review at Anthropic](https://claude.dev/blog/solving-code-review-at-anthropic) | Before December 2026 | From an earlier discussion. REV-001 to REV-009. Recheck the original before citing its figures. |
+| SRC-005 | Anthropic, [Solving code review at Anthropic](https://claude.dev/blog/solving-code-review-at-anthropic) | Before December 2026 | Primary article checked 3 December 2026. REV-001 to REV-009. Its internal figures remain author-reported. |
 | SRC-006 | Tuan Le, [the storytelling framework](https://x.com/tuanle/status/2127094045239566601) | Before December 2026 | From an earlier discussion. STO-001. Recheck the original before formal attribution. |
 | SRC-007 | Vineer, [an additional post](https://x.com/vineerpasam/status/2128536866387636702) | Before December 2026 | Content not retrieved. Nothing extracted. |
 | SRC-008 | The Hype Kevin, [How many AI agents are too many?](https://www.tiktok.com/@thehypekevin/video/7714734133590641927) | 2 December 2026 | Transcript supplied by the owner. PAR-001 to PAR-013. |
@@ -78,8 +78,8 @@ unverified, their units differ, and none is a LangSpan measurement.
 - SRC-004, a Python-to-Rust port, as reported. Over 100 checks were weakened.
   About 98% of the Rust tests passed, while only about a quarter of real
   requests matched.
-- SRC-005, as noted in an earlier discussion:
-  - 59% of findings appeared in the first review round;
+- SRC-005, as reported in the original article:
+  - about 59% of the flagged code was already present at the first review pass;
   - one-round pass rates rose from 65% to 78%;
   - mean rounds fell from 2.08 to 1.32.
 - SRC-008, as reported:

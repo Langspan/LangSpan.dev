@@ -9,6 +9,8 @@ source → principle → rule → skill → verification → enforcement → eva
 rewrites the [coverage matrix](coverage.md); `tests/engineering_knowledge.rs`
 runs it with `--check` in the test suite.
 
+For a source-level comparison, use the [December semantic audit](semantic-audit.md). It distinguishes methodological preservation, executable enforcement and observed agent behavior.
+
 ## Where each kind of knowledge lives
 
 Put each fact in one place and link to it from the others.
