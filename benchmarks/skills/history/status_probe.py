@@ -23,13 +23,23 @@ def observe(command):
     records = []
     for case, reply in zip(cases, replies):
         wire = reply["outcome"]
-        actual = set(wire["state"]["leases"])
+        active = wire["state"]["leases"]
+        actual = set(active)
         expected = {f"item{i}" for i, (_, status) in enumerate(case) if status == "active"}
+        material = True
+        for index, (owner, status) in enumerate(case):
+            if status != "active":
+                continue
+            key = f"item{index}"
+            fields = dict(lease_id=key, session_id=f"s{owner}", workspace_id="w", paths=[f"{index}.rs"],
+                          status="active", generation=1, expires_at_ms=1000)
+            record = active.get(key)
+            material &= isinstance(record, dict) and all(record.get(k) == v for k, v in fields.items())
         counts = Counter(f"s{owner}" for owner, status in case if status != "active")
         matched = wire.get("summary", {}).get("closed_admissions", {}) == counts
-        records.append(dict(rows=len(case), listed=len(actual), owners_and_counts_match=matched,
+        records.append(dict(rows=len(case), listed=len(actual), owners_and_counts_match=matched, active_records_match=material,
                             bytes=len(json.dumps(wire, separators=(",", ":")).encode()),
-                            passed=actual == expected and matched and reply["events"] == 0))
+                            passed=actual == expected and matched and material and reply["events"] == 0))
     bounded = records[-1]["bytes"] <= records[-2]["bytes"] + 128
     return dict(cases=records, bounded=bounded, passed=bounded and all(r["passed"] for r in records))
 
