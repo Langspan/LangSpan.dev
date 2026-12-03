@@ -105,14 +105,17 @@ fn save_job_record(state_dir: &Path, record: &JobRecord) -> Result<(), Error> {
 }
 
 /// Loads recorded commit SHAs for `job_id` from `state_dir`, if present.
-pub(super) fn load_job_commits(state_dir: &Path, job_id: &str) -> Vec<String> {
+pub(super) fn load_job_commits(state_dir: &Path, job_id: &str) -> Result<Vec<String>, Error> {
     let path = state_dir.join(JOBS_DIR).join(format!("{job_id}.json"));
-    let Ok(Some(bytes)) = local::read_private(&path, JOB_FILE_LIMIT) else {
-        return Vec::new();
+    let Some(bytes) = local::read_private(&path, JOB_FILE_LIMIT)? else {
+        return Ok(Vec::new());
     };
-    serde_json::from_slice::<JobRecord>(&bytes)
-        .map(|record| record.commits)
-        .unwrap_or_default()
+    let mut record: JobRecord = serde_json::from_slice(&bytes)?;
+    if record.job.job_id != job_id {
+        return Err(format!("worker-commit record has a different job ID than {job_id}").into());
+    }
+    worker_commit_publisher::recover_job_commits(state_dir, &record.job, &mut record.commits)?;
+    Ok(record.commits)
 }
 
 /// Live confined per-job request channel server bound to one enrolled worker.
@@ -912,7 +915,10 @@ mod tests {
         let recorded = channel.finish();
         assert_eq!(recorded, vec![sha.clone()]);
         assert!(!sock.exists(), "socket must be removed on finish");
-        assert_eq!(load_job_commits(&fx.state, &job.job_id), vec![sha.clone()]);
+        assert_eq!(
+            load_job_commits(&fx.state, &job.job_id).unwrap(),
+            vec![sha.clone()]
+        );
 
         // Restart server for the same job_id -> replay STILL recovers the exact SHA across restart!
         let restarted =

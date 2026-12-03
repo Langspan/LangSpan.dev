@@ -70,7 +70,32 @@ CODEX_HOME="$case_dir/codex" LANGSPAN_TEST_WORKTREE="$case_dir/worker" \
     native_codex_policy_boundary_on_a_linked_worktree -- --ignored
 ```
 
-## Remaining release evidence
+## Recover a request interrupted during publication
+
+Before changing the branch, the writer synchronizes a private receipt with
+the request digest, original parent, proposed tree and proposed commit. Git
+records a request-specific marker in the reflog with the branch update.
+After a restart, a matching commit and marker recover the published SHA even
+if the dispatcher missed the reply. The parent can read this evidence after
+the job expires. The original interactive commit and the worker commit both
+identify the session for the existing landing and peer-revert checks.
+
+If the writer stopped before recording the index reconciliation result, a
+retry reports `reconciliation_unknown` with the SHA. If only a prepared
+receipt survives, a retry reports `publication_unknown` and leaves the
+branch alone. A missing or expired reflog can limit recovery. The mere
+presence of the proposed Git object does not establish publication.
+
+```sh
+cargo test --locked --lib retry_recovers_the_sha_after_interruption_immediately_after_ref_update
+```
+
+The test exits a child publisher immediately after its ref update and reads
+the receipt in the surviving parent. It also checks an interruption before
+the ref update, including when another request later publishes the same
+content.
+
+## What remains pending before rollout
 
 The native sandbox probe covers the policy directory alone. The linked
 checkout test in [ADR 0062](../../adr/0062-codex-worker-commit-permission.md#release-evidence-and-rollout-gates)
