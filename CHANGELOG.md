@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.0](https://github.com/Langspan/LangSpan.dev/compare/v0.45.0...v0.46.0) (2026-12-03)
+
+
+### Features
+
+* **setup:** a glint across the mark when the guide opens ([#1094](https://github.com/Langspan/LangSpan.dev/issues/1094)) ([c742f68](https://github.com/Langspan/LangSpan.dev/commit/c742f68d4a10f6180ce3e1d12da60c74cf9ad0a0))
+
 ## [0.45.0](https://github.com/Langspan/LangSpan.dev/compare/v0.44.1...v0.45.0) (2026-12-03)
 
 
