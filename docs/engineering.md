@@ -73,6 +73,24 @@ The [engineering standard](engineering-standard.md) says what each principle mea
 - A timing test bounds only what load cannot shorten, with its limit far from the wrong value.
 - Benchmarks keep one row per item per run before aggregating, and keep failed and timed-out runs.
 
+## Stretch targets
+
+These are aspirational LangSpan targets. Establish a measured baseline before reporting progress. Follow the [seven ambitious execution practices](engineering-standard.md#ambitious-goals-and-empirical-verification). Preserve the authorized scope, budget and assurance depth.
+
+| Area | Target | Baseline and proof |
+| --- | --- | --- |
+| CI/CD | Build, verify and land in under 60 seconds. | Time submission through confirmed integration. Include queue time, required checks and failed attempts. Report cold and warm runs separately. |
+| Hook performance | Sub-millisecond p99 for common admission. | Freeze request mix, concurrency, store size and durability. Time the whole supported hook path and coordinator portion separately. Report p50, p95, p99 and timeouts. |
+| Coordination | Support 100 concurrent agents without starving independent work. | Mix conflicting and independent tasks across 100 active sessions. State fairness assumptions, define a wait bound and verify progress for every eligible independent task. |
+| Reliability | Convert every historical reproducible regression into executable evidence. | Inventory issues, commits, rollbacks and CI failures over a declared range. Count covered defects over all reproducible defects. Retain gaps and red/green demonstrations. |
+| Storage | Eliminate unbounded growth and avoidable database contention. | Exercise sustained writes, retention, compaction, restart and replay. Report growth per operation, retained history and lock waits. State the retention assumptions behind any bound. |
+| Review | Reduce human review effort by 90% without increasing escaped defects. | Compare hands-on reviewer minutes on matched accepted changes. Fix defect severity definitions and the follow-up window in advance. Report sample size and uncertainty. |
+| TUI | Identify every actionable problem within five seconds and reach it within two interactions. | Enumerate actionable states. Give independent reviewers seeded cases in a fresh terminal. Record time, inputs, misses and accessibility conditions for each case. |
+| Onboarding | Connect an agent and demonstrate verified coordination in under 60 seconds. | Time a documented clean setup to a real native event and observed coordination outcome. Record configuration written, hook received and MCP call answered separately. |
+| Architecture | Remove unnecessary code while preserving every supported contract. | Inventory contracts first. Compare production code size, observable outputs, denials and native-host behavior on the same fixtures. |
+
+Before experimenting, record the population, timing boundaries, environment, resource budget, baseline and protected constraints. Keep failed, skipped, timed-out and abandoned attempts visible. Report denominators and distributions. If the method or population changes, version it and repeat the baseline. Distinguish an accepted change from a verified release.
+
 ## Reviewing agent changes
 
 Use the named principles and acceptance criteria in the [engineering standard](engineering-standard.md) when reviewing a change.
