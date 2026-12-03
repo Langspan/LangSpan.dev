@@ -130,13 +130,44 @@ pub(crate) struct WorkerCommitChannel {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+#[derive(Default)]
+struct Source {
+    native: Option<Arc<Mutex<super::worker_commit_evidence::NativeEvidence>>>,
+    live_sessions: Option<std::collections::BTreeSet<String>>,
+}
+
+pub(super) fn endpoint(state_dir: &Path, job_id: String) -> Result<EnrolledChannelEnv, Error> {
+    let state = fs::canonicalize(state_dir)?;
+    Ok(EnrolledChannelEnv {
+        socket_path: state
+            .join(SOCKETS_DIR)
+            .join(format!("{}.s", short_socket_id(&job_id))),
+        token: random_token()?,
+        job_id,
+        session_id: String::new(),
+    })
+}
+
 impl WorkerCommitChannel {
     /// Verifies confinement, binds an owner-only (`0600`) per-job Unix socket
     /// under `STATE_DIR/wc/` (`0700`), and starts serving typed commit requests
     /// exclusively for `job`. Fails closed if confinement or binding fails.
     #[cfg(unix)]
-    pub(crate) fn start(state_dir: &Path, job: WorkerCommitJob) -> Result<Self, Error> {
-        Self::start_inner(state_dir, job, None)
+    pub(super) fn start(
+        state_dir: &Path,
+        job: WorkerCommitJob,
+        endpoint: &EnrolledChannelEnv,
+        native: Arc<Mutex<super::worker_commit_evidence::NativeEvidence>>,
+    ) -> Result<Self, Error> {
+        Self::start_inner(
+            state_dir,
+            job,
+            endpoint,
+            Source {
+                native: Some(native),
+                live_sessions: None,
+            },
+        )
     }
 
     #[cfg(all(unix, test))]
@@ -145,14 +176,24 @@ impl WorkerCommitChannel {
         job: WorkerCommitJob,
         live_sessions: std::collections::BTreeSet<String>,
     ) -> Result<Self, Error> {
-        Self::start_inner(state_dir, job, Some(live_sessions))
+        let endpoint = endpoint(state_dir, job.job_id.clone())?;
+        Self::start_inner(
+            state_dir,
+            job,
+            &endpoint,
+            Source {
+                native: None,
+                live_sessions: Some(live_sessions),
+            },
+        )
     }
 
     #[cfg(unix)]
     fn start_inner(
         state_dir: &Path,
         job: WorkerCommitJob,
-        live_sessions: Option<std::collections::BTreeSet<String>>,
+        endpoint: &EnrolledChannelEnv,
+        source: Source,
     ) -> Result<Self, Error> {
         use std::sync::mpsc;
 
@@ -186,7 +227,10 @@ impl WorkerCommitChannel {
             .into());
         }
 
-        let token = random_token()?;
+        if socket_path != endpoint.socket_path || job.job_id != endpoint.job_id {
+            return Err("worker endpoint differs from its bound job".into());
+        }
+        let token = endpoint.token.clone();
         let ended = Arc::new(AtomicBool::new(false));
         let commits = Arc::new(Mutex::new(Vec::new()));
         save_job_record(
@@ -220,7 +264,7 @@ impl WorkerCommitChannel {
                     srv_token,
                     srv_ended,
                     srv_commits,
-                    live_sessions,
+                    source,
                     shutdown_rx,
                     ready_tx,
                 );
@@ -250,8 +294,17 @@ impl WorkerCommitChannel {
     }
 
     #[cfg(not(unix))]
-    pub(crate) fn start(_state_dir: &Path, _job: WorkerCommitJob) -> Result<Self, Error> {
+    pub(super) fn start(
+        _state_dir: &Path,
+        _job: WorkerCommitJob,
+        _endpoint: &EnrolledChannelEnv,
+        _native: Arc<Mutex<super::worker_commit_evidence::NativeEvidence>>,
+    ) -> Result<Self, Error> {
         Err("confined per-job worker-commit Unix socket channel is only supported on Unix".into())
+    }
+
+    pub(super) fn ended_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.ended)
     }
 
     pub(super) fn env(&self) -> EnrolledChannelEnv {
@@ -346,7 +399,7 @@ fn run_server_thread(
     token: String,
     ended: Arc<AtomicBool>,
     commits: Arc<Mutex<Vec<String>>>,
-    live_sessions: Option<std::collections::BTreeSet<String>>,
+    source: Source,
     mut shutdown_rx: tokio::sync::oneshot::Receiver<()>,
     ready_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
 ) {
@@ -393,7 +446,7 @@ fn run_server_thread(
                         &token,
                         &ended,
                         &commits,
-                        live_sessions.as_ref(),
+                        &source,
                     ).await;
                 }
             }
@@ -452,7 +505,7 @@ async fn handle_connection(
     expected_token: &str,
     ended: &Arc<AtomicBool>,
     commits: &Arc<Mutex<Vec<String>>>,
-    live_sessions: Option<&std::collections::BTreeSet<String>>,
+    source: &Source,
 ) {
     use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 
@@ -472,7 +525,7 @@ async fn handle_connection(
             expected_token,
             ended,
             commits,
-            live_sessions,
+            source,
         ),
         Ok(Err(_)) | Err(_) => return,
     };
@@ -491,7 +544,7 @@ fn process_wire_frame(
     expected_token: &str,
     ended: &Arc<AtomicBool>,
     commits: &Arc<Mutex<Vec<String>>>,
-    live_sessions: Option<&std::collections::BTreeSet<String>>,
+    source: &Source,
 ) -> PublishResponse {
     let request: WireCommitRequest = match serde_json::from_slice(frame) {
         Ok(req) => req,
@@ -532,26 +585,27 @@ fn process_wire_frame(
         message: request.message,
         paths: request.paths,
     };
-    let response = {
-        #[cfg(test)]
-        {
-            worker_commit_publisher::publish_with_hooks(
-                state_dir,
-                job,
-                &input,
-                &live_check,
-                &worker_commit_publisher::PublishHooks {
-                    live_sessions,
-                    ..worker_commit_publisher::PublishHooks::default()
-                },
-            )
-        }
-        #[cfg(not(test))]
-        {
-            let _ = live_sessions;
-            worker_commit_publisher::publish(state_dir, job, &input, &live_check)
-        }
+    let mut native = match source.native.as_ref().map(|n| n.lock()).transpose() {
+        Ok(guard) => guard,
+        Err(_) => return PublishResponse::refused("native evidence lock unavailable"),
     };
+    if native.is_none() && !(cfg!(test) && source.live_sessions.is_some()) {
+        return PublishResponse::refused("missing trusted native worker evidence");
+    }
+    let hooks = worker_commit_publisher::PublishHooks {
+        evidence: native.as_deref(),
+        #[cfg(test)]
+        live_sessions: source.live_sessions.as_ref(),
+        ..worker_commit_publisher::PublishHooks::default()
+    };
+    let response =
+        worker_commit_publisher::publish_with_hooks(state_dir, job, &input, &live_check, &hooks);
+    if !response.replayed
+        && response.commit.is_some()
+        && let Some(evidence) = native.as_mut()
+    {
+        evidence.committed(&response.paths);
+    }
     if let Some(sha) = &response.commit
         && let Ok(mut guard) = commits.lock()
     {

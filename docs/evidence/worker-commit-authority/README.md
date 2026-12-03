@@ -147,3 +147,23 @@ The queued commit publisher still needs to bind these host records to exact
 owned lines, including overlapping edits. The existing hook's caller-supplied
 session ID and the dispatcher's generated job ID cannot establish it. Shell
 writes also need positive attribution before the publisher can include them.
+
+### Candidate worker verification
+
+The candidate dispatcher opens a private connection to the Codex app server
+and checks its thread, turn, checkout and reported sandbox before accepting
+file changes. It applies each reported patch at its recorded line positions
+against the Git parent. Before signing or moving the branch, it compares the
+result with the proposed tree, including file modes and the complete list of
+changed paths. A changed preimage requires manual verification.
+
+The native commit fixture starts two real Codex processes, an isolated
+coordinator and a loopback model. It checks the resulting commit, the other
+worker's edit, an owner edit, the staged patch and the remote refs. Run it
+with the CLI and lib test executable built from the same candidate:
+
+```sh
+python3 -IB docs/evidence/worker-commit-authority/native_worker.py --cli /path/to/langspan --unit /path/to/langspan-lib-test
+```
+
+Dispatch stays paused pending a successful native commit fixture and review.
