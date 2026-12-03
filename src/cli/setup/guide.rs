@@ -238,7 +238,7 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
         if verified > 0 && verified == detected {
             println!("To review this checkout's landing policy, run langspan setup repository.");
             println!("To add another agent later, run langspan setup --hosts NAME.");
-            return finish(&home, &state, None);
+            return finish(&state, None);
         }
         if detected == 0 && !hermes {
             println!("No coding agent detected. You can still select one.");
@@ -280,7 +280,7 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     };
     if hosts == [Vendor::Hermes] {
         return if super::hermes_guide::run(&home, &state)? {
-            finish(&home, &state, root)
+            finish(&state, root)
         } else {
             Ok(0)
         };
@@ -328,7 +328,7 @@ fn apply_hosts(
                 verify(host, root, state, hooks != old_hooks || mcp != old_mcp);
             }
         }
-        return finish(home, state, root);
+        return finish(state, root);
     }
     Ok(0)
 }
@@ -394,7 +394,7 @@ fn end_of_input(error: &crate::Error) -> bool {
         .is_some_and(|e| e.kind() == std::io::ErrorKind::UnexpectedEof)
 }
 
-fn finish(home: &UserHome, state: &Path, checkout: Option<&Path>) -> Result<u8, crate::Error> {
+fn finish(state: &Path, checkout: Option<&Path>) -> Result<u8, crate::Error> {
     if let Some(root) = checkout
         && let Err(error) = repository::offer(root)
     {
@@ -404,7 +404,7 @@ fn finish(home: &UserHome, state: &Path, checkout: Option<&Path>) -> Result<u8, 
         }
         println!("Repository setup stopped. {}", brand::literal(error));
     }
-    super::offer_dashboard(home, state)?;
+    super::offer_live(state)?;
     Ok(0)
 }
 

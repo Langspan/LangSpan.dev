@@ -5,7 +5,7 @@ mod dashboard_offer;
 pub mod guide;
 mod hermes_guide;
 mod inline;
-use dashboard_offer::offer_dashboard;
+use dashboard_offer::{offer_dashboard, offer_live};
 mod plan;
 
 use super::doctor::doctor;
