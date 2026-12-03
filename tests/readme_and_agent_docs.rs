@@ -329,6 +329,71 @@ fn named_files_finds_backticked_paths_only() {
 }
 
 #[test]
+fn shared_instructions_preserve_each_named_review_principle() {
+    let standard = read("docs/engineering-standard.md");
+    let names: Vec<_> = standard
+        .lines()
+        .filter_map(|line| line.strip_prefix("| "))
+        .filter_map(|row| row.split_once(" | ").map(|(name, _)| name))
+        .collect();
+    for expected in [
+        "Coyote time",
+        "Hitstop",
+        "Impact frame",
+        "Perceived latency",
+        "Optimistic UI",
+        "Graceful degradation",
+        "Progressive disclosure",
+        "Information scent",
+        "Liveness",
+        "Deadlock freedom",
+        "Linearizability",
+        "Vacuous truth",
+    ] {
+        assert_eq!(
+            names.iter().filter(|&&name| name == expected).count(),
+            1,
+            "{expected}"
+        );
+    }
+
+    let shared = read("AGENTS.md");
+    for path in ["docs/engineering.md", "docs/engineering-standard.md"] {
+        assert!(shared.contains(&format!("]({path})")), "missing {path}");
+    }
+    assert!(read("CLAUDE.md").lines().any(|line| line == "@AGENTS.md"));
+}
+
+#[test]
+fn agents_can_find_each_review_practice_and_terminal_standard() {
+    let practice = read("docs/engineering.md");
+    for name in [
+        "Risk-based review",
+        "Fresh-context review",
+        "Review convergence",
+        "Incremental review",
+        "Evidence-bound verification",
+        "Regression capture",
+        "Independent verification",
+        "Human accountability",
+        "Outcome-driven engineering",
+    ] {
+        assert!(practice.contains(&format!("**{name}.**")), "missing {name}");
+    }
+    let standard = read("docs/engineering-standard.md");
+    for name in [
+        "TUI-first",
+        "Keyboard-first",
+        "Attention-first",
+        "Causal storytelling",
+        "Purposeful motion",
+        "Authentic demonstrations",
+    ] {
+        assert!(standard.contains(&format!("**{name}.**")), "missing {name}");
+    }
+}
+
+#[test]
 fn every_rule_in_the_engineering_standard_names_a_check_that_exists() {
     let standard = read("docs/engineering-standard.md");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
