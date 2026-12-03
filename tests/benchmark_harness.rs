@@ -345,3 +345,8 @@ fn dry_run_interface_arms() {
 fn django_fixture_prepares_pinned_session_checkouts() {
     python_suite("test_django_fixture.py", None);
 }
+
+#[test]
+fn dry_run_django_experiment() {
+    dry_run_suite("test_django_experiment.py", "test_django_experiment.");
+}

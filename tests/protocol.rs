@@ -3894,7 +3894,7 @@ const NAMED_0_40: &[&str] = &[
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 63] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 65] = [
     (
         "0.1.0",
         3,
@@ -4272,6 +4272,18 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 63] = [
         10,
         Some(NAMED_0_40),
         include_str!("../fixtures/event-types/0.46.0.txt"),
+    ),
+    (
+        "0.46.1",
+        10,
+        Some(NAMED_0_40),
+        include_str!("../fixtures/event-types/0.46.1.txt"),
+    ),
+    (
+        "0.47.0",
+        10,
+        Some(NAMED_0_40),
+        include_str!("../fixtures/event-types/0.47.0.txt"),
     ),
 ];
 
@@ -5134,4 +5146,26 @@ fn a_message_only_client_preserves_its_inflight_delivery_behavior() {
     let confirm: Command = serde_json::from_value(serde_json::json!({"op":"confirm_message_output","session_id":"s","brief_id":"b","message_ids":[],"inflight_keys":["key"]})).unwrap();
     assert!(!langspan::protocol::fits_with(earlier, &confirm));
     assert!(langspan::protocol::fits_with(Capabilities::ALL, &confirm));
+}
+
+#[test]
+fn an_older_daemon_receives_the_relative_checkout_time_and_can_replay_its_receipt() {
+    let fixture = include_str!("../fixtures/observe-checkout-run-command-v10.json");
+    let legacy: Request = serde_json::from_str(fixture).unwrap();
+    let report = |finish| {
+        let mut request: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        request["command"]["finished_clock_ms"] = serde_json::json!(finish);
+        serde_json::from_value::<Request>(request).unwrap().command
+    };
+    let mut anchored = report(50_000);
+    assert!(legacy.command.same_request(&anchored));
+    assert!(anchored.same_request(&legacy.command));
+    assert!(!anchored.same_request(&report(50_001)));
+    for_capabilities(Capabilities::ALL, &mut anchored);
+    assert_eq!(anchored, report(50_000));
+    for_capabilities(
+        Capabilities::negotiate(PROTOCOL_VERSION, None),
+        &mut anchored,
+    );
+    assert_eq!(anchored, legacy.command);
 }

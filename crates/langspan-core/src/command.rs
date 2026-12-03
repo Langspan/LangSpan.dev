@@ -30,7 +30,7 @@ impl Command {
     /// and a checkout run's `finished_ago_ms`, which change between two
     /// deliveries of one tool call.
     pub fn same_request(&self, other: &Command) -> bool {
-        fn ageless(command: &Command) -> Option<Command> {
+        fn ageless(command: &Command, other: &Command) -> Option<Command> {
             let mut command = command.clone();
             match &mut command {
                 Command::AdmitTool { overwrites, .. } => {
@@ -39,13 +39,27 @@ impl Command {
                     }
                 }
                 Command::ObserveCheckoutRun {
-                    finished_ago_ms, ..
-                } => *finished_ago_ms = 0,
+                    finished_ago_ms,
+                    finished_clock_ms,
+                    ..
+                } => {
+                    *finished_ago_ms = 0;
+                    // A receipt recorded before the capability has no anchor.
+                    if matches!(
+                        other,
+                        Command::ObserveCheckoutRun {
+                            finished_clock_ms: None,
+                            ..
+                        }
+                    ) {
+                        *finished_clock_ms = None;
+                    }
+                }
                 _ => return None,
             }
             Some(command)
         }
-        match (ageless(self), ageless(other)) {
+        match (ageless(self, other), ageless(other, self)) {
             (Some(ours), Some(theirs)) => ours == theirs,
             _ => self == other,
         }
@@ -651,12 +665,15 @@ pub enum Command {
         /// How long the command ran, as its hook measured it.
         ran_ms: u64,
         /// How long ago the command finished, as its hook measured it when
-        /// sending: a report redelivered later keeps the command's own
-        /// window. A duration, not a time: the daemon places the finish
-        /// this long before its own now, never after it. Absent from an
+        /// sending. When the source finish is absent the daemon places
+        /// the finish this long before processing the request. Absent from an
         /// earlier hook, which reported as the command finished.
         #[serde(default, skip_serializing_if = "is_zero_u64")]
         finished_ago_ms: u64,
+        /// The finished hook record's timestamp on this machine's shared
+        /// boot clock. Older senders supply only the relative age.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        finished_clock_ms: Option<u64>,
         /// The command changed no file's content (`CheckoutRun`). Absent
         /// from an earlier hook.
         #[serde(default, skip_serializing_if = "is_false")]
