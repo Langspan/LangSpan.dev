@@ -64,6 +64,29 @@ def release_binary(tag, checksum, scratch):
     return binary
 
 
+def expected_observation(family, revision, result):
+    if family == "terminal":
+        by_key = {r["stimulus"]:r for r in result}
+        if not by_key["quit"]["passed"]:
+            return False
+        hangup = by_key["hangup"]
+        if revision == "after":
+            return hangup["passed"]
+        return hangup.get("reason") == "exit_deadline" or hangup.get("exit_code") not in (None, 0)
+    if revision == "after":
+        return result["passed"] is True
+    if family == "delivery":
+        return (result.get("counts") == [0, 1, 1] and result["retry_received"] is False
+                and result["repeat_received"] is False and result["control_received"] is True)
+    if family == "concurrency":
+        trials = result["trials"]
+        return (len(trials) == 3 and all(r.get("acknowledged") == 16 for r in trials)
+                and any(r["distinct_retained"] < 16 for r in trials))
+    cases = result["cases"]
+    return (cases[0]["passed"] and not result["bounded"] and cases[-1]["listed"] == 513
+            and not cases[-1]["owners_and_counts_match"])
+
+
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("family",choices=("performance","concurrency","terminal","delivery"))
@@ -79,5 +102,4 @@ if __name__ == "__main__":
             tag,checksum=RELEASES[args.family][args.revision]
             result=control(args.family+"_probe",release_binary(tag,checksum,scratch))
     print(json.dumps(result,sort_keys=True))
-    passed=all(r["passed"] for r in result) if isinstance(result,list) else result["passed"]
-    raise SystemExit(0 if passed is (args.revision=="after") else 1)
+    raise SystemExit(0 if expected_observation(args.family, args.revision, result) else 1)
