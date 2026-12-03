@@ -1014,8 +1014,6 @@ fn setup_plan(
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
     let mode = if guided {
         brand::heading("Review changes");
-        println!("Hooks coordinate edits. MCP lets your agents ask who is working here.");
-        println!("LangSpan will update the agent settings and instructions listed below.");
         if options
             .get("--statusline")
             .is_some_and(|choice| choice == "on")
@@ -1059,7 +1057,12 @@ fn setup_plan(
             );
             return Ok(false);
         }
-        if !confirmed(guided)? {
+        let prompt = if guided {
+            "Apply these changes? [Y/n] (f lists files)"
+        } else {
+            "Set this up? [Y/n]"
+        };
+        if !confirmed(prompt, guided.then_some(&*options))? {
             println!("Nothing was changed.");
             return Ok(false);
         }
@@ -1113,21 +1116,27 @@ fn setup_plan(
     Ok(true)
 }
 
-fn confirmed(guided: bool) -> Result<bool, crate::Error> {
+fn confirmed(
+    prompt: &str,
+    options: Option<&BTreeMap<String, String>>,
+) -> Result<bool, crate::Error> {
     use std::io::{BufRead, Read, Write};
-    if guided {
-        eprint!("Apply these changes? [Y/n] ");
-    } else {
-        eprint!("Set this up? [Y/n] ");
+    loop {
+        eprint!("{prompt} ");
+        std::io::stderr().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().lock().take(256).read_line(&mut answer)?;
+        if !answer.ends_with('\n') {
+            return Ok(false);
+        }
+        match answer.trim().to_ascii_lowercase().as_str() {
+            "f" if let Some(options) = options => {
+                user_install(true, &mut options.clone(), Mode::Brief)?;
+            }
+            "" | "y" | "yes" => return Ok(true),
+            _ => return Ok(false),
+        }
     }
-    std::io::stderr().flush()?;
-    let mut answer = String::new();
-    std::io::stdin().lock().take(256).read_line(&mut answer)?;
-    Ok(answer.ends_with('\n')
-        && matches!(
-            answer.trim().to_ascii_lowercase().as_str(),
-            "" | "y" | "yes"
-        ))
 }
 
 /// Setup's last two lines: how to work, then the next step.

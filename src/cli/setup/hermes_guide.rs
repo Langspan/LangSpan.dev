@@ -40,7 +40,7 @@ pub(super) fn run(home: &UserHome, state: &Path) -> Result<bool, crate::Error> {
     if output.host_files(&plans, true)? == 0 {
         println!("The profile hooks are already set up.");
     } else {
-        if !confirmed(true)? {
+        if !confirmed("Apply these changes? [Y/n]", None)? {
             println!("Nothing was changed.");
             return Ok(false);
         }

@@ -50,28 +50,36 @@ pub(super) fn heading(text: &str) {
     }
 }
 
-pub(super) fn intro(first_run: bool) -> io::Result<()> {
-    if !first_run || !colors() || !unicode() {
+pub(super) fn intro() -> io::Result<()> {
+    if !unicode() || env::var("TERM").map_or(true, |term| term.is_empty() || term == "dumb") {
         heading("LangSpan setup");
         return Ok(());
     }
-    let (coral, slate) = ribbons();
-    let animate = env::var_os("CI").is_none() && env::var_os("LANGSPAN_NO_ANIMATION").is_none();
+    let color = colors();
+    let (coral, slate) = if color { ribbons() } else { ("", "") };
+    let reset = if color { "\x1b[39m" } else { "" };
+    let title = if color {
+        "\x1b[1mLangSpan setup\x1b[0m"
+    } else {
+        "LangSpan setup"
+    };
+    let animate =
+        color && env::var_os("CI").is_none() && env::var_os("LANGSPAN_NO_ANIMATION").is_none();
     let mut out = io::stdout().lock();
     writeln!(out)?;
     for (index, row) in WEAVE.into_iter().enumerate() {
         let mark = row
             .replace('{', coral)
             .replace('(', slate)
-            .replace(['}', ')'], "\x1b[39m");
+            .replace(['}', ')'], reset);
         if index == WEAVE.len() / 2 {
-            writeln!(out, "{mark}  \x1b[1mLangSpan setup\x1b[0m")?;
+            writeln!(out, "{mark}  {title}")?;
         } else {
             writeln!(out, "{}", mark.trim_end())?;
         }
         if animate && index + 1 < WEAVE.len() {
             out.flush()?;
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            std::thread::sleep(std::time::Duration::from_millis(60));
         }
     }
     Ok(())

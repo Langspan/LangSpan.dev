@@ -64,9 +64,8 @@ fn pick(
     if hermes {
         println!("  h  Set up Hermes profile hooks");
     }
-    println!("Enter names or numbers separated by commas.");
     'prompt: loop {
-        let Some(line) = answer("Agents (q to quit) > ")? else {
+        let Some(line) = answer("Names or numbers, comma-separated (q to quit) > ")? else {
             return Ok(Vec::new());
         };
         if line.is_empty() || line == "q" {
@@ -105,10 +104,12 @@ fn activation(host: Vendor) -> &'static str {
 
 fn connection(host: Vendor, settings: &str, hook: &str, mcp: &str) {
     heading(&format!("{} connection", display_name(host)));
-    println!("  Settings       {}", brand::status(settings));
-    println!("  Startup hook   {}", brand::status(hook));
-    println!("  MCP briefing   {}", brand::status(mcp));
-    println!();
+    println!(
+        "  Settings {} · Startup hook {} · MCP briefing {}",
+        brand::status(settings),
+        brand::status(hook),
+        brand::status(mcp)
+    );
 }
 
 fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
@@ -119,7 +120,6 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
         if mcp { "Verified" } else { "Waiting" },
     );
     if mcp {
-        println!("Ready to use in this checkout.");
         println!("Run langspan status to see current work.");
         return;
     }
@@ -130,12 +130,10 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
             display_name(host)
         );
         println!("  {}", root.display());
-        println!("Ask that session");
     } else {
-        println!("Ask your most recent {} session", display_name(host));
+        println!("In your current {} session:", display_name(host));
     }
-    println!("  Use langspan_brief with the session ID from your startup briefing.");
-    println!("  Who else is working in this checkout?");
+    println!("  Ask: Use langspan_brief with your startup session ID. Who is working here?");
 }
 
 pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
@@ -147,31 +145,27 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
     let claude = ClaudeSetup::inspect(&home);
     let claude_plugin = claude.as_ref().is_ok_and(|settings| settings.plugin);
-    let first_run = !claude_plugin
-        && reports
-            .iter()
-            .all(|(_, report)| report.user_install == detect::UserInstall::None);
-    brand::intro(first_run)?;
+    brand::intro()?;
     println!("Connected agents can see who is working on the same files.");
     let mut verified = 0;
     for (host, status) in &reports {
         if *host == Vendor::ClaudeCode && claude_plugin {
-            heading("Claude Code connection");
             println!("Claude Code already enables the LangSpan plugin.");
-            println!("It supplies your hooks and MCP server.");
-            println!("{}", activation(*host));
         } else if status.user_install == detect::UserInstall::Current {
-            if let Some((root, (hook, mcp))) = root.and_then(|root| {
-                crate::setup_connection::progress(&state, root, host.name())
-                    .map(|progress| (root, progress))
-            }) {
-                report(*host, root, hook, mcp);
+            if let Some((hook, mcp)) =
+                root.and_then(|root| crate::setup_connection::progress(&state, root, host.name()))
+            {
+                connection(
+                    *host,
+                    "Saved",
+                    if hook { "Observed" } else { "Waiting" },
+                    if mcp { "Verified" } else { "Waiting" },
+                );
                 if mcp {
                     verified += 1;
                 }
             } else {
                 println!("{} already has LangSpan settings.", display_name(*host));
-                println!("To verify its connection, choose the agent in your Git checkout.");
             }
         }
     }

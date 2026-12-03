@@ -15,6 +15,10 @@ overlapping edits there, and each agent commits only its own lines with
 `langspan commit --mine`
 ([commits in a shared checkout](commits-in-a-shared-checkout.md)).
 
+Run `langspan` without arguments to open the interactive guide. The logo unfolds
+in a color UTF-8 terminal. Set `LANGSPAN_NO_ANIMATION=1` for a still logo. At **Review
+changes**, enter `f` to see individual file paths, then approve or decline.
+
 ## Run setup
 
 ```sh

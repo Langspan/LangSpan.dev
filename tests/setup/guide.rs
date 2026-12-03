@@ -12,6 +12,7 @@ fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool)
     command
         .current_dir(&base.0)
         .env("TERM", "xterm-256color")
+        .env("LC_ALL", "C.UTF-8")
         .args(["-I", "-B", "-c", include_str!("terminal.py")])
         .arg(answers)
         .arg(env!("CARGO_BIN_EXE_langspan"));
@@ -19,7 +20,6 @@ fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool)
         command
             .env_remove("NO_COLOR")
             .env("COLORTERM", "truecolor")
-            .env("LC_ALL", "C.UTF-8")
             .env("LANGSPAN_NO_ANIMATION", "1");
     } else {
         command.env("NO_COLOR", "1");
@@ -46,6 +46,27 @@ fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
             .count(),
         7
     );
+    assert_eq!(base.snapshot(), before);
+}
+
+#[test]
+fn a_monochrome_terminal_shows_the_weave_without_color_codes() {
+    let base = Base::new();
+    let shown = guide(&base, "q\n", true);
+    assert!(shown.contains("⢀⣠⡄"), "{shown}");
+    assert!(!shown.contains('\x1b'), "{shown}");
+}
+
+#[test]
+fn the_file_list_expands_before_approval_and_cancel_writes_nothing() {
+    let base = Base::new();
+    let before = base.snapshot();
+    let shown = guide(&base, "\nf\nn\n", true);
+    let (summary, details) = shown.split_once("(f lists files)").expect(&shown);
+    assert!(summary.contains("Claude Code task skill files"));
+    assert!(!summary.contains("langspan-recover/SKILL.md"));
+    assert!(details.contains("langspan-recover/SKILL.md"));
+    assert!(details.contains("Apply these changes?"));
     assert_eq!(base.snapshot(), before);
 }
 

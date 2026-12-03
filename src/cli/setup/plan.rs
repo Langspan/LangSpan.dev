@@ -175,6 +175,13 @@ impl FileOutput<'_> {
         plans: &[(&crate::task_skills::TaskSkill, crate::task_skills::Plan)],
         install: bool,
     ) -> Result<usize, crate::Error> {
+        if self.mode == Mode::GuidePreview {
+            let changed = plans.iter().filter(|(_, plan)| !plan.unchanged()).count();
+            if changed > 0 {
+                println!("  Install or update {changed} Claude Code task skill files");
+            }
+            return Ok(changed);
+        }
         let mut changed = 0;
         for (skill, plan) in plans {
             if plan.unchanged() {
