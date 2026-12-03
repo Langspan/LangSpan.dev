@@ -31,6 +31,8 @@ Pursue ambitious outcomes through the simplest correct implementation. Give a ch
 
 ### Lauren’s four engineering prompts
 
+Apply a prompt to a scoped, authorized objective. The earlier repository-wide [code reduction proposal](https://github.com/Langspan/LangSpan.dev/issues/763) was closed. A local equivalence experiment still needs a named contract and a baseline.
+
 - **Make this 100× faster.** Profile the complete execution path, from host invocation to observable result. Challenge the architecture before tuning functions. Retain comparable before-and-after samples with p50, p95 and p99 latency, including timeouts.
 - **Delete half the codebase without breaking anything.** Find redundant abstractions, duplicated implementations and unnecessary state. Count production code consistently. Demonstrate behavioral equivalence with contract tests, native-host tests and security-boundary checks.
 - **Turn every bug we’ve ever fixed into a property test.** Mine historical issues, commits, rollbacks and CI failures. Generalize each reproducible defect into an invariant where possible. Demonstrate failure on the defective revision or an equivalent injected fault. When generalization fails, retain the regression and explain its scope.

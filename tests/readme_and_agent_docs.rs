@@ -393,6 +393,47 @@ fn ambitious_practices_and_original_prompts_reach_agents_and_reviewers() {
 }
 
 #[test]
+fn each_review_group_and_stretch_target_has_an_application() {
+    let standard = read("docs/engineering-standard.md");
+    for group in [
+        "Product experience",
+        "Systems correctness",
+        "Engineering assurance",
+        "Ambitious execution",
+        "Interface design",
+        "Product communication",
+    ] {
+        assert!(
+            standard.contains(&format!("**{group}**")),
+            "missing group: {group}"
+        );
+    }
+    let practice = read("docs/engineering.md");
+    for area in [
+        "CI/CD",
+        "Hook performance",
+        "Coordination",
+        "Reliability",
+        "Storage",
+        "Review",
+        "TUI",
+        "Onboarding",
+        "Architecture",
+    ] {
+        let prefix = format!("| {area} | ");
+        let row = practice
+            .lines()
+            .find(|line| line.starts_with(&prefix))
+            .unwrap_or("");
+        let cells: Vec<_> = row.trim_matches('|').split('|').map(str::trim).collect();
+        assert!(
+            matches!(cells.as_slice(), [_, target, proof] if !target.is_empty() && !proof.is_empty()),
+            "{area} requires both a target and a measurement"
+        );
+    }
+}
+
+#[test]
 fn agents_can_find_each_review_practice_and_terminal_standard() {
     let practice = read("docs/engineering.md");
     for name in [
