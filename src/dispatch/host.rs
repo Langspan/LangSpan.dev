@@ -392,7 +392,16 @@ pub(super) fn native_worker(
     let mut command = Command::new(&setup.host);
     codex(&mut command, setup, true)?;
     strip_remote_credentials(&mut command);
+    let socket = endpoint
+        .socket_path
+        .to_str()
+        .ok_or("Codex needs a UTF-8 job socket path")?;
+    let socket = serde_json::to_string(socket)?;
     command
+        .arg("-c")
+        .arg(format!(
+            "permissions.langspan-dispatch.network.unix_sockets={{{socket}=\"allow\"}}"
+        ))
         .env(SOCKET_ENV, &endpoint.socket_path)
         .env(TOKEN_ENV, &endpoint.token)
         .args(["--strict-config", "--model", &pick.model, "-c"])
@@ -416,12 +425,16 @@ fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Err
         }
     }
     let mut sockets = Vec::new();
-    for dir in [&setup.state_dir, &std::env::temp_dir()] {
-        let path = dir.canonicalize()?;
-        let path = path
-            .to_str()
-            .ok_or("Codex needs a UTF-8 socket directory")?;
-        sockets.push(format!("{}=\"allow\"", serde_json::to_string(path)?));
+    // The native worker receives only its exact job socket below. The policy
+    // probe needs no sockets. Ordinary dispatch keeps its coordination settings.
+    if !enrolled {
+        for dir in [&setup.state_dir, &std::env::temp_dir()] {
+            let path = dir.canonicalize()?;
+            let path = path
+                .to_str()
+                .ok_or("Codex needs a UTF-8 socket directory")?;
+            sockets.push(format!("{}=\"allow\"", serde_json::to_string(path)?));
+        }
     }
     sockets.sort();
     sockets.dedup();
@@ -1332,6 +1345,11 @@ mod tests {
             .find(|arg| arg.starts_with("permissions={langspan-dispatch={"))
             .expect("probe permissions profile");
         assert_eq!(worker_perms, probe_perms);
+        assert!(worker_perms.contains("unix_sockets={}"), "{worker_perms}");
+        assert!(args(&worker).contains(&format!(
+            "permissions.langspan-dispatch.network.unix_sockets={{{}=\"allow\"}}",
+            serde_json::to_string(ch_env.socket_path.to_str().unwrap()).unwrap()
+        )));
         assert!(
             worker_perms.contains("extends=\":workspace\",filesystem={}"),
             "enrolled worker must have zero direct Git metadata write access: {worker_perms}"
