@@ -4,7 +4,7 @@ Freeze this protocol, task fixtures, prompts, action interface, model identifier
 
 ## Assignment and treatments
 
-Run each of six tasks once per condition on each host: 48 assigned cells. The tasks are `performance`, `concurrency`, `integrity`, `architecture`, `interaction`, and `regression`. Analyze Claude and Codex separately. Each task starts from the same frozen fixture across conditions; each cell gets a fresh workspace and session. Keep model, model settings, prompts apart from treatment, available actions, fixtures, grader, budget, and stop rules constant within a host. Record resolved model and CLI versions. Model availability or provider faults may leave a cell unrun or inconclusive. No substitution after launch.
+Run each of six tasks once per condition on each host: 48 assigned cells. The tasks are `performance`, `concurrency`, `integrity`, `architecture`, `interaction`, and `regression`. Analyze Claude and Codex separately. Each task starts from the same frozen fixture across conditions; each cell gets a fresh workspace and session. Keep model, model settings, prompts apart from treatment, available actions, fixtures, grader, budget, and stop rules constant within a host. Record resolved model and CLI versions. Before any measured trial, the signed-in Codex smoke resolved `gpt-6.2-sol` at low reasoning; the initially proposed `gpt-5.4` was unavailable on this account. Pin the resolved model for all Codex cells. Smoke calls stay outside the 48 assignments and their costs. Model availability or provider faults may leave a cell unrun or inconclusive. No substitution after launch.
 
 | Condition | Information or constraint under study |
 | --- | --- |
