@@ -141,3 +141,35 @@ def decide(host, prompt, timeout=75):
             if len(raw) > 2_000_000:
                 return {"error": "output_limit", "tokens": None, "usd": None, "model_ids": []}
             return native_result(host, raw, proc.returncode, timed_out)
+
+
+def check_isolation(host):
+    """Exercise the host's real OS policy without sending a provider request."""
+    with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryDirectory() as other:
+        root = Path(scratch).resolve()
+        public = root / "allowed"
+        private = Path(other).resolve() / "private"
+        public.write_text("control")
+        private.write_text("control")
+        profile = policy(executable(host), root)
+        prefix = ["/usr/bin/sandbox-exec", "-p"]
+        shell = subprocess.run([*prefix, profile, "/bin/sh", "-c", "exit 0"], capture_output=True)
+        # Add only the reader's executable. File access and every existing grant remain identical.
+        read = [*prefix, profile + '(allow process-exec (literal "/bin/cat"))', "/bin/cat"]
+        positive = subprocess.run([*read, public], capture_output=True)
+        def denied(path):
+            p = subprocess.run([*read, path], capture_output=True)
+            return p.returncode != 0 and not p.stdout and b"permitted" in p.stderr
+        return {"shell_exec_denied": shell.returncode != 0 and b"permitted" in shell.stderr,
+                "permitted_read": positive.returncode == 0 and positive.stdout == b"control",
+                "private_read_denied": denied(private),
+                "grader_read_denied": denied(Path(__file__).with_name("fixtures.py").resolve())}
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Check native text-only host isolation without model calls.")
+    parser.add_argument("--check-isolation", choices=MODELS, required=True)
+    controls = check_isolation(parser.parse_args().check_isolation)
+    print(json.dumps(controls, sort_keys=True))
+    sys.exit(0 if all(controls.values()) else 1)
