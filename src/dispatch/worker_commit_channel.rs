@@ -816,6 +816,11 @@ mod tests {
             fs::create_dir_all(&primary).unwrap();
             local::private_directory(&state).unwrap();
             run_git(&primary, &["init", "-q", "-b", "main"]);
+            run_git(&primary, &["config", "--local", "user.name", "Fixture"]);
+            run_git(
+                &primary,
+                &["config", "--local", "user.email", "fixture@example.invalid"],
+            );
             fs::write(primary.join("f.txt"), "one\ntwo\nthree\n").unwrap();
             run_git(&primary, &["add", "."]);
             run_git(&primary, &["commit", "-qm", "init"]);
