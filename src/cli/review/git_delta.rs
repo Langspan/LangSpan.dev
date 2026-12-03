@@ -722,7 +722,7 @@ fn build_commit_deltas(
         }
     }
 
-    if base_commit != Some(head.commit_oid.as_str()) {
+    if base_commit != Some(head.commit_oid.as_str()) || base_tree != head.tree_oid {
         revisions.push(RevisionPoint {
             role: "head",
             label: format!("HEAD ({})", short_oid(&head.commit_oid)),

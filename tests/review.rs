@@ -295,6 +295,33 @@ fn uncommitted_changes_distinguish_head_tree_from_working_tree_and_leave_repo_un
     );
 }
 
+#[test]
+fn clean_candidate_recovers_its_checks_after_an_uncommitted_handoff() {
+    let fx = ReviewFixture::new("rev-restored");
+    let _daemon = support::coordinator(&fx.state);
+    fx.register_workspace("app");
+    let (_, clean_tree) = fx.commit_file("source", "base", "base");
+    fx.cli_ok(&["check", "run", "app", "--name", "clean", "--", "true"]);
+    fs::write(fx.repo.join("source"), "pending edit").unwrap();
+    let root = root_str(&fx.repo);
+    fx.cli_ok(&[
+        "review",
+        "handoff",
+        "--root",
+        root,
+        "--summary",
+        "Review pending edit",
+    ]);
+    fs::write(fx.repo.join("source"), "base").unwrap();
+
+    let view = fx.cli_json(&["review", "--root", root]);
+    assert_eq!(view["identity"]["commit_changed"], false);
+    assert_eq!(view["identity"]["tree_changed"], true);
+    assert_eq!(view["checks"][0]["tree_oid"], clean_tree);
+    assert_eq!(view["checks"][0]["applies_to_candidate"], true);
+    assert!(view["missing_evidence"].as_array().unwrap().is_empty());
+}
+
 /// Acceptance 2b: A rewritten commit that preserves the exact tree distinguishes
 /// commit identity from content identity and keeps tree-bound check evidence
 /// applicable to the identical tree OID.
