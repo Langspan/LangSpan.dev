@@ -51,6 +51,11 @@ def flag(value):
     return "unknown" if value is None else "pass" if value else "fail"
 
 
+def partial_usage(rows, total, subtotal):
+    observed = [row[subtotal] for row in rows if row.get(total) is None and row.get(subtotal) is not None]
+    return {"cells": len(observed), "observed_sum": sum(observed) if observed else None}
+
+
 def group(rows):
     dispositions = Counter(row["status"] for row in rows)
     independent = Counter(flag(row.get("independent_score")) for row in rows)
@@ -73,6 +78,8 @@ def group(rows):
         "baseline_before_edit": dict(Counter(flag(row.get("baseline_before_edit")) for row in rows)),
         "verified_final": dict(Counter(flag(row.get("verified_final")) for row in rows)),
         "measurements": measurements, "per_independent_pass": per_pass,
+        "partial_usage": {field: partial_usage(rows, total, field) for total, field in
+                          (("total_tokens", "known_tokens"), ("cost_usd", "known_cost_usd"))},
     }
 
 
@@ -104,7 +111,8 @@ def analyze(cells):
                 data = {"host": host, "task": task, "condition": condition, "status": "unrun"}
                 if row is not None:
                     rows.append(row)
-                    fields = ("run_id", "model", "status", "failure_kind", "candidate_tree", *FLAGS, *MEASURES)
+                    fields = ("run_id", "model", "status", "failure_kind", "candidate_tree", "actual_models", "runner", "slot", "oracle_checks",
+                              "known_tokens", "known_cost_usd", "grading_s", *FLAGS, *MEASURES)
                     data.update({field: row.get(field) for field in fields})
                 assignments.append(data)
             groups[host][condition] = group(rows)
