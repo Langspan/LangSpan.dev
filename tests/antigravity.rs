@@ -12,7 +12,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
@@ -32,7 +32,7 @@ const MAIN: &str = "from calc import add, multiply\n\n\ndef main():\n    print(a
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    daemon: support::Owned,
 }
 
 #[derive(Debug)]
@@ -101,6 +101,8 @@ fn repository(root: &Path) {
 /// its coverage and its answer.
 fn user_hook(state: &Path, name: &str, body: &Value) -> (String, String) {
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
         .args(["hook", "antigravity", "--event", name, "--state-dir"])
         .arg(state)
         .args(["--budget-ms", "4000"])
@@ -133,24 +135,8 @@ impl Fixture {
     fn new() -> Self {
         let base = scratch("run");
         repository(&base.join("work"));
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        // Owned before anything can panic, so `Drop` stops it (issue #239).
-        let fixture = Self {
-            base,
-            child: Some(child),
-        };
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while !fixture.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        fixture
+        let daemon = support::coordinator(&base.join("state"));
+        Self { base, daemon }
     }
 
     fn root(&self) -> PathBuf {
@@ -164,6 +150,8 @@ impl Fixture {
             command.args(["--event", name]);
         }
         let mut child = command
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["--budget-ms", "4000"])
             .arg("--state-dir")
             .arg(self.base.join("state"))
             .args(["--workspace", "work", "--root"])
@@ -284,10 +272,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.daemon.stop();
         let _ = fs::remove_dir_all(&self.base);
     }
 }
@@ -514,6 +499,7 @@ fn a_hook_without_its_event_fails_with_the_empty_answer() {
 
 fn langspan(state: &Path, arguments: &[&str]) -> String {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
         .arg(state)
         .args(arguments)
