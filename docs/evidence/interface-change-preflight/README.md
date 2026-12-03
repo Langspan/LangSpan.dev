@@ -88,6 +88,8 @@ python3 -I -B benchmarks/coordination/django_experiment.py run \
 
 Before launching the first live trial, the runner checks that the [frozen protocol](../interface-change-prereg/README.md) is committed without local edits, verifies CPython `3.12.11` and the three Django test dependencies, checks the unmodified Django base suites, and records `prereg_commit`, `runner_commit`, `python_version`, `agent_cli_version` and `langspan_binary_sha256` in `manifest.json`. To resume after a pause, rerun the same command with the same `--out-dir`; completed `(task_id, arm)` pairs in `attempts.jsonl` are skipped while cumulative budget ceilings carry over.
 
+The runner checks stored trial provenance before resuming. It rejects a changed model, runner, binary, environment version or budget. Each trial directory contains one `attempts.jsonl` row per initial or repair attempt. The top-level ledger contains the corresponding trial records. After a recorded infrastructure or quota pause, correct the external fault and pass `--resume-after-outage` with the original arguments. Use a separate directory for stand-in rehearsals.
+
 To generate `summary.json` and `summary.md` (Wilson 95% intervals, exact two-sided McNemar tests with Holm-Bonferroni adjustment, Wilcoxon signed-rank tests with seeded bootstrap 95% intervals, cost per accepted task and the pre-registered decision rule), run:
 
 ```sh

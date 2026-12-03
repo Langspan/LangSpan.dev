@@ -218,6 +218,10 @@ class StandinExecutionAndRepairTests(unittest.TestCase):
             self.assertTrue(row["correct_result"])
             self.assertEqual(row["tasks_accepted"], 2)
             self.assertEqual(len(row["attempts"]), 2)
+            trial = next((out_rp / "trials").glob(f"*-{row['arm']}"))
+            attempts = exp.load_attempts_jsonl(trial / "attempts.jsonl")
+            self.assertEqual([a["kind"] for a in attempts], ["initial", "repair"])
+            self.assertTrue(all(a["elapsed_s"] >= 0 for a in attempts))
             if row["arm"] in ("worktrees", "broadcast", "langspan"):
                 self.assertTrue(row["silent_interference"], row["arm"])
 
@@ -276,6 +280,23 @@ class StandinExecutionAndRepairTests(unittest.TestCase):
         self.assertIn("per-trial budget ceiling", rows[0]["repair_reason"])
         self.assertIsNone(rows[0]["attempt_2"])
         self.assertFalse(rows[0]["correct_result"])
+
+    def test_resume_rejects_mismatched_records_without_changing_evidence(self):
+        out = self.root / "mixed"
+        args = ("run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
+                "--out-dir", str(out), "--agent", "standin", "--limit-tasks", "1",
+                "--arms", "single_agent")
+        first = _run_cli(*args)
+        self.assertEqual(first.returncode, exp.EXIT_OK, first.stderr)
+        path = out / "attempts.jsonl"
+        row = json.loads(path.read_text())
+        row.update(agent="claude-code", dry_run=False)
+        path.write_text(json.dumps(row) + "\n")
+        originals = {p: p.read_bytes() for p in (path, out / "manifest.json")}
+        resumed = _run_cli(*args)
+        self.assertEqual(resumed.returncode, exp.EXIT_PREFLIGHT, resumed.stdout)
+        self.assertIn("agent", resumed.stderr)
+        self.assertEqual(originals, {p: p.read_bytes() for p in originals})
 
     def test_resumability_skips_completed_pairs_with_zero_duplicates(self):
         out = self.root / "run-resume"
@@ -428,6 +449,21 @@ class StoppingRuleTests(unittest.TestCase):
                 self.assertEqual(rs["auth_streak"], 3)
                 self.assertIn("3 consecutive", rs["stop_reason"])
 
+    def test_restart_preserves_outage_stop_until_external_fault_is_resolved(self):
+        out = self.root / "restart"
+        args = ("run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
+                "--out-dir", str(out), "--agent", "standin", "--standin-mode", "setup_failed")
+        first = _run_cli(*args)
+        self.assertEqual(first.returncode, exp.EXIT_INFRA_STOP, first.stderr)
+        ledger = out / "attempts.jsonl"
+        before = ledger.read_bytes()
+        self.assertEqual(_run_cli(*args).returncode, exp.EXIT_INFRA_STOP)
+        self.assertEqual(ledger.read_bytes(), before)
+        retry = _run_cli(*args, "--resume-after-outage")
+        self.assertEqual(retry.returncode, exp.EXIT_INFRA_STOP, retry.stderr)
+        self.assertTrue(ledger.read_bytes().startswith(before))
+        self.assertEqual(len(exp.load_attempts_jsonl(ledger)), 4)
+
     def test_non_consecutive_failures_reset_streak(self):
         tracker = exp.StoppingTracker()
         tracker.record_spend({"arm": "worktrees", "status": "setup_failed", "total_tokens": 0, "cost_usd": 0.0})
@@ -446,6 +482,14 @@ class ClaudeControlsAndPreflightTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_agent_path_uses_the_virtual_environment_when_python_is_a_symlink(self):
+        bindir = self.root / "venv" / "bin"
+        bindir.mkdir(parents=True)
+        python = bindir / "python"
+        python.symlink_to(sys.executable)
+        env = exp.build_session_env({}, "claude", "worktrees", python)
+        self.assertEqual(env["PATH"].split(os.pathsep)[0], str(bindir))
 
     def test_claude_argv_and_env_enforce_all_frozen_controls(self):
         denied = [self.root / "work" / "s2", self.root / "work" / "repo"]
