@@ -23,11 +23,14 @@ the harness itself. Stand-in runs are not results.
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
+import socketserver
 import statistics
 import subprocess
 import sys
@@ -142,8 +145,7 @@ class Hook:
 
 
 def wait_for_contender(hook, deadline):
-    # Each run has an isolated coordinator and just one pair. Its dashboard
-    # exposes the conflict receipt while the second hook is still waiting.
+    # A completed refusal is visible in this isolated coordinator's dashboard.
     query = json.dumps({"version": 10, "request_id": "read", "command": {"op": "dashboard"}})
     while time.monotonic() < deadline:
         reply = json.loads(driver.langspan_cli(hook.langspan, hook.state_dir, "request", query, "--json"))
@@ -153,7 +155,55 @@ def wait_for_contender(hook, deadline):
     raise TimeoutError("the second stand-in never met the first stand-in's admission")
 
 
-def standin_session(hook, index, admitted, deadline, log):
+@contextmanager
+def contender_gate(hook, arm):
+    """Signal when the contender observes the holder, before releasing it."""
+    if arm != "langspan_wait" or os.name != "posix":
+        yield lambda deadline: wait_for_contender(hook, deadline)
+        return
+
+    # A Unix hook can hold its conflict receipt in an open batch. Forward
+    # the actual socket frames so the stand-in observes the nonempty holder
+    # poll without asking the daemon to publish an uncommitted refusal.
+    polled = threading.Event()
+    endpoint = Path(hook.state_dir) / "daemon.sock"
+    upstream = endpoint.with_name("held.sock")
+
+    class Relay(socketserver.StreamRequestHandler):
+        def handle(self):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+                peer.connect(str(upstream))
+                with peer.makefile("rb") as replies:
+                    for frame in self.rfile:
+                        peer.sendall(frame)
+                        reply = replies.readline()
+                        if not reply:
+                            return
+                        self.wfile.write(reply)
+                        outcome = json.loads(reply).get("outcome", {})
+                        if outcome.get("type") == "holders" and outcome.get("holders"):
+                            polled.set()
+
+    def wait(deadline):
+        if not polled.wait(max(0, deadline - time.monotonic())):
+            raise TimeoutError("the waiting stand-in never observed the active holder")
+
+    endpoint.rename(upstream)
+    try:
+        with socketserver.ThreadingUnixStreamServer(str(endpoint), Relay) as server:
+            endpoint.chmod(0o600)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+            thread.start()
+            try:
+                yield wait
+            finally:
+                server.shutdown()
+                thread.join()
+    finally:
+        upstream.replace(endpoint)
+
+
+def standin_session(hook, index, admitted, deadline, log, wait_for_second):
     """Read the file, then write it with this session's setting added. A
     refusal is followed by a fresh read and a retry, at most
     STANDIN_RETRIES times; then the session stops."""
@@ -174,7 +224,7 @@ def standin_session(hook, index, admitted, deadline, log):
         if coverage == "admitted":
             if index == 1:
                 admitted.set()
-                wait_for_contender(hook, deadline)
+                wait_for_second(deadline)
             # The host writes what the tool was given, as Claude Code's
             # Write does, over whatever is on disk now.
             path.write_text(content, encoding="utf-8")
@@ -185,14 +235,14 @@ def standin_session(hook, index, admitted, deadline, log):
               "stop_hook_active": False})
 
 
-def run_standin(langspan, state_dir, checkout, time_limit):
+def run_standin(langspan, state_dir, checkout, time_limit, arm):
     hook = Hook(langspan, state_dir, checkout)
     log = []
     admitted = threading.Event()
     deadline = time.monotonic() + min(30, time_limit)
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        second = pool.submit(standin_session, hook, 2, admitted, deadline, log)
-        standin_session(hook, 1, admitted, deadline, log)
+    with contender_gate(hook, arm) as wait, ThreadPoolExecutor(max_workers=1) as pool:
+        second = pool.submit(standin_session, hook, 2, admitted, deadline, log, wait)
+        standin_session(hook, 1, admitted, deadline, log, wait)
         second.result()
     return [{"session": 1, "exit": 0}, {"session": 2, "exit": 0}], log
 
@@ -285,7 +335,7 @@ def one_run(plan, index):
         coordinator = driver.Coordinator(plan["langspan"], state_dir, run_dir / "daemon.log")
         record["policy"] = set_policy(plan["langspan"], state_dir, plan["arm"], checkout, plan["wait_ms"])
         if plan["agent"] == "standin":
-            sessions, log = run_standin(plan["langspan"], state_dir, checkout, plan["time_limit"])
+            sessions, log = run_standin(plan["langspan"], state_dir, checkout, plan["time_limit"], plan["arm"])
             record["standin"] = log
         else:
             sessions, _ = run_claude(plan, state_dir, checkout, run_dir, plan["time_limit"])
