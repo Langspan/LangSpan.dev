@@ -753,6 +753,37 @@ const HELP: &str = "Tab / Shift-Tab or ← / →  Switch section\n0  Overview\n1
 
 struct Screen;
 
+/// While Live draws, standard error goes to `live.log` in the state
+/// directory, owner-only and rewritten by each run, so a log line of the
+/// Value reader, or anything Git or `gh` writes there, never lands on the
+/// screen. Dropping it puts standard error back.
+#[cfg(unix)]
+struct Quiet(std::os::fd::OwnedFd);
+
+#[cfg(unix)]
+impl Quiet {
+    fn start(state: &Path) -> Result<Self, crate::Error> {
+        use std::os::{fd::AsFd, unix::fs::OpenOptionsExt};
+        let saved = rustix::io::dup(io::stderr().as_fd()).map_err(io::Error::from)?;
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+            .open(state.join("live.log"))?;
+        rustix::stdio::dup2_stderr(&log).map_err(io::Error::from)?;
+        Ok(Self(saved))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        let _ = rustix::stdio::dup2_stderr(&self.0);
+    }
+}
+
 impl Drop for Screen {
     fn drop(&mut self) {
         let _ = disable_raw_mode();
@@ -802,6 +833,8 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     enable_raw_mode()?;
     let _screen = Screen;
+    #[cfg(unix)]
+    let _quiet = Quiet::start(state)?;
     execute!(io::stdout(), EnterAlternateScreen, Hide)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
 
