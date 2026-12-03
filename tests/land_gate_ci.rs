@@ -14,6 +14,7 @@ const CHECK_STARTS: &[&str] = &[
     "cargo ",
     "sh scripts/",
     "bash scripts/",
+    "bash \"$ORACLE_RUNNER\"",
     "python3 -I -B scripts/",
     "node --test",
     "npx ",

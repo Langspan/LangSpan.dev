@@ -183,6 +183,26 @@ ci_full_lane() {
 # Content check before any npm install (TypeScript's node_modules).
 step "content check" python3 -I -B scripts/content-check.py .
 
+# The lander fetches the target to its private ref while it holds the push turn.
+# A developer running the gate directly can use the remote-tracking branch.
+frozen_decisions() (
+  HEAD_SHA=$(git rev-parse HEAD) || exit 1
+  target_ref=refs/langspan/land/origin/trunk
+  if ! git rev-parse --verify --quiet "$target_ref" >/dev/null; then
+    target_ref=refs/remotes/origin/trunk
+  fi
+  BASE_SHA=$(git merge-base "$target_ref" "$HEAD_SHA") || exit 1
+  runner_ref=$BASE_SHA
+  if ! git cat-file -e "$runner_ref:scripts/frozen-decision-oracle.sh"; then
+    runner_ref=6ad34918d9b34998cc4048cb89441314807294f5
+  fi
+  ORACLE_RUNNER=$(mktemp) || exit 1
+  trap 'rm -f "$ORACLE_RUNNER"' EXIT
+  git show "$runner_ref:scripts/frozen-decision-oracle.sh" > "$ORACLE_RUNNER" || exit 1
+  bash "$ORACLE_RUNNER" "$BASE_SHA" "$HEAD_SHA"
+)
+step "frozen core decisions" frozen_decisions
+
 # GitHub rejects a workflow that doesn't parse and runs none of its jobs, so
 # its required checks never report (30 November 2026: a step's `if: !(...)`
 # read as a YAML tag). actionlint checks the hand-written workflows' syntax

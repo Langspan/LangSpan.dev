@@ -20,4 +20,13 @@ jobs:
           HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          bash scripts/frozen-decision-oracle.sh "$BASE_SHA" "$HEAD_SHA"
+          runner_ref="$BASE_SHA"
+          if ! git cat-file -e "$runner_ref:scripts/frozen-decision-oracle.sh"; then
+            # The first promotion to main has the vectors but predates the runner.
+            runner_ref=6ad34918d9b34998cc4048cb89441314807294f5
+            git fetch --no-tags --depth=1 origin "$runner_ref"
+          fi
+          ORACLE_RUNNER=$(mktemp)
+          trap 'rm -f "$ORACLE_RUNNER"' EXIT
+          git show "$runner_ref:scripts/frozen-decision-oracle.sh" > "$ORACLE_RUNNER"
+          bash "$ORACLE_RUNNER" "$BASE_SHA" "$HEAD_SHA"
