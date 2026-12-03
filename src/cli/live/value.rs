@@ -637,13 +637,7 @@ pub(in crate::cli::live) mod tests {
     use serde_json::json;
 
     fn tones() -> Tones {
-        Tones {
-            accent: Style::new(),
-            muted: Style::new(),
-            good: Style::new(),
-            warn: Style::new(),
-            bad: Style::new(),
-        }
+        Tones::default()
     }
 
     pub(in crate::cli::live) fn answer() -> Value {
