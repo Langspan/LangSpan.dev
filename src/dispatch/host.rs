@@ -116,7 +116,7 @@ impl Host {
             }
             Self::Codex => {
                 if codex_worker_commit_enrolled(setup)? {
-                    verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
+                    return Err("Worker dispatch is paused for this enrollment until the confined commit channel passes native verification.".into());
                 }
                 command.arg("exec");
                 codex(&mut command, setup)?;
@@ -431,7 +431,7 @@ impl Drop for ProbeCleanup {
 
 /// Returns the checkout's current exact local branch (`refs/heads/<branch>`),
 /// or `None` when `HEAD` is detached or does not point at a local branch.
-fn current_local_branch(root: &Path) -> Result<Option<String>, Error> {
+pub(super) fn current_local_branch(root: &Path) -> Result<Option<String>, Error> {
     let deadline = Instant::now() + Duration::from_secs(15);
     let (status, out) =
         crate::git::run_with_env(root, &["symbolic-ref", "-q", "HEAD"], &[], deadline, 4096)
@@ -828,6 +828,20 @@ mod tests {
             .collect()
     }
 
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires Codex and a disposable linked worktree outside the sandbox temporary directory"]
+    fn native_codex_policy_boundary_on_a_linked_worktree() {
+        let root = PathBuf::from(std::env::var_os("LANGSPAN_TEST_WORKTREE").unwrap());
+        let state = PathBuf::from(std::env::var_os("LANGSPAN_TEST_STATE").unwrap());
+        assert_eq!(git_metadata_dirs(&root).unwrap().len(), 2);
+        let models = Host::Codex.models(Some("unused".into()), None).unwrap();
+        let mut setup = setup_for(root, state, models);
+        setup.host = PathBuf::from("codex");
+        verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[]).unwrap();
+        probe_codex_policy_boundary(&setup).unwrap();
+    }
+
     #[test]
     fn codex_worker_and_probe_command_lines_match_security_profile_on_regular_and_linked_checkouts()
     {
@@ -1181,7 +1195,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn codex_policy_boundary_probe_matches_worker_profile_and_enforces_write_denial() {
+    fn enrolled_worker_stays_paused_and_the_policy_probe_checks_write_denial() {
         use std::os::unix::fs::PermissionsExt as _;
 
         let raw_base =
@@ -1225,24 +1239,8 @@ mod tests {
         let mut setup = setup_for(canonical_linked.clone(), state.clone(), models);
         setup.host = stub.clone();
 
-        // Worker profile and policy-boundary probe profile match identically.
-        let worker = Host::Codex.worker(&setup, &pick).unwrap();
-        let probe = codex_policy_boundary_probe(
-            &setup,
-            &state.join(".create"),
-            &state.join(".probe"),
-            "nonce-1",
-        )
-        .unwrap();
-        let worker_perms = args(&worker)
-            .into_iter()
-            .find(|arg| arg.starts_with("permissions={langspan-dispatch={"))
-            .expect("worker permissions profile");
-        let probe_perms = args(&probe)
-            .into_iter()
-            .find(|arg| arg.starts_with("permissions={langspan-dispatch={"))
-            .expect("probe permissions profile");
-        assert_eq!(worker_perms, probe_perms);
+        let error = Host::Codex.worker(&setup, &pick).unwrap_err().to_string();
+        assert!(error.contains("dispatch is paused"), "{error}");
 
         // 1. Unconfined stub that runs the probe script directly: policy dir is writable -> refused.
         let write_stub = |script: &str| {
@@ -1325,8 +1323,7 @@ fi
             .unwrap()
             .filter_map(Result::ok)
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.contains("worker-commit-"))
-            .filter(|name| name != worker_commit_policy::POLICY_FILE)
+            .filter(|name| name.starts_with(".worker-commit-"))
             .collect();
         assert!(leftovers.is_empty(), "leftover probe files: {leftovers:?}");
 

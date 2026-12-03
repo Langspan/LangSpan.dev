@@ -298,6 +298,14 @@ fn read_policy(state_dir: &Path) -> Result<PolicyFile, Error> {
     parse_policy(&path, &bytes)
 }
 
+// Lock a separate file because each policy update replaces the JSON inode.
+fn lock_policy(state_dir: &Path) -> Result<fs::File, Error> {
+    local::check_private_directory(state_dir)?;
+    let file = local::private_file(&state_dir.join("worker-commit-policy.lock"), true)?;
+    file.lock()?;
+    Ok(file)
+}
+
 fn write_policy(state_dir: &Path, policy: &mut PolicyFile) -> Result<(), Error> {
     if policy.grants.len() > MAX_GRANTS {
         return Err(format!("worker-commit policy allows at most {MAX_GRANTS} grants").into());
@@ -348,6 +356,7 @@ pub(super) fn enable(
         worktree_root: validate_worktree_root(canonical_worktree_root, true)?,
         branch: normalize_local_branch(local_branch)?,
     };
+    let _lock = lock_policy(state_dir)?;
     let mut policy = read_policy(state_dir)?;
     if !policy.grants.contains(&grant) {
         policy.grants.push(grant.clone());
@@ -368,6 +377,10 @@ pub(super) fn disable(
         worktree_root: validate_worktree_root(worktree_root, false)?,
         branch: normalize_local_branch(local_branch)?,
     };
+    if !state_dir.try_exists()? {
+        return Ok((grant, false));
+    }
+    let _lock = lock_policy(state_dir)?;
     let mut policy = read_policy(state_dir)?;
     let before = policy.grants.len();
     policy.grants.retain(|existing| existing != &grant);
@@ -420,6 +433,30 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn concurrent_grants_preserve_each_owners_changes() {
+        let scratch = Scratch::new("concurrent");
+        let state = scratch.private_state("state");
+        let root = scratch.worktree("worktree");
+        enable(&state, &root, "old").unwrap();
+        let ready = std::sync::Barrier::new(12);
+        std::thread::scope(|scope| {
+            for n in 0..12 {
+                let (state, root, ready) = (&state, &root, &ready);
+                scope.spawn(move || {
+                    ready.wait();
+                    if n == 0 {
+                        assert!(disable(state, root, "old").unwrap().1);
+                    } else {
+                        enable(state, root, &format!("new-{n}")).unwrap();
+                    }
+                });
+            }
+        });
+        assert!(!is_worker_commit_allowed(&state, &root, "old").unwrap());
+        assert_eq!(grants(&state).unwrap().len(), 11);
     }
 
     #[test]
