@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.1](https://github.com/Langspan/LangSpan.dev/compare/v0.47.0...v0.47.1) (2026-12-03)
+
+
+### Bug fixes
+
+* preserve checkout timing across delayed delivery ([#1113](https://github.com/Langspan/LangSpan.dev/issues/1113)) ([e83ac81](https://github.com/Langspan/LangSpan.dev/commit/e83ac8129a5ccc137752d5ae887557a536ca09f6))
+
 ## [0.47.0](https://github.com/Langspan/LangSpan.dev/compare/v0.46.1...v0.47.0) (2026-12-03)
 
 
