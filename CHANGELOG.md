@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.42.0](https://github.com/Langspan/LangSpan.dev/compare/v0.41.0...v0.42.0) (2026-12-03)
+
+
+### Features
+
+* commit a hook's commands in one transaction ([#1066](https://github.com/Langspan/LangSpan.dev/issues/1066)) ([5c39643](https://github.com/Langspan/LangSpan.dev/commit/5c39643979a350325f6ae0cb4c87cdf18e333fb0))
+* **live:** a Value section at parity with the dashboard's Value view ([#1070](https://github.com/Langspan/LangSpan.dev/issues/1070)) ([452e5b4](https://github.com/Langspan/LangSpan.dev/commit/452e5b43cc108656e0c6bb264d528cebc2fae5e8))
+
 ## [0.41.0](https://github.com/Langspan/LangSpan.dev/compare/v0.40.0...v0.41.0) (2026-12-03)
 
 
