@@ -1692,6 +1692,12 @@ those agents wrote, it reads the operator's Claude Code configuration, in the
 LangSpan arm it wraps LangSpan's hook commands to log what they returned, and
 for a trial whose combined result fails it quotes what the oracle found in
 that code to a repair session.
+The Django fixture preparation reads the task and anchor from the pinned
+STALE Git object in an operator-supplied local repository. It fetches the
+selected 40-digit Django object ID over a local file URL into a new shallow
+repository. The participant checkouts contain the base tree with no upstream
+remote. The two assignments print together on the operator's stdout, which
+must stay outside participant checkouts.
 Its test suite starts only the stand-in agent and small shell scripts in
 place of the CLI, never a model.
 

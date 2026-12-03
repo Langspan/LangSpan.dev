@@ -340,3 +340,8 @@ fn interface_arms_unit_and_parity() {
 fn dry_run_interface_arms() {
     dry_run_suite("test_interface_arms.py", "InterfaceArmsDryRunTests");
 }
+
+#[test]
+fn django_fixture_prepares_pinned_session_checkouts() {
+    python_suite("test_django_fixture.py", None);
+}

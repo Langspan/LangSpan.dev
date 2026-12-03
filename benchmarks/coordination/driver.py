@@ -759,6 +759,11 @@ def prepare_fixture(work, sessions, arm, family=None, items=()):
     git("add", "-A", cwd=repo)
     git("commit", "-q", "-m", "Fixture", cwd=repo)
     base = git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+    return prepare_checkouts(work, repo, base, sessions, arm, family)
+
+
+def prepare_checkouts(work, repo, base, sessions, arm, family=None):
+    """Prepare this arm's session branches at the fixture's base commit."""
     if arm in REMOTE_ARMS:
         checkouts = two_machines.prepare(work, repo, base, [branch(index) for index in range(1, sessions + 1)])
         for name in two_machines.MACHINES:
@@ -3052,6 +3057,13 @@ def run(args):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["prepare-django"]:
+        import django_fixture
+        try:
+            return django_fixture.main(argv[1:], git, prepare_checkouts)
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+            print(json.dumps({"error": str(error)}), file=sys.stderr)
+            return 2
     if argv[:1] == ["session"] and len(argv) == 3:
         return session_main(argv[1], int(argv[2]))
     if argv[:1] == ["integrate"] and len(argv) == 2:
