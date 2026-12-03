@@ -5,9 +5,9 @@ description: Make LangSpan measurably faster or cheaper without changing what it
 
 # Performance engineering
 
-Speed comes from removing work first and tuning what remains second. Every
-claimed gain is measured against a frozen baseline on the same workload, with
-behavior unchanged.
+Before the first edit, run the workload on the original tree and keep the
+measurement. After the last edit, run the same workload and the behavior
+checks on the final tree. Record which tree produced each result.
 
 ## Load
 

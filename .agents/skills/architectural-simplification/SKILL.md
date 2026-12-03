@@ -5,9 +5,10 @@ description: Remove code, state or coupling from LangSpan while keeping every su
 
 # Architectural simplification
 
-Delete categories, not lines. A simplification counts only when the same
-supported behavior still passes the same checks, and the reduction is
-measured the same way before and after.
+Before removing code, measure its footprint and run the affected contract
+checks. After the last deletion, run those checks on the final tree and
+measure the same footprint again. An intervening edit makes the earlier
+verification stale.
 
 ## Load
 

@@ -1,22 +1,17 @@
-# Skill benchmark
+# Engineering skill evaluation
 
-Measures whether the engineering skills in `.agents/skills/` change what an
-agent does. Each case gives the agent a short objective that doesn't name a
-skill, the way the owner would.
+Use the [engineering outcomes harness](outcomes/README.md) to evaluate whether guidance
+changes the work an agent delivers. It scores the exact submitted files against
+protected acceptance criteria. The [evaluation protocol](outcomes/protocol.md)
+defines each comparison and how to report costs, missing observations and failed trials.
 
-- **Trigger cases** (`T` and `N`) check that the agent loads the right skill
-  for an objective, and none for a near miss. The agent runs in plan mode,
-  and the run stops as soon as the answer is known.
-- **Behavior cases** (`B`) let the agent work, with edits allowed, in a
-  separate copy of the repository, for at most `--max-turns` turns. The runner grades its
-  tool calls: the skill it loaded, whether it measured before editing,
-  whether it touched tests, whether it started more agents, and whether it
-  claimed "ready" without running anything.
+Use the discovery benchmark below to check whether the host routes an objective
+to the appropriate skill. A trigger case stops once the expected skill appears.
+The original behavior cases also record tool-call patterns. The [grader audit](outcomes/audit.md)
+reproduces cases where those patterns passed despite a missing baseline or stale
+verification. Keep those historical grades separate from accepted-work measurements.
 
-The grades are deterministic and read only the event stream. They measure
-behavior, not whether the agent can recite a principle.
-
-## Run it
+## Reproduce the original routing and conduct study
 
 Compare a revision without the skills with one that has them:
 
