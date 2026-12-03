@@ -781,6 +781,15 @@ class StatisticalSummaryAndDecisionTests(unittest.TestCase):
         self.assertFalse(fail_c3["decision_rule"]["ship_broadcast_default"])
         self.assertFalse(fail_c3["decision_rule"]["criteria"]["criterion_3_fewer_tokens_per_accepted_task"]["met"])
 
+    def test_decision_requires_every_frozen_live_pair_once(self):
+        rows = [_synthetic_summary_row(k, tid, tid.split("__")[1], arm, True, True)
+                for k, tid in enumerate(exp.FROZEN_TASK_IDS, 1) for arm in exp.ARMS]
+        for change in ({"dry_run": True}, {"task_id": "unregistered"}):
+            with self.subTest(change=change):
+                result = exp.summarize_attempts([{**rows[0], **change}, *rows[1:]], bootstrap_resamples=20)
+                self.assertFalse(result["decision_rule"]["complete"])
+                self.assertIsNone(result["decision_rule"]["ship_broadcast_default"])
+
     def test_summarize_cli_writes_json_and_markdown_and_preserves_nulls(self):
         out = self.root / "sum-cli"
         out.mkdir()
