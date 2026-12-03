@@ -110,38 +110,27 @@ fn resolve_user_workspace(
     Ok(resolved)
 }
 
-/// Returns the ID this root is already registered under, if the coordinator has it under another.
-/// Uses read-only `WorkspaceList` first so user-level hooks pay zero extra commits.
+/// A registered root can be a link left behind when its checkout moved.
+/// Search every page without registering a workspace outside the hook batch.
 fn adopted_workspace_id(config: &Config, root: &Path, deadline: Instant) -> Option<String> {
-    let root_text = root.to_string_lossy().into_owned();
-    let list = client::call_until(
-        &config.state_dir,
-        &Request::new("read", Command::WorkspaceList { after: None }),
-        deadline,
-    )
-    .ok()?;
-    if let Outcome::Workspaces { workspaces, next } = list.outcome {
-        if let Some(found) = workspaces.into_iter().find(|row| row.root == root_text) {
-            return Some(found.workspace_id);
+    let mut after = None;
+    loop {
+        let response = client::call_until(
+            &config.state_dir,
+            &Request::new("read", Command::WorkspaceList { after }),
+            deadline,
+        )
+        .ok()?;
+        let Outcome::Workspaces { workspaces, next } = response.outcome else {
+            return None;
+        };
+        for row in workspaces {
+            let registered = Path::new(&row.root);
+            if registered == root || crate::observer::same_root(registered, root) {
+                return Some(row.workspace_id);
+            }
         }
-        next.as_ref()?;
-    }
-    let derived = user_workspace_id(root);
-    let response = client::call_until(
-        &config.state_dir,
-        &Request::new(
-            wire_id("workspace", &[&derived, &root_text]),
-            Command::WorkspaceRegister {
-                workspace_id: derived,
-                root: root_text,
-            },
-        ),
-        deadline,
-    )
-    .ok()?;
-    match response.outcome {
-        Outcome::Workspace { workspace } => Some(workspace.workspace_id),
-        _ => None,
+        after = Some(next?);
     }
 }
 
