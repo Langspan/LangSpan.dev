@@ -48,3 +48,25 @@ first write. In the staggered follow arm, the change in `b819a43a` polls
 the read-only briefing for pending work, then performs another read so
 the agent can receive the notice in a hook reply. This measures a scripted
 reader that waits for the notice.
+
+## Recheck on trunk
+
+The same seed-11 command ran on the harness and coordinator from trunk
+`20fe7a24`, with the evidence and metric regression from `8864c645` applied.
+The macOS arm64 debug binary had SHA-256
+`a1addad5a0da5c750db8c702e720cc350ed4c9172b999c5a82c6a5ae94b77a1f`.
+The stand-ins used a fresh checkout and local coordinator. The integrated
+tests passed. Each dependent made one write attempt.
+
+| Dependent session | First hook reply containing the signature | First write attempt |
+| --- | --- | --- |
+| 1 | Row 4, after reading `shelf/orders.py` | Row 5, admitted |
+| 3 | Row 3, after reading `shelf/dates.py` | Row 5, admitted |
+| 4 | Row 3, after reading `shelf/dates.py` | Row 5, admitted |
+| 5 | Row 4, after reading `shelf/orders.py` | Row 5, admitted |
+
+Rows are numbered from one within each session's hook log. The notice
+column uses the task’s `days_left` pattern on the text returned to that
+session. The controlled scan delay above reproduces one way to miss the
+early read opportunity. The original two intermittent trials did not record
+a controlled scan delay.
