@@ -321,6 +321,11 @@ delay. A missing or post-reboot future finish reading gives an age of zero.
 A retry may report a larger age. Two anchored deliveries must agree on the
 finish, and a receipt written before the anchor remains readable. Generation
 matching still excludes observations from before a daemon restart.
+The shell record has no boot identifier. After a machine reboot, a finish
+reading beyond the current clock is recognizable and the hook omits the
+anchor. Once the current uptime reaches the old finish reading, the two
+boots cannot be distinguished from the readings alone. A late report can
+then name the wrong window within the new generation.
 A duration counts as two hours at most. The
 run explains a checkout change the scan observed while it ran, or the first
 change observed after it, within 60 seconds, at the branch and HEAD it left.
