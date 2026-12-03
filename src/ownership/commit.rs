@@ -41,8 +41,8 @@ pub mod git_hook {
     pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
 }
 use super::commit_mine::git_in;
-pub(crate) use super::commit_mine::mine_reflog;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
+pub(crate) use super::commit_mine::{mine_reflog, mine_session_from_reflog};
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};
 #[cfg(test)]
 use super::{attribution::*, commit_diff::*, commit_mine::*, status_mine::*};

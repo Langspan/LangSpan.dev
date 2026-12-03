@@ -242,6 +242,10 @@ impl PublishResponse {
 #[derive(Default)]
 pub(crate) struct PublishHooks<'a> {
     pub(crate) before_update_ref: Option<&'a (dyn Fn(usize) + Sync)>,
+    #[cfg(test)]
+    pub(crate) after_ref: Option<&'a (dyn Fn() + Sync)>,
+    #[cfg(test)]
+    pub(crate) interrupt_before_ref: bool,
     pub(crate) force_reconcile_error: Option<&'a str>,
     #[cfg(test)]
     pub(crate) live_sessions: Option<&'a BTreeSet<String>>,
@@ -257,6 +261,9 @@ struct ReceiptRecord {
     paths: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reconciliation_error: Option<String>,
+    // Present between the durable intent and the final reconciliation receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_parent: Option<String>,
     recorded_at_ms: u64,
 }
 
@@ -479,13 +486,9 @@ fn payload_digest(cleaned_message: &str, paths: &BTreeSet<String>) -> Result<Str
     Ok(sha256::hex(&sha256::digest(&bytes)))
 }
 
-fn receipt_file_name(job_id: &str) -> String {
-    format!("{job_id}.json")
-}
-
 fn read_receipts(state_dir: &Path, job_id: &str) -> Result<ReceiptFile, Error> {
     let dir = state_dir.join(RECEIPTS_DIR);
-    let path = dir.join(receipt_file_name(job_id));
+    let path = dir.join(format!("{job_id}.json"));
     let Some(bytes) = local::read_private(&path, RECEIPT_FILE_LIMIT)? else {
         return Ok(ReceiptFile::empty(job_id));
     };
@@ -518,39 +521,126 @@ fn save_receipt(state_dir: &Path, job_id: &str, record: ReceiptRecord) -> Result
         .into());
     }
     store.receipts.insert(record.request_id.clone(), record);
-    let mut bytes = serde_json::to_vec_pretty(&store)?;
+    write_receipts(&dir, job_id, &store)
+}
+
+fn write_receipts(dir: &Path, job_id: &str, store: &ReceiptFile) -> Result<(), Error> {
+    let mut bytes = serde_json::to_vec_pretty(store)?;
     bytes.push(b'\n');
     if bytes.len() as u64 > RECEIPT_FILE_LIMIT {
         return Err("worker-commit receipt store exceeded size limit".into());
     }
-    local::replace_private(&dir, &receipt_file_name(job_id), &bytes)
+    local::replace_private(dir, &format!("{job_id}.json"), &bytes)
 }
 
-fn replay_response(record: &ReceiptRecord) -> PublishResponse {
-    if let Some(error) = &record.reconciliation_error {
-        PublishResponse {
-            status: "reconciliation_failed".into(),
-            commit: Some(record.commit.clone()),
-            tree: Some(record.tree.clone()),
-            paths: record.paths.clone(),
-            left: Vec::new(),
-            conflicts: Vec::new(),
-            error: Some(error.clone()),
-            replayed: true,
-            moved: false,
+fn discard_unpublished(
+    state_dir: &Path,
+    job_id: &str,
+    record: &ReceiptRecord,
+) -> Result<(), Error> {
+    let mut store = read_receipts(state_dir, job_id)?;
+    if store.receipts.get(&record.request_id) != Some(record) {
+        return Err("worker-commit intent changed before publication".into());
+    }
+    store.receipts.remove(&record.request_id);
+    write_receipts(&state_dir.join(RECEIPTS_DIR), job_id, &store)
+}
+
+fn request_reflog(job: &WorkerCommitJob, request_id: &str) -> String {
+    let key = format!("{}\0{request_id}", job.job_id);
+    let hash = sha256::hex(&sha256::digest(key.as_bytes()));
+    format!(
+        "langspan worker-request {hash} {}",
+        mine_reflog(&job.session_id)
+    )
+}
+
+/// A prepared receipt establishes intent. Only Git's matching branch update
+/// establishes publication after the writer is interrupted. An existing commit
+/// object alone is insufficient: commit-tree wrote it before the ref moved.
+fn published_in_reflog(job: &WorkerCommitJob, record: &ReceiptRecord) -> Result<bool, Error> {
+    let marker = request_reflog(job, &record.request_id);
+    let grep = format!("--grep-reflog={marker}");
+    let log = crate::git::output(
+        &job.canonical_git_common_dir,
+        &[
+            "--no-replace-objects",
+            "--git-dir",
+            ".",
+            "reflog",
+            "show",
+            "--no-patch",
+            "--fixed-strings",
+            &grep,
+            "--format=%H%x00%gs",
+            &job.branch,
+            "--",
+        ],
+        Instant::now() + Duration::from_secs(5),
+        GIT_LIMIT,
+    )?;
+    Ok(log.split(|b| *b == b'\n').any(|line| {
+        let mut fields = line.splitn(2, |b| *b == 0);
+        fields.next() == Some(record.commit.as_bytes()) && fields.next() == Some(marker.as_bytes())
+    }))
+}
+
+pub(super) fn recover_job_commits(
+    state_dir: &Path,
+    job: &WorkerCommitJob,
+    commits: &mut Vec<String>,
+) -> Result<(), Error> {
+    let store = read_receipts(state_dir, &job.job_id)?;
+    for record in store.receipts.values() {
+        if !commits.contains(&record.commit)
+            && (record.expected_parent.is_none() || published_in_reflog(job, record)?)
+        {
+            commits.push(record.commit.clone());
         }
-    } else {
-        PublishResponse {
-            status: "committed".into(),
-            commit: Some(record.commit.clone()),
-            tree: Some(record.tree.clone()),
-            paths: record.paths.clone(),
-            left: Vec::new(),
-            conflicts: Vec::new(),
-            error: None,
-            replayed: true,
-            moved: false,
+    }
+    Ok(())
+}
+
+fn replay_response(job: &WorkerCommitJob, record: &ReceiptRecord) -> PublishResponse {
+    let (status, error) = match (&record.expected_parent, &record.reconciliation_error) {
+        (Some(parent), _) => {
+            let prefix = format!(
+                "request {} prepared commit {} from {parent}",
+                record.request_id, record.commit
+            );
+            let proof = published_in_reflog(job, record);
+            if !matches!(proof, Ok(true)) {
+                let detail = proof.err().map_or_else(
+                    || "no matching branch reflog entry".to_owned(),
+                    |e| e.to_string(),
+                );
+                let mut unknown = PublishResponse::error(format!(
+                    "{prefix}. Publication is uncertain ({detail}); inspect the branch before issuing another request."
+                ));
+                unknown.status = "publication_unknown".into();
+                unknown.replayed = true;
+                return unknown;
+            }
+            (
+                "reconciliation_unknown",
+                Some(format!(
+                    "{prefix}. The branch reflog confirms publication. Inspect the shared index to verify reconciliation."
+                )),
+            )
         }
+        (_, Some(error)) => ("reconciliation_failed", Some(error.clone())),
+        _ => ("committed", None),
+    };
+    PublishResponse {
+        status: status.into(),
+        commit: Some(record.commit.clone()),
+        tree: Some(record.tree.clone()),
+        paths: record.paths.clone(),
+        left: Vec::new(),
+        conflicts: Vec::new(),
+        error,
+        replayed: true,
+        moved: false,
     }
 }
 
@@ -722,7 +812,7 @@ fn publish_locked(
     let receipts = read_receipts(state_dir, &job.job_id)?;
     if let Some(existing) = receipts.receipts.get(request_id) {
         if existing.payload_digest == digest {
-            return Ok(replay_response(existing));
+            return Ok(replay_response(job, existing));
         }
         return Ok(PublishResponse::conflict(
             Vec::new(),
@@ -1027,9 +1117,9 @@ fn finalize_committed_publish(
         tree: proposed_tree.clone(),
         paths: staged_paths.clone(),
         reconciliation_error: None,
+        expected_parent: None,
         recorded_at_ms: crate::clock::now_ms(),
     };
-    let receipt_save_err = save_receipt(state_dir, &job.job_id, record.clone()).err();
 
     let committed: Committed = staged_paths
         .iter()
@@ -1092,7 +1182,7 @@ fn finalize_committed_publish(
         };
     }
 
-    if let Some(save_err) = receipt_save_err {
+    if let Err(save_err) = save_receipt(state_dir, &job.job_id, record) {
         return PublishResponse {
             status: "reconciliation_failed".into(),
             commit: Some(commit_sha),
@@ -1207,32 +1297,27 @@ fn try_publish_once(
         )));
     }
 
-    let reflog_msg = mine_reflog(&job.session_id);
-    let updated = git_safe(
-        root,
+    let prepared = ReceiptRecord {
+        request_id: request_id.to_owned(),
+        payload_digest: digest.to_owned(),
+        commit: commit_sha.clone(),
+        tree: proposed_tree.clone(),
+        expected_parent: Some(expected_head.clone()),
+        paths: staged.iter().map(|(diff, _)| diff.path.clone()).collect(),
+        reconciliation_error: None,
+        recorded_at_ms: crate::clock::now_ms(),
+    };
+    if let Some(outcome) = publish_ref(
+        state_dir,
+        job,
+        &prepared,
+        &expected_head,
         safe_prefix,
-        &[
-            "update-ref",
-            "-m",
-            &reflog_msg,
-            &job.branch,
-            &commit_sha,
-            &expected_head,
-        ],
-        None,
+        live_check,
+        hooks,
         deadline,
-        GIT_LIMIT,
-    );
-    if let Err(update_err) = updated {
-        if let Ok(now) = current_head_safe(root, safe_prefix, deadline)
-            && now != expected_head
-        {
-            return Ok(AttemptResult::HeadMoved);
-        }
-        return Ok(AttemptResult::Done(PublishResponse::error(format!(
-            "could not update {}: {update_err}",
-            job.branch
-        ))));
+    )? {
+        return Ok(outcome);
     }
 
     Ok(AttemptResult::Done(finalize_committed_publish(
@@ -1249,6 +1334,83 @@ fn try_publish_once(
         hooks,
         moved,
     )))
+}
+
+/// Record the request before moving the ref. A completed CAS continues to
+/// index reconciliation. A refusal, uncertain outcome or known race returns
+/// to the caller with its own result.
+#[allow(clippy::too_many_arguments)]
+fn publish_ref(
+    state_dir: &Path,
+    job: &WorkerCommitJob,
+    prepared: &ReceiptRecord,
+    expected_head: &str,
+    safe_prefix: &[String],
+    live_check: &dyn Fn() -> Result<(), Error>,
+    hooks: &PublishHooks<'_>,
+    deadline: Instant,
+) -> Result<Option<AttemptResult>, Error> {
+    let root = &job.canonical_worktree_root;
+    #[cfg(not(test))]
+    let _ = hooks;
+    save_receipt(state_dir, &job.job_id, prepared.clone())?;
+    #[cfg(test)]
+    if hooks.interrupt_before_ref {
+        return Err("simulated interrupt before publishing the branch".into());
+    }
+
+    // A slow disk flush must not extend enrollment or silently change the target.
+    let current = verify_live_authority(state_dir, job, live_check)
+        .and_then(|()| verify_head_branch(root, &job.branch, safe_prefix, deadline));
+    if let Err(error) = current {
+        discard_unpublished(state_dir, &job.job_id, prepared)?;
+        return Ok(Some(AttemptResult::Done(PublishResponse::refused(
+            format!("enrollment or branch changed before publish: {error}"),
+        ))));
+    }
+    let reflog_msg = request_reflog(job, &prepared.request_id);
+    let updated = git_safe(
+        root,
+        safe_prefix,
+        &[
+            "update-ref",
+            "--create-reflog",
+            "-m",
+            &reflog_msg,
+            &job.branch,
+            &prepared.commit,
+            expected_head,
+        ],
+        None,
+        deadline,
+        GIT_LIMIT,
+    );
+    if let Err(update_err) = updated {
+        // A Git timeout can lose the reply to a successful CAS. Check durable
+        // branch evidence before replacing this request's prepared intent.
+        if !published_in_reflog(job, prepared)?
+            && current_head_safe(root, safe_prefix, deadline)? != expected_head
+        {
+            discard_unpublished(state_dir, &job.job_id, prepared)?;
+            return Ok(Some(AttemptResult::HeadMoved));
+        }
+        let mut replay = replay_response(job, prepared);
+        if replay.status == "publication_unknown" {
+            replay.error = Some(format!(
+                "update of {} returned {update_err}. {}",
+                job.branch,
+                replay.error.unwrap_or_default()
+            ));
+        }
+        return Ok(Some(AttemptResult::Done(replay)));
+    }
+
+    #[cfg(test)]
+    if let Some(hook) = hooks.after_ref {
+        hook();
+    }
+
+    Ok(None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1952,6 +2114,116 @@ mod tests {
         assert_eq!(bound.status, "conflict", "{bound:?}");
         assert!(bound.moved);
         assert!(bound.commit.is_none());
+    }
+
+    #[test]
+    fn retry_recovers_the_sha_after_interruption_immediately_after_ref_update() {
+        let request = PublishInput {
+            request_id: "interrupted-request".into(),
+            message: "save the worker edit".into(),
+            paths: vec!["shared.txt".into()],
+        };
+        const CHILD_STATE: &str = "LANGSPAN_TEST_981_CRASH_STATE";
+        const CRASH_CODE: i32 = 86;
+        if let Some(path) = std::env::var_os(CHILD_STATE) {
+            let state = PathBuf::from(path);
+            let job: WorkerCommitJob =
+                serde_json::from_slice(&fs::read(state.join("job.json")).unwrap()).unwrap();
+            let live = live_set(&[&job.session_id]);
+            let stop = || -> () { std::process::exit(CRASH_CODE) };
+            let result = publish_with_hooks(
+                &state,
+                &job,
+                &request,
+                &|| Ok(()),
+                &PublishHooks {
+                    after_ref: Some(&stop),
+                    live_sessions: Some(&live),
+                    ..PublishHooks::default()
+                },
+            );
+            panic!("writer returned before crash checkpoint: {result:?}");
+        }
+        let fx = LinkedFixture::new("interrupted");
+        let session = "codex.worker-interrupt";
+        let job = fx.enroll(session, "wcj-interrupt");
+        let live = live_set(&[session]);
+        let before = fs::read(fx.linked.join("shared.txt")).unwrap();
+        let after = String::from_utf8(before.clone())
+            .unwrap()
+            .replace("line 1\n", "worker line\n");
+        fx.journal_edit(
+            session,
+            "op-interrupt",
+            "shared.txt",
+            &before,
+            after.as_bytes(),
+        );
+        let start = fx.head();
+        let before = PublishInput {
+            request_id: "before-publish".into(),
+            message: request.message.clone(),
+            paths: request.paths.clone(),
+        };
+        let interrupted_before = publish_with_hooks(
+            &fx.state,
+            &job,
+            &before,
+            &|| Ok(()),
+            &PublishHooks {
+                live_sessions: Some(&live),
+                interrupt_before_ref: true,
+                ..PublishHooks::default()
+            },
+        );
+        assert_eq!(interrupted_before.status, "error");
+        assert_eq!(fx.head(), start);
+        let mut known = Vec::new();
+        recover_job_commits(&fx.state, &job, &mut known).unwrap();
+        assert!(
+            known.is_empty(),
+            "a prepared object is insufficient proof of publication"
+        );
+        fs::write(fx.state.join("job.json"), serde_json::to_vec(&job).unwrap()).unwrap();
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "dispatch::worker_commit_publisher::tests::retry_recovers_the_sha_after_interruption_immediately_after_ref_update"])
+            .env(CHILD_STATE, &fx.state)
+            .output().unwrap();
+        assert_eq!(child.status.code(), Some(CRASH_CODE), "{child:?}");
+        let committed = fx.head();
+        assert_ne!(start, committed);
+        let replay = publish_with_hooks(
+            &fx.state,
+            &job,
+            &request,
+            &|| Ok(()),
+            &PublishHooks {
+                live_sessions: Some(&live),
+                ..PublishHooks::default()
+            },
+        );
+        assert!(replay.replayed, "{replay:?}");
+        let mut parent_recovered = Vec::new();
+        recover_job_commits(&fx.state, &job, &mut parent_recovered).unwrap();
+        assert_eq!(parent_recovered, vec![committed.clone()]);
+        assert_eq!(replay.commit.as_ref(), Some(&committed));
+        assert_eq!(replay.status, "reconciliation_unknown");
+        assert_eq!(fx.head(), committed);
+        // The second request published the same change. Its reflog proof
+        // cannot turn the first request's prepared object into a success.
+        let unknown = publish_with_hooks(
+            &fx.state,
+            &job,
+            &before,
+            &|| Ok(()),
+            &PublishHooks {
+                live_sessions: Some(&live),
+                ..PublishHooks::default()
+            },
+        );
+        assert_eq!(unknown.status, "publication_unknown");
+        assert!(unknown.replayed && unknown.commit.is_none());
+        assert_eq!(fx.head(), committed);
     }
 
     #[test]

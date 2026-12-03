@@ -780,6 +780,21 @@ pub(crate) fn mine_reflog(session_id: &str) -> String {
     format!("langspan commit --mine {session_id}")
 }
 
+/// Session named by either an interactive move or a request-bound worker move.
+pub(crate) fn mine_session_from_reflog(message: &str) -> Option<&str> {
+    let action = match message.strip_prefix("langspan worker-request ") {
+        Some(tagged) => {
+            let (hash, action) = tagged.split_once(' ')?;
+            if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            action
+        }
+        None => message,
+    };
+    action.strip_prefix("langspan commit --mine ")
+}
+
 /// Make the commit of `staged` on `head`, atomically: a private index built
 /// from `head`, the owner's commit hooks, `write-tree` and `commit-tree`, and
 /// the branch moved only if it still points at `head`, its reflog naming

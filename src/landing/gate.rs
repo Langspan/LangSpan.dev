@@ -269,7 +269,7 @@ fn unlanded(
     let made: std::collections::BTreeSet<&str> = made
         .lines()
         .filter_map(|line| line.split_once(' '))
-        .filter(|(_, message)| *message == reflog)
+        .filter(|(_, message)| crate::commit::mine_session_from_reflog(message) == Some(session))
         .map(|(commit, _)| commit)
         .collect();
     if made.is_empty() {
