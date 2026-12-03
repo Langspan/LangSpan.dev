@@ -84,8 +84,11 @@ ID disappears.
    evidence and acceptance, continue, stop or escalate, and failure modes.
 4. Link it for Claude Code: `ln -s ../../.agents/skills/NAME .claude/skills/NAME`.
 5. Add it to the catalog's skills and routing tables.
-6. Run the evaluation on main and on the branch, and put the results in the
-   pull request.
+6. For a routing change, compare discovery on main and the branch. For a
+   change to engineering behavior, use the [outcomes harness](../../benchmarks/skills/outcomes/README.md).
+   Freeze the workload, acceptance checks and budget before the first measured
+   trial. Include unsuccessful attempts, resource costs and any outcomes the
+   baseline already achieves in the pull request.
 
 ## Lessons from corrections
 
