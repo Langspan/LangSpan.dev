@@ -15,7 +15,6 @@
 // layer: application
 
 mod host;
-pub mod plan;
 pub use host::Host;
 
 use std::{

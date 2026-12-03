@@ -37,9 +37,9 @@ relevant briefings into supported events, checks supported local edits,
 tracks session-attributed changes and records check evidence against an exact
 tree. People choose priorities and review the result.
 
-As an option, LangSpan Live can start a run from one prompt: an agent in the
-chosen harness plans it, LangSpan checks the split, the owner approves it, and
-headless sessions work it ([ADR 0063](adr/0063-start-a-run-from-one-prompt.md)).
+As an option, LangSpan can start a crew: the owner names the task, the lead
+and the crew, LangSpan starts and briefs the sessions, and the agents work it
+through themselves ([ADR 0063](adr/0063-start-a-crew-from-langspan.md)).
 Agents people start themselves are coordinated as before.
 
 The [technical guide](https://langspan.dev/technical.html) includes a clean

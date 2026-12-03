@@ -4,7 +4,7 @@
 
 use crate::flags::number;
 use langspan::cli::options::no_unused_options;
-use langspan::dispatch::{self, Host, Pass, Setup, plan};
+use langspan::dispatch::{self, Host, Pass, Setup};
 use std::{collections::BTreeMap, path::PathBuf, process::Child, time::Duration};
 
 /// The longest wait between passes.
@@ -204,40 +204,6 @@ pub(crate) fn status(
             record.attempt,
             record.log
         );
-    }
-    Ok(0)
-}
-
-/// `run plan WORKSPACE --task TEXT [--host HOST] [--model M] [--root DIR]`
-/// (ADR 0063): one read-only planner session in the host drafts the pieces,
-/// the coordinator's `plan_work` joins those that would collide and names
-/// files held now, and the checked plan is printed and kept for `run start`.
-pub(crate) fn run_plan(
-    state_dir: &std::path::Path,
-    workspace: &str,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    let root = match options.remove("--root") {
-        Some(root) => PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
-    let task = options
-        .remove("--task")
-        .ok_or("--task TEXT is required: the work to plan")?;
-    let host = match options.remove("--host").as_deref() {
-        None | Some("claude-code") => Host::ClaudeCode,
-        Some("codex") => Host::Codex,
-        Some("cursor") => Host::Cursor,
-        Some(_) => return Err("--host takes claude-code, codex or cursor".into()),
-    };
-    let model = host.models(options.remove("--model"), None)?;
-    no_unused_options(options)?;
-    let (text, value) = plan::run(state_dir, workspace, &root, &task, host, &model.model)?;
-    if json {
-        println!("{value}");
-    } else {
-        print!("{text}");
     }
     Ok(0)
 }
