@@ -117,8 +117,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         parent: operation.parent.as_deref(),
         headless: headless_host(&identity.source),
         unreachable: Default::default(),
-        batch: Default::default(),
-        direct: Default::default(),
         reached: Default::default(),
     };
     // The line journal (ADR 0026): the files an edit starts from, and what
@@ -230,7 +228,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(Err(error)) = marked {
         reply.detail = format!("{}; edit mark: {error}", reply.detail);
     }
-    session.ensure_finished();
     if let (Some(report), Some(request_id)) = (report, report_id)
         && session.unreachable.get()
     {
@@ -389,8 +386,6 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
         parent: entry.parent.as_deref(),
         headless: headless_host(&entry.source),
         unreachable: Default::default(),
-        batch: Default::default(),
-        direct: Default::default(),
         reached: Default::default(),
     };
     match &entry.report {
@@ -410,7 +405,6 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
             session.shell_post(&ids, &identity, false);
         }
     }
-    session.ensure_finished();
     if session.unreachable.get() {
         crate::spool::Sent::Unreachable
     } else {

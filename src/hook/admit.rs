@@ -258,11 +258,6 @@ impl Session<'_> {
         if wait_ms == 0 {
             return WaitEnd::NotWaited;
         }
-        if let Err(failure) = self.pause_for_others() {
-            let mut reply = failure_reply(failure);
-            reply.detail = format!("{} before waiting for the holder", reply.detail);
-            return WaitEnd::Decided(reply);
-        }
         let left = self.deadline.saturating_duration_since(started);
         let until = started + Duration::from_millis(u64::from(wait_ms)).min(left / 2);
         let mut holders = holders.to_vec();

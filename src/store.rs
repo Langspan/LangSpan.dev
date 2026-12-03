@@ -43,8 +43,6 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
 mod sql;
-mod batch;
-pub(crate) use batch::{HeldEnd, HoldStart};
 pub mod chain;
 mod collisions;
 mod event_reader;
@@ -160,20 +158,6 @@ pub struct Store {
     /// The older intent and registration events a report folds at most:
     /// `REPORT_HISTORY_EVENTS`, which a test lowers likewise.
     report_history_events: usize,
-    /// Commands staged for one hook batch, published in one commit at finish.
-    hold: Option<batch::Hold>,
-    /// Published state from before `hold`, restored if the batch is dropped.
-    undo: Option<State>,
-    /// When an open hold is discarded because the client stopped sending.
-    hold_until: Option<Instant>,
-    /// Connections whose batch ended, expired, or was aborted. A late call
-    /// on one of them does not open a second transaction.
-    ended_batches: std::collections::VecDeque<u64>,
-    /// Holds set aside so other clients can commit while this connection
-    /// waits. The staged commands stay uncommitted.
-    shelved: Vec<batch::Shelved>,
-    /// When set, each durable commit appends its kind (`write` or `batch`).
-    commit_trace: Option<std::path::PathBuf>,
 }
 
 /// Events committed since the tap was last drained that its filter keeps,
@@ -340,7 +324,9 @@ impl Store {
         connection.execute_batch(usage::USAGE_INDEX)?;
 
         if version < 4 {
-            // Version 4 adds retention. Older records count from this upgrade.
+            // Version 4 adds retention: each record's wall-clock time and the
+            // snapshots compaction writes. Records from before it have no
+            // time of their own, so they count from this upgrade.
             let now = i64::try_from(wall_ms()).unwrap_or(i64::MAX);
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -380,15 +366,11 @@ impl Store {
             head,
             today_events: TODAY_EVENTS,
             report_history_events: langspan_core::REPORT_HISTORY_EVENTS,
-            hold: None,
-            undo: None,
-            hold_until: None,
-            ended_batches: std::collections::VecDeque::new(),
-            shelved: Vec::new(),
-            commit_trace: std::env::var_os("LANGSPAN_COMMIT_TRACE").map(std::path::PathBuf::from),
         };
-        // The generation clock and the wall clock share this anchor, so a
-        // status time and a record's age are on one clock.
+        // The generation's clock against the wall clock, so times can be
+        // placed on a day (the status line and `today`). The same wall clock
+        // stamps records' ages, so a retention cutoff and a placed time are
+        // on one clock.
         let anchor = ClockAnchor {
             generation,
             clock_ms: crate::clock::now_ms(),
@@ -420,11 +402,6 @@ impl Store {
     }
 
     pub fn refresh(&mut self, now_ms: u64) -> StoreResult<()> {
-        // Expiry waits until the hook batch finishes, so a read-only batch
-        // does not gain a commit of its own.
-        if self.deferring() {
-            return Ok(());
-        }
         let events = expiry_events(&self.state, now_ms);
         if !events.is_empty() {
             self.commit(&events, None)?;
@@ -700,26 +677,15 @@ impl Store {
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
     ) -> StoreResult<()> {
-        let snapshots: &[(&str, &str, &str)] = &[];
-        match receipt {
-            Some((request_id, command, outcome)) => {
-                let receipts = [(request_id, command, outcome)];
-                self.commit_with_snapshot(events, &receipts, snapshots, "write")
-            }
-            None => self.commit_with_snapshot(events, &[], snapshots, "write"),
-        }
+        self.commit_with_snapshot(events, receipt, None)
     }
 
     fn commit_with_snapshot(
         &mut self,
         events: &[Event],
-        receipts: &[(&str, &Command, &Outcome)],
-        snapshots: &[(&str, &str, &str)],
-        kind: &str,
+        receipt: Option<(&str, &Command, &Outcome)>,
+        snapshot: Option<(&str, &str, &str)>,
     ) -> StoreResult<()> {
-        if self.hold.is_some() {
-            return self.stage_hold(events, receipts, snapshots);
-        }
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = self.state.clone();
         for event in events {
@@ -752,7 +718,7 @@ impl Store {
                 )?;
             }
         }
-        for (request_id, command, outcome) in receipts {
+        if let Some((request_id, command, outcome)) = receipt {
             transaction.execute(
                 "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms)
                  VALUES (?1, ?2, ?3, ?4)",
@@ -764,7 +730,7 @@ impl Store {
                 ],
             )?;
         }
-        for (workspace_id, snapshot_json, summary_json) in snapshots {
+        if let Some((workspace_id, snapshot_json, summary_json)) = snapshot {
             transaction.execute(
                 "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
                  ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
@@ -772,7 +738,6 @@ impl Store {
             )?;
         }
         transaction.commit()?;
-        self.trace_commit(kind);
         self.state = next_state;
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);

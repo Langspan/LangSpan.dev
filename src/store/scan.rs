@@ -146,9 +146,15 @@ impl Store {
             coverage: (snapshot.coverage != ScanCoverage::default())
                 .then(|| bound_scan_coverage(workspace_id, snapshot.coverage.clone())),
         };
-        let summary_json = serde_json::to_string(&summary)?;
-        let snapshots = [(workspace_id, snapshot_json.as_str(), summary_json.as_str())];
-        self.commit_with_snapshot(&events, &[], &snapshots, "write")?;
+        self.commit_with_snapshot(
+            &events,
+            None,
+            Some((
+                workspace_id,
+                &snapshot_json,
+                &serde_json::to_string(&summary)?,
+            )),
+        )?;
         Ok(observed)
     }
 
@@ -478,9 +484,12 @@ mod tests {
             .len();
         assert!(!paging::event_fits_page(raw_len));
 
-        let snapshots = [("w1", r#"{"replaced":1}"#, r#"{"replaced":1}"#)];
         let err = store
-            .commit_with_snapshot(&[oversized_event], &[], &snapshots, "write")
+            .commit_with_snapshot(
+                &[oversized_event],
+                None,
+                Some(("w1", r#"{"replaced":true}"#, r#"{"replaced":true}"#)),
+            )
             .expect_err("commit_with_snapshot must refuse oversized events");
         assert!(err.to_string().contains(ErrorCode::EventTooLarge.as_str()));
 
