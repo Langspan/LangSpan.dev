@@ -109,16 +109,12 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             ),
         },
     );
-    let mut session = Session {
+    let mut session = Session::new(
         config,
         deadline,
-        root: &config.root,
-        source: &identity.source,
-        parent: operation.parent.as_deref(),
-        headless: headless_host(&identity.source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+        &identity.source,
+        operation.parent.as_deref(),
+    );
     // The line journal (ADR 0026): the files an edit starts from, and what
     // it changed in them. Kept on this machine whatever the daemon answers.
     let mut journaled = None;
@@ -228,40 +224,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(Err(error)) = marked {
         reply.detail = format!("{}; edit mark: {error}", reply.detail);
     }
-    if let (Some(report), Some(request_id)) = (report, report_id)
-        && session.unreachable.get()
-    {
-        let (created_ms, created_wall_ms) = crate::spool::clocks();
-        let entry = crate::spool::Entry {
-            request_id,
-            created_ms,
-            created_wall_ms,
-            tries: 0,
-            workspace_id: config.workspace_id.clone(),
-            root: config.root.clone(),
-            source: identity.source.clone(),
-            host_session: operation.host_session.clone(),
-            tool_use_id: operation.tool_use_id.clone(),
-            tool: identity.tool.clone(),
-            input_digest: identity.input_digest.clone(),
-            parent: operation.parent.clone(),
-            presence: crate::spool::Presence {
-                shown: config.presence,
-                window_ms: config.presence_window_ms,
-            },
-            report,
-        };
-        reply.detail = match crate::spool::keep(&config.state_dir, &entry) {
-            Ok(()) => format!(
-                "{}; kept to send again at the next hook run that reaches the coordinator",
-                reply.detail
-            ),
-            Err(error) => format!("{}; could not be kept to send again: {error}", reply.detail),
-        };
-    }
-    if let Some(resent) = resent {
-        reply.detail = format!("{}; {resent}", reply.detail);
-    }
     // After a completed tool call, tell the model what changed around it
     // since it was last told. Only when something did, and never in place
     // of a decision.
@@ -302,6 +264,41 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         "timeout" | "unavailable" | "unknown" | "unsupported"
     ) {
         session.report_liveness(&ids);
+    }
+    let mut reply = session.finish_with(reply);
+    if let (Some(report), Some(request_id)) = (report, report_id)
+        && session.unreachable.get()
+    {
+        let (created_ms, created_wall_ms) = crate::spool::clocks();
+        let entry = crate::spool::Entry {
+            request_id,
+            created_ms,
+            created_wall_ms,
+            tries: 0,
+            workspace_id: config.workspace_id.clone(),
+            root: config.root.clone(),
+            source: identity.source.clone(),
+            host_session: operation.host_session.clone(),
+            tool_use_id: operation.tool_use_id.clone(),
+            tool: identity.tool.clone(),
+            input_digest: identity.input_digest.clone(),
+            parent: operation.parent.clone(),
+            presence: crate::spool::Presence {
+                shown: config.presence,
+                window_ms: config.presence_window_ms,
+            },
+            report,
+        };
+        reply.detail = match crate::spool::keep(&config.state_dir, &entry) {
+            Ok(()) => format!(
+                "{}; kept to send again at the next hook run that reaches the coordinator",
+                reply.detail
+            ),
+            Err(error) => format!("{}; could not be kept to send again: {error}", reply.detail),
+        };
+    }
+    if let Some(resent) = resent {
+        reply.detail = format!("{}; {resent}", reply.detail);
     }
     reply
 }
@@ -378,16 +375,7 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
         tool: entry.tool.clone(),
         input_digest: entry.input_digest.clone(),
     };
-    let mut session = Session {
-        config: &config,
-        deadline: until,
-        root: &config.root,
-        source: &entry.source,
-        parent: entry.parent.as_deref(),
-        headless: headless_host(&entry.source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let mut session = Session::new(&config, until, &entry.source, entry.parent.as_deref());
     match &entry.report {
         crate::spool::Report::Post {
             result,
@@ -405,10 +393,9 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
             session.shell_post(&ids, &identity, false);
         }
     }
-    if session.unreachable.get() {
-        crate::spool::Sent::Unreachable
-    } else {
-        crate::spool::Sent::Answered
+    match session.finish_batch() {
+        Ok(()) if !session.unreachable.get() => crate::spool::Sent::Answered,
+        _ => crate::spool::Sent::Unreachable,
     }
 }
 

@@ -185,7 +185,7 @@ pub(super) struct Backfill {
     at: Position,
     /// Rows chained since the store opened, and its newest sequence then,
     /// for the progress line.
-    chained: u64,
+    pub(super) chained: u64,
     newest: u64,
     reported: Option<Instant>,
     /// The last step failed: the coordinator tries again at its usual pace

@@ -45,21 +45,18 @@ pub(crate) fn execute_shell(
     );
     let (source, parent) = (operation.source.clone(), operation.parent.clone());
     let mut reply = execute(operation, config, deadline);
-    let session = Session {
-        config,
-        deadline,
-        root: &config.root,
-        source: &source,
-        parent: parent.as_deref(),
-        headless: headless_host(&source),
-        unreachable: Default::default(),
-        reached: Default::default(),
+    let session = Session::new(config, deadline, &source, parent.as_deref());
+    let note = session.record_git_trouble(&ids, trouble);
+    let note = match session.finish_batch() {
+        Ok(()) => note,
+        Err(failure) => format!(
+            "; git trouble ({} in {}) not recorded: {}",
+            trouble.kind.name(),
+            trouble.verb.name(),
+            failure_reply(failure).detail
+        ),
     };
-    reply.detail = format!(
-        "{}{}",
-        reply.detail,
-        session.record_git_trouble(&ids, trouble)
-    );
+    reply.detail.push_str(&note);
     reply
 }
 

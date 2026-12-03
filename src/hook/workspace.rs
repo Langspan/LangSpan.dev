@@ -110,25 +110,27 @@ fn resolve_user_workspace(
     Ok(resolved)
 }
 
-/// Returns the ID this root is already registered under, if the coordinator has it under another.
+/// A registered root can be a link left behind when its checkout moved.
+/// Search every page without registering a workspace outside the hook batch.
 fn adopted_workspace_id(config: &Config, root: &Path, deadline: Instant) -> Option<String> {
-    let derived = user_workspace_id(root);
-    let root_text = root.to_string_lossy().into_owned();
-    let response = client::call_until(
-        &config.state_dir,
-        &Request::new(
-            wire_id("workspace", &[&derived, &root_text]),
-            Command::WorkspaceRegister {
-                workspace_id: derived,
-                root: root_text,
-            },
-        ),
-        deadline,
-    )
-    .ok()?;
-    match response.outcome {
-        Outcome::Workspace { workspace } => Some(workspace.workspace_id),
-        _ => None,
+    let mut after = None;
+    loop {
+        let response = client::call_until(
+            &config.state_dir,
+            &Request::new("read", Command::WorkspaceList { after }),
+            deadline,
+        )
+        .ok()?;
+        let Outcome::Workspaces { workspaces, next } = response.outcome else {
+            return None;
+        };
+        for row in workspaces {
+            let registered = Path::new(&row.root);
+            if registered == root || crate::observer::same_root(registered, root) {
+                return Some(row.workspace_id);
+            }
+        }
+        after = Some(next?);
     }
 }
 
@@ -209,46 +211,8 @@ pub(crate) fn enter_session(
     if !config.user_level || derived_from(&host_session).is_some() {
         return (host_session, parent);
     }
-    let nonce = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let call = |kind: &str, command| {
-        client::call_until(
-            &config.state_dir,
-            &Request::new(wire_id(kind, &[source, &host_session, &nonce]), command),
-            deadline,
-        )
-    };
-    if call(
-        "enter-workspace",
-        Command::WorkspaceRegister {
-            workspace_id: config.workspace_id.clone(),
-            root: config.root.to_string_lossy().into_owned(),
-        },
-    )
-    .is_err()
-    {
-        return (host_session, parent);
-    }
     let plain = format!("{source}.{host_session}");
-    let bound_elsewhere = call(
-        "enter-session",
-        Command::SessionRegister {
-            session_id: plain.clone(),
-            workspace_id: config.workspace_id.clone(),
-            parent: parent.clone(),
-            headless: headless_host(source),
-        },
-    )
-    .is_ok_and(|response| {
-        matches!(response.outcome, Outcome::Error { code, .. }
-            if code == ErrorCode::SessionConflict.as_str())
-    });
+    let bound_elsewhere = bound_to_other_workspace(config, &plain, deadline).unwrap_or(false);
     let digest = sha256::hex(&sha256::digest(config.workspace_id.as_bytes()));
     let derived = digest
         .get(..8)
@@ -257,6 +221,60 @@ pub(crate) fn enter_session(
     match derived {
         Some(derived) if bound_elsewhere => (derived, Some(plain)),
         _ => (host_session, parent),
+    }
+}
+
+/// Look up an existing binding without registering the session before the
+/// hook batch. Status can omit old sessions or trim them to fit one frame.
+fn bound_to_other_workspace(config: &Config, plain: &str, deadline: Instant) -> Option<bool> {
+    use langspan_core::StatusRecord;
+
+    let read = |command| {
+        client::call_until(&config.state_dir, &Request::new("read", command), deadline)
+            .ok()
+            .map(|response| response.outcome)
+    };
+    match read(Command::Status)? {
+        Outcome::Status { state, summary } => {
+            if let Some(session) = state.sessions().get(plain) {
+                return Some(session.workspace_id != config.workspace_id);
+            }
+            if summary.is_none_or(|s| s.omitted_sessions == 0) {
+                return Some(false);
+            }
+        }
+        Outcome::Error { code, .. } if code == ErrorCode::ResponseTooLarge.as_str() => {}
+        _ => return None,
+    }
+
+    // Status pages order workspaces, then sessions by ID, then other data.
+    // A session record fits the default page. Skip parts of larger records.
+    let mut after = None;
+    loop {
+        let Outcome::StatusRecords { records, next } = read(Command::StatusRecords {
+            after,
+            page_bytes: None,
+        })?
+        else {
+            return None;
+        };
+        for record in records {
+            match record {
+                StatusRecord::Workspace { .. } | StatusRecord::Part { .. } => {}
+                StatusRecord::Session { session, .. } => {
+                    match session.session_id.as_str().cmp(plain) {
+                        std::cmp::Ordering::Equal => {
+                            return Some(session.workspace_id != config.workspace_id);
+                        }
+                        std::cmp::Ordering::Greater => return Some(false),
+                        std::cmp::Ordering::Less => {}
+                    }
+                }
+                _ => return Some(false),
+            }
+        }
+        let Some(next) = next else { return Some(false) };
+        after = Some(next);
     }
 }
 
