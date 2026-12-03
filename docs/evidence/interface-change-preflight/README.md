@@ -36,3 +36,5 @@ The [12 rows](base-checks.jsonl) retain the Git revision, suite, exit status, te
 ```sh
 python -B docs/evidence/interface-change-preflight/check_bases.py /path/to/django
 ```
+
+The two failing HTML suites were also checked on each other locally installed supported minor, with the same three dependency versions. Both returned a nonzero exit on CPython 3.13.18, 3.14.10 and 3.15.2. The [six additional rows](html-environments.jsonl) identify the interpreter and revision. To repeat this screen, add `--suite utils_tests.test_html` to the base check command and run it under each interpreter.

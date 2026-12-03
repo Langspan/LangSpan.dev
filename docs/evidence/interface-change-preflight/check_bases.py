@@ -36,13 +36,18 @@ def check(repo, base, target, tree):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("django_git", help="Git repository containing all 12 frozen base commits")
+    parser.add_argument("--suite", help="check only bases assigned this exact suite")
     args = parser.parse_args()
+    checked = 0
     passed = True
     for line in PROTOCOL.read_text().splitlines():
         if re.match(r"^\| \d+ \|", line):
             _, _, _, _, base, target, _ = re.findall(r"`([^`]+)`", line)
+            if args.suite and args.suite != target:
+                continue
+            checked += 1
             with tempfile.TemporaryDirectory() as tree:
                 row = check(args.django_git, base, target, tree)
             print(json.dumps(row), flush=True)
             passed = passed and row["passed"]
-    sys.exit(0 if passed else 1)
+    sys.exit(0 if checked and passed else 1)
