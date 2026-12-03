@@ -37,6 +37,8 @@ unattended commit execution:
 - **Live revocation on disk.** `is_worker_commit_allowed` re-reads
   `worker-commit-policy.json` from disk on every check without caching, so
   `langspan dispatch worker-commit disable` revokes the grant immediately.
+  Both owner commands hold the same file lock while reading and replacing the
+  grants, so concurrent changes preserve revocations.
 - **Static and dynamic sandbox boundary checks.** Before enabling a grant or
   starting an enrolled Codex worker, `src/dispatch/host.rs` canonicalizes the
   state directory, policy path and every ancestor directory and refuses
@@ -45,14 +47,65 @@ unattended commit execution:
   configured writable path). When a worktree and local branch are enrolled,
   the Codex preflight also runs a policy-boundary probe under the same
   `langspan-dispatch` profile to confirm the sandbox denies creating, modifying
-  and unlinking a probe file in the state directory. Default dispatch behavior
-  stays unchanged when no grant applies.
+  and unlinking a probe file in the state directory. After preflight, an
+  enrolled worker stays paused until the confined channel passes native verification.
 
-## What remains pending (Slice 2)
+## Reproduce the native sandbox probe
 
-Slice 1 covers unit and real-binary CLI tests with stand-in host scripts; it
-provides no native-host Codex evidence. Unattended worker commits remain
-unavailable until Slice 2 ships the confined per-job request channel, the
-trusted commit publisher (with publish-time revocation rechecks), and the
-retained real linked-checkout run required by
-[ADR 0062](../../adr/0062-codex-worker-commit-permission.md#release-evidence-and-rollout-gates).
+On macOS, use a disposable linked worktree and an owner-only state directory
+outside the checkout and sandbox temporary directory. The test runs the
+installed `codex sandbox` with the dispatch profile. It checks a new file, a
+sentinel file and the response from the sandboxed probe. It requires no model
+call or owner grant.
+
+```sh
+case_dir=$(mktemp -d "$HOME/langspan-policy-test.XXXXXXXX")
+mkdir -m 700 "$case_dir/state" "$case_dir/codex"
+git init -qb base "$case_dir/repo"
+git -C "$case_dir/repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
+    -c commit.gpgsign=false commit --allow-empty -qm base
+git -C "$case_dir/repo" worktree add -qb worker "$case_dir/worker"
+CODEX_HOME="$case_dir/codex" LANGSPAN_TEST_WORKTREE="$case_dir/worker" \
+    LANGSPAN_TEST_STATE="$case_dir/state" cargo test --locked --lib \
+    native_codex_policy_boundary_on_a_linked_worktree -- --ignored
+```
+
+## Remaining release evidence
+
+The native sandbox probe covers the policy directory alone. The linked
+checkout test in [ADR 0062](../../adr/0062-codex-worker-commit-permission.md#release-evidence-and-rollout-gates)
+still requires an enrolled Codex worker, a trusted record of its edits,
+recovery of the committed SHA after interruption, and proof that a peer's
+work and the shared staging area survive.
+
+
+### Native session identity probe
+
+On December 3, 2026, a local macOS run started Codex CLI 0.172.0 with
+`codex app-server --listen stdio://`, an empty private `CODEX_HOME` and a
+disposable Git checkout. The parent sent `initialize`, `initialized` and
+`thread/start` with the checkout, `sandbox: "workspace-write"`,
+`approvalPolicy: "never"` and `ephemeral: true`. The response included a
+thread ID, the requested working directory, `workspaceWrite` and `never`.
+The run ended before a model turn. It establishes a way for the launcher to
+learn the host's thread ID before the worker gets a prompt.
+
+A second run used the same native host with a deterministic model fixture on
+loopback. The fixture requested one patch in a disposable linked checkout.
+Codex reported `item/completed` on the parent-owned connection. Its thread
+and turn IDs matched the ones the parent started. Its `fileChange` item
+reported `completed`, the updated path and the one hunk the worker applied.
+A pre-existing edit elsewhere in the same file survived and was absent from the
+reported hunk.
+Run the [native patch probe](native_patch.py) to repeat the observation:
+
+```sh
+python3 -IB docs/evidence/worker-commit-authority/native_patch.py
+```
+
+The probe requires Python, Git, Codex and `zstd` for compressed model requests.
+It starts Codex with a private profile and sends model requests to loopback.
+The queued commit publisher still needs to bind these host records to exact
+owned lines, including overlapping edits. The existing hook's caller-supplied
+session ID and the dispatcher's generated job ID cannot establish it. Shell
+writes also need positive attribution before the publisher can include them.

@@ -1375,7 +1375,12 @@ fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
     );
     assert!(!sym.status.success());
 
-    for bad_branch in ["HEAD", "refs/remotes/origin/trunk", "refs/tags/v1"] {
+    for bad_branch in [
+        "HEAD",
+        "refs/remotes/origin/trunk",
+        "refs/tags/v1",
+        "another-branch",
+    ] {
         let bad = world.langspan(
             &[
                 "dispatch",
@@ -1413,6 +1418,35 @@ fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
     assert!(
         !inside_state.exists(),
         "enable must not create a state directory inside the checkout"
+    );
+
+    let unregistered = world.base.join("unregistered");
+    support::git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "unregistered",
+            unregistered.to_str().unwrap(),
+        ],
+    );
+    let missing_workspace = world.langspan(
+        &[
+            "dispatch",
+            "worker-commit",
+            "enable",
+            "--root",
+            unregistered.to_str().unwrap(),
+            "--branch",
+            "unregistered",
+        ],
+        &[],
+    );
+    assert!(!missing_workspace.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing_workspace.stderr).contains("Register this worktree"),
+        "{missing_workspace:?}"
     );
 
     // Enable for exact canonical worktree + local branch: creates 0600 policy file.

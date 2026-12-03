@@ -825,11 +825,22 @@ pub fn worker_commit(
             let branch = branch
                 .ok_or("--branch BRANCH is required; pass an exact local branch name")?;
             let _ = worker_commit_policy::validate_worktree_root(worktree_root, true)?;
-            let _ = worker_commit_policy::normalize_local_branch(branch)?;
+            let target = worker_commit_policy::normalize_local_branch(branch)?;
             verify_git_worktree_root(worktree_root)?;
+            if host::current_local_branch(worktree_root)?.as_deref() != Some(&target) {
+                return Err(format!(
+                    "Cannot enroll {target}. Check out that local branch in the target worktree."
+                ).into());
+            }
             host::verify_codex_policy_boundary_for_prepare(state_dir, worktree_root, &[])?;
             local::private_directory(state_dir)?;
             host::verify_codex_policy_boundary(state_dir, worktree_root, &[])?;
+            let (state, _) = crate::client::status_from(state_dir, &["workspaces"])?;
+            if !state.workspaces().values().any(|workspace| {
+                std::fs::canonicalize(&workspace.root).ok().as_deref() == Some(worktree_root)
+            }) {
+                return Err("Register this worktree with langspan workspace add before enrollment.".into());
+            }
             let grant = worker_commit_policy::enable(state_dir, worktree_root, branch)?;
             if json {
                 Ok(serde_json::to_string(&serde_json::json!({
