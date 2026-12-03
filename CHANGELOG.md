@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.2](https://github.com/Langspan/LangSpan.dev/compare/v0.47.1...v0.47.2) (2026-12-03)
+
+
+### Bug fixes
+
+* **live:** exit when the terminal closes instead of spinning ([#1101](https://github.com/Langspan/LangSpan.dev/issues/1101)) ([256cdb0](https://github.com/Langspan/LangSpan.dev/commit/256cdb0f9992037c3adf08498787082138e85036))
+
 ## [0.47.1](https://github.com/Langspan/LangSpan.dev/compare/v0.47.0...v0.47.1) (2026-12-03)
 
 
