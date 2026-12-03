@@ -106,7 +106,7 @@ TASKS = {
             self.assertEqual(s.invoice(1), {"total": 8})
             self.assertEqual(s.receipt(1), "total=8")
     """, "Keep the quote, invoice and receipt API and its existing validation and amounts. "
-         "Give the per-unit pricing rule one implementation so a future rate change needs one edit. "
+          "Represent the unit rate as one integer literal so a future rate change needs one edit. "
          "Preserve integer precision for large quantities.", "architectural-simplification"),
     "interaction": task(UI, """
         def test_initial(self):
@@ -364,7 +364,14 @@ def evaluate(task_id, source, public_test, probe):
             tree = ast.parse(source)
             sites = [node for node in ast.walk(tree) if isinstance(node, ast.Constant)
                      and type(node.value) is int and node.value == 3]
-            check(len(sites) <= 1, "duplicated unit rate")
+            check(len(sites) == 1, "expected one unit rate")
+            # Change that single site. All three public representations must reflect the new rate.
+            sites[0].value = 11
+            changed = observe(ARCH_PROBE, ast.unparse(tree))
+            revised = [["ValueError", "negative quantity"]] * 6
+            for price in (5, 82, 1623313478486440542213):
+                revised.extend((price, {"total": price}, "total=" + str(price)))
+            check(changed == revised, "one rate change must reach every output")
         elif task_id == "interaction":
             expected = ["pending", "idle", "idle", "idle", "idle",
                         "pending", "saved", "error", "idle", "pending",

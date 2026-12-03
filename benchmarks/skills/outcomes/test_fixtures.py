@@ -28,6 +28,14 @@ class Controls(unittest.TestCase):
                 self.assertTrue(after["passed"], after)
                 self.assertGreater(after["checks"], 1)
 
+    def test_central_rate_must_actually_reach_every_output(self):
+        source = fixtures.REFERENCES["architecture"].replace(
+            'return {"total": quote(units)}',
+            'quote(units)\n    return {"total": 5 + units + units + units}')
+        result = fixtures.evaluate("architecture", source, fixtures.REFERENCE_TESTS["architecture"], local_probe)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["detail"], "one rate change must reach every output")
+
     def test_missing_or_invalid_output(self):
         for task, entry in fixtures.TASKS.items():
             for reply in ("", "false", "{}", "[]", "NaN"):
