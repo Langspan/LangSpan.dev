@@ -516,8 +516,11 @@ mod unix {
         let _ = OUTLINE_MIN.set((config.outline_min_lines, config.outline_min_bytes));
         let asked_to_stop = stop_on_signal()?;
         open_private(&directory.join("state.sqlite3"))?;
-        for name in ["state.sqlite3-wal", "state.sqlite3-shm"] {
-            local::check_existing_file(&directory.join(name))?;
+        let graph_path = directory.join("graph.sqlite3");
+        open_private(&graph_path)?;
+        for db in ["state.sqlite3", "graph.sqlite3"] {
+            local::check_existing_file(&directory.join(format!("{db}-wal")))?;
+            local::check_existing_file(&directory.join(format!("{db}-shm")))?;
         }
         let mut store = Store::open(&directory.join("state.sqlite3"))
             .map_err(|e| format!("open coordination store: {e}"))?;
@@ -554,8 +557,6 @@ mod unix {
         // After the owner's store, whose tables they read.
         let report_sender = start_report_reader(&directory)?;
         let hub = Hub::start(&directory)?;
-        let graph_path = directory.join("graph.sqlite3");
-        local::private_file(&graph_path, true)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexJob>(1);
         let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
         {

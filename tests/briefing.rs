@@ -410,8 +410,24 @@ fn a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session() 
     f.start();
     f.lifecycle("codex", "SessionStart", BOB, &f.root());
     f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
-    // A baseline scan first, so that the edit below is a change.
-    f.wait_for_repositories(1);
+    // Registration can record repository identity before the first file scan.
+    // A complete scan of the fixture includes a.txt, even when it is clean.
+    let changes = Request::new(
+        "changes",
+        Command::Changes {
+            workspace_id: "work".into(),
+            after: u64::MAX,
+            limit: 1,
+        },
+    );
+    support::wait_until(
+        "a scan of all three fixture files",
+        Duration::from_secs(20),
+        || {
+            let outcome = client::call(&f.state_dir(), &changes).unwrap().outcome;
+            matches!(outcome, Outcome::Changes { scan: Some(scan), .. } if scan.file_count == 3)
+        },
+    );
     fs::write(f.root().join("a.txt"), "edited with no hook\n").unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while f

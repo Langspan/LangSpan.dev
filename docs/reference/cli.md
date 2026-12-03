@@ -60,6 +60,7 @@ return.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
+| `langspan setup --interactive` | Opens the keyboard-driven setup guide. | [Interactive setup](../usage/set-up-in-one-command.md#use-the-keyboard-driven-guide) |
 | `langspan setup` | Shows one plan (hosts, files, login service, state directory), asks once, applies it, starts the coordinator and runs `doctor`. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. | [Set up in one command](../usage/set-up-in-one-command.md) |
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory. | [Quickstart](../quickstart.md#remove-langspan) |
@@ -163,6 +164,7 @@ return.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
+| `langspan live` | Shows local agents, coordination activity and the landing queue in the terminal. | [Terminal dashboard](../usage/the-live-dashboard.md#watch-from-a-terminal) |
 | `langspan dashboard` | Serves the live, read-only page on loopback; `--open` opens it. | [The live dashboard](../usage/the-live-dashboard.md) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |

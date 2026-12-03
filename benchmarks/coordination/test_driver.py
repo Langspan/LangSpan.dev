@@ -284,6 +284,15 @@ class DriverUnitTests(Temporary):
                 "additionalContext": notice}})), write], True),
             "a watcher that woke nothing": ([entry("UserPromptSubmit", stderr=notice, background=True), write], False),
             "a foreground hook's log": ([entry("PostToolUse", stderr=notice + log_line), write], False),
+            # The first attempt can tell the caller to retry (#1014).
+            # A later briefing before the admitted retry is still too late.
+            "refused first attempt then told before retry": ([
+                entry("PreToolUse", tool="Write", path=owned, stdout=json.dumps({"hookSpecificOutput": {
+                    "permissionDecision": "deny", "permissionDecisionReason": notice}})),
+                entry("PostToolUse", tool="Read", stdout=json.dumps({"hookSpecificOutput": {
+                    "additionalContext": notice}})),
+                write,
+            ], False),
             "told after the write": ([write, entry("UserPromptSubmit", stderr=notice, exit_code=2, background=True)],
                                      False),
         }

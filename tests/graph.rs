@@ -2040,35 +2040,60 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
         "pub fn upload(path: &str, extra: u8) -> bool {\n    !path.is_empty()\n}\n",
     )
     .unwrap();
+    // Keep the checkout out of reach until we have queried the restarted
+    // index. The registration and its persisted symbols stay in place.
+    let parked = w.base.join("parked");
+    fs::rename(w.work(), &parked).unwrap();
+    w.daemon_env
+        .push(("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0".into()));
     w.start_daemon();
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let outcome = w.graph("symbol", "upload");
-        let coverage = &outcome["coverage"];
-        let signature = outcome["symbols"]
+    let before = w.wait_for("the persisted index", "symbol", "upload", |outcome| {
+        outcome["coverage"]["indexable_files"] == 3
+    });
+    let assert_signature = |answer: &Value, signature: &str| {
+        let symbol = answer["symbols"]
             .as_array()
-            .and_then(|symbols| {
-                symbols
-                    .iter()
-                    .find(|symbol| symbol["path"] == "src/upload.rs")
-            })
-            .and_then(|symbol| symbol["signature"].as_str())
-            .unwrap_or("");
-        if signature.contains("extra") && coverage["current_files"] == 3 {
-            assert!(coverage.get("scan_running").is_none(), "{outcome:#}");
-            return;
-        }
-        // Whatever the timing: the old signature is never vouched for.
-        if !signature.contains("extra") {
-            assert_eq!(coverage["scan_running"], true, "{outcome:#}");
-            assert_eq!(coverage["current_files"], 0, "{outcome:#}");
-        }
-        assert!(
-            Instant::now() < deadline,
-            "never saw the new one: {outcome:#}"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+            .unwrap()
+            .iter()
+            .find(|s| s["path"] == "src/upload.rs")
+            .unwrap_or_else(|| panic!("missing upload: {answer:#}"));
+        assert_eq!(symbol["signature"], signature, "{answer:#}");
+    };
+    let old = "pub fn upload(path: &str) -> bool";
+    assert_signature(&before, old);
+    assert_eq!(before["coverage"]["scan_running"], true, "{before:#}");
+    assert_eq!(before["coverage"]["current_files"], 0, "{before:#}");
+
+    // A scan can verify both unchanged files while parsing is paused. The
+    // changed file's old signature is still visible and counts as blind.
+    fs::rename(parked, w.work()).unwrap();
+    let scanned = w.wait_for("the startup scan", "symbol", "upload", |outcome| {
+        outcome["coverage"]["indexable_files"] == 3
+            && outcome["coverage"].get("scan_running").is_none()
+    });
+    assert_signature(&scanned, old);
+    assert_eq!(scanned["coverage"]["current_files"], 2, "{scanned:#}");
+    assert_eq!(scanned["coverage"]["blind_in_scope"], 1, "{scanned:#}");
+
+    // Restart with the normal parsing budget and wait for the index to catch up.
+    w.stop_daemon();
+    w.daemon_env.clear();
+    w.start_daemon();
+    let indexed = w.wait_for(
+        "all three files to be current",
+        "symbol",
+        "upload",
+        |outcome| outcome["coverage"]["current_files"] == 3,
+    );
+    assert_signature(&indexed, "pub fn upload(path: &str, extra: u8) -> bool");
+    assert!(
+        indexed["coverage"].get("scan_running").is_none(),
+        "{indexed:#}"
+    );
+    assert!(
+        indexed["coverage"].get("blind_in_scope").is_none(),
+        "{indexed:#}"
+    );
 }
 
 /// Wait until `session`'s next prompt carries an interface notice holding

@@ -334,14 +334,24 @@ fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
 fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     let digest = sha256::hex(&sha256::digest(content));
     let path = blobs(state_dir).join(&digest);
-    if path.is_file() {
-        // Still wanted: a later write may start from it.
-        let _ = fs::File::options()
-            .append(true)
-            .open(&path)
-            .and_then(|file| file.set_modified(SystemTime::now()));
-    } else if content.len() as u64 <= MAX_FILE_BYTES {
-        write_private(&blobs(state_dir), &digest, content)?;
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => {
+            // Still wanted: a later write may start from it.
+            let file = crate::local::private_file(&path, true).map_err(err)?;
+            let _ = file.set_modified(SystemTime::now());
+        }
+        Ok(_) => {
+            return Err(err(format!(
+                "refusing to use non-regular blob {}",
+                path.display()
+            )));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if content.len() as u64 <= MAX_FILE_BYTES {
+                write_private(&blobs(state_dir), &digest, content)?;
+            }
+        }
+        Err(error) => return Err(err(error)),
     }
     Ok(FileState::Present {
         digest,
@@ -421,7 +431,7 @@ pub(crate) fn before_shell(
         if Instant::now() >= deadline || kept > SHELL_KEEP_BYTES {
             return;
         }
-        if blobs(state_dir).join(digest).is_file() {
+        if fs::symlink_metadata(blobs(state_dir).join(digest)).is_ok_and(|meta| meta.is_file()) {
             continue;
         }
         if let Some(Some(bytes)) = read_file(root, path)
@@ -1437,5 +1447,53 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keep_blob_refuses_symlinks_and_widened_modes() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dirs = Dirs::new("blob-s15");
+        let content = b"blob content for s15\n";
+        let digest = sha256::hex(&sha256::digest(content));
+        let blobs_dir = blobs(&dirs.state);
+        crate::local::private_directory(&blobs_dir).unwrap();
+
+        let outside = dirs.root.join("outside.txt");
+        fs::write(&outside, b"untouched").unwrap();
+        let past = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&outside)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+
+        let blob_path = blobs_dir.join(&digest);
+        symlink(&outside, &blob_path).unwrap();
+        assert!(
+            keep_blob(&dirs.state, content).is_err(),
+            "keep_blob must refuse a symbolic-link blob"
+        );
+        assert_eq!(fs::read(&outside).unwrap(), b"untouched");
+        assert_eq!(
+            fs::metadata(&outside).unwrap().modified().unwrap(),
+            past,
+            "symlink target mtime must remain untouched"
+        );
+        fs::remove_file(&blob_path).unwrap();
+
+        // A regular blob with widened or executable permissions is refused.
+        keep_blob(&dirs.state, content).unwrap();
+        for mode in [0o644_u32, 0o700] {
+            fs::set_permissions(&blob_path, fs::Permissions::from_mode(mode)).unwrap();
+            assert!(
+                keep_blob(&dirs.state, content).is_err(),
+                "keep_blob must refuse blob with mode {mode:04o}"
+            );
+        }
+        fs::set_permissions(&blob_path, fs::Permissions::from_mode(0o600)).unwrap();
+        keep_blob(&dirs.state, content).unwrap();
     }
 }

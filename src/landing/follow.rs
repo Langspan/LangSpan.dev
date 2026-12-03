@@ -48,7 +48,8 @@ pub(crate) fn step(result: &Promoted) -> Step {
         | Promoted::DryRun { .. }
         | Promoted::Updated { .. }
         | Promoted::ChecksFailed { .. }
-        | Promoted::PreviousPromotionUnknown { .. } => Step::Stop,
+        | Promoted::PreviousPromotionUnknown { .. }
+        | Promoted::RepairPending { .. } => Step::Stop,
     }
 }
 

@@ -208,6 +208,7 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 | `close_issue` | Optional: a command run after a landing is pushed, once for each issue a landed commit's message closes (`Fixes #12`, `closes #12`, `resolves #12`; not `Part of #12`), with `{issue}` and `{commit}` in its words replaced. |
 | `max_batch` | Optional; default 20, at most 10000: the number of landings one promotion may carry before `promote` warns. |
 | `promote` | Optional; default `false`. When `true`, the landing that pushes a batch then starts `promote --follow` in the background, and its output and `--json` (`promotion`) give the follower's log. Nobody runs `promote` by hand: landed work reaches the default branch through its required checks. A follower that can't start leaves the landing in place and prints `Not promoted:` with the reason. |
+| `repair_checks` | Optional: a map from a failed check or platform name (such as `"Linux"` or `"Linux build"`) to a focused verification command run on a repaired candidate before retrying full promotion. |
 | Any other key | Refused. |
 
 ```json
@@ -374,12 +375,13 @@ defers this merge until a later run. Local edits stay in the checkout.
 | `--follow` | Runs `--merge` until nothing waits. While GitHub checks or auto-merges the pull request, it waits a minute and runs again. Once it merges, the next run merges the default branch back (under the gate when that makes a new tree) and opens one pull request for what landed meanwhile. It stops when nothing waits, a check failed or a pull request needs review, and after four hours. One follower runs per checkout: a second one tells the first to run once more and exits, so a start that arrives twice still opens one pull request. `--json` gives each run as `runs`. | The last run's exit. |
 
 The default branch's own rules, such as reviews or a merge queue, still apply.
-`land.json` can change two things:
+`land.json` can change three promotion settings:
 
 | Key | Effect |
 | --- | --- |
-| `"snapshot": true` | The pull request comes from `promote/COMMIT`, a branch pushed once at the integration branch's head. Later landings leave its checks running. A failed snapshot is replaced when a newer head is available. A snapshot that GitHub reports as conflicting is replaced once the newer head contains the default branch. Closing or merging the snapshot deletes its branch. |
+| `"snapshot": true` | The pull request comes from `promote/COMMIT`, a branch pushed once at the integration branch's head. Later landings leave its checks running. A failed snapshot is replaced when a newer head repairs a reproducible failure (or after an infrastructure failure or superseded head). A snapshot that GitHub reports as conflicting is replaced once the newer head contains the default branch. Closing or merging the snapshot deletes its branch. |
 | `"commit_override": true` | The body ends with a `BEGIN_COMMIT_OVERRIDE` block that lists each landed conventional subject, one per line, for release-please. A subject that isn't conventional, or holds an `@`, is left out. |
+| `"repair_checks": {...}` | Maps a failed check, job, or platform name (for example `"Linux"`, `"Linux build"`, or `"*"`) to a focused command that verifies a repaired candidate before `promote` retries full promotion. |
 
 The title is always conventional: `feat: land N change(s) from BRANCH`,
 `fix:` when nothing landed is a feature, else `chore:`. See
@@ -443,7 +445,24 @@ integration head before recording green and running the queued landings.
 | Storage | One file per landing under `land-queue/` in the state directory. |
 | Dashboard | The Value view, under Coordination, shows what waits, how long each queued landing waited and how it ended. A held landing shows in its session's lane in the Live dashboard, and the dashboard's records show each promotion's verdict. |
 
-See [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#stop-the-line).
+### Route promotion failures and verify repairs
+
+When a required promotion check fails, `promote` identifies the first failing required job (preferring the earliest failed sub-job in the same workflow run when the required check is an aggregator), reads its failed log through `gh run view --job ID --log-failed`, and routes one bounded notice to the responsible live landing session.
+
+- **Owner fallback.** If attribution is ambiguous, no landing session is recorded, or the responsible session has ended, `promote` routes the notice to the landing owner (in `promote`'s output and the latest owner-only notice for that repository and branch under `STATE_DIR/promote-repair/owner/`) with the exact next step.
+- **Untrusted log data.** `promote` strips ANSI escapes and control characters, redacts secrets, validates source paths against the candidate commit's Git tree, labels the excerpt as log data, and keeps every notice within 400 bytes. Duplicate check events and follower restarts produce one notice per failure.
+- **Suppress unchanged failures.** For a reproducible compile, lint, format, or test failure, an unrelated landing that neither touches a blamed file nor declares `Fixes-promotion:` does not launch a repeat promotion (`result: "repair_pending"`, exit 1). Infrastructure failures (timeouts, runner shutdowns, network errors) and superseded heads (rewritten integration history) are handled separately and are not suppressed.
+- **Focused verification before retry.** When a repaired candidate arrives, `promote` runs the matching `repair_checks` command in a temporary checkout of that exact commit without holding the push turn. A missing check command or a host OS different from the failed job’s platform keeps promotion pending. If focused verification fails, full promotion stays suppressed and one diagnostic notice is routed. Once focused verification passes, `promote` retries full promotion with the normal required checks and gated merge-back, recording elapsed timings from first failure to notification (`failure_to_notice_ms`) and to the first corrected candidate (`failure_to_corrected_ms`).
+
+If the result says `not_configured`, add the failing build or test command to
+`repair_checks` in `.langspan/land.json` and commit the configuration. For
+example, a Rust workspace whose failed Linux check is `cargo check --locked
+--all-targets` can use `"repair_checks": {"Linux": ["cargo", "check",
+"--locked", "--all-targets"]}`. Run `langspan promote --merge` from the
+checkout containing that configuration on the affected platform.
+
+See [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#stop-the-line)
+and the [promotion repair replay](../evidence/promotion-repair.md).
 
 ## An agent's push to the default branch
 

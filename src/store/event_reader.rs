@@ -19,6 +19,13 @@ pub(crate) struct EventReader {
 
 impl EventReader {
     pub(crate) fn open(path: &Path) -> StoreResult<Self> {
+        if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+            return Err(format!(
+                "refusing to open symbolic link {} as the coordination store",
+                path.display()
+            )
+            .into());
+        }
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -114,6 +121,24 @@ mod tests {
         assert!(matches!(events[0].event, Event::WorkspaceRegistered { .. }));
         assert_eq!(events[0].digest.as_ref().map(String::len), Some(64));
         assert_eq!(reader.after(0, 1).unwrap()[0].seq, 1);
+        for sql in [
+            "INSERT INTO events(event_json) VALUES ('{}')",
+            "DELETE FROM events",
+            "CREATE TABLE rogue (id INTEGER)",
+        ] {
+            let err = reader.connection.execute(sql, []).unwrap_err();
+            assert_eq!(
+                err.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::ReadOnly),
+                "EventReader must enforce SQLITE_OPEN_READ_ONLY for {sql}: {err}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.sqlite3");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(EventReader::open(&link).is_err());
+        }
         // Both closed first: Windows refuses to delete an open file.
         drop((reader, store));
         std::fs::remove_dir_all(dir).unwrap();

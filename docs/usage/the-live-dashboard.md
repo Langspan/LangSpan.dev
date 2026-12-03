@@ -8,6 +8,13 @@ browser check.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)).
 
+## Watch from a terminal
+
+Run `langspan live` in a terminal to inspect local agents, active edits, landing
+turns and recent activity. Use the arrow keys to select a row, Enter to inspect
+it, `/` to filter, `?` for keys and `q` to return to the shell. The screen
+reads the local coordinator directly. Use `langspan status --json` for scripts.
+
 ## Open the dashboard
 
 `langspan dashboard` serves LangSpan Live, a read-only page of what this

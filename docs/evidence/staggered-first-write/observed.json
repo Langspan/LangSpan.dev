@@ -1,0 +1,235 @@
+{
+  "before": {
+    "dry_run_status": "succeeded",
+    "integrated_tests": "passed",
+    "dependents": [
+      {
+        "session": 1,
+        "notice_before_write": false,
+        "write_hook_results": [
+          "denied_interface",
+          "admitted",
+          "admitted"
+        ]
+      },
+      {
+        "session": 3,
+        "notice_before_write": false,
+        "write_hook_results": [
+          "denied_interface",
+          "admitted",
+          "admitted"
+        ]
+      },
+      {
+        "session": 4,
+        "notice_before_write": false,
+        "write_hook_results": [
+          "denied_interface",
+          "admitted",
+          "admitted"
+        ]
+      },
+      {
+        "session": 5,
+        "notice_before_write": false,
+        "write_hook_results": [
+          "denied_interface",
+          "admitted",
+          "admitted"
+        ]
+      }
+    ],
+    "session_1_hook_order": [
+      {
+        "at": "2026-12-02T23:57:23.887506+00:00",
+        "hook": "SessionStart",
+        "coverage": "briefed",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:24.107236+00:00",
+        "hook": "UserPromptSubmit",
+        "coverage": "briefed",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:24.252567+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/dates.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:24.364221+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/orders.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:24.459344+00:00",
+        "hook": "PreToolUse",
+        "tool": "Write",
+        "path": "shelf/last.py",
+        "coverage": "denied_interface",
+        "matched_inflight_notice": false,
+        "permissionDecision": "deny"
+      },
+      {
+        "at": "2026-12-02T23:57:24.981178+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/last.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:25.085818+00:00",
+        "hook": "PreToolUse",
+        "tool": "Write",
+        "path": "shelf/last.py",
+        "coverage": "admitted",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:26.769713+00:00",
+        "hook": "PostToolUse",
+        "tool": "Write",
+        "path": "shelf/last.py",
+        "coverage": "observed",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:27.269881+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/settings.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:28.592298+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/settings.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:29.707095+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/settings.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": true
+      },
+      {
+        "at": "2026-12-02T23:57:30.817797+00:00",
+        "hook": "PreToolUse",
+        "tool": "Write",
+        "path": "shelf/last.py",
+        "coverage": "admitted",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-02T23:57:31.012976+00:00",
+        "hook": "PostToolUse",
+        "tool": "Write",
+        "path": "shelf/last.py",
+        "coverage": "observed",
+        "matched_inflight_notice": false
+      }
+    ]
+  },
+  "after": {
+    "dry_run_status": "succeeded",
+    "integrated_tests": "passed",
+    "dependents": [
+      {
+        "session": 1,
+        "notice_before_write": true,
+        "write_hook_results": [
+          "admitted"
+        ]
+      },
+      {
+        "session": 3,
+        "notice_before_write": true,
+        "write_hook_results": [
+          "admitted"
+        ]
+      },
+      {
+        "session": 4,
+        "notice_before_write": true,
+        "write_hook_results": [
+          "admitted"
+        ]
+      },
+      {
+        "session": 5,
+        "notice_before_write": true,
+        "write_hook_results": [
+          "admitted"
+        ]
+      }
+    ],
+    "session_1_hook_order": [
+      {
+        "at": "2026-12-03T00:00:23.661180+00:00",
+        "hook": "SessionStart",
+        "coverage": "briefed",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-03T00:00:23.819829+00:00",
+        "hook": "UserPromptSubmit",
+        "coverage": "briefed",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-03T00:00:23.954962+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/dates.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-03T00:00:24.054415+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/orders.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-03T00:00:29.201823+00:00",
+        "hook": "PostToolUse",
+        "tool": "Read",
+        "path": "shelf/settings.py",
+        "coverage": "read_recorded",
+        "matched_inflight_notice": true
+      },
+      {
+        "at": "2026-12-03T00:00:30.523792+00:00",
+        "hook": "PreToolUse",
+        "tool": "Write",
+        "path": "shelf/last.py",
+        "coverage": "admitted",
+        "matched_inflight_notice": false
+      },
+      {
+        "at": "2026-12-03T00:00:30.688947+00:00",
+        "hook": "PostToolUse",
+        "tool": "Write",
+        "path": "shelf/last.py",
+        "coverage": "observed",
+        "matched_inflight_notice": false
+      }
+    ]
+  }
+}

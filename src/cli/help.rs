@@ -27,6 +27,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
+  setup --interactive              Open the keyboard-driven setup guide
+  live                             Watch agent activity in this terminal
   dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
             [--allow-host HOST]... [--token-file FILE]
             [--root DIR] [--onto BRANCH] [--replay DIR]

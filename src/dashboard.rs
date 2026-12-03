@@ -12,6 +12,7 @@ use crate::{client, count, protocol::Request, value};
 
 mod mobile;
 mod replay;
+pub(crate) mod terminal;
 use langspan_core::{Command, DashboardEvent, DashboardEvents, Outcome};
 use std::{
     fs,
@@ -605,10 +606,17 @@ fn value_reply(context: &Context) -> Reply {
 }
 
 /// The coordinator's view through the ordinary socket client.
+fn read_snapshot(state_dir: &Path) -> Result<langspan_core::Dashboard, crate::Error> {
+    match ask_coordinator(state_dir, Command::Dashboard)? {
+        Outcome::Dashboard { dashboard } => Ok(dashboard),
+        _ => Err(unexpected_outcome("a dashboard view").into()),
+    }
+}
+
 fn state(context: &Context) -> Reply {
     let state_dir = context.state_dir.as_path();
-    match ask_coordinator(state_dir, Command::Dashboard) {
-        Ok(Outcome::Dashboard { dashboard }) => {
+    match read_snapshot(state_dir) {
+        Ok(dashboard) => {
             // The install command for each uncovered host, naming this
             // coordinator's state directory (roadmap A7).
             let advice: serde_json::Map<String, serde_json::Value> = dashboard
@@ -632,7 +640,6 @@ fn state(context: &Context) -> Reply {
                 }),
             )
         }
-        Ok(_) => unavailable_reply(unexpected_outcome("a dashboard view")),
         Err(error) => unavailable_reply(error.to_string()),
     }
 }
@@ -730,14 +737,17 @@ const IGNORE_DEADLINE: Duration = Duration::from_secs(2);
 /// workspace whose root the coordinator doesn't name, or whose Git doesn't
 /// answer, keeps its paths: this only tidies what is drawn.
 fn hide_ignored(state_dir: &Path, rows: &mut [DashboardEvent]) {
-    use std::collections::{BTreeSet, HashMap};
     if rows.iter().all(|row| row.paths.is_empty()) {
         return;
     }
-    let Ok(Outcome::Dashboard { dashboard }) = ask_coordinator(state_dir, Command::Dashboard)
-    else {
+    let Ok(dashboard) = read_snapshot(state_dir) else {
         return;
     };
+    hide_snapshot_ignored(&dashboard, rows);
+}
+
+fn hide_snapshot_ignored(dashboard: &langspan_core::Dashboard, rows: &mut [DashboardEvent]) {
+    use std::collections::{BTreeSet, HashMap};
     let sessions: HashMap<&str, &str> = (dashboard.agents.iter())
         .filter_map(|a| Some((a.session_id.as_deref()?, a.workspace_id.as_str())))
         .collect();
@@ -813,15 +823,21 @@ fn drop_paths(
     }
 }
 
+fn read_events(state_dir: &Path, after: u64, limit: u32) -> Result<DashboardEvents, crate::Error> {
+    match ask_coordinator(state_dir, Command::Events { after, limit })? {
+        Outcome::Events { events } => Ok(feed_page(after, &events)),
+        _ => Err(unexpected_outcome("events").into()),
+    }
+}
+
 /// A page of the coordinator's event log, `/api/events` (issue #500).
 fn events(context: &Context, query: &str) -> Reply {
     let (after, limit) = match feed_query(query) {
         Ok(asked) => asked,
         Err(message) => return Reply::text(400, &message),
     };
-    match ask_coordinator(&context.state_dir, Command::Events { after, limit }) {
-        Ok(Outcome::Events { events }) => {
-            let mut page = feed_page(after, &events);
+    match read_events(&context.state_dir, after, limit) {
+        Ok(mut page) => {
             hide_ignored(&context.state_dir, &mut page.events);
             json_reply(
                 200,
@@ -833,7 +849,6 @@ fn events(context: &Context, query: &str) -> Reply {
                 }),
             )
         }
-        Ok(_) => unavailable_reply(unexpected_outcome("events")),
         Err(error) => unavailable_reply(error.to_string()),
     }
 }

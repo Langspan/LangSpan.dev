@@ -32,7 +32,9 @@
 //! the commit onto the integration branch. A batch over the repository's
 //! `max_batch` warns the person.
 
+mod diagnostic;
 mod reconcile;
+pub(super) mod repair;
 
 use super::gate;
 use crate::{
@@ -90,6 +92,46 @@ pub struct Promotion {
     /// did; absent when the integration branch already had it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merged_back: Option<MergedBack>,
+    /// Failure routing, repeat-promotion suppression, focused verification and
+    /// repair timings (issue #1044); absent when no repair state applies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repair: Option<Repair>,
+}
+
+/// Failure routing, suppression, focused verification and repair timings for a
+/// failing required promotion check (issue #1044).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Repair {
+    pub candidate: String,
+    pub check: String,
+    pub job: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job_url: Option<String>,
+    pub kind: String,
+    pub diagnostic: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    pub routed_to: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+    pub notice_sent: bool,
+    pub suppressed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focused_check: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focused_log: Option<String>,
+    pub detected_at_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notified_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_to_notice_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_corrected_candidate: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corrected_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_to_corrected_ms: Option<u64>,
+    pub next_step: String,
 }
 
 /// Merging the default branch back into the integration branch (issue
@@ -231,12 +273,21 @@ pub enum Promoted {
     PreviousPromotionUnknown {
         url: String,
     },
+    /// A known reproducible failure on `failed_head` awaits a verified repair;
+    /// no repeat promotion was launched (issue #1044).
+    RepairPending {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        failed_head: String,
+        check: String,
+        reason: String,
+    },
 }
 
 impl Promotion {
     pub fn exit_code(&self) -> u8 {
         match self.result {
-            Promoted::ChecksFailed { .. } => 1,
+            Promoted::ChecksFailed { .. } | Promoted::RepairPending { .. } => 1,
             Promoted::ChecksPending { .. }
             | Promoted::HeadNotCurrent { .. }
             | Promoted::PreviousPromotionUnknown { .. } => 7,
@@ -247,12 +298,19 @@ impl Promotion {
 
 /// One entry of GitHub's status check rollup: a check run or a status.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Check {
     name: Option<String>,
     context: Option<String>,
     status: Option<String>,
     conclusion: Option<String>,
     state: Option<String>,
+    #[serde(default)]
+    details_url: Option<String>,
+    #[serde(default)]
+    target_url: Option<String>,
+    #[serde(default)]
+    completed_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -409,48 +467,6 @@ fn opened(
     })
 }
 
-/// With `snapshot`, the pull request comes from `promote/<commit>`, a branch
-/// of one head of the integration branch, so landings that arrive meanwhile
-/// don't restart its checks. One open snapshot is kept until its checks end;
-/// a failed one is recorded, closed and replaced by the newest head, `tip`.
-/// A conflicting snapshot can also be replaced when the new tip contains
-/// the default branch whose changes conflicted with it.
-/// Returns the head to promote, its branch, and whether that branch is yet
-/// to be pushed.
-#[allow(clippy::too_many_arguments)]
-fn snapshot(
-    state_dir: &Path,
-    root: &Path,
-    gh: &Path,
-    repository: &str,
-    into: &str,
-    tip: &str,
-    main: &str,
-    dry_run: bool,
-    deadline: Instant,
-) -> Result<(String, String, bool), crate::Error> {
-    let new = || (tip.to_owned(), snapshot_branch(tip), true);
-    let Some(open) = open_snapshot(gh, repository, into, deadline)? else {
-        return Ok(new());
-    };
-    let failed = not_passed(&open.status_check_rollup).1;
-    let repaired = open.mergeable.as_deref() == Some("CONFLICTING")
-        && open.head_ref_name == snapshot_branch(&open.head_ref_oid)
-        && integrate::is_ancestor(root, main, tip, deadline)?;
-    if open.head_ref_oid == tip || !(failed || repaired) {
-        return Ok((open.head_ref_oid, open.head_ref_name, false));
-    }
-    if !dry_run {
-        if failed {
-            let _ = record_line(state_dir, root, &open.head_ref_oid, true, deadline);
-        }
-        let number = open.number.to_string();
-        let args = ["pr", "close", &number, "-R", repository, "--delete-branch"];
-        call(gh, &args, deadline)?;
-    }
-    Ok(new())
-}
-
 /// The open pull request into `into` from a snapshot branch, if there is
 /// one; the newest when there are several.
 fn open_snapshot(
@@ -473,11 +489,29 @@ fn open_snapshot(
         .max_by_key(|open| open.number))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Merged {
+    head_ref_name: String,
+    is_cross_repository: bool,
     head_ref_oid: String,
     merged_at: Option<String>,
+}
+
+impl Merged {
+    /// A snapshot may advance after creation. Its branch keeps the original
+    /// short ID even when GitHub records a different final head.
+    fn promotion_branch(&self, onto: &str) -> bool {
+        !self.is_cross_repository
+            && (self.head_ref_name == onto
+                || [(SNAPSHOT, 12), ("milestone/", 8)]
+                    .iter()
+                    .any(|(prefix, len)| {
+                        self.head_ref_name.strip_prefix(prefix).is_some_and(|id| {
+                            id.len() == *len && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    }))
+    }
 }
 
 /// The names of the status checks a branch's rules require, from GitHub's
@@ -549,18 +583,18 @@ fn read_required_checks(
 /// The verdict on `checks`, from only the checks `into`'s rules require
 /// (30 November 2026: a CLA check GitHub doesn't require failed on the
 /// authors of old commits and would have held every promotion); every check
-/// when the rules can't be read, as before. The last field says whether
-/// the rules were read, so GitHub's own merge rule decides the same checks.
+/// when the rules can't be read, as before. Returns the required check set
+/// when GitHub's rules were read.
 fn verdict(
     gh: &Path,
     repository: &str,
     into: &str,
     checks: &[Check],
     deadline: Instant,
-) -> (Vec<String>, bool, bool) {
+) -> (Vec<String>, bool, Option<BTreeSet<String>>) {
     let required = required_checks(gh, repository, into, deadline);
     let (names, failed) = not_passed(&deciding(checks, required.as_ref()));
-    (names, failed, required.is_some())
+    (names, failed, required)
 }
 
 /// The checks that decide: with `required`, those it names, and a stand-in
@@ -593,6 +627,9 @@ fn deciding(checks: &[Check], required: Option<&BTreeSet<String>>) -> Vec<Check>
             status: Some("QUEUED".into()),
             conclusion: None,
             state: None,
+            details_url: None,
+            target_url: None,
+            completed_at: None,
         });
     }
     deciding
@@ -762,14 +799,13 @@ fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, crate::E
 ///
 /// A rewritten history keeps a promoted commit's tree under a new ID, so a
 /// recorded head that is no longer an ancestor is placed by its tree. The
-/// second return is true when a recorded head is known to this repository
-/// (its object is here) but no commit in `head`'s history carries its tree:
-/// the last promotion then cannot be established, and the listing may
-/// repeat changes already promoted. A head whose object is not here at all
-/// belongs to another branch's pull request and is passed over, as before.
+/// second return is true when a merged same-repository integration or
+/// snapshot branch cannot be placed. Unrelated PR objects are often present
+/// after fetching review branches and do not establish a missing promotion.
 fn promoted(
     root: &Path,
     head: &str,
+    onto: &str,
     mut merged: Vec<Merged>,
     deadline: Instant,
 ) -> (Vec<String>, bool) {
@@ -793,8 +829,10 @@ fn promoted(
     let mut placed = Vec::new();
     let mut lost = false;
     for pr in merged {
+        let expected = pr.promotion_branch(onto);
         let commit = pr.head_ref_oid;
         if !oid(&commit) {
+            lost |= expected;
             continue;
         }
         if ancestor(&commit) {
@@ -802,6 +840,7 @@ fn promoted(
             continue;
         }
         let Some(tree) = tree(&commit) else {
+            lost |= expected;
             continue;
         };
         let by_tree = by_tree.get_or_insert_with(|| {
@@ -819,7 +858,7 @@ fn promoted(
         });
         match by_tree.get(&tree) {
             Some(found) => placed.push(found.clone()),
-            None => lost = true,
+            None => lost |= expected,
         }
     }
     (placed, lost)
@@ -1077,6 +1116,28 @@ fn destination(
     Ok((into, repository, gh))
 }
 
+/// List pull requests targeting `into` in `state` (all merged, or open from
+/// `branch` when given).
+fn list_pulls<T: serde::de::DeserializeOwned>(
+    gh: &Path,
+    repository: &str,
+    into: &str,
+    state: &str,
+    branch: Option<&str>,
+    fields: &str,
+    deadline: Instant,
+) -> Result<Vec<T>, crate::Error> {
+    let mut args = vec!["pr", "list", "-R", repository, "--base", into];
+    args.extend(["--state", state, "--json", fields]);
+    match branch {
+        Some(branch) => args.extend(["--head", branch, "-L", "1"]),
+        None => args.extend(["-L", MERGED_READ]),
+    }
+    serde_json::from_slice(&call(gh, &args, deadline)?).map_err(|e| {
+        format!("gh pr list gave an answer that is not a list of pull requests: {e}").into()
+    })
+}
+
 /// Open, update and with `merge` merge the promotion pull request of the
 /// checkout at `root`; with `dry_run`, only say what it would contain. When
 /// a check on its head failed, or every one passed, that verdict is recorded
@@ -1091,46 +1152,54 @@ pub fn promote(
     let config = gate::read(root, "HEAD", deadline)?;
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
     let (into, repository, gh) = destination(root, remote, onto, deadline)?;
-    // Before anything is opened: the integration branch takes what the
-    // default branch has.
-    let merged_back = match dry_run {
-        true => None,
-        false => merge_back(state_dir, root, remote, onto, &into),
-    };
-    // Waiting for another landing's push turn has its own time budget.
+    let merged_back = (!dry_run)
+        .then(|| merge_back(state_dir, root, remote, onto, &into))
+        .flatten();
     let deadline = Instant::now() + BUDGET;
     let tip = integrate::remote_tip(root, remote, onto, deadline)?;
     let main = integrate::remote_tip(root, remote, &into, deadline)?;
-    let (head, branch, pushed) = match config.snapshot {
-        false => (tip.clone(), onto.to_owned(), false),
-        true => snapshot(
-            state_dir,
-            root,
-            &gh,
-            &repository,
-            &into,
-            &tip,
-            &main,
-            dry_run,
-            deadline,
-        )?,
-    };
-    // Merged: every recent one into the default branch, from any branch.
-    // Open: only the one from `branch`.
-    let list = |state: &str, fields: &str| {
-        let mut args = vec!["pr", "list", "-R", &repository, "--base", &into];
-        args.extend(["--state", state, "--json", fields]);
-        match state {
-            "merged" => args.extend(["-L", MERGED_READ]),
-            _ => args.extend(["--head", &branch, "-L", "1"]),
+    let merged: Vec<Merged> = list_pulls(
+        &gh,
+        &repository,
+        &into,
+        "merged",
+        None,
+        "headRefName,headRefOid,isCrossRepository,mergedAt",
+        deadline,
+    )?;
+    let (head, branch, pushed, initial_repair) = match repair::resolve_candidate(
+        state_dir,
+        root,
+        &gh,
+        &repository,
+        &into,
+        &tip,
+        &main,
+        &merged,
+        &config,
+        dry_run,
+        deadline,
+    )? {
+        repair::Candidate::Promote {
+            head,
+            branch,
+            pushed,
+            repair,
+        } => (head, branch, pushed, repair),
+        suppressed => {
+            return repair::suppressed_promotion(
+                root,
+                &config,
+                into,
+                &main,
+                merged,
+                merged_back,
+                suppressed,
+                deadline,
+            );
         }
-        call(&gh, &args, deadline)
     };
-    let merged: Vec<Merged> = serde_json::from_slice(&list("merged", "headRefOid,mergedAt")?)
-        .map_err(|e| {
-            format!("gh pr list gave an answer that is not a list of pull requests: {e}")
-        })?;
-    let (promoted, lost) = promoted(root, &head, merged, deadline);
+    let (promoted, lost) = promoted(root, &head, onto, merged, deadline);
     let since = promoted.first().cloned();
     let (total, changes, fixes, oldest) = landed(root, &head, &main, &promoted, deadline)?;
     let batch = Batch::new(total, oldest, config.max_batch, crate::shell::now_ms());
@@ -1145,30 +1214,26 @@ pub fn promote(
         result: Promoted::NothingToPromote,
         line: None,
         merged_back,
+        repair: initial_repair,
     };
     let done = |result| Promotion {
         result,
         ..promotion.clone()
     };
     if total == 0 {
-        let mut outcome = promotion;
-        if !dry_run && head == tip {
-            outcome.line = reconcile::merged_verdict(
-                state_dir,
-                root,
-                remote,
-                &gh,
-                &repository,
-                &outcome,
-                deadline,
-            )
-            .unwrap_or_else(|e| {
-                Some(Line::NotRecorded {
-                    error: e.to_string(),
-                })
-            });
-        }
-        return Ok(outcome);
+        return reconcile_empty(
+            state_dir,
+            root,
+            remote,
+            &gh,
+            &repository,
+            onto,
+            &head,
+            &tip,
+            dry_run,
+            promotion,
+            deadline,
+        );
     }
     let (title, body) = text(
         onto,
@@ -1184,17 +1249,6 @@ pub fn promote(
     if dry_run {
         return Ok(done(Promoted::DryRun { title, body }));
     }
-    // A snapshot branch about to be pushed has no pull request yet.
-    let open: Vec<Open> = match pushed {
-        true => Vec::new(),
-        false => serde_json::from_slice(&list(
-            "open",
-            "number,url,title,body,headRefOid,statusCheckRollup",
-        )?)
-        .map_err(|e| {
-            format!("gh pr list gave an answer that is not a list of pull requests: {e}")
-        })?,
-    };
     let pull = Pull {
         gh: &gh,
         repository: &repository,
@@ -1202,26 +1256,123 @@ pub fn promote(
         title: &title,
         body: &body,
     };
-    let Some(open) = open.into_iter().next() else {
-        let url = open_pull(root, remote, &pull, &branch, &head, pushed, deadline)?;
-        if merge && lost {
-            return Ok(done(Promoted::PreviousPromotionUnknown { url }));
-        }
-        let opened = opened(&pull, url, &head, config.snapshot, merge, deadline)?;
-        return Ok(done(opened));
-    };
-    update_open(
+    let repair_ctx = repair::Context {
         state_dir,
         root,
-        remote,
+        gh: &gh,
+        repository: &repository,
+        onto,
+        main: &main,
+        promoted: &promoted,
+        config: &config,
+        deadline,
+    };
+    open_or_update(
         &pull,
-        &open,
+        &repair_ctx,
+        remote,
+        &branch,
+        pushed,
         promotion,
         merge,
-        config.snapshot,
+        lost,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_or_update(
+    pull: &Pull<'_>,
+    repair_ctx: &repair::Context<'_>,
+    remote: &str,
+    branch: &str,
+    pushed: bool,
+    promotion: Promotion,
+    merge: bool,
+    lost: bool,
+) -> Result<Promotion, crate::Error> {
+    let deadline = repair_ctx.deadline;
+    let open: Vec<Open> = match pushed {
+        true => Vec::new(),
+        false => list_pulls(
+            pull.gh,
+            pull.repository,
+            pull.into,
+            "open",
+            Some(branch),
+            "number,url,title,body,headRefOid,statusCheckRollup",
+            deadline,
+        )?,
+    };
+    let Some(open) = open.into_iter().next() else {
+        let head = promotion.head.clone();
+        let url = open_pull(
+            repair_ctx.root,
+            remote,
+            pull,
+            branch,
+            &head,
+            pushed,
+            deadline,
+        )?;
+        let result = if merge && lost {
+            Promoted::PreviousPromotionUnknown { url }
+        } else {
+            opened(
+                pull,
+                url,
+                &head,
+                repair_ctx.config.snapshot,
+                merge,
+                deadline,
+            )?
+        };
+        return Ok(Promotion {
+            result,
+            ..promotion
+        });
+    };
+    update_open(
+        repair_ctx.state_dir,
+        repair_ctx.root,
+        remote,
+        pull,
+        &open,
+        promotion,
+        repair_ctx,
+        merge,
+        repair_ctx.config.snapshot,
         lost,
         deadline,
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn reconcile_empty(
+    state_dir: &Path,
+    root: &Path,
+    remote: &str,
+    gh: &Path,
+    repository: &str,
+    onto: &str,
+    head: &str,
+    tip: &str,
+    dry_run: bool,
+    mut outcome: Promotion,
+    deadline: Instant,
+) -> Result<Promotion, crate::Error> {
+    if !dry_run && head == tip {
+        outcome.line =
+            reconcile::merged_verdict(state_dir, root, remote, gh, repository, &outcome, deadline)
+                .unwrap_or_else(|e| {
+                    Some(Line::NotRecorded {
+                        error: e.to_string(),
+                    })
+                });
+        if matches!(outcome.line, Some(Line::Green)) {
+            outcome.repair = repair::record_green(state_dir, repository, onto, head)?;
+        }
+    }
+    Ok(outcome)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1232,6 +1383,7 @@ fn update_open(
     pull: &Pull<'_>,
     open: &Open,
     promotion: Promotion,
+    repair_ctx: &repair::Context<'_>,
     merge: bool,
     snapshot: bool,
     lost: bool,
@@ -1242,12 +1394,23 @@ fn update_open(
     let url = shown(&open.url);
     let number = open.number.to_string();
     let changed = pull.update(open, &number, deadline)?;
-    let (names, failed, required_read) =
+    let (names, failed, required) =
         verdict(gh, repository, into, &open.status_check_rollup, deadline);
+    let required_read = required.is_some();
     let decided = open.head_ref_oid == head && (failed || names.is_empty());
     let line = decided.then(|| record_line(state_dir, root, head, failed, deadline));
+    let repair = if decided && failed {
+        repair::record_failure(repair_ctx, open, required.as_ref())?
+    } else if decided && !failed {
+        repair::record_green(state_dir, repository, &promotion.onto, head)?
+    } else if promotion.repair.is_some() {
+        promotion.repair.clone()
+    } else {
+        repair::active_for_head(state_dir, repository, &promotion.onto, head)?
+    };
     let done = |result| Promotion {
         line: line.clone(),
+        repair: repair.clone(),
         result,
         ..promotion.clone()
     };
@@ -1302,6 +1465,7 @@ pub(crate) mod tests {
             result,
             line: None,
             merged_back: None,
+            repair: None,
         }
     }
 
@@ -1312,8 +1476,7 @@ pub(crate) mod tests {
     /// `promoted` decides where the last promotion is, with no pull request
     /// opened or merged: a recorded head still in the history is kept, one
     /// rewritten away is placed by its tree, one whose tree no commit
-    /// carries is reported as lost, and one this repository does not know
-    /// is passed over.
+    /// carries is reported as lost, as is a missing promotion head.
     #[test]
     fn the_previous_promotion_is_placed_without_opening_a_pull_request() {
         let root = std::env::temp_dir().join(format!("ls-promoted-{}", std::process::id()));
@@ -1354,6 +1517,8 @@ pub(crate) mod tests {
         ]);
         let tip = head();
         let merged = |oid: &str, at: &str| Merged {
+            head_ref_name: "trunk".into(),
+            is_cross_repository: false,
             head_ref_oid: oid.to_owned(),
             merged_at: Some(at.to_owned()),
         };
@@ -1361,6 +1526,7 @@ pub(crate) mod tests {
         let (placed, lost) = promoted(
             &root,
             &tip,
+            "trunk",
             vec![
                 merged(&kept, "2026-11-27T10:00:00Z"),
                 merged(&rewritten, "2026-11-28T10:00:00Z"),
@@ -1379,6 +1545,7 @@ pub(crate) mod tests {
         let (placed, lost) = promoted(
             &root,
             &tip,
+            "trunk",
             vec![merged(&stray, "2026-11-29T10:00:00Z")],
             deadline,
         );
@@ -1386,16 +1553,25 @@ pub(crate) mod tests {
             placed.is_empty() && lost,
             "its tree is on no commit in the history"
         );
+        for name in ["milestone/0123abcd", "promote/012345abcdef"] {
+            let mut pr = merged(&stray, "2026-11-29T10:00:00Z");
+            pr.head_ref_name = name.into();
+            assert!(
+                promoted(&root, &tip, "trunk", vec![pr], deadline).1,
+                "an advanced or rewritten snapshot stays under review"
+            );
+        }
         let unknown = "f".repeat(40);
         let (placed, lost) = promoted(
             &root,
             &tip,
+            "trunk",
             vec![merged(&unknown, "2026-11-29T10:00:00Z")],
             deadline,
         );
         assert!(
-            placed.is_empty() && !lost,
-            "another branch's pull request is passed over"
+            placed.is_empty() && lost,
+            "a missing integration branch head requires review"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

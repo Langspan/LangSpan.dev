@@ -24,11 +24,11 @@ pub(super) fn run(home: &UserHome, state: &Path) -> Result<bool, crate::Error> {
     {
         println!(
             "The hooks in {} use a different coordinator.",
-            files.hooks.display()
+            brand::literal(files.hooks.display())
         );
         println!("To switch this profile, preview the change with");
         let command = install::detect::install_command(Vendor::Hermes, home, state);
-        println!("  {}", command.replacen(" --apply", "", 1));
+        println!("  {}", brand::literal(command.replacen(" --apply", "", 1)));
         return Ok(false);
     }
     let plans = [plan];
@@ -40,7 +40,7 @@ pub(super) fn run(home: &UserHome, state: &Path) -> Result<bool, crate::Error> {
     if output.host_files(&plans, true)? == 0 {
         println!("The profile hooks are already set up.");
     } else {
-        if !confirmed(true)? {
+        if !confirmed("Apply these changes? [Y/n]", None)? {
             println!("Nothing was changed.");
             return Ok(false);
         }

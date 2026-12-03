@@ -212,6 +212,25 @@ single repair attempt, differing only in what each condition names:
 - `single_agent`: runs one session in one clone given all task specifications
   (both specs at N = 2) in one combined prompt.
 
+To prepare a [frozen STALE Django task](../../docs/evidence/interface-change-prereg/README.md),
+supply local STALE and Django Git repositories containing the pinned objects.
+Choose a new work directory.
+
+```sh
+python3 benchmarks/coordination/driver.py prepare-django \
+  --upstream /path/to/STALE-bench --django /path/to/django \
+  --task phone2numeric__rename --arm worktrees --work /tmp/django-prepare
+```
+
+The command prepares the arm's initial checkout layout and prints the task
+specifications, base commit and checkout paths as JSON for the operator.
+It reads the consumer specification from the pinned STALE task and the
+Django commit from its anchor. Only Django's base snapshot enters the
+session checkouts. The operator output contains both assignments and belongs
+outside those checkouts. This setup command starts no agents and runs no
+grader. The [preflight](../../docs/evidence/interface-change-preflight/README.md)
+tracks readiness for the trial matrix.
+
 Every arm writes `attempts.jsonl` and `record["attempts"]` with one row per
 attempt (attempt 1 for the initial run, and attempt 2 when the single repair
 round runs or fails to launch). No trial or failure is dropped: each row keeps
@@ -629,7 +648,11 @@ The stand-in agent makes one of the fixed edits its task defines:
   `discovered_change` first reads `shelf/dates.py` and the package's caller,
   `shelf/orders.py`, as an agent reads how a helper is called. In the
   LangSpan arm, a session whose task depends on a peer's waits until
-  LangSpan has told it every peer's task. Before it ends, it waits until
+  LangSpan has told it every peer's task. In a staggered run across
+  worktrees, a dependent whose first reads miss the notice polls the briefing.
+  When a notice is pending, it reads again so a hook can deliver it before
+  the first write attempt. The [cold-reader trial](../../docs/evidence/staggered-first-write/README.md)
+  records the order of reads, notices and write attempts. Before it ends, it waits until
   every peer shows edits and, for a new caller or a dependent, until
   LangSpan's notice of the change has arrived; the session whose task changes
   the interface waits until every peer has ended. Each wait lasts at most

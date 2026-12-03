@@ -1,0 +1,249 @@
+//! Onboarding in the current terminal, using the same install plan as plain setup.
+use super::{
+    ClaudeSetup, UserHome, Vendor, brand, connection_changes, detect, display_name, host_files,
+    plan_hosts, report, repository, verify,
+};
+use crate::cli::setup::{Guide, PlanResult, hermes_guide, inline, offer_dashboard};
+use std::path::{Path, PathBuf};
+
+pub fn interactive(home_option: Option<&String>) -> Result<u8, crate::Error> {
+    run(home_option).map_err(|error| brand::literal(error).into())
+}
+
+fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
+    if !inline::supported() {
+        return super::run(home_option);
+    }
+    let home = UserHome::new(home_option.map(PathBuf::from))?;
+    let state = std::path::absolute(home.state_dir(None))?;
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    let root = cwd.ancestors().find(|dir| dir.join(".git").exists());
+    let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
+    let claude = ClaudeSetup::inspect(&home);
+    let plugin = claude.as_ref().is_ok_and(|config| config.plugin);
+    // The full mark is for the first run on this computer; after that, one line.
+    if state.exists() {
+        brand::mark_line("Connect your coding agents to this checkout.");
+    } else {
+        brand::intro()?;
+        println!("Connect your coding agents to see who is working in this checkout.");
+    }
+    if let Some(result) = resume(&home, &state, root, &reports)? {
+        return Ok(result);
+    }
+    let mut labels = reports
+        .iter()
+        .map(|(host, report)| {
+            let status = super::host_status(*host, report, plugin);
+            format!("{:<14} {status}", display_name(*host))
+        })
+        .collect::<Vec<_>>();
+    let mut selected = reports
+        .iter()
+        .map(|(host, r)| {
+            r.next_step.is_some()
+                && (*host != Vendor::ClaudeCode || claude.as_ref().is_ok_and(|c| !c.plugin))
+        })
+        .collect::<Vec<_>>();
+    if hermes_guide::available(&home) {
+        labels.push("Hermes         Profile hooks".into());
+        selected.push(false);
+    }
+    loop {
+        inline::step(1, 3);
+        if inline::menu(
+            "Choose agents",
+            &labels.iter().map(String::as_str).collect::<Vec<_>>(),
+            Some(&mut selected),
+            false,
+            None,
+        )?
+        .selected()
+        .is_none()
+        {
+            return Ok(0);
+        }
+        let hosts = reports
+            .iter()
+            .zip(&selected)
+            .filter(|((host, _), enabled)| **enabled && !(*host == Vendor::ClaudeCode && plugin))
+            .map(|((host, _), _)| *host)
+            .collect::<Vec<_>>();
+        if plugin && selected[0] {
+            println!(
+                "Claude Code already enables the LangSpan plugin. Open a fresh Claude Code session."
+            );
+        }
+        if !hosts.is_empty() {
+            let status_line = hosts.contains(&Vendor::ClaudeCode)
+                && claude
+                    .as_ref()
+                    .map_err(|e| e.to_string())?
+                    .offer_status_line;
+            inline::step(2, 3);
+            let (decision, before) =
+                plan_hosts(&home, home_option, &hosts, status_line, Guide::Inline)?;
+            match decision {
+                PlanResult::Back => continue,
+                PlanResult::Cancelled => return Ok(0),
+                PlanResult::Applied => {}
+            }
+            // Establish all baselines before the owner opens the first fresh agent session.
+            for (&host, old) in hosts.iter().zip(before) {
+                let now = host_files(&home, host)?;
+                if host == Vendor::ClaudeCode && now.1.is_none() {
+                    continue;
+                }
+                if let Some(root) = root {
+                    let start = if old != now {
+                        crate::setup_connection::restart
+                    } else {
+                        crate::setup_connection::begin
+                    };
+                    if let Err(error) = start(&state, root, host.name()) {
+                        println!(
+                            "{} settings saved. Connection verification could not start: {}",
+                            display_name(host),
+                            brand::literal(error)
+                        );
+                    }
+                }
+            }
+            for host in hosts {
+                if host == Vendor::ClaudeCode && host_files(&home, host)?.1.is_none() {
+                    println!(
+                        "Claude Code hooks saved. Start Claude Code once to create its MCP settings, then run setup again."
+                    );
+                } else if !connect(host, root, &state)? {
+                    return Ok(0);
+                }
+            }
+        }
+        break;
+    }
+    if selected.get(reports.len()) == Some(&true) {
+        hermes_guide::run(&home, &state)?;
+    }
+    finish(&home, root, &state)
+}
+
+/// Resume only receipts from the active checkout and the currently configured host.
+fn resume(
+    home: &UserHome,
+    state: &Path,
+    root: Option<&Path>,
+    reports: &[(Vendor, detect::HostReport)],
+) -> Result<Option<u8>, crate::Error> {
+    let mut resume = Vec::new();
+    if let Some(root) = root {
+        for (host, status) in reports {
+            if status.user_install == detect::UserInstall::Current
+                && let Some(progress) = crate::setup_connection::progress(state, root, host.name())
+            {
+                resume.push((*host, progress));
+            }
+        }
+    }
+    if !resume.is_empty() {
+        inline::no_step();
+        let pending = resume
+            .iter()
+            .filter(|(_, (hook, mcp))| !hook || !mcp)
+            .map(|(host, _)| *host)
+            .collect::<Vec<_>>();
+        if pending.is_empty() {
+            println!(
+                "{} verified in this checkout.",
+                resume
+                    .iter()
+                    .map(|(host, _)| display_name(*host))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        let action = if pending.is_empty() {
+            "Open LangSpan Live".to_owned()
+        } else {
+            format!("Continue connecting {}", display_name(pending[0]))
+        };
+        match inline::choice(
+            "Your connections",
+            &[&action, "Choose agents", "More actions", "Done"],
+        )? {
+            Some(0) if pending.is_empty() => return crate::cli::live::run(state).map(Some),
+            Some(0) => {
+                for host in pending {
+                    if !connect(host, root, state)? {
+                        return Ok(Some(0));
+                    }
+                }
+                return finish(home, root, state).map(Some);
+            }
+            Some(1) => {}
+            Some(2) => return more(home, root, state).map(Some),
+            _ => return Ok(Some(0)),
+        }
+    }
+    Ok(None)
+}
+
+fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crate::Error> {
+    inline::step(3, 3);
+    let Some(root) = root else {
+        verify(host, None, state, false);
+        return Ok(true);
+    };
+    let mut shown = None;
+    loop {
+        let progress = crate::setup_connection::progress(state, root, host.name());
+        if let Some((hook, mcp)) = progress {
+            match shown {
+                None => report(host, root, hook, mcp),
+                Some(before) => connection_changes(host, before, hook, mcp),
+            }
+            shown = Some((hook, mcp));
+            if hook && mcp {
+                return Ok(true);
+            }
+        } else {
+            println!(
+                "{} settings saved. Verification unavailable. Run langspan doctor.",
+                display_name(host)
+            );
+            return Ok(true);
+        }
+        match inline::menu(
+            "Waiting for the agent",
+            &["Continue setup", "Exit and resume later"],
+            None,
+            false,
+            Some(&|| crate::setup_connection::progress(state, root, host.name()) != progress),
+        )? {
+            inline::Answer::Changed => {}
+            inline::Answer::Selected(0) => return Ok(true),
+            _ => return Ok(false),
+        }
+    }
+}
+
+fn finish(home: &UserHome, root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
+    inline::no_step();
+    match inline::choice("Setup", &["Open LangSpan Live", "More actions", "Done"])? {
+        Some(0) => crate::cli::live::run(state),
+        Some(1) => more(home, root, state),
+        _ => Ok(0),
+    }
+}
+
+fn more(home: &UserHome, root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
+    match inline::choice(
+        "More actions",
+        &["Open browser dashboard", "Review repository policy", "Done"],
+    )? {
+        Some(0) => offer_dashboard(home, state)?,
+        Some(1) if let Some(root) = root => repository::offer(root)?,
+        Some(1) => println!("Run langspan setup repository in a Git checkout."),
+        _ => {}
+    }
+    Ok(0)
+}

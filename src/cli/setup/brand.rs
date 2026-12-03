@@ -16,13 +16,13 @@ const WEAVE: [&str; 7] = [
     "     ⠘⠋⠁      ",
 ];
 
-fn colors() -> bool {
+pub(super) fn colors() -> bool {
     io::stdout().is_terminal()
         && env::var_os("NO_COLOR").is_none()
         && env::var_os("TERM").is_some_and(|term| !term.is_empty() && term != "dumb")
 }
 
-fn unicode() -> bool {
+pub(super) fn unicode() -> bool {
     ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
         .find_map(|name| env::var(name).ok().filter(|value| !value.is_empty()))
@@ -42,6 +42,31 @@ fn ribbons() -> (&'static str, &'static str) {
     }
 }
 
+/// A glyph and its ASCII stand-in, chosen once by locale. The word next to a
+/// glyph always carries the meaning; the glyph only helps the eye.
+pub(super) fn glyph(unicode_form: &'static str, ascii_form: &'static str) -> &'static str {
+    if unicode() { unicode_form } else { ascii_form }
+}
+
+/// Secondary text: hints, paths and counts. Plain on a monochrome terminal.
+pub(super) fn dim(text: &str) -> String {
+    painted(text, "2")
+}
+
+/// The one-line mark for a returning run or a short terminal.
+pub(super) fn mark_line(subtitle: &str) {
+    let mark = glyph("◆", "*");
+    if colors() {
+        println!(
+            "\n{}\x1b[1mLangSpan\x1b[0m  {}",
+            primary(&format!("{mark} ")),
+            dim(subtitle)
+        );
+    } else {
+        println!("\n{mark} LangSpan  {subtitle}");
+    }
+}
+
 pub(super) fn heading(text: &str) {
     if colors() {
         println!("\n\x1b[1m{text}\x1b[0m");
@@ -50,28 +75,43 @@ pub(super) fn heading(text: &str) {
     }
 }
 
-pub(super) fn intro(first_run: bool) -> io::Result<()> {
-    if !first_run || !colors() || !unicode() {
+pub(super) fn intro() -> io::Result<()> {
+    if !unicode() || env::var("TERM").map_or(true, |term| term.is_empty() || term == "dumb") {
         heading("LangSpan setup");
         return Ok(());
     }
-    let (coral, slate) = ribbons();
-    let animate = env::var_os("CI").is_none() && env::var_os("LANGSPAN_NO_ANIMATION").is_none();
+    let color = colors();
+    let (coral, slate) = if color { ribbons() } else { ("", "") };
+    let reset = if color { "\x1b[39m" } else { "" };
+    let title = if color {
+        "\x1b[1mLangSpan\x1b[0m"
+    } else {
+        "LangSpan"
+    };
+    let tagline = dim("The shipping layer for AI coding agents");
+    // Braille cells are one column each; pad shorter rows so the words align.
+    let visible = |row: &str| row.chars().filter(|c| !"{}()".contains(*c)).count();
+    let title_column = visible(WEAVE[WEAVE.len() / 2]);
+    let animate =
+        color && env::var_os("CI").is_none() && env::var_os("LANGSPAN_NO_ANIMATION").is_none();
     let mut out = io::stdout().lock();
     writeln!(out)?;
     for (index, row) in WEAVE.into_iter().enumerate() {
         let mark = row
             .replace('{', coral)
             .replace('(', slate)
-            .replace(['}', ')'], "\x1b[39m");
+            .replace(['}', ')'], reset);
+        let pad = " ".repeat(title_column.saturating_sub(visible(row)));
         if index == WEAVE.len() / 2 {
-            writeln!(out, "{mark}  \x1b[1mLangSpan setup\x1b[0m")?;
+            writeln!(out, "{mark}{pad}  {title}")?;
+        } else if index == WEAVE.len() / 2 + 1 {
+            writeln!(out, "{mark}{pad}  {tagline}")?;
         } else {
             writeln!(out, "{}", mark.trim_end())?;
         }
         if animate && index + 1 < WEAVE.len() {
             out.flush()?;
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            std::thread::sleep(std::time::Duration::from_millis(60));
         }
     }
     Ok(())
@@ -111,4 +151,17 @@ fn painted(text: &str, code: &str) -> String {
     } else {
         text.to_owned()
     }
+}
+
+/// Show paths and other external text on one terminal line. Escape control and
+/// invisible formatting characters, preserving ordinary punctuation and spaces.
+pub(super) fn literal(value: impl std::fmt::Display) -> String {
+    let mut shown = String::new();
+    for ch in value.to_string().chars() {
+        match ch {
+            '\\' | '\'' | '"' => shown.push(ch),
+            _ => shown.extend(ch.escape_debug()),
+        }
+    }
+    shown
 }

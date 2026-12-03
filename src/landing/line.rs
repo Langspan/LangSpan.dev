@@ -115,7 +115,7 @@ pub(super) fn red(
 
 /// Whether `message` has a `Fixes-promotion: COMMIT` line whose COMMIT is
 /// at least `MIN_PREFIX` hexadecimal digits of `red`.
-fn declares_fix(message: &str, red: &str) -> bool {
+pub(super) fn declares_fix(message: &str, red: &str) -> bool {
     message.lines().any(|line| {
         let Some((key, value)) = line.split_once(':') else {
             return false;
