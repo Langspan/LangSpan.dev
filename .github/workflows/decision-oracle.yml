@@ -1,0 +1,23 @@
+name: Frozen core decisions
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  decisions:
+    name: Frozen core decisions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          persist-credentials: false
+      - name: Compare the candidate core with the base revision's decisions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          bash scripts/frozen-decision-oracle.sh "$BASE_SHA" "$HEAD_SHA"
