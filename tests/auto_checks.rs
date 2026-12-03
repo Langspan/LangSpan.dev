@@ -936,15 +936,19 @@ fn a_command_that_looks_like_it_holds_a_secret_is_refused() {
 
 #[test]
 fn a_check_that_changes_the_tree_itself_is_recorded_inconclusive_and_said_so() {
-    // The tree is taken here, well inside the debounce, before the check
-    // starts and adds its file.
-    let f = Fixture::new(3000);
+    let f = Fixture::new(10);
+    // The check can start during the batch hook. Let it change the tree
+    // only after that hook returned and we captured the input revision.
     f.enable(
         60,
-        r#"echo run >> "$0"; echo generated > generated.txt; exit 0"#,
+        concat!(
+            r#"echo run >> "$0"; while [ ! -f "$0.release" ]; do sleep 0.02; done; "#,
+            "echo generated > generated.txt"
+        ),
     );
     f.write_batch("call-1", "one\n");
     let tree = f.tree();
+    fs::write(f.base.join("runs.log.release"), "").unwrap();
     let checks = f.wait_for_checks(1);
     assert_eq!(checks[0].result, CheckResult::Inconclusive {});
     assert_eq!(checks[0].tree_oid, tree, "the tree it started on");
@@ -953,8 +957,47 @@ fn a_check_that_changes_the_tree_itself_is_recorded_inconclusive_and_said_so() {
         Duration::from_millis(1000),
         || f.log_lines() == ["run"],
     );
-    let context = f.prompt("p1").context().expect("delivered");
+    let session = format!("claude-code.{ALICE}");
+    assert!(
+        f.state().check_notices()[&session]
+            .iter()
+            .any(|n| n.check_id == checks[0].check_id)
+    );
+    // A timed-out prompt asks for redelivery. Keep its original identity.
+    let prompt = |id| {
+        let mut reply = f.prompt(id);
+        for _ in 0..4 {
+            if reply.coverage != "timeout" {
+                break;
+            }
+            reply = f.prompt(id);
+        }
+        reply
+    };
+    let reply = prompt("p1");
+    let context = reply.context().unwrap_or_else(|| {
+        panic!(
+            "no inconclusive notice: {} ({})",
+            reply.coverage, reply.detail
+        )
+    });
     assert!(context.contains("was inconclusive"), "{context}");
+    let later = prompt("p2");
+    assert!(
+        matches!(
+            later.coverage.as_str(),
+            "no_briefing" | "briefed" | "code_briefed"
+        ),
+        "{}: {}",
+        later.coverage,
+        later.detail
+    );
+    assert!(
+        !later
+            .context()
+            .unwrap_or_default()
+            .contains("was inconclusive")
+    );
 }
 
 /// A `cargo test`-shaped program that fails on a schedule: its runs are
