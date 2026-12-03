@@ -91,6 +91,76 @@ pub(super) fn heading(text: &str) {
     }
 }
 
+/// The mark's rows in true colour, its coral and slate ribbons lit by
+/// `light(column, row)`, from 0 (as drawn) to 1 (brightest). Text ink keeps
+/// the terminal's own colour.
+fn lit_rows(light: impl Fn(usize, usize) -> f64) -> Vec<String> {
+    use crate::cli::mark::{self, Ink};
+    let rgb = |ink: Option<Ink>, glow: f64| -> Option<[u8; 3]> {
+        let (base, peak): ([u8; 3], [u8; 3]) = match ink? {
+            Ink::Coral => ([216, 120, 89], [255, 214, 194]),
+            Ink::Slate => ([161, 161, 170], [240, 240, 245]),
+            Ink::Text => return None,
+        };
+        let mix =
+            |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * glow).round() as u8;
+        Some([
+            mix(base[0], peak[0]),
+            mix(base[1], peak[1]),
+            mix(base[2], peak[2]),
+        ])
+    };
+    mark::cells(true)
+        .into_iter()
+        .enumerate()
+        .map(|(y, row)| {
+            row.into_iter()
+                .enumerate()
+                .map(|(x, (glyph, fg, bg))| {
+                    let glow = light(x, y).clamp(0.0, 1.0);
+                    let fg = rgb(fg, glow)
+                        .map(|[r, g, b]| format!("\x1b[38;2;{r};{g};{b}m"))
+                        .unwrap_or_default();
+                    let bg = rgb(bg, glow)
+                        .map(|[r, g, b]| format!("\x1b[48;2;{r};{g};{b}m"))
+                        .unwrap_or_default();
+                    if fg.is_empty() && bg.is_empty() {
+                        glyph.to_string()
+                    } else {
+                        format!("{fg}{bg}{glyph}\x1b[39;49m")
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// One glint travelling along the mark's ribbons, drawn over the rows just
+/// printed: `below` lines under the mark separate it from the cursor.
+fn shimmer(out: &mut impl Write, rows: usize, below: usize) -> io::Result<()> {
+    let frames = 26;
+    for frame in 0..=frames {
+        // A band across the ribbons, from the top left to the bottom right;
+        // the last frame is the mark as drawn.
+        let at = -6.0 + f64::from(frame) * 2.0;
+        let light = |x: usize, y: usize| {
+            if frame == frames {
+                return 0.0;
+            }
+            let along = x as f64 + 2.0 * y as f64;
+            1.0 - (along - at).abs() / 4.0
+        };
+        write!(out, "\x1b[{}A", rows + below)?;
+        for row in lit_rows(light) {
+            write!(out, "\r  {row}\x1b[1B")?;
+        }
+        write!(out, "\x1b[{below}B\r")?;
+        out.flush()?;
+        std::thread::sleep(std::time::Duration::from_millis(34));
+    }
+    Ok(())
+}
+
 /// The pixel mark with the name and tagline beside it. `animate` draws it
 /// a row at a time, for the first run on this computer.
 pub(super) fn intro(animate: bool) -> io::Result<()> {
@@ -107,10 +177,7 @@ pub(super) fn intro(animate: bool) -> io::Result<()> {
     let tagline = dim("The shipping layer for AI coding agents");
     let rows = mark_rows(color);
     let middle = rows.len() / 2 - 1;
-    let animate = animate
-        && color
-        && env::var_os("CI").is_none()
-        && env::var_os("LANGSPAN_NO_ANIMATION").is_none();
+    let animate = animate && color && motion();
     let mut out = io::stdout().lock();
     writeln!(out)?;
     for (index, row) in rows.iter().enumerate() {
@@ -127,7 +194,18 @@ pub(super) fn intro(animate: bool) -> io::Result<()> {
         }
     }
     writeln!(out)?;
+    // A glint along the ribbons on every run, where colours blend and
+    // motion is on; under a second, then the guide goes on.
+    let truecolor = matches!(env::var("COLORTERM").as_deref(), Ok("truecolor" | "24bit"));
+    if color && truecolor && motion() {
+        shimmer(&mut out, rows.len(), 1)?;
+    }
     Ok(())
+}
+
+/// Whether motion is on: off in CI and with `LANGSPAN_NO_ANIMATION`.
+fn motion() -> bool {
+    env::var_os("CI").is_none() && env::var_os("LANGSPAN_NO_ANIMATION").is_none()
 }
 
 /// Whether the terminal is tall enough to show the mark and still keep the
@@ -183,4 +261,25 @@ pub(super) fn literal(value: impl std::fmt::Display) -> String {
         }
     }
     shown
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_glint_brightens_the_ribbons_and_leaves_text_ink_alone() {
+        let still = lit_rows(|_, _| 0.0).concat();
+        let lit = lit_rows(|_, _| 1.0).concat();
+        assert!(still.contains("38;2;216;120;89") && !still.contains("255;214;194"));
+        assert!(lit.contains("255;214;194") && !lit.contains("216;120;89"));
+        // Text ink draws as plain blocks, so the same count either way.
+        let plain = |s: &str| s.matches('█').count();
+        assert_eq!(plain(&still), plain(&lit));
+        let mut out = Vec::new();
+        shimmer(&mut out, 10, 1).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(out.matches("\x1b[11A").count(), 27);
+        assert!(out.ends_with("\x1b[1B\r"));
+    }
 }
