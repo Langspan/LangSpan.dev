@@ -137,12 +137,7 @@ impl Host {
                                 .into(),
                         );
                     };
-                    verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
-                    command.arg("exec");
-                    codex(&mut command, setup, true)?;
-                    strip_remote_credentials(&mut command);
-                    command.env(SOCKET_ENV, &ch.socket_path);
-                    command.env(TOKEN_ENV, &ch.token);
+                    return native_worker(setup, pick, ch);
                 } else {
                     if channel.is_some() {
                         return Err(
@@ -386,6 +381,24 @@ fn git_metadata_dirs(root: &Path) -> Result<Vec<String>, Error> {
     dirs.sort();
     dirs.dedup();
     Ok(dirs)
+}
+
+pub(super) fn native_worker(
+    setup: &Setup,
+    pick: &Pick,
+    endpoint: &EnrolledChannelEnv,
+) -> Result<Command, Error> {
+    verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
+    let mut command = Command::new(&setup.host);
+    codex(&mut command, setup, true)?;
+    strip_remote_credentials(&mut command);
+    command
+        .env(SOCKET_ENV, &endpoint.socket_path)
+        .env(TOKEN_ENV, &endpoint.token)
+        .args(["--strict-config", "--model", &pick.model, "-c"])
+        .arg(format!("model_reasoning_effort={:?}", pick.effort))
+        .args(["app-server", "--listen", "stdio://"]);
+    Ok(command)
 }
 
 fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Error> {

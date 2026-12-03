@@ -16,6 +16,8 @@
 
 mod host;
 pub(crate) mod worker_commit_channel;
+mod worker_commit_evidence;
+mod worker_commit_native;
 mod worker_commit_policy;
 pub(crate) mod worker_commit_publisher;
 mod worker_commit_safety;
@@ -753,44 +755,6 @@ fn registered_workspace_id(state_dir: &Path, canonical_root: &Path) -> Result<St
         })
 }
 
-/// Starts a confined per-job worker-commit channel when Codex worker-commit
-/// policy is on for `setup`'s checkout and exact local branch. Returns `Ok(None)`
-/// when policy is off; fails closed on any enrollment or confinement error.
-fn enroll_codex_worker(
-    setup: &Setup,
-    pick: &Pick,
-    at_ms: u64,
-) -> Result<Option<worker_commit_channel::WorkerCommitChannel>, Error> {
-    if setup.models.host != Host::Codex || !host::codex_worker_commit_enrolled(setup)? {
-        return Ok(None);
-    }
-    let canonical_root = std::fs::canonicalize(&setup.root).map_err(|e| {
-        format!(
-            "cannot resolve checkout root {} for worker-commit enrollment: {e}",
-            setup.root.display()
-        )
-    })?;
-    let branch = host::current_local_branch(&canonical_root)?
-        .ok_or("refusing worker-commit launch: HEAD is detached or not on a local branch")?;
-    let workspace_id = registered_workspace_id(&setup.state_dir, &canonical_root)?;
-    let nonce = worker_commit_channel::random_token()?;
-    let short = nonce.get(..8).unwrap_or("00000000");
-    let job_id = format!("wcj-{}-{}-{at_ms}-{short}", pick.issue, pick.attempt);
-    let session_id = format!("codex.dispatch-{job_id}");
-    let job = worker_commit_publisher::WorkerCommitJob::enroll(
-        &setup.state_dir,
-        workspace_id,
-        &canonical_root,
-        &branch,
-        Host::Codex,
-        session_id,
-        job_id,
-        worker_commit_channel::DEFAULT_JOB_TTL_MS,
-    )?;
-    let channel = worker_commit_channel::WorkerCommitChannel::start(&setup.state_dir, job)?;
-    Ok(Some(channel))
-}
-
 /// Start the host for `pick` in the checkout, with the rendered prompt on
 /// its standard input and its output to a log, and record it.
 fn start(
@@ -826,28 +790,33 @@ fn start(
         .map_err(|e| format!("{}: {e}", prompt_path.display()))?;
     let log =
         local::new_private_file(&log_path).map_err(|e| format!("{}: {e}", log_path.display()))?;
-    if setup.models.host == Host::Codex && host::codex_worker_commit_enrolled(setup)? {
-        return Err("Worker dispatch is paused for this enrollment until the confined commit channel passes native verification.".into());
-    }
-    let channel = enroll_codex_worker(setup, pick, at_ms)?;
-    let channel_env = channel.as_ref().map(|ch| ch.env());
-    let mut command = setup
-        .models
-        .host
-        .worker(setup, pick, channel_env.as_ref())?;
-    let root = setup
-        .root
-        .canonicalize()
-        .unwrap_or_else(|_| setup.root.clone());
-    command.current_dir(&root);
-    if setup.models.host == Host::Cursor {
-        command.arg(&prompt).stdin(Stdio::null());
+    let enrolled = setup.models.host == Host::Codex && host::codex_worker_commit_enrolled(setup)?;
+    let (child, channel) = if enrolled {
+        // ADR 0062 requires a linked-checkout commit, interruption, and peer-preservation run before rollout.
+        const NATIVE_DISPATCH_VERIFIED: bool = false;
+        if !NATIVE_DISPATCH_VERIFIED {
+            return Err("Worker dispatch is paused for this enrollment until the confined commit channel passes native verification.".into());
+        }
+        let (child, channel) = worker_commit_native::start(setup, pick, &prompt, log, at_ms)?;
+        (child, Some(channel))
     } else {
-        command.stdin(std::fs::File::open(&prompt_path)?);
-    }
-    command.stdout(log.try_clone()?).stderr(Stdio::from(log));
-    let (child, _group) = crate::process::group::spawn(&mut command)
-        .map_err(|e| format!("cannot start {}: {e}", setup.host.display()))?;
+        let mut command = setup.models.host.worker(setup, pick, None)?;
+        let root = setup
+            .root
+            .canonicalize()
+            .unwrap_or_else(|_| setup.root.clone());
+        command.current_dir(&root);
+        if setup.models.host == Host::Cursor {
+            command.arg(&prompt).stdin(Stdio::null());
+        } else {
+            command.stdin(std::fs::File::open(&prompt_path)?);
+        }
+        command.stdout(log.try_clone()?).stderr(Stdio::from(log));
+        let (child, _group) = crate::process::group::spawn(&mut command)
+            .map_err(|e| format!("cannot start {}: {e}", setup.host.display()))?;
+        (child, None)
+    };
+    let channel_env = channel.as_ref().map(|ch| ch.env());
     let started = Started {
         host: setup.models.host,
         issue: pick.issue,

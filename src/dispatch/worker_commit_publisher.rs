@@ -39,6 +39,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod receipts;
+use receipts::{discard_unpublished, read_receipts, save_receipt};
+
 const RECEIPTS_DIR: &str = "dispatch/worker-commit-receipts";
 const LOCKS_DIR: &str = "dispatch/publish-locks";
 const RECEIPT_VERSION: u32 = 1;
@@ -241,6 +244,7 @@ impl PublishResponse {
 /// races, publish-time revocation, and post-commit reconciliation failures.
 #[derive(Default)]
 pub(crate) struct PublishHooks<'a> {
+    pub(super) evidence: Option<&'a super::worker_commit_evidence::NativeEvidence>,
     pub(crate) before_update_ref: Option<&'a (dyn Fn(usize) + Sync)>,
     #[cfg(test)]
     pub(crate) after_ref: Option<&'a (dyn Fn() + Sync)>,
@@ -486,66 +490,6 @@ fn payload_digest(cleaned_message: &str, paths: &BTreeSet<String>) -> Result<Str
     Ok(sha256::hex(&sha256::digest(&bytes)))
 }
 
-fn read_receipts(state_dir: &Path, job_id: &str) -> Result<ReceiptFile, Error> {
-    let dir = state_dir.join(RECEIPTS_DIR);
-    let path = dir.join(format!("{job_id}.json"));
-    let Some(bytes) = local::read_private(&path, RECEIPT_FILE_LIMIT)? else {
-        return Ok(ReceiptFile::empty(job_id));
-    };
-    let parsed: ReceiptFile = serde_json::from_slice(&bytes).map_err(|e| {
-        format!(
-            "corrupt worker-commit receipt store {}: {e}",
-            path.display()
-        )
-    })?;
-    if parsed.version != RECEIPT_VERSION || parsed.job_id != job_id {
-        return Err(format!(
-            "worker-commit receipt store {} does not match job {job_id}",
-            path.display()
-        )
-        .into());
-    }
-    Ok(parsed)
-}
-
-fn save_receipt(state_dir: &Path, job_id: &str, record: ReceiptRecord) -> Result<(), Error> {
-    let dir = state_dir.join(RECEIPTS_DIR);
-    local::private_directory(&dir)?;
-    let mut store = read_receipts(state_dir, job_id)?;
-    if !store.receipts.contains_key(&record.request_id)
-        && store.receipts.len() >= MAX_RECEIPTS_PER_JOB
-    {
-        return Err(format!(
-            "worker-commit job {job_id} reached the limit of {MAX_RECEIPTS_PER_JOB} recorded requests"
-        )
-        .into());
-    }
-    store.receipts.insert(record.request_id.clone(), record);
-    write_receipts(&dir, job_id, &store)
-}
-
-fn write_receipts(dir: &Path, job_id: &str, store: &ReceiptFile) -> Result<(), Error> {
-    let mut bytes = serde_json::to_vec_pretty(store)?;
-    bytes.push(b'\n');
-    if bytes.len() as u64 > RECEIPT_FILE_LIMIT {
-        return Err("worker-commit receipt store exceeded size limit".into());
-    }
-    local::replace_private(dir, &format!("{job_id}.json"), &bytes)
-}
-
-fn discard_unpublished(
-    state_dir: &Path,
-    job_id: &str,
-    record: &ReceiptRecord,
-) -> Result<(), Error> {
-    let mut store = read_receipts(state_dir, job_id)?;
-    if store.receipts.get(&record.request_id) != Some(record) {
-        return Err("worker-commit intent changed before publication".into());
-    }
-    store.receipts.remove(&record.request_id);
-    write_receipts(&state_dir.join(RECEIPTS_DIR), job_id, &store)
-}
-
 fn request_reflog(job: &WorkerCommitJob, request_id: &str) -> String {
     let key = format!("{}\0{request_id}", job.job_id);
     let hash = sha256::hex(&sha256::digest(key.as_bytes()));
@@ -719,6 +663,13 @@ fn verify_live_authority(
     live_check: &dyn Fn() -> Result<(), Error>,
 ) -> Result<(), Error> {
     live_check()?;
+    let (git_dir, common_dir) = resolve_git_dirs(
+        &job.canonical_worktree_root,
+        Instant::now() + Duration::from_secs(5),
+    )?;
+    if git_dir != job.canonical_git_dir || common_dir != job.canonical_git_common_dir {
+        return Err("worker checkout no longer resolves to the enrolled Git directories".into());
+    }
     if crate::clock::now_ms() >= job.expires_at_ms {
         return Err("worker-commit job has expired; refusing commit".into());
     }
@@ -738,19 +689,7 @@ fn verify_live_authority(
     Ok(())
 }
 
-/// Runs the strict ADR 0062 unattended commit publisher for an enrolled job.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn publish(
-    state_dir: &Path,
-    job: &WorkerCommitJob,
-    input: &PublishInput,
-    live_check: &dyn Fn() -> Result<(), Error>,
-) -> PublishResponse {
-    publish_with_hooks(state_dir, job, input, live_check, &PublishHooks::default())
-}
-
-/// As [`publish`], with optional test hooks for deterministic race and
-/// failure testing.
+/// Runs the strict unattended publisher with the evidence supplied by the owner of the job.
 pub(crate) fn publish_with_hooks(
     state_dir: &Path,
     job: &WorkerCommitJob,
@@ -832,7 +771,19 @@ fn publish_locked(
     }
 
     let deadline = Instant::now() + PUBLISH_TIMEOUT;
-    let safe_prefix = build_safe_prefix(&job.canonical_worktree_root, deadline)?;
+    let mut safe_prefix = build_safe_prefix(&job.canonical_worktree_root, deadline)?;
+    safe_prefix.push(format!(
+        "--git-dir={}",
+        job.canonical_git_dir
+            .to_str()
+            .ok_or("invalid Git directory")?
+    ));
+    safe_prefix.push(format!(
+        "--work-tree={}",
+        job.canonical_worktree_root
+            .to_str()
+            .ok_or("invalid enrolled checkout")?
+    ));
     if let Err(error) = check_mandatory_hooks(&job.canonical_worktree_root, deadline) {
         return Ok(PublishResponse::refused(error.to_string()));
     }
@@ -900,7 +851,7 @@ fn plan_and_check_strict(
     deadline: Instant,
 ) -> Result<PlanOutcome, Error> {
     let root = &job.canonical_worktree_root;
-    let entries = journal::entries(state_dir, root);
+    let mut entries = journal::entries(state_dir, root);
     let mut files = diff_safe(root, safe_prefix, &[expected_head], &[], deadline)?;
     files.extend(untracked_safe(root, root, safe_prefix, &[], deadline)?);
     if !path_filter.is_empty() {
@@ -926,6 +877,29 @@ fn plan_and_check_strict(
         }
     }
 
+    if let Some(source) = hooks.evidence {
+        entries.retain(|entry| entry.session_id != job.session_id || entry.adopted_from.is_some());
+        for file in &files {
+            match source.observed_entry(
+                &job.session_id,
+                expected_head,
+                &file.path,
+                safe_prefix,
+                deadline,
+            ) {
+                Ok(Some(entry)) => entries.push(entry),
+                Ok(None) => {}
+                Err(err) => {
+                    return Ok(PlanOutcome::Early(PublishResponse::conflict(
+                        Vec::new(),
+                        Vec::new(),
+                        Some(err.to_string()),
+                        moved,
+                    )));
+                }
+            }
+        }
+    }
     let planned = plan_strict(&job.session_id, root, files, &entries, deadline);
     let left_paths: Vec<String> = planned.left.iter().map(|l| l.path.clone()).collect();
     if !planned.refused.is_empty() {
@@ -1262,6 +1236,7 @@ fn try_publish_once(
         &staged,
         cleaned_message,
         safe_prefix,
+        hooks.evidence,
         deadline,
     )? {
         Some(pair) => pair,
@@ -1426,6 +1401,7 @@ fn build_bound_commit(
     staged: &[(crate::ownership::commit::FileDiff, Choice)],
     cleaned_message: &str,
     safe_prefix: &[String],
+    evidence: Option<&super::worker_commit_evidence::NativeEvidence>,
     deadline: Instant,
 ) -> Result<Option<(String, String)>, Error> {
     let name = private_name();
@@ -1465,6 +1441,13 @@ fn build_bound_commit(
         return Ok(None);
     }
 
+    if let Some(evidence) = evidence {
+        let paths = staged
+            .iter()
+            .map(|(diff, _)| diff.path.clone())
+            .collect::<Vec<_>>();
+        evidence.verify_tree(expected_head, &proposed_tree, &paths, safe_prefix, deadline)?;
+    }
     {
         use std::io::Write as _;
         let mut msg = local::new_private_file(&message_file)

@@ -33,23 +33,7 @@ class Model(BaseHTTPRequestHandler):
             ).stdout
         tools = {(tool["type"], tool.get("name")) for tool in json.loads(data)["tools"]}
         self.server.requests += 1
-        if self.server.requests == 1:
-            item = {"id": "fc_fixture", "call_id": "patch_fixture", "status": "completed"}
-            if ("custom", "apply_patch") in tools:
-                item.update(type="custom_tool_call", name="apply_patch", input=self.server.patch)
-            else:
-                assert ("function", "exec_command") in tools
-                item.update(
-                    type="function_call", name="exec_command",
-                    arguments=json.dumps({"cmd": f"apply_patch <<'PATCH'\n{self.server.patch}\nPATCH"}),
-                )
-        else:
-            self.server.applied.set()
-            if not self.server.finish.wait(20):
-                self.send_error(503, "fixture turn timed out")
-                return
-            item = {"id": "msg_fixture", "type": "message", "role": "assistant",
-                    "content": [{"type": "output_text", "text": "Done."}]}
+        item = self.next_item(tools)
         response = {"id": f"response_{self.server.requests}"}
         events = [
             {"type": "response.created", "response": response},
@@ -64,6 +48,26 @@ class Model(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def next_item(self, tools):
+        if self.server.requests == 1:
+            item = {"id": "fc_fixture", "call_id": "patch_fixture", "status": "completed"}
+            if ("custom", "apply_patch") in tools:
+                item.update(type="custom_tool_call", name="apply_patch", input=self.server.patch)
+            else:
+                assert ("function", "exec_command") in tools
+                item.update(
+                    type="function_call", name="exec_command",
+                    arguments=json.dumps({"cmd": f"apply_patch <<'PATCH'\n{self.server.patch}\nPATCH"}),
+                )
+        else:
+            self.server.applied.set()
+            if not self.server.finish.wait(20):
+                self.send_error(503, "fixture turn timed out")
+                raise TimeoutError("fixture turn timed out")
+            item = {"id": "msg_fixture", "type": "message", "role": "assistant",
+                    "content": [{"type": "output_text", "text": "Done."}]}
+        return item
 
 
 def verify(process, root, old, new):
