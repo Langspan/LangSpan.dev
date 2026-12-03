@@ -12,6 +12,7 @@ use crate::{client, count, protocol::Request, value};
 
 mod mobile;
 mod replay;
+pub(crate) mod steps;
 pub(crate) mod terminal;
 use langspan_core::{Command, DashboardEvent, DashboardEvents, Outcome};
 use std::{
@@ -574,22 +575,36 @@ const LOG_DEADLINE: Duration = Duration::from_secs(10);
 /// `/api/value` (issue #669): the log read on from where the last request
 /// stopped, then the figures.
 fn value_reply(context: &Context) -> Reply {
-    let now_ms = crate::store::wall_now_ms();
-    let queue = crate::landing::queued_landings(&context.state_dir);
-    let sources = value::read(&context.sources, now_ms, queue);
     let Ok(mut log) = context.log.lock() else {
         return Reply::text(
             500,
             "the value view's log was poisoned; restart langspan dashboard",
         );
     };
+    json_reply(
+        200,
+        &value_answer(&context.state_dir, &context.sources, &mut log),
+    )
+}
+
+/// The Value figures now: the coordinator's log read on from where `log`
+/// stopped, for at most `LOG_DEADLINE`, then every source. The dashboard's
+/// `/api/value` and Live's Value section both answer with it.
+pub(crate) fn value_answer(
+    state_dir: &Path,
+    sources: &value::Sources,
+    log: &mut value::Log,
+) -> serde_json::Value {
+    let now_ms = crate::store::wall_now_ms();
+    let queue = crate::landing::queued_landings(state_dir);
+    let read = value::read(sources, now_ms, queue);
     let deadline = Instant::now() + LOG_DEADLINE;
-    let read = loop {
+    let folded = loop {
         let cmd = Command::Events {
             after: log.next,
             limit: 1000,
         };
-        match ask_coordinator(&context.state_dir, cmd) {
+        match ask_coordinator(state_dir, cmd) {
             Ok(Outcome::Events { events }) if events.is_empty() => break Ok(true),
             Ok(Outcome::Events { events }) => events.iter().for_each(|event| log.add(event)),
             Ok(_) => break Err(unexpected_outcome("events")),
@@ -599,10 +614,7 @@ fn value_reply(context: &Context) -> Reply {
             break Ok(false);
         }
     };
-    json_reply(
-        200,
-        &value::answer(read.map(|complete| (&mut *log, complete)), &sources, now_ms),
-    )
+    value::answer(folded.map(|complete| (log, complete)), &read, now_ms)
 }
 
 /// The coordinator's view through the ordinary socket client.

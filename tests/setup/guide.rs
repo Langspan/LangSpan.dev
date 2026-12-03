@@ -42,18 +42,18 @@ fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
     assert_eq!(
         intro
             .lines()
-            .filter(|line| line.chars().any(|c| ('\u{2800}'..='\u{28ff}').contains(&c)))
+            .filter(|line| line.chars().any(|c| "▀▄█".contains(c)))
             .count(),
-        7
+        10
     );
     assert_eq!(base.snapshot(), before);
 }
 
 #[test]
-fn a_monochrome_terminal_shows_the_weave_without_color_codes() {
+fn a_monochrome_terminal_shows_the_mark_without_color_codes() {
     let base = Base::new();
     let shown = guide(&base, "q\n", true);
-    assert!(shown.contains("⢀⣠⡄"), "{shown}");
+    assert!(shown.contains("▄▄██▀▄▄▄"), "{shown}");
     assert!(!shown.contains('\x1b'), "{shown}");
 }
 

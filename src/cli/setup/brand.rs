@@ -2,20 +2,6 @@
 use std::env;
 use std::io::{self, IsTerminal, Write};
 
-// The approved 64px SVG in docs/assets/brand/langspan-icon-dark.svg, sampled
-// on a 28 × 28 grid. Each Braille cell holds two columns and four rows.
-// Braces mark the coral ribbon, parentheses the slate ribbon. The outer ribbon
-// uses the terminal's foreground so the weave works on light and dark themes.
-const WEAVE: [&str; 7] = [
-    "      ⢀⣠⡄     ",
-    "  ⢀⣠⡴⢞⣫{⡵⢞}(⣫⠵⠂)  ",
-    " ⢰⡟{⣵⢾⣫}(⡵⢞⡫)⢥⣄⡀  ",
-    " ⠸⣧{⡻⢦⣅⡀⠈⢙⠳⣮}⢻⡆ ",
-    "   ⠙⢓(⣪⡵⢞){⣫⡷⢟}⣼⠇ ",
-    "  (⠠⢖⣫){⡵⢞}⣫⡵⠞⠋⠁  ",
-    "     ⠘⠋⠁      ",
-];
-
 pub(super) fn colors() -> bool {
     io::stdout().is_terminal()
         && env::var_os("NO_COLOR").is_none()
@@ -32,14 +18,44 @@ pub(super) fn unicode() -> bool {
         })
 }
 
-fn ribbons() -> (&'static str, &'static str) {
+/// The coral and slate escape sequences for a foreground and a background,
+/// at the colour depth the terminal says it has.
+fn ribbons() -> [(&'static str, &'static str); 2] {
     match env::var("COLORTERM").as_deref() {
-        Ok("truecolor" | "24bit") => ("\x1b[38;2;216;120;89m", "\x1b[38;2;161;161;170m"),
-        _ if env::var("TERM").is_ok_and(|term| term.contains("256color")) => {
-            ("\x1b[38;5;173m", "\x1b[38;5;248m")
-        }
-        _ => ("\x1b[33m", "\x1b[39m"),
+        Ok("truecolor" | "24bit") => [
+            ("\x1b[38;2;216;120;89m", "\x1b[48;2;216;120;89m"),
+            ("\x1b[38;2;161;161;170m", "\x1b[48;2;161;161;170m"),
+        ],
+        _ if env::var("TERM").is_ok_and(|term| term.contains("256color")) => [
+            ("\x1b[38;5;173m", "\x1b[48;5;173m"),
+            ("\x1b[38;5;248m", "\x1b[48;5;248m"),
+        ],
+        _ => [("\x1b[33m", "\x1b[43m"), ("\x1b[37m", "\x1b[47m")],
     }
+}
+
+/// The pixel mark's rows as terminal text, coloured when `color` is set.
+fn mark_rows(color: bool) -> Vec<String> {
+    use crate::cli::mark::{self, Ink};
+    let [coral, slate] = ribbons();
+    let code = |ink: Option<Ink>, background: bool| match ink {
+        Some(Ink::Coral) if background => coral.1,
+        Some(Ink::Coral) => coral.0,
+        Some(Ink::Slate) if background => slate.1,
+        Some(Ink::Slate) => slate.0,
+        _ => "",
+    };
+    mark::cells(color)
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|(glyph, fg, bg)| match (code(fg, false), code(bg, true)) {
+                    ("", "") => glyph.to_string(),
+                    (fg, bg) => format!("{fg}{bg}{glyph}\x1b[39;49m"),
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// A glyph and its ASCII stand-in, chosen once by locale. The word next to a
@@ -75,52 +91,55 @@ pub(super) fn heading(text: &str) {
     }
 }
 
-pub(super) fn intro() -> io::Result<()> {
+/// The pixel mark with the name and tagline beside it. `animate` draws it
+/// a row at a time, for the first run on this computer.
+pub(super) fn intro(animate: bool) -> io::Result<()> {
     if !unicode() || env::var("TERM").map_or(true, |term| term.is_empty() || term == "dumb") {
         heading("LangSpan setup");
         return Ok(());
     }
     let color = colors();
-    let (coral, slate) = if color { ribbons() } else { ("", "") };
-    let reset = if color { "\x1b[39m" } else { "" };
     let title = if color {
         "\x1b[1mLangSpan\x1b[0m"
     } else {
         "LangSpan"
     };
     let tagline = dim("The shipping layer for AI coding agents");
-    // Braille cells are one column each; pad shorter rows so the words align.
-    let visible = |row: &str| row.chars().filter(|c| !"{}()".contains(*c)).count();
-    let title_column = visible(WEAVE[WEAVE.len() / 2]);
-    let animate =
-        color && env::var_os("CI").is_none() && env::var_os("LANGSPAN_NO_ANIMATION").is_none();
+    let rows = mark_rows(color);
+    let middle = rows.len() / 2 - 1;
+    let animate = animate
+        && color
+        && env::var_os("CI").is_none()
+        && env::var_os("LANGSPAN_NO_ANIMATION").is_none();
     let mut out = io::stdout().lock();
     writeln!(out)?;
-    for (index, row) in WEAVE.into_iter().enumerate() {
-        let mark = row
-            .replace('{', coral)
-            .replace('(', slate)
-            .replace(['}', ')'], reset);
-        let pad = " ".repeat(title_column.saturating_sub(visible(row)));
-        if index == WEAVE.len() / 2 {
-            writeln!(out, "{mark}{pad}  {title}")?;
-        } else if index == WEAVE.len() / 2 + 1 {
-            writeln!(out, "{mark}{pad}  {tagline}")?;
+    for (index, row) in rows.iter().enumerate() {
+        if index == middle {
+            writeln!(out, "  {row}   {title}")?;
+        } else if index == middle + 1 {
+            writeln!(out, "  {row}   {tagline}")?;
         } else {
-            writeln!(out, "{}", mark.trim_end())?;
+            writeln!(out, "  {row}")?;
         }
-        if animate && index + 1 < WEAVE.len() {
+        if animate && index + 1 < rows.len() {
             out.flush()?;
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            std::thread::sleep(std::time::Duration::from_millis(45));
         }
     }
+    writeln!(out)?;
     Ok(())
+}
+
+/// Whether the terminal is tall enough to show the mark and still keep the
+/// guide's first step on screen.
+pub(super) fn room_for_mark() -> bool {
+    crossterm::terminal::size().is_ok_and(|(_, rows)| rows >= 30)
 }
 
 // Text labels carry the same information on a monochrome terminal.
 pub(super) fn primary(label: &str) -> String {
     if colors() {
-        format!("{}{label}\x1b[0m", ribbons().0)
+        format!("{}{label}\x1b[0m", ribbons()[0].0)
     } else {
         label.to_owned()
     }

@@ -10,10 +10,88 @@ browser check.
 
 ## Watch from a terminal
 
-Run `langspan live` in a terminal to inspect local agents, active edits, landing
-turns and recent activity. Use the arrow keys to select a row, Enter to inspect
-it, `/` to filter, `?` for keys and `q` to return to the shell. The screen
-reads the local coordinator directly. Use `langspan status --json` for scripts.
+Run `langspan live` in a terminal to watch the local coordinator: what needs
+you, each agent's work as it happens, the landing queue and the delivery
+figures. It reads the coordinator directly and needs no browser. Use
+`langspan status --json` for scripts.
+
+| Section | Key | What it shows |
+| --- | --- | --- |
+| Overview | `0` | A line of figures (writes held in the last 10 minutes, files being edited, landings queued, sessions working and a sparkline of their steps), then what needs you first: **Not coordinated**, refusals, the queue, holds, agents and recent activity. |
+| Refusals | `1` | Each refused write: the file, who was refused and who holds it. |
+| Queue | `2` | Landings waiting for their turn on the integration branch, and how long. |
+| Active holds | `3` | Files held for an edit not saved yet, by whom and for how long more. |
+| Agents | `4` | Each session: its host, state, branch and task line. |
+| Lanes | `5` | Each session's recent work on one row of time, as the web [Live view](#live) draws it (below). |
+| Workspaces | `6` | Each checkout and its branch. |
+| Activity | `7` | The newest 120 events in words, newest first, with their age. |
+| Value | `8` | The dashboard's [Value view](#value) for the repository you started Live in (below). |
+
+**Not coordinated** opens the Overview while there is a problem, with a `⚠`
+in the header: an agent host on this machine without LangSpan hooks, with
+the command that previews its install; a checkout whose hooks were turned
+away, with the `langspan workspace move` command that fixes it; or a
+workspace whose scan failed. `y` copies the command.
+
+**Lanes** gives each session one row, named by its branch or checkout, never
+its task line; sessions on one branch also carry their session, as the
+other sections name it. Each step is a mark: `●` edited, `○` read, `▪` ran a
+command, `▲` write held, `✓` saved, `↗` and `↘` a message sent and received.
+A line joins one session's steps, dotted after a pause of more than 30
+seconds. A held write draws `┆` through the lanes up to the session that
+held the file, marked `◆`. The selected lane's steps are listed below in
+words, newest first: "Write held", "Read again", "Saved after re-reading".
+The view shows the last 30 seconds, or 1, 2, 5, 15 or 60 minutes, the
+shortest that holds the work, until `+` or `-` chooses.
+
+**Value** has the same sections, charts and tables as the web view. It shows
+what each release delivered and the work waiting for one, DORA's four keys
+with a chart of each day against its target, the work mix against its
+target, the backlog, what LangSpan did between agents and the landing queue.
+Each chart says its least-squares trend in words. Tables, the charts by
+four-hour window and how each figure is measured stay folded until you press
+`t`; `[` and `]` move between sections. The figures are read when you open
+the section, again every minute while it is open, and when you press `r`.
+While Live runs, its log lines go to `live.log` in the state directory
+instead of the screen.
+
+| Key | Does |
+| --- | --- |
+| `Tab`, `←` `→`, `0`–`8` | Change section. |
+| `↑` `↓` or `j` `k`, `PgUp` `PgDn`, `g` `G` | Select a row or lane. |
+| `Enter` | Inspect it: when it happened, and what the coordinator knows about its file (holds, the agents who touched it, interface notices, refused edits, and messages and notes about it). Wide screens show the inspector beside the list. |
+| `y`, `Y` | Copy the selection's path, session or fix command, or everything the inspector shows, to the clipboard through the terminal (OSC 52; tmux needs `set-clipboard on`). |
+| `:` or `Ctrl-P` | Find any section, row, lane or action by typing a few of its letters. |
+| `/` | Filter the list as you type; `Esc` clears it. |
+| `p` or `Space` | Pause updates to read; again to catch up. The header counts the updates waiting. |
+| `?` | Show every key. `S` then opens setup and `W` the web dashboard. |
+| `q` or `Ctrl-C` | Quit. |
+
+The mouse works too: click a section, a row or a key at the bottom, click a
+selected row again to inspect it, and scroll with the wheel. `m` turns the
+mouse off so you can select text with a drag; most terminals also select
+while you hold Shift (Option in macOS Terminal and iTerm2).
+
+A new refusal or setup problem shows as a notice in the top right for six
+seconds and marks its section `•` until you open it; `Esc` dismisses
+notices. The window title counts the problems, the writes held in the last
+10 minutes and the sessions working, so a tab shows them while the window is
+behind others. When the coordinator stops answering, the header says since
+when and the lists dim until it answers again.
+
+Before the coordinator first answers, and while the Overview has nothing
+to show (no agents and nothing needing you), Live opens on a home screen:
+the LangSpan mark, drawn in half-block pixels, beside its name, version and
+tagline, with what to do next. Otherwise the header carries the name alone.
+Where the terminal shows 256 or more colours, the section list, the Now
+line, the inspector and anything opened over the screen are filled
+surfaces instead of boxes; the pane the keys move in has a warmer border;
+the selected row has a quiet background; and a lane with a step in the
+last 15 seconds has a soft sweep across its name. Colours follow what the terminal says it can show: `NO_COLOR` or
+`TERM=dumb` turns them off, `COLORTERM=truecolor` draws the brand colours,
+and 16-colour terminals keep their own theme's colours. Every colour comes
+with a mark or a word, so nothing depends on colour alone. Set
+`LANGSPAN_NO_ANIMATION` to stop changed rows flashing.
 
 ## Open the dashboard
 

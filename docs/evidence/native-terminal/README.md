@@ -60,6 +60,33 @@ per second. They are screen recordings of the real binary, not mock-ups:
   on it, and a third holds `b.txt`. The run moves through the overview,
   details, each section, a filter and the key list.
 
+[value.mp4](value.mp4) records Live's Value section (27 seconds, 8 frames per
+second, 120 × 34), a debug build on macOS arm64, 3 December 2026. It ran in a
+local clone of this repository with `origin/HEAD` at `main` and GitHub data
+on, read through the owner's own `gh` sign-in, so the releases, DORA keys,
+work mix and backlog are this repository's own on that day. The coordinator
+was new, fed the three Claude Code sessions of the Live recording, so
+Coordination shows one refused write. The run moves between sections with
+`]`, opens the tables and charts by window with `t`, goes back with `[` and
+opens the key list. One earlier attempt had GitHub answer late: the two
+GitHub keys then said "Not read: gh did not answer within 20 seconds" and the
+other sections still showed. No log line reached the screen in either run;
+they went to `live.log`.
+
+[live-redesign.mp4](live-redesign.mp4) records the redesigned Live (42
+seconds, 8 frames per second, 120 × 34), a debug build on macOS arm64, 3
+December 2026. Live opened first on a new coordinator; then three Claude
+Code sessions worked in one checkout through the real hook command, driven
+by a script: one held `src/retry.rs`, the second was refused on it, read it
+again after the first saved, and saved; the third edited `src/queue.rs`. The
+refusal arrives as a notice and marks Refusals unread. The run opens Lanes,
+inspects the second session's steps (Write held, Read again, Saved after
+re-reading), copies a path, switches section and opens a row with two
+mouse clicks, finds the Queue through the palette, pauses and resumes, and
+opens the key list. The copy went to a terminal emulator, which does not
+show the clipboard.
+
 The terminal was a pseudo-terminal replayed through the `pyte` emulator and
 rendered with Menlo. Dim text renders at full brightness in this renderer; real
-terminals dim it.
+terminals dim it. Its line spacing also leaves a gap between the rows of a
+chart's columns, which a terminal draws touching.

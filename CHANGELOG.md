@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.44.0](https://github.com/Langspan/LangSpan.dev/compare/v0.43.0...v0.44.0) (2026-12-03)
+
+
+### Features
+
+* **live:** a brand lockup at entry moments and a calmer working screen ([#1079](https://github.com/Langspan/LangSpan.dev/issues/1079)) ([35dddcc](https://github.com/Langspan/LangSpan.dev/commit/35dddcc5ecb9ff45485ad257d71ac2c99c27a44d))
+
+## [0.43.0](https://github.com/Langspan/LangSpan.dev/compare/v0.42.0...v0.43.0) (2026-12-03)
+
+
+### Features
+
+* **live:** a design sweep that brings the web dashboard's views to Live ([#1077](https://github.com/Langspan/LangSpan.dev/issues/1077)) ([533b0ec](https://github.com/Langspan/LangSpan.dev/commit/533b0ec9249189dd19bb30a4d9fe2ee064976cbb))
+
+## [0.42.0](https://github.com/Langspan/LangSpan.dev/compare/v0.41.0...v0.42.0) (2026-12-03)
+
+
+### Features
+
+* commit a hook's commands in one transaction ([#1066](https://github.com/Langspan/LangSpan.dev/issues/1066)) ([5c39643](https://github.com/Langspan/LangSpan.dev/commit/5c39643979a350325f6ae0cb4c87cdf18e333fb0))
+* **live:** a Value section at parity with the dashboard's Value view ([#1070](https://github.com/Langspan/LangSpan.dev/issues/1070)) ([452e5b4](https://github.com/Langspan/LangSpan.dev/commit/452e5b43cc108656e0c6bb264d528cebc2fae5e8))
+
+## [0.41.0](https://github.com/Langspan/LangSpan.dev/compare/v0.40.0...v0.41.0) (2026-12-03)
+
+
+### Features
+
+* land 24 change(s) from trunk ([#1068](https://github.com/Langspan/LangSpan.dev/issues/1068)) ([c2f2534](https://github.com/Langspan/LangSpan.dev/commit/c2f2534da7f43026f790ef70d2948693eab78311))
+
 ## [0.40.0](https://github.com/Langspan/LangSpan.dev/compare/v0.39.0...v0.40.0) (2026-12-03)
 
 
