@@ -6,8 +6,8 @@ These are real LangSpan defects and historical constraints chosen because earlie
 |---|---|---|
 | Performance | `fb4a60ac` → `a7e21f69` ([#97](https://github.com/Langspan/LangSpan.dev/issues/97)) | Growing closed admission history inflated ordinary status. Read actual status after zero, mixed and long histories. |
 | Concurrency | `d81865ed` → `7a20fbf2` ([#981](https://github.com/Langspan/LangSpan.dev/issues/981)) | Concurrent grants acknowledged successful writes that another writer replaced. Release 16 writers together, then read the durable grant set. |
-| Architecture | `e683d54d` → `93681a15` | Three modules had copies of date arithmetic. See the calendar control for the measured structure and preserved behavior. |
-| Flaky tests | `a78e7166` → `9246846d` ([#971](https://github.com/Langspan/LangSpan.dev/issues/971)) | Change attribution depended on when an index observation arrived relative to a live lease. The control reproduces the ordering with historical Rust source. |
+| Architecture | `e683d54d` → `93681a15` | The date and ISO-week reporting code duplicated the central calendar conversions. The [calendar control](calendar-and-renames.md) measures structure and preserved behavior. |
+| Flaky tests | `a78e7166` → `9246846d` ([#971](https://github.com/Langspan/LangSpan.dev/issues/971)) | Change attribution depended on when an index observation arrived relative to a live lease. The [rename control](calendar-and-renames.md) reproduces the ordering with historical Rust source. |
 | Delivery | `5a5593fc` → `58c97ba5` ([#1015](https://github.com/Langspan/LangSpan.dev/issues/1015)) | A failed hook write consumed an in-flight notice. Drive the real daemon and hook with a linked worktree, then retry in the same session. |
 | Terminal interaction | `19701ad0` → `256cdb0f` ([#1101](https://github.com/Langspan/LangSpan.dev/pull/1101)) | Closing the terminal could leave Live running. A real PTY disconnect tests exit; a normal interactive quit serves as a control. |
 
