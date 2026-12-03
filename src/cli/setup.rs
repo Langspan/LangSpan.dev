@@ -1134,6 +1134,10 @@ fn confirmed(
                 user_install(true, &mut options.clone(), Mode::Brief)?;
             }
             "" | "y" | "yes" => return Ok(true),
+            "n" | "no" | "q" => return Ok(false),
+            _ if options.is_some() => {
+                eprintln!("Enter y to apply, n to cancel, or f to list files.")
+            }
             _ => return Ok(false),
         }
     }

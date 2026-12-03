@@ -61,10 +61,12 @@ fn a_monochrome_terminal_shows_the_weave_without_color_codes() {
 fn the_file_list_expands_before_approval_and_cancel_writes_nothing() {
     let base = Base::new();
     let before = base.snapshot();
-    let shown = guide(&base, "\nf\nn\n", true);
+    let shown = guide(&base, "\nyesx\nf\nn\n", true);
     let (summary, details) = shown.split_once("(f lists files)").expect(&shown);
     assert!(summary.contains("Claude Code task skill files"));
     assert!(!summary.contains("langspan-recover/SKILL.md"));
+    assert!(details.contains("Enter y to apply, n to cancel, or f to list files."));
+    assert_eq!(shown.matches("Apply these changes?").count(), 3);
     assert!(details.contains("langspan-recover/SKILL.md"));
     assert!(details.contains("Apply these changes?"));
     assert_eq!(base.snapshot(), before);
