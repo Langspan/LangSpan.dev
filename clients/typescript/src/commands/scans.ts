@@ -31,6 +31,7 @@ export interface ObserveCheckoutRunCommand {
   to_head: string | null;
   ran_ms: number;
   finished_ago_ms?: number;
+  finished_clock_ms?: number;
   files_unchanged?: boolean;
 }
 

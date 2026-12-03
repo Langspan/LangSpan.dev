@@ -720,6 +720,7 @@ pub(crate) fn decide_observe_checkout_run(
     to_head: &Option<String>,
     ran_ms: &u64,
     finished_ago_ms: &u64,
+    finished_clock_ms: &Option<u64>,
     files_unchanged: &bool,
     request_id: &str,
     now_ms: u64,
@@ -730,11 +731,24 @@ pub(crate) fn decide_observe_checkout_run(
             "A checkout run names a registered session; register it first",
         ));
     };
-    // When the command ran, not when its report arrived: a
-    // redelivered report credits no later change. Placed back from
-    // the daemon's own now by durations, so never after it; a run
-    // two hours at most, a shell call's lifetime.
-    let finished_ms = now_ms.saturating_sub(*finished_ago_ms);
+    // The sender and local coordinator read the same monotonic clock. The
+    // age at send still works with an older hook or daemon.
+    let finished_ms = match *finished_clock_ms {
+        Some(finish) => {
+            if finish
+                .checked_add(*finished_ago_ms)
+                .is_none_or(|sent| sent > now_ms)
+                || finish < (*ran_ms).min(MAX_CHECKOUT_RUN_MS)
+            {
+                return Err(error(
+                    "invalid_checkout_window",
+                    "A checkout run must start after boot and finish before its report is sent; check the local clock readings",
+                ));
+            }
+            finish
+        }
+        None => now_ms.saturating_sub(*finished_ago_ms),
+    };
     let run = CheckoutRun {
         run_id: request_id.into(),
         workspace_id: session.workspace_id.clone(),

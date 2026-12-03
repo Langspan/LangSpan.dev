@@ -650,6 +650,8 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     let first = w.shell_hook(ALICE, "alice-merge", command, "PostToolUse");
     fs::rename(&aside, &socket).unwrap();
     assert_eq!(first.coverage, "unavailable", "{first:?}");
+    let ids = langspan::hook::identities_for("claude-code", ALICE, "alice-merge");
+    let source_run = langspan::shell::load(&w.state_dir(), &ids.operation_id).unwrap();
     let ran = started.elapsed();
     let reported = Instant::now();
 
@@ -685,6 +687,8 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
         run.started_ms <= merged.at_ms && merged.at_ms <= run.finished_ms,
         "the run's window holds the scan's observation: {run:?} {merged:?}"
     );
+    assert_eq!(Some(run.started_ms), source_run.started_clock_ms);
+    assert_eq!(Some(run.finished_ms), source_run.finished_clock_ms);
     let own = post.context.unwrap_or_default();
     assert!(!own.contains("The checkout changed"), "{own}");
     let prompt = w.prompt(ALICE);
@@ -709,6 +713,7 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
                 to_head: run.to_head.clone(),
                 ran_ms: 10,
                 finished_ago_ms: ago,
+                finished_clock_ms: None,
                 files_unchanged: run.files_unchanged,
             },
         )
