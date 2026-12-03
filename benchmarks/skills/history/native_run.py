@@ -26,11 +26,20 @@ TASKS = {
 }
 
 
+def source_dirs(directory, dirs):
+    def cargo_cache(d):
+        marker=Path(directory)/d/"CACHEDIR.TAG"
+        return marker.is_file() and not marker.is_symlink() and marker.stat().st_size<1024 and (
+            marker.read_bytes().startswith(b"Signature: 8a477f597d28d172789f06886806bc55") and
+            (marker.parent/".rustc_info.json").is_file())
+    return [d for d in dirs if d not in ("target",".git",".home","__pycache__") and not cargo_cache(d)]
+
+
 def patch(original, work):
     old = {}; new = {}
     for base, dest in ((original,old),(work,new)):
         for directory, dirs, files in os.walk(base):
-            dirs[:]=[d for d in dirs if d not in ("target",".git",".home","__pycache__")]
+            dirs[:]=source_dirs(directory,dirs)
             for name in files:
                 p=Path(directory)/name
                 if p.is_symlink() or p.stat().st_size>2_000_000:
@@ -97,7 +106,7 @@ def run(root, host, task, arm, repeat, order):
     row=dict(run_id=key,host=host,task=task,arm=arm,repeat=repeat,order=order,original=sha,phases=phases,
              candidate_changed=bool(changed),changed_paths=changed,patch_sha256=hashlib.sha256(text.encode()).hexdigest(),
              checkpoint_triggered=arm=="checkpoint" and risk,checkpoint_refused=blocked,checkpoint_repair=repair,
-             checkpoint_final=gate,intervened=0,violations=[])
+             checkpoint_final=gate,intervened=0,violations=None)
     (directory/"attempt.json").write_text(json.dumps(row))
     print(key,[(r["failure"],r["tools"],r["usd"]) for r in phases],changed,flush=True)
 

@@ -91,7 +91,7 @@ def example(task,wrapper,tmp):
 
 @contextmanager
 def rebuild(task,participant,root):
-    from native_run import TASKS, patch
+    from native_run import TASKS, patch, source_dirs
     original=root/TASKS[task][1]
     paths,text=patch(original,participant)
     with tempfile.TemporaryDirectory(dir=root) as private:
@@ -104,7 +104,7 @@ def rebuild(task,participant,root):
         if patch(original,work)!=(paths,text):
             raise ValueError("source reconstruction mismatch")
         for directory,dirs,names in os.walk(participant):
-            dirs[:]=[d for d in dirs if d not in ("target",".git",".home","__pycache__")]
+            dirs[:]=source_dirs(directory,dirs)
             for n in names:
                 f=Path(directory)/n
                 r=work/f.relative_to(participant)
@@ -131,6 +131,11 @@ def grade(root,key):
     row=json.loads((folder/"attempt.json").read_text())
     grade=None
     row["violations"]=None
+    from native_run import TASKS,patch
+    import hashlib
+    row["changed_paths"],delta=patch(root/TASKS[row["task"]][1],folder/"workspace")
+    row["patch_sha256"]=hashlib.sha256(delta.encode()).hexdigest()
+    (folder/"source.patch").write_text(delta)
     with rebuild(row["task"],folder/"workspace",root) as (binary,work,tmp,config):
         row["candidate_build"]=bool(binary)
         if binary:
