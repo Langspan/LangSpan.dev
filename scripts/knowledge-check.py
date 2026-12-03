@@ -159,6 +159,7 @@ def run(root, write):
     principles = table(catalog, "## Principles")
     seen_ids, seen_names = set(), set()
     by_id = {}
+    retired = {}
     for cells in principles:
         if len(cells) != 4:
             errors.append(f"{CATALOG}: a principle row needs 4 cells: {cells}")
@@ -172,7 +173,8 @@ def run(root, write):
             errors.append(f"{CATALOG}: duplicate principle name {name!r}")
         seen_ids.add(pid)
         seen_names.add(name)
-        if defined.startswith("Superseded by"):
+        if defined.startswith("Superseded by "):
+            retired[pid] = defined[len("Superseded by "):].strip()
             continue
         if pid not in examples:
             errors.append(f"{EXAMPLES}: {pid} needs a good and a bad example")
@@ -195,8 +197,17 @@ def run(root, write):
             errors.append(f"{CATALOG}: {pid} cites {source}, which isn't in {SOURCES}")
         by_id[pid] = {"name": name, "page": rel, "anchor": anchor, "source": source}
 
+    for pid in retired:
+        visited = set()
+        target = pid
+        while target in retired and target not in visited:
+            visited.add(target)
+            target = retired[target]
+        if target not in by_id:
+            errors.append(f"{CATALOG}: {pid} replacement chain must end at an active principle, got {target}")
+
     for pid in REQUIRED:
-        if pid not in by_id:
+        if pid not in seen_ids:
             errors.append(f"{CATALOG}: principle {pid} disappeared; mark it superseded instead")
 
     skill_rows = table(catalog, "## Skills")
@@ -249,7 +260,7 @@ def run(root, write):
             if tpath and not os.path.exists(os.path.join(os.path.dirname(path), tpath)):
                 errors.append(f"{rel}: broken link {target}")
         named = ids_in(body)
-        for pid in sorted(named - set(by_id)):
+        for pid in sorted(named - seen_ids):
             errors.append(f"{rel}: names {pid}, which isn't in the catalog")
         for pid in named & set(by_id):
             carried[pid].append(name)
@@ -286,6 +297,8 @@ def run(root, write):
             if skill not in present:
                 errors.append(f"{CASES}: {cid} names a missing skill {skill}")
         for pid in case.get("principles", []):
+            if pid in retired:
+                continue
             if pid not in by_id:
                 errors.append(f"{CASES}: {cid} names {pid}, which isn't in the catalog")
             elif case["kind"] == "behavior":
