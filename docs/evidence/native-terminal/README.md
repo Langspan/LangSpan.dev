@@ -60,14 +60,20 @@ per second. They are screen recordings of the real binary, not mock-ups:
   on it, and a third holds `b.txt`. The run moves through the overview,
   details, each section, a filter and the key list.
 
-[value.mp4](value.mp4) records Live's Value section (16 seconds, 8 frames per
+[value.mp4](value.mp4) records Live's Value section (27 seconds, 8 frames per
 second, 120 × 34), a debug build on macOS arm64, 3 December 2026. It ran in a
-local clone of this repository with `origin/HEAD` at `main`, so the releases,
-DORA keys and work mix are this repository's own history on that day, against
-a new coordinator with no agent events, so Coordination shows no value yet.
-GitHub data was off. The run opens Value with `7`, scrolls, opens the key list
-and returns to the overview.
+local clone of this repository with `origin/HEAD` at `main` and GitHub data
+on, read through the owner's own `gh` sign-in, so the releases, DORA keys,
+work mix and backlog are this repository's own on that day. The coordinator
+was new, fed the three Claude Code sessions of the Live recording, so
+Coordination shows one refused write. The run moves between sections with
+`]`, opens the tables and charts by window with `t`, goes back with `[` and
+opens the key list. One earlier attempt had GitHub answer late: the two
+GitHub keys then said "Not read: gh did not answer within 20 seconds" and the
+other sections still showed. No log line reached the screen in either run;
+they went to `live.log`.
 
 The terminal was a pseudo-terminal replayed through the `pyte` emulator and
 rendered with Menlo. Dim text renders at full brightness in this renderer; real
-terminals dim it.
+terminals dim it. Its line spacing also leaves a gap between the rows of a
+chart's columns, which a terminal draws touching.

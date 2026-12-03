@@ -1314,7 +1314,12 @@ the same coordinator command, Git runner, transcript reader and `gh` runner
 under the controls below, looked up on that process's `PATH`. It reads only
 while the section is open: once on opening, every minute after and on `r`.
 It draws counts, times, tags and the turn-on command as terminal text, from
-the same answer the page receives.
+the same answer the page receives, with control characters removed. On
+Unix, while Live's screen is up, its standard error, and with it each `gh api` call's
+log line and anything a child writes there, goes to `live.log` in the state
+directory: opened owner-only (`0600`) without following a link and emptied
+by each run, so the calls stay recorded and never draw over the screen. On
+Windows they stay on standard error.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
