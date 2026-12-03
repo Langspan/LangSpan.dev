@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.1](https://github.com/Langspan/LangSpan.dev/compare/v0.44.0...v0.44.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **bench:** hold the stand-in write until its peer meets it ([#1087](https://github.com/Langspan/LangSpan.dev/issues/1087)) ([9498551](https://github.com/Langspan/LangSpan.dev/commit/94985513e47323a7f1dbe6510edf54c42dc19447)), closes [#1085](https://github.com/Langspan/LangSpan.dev/issues/1085)
+
 ## [0.44.0](https://github.com/Langspan/LangSpan.dev/compare/v0.43.0...v0.44.0) (2026-12-03)
 
 
