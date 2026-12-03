@@ -50,6 +50,25 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 
 A reviewer checks whether a new viewer can explain what happened, why it mattered and which evidence supports the ending. Label simulated inputs. [Tuan Le’s original framework](https://x.com/tuanle/status/2127094045239566601).
 
+## Verification integrity
+
+The implementing agent cannot decide alone what counts as correct. Before a rewrite, record the baseline revision, supported behavior, workloads and acceptance criteria. The objective is to make a substantial rewrite independently verifiable while people concentrate on the contracts and remaining risks.
+
+| Principle | What to do and what the reviewer checks | Evidence to inspect |
+| --- | --- | --- |
+| Independent test oracle | Derive expected results from a reviewed contract, retained observations or a separately implemented reference. Record who established the expectation and at which revision. | Convention: a reviewer traces the expectation to a source independent of the candidate. |
+| Characterization testing | Capture externally visible results on the unchanged revision before refactoring or optimizing. Identify known defects separately so a recorded bug cannot silently become a requirement. | Replay the recorded baseline with `crates/langspan-core/tests/replay.rs` for core state changes. |
+| Differential testing | Replay identical inputs, clocks, seeds and schedules against baseline and candidate. Retain both outputs and explain each difference before acceptance. | Compare ordered decisions using `crates/langspan-core/tests/decision_golden.rs`. |
+| Property-based testing | Generate inputs and interleavings for a stated invariant. Record the generator, seed, schedule bound, case count and minimized counterexample so someone else can replay it. | Replay minimized inputs with their original generator in `tests/parser_properties.rs` for parser changes. |
+| Mutation testing | Inject a representative wrong decision or state transition. Confirm that the intended assertion fails for that defect. Record surviving and equivalent mutants separately. | Convention: a reviewer checks the mutant changes the intended behavior and reproduces the failing assertion. |
+| Test integrity | Preserve assertions, cases, expected values, failure reporting and the set of checks that actually run. Reject changes that weaken or suppress a check to turn a failing result green. | Convention: a reviewer checks disputed assertion changes against the authorized contract and the old failing input. |
+| Oracle independence | Identify shared parsers, transition code and assumptions. Two agreeing implementations can share a defect. Challenge agreement with a hand-derived vector or independently observed outcome. | Convention: a reviewer traces common dependencies and chooses an observation outside them. |
+| Continuous regression detection | Compare successive candidate trees with retained correctness and performance baselines under the same conditions. Keep failures, timeouts and sample counts alongside timing distributions. | For storage correctness, rerun `tests/store_invariants.rs` alongside the retained workload. |
+| Disposable implementations | Discard a candidate that misses correctness, performance or complexity criteria after the agreed budget. Keep its evidence and counterexamples for the next attempt. | Convention: the reviewer weighs complexity against the stated budget and inspects the recorded rejection. |
+| Protected acceptance criteria | Version behavioral contracts and their reference evidence. An authorized reviewer independent of the implementer must approve a change to either and explain the intended difference. | Convention: a maintainer verifies the reviewer’s authority, independence and approved revision. |
+
+For a large rewrite, aim to exercise millions of relevant inputs and schedules within the authorized budget. Report actual counts, bounds and coverage. Retain every distinct counterexample and its replay input. Track defects that escape to integration or release alongside the versions and workloads examined. Accept a candidate when it meets the frozen contract and demonstrates the intended improvement.
+
 ## Standards are enforced in CI
 
 A rule that matters has a check: a test, a lint or a script that CI runs. A
