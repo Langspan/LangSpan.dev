@@ -23,10 +23,7 @@ pub(super) fn offer_dashboard(home: &UserHome, state: &Path) -> Result<(), crate
     }
     // Replace the wizard so Live owns this terminal and Ctrl-C.
     let mut command = Command::new(std::env::current_exe()?);
-    command
-        .arg("--state-dir")
-        .arg(state)
-        .arg("live");
+    command.arg("--state-dir").arg(state).arg("live");
     if home.explicit() {
         command
             .env("HOME", &home.home)
