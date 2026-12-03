@@ -193,10 +193,26 @@ impl View {
         }
     }
 
+    /// Nothing to show yet: no agents and nothing needing attention. The
+    /// Overview is then a home screen, and its activity only the
+    /// coordinator's own start.
+    fn quiet(&self) -> bool {
+        self.data.as_ref().is_some_and(|d| {
+            d.attention.is_empty()
+                && d.blocked_writes.is_empty()
+                && d.landing_queue.is_empty()
+                && d.held_writes.is_empty()
+                && d.agents.is_empty()
+        })
+    }
+
     fn rows(&self) -> Vec<(usize, &Row)> {
         let Some(data) = &self.data else {
             return Vec::new();
         };
+        if self.section == 0 && self.quiet() {
+            return Vec::new();
+        }
         let needle = self.filter.to_lowercase();
         let mut result = Vec::new();
         for (section, limit) in OVERVIEW {
@@ -883,7 +899,9 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let (depth, light) = theme::detect(|name| std::env::var(name).ok());
     let animate =
         depth != theme::Depth::None && std::env::var_os("LANGSPAN_NO_ANIMATION").is_none();
-    let mut view = View::new(Tones::new(depth, light), animate);
+    let mut tones = Tones::new(depth, light);
+    tones.blend &= animate;
+    let mut view = View::new(tones, animate);
     refresh.send(())?;
     let mut next = None;
     let mut title = String::new();
