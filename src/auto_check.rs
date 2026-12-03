@@ -23,6 +23,8 @@
 //! state owner as a request, like any client's.
 
 mod build_errors;
+mod timing;
+pub use timing::Timing;
 
 use crate::{integrate, registration::Registration, test_output};
 use langspan_core::{
@@ -143,16 +145,6 @@ impl Drop for Entered {
     fn drop(&mut self) {
         self.runs.lock().remove(&self.run);
     }
-}
-
-/// The daemon's timing for automatic checks (`config.json`).
-#[derive(Debug, Clone, Copy)]
-pub struct Timing {
-    /// Quiet time after a session's last batch before a check starts.
-    pub debounce: Duration,
-    /// A failing run that took at most this long is run once more on the
-    /// same tree; zero runs nothing again.
-    pub rerun_max: Duration,
 }
 
 pub enum Message {
@@ -389,30 +381,10 @@ pub fn worker(
     sender: mpsc::SyncSender<Message>,
     messages: mpsc::Receiver<Message>,
     timing: Timing,
-    #[cfg(debug_assertions)] fixture_clock: Option<std::path::PathBuf>,
     writes: WriteCounts,
     runs: Runs,
     record: impl Fn(Option<&Registration>, String, Command) -> Option<Outcome>,
 ) {
-    let debounce = timing.debounce;
-    // The native burst fixture controls only the debounce clock of its own debug daemon.
-    // Process deadlines, Git, hooks and checks still run against the real clock.
-    #[cfg(debug_assertions)]
-    let fixture = fixture_clock.map(|path| (path, Instant::now()));
-    let clock = || {
-        #[cfg(debug_assertions)]
-        if let Some((path, start)) = &fixture
-            && let Ok(Some(bytes)) = crate::local::read_private(path, 20)
-            && let Ok(text) = std::str::from_utf8(&bytes)
-            && let Ok(ms) = text.parse::<u64>()
-            && let Some(tick) = start.checked_add(Duration::from_millis(ms))
-        {
-            return tick;
-        }
-        Instant::now()
-    };
-    #[cfg(debug_assertions)]
-    let mut batches_seen = 0_u64;
     let mut workspaces = BTreeMap::<String, Workspace>::new();
     let mut next_run = 0_u64;
     loop {
@@ -421,7 +393,7 @@ pub fn worker(
             .filter_map(|workspace| workspace.due)
             .min()
             .map_or(Duration::from_secs(1), |due| {
-                due.saturating_duration_since(clock())
+                due.saturating_duration_since(timing.now())
             });
         match messages.recv_timeout(wait) {
             Ok(Message::Wrote {
@@ -431,24 +403,9 @@ pub fn worker(
                 index_scanned,
             }) => {
                 let workspace = workspaces.entry(check.workspace_id.clone()).or_default();
-                if workspace
-                    .check
-                    .as_ref()
-                    .is_some_and(|(current, _)| *current != check)
-                {
-                    workspace.cancel();
-                }
-                workspace.check = Some((check, of));
-                workspace.index_scanned = index_scanned;
-                if let Some(running) = &mut workspace.running {
-                    running.not_covered_yet(&session_id);
-                }
-                workspace.waiting.insert(session_id);
-                workspace.debounce(clock(), debounce);
-                #[cfg(debug_assertions)]
-                if fixture.is_some() {
-                    batches_seen += 1;
-                }
+                workspace.wrote(check, of, session_id, index_scanned);
+                workspace.debounce(timing.now(), timing.debounce);
+                timing.batch_seen();
             }
             Ok(Message::Interface {
                 workspace_id,
@@ -471,7 +428,7 @@ pub fn worker(
                 // wider check on that tree; one found while a check runs, or
                 // before its writes' boundary, waits for that check.
                 if workspace.running.is_none() {
-                    workspace.debounce(clock(), debounce);
+                    workspace.debounce(timing.now(), timing.debounce);
                 }
             }
             Ok(Message::Off { workspace_id }) => {
@@ -512,7 +469,7 @@ pub fn worker(
                         let newer = !late.is_empty();
                         if newer {
                             workspace.waiting.extend(late);
-                            workspace.due.get_or_insert_with(clock);
+                            workspace.due.get_or_insert_with(|| timing.now());
                         }
                         let index_incomplete = match &running.kind {
                             Kind::Regular => {
@@ -546,7 +503,7 @@ pub fn worker(
                             && !workspace.pending.is_empty()
                             && workspace.last_regular.is_some()
                         {
-                            workspace.due.get_or_insert_with(clock);
+                            workspace.due.get_or_insert_with(|| timing.now());
                         }
                     }
                     // A session's new writes are checked on the new tree;
@@ -557,11 +514,11 @@ pub fn worker(
                         if running.wrote_meanwhile() || !workspace.waiting.is_empty() =>
                     {
                         workspace.waiting.extend(running.sessions.into_keys());
-                        workspace.due.get_or_insert_with(clock);
+                        workspace.due.get_or_insert_with(|| timing.now());
                     }
                     Ended::Moved => {
                         workspace.waiting.extend(running.sessions.into_keys());
-                        workspace.due.get_or_insert_with(clock);
+                        workspace.due.get_or_insert_with(|| timing.now());
                     }
                     // No session wrote: the command itself, or something
                     // outside any session, changed the tree. Its result is
@@ -583,7 +540,7 @@ pub fn worker(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-        let now = clock();
+        let now = timing.now();
         for (workspace_id, workspace) in &mut workspaces {
             if workspace.due.is_none_or(|due| due > now) {
                 continue;
@@ -689,18 +646,7 @@ pub fn worker(
             workspace.due = None;
             workspace.first = None;
         }
-        #[cfg(debug_assertions)]
-        if let Some((path, start)) = &fixture {
-            let tick = now.duration_since(*start).as_millis();
-            let checkpoint = format!("{tick} {batches_seen} {next_run}");
-            if let Err(error) = crate::local::replace_file(
-                &path.with_extension("seen"),
-                checkpoint.as_bytes(),
-                false,
-            ) {
-                log("test_clock_checkpoint_failed", "", &error.to_string());
-            }
-        }
+        timing.checkpoint(now, next_run);
     }
 }
 
@@ -737,6 +683,28 @@ fn still_enabled(
 }
 
 impl Workspace {
+    fn wrote(
+        &mut self,
+        check: AutoCheck,
+        of: Registration,
+        session_id: String,
+        index_scanned: bool,
+    ) {
+        if self
+            .check
+            .as_ref()
+            .is_some_and(|(current, _)| *current != check)
+        {
+            self.cancel();
+        }
+        self.check = Some((check, of));
+        self.index_scanned = index_scanned;
+        if let Some(running) = &mut self.running {
+            running.not_covered_yet(&session_id);
+        }
+        self.waiting.insert(session_id);
+    }
+
     fn cancel(&mut self) {
         if let Some(running) = &self.running {
             running.cancel.store(true, Ordering::SeqCst);

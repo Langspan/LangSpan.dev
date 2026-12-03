@@ -577,14 +577,11 @@ mod unix {
             let check_sender = check_sender.clone();
             let write_counts = write_counts.clone();
             let check_runs = check_runs.clone();
-            #[cfg(debug_assertions)]
-            let fixture_clock = (std::env::var_os("LANGSPAN_TEST_AUTO_CHECK_CLOCK").as_deref()
-                == Some(std::ffi::OsStr::new("1")))
-            .then(|| state_dir.join("debounce-clock"));
-            let timing = auto_check::Timing {
-                debounce: Duration::from_millis(config.auto_check_debounce_ms),
-                rerun_max: Duration::from_secs(config.flaky_rerun_max_s),
-            };
+            let timing = auto_check::Timing::new(
+                &state_dir,
+                config.auto_check_debounce_ms,
+                config.flaky_rerun_max_s,
+            );
             std::thread::Builder::new()
                 .name("langspan-auto-checks".into())
                 .spawn(move || {
@@ -592,8 +589,6 @@ mod unix {
                         check_sender,
                         check_receiver,
                         timing,
-                        #[cfg(debug_assertions)]
-                        fixture_clock,
                         write_counts,
                         check_runs,
                         |of: Option<&Registration>, id, command| {
