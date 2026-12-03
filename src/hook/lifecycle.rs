@@ -207,7 +207,7 @@ pub fn lifecycle_parsed(
 /// less than the whole limit, the briefing is first looked at without
 /// delivery and delivered only if it fits `room`; otherwise nothing is
 /// delivered, and its messages and check results wait for the next event.
-pub fn lifecycle_resolved(
+fn lifecycle_resolved(
     source: &str,
     host_session: &str,
     kind: LifecycleKind,
@@ -233,15 +233,21 @@ pub fn lifecycle_resolved(
     )
 }
 
-/// Runs a lifecycle event across several already-resolved workspaces on one
-/// shared hook batch so all folders commit together in at most one durable
-/// pre-output transaction (issue #963).
+/// One part of a host event. A single hook can cover several workspaces or
+/// carry both session start and a prompt for the same workspace.
+pub(crate) struct ResolvedLifecycle<'a> {
+    pub(crate) config: Config,
+    pub(crate) session: String,
+    pub(crate) kind: LifecycleKind,
+    pub(crate) event_id: Option<&'a str>,
+}
+
+/// Commit all parts of one host event together before returning its output.
 pub(crate) fn lifecycle_many(
     source: &str,
-    kind: &LifecycleKind,
     event_name: &str,
     deadline: Instant,
-    entries: Vec<Result<(Config, String), Reply>>,
+    entries: Vec<Result<ResolvedLifecycle<'_>, Reply>>,
     measure: impl Fn(&Reply) -> Option<usize>,
 ) -> Vec<Reply> {
     let slot = BatchSlot::default();
@@ -254,17 +260,19 @@ pub(crate) fn lifecycle_many(
                 replies.push(reply);
                 staged.push(false);
             }
-            Ok((resolved, host_session)) => {
+            Ok(entry) => {
                 let separator = if used == 0 { 0 } else { 2 };
-                let reply = if !valid_host_id(&host_session) {
+                let reply = if !valid_host_id(&entry.session) {
                     no_session_identity()
                 } else {
+                    let event_id = prompt_event_id(entry.event_id)
+                        .filter(|_| matches!(entry.kind, LifecycleKind::Prompt { .. }));
                     lifecycle(
                         source,
-                        &host_session,
-                        kind.clone(),
-                        (event_name, None, true),
-                        &resolved,
+                        &entry.session,
+                        entry.kind,
+                        (event_name, event_id, true),
+                        &entry.config,
                         deadline,
                         BRIEFING_LIMIT.saturating_sub(used + separator),
                         Some(&slot),

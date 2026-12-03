@@ -16,7 +16,7 @@
 
 use crate::antigravity::{context, joined};
 use crate::cursor::host_id;
-use crate::hook::{self, BRIEFING_LIMIT, Operation};
+use crate::hook::{self, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
 use crate::ids::file_key;
 use crate::input::read_event;
@@ -286,39 +286,33 @@ fn turn(event: &HostEvent, session: &str, config: &Config, deadline: Instant) ->
         Err(reply) => return reply,
     };
     let extra = event.extra.as_ref();
-    let mut replies = Vec::new();
-    let mut used = 0;
+    let mut entries = Vec::new();
     if extra.and_then(|extra| extra.is_first_turn) == Some(true) {
-        let start = hook::lifecycle_resolved(
-            SOURCE,
-            session,
-            LifecycleKind::Start,
-            ("pre_llm_call", None),
-            &config,
-            deadline,
-            BRIEFING_LIMIT,
-        );
-        used = context(&start).map_or(0, |text| text.len() + 2);
-        replies.push(start);
+        entries.push(Ok(hook::ResolvedLifecycle {
+            config: config.clone(),
+            session: session.to_owned(),
+            kind: LifecycleKind::Start,
+            event_id: None,
+        }));
     }
     // A multimodal turn's parts are not read.
     let prompt = extra
         .and_then(|extra| extra.user_message.as_ref())
         .and_then(Value::as_str)
         .map(str::to_owned);
-    replies.push(hook::lifecycle_resolved(
+    entries.push(Ok(hook::ResolvedLifecycle {
+        config,
+        session: session.to_owned(),
+        kind: LifecycleKind::Prompt { prompt },
+        event_id: extra.and_then(|extra| extra.turn_id.as_deref()),
+    }));
+    joined(hook::lifecycle_many(
         SOURCE,
-        session,
-        LifecycleKind::Prompt { prompt },
-        (
-            "pre_llm_call",
-            extra.and_then(|extra| extra.turn_id.as_deref()),
-        ),
-        &config,
+        "pre_llm_call",
         deadline,
-        BRIEFING_LIMIT.saturating_sub(used),
-    ));
-    joined(replies)
+        entries,
+        |reply| context(reply).map(|text| text.len()),
+    ))
 }
 
 /// Rewrite the shared reply in the host's fields: a denial as a block, and

@@ -199,11 +199,21 @@ impl World {
     }
 
     fn claude_hook_with(&self, scope: &[&str], payload: &Value) -> (String, String, i32) {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let mut command = self.hook_command("claude-code");
+        Self::hook_output(command.args(scope), payload)
+    }
+
+    fn hook_command(&self, vendor: &str) -> Process {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command
             .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--budget-ms", "4000", "--state-dir"])
-            .arg(&self.state)
-            .args(scope)
+            .args(["hook", vendor, "--budget-ms", "4000", "--state-dir"])
+            .arg(&self.state);
+        command
+    }
+
+    fn hook_output(command: &mut Process, payload: &Value) -> (String, String, i32) {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1396,32 +1406,12 @@ fn check_multi_folder_start(earlier_workspaces: usize) {
         "conversationId": "conv-multi-1",
         "workspacePaths": [w.work, repo2],
     });
-    let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args([
-            "hook",
-            "antigravity",
-            "--event",
-            "SessionStart",
-            "--budget-ms",
-            "4000",
-            "--state-dir",
-        ])
-        .arg(&w.state)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(payload.to_string().as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stderr}");
+    let (_, stderr, code) = World::hook_output(
+        w.hook_command("antigravity")
+            .args(["--event", "SessionStart"]),
+        &payload,
+    );
+    assert_eq!(code, 0, "{stderr}");
     let c = w.trace.drain();
     assert_eq!(
         c.batch, 1,
@@ -1528,4 +1518,38 @@ fn user_hook_looks_up_an_omitted_session_without_registering_outside_the_batch()
         state.sessions()["claude-code.new-session"].workspace_id,
         here
     );
+}
+
+#[test]
+fn one_hermes_first_turn_commits_its_start_and_prompt_together() {
+    let mut w = World::new("hermes-turn");
+    let mut event: Value =
+        serde_json::from_str(include_str!("../fixtures/hermes-0.23.5/first-turn.json")).unwrap();
+    event["cwd"] = json!(w.work);
+    let profile = w.base.join("profile");
+    fs::create_dir(&profile).unwrap();
+    let db = rusqlite::Connection::open(profile.join("state.db")).unwrap();
+    db.execute(
+        "CREATE TABLE sessions (id TEXT PRIMARY KEY, cwd TEXT, git_repo_root TEXT)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO sessions VALUES (?1, ?2, ?2)",
+        [
+            event["session_id"].as_str().unwrap(),
+            w.work.to_str().unwrap(),
+        ],
+    )
+    .unwrap();
+    let (_, stderr, code) =
+        World::hook_output(w.hook_command("hermes").env("HERMES_HOME", profile), &event);
+    assert_eq!(code, 0, "{stderr}");
+    let commits = w.trace.drain();
+    assert_eq!(
+        (commits.batch, commits.write, commits.confirm_output),
+        (1, 0, 0),
+        "{commits:?}: {stderr}"
+    );
+    assert!(stderr.contains("no_briefing"), "{stderr}");
 }

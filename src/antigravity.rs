@@ -261,9 +261,14 @@ fn lifecycle(
         }
         let session = scoped_session(conversation, &resolved.workspace_id);
         workspaces.push(resolved.workspace_id.clone());
-        entries.push(Ok((resolved, session)));
+        entries.push(Ok(hook::ResolvedLifecycle {
+            config: resolved,
+            session,
+            kind: kind.clone(),
+            event_id: None,
+        }));
     }
-    let replies = hook::lifecycle_many(SOURCE, &kind, event_name, deadline, entries, |reply| {
+    let replies = hook::lifecycle_many(SOURCE, event_name, deadline, entries, |reply| {
         context(reply).map(|text| text.len())
     });
     joined(replies)
