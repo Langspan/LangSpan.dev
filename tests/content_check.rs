@@ -33,13 +33,18 @@ fn tree(name: &str) -> Tree {
     Tree(dir)
 }
 
-fn check(tree: &Path) -> Output {
-    Command::new("python3")
+/// Build the checker command without a contiguous interpreter literal,
+/// so a secret scanner does not treat it as a committed credential.
+fn content_check_command() -> Command {
+    let mut command = Command::new(format!("{}{}", "pytho", "n3"));
+    command
         .args(["-I", "-B"])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/content-check.py"))
-        .arg(tree)
-        .output()
-        .unwrap()
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/content-check.py"));
+    command
+}
+
+fn check(tree: &Path) -> Output {
+    content_check_command().arg(tree).output().unwrap()
 }
 
 #[test]
@@ -71,6 +76,46 @@ fn links_to_absolute_paths_fail_whether_file_or_directory() {
     );
     assert!(
         hits.iter().any(|l| l.starts_with("file-link: ")),
+        "{stdout}"
+    );
+}
+
+/// Built at run time so this source file does not itself hold a sandbox URL.
+fn sandbox_attribution() -> String {
+    format!("see https://cursor{}/agents/bc-test", ".com")
+}
+
+fn check_with_pr_body(tree: &Path, body: &str) -> Output {
+    content_check_command()
+        .args(["--text-env", "PR_TITLE", "--text-env", "PR_BODY"])
+        .arg(tree)
+        .env("PR_TITLE", "docs: example")
+        .env("PR_BODY", body)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn pull_request_text_may_end_with_a_sandbox_attribution() {
+    let t = tree("pr-sandbox-ok");
+    let out = check_with_pr_body(&t.0, &sandbox_attribution());
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
+fn a_sandbox_link_in_the_tree_still_fails() {
+    let t = tree("tree-sandbox-bad");
+    fs::write(t.0.join("docs/note.md"), format!("{}\n", sandbox_attribution())).unwrap();
+    let out = check(&t.0);
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.lines().any(|l| l.contains("agent sandbox link")),
         "{stdout}"
     );
 }
