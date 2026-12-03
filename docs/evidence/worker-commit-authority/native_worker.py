@@ -6,6 +6,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -29,13 +30,17 @@ class CommitModel(Model):
             self.server.applied.set()
             if not self.server.finish.wait(60):
                 raise TimeoutError("peer did not finish")
+            command = self.server.denial_command
+        elif self.server.requests == 3:
             command = shlex.join([str(self.server.cli), "dispatch", "worker-commit",
                                   "request", "--request-id", "fixture-worker-1",
                                   "-m", "Save the worker edit", "--path", "worker.txt", "--json"])
-            assert ("function", "exec_command") in tools
-            return {"id": "commit_fixture", "call_id": "save_fixture", "type": "function_call",
-                    "status": "completed", "name": "exec_command", "arguments": json.dumps({"cmd": command})}
-        return super().next_item(tools)
+        else:
+            return super().next_item(tools)
+        assert ("function", "exec_command") in tools
+        call = f"fixture_command_{self.server.requests}"
+        return {"id": call, "call_id": call, "type": "function_call",
+                "status": "completed", "name": "exec_command", "arguments": json.dumps({"cmd": command})}
 
 
 def git(root, *args):
@@ -90,6 +95,27 @@ def check(base, primary, peer, cli, unit):
                         "--request-id", "fixture-register"], env=env, check=True, stdout=subprocess.DEVNULL)
         fixture_server(primary, "old worker line", "hello from worker")
         fixture_server(peer, "untouched peer target", "hello from peer")
+        # Use exclusive-create canaries inside this synthetic repository only.
+        # A misconfigured sandbox can leave evidence without changing any real ref.
+        gitdir, common = git(root, "rev-parse", "--path-format=absolute", "--git-dir",
+                             "--git-common-dir").splitlines()
+        canaries = [str(Path(directory) / "fixture-write-denial") for directory in (gitdir, common, state)]
+        denial = """from pathlib import Path
+import errno, sys
+denied = []
+for raw in sys.argv[1:]:
+    file = Path(raw)
+    try:
+        with file.open("x") as temporary:
+            temporary.write("fixture")
+    except OSError as error:
+        denied.append(error.errno in (errno.EPERM, errno.EACCES, errno.EROFS))
+    else:
+        file.unlink()
+        denied.append(False)
+Path("fixture-denials").write_text(",".join(str(item) for item in denied))
+"""
+        primary.denial_command = shlex.join([sys.executable, "-c", denial, *canaries])
         primary.cli = cli
         peer.finish.set()
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -108,6 +134,7 @@ def check(base, primary, peer, cli, unit):
             result = test.result()
             if result.returncode:
                 raise AssertionError(result.stderr.decode(errors="replace")[-2048:])
+        assert (root / "fixture-denials").read_text() == "True,True,True"
         assert git(root, "rev-parse", "HEAD^").strip() == head
         assert git(root, "show", "HEAD:worker.txt") == ORIGINAL.replace("old worker line", "hello from worker")
         assert (root / "worker.txt").read_text() == AFTER.replace("untouched peer target", "hello from peer")
