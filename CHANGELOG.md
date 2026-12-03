@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/Langspan/LangSpan.dev/compare/v0.43.0...v0.44.0) (2026-12-03)
+
+
+### Features
+
+* **live:** a brand lockup at entry moments and a calmer working screen ([#1079](https://github.com/Langspan/LangSpan.dev/issues/1079)) ([35dddcc](https://github.com/Langspan/LangSpan.dev/commit/35dddcc5ecb9ff45485ad257d71ac2c99c27a44d))
+
 ## [0.43.0](https://github.com/Langspan/LangSpan.dev/compare/v0.42.0...v0.43.0) (2026-12-03)
 
 
