@@ -1,6 +1,6 @@
 # Semantic audit of engineering methods and multi-agent scaling
 
-Review boundary: main at `54cc8c8d`, compared with sections 4.2, 4.3, 4.8, 6 and 7 of the owner's living collection v0.2 (3 December 2026). The collection's SHA-256 is `b6676324ebff41dd3d65463e8faa80fc45fab5dc40ac012d3cba427d2f04193a`. These grades describe what a worker could recover and act on **before this audit**. A code or evidence link identifies the scope of a check; it does not certify an external source claim. The source transcripts and their attribution are indexed in the [registry](sources.md).
+Review boundary: main at `54cc8c8d`, compared with sections 4.2, 4.3, 4.8, 6 and 7 of the owner's living collection v0.2 (3 December 2026). The local UTF-8 copy with one terminal line feed has SHA-256 `b6676324ebff41dd3d65463e8faa80fc45fab5dc40ac012d3cba427d2f04193a`. These grades describe what a worker could recover and act on **before this audit**. A code or evidence link identifies the scope of a check; it does not certify an external source claim. The source transcripts and their attribution are indexed in the [registry](sources.md).
 
 | Grade | Meaning in this matrix |
 | --- | --- |

@@ -18,7 +18,7 @@ The owner-supplied review narrative also contrasts a kernel reviewer finding a r
 
 ## Reproduce the inventory
 
-From the repository root, run the following with the December 3 canonical Page Markdown as its argument. The expected digest identifies the exact supplied edition. The assertions compare sets of table-row identifiers, independent of the catalog generator. They will fail if a catalog ID is silently omitted, replaced, or repeated in these matrices. Semantic judgments still require reading the examples above.
+From the repository root, run the following with the December 3 canonical Page Markdown as its argument. The expected digest identifies the UTF-8 Markdown returned by the Page connector, after normalizing the optional final line feed. The assertions compare sets of table-row identifiers, independent of the catalog generator. They will fail if a catalog ID is silently omitted, replaced, or repeated in these matrices. Semantic judgments still require reading the examples above.
 
 ```sh
 python3 -IB - /path/to/canonical-page.md <<'PY'
@@ -29,7 +29,7 @@ import re
 import sys
 
 page = Path(sys.argv[1]).read_bytes()
-assert hashlib.sha256(page).hexdigest() == "b6676324ebff41dd3d65463e8faa80fc45fab5dc40ac012d3cba427d2f04193a"
+assert hashlib.sha256(page.removesuffix(b"\n")).hexdigest() == "f54e6c87d26f3eb1f3ba97bed82da0a96368e9a21d79c0bbcbbecf31adaf2df7"
 folder = Path("docs/engineering")
 main = (folder / "semantic-audit.md").read_text()
 methods = (folder / "audit-methods.md").read_text()
