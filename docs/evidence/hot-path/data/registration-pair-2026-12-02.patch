@@ -1,0 +1,872 @@
+From 081c68c4729dbb6600592caa180709a31e60ea5b Mon Sep 17 00:00:00 2001
+From: Experiment replay <replay@example.invalid>
+Date: Wed, 2 Dec 2026 23:43:14 -0600
+Subject: [PATCH] perf: commit unchanged hook registrations together
+
+Keep each request ID durable across restart. Refuse a changed registration before either insert. On a storage failure, roll back the pair and return the error. Delivery confirmation still follows host output.
+
+Ports the registration pair from 315f6a7a. Part of #963.
+
+---
+ docs/adr/0001-local-coordination.md           |  18 +++
+ docs/adr/0037-protocol-capabilities.md        |   1 +
+ docs/security/threat-model.md                 |   6 +
+ .../tables/capabilities/registration_pair.txt |   1 +
+ fixtures/capabilities/answer.json             |   2 +-
+ fixtures/capabilities/request.json            |   2 +-
+ src/client.rs                                 |  60 +++++++--
+ src/daemon.rs                                 |  60 +++------
+ src/daemon/connection.rs                      |  33 +++--
+ src/daemon/unix/hook_activity.rs              |  89 +++++++++++++
+ src/daemon/unix/registration_tests.rs         |   1 +
+ src/hook.rs                                   |  23 +++-
+ src/protocol.rs                               |  34 +++++
+ src/store.rs                                  |  91 +++++++++++--
+ tests/daemon.rs                               | 122 ++++++++++++++++++
+ 15 files changed, 467 insertions(+), 76 deletions(-)
+ create mode 100644 docs/tables/capabilities/registration_pair.txt
+ create mode 100644 src/daemon/unix/hook_activity.rs
+
+diff --git a/docs/adr/0001-local-coordination.md b/docs/adr/0001-local-coordination.md
+index 3b520081..9d4fbd28 100644
+--- a/docs/adr/0001-local-coordination.md
++++ b/docs/adr/0001-local-coordination.md
+@@ -66,6 +66,24 @@ in this slice.
+ No installed security control is changed to fail open. A later vendor adapter
+ must document its host's failure and permission behavior before claiming coverage.
+
++### Hook registration receipts
++
++A local hook can send one complete frame naming its workspace and session
++registration requests. If both registrations are already current and both IDs
++are fresh, the coordinator stores their individual receipts in one FULL
++transaction. An unchanged registration with a fresh ID is a write. A pair of
++identical retries reuses the stored outcomes. A pair needing a domain change,
++alias adoption, or individual conflict handling uses the ordinary requests
++under the same IDs. Earlier coordinators reject the envelope before either
++request runs.
++
++The writer answers the pair only after commit. Another connection sees both
++receipts together. A crash before commit loses both fresh receipts, and a
++crash after commit leaves both available even if the answer was lost. The
++transaction ends within one request and never waits on hook input or stdout.
++Publishing a briefing offer and confirming its completed stdout write remain
++separate durable operations. A failed write leaves delivery pending.
++
+ ## Consequences and limits
+
+ This slice can be run and tested on Linux with two logical sessions and through
+diff --git a/docs/adr/0037-protocol-capabilities.md b/docs/adr/0037-protocol-capabilities.md
+index 19e0df23..bee5966e 100644
+--- a/docs/adr/0037-protocol-capabilities.md
++++ b/docs/adr/0037-protocol-capabilities.md
+@@ -68,6 +68,7 @@ order. The table below is generated: each row's fields are
+ | `recap_since` | a recap's `since`, and `recap`'s `since` (roadmap C10) | none |
+ | `refusal_outcomes` | a report's `refusal_outcomes` (roadmap H9) | 5 |
+ | `refused_roots` | the dashboard's `refused_roots` (issue #714) | none |
++| `registration_pair` | the local hook envelope that confirms unchanged workspace and session registrations with their individual request IDs (issue #963) | none |
+ | `remote_messages` | `send_message`'s `remote`, `brief`'s `remote_messages`, a briefing's `remote_messages`, and the `remote_message_delivered` event (issue #65) | none |
+ | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) | none |
+ | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) | none |
+diff --git a/docs/security/threat-model.md b/docs/security/threat-model.md
+index 177bed9c..d24251ae 100644
+--- a/docs/security/threat-model.md
++++ b/docs/security/threat-model.md
+@@ -116,6 +116,12 @@ LangSpan can tell. Which host sandboxes can reach the socket, and which can
+ write the state directory, has not been tested with a real sandboxed host run
+ and is open evidence.
+
++The local hook registration pair can store two fresh request IDs together for
++registrations that already match. A crash can lose an uncommitted pair. The
++coordinator sends success only after both receipts commit. A partial frame
++does not start the operation. Host-output confirmation stays separate so a
++failed write cannot consume a pending message or in-flight signature.
++
+ ## The Windows named pipe
+
+ [ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator
+diff --git a/docs/tables/capabilities/registration_pair.txt b/docs/tables/capabilities/registration_pair.txt
+new file mode 100644
+index 00000000..f16c355d
+--- /dev/null
++++ b/docs/tables/capabilities/registration_pair.txt
+@@ -0,0 +1 @@
++the local hook envelope that confirms unchanged workspace and session registrations with their individual request IDs (issue #963)
+diff --git a/fixtures/capabilities/answer.json b/fixtures/capabilities/answer.json
+index d5a710f9..3c386e0c 100644
+--- a/fixtures/capabilities/answer.json
++++ b/fixtures/capabilities/answer.json
+@@ -1 +1 @@
+-{"version":10,"request_id":"version-1","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"version","version":"0.4.0","pid":4242},"capabilities":["anchored_notes","briefing_memory","briefing_outcomes","build_errors","chained_events","collision_resolve","collisions","composition_table","confirmed_briefings","delta_briefings","git_trouble","inflight_output","inflight_partial","intent_contracts","intent_frames","intent_overlaps","interface_calls","interface_held","interface_notices","landing_held","landing_rewrites","message_paths","notice_recipients","opaque_events","outline_reads","output_receipts","place_told","push_messages","recap_since","refusal_outcomes","refused_roots","remote_messages","rename_held","rename_holds","renames","reservations","same_task","sender_source","session_limits","standing_decisions","subscriptions","symbol_findings","tolerant_responses","trails","unreadable_waits","usage","versioned_keys","wake","withheld_events","worked_examples"]}
++{"version":10,"request_id":"version-1","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"version","version":"0.4.0","pid":4242},"capabilities":["anchored_notes","briefing_memory","briefing_outcomes","build_errors","chained_events","collision_resolve","collisions","composition_table","confirmed_briefings","delta_briefings","git_trouble","inflight_output","inflight_partial","intent_contracts","intent_frames","intent_overlaps","interface_calls","interface_held","interface_notices","landing_held","landing_rewrites","message_paths","notice_recipients","opaque_events","outline_reads","output_receipts","place_told","push_messages","recap_since","refusal_outcomes","refused_roots","registration_pair","remote_messages","rename_held","rename_holds","renames","reservations","same_task","sender_source","session_limits","standing_decisions","subscriptions","symbol_findings","tolerant_responses","trails","unreadable_waits","usage","versioned_keys","wake","withheld_events","worked_examples"]}
+diff --git a/fixtures/capabilities/request.json b/fixtures/capabilities/request.json
+index 50625ce0..b732eda5 100644
+--- a/fixtures/capabilities/request.json
++++ b/fixtures/capabilities/request.json
+@@ -1 +1 @@
+-{"version":10,"request_id":"version-1","command":{"op":"version"},"capabilities":["anchored_notes","briefing_memory","briefing_outcomes","build_errors","chained_events","collision_resolve","collisions","composition_table","confirmed_briefings","delta_briefings","from_a_later_build","git_trouble","inflight_output","inflight_partial","intent_contracts","intent_frames","intent_overlaps","interface_calls","interface_held","interface_notices","landing_held","landing_rewrites","message_paths","notice_recipients","opaque_events","outline_reads","output_receipts","place_told","push_messages","recap_since","refusal_outcomes","refused_roots","remote_messages","rename_held","rename_holds","renames","reservations","same_task","sender_source","session_limits","standing_decisions","subscriptions","symbol_findings","tolerant_responses","trails","unreadable_waits","usage","versioned_keys","wake","withheld_events","worked_examples"]}
++{"version":10,"request_id":"version-1","command":{"op":"version"},"capabilities":["anchored_notes","briefing_memory","briefing_outcomes","build_errors","chained_events","collision_resolve","collisions","composition_table","confirmed_briefings","delta_briefings","from_a_later_build","git_trouble","inflight_output","inflight_partial","intent_contracts","intent_frames","intent_overlaps","interface_calls","interface_held","interface_notices","landing_held","landing_rewrites","message_paths","notice_recipients","opaque_events","outline_reads","output_receipts","place_told","push_messages","recap_since","refusal_outcomes","refused_roots","registration_pair","remote_messages","rename_held","rename_holds","renames","reservations","same_task","sender_source","session_limits","standing_decisions","subscriptions","symbol_findings","tolerant_responses","trails","unreadable_waits","usage","versioned_keys","wake","withheld_events","worked_examples"]}
+diff --git a/src/client.rs b/src/client.rs
+index 2d25e327..7b552117 100644
+--- a/src/client.rs
++++ b/src/client.rs
+@@ -123,15 +123,42 @@ mod ipc {
+         Ok(response)
+     }
+
+-    /// One request and its answer, in the request's version, with the
+-    /// capabilities the answer names when the daemon granted fewer than the
+-    /// request named.
+-    fn exchange(
++    /// Only an explicit refusal of this envelope permits the individual calls.
++    /// A lost answer is an unknown outcome; the original IDs remain retryable.
++    pub(crate) fn confirm_registrations(
+         state_dir: &Path,
+-        request: &Request,
++        batch: &crate::protocol::ConfirmRegistrations,
+         deadline: Instant,
+-    ) -> Result<(Response, Option<Vec<String>>), ClientError> {
+-        let bytes = encode(request).map_err(|e| ClientError::Refused(e.to_string()))?;
++    ) -> Result<bool, ClientError> {
++        let bytes = encode(batch).map_err(|e| ClientError::Refused(e.to_string()))?;
++        let frame = send_frame(state_dir, &bytes, deadline)?;
++        let reply: Response = serde_json::from_slice(&frame).map_err(corrupt)?;
++        match reply.outcome {
++            Outcome::Error { code, .. }
++                if code == ErrorCode::InvalidRequest.as_str()
++                    && (reply.request_id.is_empty()
++                        || reply.request_id == batch.session.request_id) =>
++            {
++                Ok(false)
++            }
++            Outcome::Session { .. }
++                if reply.version == PROTOCOL_VERSION
++                    && reply.request_id == batch.session.request_id =>
++            {
++                Ok(true)
++            }
++            Outcome::Error { code, message } => {
++                Err(ClientError::Unavailable(format!("{code}: {message}")))
++            }
++            _ => Err(corrupt("unexpected registration pair response")),
++        }
++    }
++
++    fn send_frame(
++        state_dir: &Path,
++        bytes: &[u8],
++        deadline: Instant,
++    ) -> Result<Vec<u8>, ClientError> {
+         crate::local::check_endpoint(state_dir).map_err(|error| {
+             ClientError::Unavailable(format!(
+                 "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
+@@ -148,9 +175,9 @@ mod ipc {
+         // connection. That is the same unavailability as a refused connect,
+         // except the request may already be recorded, so the retry must reuse
+         // its request ID.
+-        let frame = with_deadline(stream, deadline)
++        with_deadline(stream, deadline)
+             .and_then(|mut stream| {
+-                stream.write_all(&bytes)?;
++                stream.write_all(bytes)?;
+                 read_frame(stream)
+             })
+             .map_err(|error| {
+@@ -158,7 +185,19 @@ mod ipc {
+                     "coordination unavailable at {endpoint}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id"
+                 );
+                 lost(&error, message)
+-            })?;
++            })
++    }
++
++    /// One request and its answer, in the request's version, with the
++    /// capabilities the answer names when the daemon granted fewer than the
++    /// request named.
++    fn exchange(
++        state_dir: &Path,
++        request: &Request,
++        deadline: Instant,
++    ) -> Result<(Response, Option<Vec<String>>), ClientError> {
++        let bytes = encode(request).map_err(|e| ClientError::Refused(e.to_string()))?;
++        let frame = send_frame(state_dir, &bytes, deadline)?;
+         let mut value: serde_json::Value = serde_json::from_slice(&frame).map_err(corrupt)?;
+         // A response's fields this build does not know, such as how many
+         // events a later daemon left out (`withheld`), are ignored as it is
+@@ -957,6 +996,7 @@ mod ipc {
+     }
+ }
+
++pub(crate) use ipc::confirm_registrations;
+ pub use ipc::{accepts, call, call_until};
+
+ /// Pages `full_state` reads before it gives up: far more than any real
+diff --git a/src/daemon.rs b/src/daemon.rs
+index bb8ee44a..21b4598d 100644
+--- a/src/daemon.rs
++++ b/src/daemon.rs
+@@ -24,6 +24,7 @@ pub use websocket::tokens::{issue_token, revoke_token};
+ /// The state owner and its workers. (Named before the coordinator ran on
+ /// Windows too, where its endpoint is a named pipe: `endpoint`.)
+ mod unix {
++    mod hook_activity;
+     use super::Registration;
+     use super::connection::{Context, MAX_HELD, accept_socket};
+     use super::index_queries::{
+@@ -43,6 +44,7 @@ mod unix {
+         protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
+         store::{Execution, Store},
+     };
++    use hook_activity::{confirm_registrations, record_seen};
+     use langspan_core::{Command, ErrorCode, Outcome, Route, State, validate_request_id};
+     use serde::Deserialize;
+     use std::{
+@@ -190,6 +192,7 @@ mod unix {
+     pub(super) struct Job {
+         pub(super) request: Request,
+         pub(super) reply: oneshot::Sender<Response>,
++        pub(super) workspace_confirmation: Option<Request>,
+         /// A worker's report about one registration of a workspace: refused,
+         /// unhandled, once the workspace is no longer in it.
+         of: Option<Registration>,
+@@ -198,7 +201,12 @@ mod unix {
+         /// A client's request, answered on `reply`.
+         pub(super) fn new(request: Request, reply: oneshot::Sender<Response>) -> Self {
+             let of = None;
+-            Self { request, reply, of }
++            Self {
++                request,
++                reply,
++                of,
++                workspace_confirmation: None,
++            }
+         }
+     }
+
+@@ -666,11 +674,15 @@ mod unix {
+                             } else if is_report(&job.request.command) {
+                                 forward_report(&store, &report_sender, job);
+                             } else {
+-                            let touched = touched_workspace(store.state(), &job.request.command);
++                            let touched = touched_workspace(store.state(), &job.workspace_confirmation.as_ref().unwrap_or(&job.request).command);
+                             let check_before = auto_check_of(store.state(), &job.request.command);
+                             let boundary = boundary_session(&job.request.command);
+                             let registration = super::refusals::registration(&job.request.command);
+-                            let mut response = handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request);
++                            let paired = job.workspace_confirmation.is_some();
++                            let mut response = match job.workspace_confirmation {
++                                Some(workspace) => confirm_registrations(&mut store, &owner_directory, &workspace, job.request),
++                                None => handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request),
++                            };
+                             super::refusals::note(&mut refusals, registration, store.state(), &mut response, now_ms());
+                             let messages = [
+                                 auto_check_message(store.state(), graph_reader.as_ref(), check_before, boundary, &response),
+@@ -685,6 +697,7 @@ mod unix {
+                             }
+                             // A workspace where a session just acted is scanned ahead of the rest.
+                             if let Some(id) = touched
++                                && (!paired || matches!(response.outcome, Outcome::Session { .. }))
+                                 && !urgent.contains(&id)
+                                 && urgent.len() < 64
+                             {
+@@ -896,6 +909,7 @@ mod unix {
+                 request: Request::new(request_id, command),
+                 reply,
+                 of,
++                workspace_confirmation: None,
+             })
+             .ok()?;
+         receive
+@@ -1277,32 +1291,6 @@ mod unix {
+         response
+     }
+
+-    /// After a request a session made at work, note that its hook ran: at
+-    /// most once per `SESSION_SEEN_INTERVAL_MS`, so a burst writes one event.
+-    /// A failure is logged; the request's own answer stands (roadmap J12).
+-    fn record_seen(store: &mut Store, session_id: String) {
+-        let now = now_ms();
+-        if !langspan_core::session_seen_due(store.state(), &session_id, now) {
+-            return;
+-        }
+-        let id = super::internal_request_id("seen", store.state().generation(), now);
+-        let command = Command::SessionSeen { session_id };
+-        let failure = match store.execute(&id, &command, &command, now) {
+-            Ok(Execution {
+-                outcome: Outcome::Error { code, message },
+-                ..
+-            }) => Some(format!("{code}: {message}")),
+-            Ok(_) => None,
+-            Err(error) => Some(error.to_string()),
+-        };
+-        if let Some(detail) = failure {
+-            eprintln!(
+-                "{}",
+-                serde_json::json!({"level":"warn","event":"session_seen_failed","detail":detail})
+-            );
+-        }
+-    }
+-
+     /// Whether the client asked for `GraphCoverage::blind_in_scope`. Earlier
+     /// builds read coverage with `deny_unknown_fields`; a request that does
+     /// not ask is answered in the shape they know, the field absent.
+@@ -1475,19 +1463,7 @@ mod unix {
+         if let Command::OutlineRead { .. } = &command {
+             return outline_read(store, graph, request_id, command);
+         }
+-        // A user-level hook names a repository by an ID derived from its
+-        // root. If that root is already registered under another ID (a
+-        // project install, or a hook from before), answer with the existing
+-        // workspace so the hook adopts it. Explicit IDs still conflict.
+-        if let Command::WorkspaceRegister { workspace_id, root } = &command
+-            && workspace_id.starts_with("lsh1-root-")
+-            && let Ok(canonical) = fs::canonicalize(root)
+-            && let Some(existing) = store.state().workspaces().values().find(|existing| {
+-                existing.workspace_id != *workspace_id
+-                    && (Path::new(&existing.root) == canonical
+-                        || crate::observer::same_root(Path::new(&existing.root), &canonical))
+-            })
+-        {
++        if let Some(existing) = hook_activity::workspace_alias(store.state(), &command) {
+             return Response {
+                 version: PROTOCOL_VERSION,
+                 request_id,
+diff --git a/src/daemon/connection.rs b/src/daemon/connection.rs
+index 49a72002..428d6d16 100644
+--- a/src/daemon/connection.rs
++++ b/src/daemon/connection.rs
+@@ -172,7 +172,7 @@ async fn serve_socket(
+         super::subscriptions::relay::listen(reader, writer, held, relay).await;
+         return;
+     }
+-    let bytes = answer(read, context).await;
++    let bytes = answer(read, context, true).await;
+     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
+ }
+
+@@ -225,7 +225,7 @@ fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
+ }
+
+ /// The answer frame to one request frame, from the state owner.
+-async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8> {
++async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context, local: bool) -> Vec<u8> {
+     let (sender, config, directory) = (&context.sender, &context.config, &context.directory);
+     // Answered in the version the client asked in, and in that
+     // version's shape; a request that does not parse, in the version it
+@@ -236,8 +236,20 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
+     let mut asked = PROTOCOL_VERSION;
+     let mut named: Option<Vec<String>> = None;
+     let mut reply = match read {
+-        Ok(bytes) => match serde_json::from_slice::<Request>(&bytes) {
+-            Ok(mut request) => 'reply: {
++        Ok(bytes) => match serde_json::from_slice::<Request>(&bytes)
++            .ok()
++            .map(|req| (req, None))
++            .or_else(|| {
++                if !local {
++                    return None;
++                }
++                let batch: crate::protocol::ConfirmRegistrations =
++                    serde_json::from_slice(&bytes).ok()?;
++                batch
++                    .valid()
++                    .then_some((batch.session, Some(batch.workspace)))
++            }) {
++            Some((mut request, mut workspace)) => 'reply: {
+                 asked = request.version;
+                 named.clone_from(&request.capabilities);
+                 // Clients redact before sending; a client that did not
+@@ -253,7 +265,12 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
+                 }
+                 let transfer = is_transfer(&request.command);
+                 let (tx, rx) = oneshot::channel();
+-                match sender.try_send(Job::new(request, tx)) {
++                if let Some(first) = &mut workspace {
++                    crate::text::redact::redact_command(&mut first.command);
++                }
++                let mut job = Job::new(request, tx);
++                job.workspace_confirmation = workspace;
++                match sender.try_send(job) {
+                     Ok(()) => {
+                         let wait = if transfer {
+                             TRANSFER_WAIT
+@@ -278,7 +295,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
+                     ),
+                 }
+             }
+-            Err(_) => {
++            None => {
+                 let request = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+                 let field = |key| request.as_ref().and_then(|request| request.get(key));
+                 if let Some(version) = field("version")
+@@ -449,7 +466,7 @@ pub(super) async fn hold(
+                     }
+                     Ok(Incoming::Closed) => break,
+                     Err(e) => {
+-                        let line = answer(Err(ReadFailure::Frame(e)), context).await;
++                        let line = answer(Err(ReadFailure::Frame(e)), context, false).await;
+                         let _ = answers.send(Outgoing::Text(line)).await;
+                         break;
+                     }
+@@ -459,7 +476,7 @@ pub(super) async fn hold(
+             let line = if is_subscribe(&bytes) {
+                 subscribe(&bytes, &mut stream, context).await
+             } else {
+-                Some(answer(Ok(bytes), context).await)
++                Some(answer(Ok(bytes), context, false).await)
+             };
+             if let Some(line) = line
+                 && answers.send(Outgoing::Text(line)).await.is_err()
+diff --git a/src/daemon/unix/hook_activity.rs b/src/daemon/unix/hook_activity.rs
+new file mode 100644
+index 00000000..0b09b99e
+--- /dev/null
++++ b/src/daemon/unix/hook_activity.rs
+@@ -0,0 +1,89 @@
++//! Confirm a hook attachment and remember that its session was seen.
++use super::{current_response, error, now_ms, prepare, store_failed};
++use crate::{
++    protocol::{Request, Response},
++    store::{Execution, Store},
++};
++use langspan_core::{Command, ErrorCode, Outcome, State, Workspace};
++use std::path::Path;
++
++/// A derived user-level ID adopts an existing registration for the same root.
++pub(super) fn workspace_alias<'a>(state: &'a State, command: &Command) -> Option<&'a Workspace> {
++    let Command::WorkspaceRegister { workspace_id, root } = command else {
++        return None;
++    };
++    if !workspace_id.starts_with("lsh1-root-") {
++        return None;
++    }
++    let canonical = std::fs::canonicalize(root).ok()?;
++    state.workspaces().values().find(|existing| {
++        existing.workspace_id != *workspace_id
++            && (Path::new(&existing.root) == canonical
++                || crate::observer::same_root(Path::new(&existing.root), &canonical))
++    })
++}
++
++/// Both decisions must confirm existing registrations. A change, partial retry or
++/// refusal takes the ordinary path with the two original IDs.
++pub(super) fn confirm_registrations(
++    store: &mut Store,
++    state_dir: &Path,
++    workspace: &Request,
++    session: Request,
++) -> Response {
++    let now = now_ms();
++    if workspace_alias(store.state(), &workspace.command).is_none()
++        && let Ok(prepared @ Command::WorkspaceRegisterVerified { .. }) =
++            prepare(store.state(), &workspace.command)
++    {
++        match store.confirm_registrations(workspace, &prepared, &session, now) {
++            Ok(Some(execution)) => {
++                if let Some(id) = langspan_core::acting_session(&session.command) {
++                    record_seen(store, id.to_owned());
++                }
++                return current_response(store, session.request_id, execution);
++            }
++            Err(cause) => {
++                return error(
++                    session.request_id,
++                    store.state().generation(),
++                    ErrorCode::StorageError,
++                    store_failed(state_dir, cause),
++                );
++            }
++            Ok(None) => {}
++        }
++    }
++    error(
++        session.request_id,
++        store.state().generation(),
++        ErrorCode::InvalidRequest,
++        "use individual registration requests",
++    )
++}
++
++/// After a request a session made at work, note that its hook ran: at
++/// most once per `SESSION_SEEN_INTERVAL_MS`, so a burst writes one event.
++/// A failure is logged; the request's own answer stands (roadmap J12).
++pub(super) fn record_seen(store: &mut Store, session_id: String) {
++    let now = now_ms();
++    if !langspan_core::session_seen_due(store.state(), &session_id, now) {
++        return;
++    }
++    let id = crate::daemon::internal_request_id("seen", store.state().generation(), now);
++    let command = Command::SessionSeen { session_id };
++    let failure = match store.execute(&id, &command, &command, now) {
++        Ok(Execution {
++            outcome: Outcome::Error { code, message },
++            ..
++        }) => Some(format!("{code}: {message}")),
++        Ok(_) => None,
++        Err(error) => Some(error.to_string()),
++    };
++    if let Some(detail) = failure {
++        eprintln!(
++            "{}",
++            serde_json::json!({"level":"warn","event":"session_seen_failed","detail":detail})
++        );
++    }
++}
+diff --git a/src/daemon/unix/registration_tests.rs b/src/daemon/unix/registration_tests.rs
+index 5e7d281f..18ad0d2c 100644
+--- a/src/daemon/unix/registration_tests.rs
++++ b/src/daemon/unix/registration_tests.rs
+@@ -30,6 +30,7 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
+             request: Request::new("report", Command::Status),
+             reply,
+             of: Some(of.clone()),
++            workspace_confirmation: None,
+         }
+     };
+     let refused = |store: &Store, of: &Registration| {
+diff --git a/src/hook.rs b/src/hook.rs
+index 2bb4ed58..61b67412 100644
+--- a/src/hook.rs
++++ b/src/hook.rs
+@@ -194,7 +194,7 @@ impl Session<'_> {
+
+     fn attach(&self, ids: &Identities) -> Result<(), Failure> {
+         let root = self.root.to_string_lossy().into_owned();
+-        self.call(
++        let workspace = Request::new(
+             wire_id(
+                 "workspace-op",
+                 &[&self.config.workspace_id, &root, &ids.operation_id],
+@@ -203,8 +203,8 @@ impl Session<'_> {
+                 workspace_id: self.config.workspace_id.clone(),
+                 root,
+             },
+-        )?;
+-        self.call(
++        );
++        let session = Request::new(
+             ids.register.clone(),
+             Command::SessionRegister {
+                 session_id: ids.session_id.clone(),
+@@ -212,7 +212,22 @@ impl Session<'_> {
+                 parent: self.parent.map(str::to_owned),
+                 headless: self.headless,
+             },
+-        )?;
++        );
++        let mut pair = crate::protocol::ConfirmRegistrations { workspace, session };
++        for request in [&mut pair.workspace, &mut pair.session] {
++            crate::text::redact::redact_command(&mut request.command);
++        }
++        if client::confirm_registrations(&self.config.state_dir, &pair, self.deadline).map_err(
++            |error| {
++                self.unreachable.set(true);
++                Failure::Transport(coverage(&error), error.to_string())
++            },
++        )? {
++            self.reached.set(true);
++        } else {
++            self.call(pair.workspace.request_id, pair.workspace.command)?;
++            self.call(pair.session.request_id, pair.session.command)?;
++        }
+         // A setting other than the default is sent before anything the
+         // session looked at, so that nothing is shown while it is off. A
+         // failure fails the attachment: what follows is not recorded.
+diff --git a/src/protocol.rs b/src/protocol.rs
+index 9e0fc12a..989a9167 100644
+--- a/src/protocol.rs
++++ b/src/protocol.rs
+@@ -76,6 +76,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
+     ("recap_since", None),
+     ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
+     ("refused_roots", None),
++    ("registration_pair", None),
+     ("remote_messages", None),
+     ("rename_held", None),
+     ("rename_holds", None),
+@@ -1073,6 +1074,39 @@ pub struct Request {
+     pub capabilities: Option<Vec<String>>,
+ }
+
++/// A local hook can confirm two existing registrations in one durable write.
++/// Every ordinary request retains its own ID and receipt. An older coordinator
++/// rejects this envelope before running either request.
++#[derive(Serialize, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub(crate) struct ConfirmRegistrations {
++    pub workspace: Request,
++    pub session: Request,
++}
++
++impl ConfirmRegistrations {
++    pub(crate) fn valid(&self) -> bool {
++        let (
++            Command::WorkspaceRegister { workspace_id, .. },
++            Command::SessionRegister {
++                workspace_id: session_workspace,
++                ..
++            },
++        ) = (&self.workspace.command, &self.session.command)
++        else {
++            return false;
++        };
++        workspace_id == session_workspace
++            && self.workspace.request_id != self.session.request_id
++            && [&self.workspace, &self.session].into_iter().all(|r| {
++                r.version == PROTOCOL_VERSION
++                    && Capabilities::negotiate(r.version, r.capabilities.as_deref())
++                        .has("registration_pair")
++                    && langspan_core::validate_request_id(&r.request_id).is_ok()
++            })
++    }
++}
++
+ impl Request {
+     /// A request at the current protocol version, naming every capability
+     /// this build reads but `chained_events` (`Capabilities::OWN`). Build
+diff --git a/src/store.rs b/src/store.rs
+index 2751e6c4..d45dfe6f 100644
+--- a/src/store.rs
++++ b/src/store.rs
+@@ -672,6 +672,66 @@ impl Store {
+         }
+     }
+
++    /// Persist the two ordinary receipts together only when neither decision
++    /// changes state. A failed second insert rolls the first one back.
++    pub(crate) fn confirm_registrations(
++        &mut self,
++        workspace: &crate::protocol::Request,
++        prepared: &Command,
++        session: &crate::protocol::Request,
++        now_ms: u64,
++    ) -> StoreResult<Option<Execution>> {
++        if [workspace, session]
++            .iter()
++            .any(|r| crate::text::redact::refuse_secret(&r.command).is_some())
++        {
++            return Ok(None);
++        }
++        let first = self.replay(&workspace.request_id, &workspace.command, now_ms)?;
++        let second = self.replay(&session.request_id, &session.command, now_ms)?;
++        match (first, second) {
++            (None, None) => {}
++            (Some(work), Some(agent))
++                if work.replayed
++                    && agent.replayed
++                    && matches!(work.outcome, Outcome::Workspace { .. })
++                    && matches!(agent.outcome, Outcome::Session { .. }) =>
++            {
++                return Ok(Some(agent));
++            }
++            _ => return Ok(None),
++        }
++        let first = decide(&self.state, prepared, &workspace.request_id, now_ms);
++        let second = decide(&self.state, &session.command, &session.request_id, now_ms);
++        if !first.events.is_empty()
++            || !second.events.is_empty()
++            || !matches!(first.outcome, Outcome::Workspace { .. })
++            || !matches!(second.outcome, Outcome::Session { .. })
++        {
++            return Ok(None);
++        }
++        let recorded_at = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);
++        let tx = self
++            .connection
++            .transaction_with_behavior(TransactionBehavior::Immediate)?;
++        Self::insert_receipt(
++            &tx,
++            &workspace.request_id,
++            &workspace.command,
++            &first.outcome,
++            recorded_at,
++        )?;
++        Self::insert_receipt(
++            &tx,
++            &session.request_id,
++            &session.command,
++            &second.outcome,
++            recorded_at,
++        )?;
++        tx.commit()?;
++        Ok(Some(self.execution(second.outcome, false, now_ms)))
++    }
++
+     fn commit(
+         &mut self,
+         events: &[Event],
+@@ -680,6 +740,26 @@ impl Store {
+         self.commit_with_snapshot(events, receipt, None)
+     }
+
++    fn insert_receipt(
++        transaction: &rusqlite::Transaction<'_>,
++        request_id: &str,
++        command: &Command,
++        outcome: &Outcome,
++        recorded_at: i64,
++    ) -> StoreResult<()> {
++        transaction.execute(
++            "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms)
++                 VALUES (?1, ?2, ?3, ?4)",
++            params![
++                request_id,
++                serde_json::to_string(command)?,
++                serde_json::to_string(outcome)?,
++                recorded_at,
++            ],
++        )?;
++        Ok(())
++    }
++
+     fn commit_with_snapshot(
+         &mut self,
+         events: &[Event],
+@@ -719,16 +799,7 @@ impl Store {
+             }
+         }
+         if let Some((request_id, command, outcome)) = receipt {
+-            transaction.execute(
+-                "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms)
+-                 VALUES (?1, ?2, ?3, ?4)",
+-                params![
+-                    request_id,
+-                    serde_json::to_string(command)?,
+-                    serde_json::to_string(outcome)?,
+-                    recorded_at,
+-                ],
+-            )?;
++            Self::insert_receipt(&transaction, request_id, command, outcome, recorded_at)?;
+         }
+         if let Some((workspace_id, snapshot_json, summary_json)) = snapshot {
+             transaction.execute(
+diff --git a/tests/daemon.rs b/tests/daemon.rs
+index 4e042253..8fc9a139 100644
+--- a/tests/daemon.rs
++++ b/tests/daemon.rs
+@@ -667,3 +667,125 @@ fn a_no_op_registration_keeps_its_receipt_after_a_coordinator_crash() {
+     assert!(matches!(f.call("repeat", other).outcome,
+         Outcome::Error { code, .. } if code == "request_id_conflict"));
+ }
++
++#[test]
++fn confirming_registrations_preserves_durable_individual_receipts() {
++    use std::io::{BufRead, BufReader, Write};
++    use std::os::unix::net::UnixStream;
++
++    let mut f = Fixture::new();
++    f.start();
++    f.setup();
++    let workspace = Command::WorkspaceRegister {
++        workspace_id: "w".into(),
++        root: f.root.join("workspace").to_str().unwrap().into(),
++    };
++    let session = Command::SessionRegister {
++        session_id: "alice".into(),
++        workspace_id: "w".into(),
++        parent: None,
++        headless: false,
++    };
++    let send = |fixture: &Fixture, first: &str, second: &str, command: &Command| {
++        let pair = serde_json::json!({
++            "workspace": Request::new(first, workspace.clone()),
++            "session": Request::new(second, command.clone())
++        });
++        let mut stream = UnixStream::connect(fixture.state_dir().join("daemon.sock")).unwrap();
++        stream
++            .set_read_timeout(Some(Duration::from_secs(10)))
++            .unwrap();
++        writeln!(stream, "{pair}").unwrap();
++        let mut line = String::new();
++        BufReader::new(stream).read_line(&mut line).unwrap();
++        serde_json::from_str::<langspan::protocol::Response>(&line).unwrap()
++    };
++    let state_db = f.state_dir().join("state.sqlite3");
++    let db = rusqlite::Connection::open(&state_db).unwrap();
++    db.busy_timeout(Duration::from_secs(5)).unwrap();
++    db.execute_batch("CREATE TRIGGER fail_second BEFORE INSERT ON receipts WHEN NEW.request_id = 'bad-second' BEGIN SELECT RAISE(ABORT, 'second receipt failed'); END;").unwrap();
++    assert!(matches!(
++        send(&f, "rollback-first", "bad-second", &session).outcome,
++        Outcome::Error { code, .. } if code == "storage_error"
++    ));
++    let count: i64 = db
++        .query_row(
++            "SELECT count(*) FROM receipts WHERE request_id IN ('rollback-first','bad-second')",
++            [],
++            |r| r.get(0),
++        )
++        .unwrap();
++    assert_eq!(count, 0);
++    let new_session = Command::SessionRegister {
++        session_id: "new".into(),
++        workspace_id: "w".into(),
++        parent: None,
++        headless: false,
++    };
++    assert!(matches!(
++        send(&f, "different-work", "different-session", &new_session).outcome,
++        Outcome::Error { .. }
++    ));
++    let count: i64 = db
++        .query_row(
++            "SELECT count(*) FROM receipts WHERE request_id LIKE 'different-%'",
++            [],
++            |r| r.get(0),
++        )
++        .unwrap();
++    assert_eq!(count, 0);
++    // A read transaction pins this WAL generation. Other coordinator work can
++    // commit too, so identify the commit that first contains each receipt ID.
++    db.execute_batch("BEGIN; SELECT count(*) FROM receipts;")
++        .unwrap();
++    let reply = send(&f, "pair-work", "pair-session", &session);
++    assert!(
++        matches!(reply.outcome, Outcome::Session { .. }),
++        "{reply:?}"
++    );
++    assert_eq!(reply.request_id, "pair-session");
++    assert!(!reply.replayed);
++    let again = send(&f, "pair-work", "pair-session", &session);
++    assert!(again.replayed);
++    assert_eq!(again.outcome, reply.outcome);
++    let bytes = fs::read(f.state_dir().join("state.sqlite3-wal")).unwrap();
++    let page = u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as usize;
++    let mut commit = 1;
++    let mut recorded = [None, None];
++    for frame in bytes[32..].chunks_exact(page + 24) {
++        if frame[8..16] != bytes[16..24] {
++            break;
++        }
++        for (seen, id) in recorded
++            .iter_mut()
++            .zip([b"pair-work".as_slice(), b"pair-session"])
++        {
++            if frame[24..].windows(id.len()).any(|w| w == id) {
++                seen.get_or_insert(commit);
++            }
++        }
++        // A nonzero database size in the frame header ends this transaction.
++        if frame[4..8] != [0; 4] {
++            commit += 1;
++        }
++    }
++    assert!(recorded[0].is_some_and(|n| n < commit));
++    assert_eq!(
++        recorded[0], recorded[1],
++        "the pair needs one durable commit"
++    );
++    drop(db);
++    f.stop();
++    f.start();
++    let workspace_replay = f.call("pair-work", workspace);
++    assert!(workspace_replay.replayed);
++    assert!(matches!(
++        workspace_replay.outcome,
++        Outcome::Workspace { .. }
++    ));
++    let session_replay = f.call("pair-session", session);
++    assert!(session_replay.replayed);
++    assert_eq!(session_replay.outcome, reply.outcome);
++    assert!(matches!(f.call("pair-session", new_session).outcome,
++        Outcome::Error { code, .. } if code == "request_id_conflict"));
++}

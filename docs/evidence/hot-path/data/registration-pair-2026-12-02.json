@@ -1,0 +1,119 @@
+{
+  "machine": "arm64",
+  "system": "Darwin 27.2.0",
+  "files": 20000,
+  "dirty": 300,
+  "peers": 20,
+  "builds": [
+    {
+      "langspan": "ls-963-before",
+      "version": "langspan 0.39.0",
+      "paths": {
+        "process_floor": {
+          "n": 40,
+          "p50_ms": 2.84,
+          "p99_ms": 3.85,
+          "mean_ms": 2.87,
+          "timeouts": 0
+        },
+        "prompt": {
+          "n": 40,
+          "p50_ms": 21.02,
+          "p99_ms": 27.25,
+          "mean_ms": 21.22,
+          "timeouts": 0
+        },
+        "read": {
+          "n": 40,
+          "p50_ms": 14.86,
+          "p99_ms": 22.92,
+          "mean_ms": 15.21,
+          "timeouts": 0
+        },
+        "write_check": {
+          "n": 40,
+          "p50_ms": 32.65,
+          "p99_ms": 52.32,
+          "mean_ms": 34.16,
+          "timeouts": 0
+        },
+        "write_done": {
+          "n": 40,
+          "p50_ms": 26.94,
+          "p99_ms": 37.14,
+          "mean_ms": 27.3,
+          "timeouts": 0
+        },
+        "status": {
+          "n": 40,
+          "p50_ms": 3.63,
+          "p99_ms": 5.13,
+          "mean_ms": 3.71,
+          "timeouts": 0
+        },
+        "status_mine": {
+          "n": 40,
+          "p50_ms": 57.31,
+          "p99_ms": 78.45,
+          "mean_ms": 59.47,
+          "timeouts": 0
+        }
+      }
+    },
+    {
+      "langspan": "ls-963-after",
+      "version": "langspan 0.39.0",
+      "paths": {
+        "process_floor": {
+          "n": 40,
+          "p50_ms": 2.85,
+          "p99_ms": 4.98,
+          "mean_ms": 2.96,
+          "timeouts": 0
+        },
+        "prompt": {
+          "n": 40,
+          "p50_ms": 21.03,
+          "p99_ms": 29.39,
+          "mean_ms": 21.44,
+          "timeouts": 0
+        },
+        "read": {
+          "n": 40,
+          "p50_ms": 15.07,
+          "p99_ms": 18.69,
+          "mean_ms": 14.92,
+          "timeouts": 0
+        },
+        "write_check": {
+          "n": 40,
+          "p50_ms": 32.41,
+          "p99_ms": 49.72,
+          "mean_ms": 34.46,
+          "timeouts": 0
+        },
+        "write_done": {
+          "n": 40,
+          "p50_ms": 27.76,
+          "p99_ms": 40.59,
+          "mean_ms": 27.8,
+          "timeouts": 0
+        },
+        "status": {
+          "n": 40,
+          "p50_ms": 3.78,
+          "p99_ms": 4.8,
+          "mean_ms": 3.85,
+          "timeouts": 0
+        },
+        "status_mine": {
+          "n": 40,
+          "p50_ms": 59.34,
+          "p99_ms": 87.99,
+          "mean_ms": 60.57,
+          "timeouts": 0
+        }
+      }
+    }
+  ]
+}
