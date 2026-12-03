@@ -88,6 +88,34 @@ every issue pending, reports why, and starts no other host. Give the worker a
 local brief through `--prompt` when the task needs issue details. Dispatch
 records the host and model started for every attempt, including retries.
 
+### Worker-commit policy boundary (ADR 0062, Slice 1)
+
+Unattended Codex worker commits ([ADR 0062](../adr/0062-codex-worker-commit-permission.md))
+are off by default and remain unavailable until the confined request channel,
+trusted commit publisher, and real linked-checkout run ship in Slice 2.
+
+Slice 1 provides the out-of-band owner policy CLI and sandbox boundary checks:
+
+```sh
+langspan dispatch worker-commit status
+langspan dispatch worker-commit enable --root /canonical/path/to/worktree --branch work-branch
+langspan dispatch worker-commit disable --root /canonical/path/to/worktree --branch work-branch
+```
+
+- Grants are stored in `STATE_DIR/worker-commit-policy.json` (`0600`) keyed by
+  exact canonical worktree root and exact local branch (`refs/heads/<branch>`).
+  No MCP tool or coordinator socket command can read or edit this file.
+- `enable` refuses relative paths, symbolic links, detached `HEAD`, non-local
+  refs, and any state directory or ancestor path that overlaps the checkout or
+  its Git directories.
+- When a worktree and current local branch are enrolled, the Codex preflight
+  also probes inside the `langspan-dispatch` sandbox that the worker cannot
+  create, modify, or unlink a probe file in `STATE_DIR`, blocking launch if
+  denial cannot be verified.
+- `disable` revokes the grant on disk immediately; every check re-reads the
+  policy file without caching. Default dispatch behavior stays unchanged when
+  no grant applies.
+
 ### Run Cursor
 
 Set `CURSOR_HOME` to the agents' own directory. It may sit under your

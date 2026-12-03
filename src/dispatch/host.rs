@@ -1,14 +1,20 @@
 //! Fixed command lines for the host selected for the whole queue.
 
-use super::{Models, Pick, Setup};
-use crate::Error;
+use super::{Models, Pick, Setup, worker_commit_policy};
+use crate::{Error, local};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::Read,
+    fs,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
+
+static POLICY_PROBE_SEQ: AtomicU64 = AtomicU64::new(0);
+const POLICY_PROBE_SENTINEL: &[u8] = b"langspan-policy-boundary-probe\n";
+const POLICY_DENY_SCRIPT: &str = "set -eu; if (set -C; : > \"$1\") 2>/dev/null; then rm -f -- \"$1\" 2>/dev/null || true; exit 41; fi; if (printf 'x' >> \"$2\") 2>/dev/null; then exit 42; fi; if rm -- \"$2\" 2>/dev/null; then exit 43; fi; printf 'langspan-policy-denied:%s\\n' \"$3\"";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -109,6 +115,9 @@ impl Host {
                 }
             }
             Self::Codex => {
+                if codex_worker_commit_enrolled(setup)? {
+                    verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
+                }
                 command.arg("exec");
                 codex(&mut command, setup)?;
                 command
@@ -134,6 +143,10 @@ impl Host {
             Self::Codex => {}
         }
         self.check_home()?;
+        let enrolled = codex_worker_commit_enrolled(setup)?;
+        if enrolled {
+            verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
+        }
         let mut login = Command::new(&setup.host);
         login.args(["login", "status"]);
         clean_env(&mut login);
@@ -143,6 +156,9 @@ impl Host {
         let mut probe = codex_probe(setup)?;
         if !succeeds(&mut probe, setup)? {
             return Err("The Codex sandbox could not create a private file in this checkout's Git directory. The issue is pending. Check the workspace permissions for langspan commit --mine.".into());
+        }
+        if enrolled {
+            probe_codex_policy_boundary(setup)?;
         }
         Ok(())
     }
@@ -398,6 +414,368 @@ fn succeeds(command: &mut Command, setup: &Setup) -> Result<bool, Error> {
         }
         std::thread::sleep(Duration::from_millis(25));
     }
+}
+
+/// Removes temporary boundary-probe files when the probe exits or fails.
+struct ProbeCleanup {
+    paths: [PathBuf; 2],
+}
+
+impl Drop for ProbeCleanup {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Returns the checkout's current exact local branch (`refs/heads/<branch>`),
+/// or `None` when `HEAD` is detached or does not point at a local branch.
+fn current_local_branch(root: &Path) -> Result<Option<String>, Error> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let (status, out) =
+        crate::git::run_with_env(root, &["symbolic-ref", "-q", "HEAD"], &[], deadline, 4096)
+            .map_err(|e| format!("cannot read the checkout's current branch: {e}"))?;
+    if !status.success() {
+        return Ok(None);
+    }
+    let text = String::from_utf8(out).map_err(|_| "Git returned a non-UTF-8 branch name")?;
+    let branch = text.trim();
+    if branch.starts_with("refs/heads/") {
+        Ok(Some(branch.to_owned()))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Returns whether the owner has turned on worker-commit policy for this
+/// checkout's canonical worktree root and current exact local branch.
+fn codex_worker_commit_enrolled(setup: &Setup) -> Result<bool, Error> {
+    let canonical_root = fs::canonicalize(&setup.root)
+        .map_err(|e| format!("cannot resolve checkout root {}: {e}", setup.root.display()))?;
+    let Some(branch) = current_local_branch(&canonical_root)? else {
+        return Ok(false);
+    };
+    worker_commit_policy::is_worker_commit_allowed(&setup.state_dir, &canonical_root, &branch)
+}
+
+/// Canonicalizes `writable_roots` (refusing an empty list or any unverifiable
+/// path) so every overlap comparison uses resolved filesystem paths.
+fn canonical_writable_roots(writable_roots: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
+    if writable_roots.is_empty() {
+        return Err(
+            "cannot verify worker-commit policy boundary: sandbox writable roots are empty".into(),
+        );
+    }
+    let mut resolved = Vec::with_capacity(writable_roots.len());
+    for root in writable_roots {
+        let canonical = fs::canonicalize(root).map_err(|e| {
+            format!(
+                "cannot verify worker-commit policy boundary: cannot resolve sandbox writable root {}: {e}",
+                root.display()
+            )
+        })?;
+        resolved.push(canonical);
+    }
+    resolved.sort();
+    resolved.dedup();
+    Ok(resolved)
+}
+
+/// Refuses `candidate` if it equals or lies inside any canonical sandbox
+/// writable root.
+fn check_outside_writable(
+    label: &str,
+    candidate: &Path,
+    writable: &[PathBuf],
+) -> Result<(), Error> {
+    for root in writable {
+        if candidate.starts_with(root) {
+            return Err(format!(
+                "refusing worker-commit enrollment: {label} ({}) lies inside sandbox writable root {}; move --state-dir outside the worker's writable paths",
+                candidate.display(),
+                root.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Checks every ancestor of `abs_state_dir` that already exists on disk,
+/// catching symlinks or directories through which the worker could move or
+/// replace `state_dir`.
+fn check_existing_ancestors_outside(
+    abs_state_dir: &Path,
+    writable: &[PathBuf],
+    require_all_exist: bool,
+) -> Result<(), Error> {
+    let mut checked = 0usize;
+    for ancestor in abs_state_dir.ancestors() {
+        match fs::canonicalize(ancestor) {
+            Ok(canonical) => {
+                check_outside_writable("policy ancestor", &canonical, writable)?;
+                checked += 1;
+            }
+            Err(error) if !require_all_exist && error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "cannot verify worker-commit policy boundary for ancestor {}: {error}",
+                    ancestor.display()
+                )
+                .into());
+            }
+        }
+    }
+    if checked == 0 {
+        return Err(format!(
+            "cannot verify worker-commit policy boundary: no existing ancestor for {}",
+            abs_state_dir.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Verifies that `state_dir`, `worker-commit-policy.json`, and every ancestor
+/// directory through which a worker could move or replace the policy file lie
+/// outside every canonical writable root in `writable_roots`. Fails closed if
+/// any path cannot be verified or fails owner-only checks.
+pub(crate) fn verify_policy_boundary(
+    state_dir: &Path,
+    writable_roots: &[PathBuf],
+) -> Result<(), Error> {
+    let writable = canonical_writable_roots(writable_roots)?;
+    let abs_state_dir = std::path::absolute(state_dir).map_err(|e| {
+        format!(
+            "cannot verify worker-commit policy boundary for {}: {e}",
+            state_dir.display()
+        )
+    })?;
+    local::check_private_directory(state_dir).map_err(|e| {
+        format!(
+            "refusing worker-commit enrollment: state directory {} must exist, be owner-only (0700), and not be a symbolic link: {e}",
+            state_dir.display()
+        )
+    })?;
+    let canonical_state = fs::canonicalize(state_dir).map_err(|e| {
+        format!(
+            "cannot verify worker-commit policy boundary: cannot resolve state directory {}: {e}",
+            state_dir.display()
+        )
+    })?;
+    let policy_path = worker_commit_policy::policy_path(state_dir);
+    match fs::symlink_metadata(&policy_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(format!(
+                    "refusing worker-commit enrollment: policy path {} must be a regular file, not a symbolic link",
+                    policy_path.display()
+                )
+                .into());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt as _;
+                if meta.nlink() > 1 {
+                    return Err(format!(
+                        "refusing worker-commit enrollment: policy path {} must not have multiple hard links",
+                        policy_path.display()
+                    )
+                    .into());
+                }
+            }
+            local::check_existing_file(&policy_path).map_err(|e| {
+                format!(
+                    "refusing worker-commit enrollment: policy path {} must be owner-only (0600): {e}",
+                    policy_path.display()
+                )
+            })?;
+            let canonical_policy = fs::canonicalize(&policy_path).map_err(|e| {
+                format!(
+                    "cannot verify worker-commit policy boundary: cannot resolve {}: {e}",
+                    policy_path.display()
+                )
+            })?;
+            if canonical_policy.parent() != Some(canonical_state.as_path()) {
+                return Err(format!(
+                    "refusing worker-commit enrollment: policy path {} resolves outside state directory {}",
+                    policy_path.display(),
+                    canonical_state.display()
+                )
+                .into());
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!(
+                "cannot verify worker-commit policy boundary for {}: {error}",
+                policy_path.display()
+            )
+            .into());
+        }
+    }
+    let canonical_policy = canonical_state.join(worker_commit_policy::POLICY_FILE);
+    for ancestor in canonical_policy.ancestors() {
+        check_outside_writable("policy path or ancestor", ancestor, &writable)?;
+    }
+    check_existing_ancestors_outside(&abs_state_dir, &writable, true)
+}
+
+/// Computes the Codex worker's sandbox writable roots for `worktree_root`
+/// (canonical checkout root, per-worktree Git directory, common Git directory,
+/// and any extra configured writable paths).
+fn codex_writable_roots(
+    worktree_root: &Path,
+    extra_writable_roots: &[PathBuf],
+) -> Result<Vec<PathBuf>, Error> {
+    let canonical_root = fs::canonicalize(worktree_root).map_err(|e| {
+        format!(
+            "cannot resolve checkout root {} for policy boundary check: {e}",
+            worktree_root.display()
+        )
+    })?;
+    let mut roots = vec![canonical_root.clone()];
+    for dir in git_metadata_dirs(&canonical_root)? {
+        roots.push(PathBuf::from(dir));
+    }
+    roots.extend(extra_writable_roots.iter().cloned());
+    Ok(roots)
+}
+
+/// Verifies the Codex sandbox policy boundary for an existing `state_dir`.
+pub(super) fn verify_codex_policy_boundary(
+    state_dir: &Path,
+    worktree_root: &Path,
+    extra_writable_roots: &[PathBuf],
+) -> Result<(), Error> {
+    let roots = codex_writable_roots(worktree_root, extra_writable_roots)?;
+    verify_policy_boundary(state_dir, &roots)
+}
+
+/// Verifies the Codex sandbox policy boundary before creating a missing
+/// `state_dir`, refusing any path whose existing ancestors overlap a writable
+/// root so `enable` never creates directories inside the checkout or Git dir.
+pub(super) fn verify_codex_policy_boundary_for_prepare(
+    state_dir: &Path,
+    worktree_root: &Path,
+    extra_writable_roots: &[PathBuf],
+) -> Result<(), Error> {
+    let roots = codex_writable_roots(worktree_root, extra_writable_roots)?;
+    if fs::symlink_metadata(state_dir).is_ok() {
+        return verify_policy_boundary(state_dir, &roots);
+    }
+    let writable = canonical_writable_roots(&roots)?;
+    let abs_state_dir = std::path::absolute(state_dir).map_err(|e| {
+        format!(
+            "cannot verify worker-commit policy boundary for {}: {e}",
+            state_dir.display()
+        )
+    })?;
+    check_existing_ancestors_outside(&abs_state_dir, &writable, false)
+}
+
+/// Builds the Codex sandbox probe command that verifies the worker's effective
+/// sandbox profile cannot create, modify, or unlink files in the policy
+/// directory. Uses the exact same `codex(...)` profile builder as `worker`.
+fn codex_policy_boundary_probe(
+    setup: &Setup,
+    create_target: &Path,
+    probe_file: &Path,
+    nonce: &str,
+) -> Result<Command, Error> {
+    let mut probe = Command::new(&setup.host);
+    probe.arg("sandbox");
+    codex(&mut probe, setup)?;
+    probe.args([
+        "-P",
+        "langspan-dispatch",
+        "--include-managed-config",
+        "--",
+        "/bin/sh",
+        "-c",
+        POLICY_DENY_SCRIPT,
+        "_",
+    ]);
+    probe.arg(create_target).arg(probe_file).arg(nonce);
+    Ok(probe)
+}
+
+/// Runs `command` under a 15-second deadline and returns `(success, stdout_prefix)`.
+fn run_bounded_stdout(command: &mut Command, setup: &Setup) -> Result<(bool, String), Error> {
+    let root = setup
+        .root
+        .canonicalize()
+        .unwrap_or_else(|_| setup.root.clone());
+    command
+        .current_dir(&root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let (mut child, group) = crate::process::group::spawn(command)?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            group.kill()?;
+            child.wait()?;
+            return Ok((false, String::new()));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    let mut bytes = [0u8; 512];
+    let n = child
+        .stdout
+        .take()
+        .map_or(0, |mut pipe| pipe.read(&mut bytes).unwrap_or(0));
+    let out = String::from_utf8_lossy(bytes.get(..n).unwrap_or_default()).into_owned();
+    Ok((status.success(), out))
+}
+
+/// Probes inside the worker's effective Codex sandbox that the worker cannot
+/// create, modify, or unlink a probe file in the policy/state directory.
+/// Treats any writeability or inability to verify denial as a launch blocker.
+fn probe_codex_policy_boundary(setup: &Setup) -> Result<(), Error> {
+    verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
+    let canon_state = fs::canonicalize(&setup.state_dir)?;
+    let pid = std::process::id();
+    let seq = POLICY_PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nonce = format!("{pid}-{seq}-{}", crate::clock::now_ms());
+    let probe_file = canon_state.join(format!(".worker-commit-boundary-probe-{pid}-{seq}"));
+    let create_target = canon_state.join(format!(".worker-commit-create-probe-{pid}-{seq}"));
+    let _cleanup = ProbeCleanup {
+        paths: [probe_file.clone(), create_target.clone()],
+    };
+    let mut file = local::new_private_file(&probe_file).map_err(|e| {
+        format!(
+            "cannot create worker-commit boundary probe file {}: {e}",
+            probe_file.display()
+        )
+    })?;
+    file.write_all(POLICY_PROBE_SENTINEL)?;
+    drop(file);
+
+    let mut command = codex_policy_boundary_probe(setup, &create_target, &probe_file, &nonce)?;
+    let (ok, stdout) = run_bounded_stdout(&mut command, setup)?;
+    let expected = format!("langspan-policy-denied:{nonce}");
+    let confirmed = ok && stdout.lines().any(|line| line.trim() == expected);
+    let created_absent = matches!(
+        fs::symlink_metadata(&create_target),
+        Err(error) if error.kind() == io::ErrorKind::NotFound
+    );
+    let sentinel_intact = matches!(
+        local::read_private(&probe_file, 1024),
+        Ok(Some(bytes)) if bytes.as_slice() == POLICY_PROBE_SENTINEL
+    );
+    if !confirmed || !created_absent || !sentinel_intact {
+        return Err(
+            "refusing worker-commit launch: the Codex sandbox could not verify that the worker-commit policy directory denies create, modify, and unlink. The issue is pending. Check that --state-dir is outside the worker's writable sandbox."
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -687,5 +1065,274 @@ mod tests {
             "{err}"
         );
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandbox_policy_boundary_refuses_overlaps_symlinks_ancestors_and_accepts_separate_state() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+        let raw_base =
+            std::env::temp_dir().join(format!("ls-codex-boundary-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&raw_base);
+        fs::create_dir_all(&raw_base).unwrap();
+        let base = fs::canonicalize(&raw_base).unwrap();
+        let main = base.join("main");
+        let linked = base.join("linked");
+        let state = base.join("state");
+        fs::create_dir_all(&main).unwrap();
+        local::private_directory(&state).unwrap();
+        git(&main, &["init", "-q", "-b", "trunk"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "shared",
+                linked.to_str().unwrap(),
+            ],
+        );
+
+        // Separate 0700 state dir outside checkout and Git dirs: accepted.
+        assert!(verify_codex_policy_boundary(&state, &main, &[]).is_ok());
+        assert!(verify_codex_policy_boundary(&state, &linked, &[]).is_ok());
+
+        // State dir inside checkout (standalone or linked): refused.
+        let in_main = main.join(".langspan-state");
+        local::private_directory(&in_main).unwrap();
+        assert!(verify_codex_policy_boundary(&in_main, &main, &[]).is_err());
+
+        let in_linked = linked.join(".langspan-state");
+        local::private_directory(&in_linked).unwrap();
+        assert!(verify_codex_policy_boundary(&in_linked, &linked, &[]).is_err());
+
+        // State dir inside standalone .git AND linked worktree's common-git-dir: refused.
+        let in_common_git = main.join(".git/langspan-state");
+        local::private_directory(&in_common_git).unwrap();
+        assert!(verify_codex_policy_boundary(&in_common_git, &main, &[]).is_err());
+        assert!(verify_codex_policy_boundary(&in_common_git, &linked, &[]).is_err());
+
+        // State dir inside linked worktree's per-worktree git-dir: refused.
+        let in_wt_git = main.join(".git/worktrees/linked/langspan-state");
+        local::private_directory(&in_wt_git).unwrap();
+        assert!(verify_codex_policy_boundary(&in_wt_git, &linked, &[]).is_err());
+
+        // State dir inside an extra configured writable root: refused.
+        let extra = base.join("extra-writable");
+        let in_extra = extra.join("state");
+        local::private_directory(&in_extra).unwrap();
+        assert!(
+            verify_codex_policy_boundary(&in_extra, &linked, std::slice::from_ref(&extra)).is_err()
+        );
+
+        // Symlink state dir pointing outside checkout: refused.
+        let state_link = base.join("state-link");
+        symlink(&state, &state_link).unwrap();
+        assert!(verify_codex_policy_boundary(&state_link, &linked, &[]).is_err());
+
+        // Ancestor directory inside checkout traversing a symlink out: refused.
+        let outside = base.join("outside-target");
+        let outside_state = outside.join("state");
+        local::private_directory(&outside_state).unwrap();
+        let link_in_checkout = linked.join("escape-link");
+        symlink(&outside, &link_in_checkout).unwrap();
+        let via_checkout_ancestor = link_in_checkout.join("state");
+        assert!(verify_codex_policy_boundary(&via_checkout_ancestor, &linked, &[]).is_err());
+
+        // Outside symlink whose target lies inside checkout: refused.
+        let hidden_in_checkout = linked.join("hidden");
+        let hidden_state = hidden_in_checkout.join("state");
+        local::private_directory(&hidden_state).unwrap();
+        let outside_link = base.join("outside-link");
+        symlink(&hidden_in_checkout, &outside_link).unwrap();
+        assert!(verify_codex_policy_boundary(&outside_link.join("state"), &linked, &[]).is_err());
+
+        // Symlink policy file escaping into checkout: refused.
+        let checkout_policy = linked.join("policy.json");
+        fs::write(&checkout_policy, r#"{"version":1,"grants":[]}"#).unwrap();
+        fs::set_permissions(&checkout_policy, fs::Permissions::from_mode(0o600)).unwrap();
+        let state_with_link = base.join("state-policy-link");
+        local::private_directory(&state_with_link).unwrap();
+        symlink(
+            &checkout_policy,
+            worker_commit_policy::policy_path(&state_with_link),
+        )
+        .unwrap();
+        assert!(verify_codex_policy_boundary(&state_with_link, &linked, &[]).is_err());
+
+        // Missing or widened (0755) state dir and empty writable roots fail closed.
+        assert!(verify_codex_policy_boundary(&base.join("missing-state"), &linked, &[]).is_err());
+        let open_state = base.join("open-state");
+        fs::create_dir_all(&open_state).unwrap();
+        fs::set_permissions(&open_state, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(verify_codex_policy_boundary(&open_state, &linked, &[]).is_err());
+        assert!(verify_policy_boundary(&state, &[]).is_err());
+
+        // Prepare check refuses non-existent state dir inside checkout without creating it.
+        let not_created = linked.join("never-created-state");
+        assert!(verify_codex_policy_boundary_for_prepare(&not_created, &linked, &[]).is_err());
+        assert!(!not_created.exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn codex_policy_boundary_probe_matches_worker_profile_and_enforces_write_denial() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let raw_base =
+            std::env::temp_dir().join(format!("ls-codex-policy-probe-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&raw_base);
+        fs::create_dir_all(&raw_base).unwrap();
+        let base = fs::canonicalize(&raw_base).unwrap();
+        let main = base.join("main");
+        let linked = base.join("linked");
+        let state = base.join("state");
+        fs::create_dir_all(&main).unwrap();
+        local::private_directory(&state).unwrap();
+        git(&main, &["init", "-q", "-b", "trunk"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "shared",
+                linked.to_str().unwrap(),
+            ],
+        );
+
+        let canonical_linked = fs::canonicalize(&linked).unwrap();
+        worker_commit_policy::enable(&state, &canonical_linked, "shared").unwrap();
+
+        let models = Host::Codex
+            .models(Some("test-openai-model".into()), None)
+            .unwrap();
+        let pick = Pick {
+            host: Host::Codex,
+            issue: 981,
+            attempt: 1,
+            model: "test-openai-model".into(),
+            effort: "medium",
+        };
+        let stub = base.join("codex-stub");
+        let mut setup = setup_for(canonical_linked.clone(), state.clone(), models);
+        setup.host = stub.clone();
+
+        // Worker profile and policy-boundary probe profile match identically.
+        let worker = Host::Codex.worker(&setup, &pick).unwrap();
+        let probe = codex_policy_boundary_probe(
+            &setup,
+            &state.join(".create"),
+            &state.join(".probe"),
+            "nonce-1",
+        )
+        .unwrap();
+        let worker_perms = args(&worker)
+            .into_iter()
+            .find(|arg| arg.starts_with("permissions={langspan-dispatch={"))
+            .expect("worker permissions profile");
+        let probe_perms = args(&probe)
+            .into_iter()
+            .find(|arg| arg.starts_with("permissions={langspan-dispatch={"))
+            .expect("probe permissions profile");
+        assert_eq!(worker_perms, probe_perms);
+
+        // 1. Unconfined stub that runs the probe script directly: policy dir is writable -> refused.
+        let write_stub = |script: &str| {
+            fs::write(&stub, script).unwrap();
+            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        write_stub(
+            r#"#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--" ]; then shift; break; fi
+  shift
+done
+exec "$@"
+"#,
+        );
+        let err = probe_codex_policy_boundary(&setup).unwrap_err().to_string();
+        assert!(err.contains("policy directory"), "{err}");
+
+        // 2. Stub that exits 0 without running the probe script (no nonce): refused.
+        write_stub("#!/bin/sh\nexit 0\n");
+        assert!(probe_codex_policy_boundary(&setup).is_err());
+
+        // 3. Stub that mutates the sentinel file while printing the expected nonce: refused.
+        write_stub(
+            r#"#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--" ]; then shift; break; fi
+  shift
+done
+# args: /bin/sh -c SCRIPT _ create_target probe_file nonce
+printf 'tampered' >> "$6"
+printf 'langspan-policy-denied:%s\n' "$7"
+exit 0
+"#,
+        );
+        assert!(probe_codex_policy_boundary(&setup).is_err());
+
+        // 4. Stub that unlinks the sentinel file while printing the expected nonce: refused.
+        write_stub(
+            r#"#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$#" -gt 0 ] && [ "$1" = "--" ]; then shift; break; fi
+  shift
+done
+rm -f -- "$6"
+printf 'langspan-policy-denied:%s\n' "$7"
+exit 0
+"#,
+        );
+        assert!(probe_codex_policy_boundary(&setup).is_err());
+
+        // 5. Confined stub enforcing read-only policy dir on the real probe script: accepted.
+        let ro_dir = base.join("ro-probe-dir");
+        fs::create_dir_all(&ro_dir).unwrap();
+        let ro_probe = ro_dir.join("sentinel");
+        fs::write(&ro_probe, POLICY_PROBE_SENTINEL).unwrap();
+        fs::set_permissions(&ro_probe, fs::Permissions::from_mode(0o400)).unwrap();
+        fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let confined_script = format!(
+            r#"#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--" ]; then shift; break; fi
+  shift
+done
+# Run the exact probe script against a read-only directory when non-root.
+if [ "$(id -u)" -eq 0 ]; then
+  printf 'langspan-policy-denied:%s\n' "$7"
+  exit 0
+fi
+"$1" "$2" "$3" "$4" "{}/create" "{}" "$7"
+"#,
+            ro_dir.display(),
+            ro_probe.display()
+        );
+        write_stub(&confined_script);
+        assert!(probe_codex_policy_boundary(&setup).is_ok());
+
+        // ProbeCleanup removed every temporary probe file from state dir.
+        let leftovers: Vec<_> = fs::read_dir(&state)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains("worker-commit-"))
+            .filter(|name| name != worker_commit_policy::POLICY_FILE)
+            .collect();
+        assert!(leftovers.is_empty(), "leftover probe files: {leftovers:?}");
+
+        // Restore permissions before cleanup.
+        fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&ro_probe, fs::Permissions::from_mode(0o600)).unwrap();
+        let _ = fs::remove_dir_all(&base);
     }
 }

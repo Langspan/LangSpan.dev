@@ -12,9 +12,45 @@ const MAX_EVERY_S: u64 = 3600;
 /// The most agents one dispatcher keeps working.
 const MAX_AGENTS: u64 = 64;
 
+/// Routes `langspan dispatch ...` subcommands.
+pub(crate) fn dispatch(
+    state_dir: &std::path::Path,
+    rest: &[&str],
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    match rest {
+        ["run"] => run(state_dir, options, json),
+        ["status"] => status(state_dir, options, json),
+        ["worker-commit", action @ ("enable" | "disable" | "status")] => {
+            worker_commit(state_dir, action, options, json)
+        }
+        _ => Err(
+            "usage: langspan dispatch run|status, or dispatch worker-commit enable|disable|status [--root DIR] [--branch BRANCH]"
+                .into(),
+        ),
+    }
+}
+
+/// `dispatch worker-commit enable|disable|status`: manages the owner-only
+/// per-worktree, per-branch worker-commit policy file in `state_dir`.
+fn worker_commit(
+    state_dir: &std::path::Path,
+    action: &str,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let root = options.remove("--root").map(PathBuf::from);
+    let branch = options.remove("--branch");
+    no_unused_options(options)?;
+    let out = dispatch::worker_commit(state_dir, action, root.as_deref(), branch.as_deref(), json)?;
+    println!("{out}");
+    Ok(0)
+}
+
 /// `dispatch run`: one pass with `--once` or `--dry-run`, else a pass every
 /// `--every-s` seconds until stopped.
-pub(crate) fn run(
+fn run(
     state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
@@ -171,7 +207,7 @@ fn print(pass: &Pass, dry_run: bool, json: bool) -> Result<(), langspan::Error> 
 
 /// `dispatch status`: the switch, the loop holding the lock, and the agents
 /// started here whose host still runs.
-pub(crate) fn status(
+fn status(
     state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
