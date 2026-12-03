@@ -15,6 +15,18 @@ turns and recent activity. Use the arrow keys to select a row, Enter to inspect
 it, `/` to filter, `?` for keys and `q` to return to the shell. The screen
 reads the local coordinator directly. Use `langspan status --json` for scripts.
 
+Press `7` for Value: the dashboard's [Value view](#value) for the repository
+you started `langspan live` in, with the same sections, charts and tables. It
+shows what each release delivered and the work waiting for one, DORA's four
+keys with a chart of each day against its target, the work mix against its
+target, the backlog, what LangSpan did between agents and the landing queue.
+Each chart says its least-squares trend in words. Tables, the charts by
+four-hour window and how each figure is measured stay folded until you press
+`t`; `[` and `]` move between sections. The figures are read when you open
+the section, again every minute while it is open, and when you press `r`.
+While Live runs, its log lines go to `live.log` in the state directory instead
+of the screen.
+
 ## Open the dashboard
 
 `langspan dashboard` serves LangSpan Live, a read-only page of what this

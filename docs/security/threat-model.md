@@ -1308,6 +1308,19 @@ the Git configuration of the repository at `--root` (unset is off), the
 server runs the owner's `gh` CLI for read-only GitHub requests. While it is
 off, `gh` is only looked for on `PATH`, never run.
 
+`langspan live`'s Value section computes the same answer in the terminal's
+own process, for the repository in its working directory, with no listener:
+the same coordinator command, Git runner, transcript reader and `gh` runner
+under the controls below, looked up on that process's `PATH`. It reads only
+while the section is open: once on opening, every minute after and on `r`.
+It draws counts, times, tags and the turn-on command as terminal text, from
+the same answer the page receives, with control characters removed. On
+Unix, while Live's screen is up, its standard error, and with it each `gh api` call's
+log line and anything a child writes there, goes to `live.log` in the state
+directory: opened owner-only (`0600`) without following a link and emptied
+by each run, so the calls stay recorded and never draw over the screen. On
+Windows they stay on standard error.
+
 | Threat | Control | Residual risk |
 | --- | --- | --- |
 | **Spoofing**: another program answers as `gh` | `gh` is the first executable file of that name in an absolute directory on the dashboard's `PATH`, looked up at each reading and run by that path with a fixed argument list, never through a shell. The repository comes from the origin remote: only a `github.com` URL is accepted, owner and name must each match `[A-Za-z0-9._-]+`, and the URL itself is never kept or shown, since it can hold a credential. The branch must match `[A-Za-z0-9._/-]+`. | A same-user process can put another `gh` first on `PATH` or answer with made-up data; the figures are the owner's own measurement. A repository's own Git configuration can set the switch, as it can set any Git setting. |
