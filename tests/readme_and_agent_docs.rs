@@ -365,6 +365,34 @@ fn shared_instructions_preserve_each_named_review_principle() {
 }
 
 #[test]
+fn ambitious_practices_and_original_prompts_reach_agents_and_reviewers() {
+    let shared = read("AGENTS.md");
+    let standard = read("docs/engineering-standard.md");
+    for term in [
+        "Ambitious objectives",
+        "Hill climbing",
+        "Empirical verification",
+        "Adversarial verification",
+        "Research persistence",
+        "First-principles investigation",
+        "Constraint preservation",
+        "Make this 100× faster.",
+        "Delete half the codebase without breaking anything.",
+        "Turn every bug we’ve ever fixed into a property test.",
+        "Find all implicit invariants. Formally prove them or find counterexamples.",
+    ] {
+        assert!(
+            shared.contains(term),
+            "missing from agent instructions: {term}"
+        );
+        assert!(
+            standard.contains(term),
+            "missing from engineering standard: {term}"
+        );
+    }
+}
+
+#[test]
 fn agents_can_find_each_review_practice_and_terminal_standard() {
     let practice = read("docs/engineering.md");
     for name in [
