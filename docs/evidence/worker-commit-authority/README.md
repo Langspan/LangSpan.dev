@@ -173,7 +173,7 @@ All comparisons passed. The remote ref listing matched before and after.
 The worker's shell also confirmed that all three exclusive-create canaries
 were denied in the linked Git directory, common Git directory and coordinator
 state. The run used an isolated owner grant, and it exercised the dispatch
-launcher directly. [Build and test archive](https://github.com/Langspan/LangSpan.dev/actions/runs/47179307151)
+launcher directly. [Recorded checks](native-2480a710.json) · [Build and test archive](https://github.com/Langspan/LangSpan.dev/actions/runs/47179307151)
 
 The same executable passed the initial native scenario again with two
 additional checks. A request carrying an unrelated fixture token was refused.
@@ -186,3 +186,10 @@ dispatch tests still expected the pre-native stand-in to run while the rollout
 gate was closed. The fixture now configures its repository-local identity;
 the dispatch stand-in uses the native protocol. No user identity or permission
 setting was changed to address either failure.
+
+A subsequent native control checked a second listening Unix socket in the
+same directory as the fixture job socket. Codex could reach both with the
+original directory allowlist. Restricting the enrolled profile to the exact
+job socket allowed the typed request and denied the neighboring socket in an
+independent native connectivity probe. The end-to-end fixture now requires
+that denial as well as correct bearer-token handling.

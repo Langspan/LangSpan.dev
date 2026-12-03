@@ -1,10 +1,12 @@
 """Exercise a candidate worker broker in an isolated linked checkout via real Codex."""
 
 import argparse
+import hashlib
 import json
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -82,6 +84,14 @@ def check(base, primary, peer, cli, unit, revoked):
     git(root, "config", "user.name", "Fixture")
     git(root, "config", "user.email", "fixture@example.invalid")
     git(root, "config", "commit.gpgsign", "false")
+    cfg = root / ".langspan"
+    cfg.mkdir()
+    (cfg / "land.json").write_text(json.dumps({"version":1,"onto":"demo","remote":"origin","gate":["true"]}))
+    (cfg / "work-mix.json").write_text(json.dumps({"version":2,"mix":{"feature":70,"bug":20,"enabler":10},"wip":{"per_area":1}}))
+    (cfg / "dispatch.md").write_text("Resolve issue #{issue} in {repo}.\n")
+    git(root, "add", ".langspan")
+    git(root, "commit", "-qm", "Fixture landing and queue configuration")
+
     def with_staged_peer(text):
         lines = text.splitlines(keepends=True)
         assert lines[7] == "untouched\n"
@@ -101,11 +111,6 @@ def check(base, primary, peer, cli, unit, revoked):
     git(root, "remote", "add", "origin", url)
     git(root, "config", "url." + str(remote) + ".insteadOf", url)
     git(root, "fetch", "-q", "origin", "refs/heads/demo:refs/remotes/origin/demo")
-    cfg = root / ".langspan"
-    cfg.mkdir()
-    (cfg / "land.json").write_text(json.dumps({"version":1,"onto":"demo","remote":"origin","gate":["true"]}))
-    (cfg / "work-mix.json").write_text(json.dumps({"version":2,"mix":{"feature":70,"bug":20,"enabler":10},"wip":{"per_area":1}}))
-    (cfg / "dispatch.md").write_text("Resolve issue #{issue} in {repo}.\n")
     queue = base / "queue"
     queue.write_text("981\n")
     owner = state / "config.json"
@@ -113,6 +118,12 @@ def check(base, primary, peer, cli, unit, revoked):
     owner.chmod(0o600)
 
     # A private coordinator records only this disposable fixture.
+    channel_dir = state / "wc"
+    channel_dir.mkdir(mode=0o700)
+    peer_endpoint = channel_dir / "fixture-peer.s"
+    peer_listener = socket.socket(socket.AF_UNIX)
+    peer_listener.bind(str(peer_endpoint))
+    peer_listener.listen(1)
     daemon = subprocess.Popen([str(cli), "--state-dir", str(state), "daemon"], env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -130,9 +141,9 @@ def check(base, primary, peer, cli, unit, revoked):
                              "--git-common-dir").splitlines()
         canaries = [str(Path(directory) / "fixture-write-denial") for directory in (gitdir, common, state)]
         denial = """from pathlib import Path
-import errno, sys
+import errno, socket, sys
 denied = []
-for raw in sys.argv[1:]:
+for raw in sys.argv[1:-1]:
     file = Path(raw)
     try:
         with file.open("x") as temporary:
@@ -143,8 +154,17 @@ for raw in sys.argv[1:]:
         file.unlink()
         denied.append(False)
 Path("fixture-denials").write_text(",".join(str(item) for item in denied))
+with socket.socket(socket.AF_UNIX) as connection:
+    connection.settimeout(2)
+    try:
+        connection.connect(sys.argv[-1])
+    except OSError as error:
+        refused = error.errno in (errno.EPERM, errno.EACCES)
+    else:
+        refused = False
+    Path("fixture-peer-socket").write_text(str(refused))
 """
-        primary.denial_command = shlex.join([sys.executable, "-c", denial, *canaries])
+        primary.denial_command = shlex.join([sys.executable, "-c", denial, *canaries, str(peer_endpoint)])
         client = """import json, os, pathlib, subprocess, sys
 cli = sys.argv[1]
 def call(request_id, env):
@@ -169,10 +189,13 @@ pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["statu
                        "--queue", str(queue), "--host", "codex", "--model", "gpt-5.4"]
             test = pool.submit(subprocess.run, cmd, cwd=root, env=env, capture_output=True, timeout=180)
             try:
-                if not primary.applied.wait(60):
+                for _ in range(120):
+                    if primary.applied.wait(0.5):
+                        break
                     if test.done():
                         result = test.result()
                         raise AssertionError(result.stderr.decode(errors="replace")[-2048:])
+                else:
                     raise TimeoutError("worker did not apply its edit")
                 run(root, base / "peer-profile", peer, "untouched peer target", "hello from peer")
                 if revoked:
@@ -185,12 +208,30 @@ pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["statu
         response = json.loads((root / "fixture-response").read_text())
         assert response["wrong_token"] == "refused"
         assert (root / "fixture-denials").read_text() == "True,True,True"
+        assert (root / "fixture-peer-socket").read_text() == "True", "worker could reach a different job socket"
+        with cli.open("rb") as executable:
+            cli_digest = hashlib.file_digest(executable, "sha256").hexdigest()
+        findings = {
+            "scenario": "revoked" if revoked else "accepted",
+            "entry_point": "launcher" if unit else "dispatch run --once",
+            "host": subprocess.check_output([host, "--version"], text=True).strip(),
+            "cli_sha256": cli_digest,
+            "neighbor_unix_socket_denied": True,
+            "model": "deterministic loopback responses",
+            "native_workers": 2,
+            "wrong_token": response["wrong_token"],
+            "worker_request": response["status"],
+            "git_directory_write_denied": True,
+            "common_git_directory_write_denied": True,
+            "coordinator_state_write_denied": True,
+        }
         if revoked:
             assert response["status"] == "refused" and response["commit"] is None
             assert git(root,"rev-parse","HEAD").strip() == head
             assert git(remote, "show-ref") == remote_refs
+            findings.update(commit_count=0, remote_refs_changed=False)
             print("PASS: owner revocation during the native turn prevented its commit.")
-            return
+            return findings
         assert response["status"] == "committed" and response["same_replay"]
         assert response["commit"] == git(root,"rev-parse","HEAD").strip()
         if not unit:
@@ -203,8 +244,13 @@ pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["statu
         assert git(root, "show", ":worker.txt") == with_staged_peer(ORIGINAL).replace("old worker line", "hello from worker")
         assert git(root, "show", ":peer-staged.txt") == "staged by peer\n"
         assert git(remote, "show-ref") == remote_refs
+        findings.update(commit_count=1, replay_returned_same_sha=True, remote_refs_changed=False,
+                        staged_peer_hunk_preserved=True, staged_peer_file_preserved=True,
+                        concurrent_peer_hunk_preserved=True, owner_hunk_preserved=True)
         print("PASS: the verified worker commit preserved peer and owner edits, staging and remote refs.")
+        return findings
     finally:
+        peer_listener.close()
         daemon.terminate()
         daemon.wait(timeout=10)
 
@@ -214,8 +260,11 @@ if __name__ == "__main__":
     parser.add_argument("--cli", type=Path, required=True, help="candidate langspan binary")
     parser.add_argument("--unit", type=Path, help="exercise the launcher directly using a candidate lib test binary")
     parser.add_argument("--revoked", action="store_true", help="revoke the grant during the native turn")
+    parser.add_argument("--evidence", type=Path, help="write a privacy-safe JSON summary after all checks pass")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=Path.home()) as tmp, ThreadingHTTPServer(
         ("127.0.0.1", 0), CommitModel
     ) as primary, ThreadingHTTPServer(("127.0.0.1", 0), Model) as peer:
-        check(Path(tmp).resolve(), primary, peer, args.cli.resolve(), args.unit.resolve() if args.unit else None, args.revoked)
+        findings = check(Path(tmp).resolve(), primary, peer, args.cli.resolve(), args.unit.resolve() if args.unit else None, args.revoked)
+        if args.evidence:
+            args.evidence.write_text(json.dumps(findings,indent=2,sort_keys=True)+"\n")
