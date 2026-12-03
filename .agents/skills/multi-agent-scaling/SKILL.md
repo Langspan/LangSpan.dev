@@ -36,10 +36,13 @@ result.
 4. **Clear the critical path.** One agent fixes a shared blocker; then rerun
    and regroup what is left.
 5. **Size the crew** to the count of ready, independent, checkable tasks.
-   Start with three to five and add an agent only while ready work, check
-   capacity and the marginal gain justify it.
-6. **Assign one lead** and bounded scopes with acceptance criteria. Workers
-   don't start agents; delegation can't recurse.
+   Use one worker for one serial blocker. When several independent tasks are
+   ready, compare a small crew with the single-worker baseline. Three to five
+   is a reported host suggestion. Check present capacity and the authorized
+   budget before adding a worker.
+6. **Assign one lead** and bounded scopes with acceptance criteria. Record
+   a worker ceiling, time/cost limit, parent owner and stop condition before
+   permitting any further delegation.
 7. **Keep claims short and recoverable,** and give every wait a bound.
 8. **Partition a monolithic failure** against a trusted reference to find
    which part breaks.
@@ -61,6 +64,13 @@ result.
 - Good: 200 red tests after an upgrade. One agent fixes the shared breaking
   change, 150 go green, the remaining 50 fall into 4 causes, and 4 agents fix
   them.
+- For example, suppose one worker lands four checked changes in an hour and
+  four workers land those same four in half an hour at twice the total
+  compute. Elapsed speedup is 2×, worker efficiency is 2/4, and compute per
+  accepted change doubles. Check queue and review time before buying another
+  worker. Count failed attempts in total elapsed time and spend.
+- For a subjective checkout redesign, keep one decision owner. Two bounded
+  prototypes can still answer a named design question.
 - Bad: 200 agents, one per failing test, all fixing the same first failure.
 - Bad: 700 agents reviewing each other's findings with no end condition and
   no final report.

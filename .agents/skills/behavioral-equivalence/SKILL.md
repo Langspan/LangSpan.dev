@@ -66,7 +66,11 @@ Independent verification and REV-008 Human accountability.
   with no changed bytes, and `tests/cli_transcript.rs` still passes.
 - Bad: porting the code and its tests together, then reporting that the new
   tests pass.
-- Bad: "98% of tests pass" while a quarter of real requests differ.
+- A source reports about 98% of ported tests passing while only about a
+  quarter of real requests matched the reference. Keep the test and request
+  denominators separate. Agreement can mask a shared faulty decoder. Feed a
+  fixed wire example with an independently specified outcome to both paths,
+  and preserve a detected mismatch and any refused input in the ledger.
 
 ## Evidence and acceptance
 
