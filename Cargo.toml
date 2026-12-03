@@ -36,6 +36,9 @@ rmcp = { version = "=3.11.0", default-features = false, features = ["server", "m
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "sync", "process", "signal", "time"] }
 rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "time"] }
 
+[target.'cfg(unix)'.dependencies]
+signal-hook = "=0.3.18"
+
 # Safe wrappers for the Win32 calls LangSpan needs on Windows (ADR 0055).
 [target.'cfg(windows)'.dependencies]
 langspan-windows = { workspace = true }
