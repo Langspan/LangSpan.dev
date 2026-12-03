@@ -97,7 +97,14 @@ and turn IDs matched the ones the parent started. Its `fileChange` item
 reported `completed`, the updated path and the one hunk the worker applied.
 A pre-existing edit elsewhere in the same file survived and was absent from the
 reported hunk.
-Run the [native patch probe](native_patch.py) to repeat the observation:
+A follow-up held the first turn open after its patch and started a second
+Codex process with a separate private profile in the same linked checkout.
+Both turns edited distinct hunks of the same file. Each host reported its own
+thread ID and only its own removed and added line. After both exited, both
+edits and the pre-existing owner edit were present. The model responses were
+deterministic, and both workers used the real Codex host and patch tool.
+
+Run the [native patch probe](native_patch.py) to repeat the overlapping turns:
 
 ```sh
 python3 -IB docs/evidence/worker-commit-authority/native_patch.py
@@ -110,7 +117,7 @@ also admit an unobserved edit in the file if the publisher claimed the whole
 file.
 
 The probe requires Python, Git, Codex and `zstd` for compressed model requests.
-It starts Codex with a private profile and sends model requests to loopback.
+It starts each Codex process with a private profile and sends model requests to loopback.
 The queued commit publisher still needs to bind these host records to exact
 owned lines, including overlapping edits. The existing hook's caller-supplied
 session ID and the dispatcher's generated job ID cannot establish it. Shell
