@@ -19,7 +19,7 @@
 //! goes out as a system message in `injectSteps`, on the two events that
 //! take it. Every other outcome is `{}`.
 
-use crate::hook::{self, BRIEFING_LIMIT, Operation};
+use crate::hook::{self, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
 use crate::ids::{file_key, valid_host_id};
 use crate::input::read_event;
@@ -247,38 +247,25 @@ fn lifecycle(
         folders.push(None);
     }
     let mut workspaces = Vec::new();
-    let mut replies = Vec::new();
-    // What the contexts so far take of the one briefing limit, separators
-    // included. Each workspace is briefed within the rest, so nothing is
-    // delivered that the join would then cut.
-    let mut used = 0_usize;
+    let mut entries = Vec::with_capacity(folders.len());
     for folder in folders {
         let resolved = match hook::resolve_workspace(config, folder, deadline) {
             Ok(resolved) => resolved,
             Err(reply) => {
-                replies.push(reply);
+                entries.push(Err(reply));
                 continue;
             }
         };
         if workspaces.contains(&resolved.workspace_id) {
             continue;
         }
-        let separator = if used == 0 { 0 } else { 2 };
-        let reply = hook::lifecycle_resolved(
-            SOURCE,
-            &scoped_session(conversation, &resolved.workspace_id),
-            kind.clone(),
-            (event_name, None),
-            &resolved,
-            deadline,
-            BRIEFING_LIMIT.saturating_sub(used + separator),
-        );
-        if let Some(text) = context(&reply) {
-            used += separator + text.len();
-        }
-        replies.push(reply);
-        workspaces.push(resolved.workspace_id);
+        let session = scoped_session(conversation, &resolved.workspace_id);
+        workspaces.push(resolved.workspace_id.clone());
+        entries.push(Ok((resolved, session)));
     }
+    let replies = hook::lifecycle_many(SOURCE, &kind, event_name, deadline, entries, |reply| {
+        context(reply).map(|text| text.len())
+    });
     joined(replies)
 }
 
@@ -538,6 +525,7 @@ fn answer(event: &str, reply: Reply) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hook::BRIEFING_LIMIT;
     use std::{
         fs,
         sync::atomic::{AtomicU64, Ordering},

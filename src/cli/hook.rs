@@ -255,41 +255,7 @@ fn write_reply(
         );
         return 1;
     }
-    for (command, _lock) in &reply.message_output {
-        let langspan_core::Command::ConfirmMessageOutput {
-            session_id,
-            brief_id,
-            message_ids,
-            inflight_keys,
-        } = command
-        else {
-            continue;
-        };
-        let mut ids = vec![session_id.as_str(), brief_id.as_str()];
-        ids.extend(message_ids.iter().map(String::as_str));
-        let prefix = if inflight_keys.is_empty() {
-            "confirm-message-output"
-        } else {
-            ids.push("");
-            ids.extend(inflight_keys.iter().map(String::as_str));
-            "confirm-brief-output"
-        };
-        let request = langspan::protocol::Request::new(
-            langspan::hook::wire_id(prefix, &ids),
-            command.clone(),
-        );
-        match langspan::client::call_until(state_dir, &request, deadline) {
-            Ok(answer)
-                if matches!(
-                    answer.outcome,
-                    langspan_core::Outcome::MessageOutputConfirmed { .. }
-                ) => {}
-            _ => eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"message_output_unconfirmed","brief_id":brief_id})
-            ),
-        }
-    }
+    langspan::hook::confirm_message_output(&reply.message_output, state_dir, deadline);
     eprintln!(
         "{}",
         serde_json::json!({"level":"info","event":"langspan_hook","coverage":reply.coverage,"detail":reply.detail})

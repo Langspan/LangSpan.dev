@@ -370,16 +370,7 @@ mod tests {
             )
         };
         let deadline = Instant::now() + config.budget;
-        let session = Session {
-            config: &config,
-            deadline,
-            root: &root,
-            source: "claude-code",
-            parent: None,
-            headless: false,
-            unreachable: Default::default(),
-            reached: Default::default(),
-        };
+        let session = Session::new(&config, deadline, "claude-code", None);
         let ids = super::super::identities_for("claude-code", "alice", "a1");
         let key = "src/config.rs".to_owned();
         let edits = [(

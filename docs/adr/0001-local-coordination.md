@@ -23,6 +23,44 @@ identities, and observable recovery. The owner has authorized implementation.
   publishing a mutation or acknowledging it. `FULL` is chosen for the receipt
   acknowledgement contract; no latency figure from the research is claimed for
   these durable commits.
+- A hook sends its pre-output commands on one coordinator connection and names
+  an explicit finish boundary. The daemon stages that connection's commands,
+  events, newly stored receipts and snapshots in memory; other connections
+  never read uncommitted staged state and wait until the batch ends or pauses.
+  While a hook waits for another session to release a lease, it pauses its
+  batch so other clients (including the holder's release) commit, and its
+  re-admission is decided against the updated published state. Each batched
+  command passes the same request validation, redaction and owner-grant check
+  as a standalone request.
+- Hook durability has two explicit boundaries:
+  1. **Pre-output mutation phase (at most one durable commit):** at explicit
+     finish, the daemon writes the connection's staged events, receipts and
+     snapshots in one `commit_with_snapshot` transaction and acknowledges
+     finish only after that SQLite commit returns. Automatic checks, urgent
+     scans, pushed notices and workspace-conflict refusal notes run only after
+     the commit succeeds. Under the durable retry contract (Option 1), a newly
+     stored receipt counts as a state change even when a command emits no
+     domain event; a batch containing only reads or known retries writes
+     nothing and pays zero commits. A finish for an absent, expired or aborted
+     batch returns an explicit error. Dropping, disconnecting, timing out or
+     unwinding before finish discards the entire staged batch with zero
+     committed state.
+  2. **Post-output delivery confirmation (at most one durable commit when
+     delivered):** when a hook places a pending message or in-flight notice on
+     stdout, it persists the offered claim at Boundary 1 (so overlapping hooks
+     cannot claim the same message) and confirms delivery in a separate
+     post-output commit only after writing stdout succeeds. Hooks that deliver
+     no message or fail to write stdout pay zero post-output commits.
+- Crash behavior across those boundaries:
+  - A coordinator or hook crash, timeout or disconnect before pre-output finish
+    leaves none of the hook's staged commands durable (no half-applied hook);
+    retrying with the same request IDs executes cleanly against published state.
+  - A crash after pre-output finish preserves every receipt and event of that
+    phase; retrying any request ID returns its stored outcome after restart.
+  - A crash between writing stdout and committing post-output confirmation
+    leaves the pre-output offer intact and the delivery unconfirmed, so the
+    next eligible hook may redeliver the message once rather than silently
+    losing it.
 - Require a caller-supplied request ID for mutations. Persist conflicts and core
   rejections too. Identical retries return the original outcome. Reusing an ID
   for different command content is an error. Current lease validity is separate

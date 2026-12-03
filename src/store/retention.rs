@@ -349,6 +349,7 @@ impl Store {
             std::thread::sleep(pause);
         }
         transaction.commit()?;
+        self.trace_commit("background:compact");
         self.snapshot_seq = target;
         Ok(Outcome::Compaction { report })
     }

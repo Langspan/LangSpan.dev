@@ -677,16 +677,12 @@ mod tests {
             command: command.into(),
             cwd: cwd.map(|cwd| cwd.to_string_lossy().into_owned()),
         };
-        let mut session = super::super::Session {
-            config: &config,
-            deadline: Instant::now() + Duration::from_secs(20),
-            root: &repo.work,
-            source: "claude-code",
-            parent: None,
-            headless: false,
-            unreachable: Default::default(),
-            reached: Default::default(),
-        };
+        let mut session = super::super::Session::new(
+            &config,
+            Instant::now() + Duration::from_secs(20),
+            "claude-code",
+            None,
+        );
         let reply = session.shell_pre(&ids, &operation, Vec::new(), None, false, Some(&call), true);
         let recorded = crate::shell::load(&config.state_dir, &ids.operation_id).is_some();
         (reply, recorded)

@@ -111,9 +111,22 @@ fn resolve_user_workspace(
 }
 
 /// Returns the ID this root is already registered under, if the coordinator has it under another.
+/// Uses read-only `WorkspaceList` first so user-level hooks pay zero extra commits.
 fn adopted_workspace_id(config: &Config, root: &Path, deadline: Instant) -> Option<String> {
-    let derived = user_workspace_id(root);
     let root_text = root.to_string_lossy().into_owned();
+    let list = client::call_until(
+        &config.state_dir,
+        &Request::new("read", Command::WorkspaceList { after: None }),
+        deadline,
+    )
+    .ok()?;
+    if let Outcome::Workspaces { workspaces, next } = list.outcome {
+        if let Some(found) = workspaces.into_iter().find(|row| row.root == root_text) {
+            return Some(found.workspace_id);
+        }
+        next.as_ref()?;
+    }
+    let derived = user_workspace_id(root);
     let response = client::call_until(
         &config.state_dir,
         &Request::new(
@@ -209,46 +222,72 @@ pub(crate) fn enter_session(
     if !config.user_level || derived_from(&host_session).is_some() {
         return (host_session, parent);
     }
-    let nonce = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let call = |kind: &str, command| {
-        client::call_until(
-            &config.state_dir,
-            &Request::new(wire_id(kind, &[source, &host_session, &nonce]), command),
-            deadline,
-        )
-    };
-    if call(
-        "enter-workspace",
-        Command::WorkspaceRegister {
-            workspace_id: config.workspace_id.clone(),
-            root: config.root.to_string_lossy().into_owned(),
-        },
-    )
-    .is_err()
-    {
-        return (host_session, parent);
-    }
     let plain = format!("{source}.{host_session}");
-    let bound_elsewhere = call(
-        "enter-session",
-        Command::SessionRegister {
-            session_id: plain.clone(),
-            workspace_id: config.workspace_id.clone(),
-            parent: parent.clone(),
-            headless: headless_host(source),
-        },
-    )
-    .is_ok_and(|response| {
-        matches!(response.outcome, Outcome::Error { code, .. }
-            if code == ErrorCode::SessionConflict.as_str())
-    });
+    // Check current bindings with a pure read first so user-level hooks pay
+    // zero extra commits before their staged batch starts.
+    let bound_elsewhere = match client::call_until(
+        &config.state_dir,
+        &Request::new("read", Command::Status),
+        deadline,
+    ) {
+        Ok(Response {
+            outcome: Outcome::Status { state, summary },
+            ..
+        }) => {
+            if let Some(existing) = state.sessions().get(&plain) {
+                Some(existing.workspace_id != config.workspace_id)
+            } else if summary.as_ref().is_none_or(|s| s.omitted_sessions == 0) {
+                Some(false)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    let bound_elsewhere = match bound_elsewhere {
+        Some(bound) => bound,
+        None => {
+            let nonce = format!(
+                "{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            );
+            let call = |kind: &str, command| {
+                client::call_until(
+                    &config.state_dir,
+                    &Request::new(wire_id(kind, &[source, &host_session, &nonce]), command),
+                    deadline,
+                )
+            };
+            if call(
+                "enter-workspace",
+                Command::WorkspaceRegister {
+                    workspace_id: config.workspace_id.clone(),
+                    root: config.root.to_string_lossy().into_owned(),
+                },
+            )
+            .is_err()
+            {
+                return (host_session, parent);
+            }
+            call(
+                "enter-session",
+                Command::SessionRegister {
+                    session_id: plain.clone(),
+                    workspace_id: config.workspace_id.clone(),
+                    parent: parent.clone(),
+                    headless: headless_host(source),
+                },
+            )
+            .is_ok_and(|response| {
+                matches!(response.outcome, Outcome::Error { code, .. }
+                    if code == ErrorCode::SessionConflict.as_str())
+            })
+        }
+    };
     let digest = sha256::hex(&sha256::digest(config.workspace_id.as_bytes()));
     let derived = digest
         .get(..8)

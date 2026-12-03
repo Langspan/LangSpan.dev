@@ -172,8 +172,224 @@ async fn serve_socket(
         super::subscriptions::relay::listen(reader, writer, held, relay).await;
         return;
     }
+    if let Ok(bytes) = &read
+        && is_batch(bytes)
+    {
+        serve_batch(reader, writer, bytes.clone(), permit, context).await;
+        return;
+    }
     let bytes = answer(read, context).await;
     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
+}
+
+/// Distinguishes one batched connection from another inside the owner actor.
+static NEXT_BATCH_OWNER: AtomicU64 = AtomicU64::new(1);
+
+enum BatchPhase {
+    Call(Box<Request>),
+    Pause,
+    Finish,
+}
+
+fn is_batch(bytes: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Envelope {
+        op: String,
+    }
+    serde_json::from_slice::<Envelope>(bytes).is_ok_and(|frame| frame.op == "batch")
+}
+
+fn batch_phase(bytes: &[u8]) -> Option<BatchPhase> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Frame {
+        op: String,
+        phase: String,
+        request: Option<Request>,
+    }
+    let frame = serde_json::from_slice::<Frame>(bytes).ok()?;
+    if frame.op != "batch" {
+        return None;
+    }
+    match (frame.phase.as_str(), frame.request) {
+        ("call", Some(request)) => Some(BatchPhase::Call(Box::new(request))),
+        ("pause", None) => Some(BatchPhase::Pause),
+        ("finish", None) => Some(BatchPhase::Finish),
+        _ => None,
+    }
+}
+
+fn batch_ack(reply: &crate::protocol::Response, can_commit: bool) -> Vec<u8> {
+    let payload = match &reply.outcome {
+        Outcome::Error { code, message } => serde_json::json!({
+            "ok": false,
+            "committed": false,
+            "code": code,
+            "message": message,
+        }),
+        _ => serde_json::json!({
+            "ok": true,
+            "committed": can_commit && reply.replayed,
+        }),
+    };
+    protocol::encode(&payload).unwrap_or_default()
+}
+
+fn enqueue_abort(context: &Context, owner: u64) {
+    let (tx, _rx) = oneshot::channel();
+    let job = super::unix::hook_batch::job(
+        Request::new(String::from("batch-abort"), Command::Status),
+        tx,
+        super::unix::BatchStep::Abort(owner),
+    );
+    if let Err(mpsc::TrySendError::Full(job)) = context.sender.try_send(job) {
+        let sender = context.sender.clone();
+        tokio::task::spawn_blocking(move || {
+            let _ = sender.send(job);
+        });
+    }
+}
+
+async fn submit_batch(
+    context: &Context,
+    request: Request,
+    step: super::unix::BatchStep,
+) -> crate::protocol::Response {
+    let id = request.request_id.clone();
+    let (tx, rx) = oneshot::channel();
+    let wait = Duration::from_millis(context.config.request_timeout_ms);
+    match context
+        .sender
+        .try_send(super::unix::hook_batch::job(request, tx, step))
+    {
+        Ok(()) => match timeout(wait, rx).await {
+            Ok(Ok(reply)) => reply,
+            _ => error(
+                id,
+                0,
+                ErrorCode::CoordinationUnavailable,
+                "request outcome is unknown; retry the identical request ID",
+            ),
+        },
+        Err(_) => error(
+            id,
+            0,
+            ErrorCode::CoordinationUnavailable,
+            "coordinator queue unavailable; retry the identical request ID",
+        ),
+    }
+}
+
+/// The hook's requests, optional pause, and finish, on one connection.
+/// The permit stays held so the hook keeps its request slot. Any drop,
+/// timeout or malformed frame before finish discards the staged commands.
+async fn serve_batch(
+    mut reader: BufReader<EndpointReader>,
+    mut writer: EndpointWriter,
+    first: Vec<u8>,
+    _permit: OwnedSemaphorePermit,
+    context: &Context,
+) {
+    let owner = NEXT_BATCH_OWNER.fetch_add(1, Ordering::Relaxed);
+    let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
+    let mut pending = Some(first);
+    loop {
+        let bytes = match pending.take() {
+            Some(bytes) => bytes,
+            None => match timeout(io_timeout, read_line(&mut reader)).await {
+                Ok(Ok(Some(bytes))) => bytes,
+                _ => {
+                    enqueue_abort(context, owner);
+                    return;
+                }
+            },
+        };
+        match batch_phase(&bytes) {
+            Some(BatchPhase::Call(request)) => {
+                let mut request = *request;
+                let asked = request.version;
+                let named = request.capabilities.clone();
+                let mut reply =
+                    if !(protocol::OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&asked) {
+                        error(
+                            request.request_id,
+                            0,
+                            ErrorCode::UnsupportedVersion,
+                            unsupported_version(),
+                        )
+                    } else {
+                        crate::text::redact::redact_command(&mut request.command);
+                        submit_batch(context, request, super::unix::BatchStep::Call(owner)).await
+                    };
+                let encode_version = if protocol::answers(asked) {
+                    asked
+                } else {
+                    PROTOCOL_VERSION
+                };
+                reply.version = encode_version;
+                let granted = protocol::Capabilities::negotiate(encode_version, named.as_deref());
+                let frame = protocol::encode_chained(
+                    granted,
+                    named.as_deref(),
+                    &reply,
+                    &BTreeMap::new(),
+                )
+                .or_else(|_| {
+                    let mut too_large = error(
+                        reply.request_id,
+                        reply.generation,
+                        ErrorCode::ResponseTooLarge,
+                        "response exceeds 64 KiB; reduce the event page size, or page the state with `status --all`",
+                    );
+                    too_large.version = encode_version;
+                    protocol::encode(&too_large)
+                })
+                .unwrap_or_default();
+                if timeout(io_timeout, writer.write_all(&frame)).await.is_err() {
+                    enqueue_abort(context, owner);
+                    return;
+                }
+            }
+            Some(BatchPhase::Pause) => {
+                let reply = submit_batch(
+                    context,
+                    Request::new(String::from("batch-pause"), Command::Status),
+                    super::unix::BatchStep::Pause(owner),
+                )
+                .await;
+                let ok = !matches!(reply.outcome, Outcome::Error { .. });
+                let frame = batch_ack(&reply, false);
+                let _ = timeout(io_timeout, writer.write_all(&frame)).await;
+                if !ok {
+                    enqueue_abort(context, owner);
+                    return;
+                }
+            }
+            Some(BatchPhase::Finish) => {
+                let reply = submit_batch(
+                    context,
+                    Request::new(String::from("batch-finish"), Command::Status),
+                    super::unix::BatchStep::Finish(owner),
+                )
+                .await;
+                let frame = batch_ack(&reply, true);
+                let _ = timeout(io_timeout, writer.write_all(&frame)).await;
+                return;
+            }
+            None => {
+                let reply = error(
+                    String::new(),
+                    0,
+                    ErrorCode::InvalidRequest,
+                    invalid_request(),
+                );
+                let frame = protocol::encode(&reply).unwrap_or_default();
+                let _ = timeout(io_timeout, writer.write_all(&frame)).await;
+                enqueue_abort(context, owner);
+                return;
+            }
+        }
+    }
 }
 
 fn full_message() -> String {
@@ -207,7 +423,10 @@ fn invalid_request() -> String {
 /// `config.json` doesn't allow owner grants now (issue #335, ADR 0039).
 /// The file is read again for each one, so the owner turns the setting
 /// on and off without a restart; a file that can't be read refuses.
-fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
+pub(in crate::daemon) fn owner_grant_refusal(
+    directory: &Path,
+    command: &Command,
+) -> Option<String> {
     let effect = langspan_core::owner_grant_effect(command)?;
     let path = directory.join("config.json");
     let path = path.display();

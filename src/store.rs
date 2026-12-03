@@ -43,6 +43,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
 mod sql;
+mod batch;
 pub mod chain;
 mod collisions;
 mod event_reader;
@@ -57,6 +58,8 @@ mod retention;
 mod scan;
 mod usage;
 
+use batch::background_commit_kind;
+pub(crate) use batch::{HeldEnd, HoldStart};
 pub(crate) use event_reader::{Committed, EventReader};
 pub use paging::event_fits_page;
 use paging::workspace_page;
@@ -158,6 +161,8 @@ pub struct Store {
     /// The older intent and registration events a report folds at most:
     /// `REPORT_HISTORY_EVENTS`, which a test lowers likewise.
     report_history_events: usize,
+    /// Staged hook batch state and optional commit tracing.
+    batch: batch::BatchState,
 }
 
 /// Events committed since the tap was last drained that its filter keeps,
@@ -366,6 +371,7 @@ impl Store {
             head,
             today_events: TODAY_EVENTS,
             report_history_events: langspan_core::REPORT_HISTORY_EVENTS,
+            batch: batch::BatchState::from_env(),
         };
         // The generation's clock against the wall clock, so times can be
         // placed on a day (the status line and `today`). The same wall clock
@@ -376,7 +382,7 @@ impl Store {
             clock_ms: crate::clock::now_ms(),
             wall_ms: (store.wall_ms)(),
         };
-        store.commit(&boot_events(generation, anchor)?, None)?;
+        store.commit_kind(&boot_events(generation, anchor)?, None, "boot")?;
         Ok(store)
     }
 
@@ -402,9 +408,14 @@ impl Store {
     }
 
     pub fn refresh(&mut self, now_ms: u64) -> StoreResult<()> {
+        // Expiry waits until the hook batch finishes, so a read-only batch
+        // does not gain a commit of its own.
+        if self.deferring() {
+            return Ok(());
+        }
         let events = expiry_events(&self.state, now_ms);
         if !events.is_empty() {
-            self.commit(&events, None)?;
+            self.commit_kind(&events, None, "background:expiry")?;
         }
         Ok(())
     }
@@ -443,10 +454,16 @@ impl Store {
         let chain::Head::Pending(backfill) = &mut self.head else {
             return Ok(false);
         };
+        let before = backfill.chained;
         let stepped = chain::step(&self.connection, backfill);
         backfill.failed = stepped.is_err();
-        if let Some(head) = stepped? {
+        let finished = stepped?;
+        let progressed = backfill.chained > before;
+        if let Some(head) = finished {
             self.head = chain::Head::Chained(head);
+        }
+        if progressed {
+            self.trace_commit("background:chain");
         }
         Ok(self.chain_pending())
     }
@@ -555,10 +572,12 @@ impl Store {
                         | Command::BetweenSteps { .. }
                         | Command::ObserveNoteAnchors { .. }
                 ) && decision.events.is_empty();
+                let kind = background_commit_kind(original, request_id);
                 if !quiet
-                    && let Err(error) = self.commit(
+                    && let Err(error) = self.commit_kind(
                         &decision.events,
                         Some((request_id, original, &decision.outcome)),
+                        kind,
                     )
                 {
                     if error.is::<EventTooLargeError>() {
@@ -640,9 +659,10 @@ impl Store {
             } => self.show_message(workspace_id, message_id)?,
             Command::ConfirmMessageOutput { .. } => {
                 let decision = self.message_output_decision(command, now_ms)?;
-                self.commit(
+                self.commit_kind(
                     &decision.events,
                     Some((request_id, command, &decision.outcome)),
+                    "confirm_output",
                 )?;
                 decision.outcome
             }
@@ -677,15 +697,35 @@ impl Store {
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
     ) -> StoreResult<()> {
-        self.commit_with_snapshot(events, receipt, None)
+        self.commit_kind(events, receipt, "write")
+    }
+
+    fn commit_kind(
+        &mut self,
+        events: &[Event],
+        receipt: Option<(&str, &Command, &Outcome)>,
+        kind: &str,
+    ) -> StoreResult<()> {
+        let snapshots: &[(&str, &str, &str)] = &[];
+        match receipt {
+            Some((request_id, command, outcome)) => {
+                let receipts = [(request_id, command, outcome)];
+                self.commit_with_snapshot(events, &receipts, snapshots, kind)
+            }
+            None => self.commit_with_snapshot(events, &[], snapshots, kind),
+        }
     }
 
     fn commit_with_snapshot(
         &mut self,
         events: &[Event],
-        receipt: Option<(&str, &Command, &Outcome)>,
-        snapshot: Option<(&str, &str, &str)>,
+        receipts: &[(&str, &Command, &Outcome)],
+        snapshots: &[(&str, &str, &str)],
+        kind: &str,
     ) -> StoreResult<()> {
+        if self.batch.hold.is_some() {
+            return self.stage_hold(events, receipts, snapshots);
+        }
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = self.state.clone();
         for event in events {
@@ -718,7 +758,7 @@ impl Store {
                 )?;
             }
         }
-        if let Some((request_id, command, outcome)) = receipt {
+        for (request_id, command, outcome) in receipts {
             transaction.execute(
                 "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms)
                  VALUES (?1, ?2, ?3, ?4)",
@@ -730,7 +770,7 @@ impl Store {
                 ],
             )?;
         }
-        if let Some((workspace_id, snapshot_json, summary_json)) = snapshot {
+        for (workspace_id, snapshot_json, summary_json) in snapshots {
             transaction.execute(
                 "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
                  ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
@@ -738,6 +778,7 @@ impl Store {
             )?;
         }
         transaction.commit()?;
+        self.trace_commit(kind);
         self.state = next_state;
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);
