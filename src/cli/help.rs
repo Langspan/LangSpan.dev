@@ -241,6 +241,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   dispatch worker-commit status [--root DIR] [--branch BRANCH]
                                  Show active worker-commit policy grants, or whether one
                                  canonical worktree and local branch is on or off
+  dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]...
+                                 Send one typed commit request from an enrolled Codex
+                                 worker over its confined per-job socket
+                                 (LANGSPAN_WORKER_COMMIT_SOCKET and
+                                 LANGSPAN_WORKER_COMMIT_TOKEN)
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID

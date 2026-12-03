@@ -118,6 +118,89 @@ impl PeerLines {
         }
         Ok(lines)
     }
+
+    /// Strict unattended revert scan (ADR 0062): includes all other sessions'
+    /// uncommitted journal entries (live or stale/ended, including adopted
+    /// entries under their original writer) and recent `commit --mine` reflog
+    /// commits of live peers, using safe Git flags.
+    fn read_strict(
+        me: &str,
+        root: &Path,
+        paths: &[String],
+        entries: &[Entry],
+        live: &BTreeSet<String>,
+        prefix: &[String],
+        deadline: Instant,
+    ) -> Result<Self, crate::Error> {
+        let mut lines = Self::default();
+        for entry in entries
+            .iter()
+            .filter(|e| paths.iter().any(|p| p == &e.path))
+        {
+            let writer = entry.adopted_from.as_deref().unwrap_or(&entry.session_id);
+            if !is_own(me, writer) {
+                for key in entry.lines.iter().flat_map(|l| &l.added) {
+                    lines.add(&entry.path, key, writer);
+                }
+            }
+        }
+        let live_peer = |session: &str| !is_own(me, session) && is_live(live, session);
+        let limit = format!("-n{MAX_MOVES}");
+        let listed = super::commit_mine::git_safe(
+            root,
+            prefix,
+            &[
+                "log",
+                "--walk-reflogs",
+                "--format=%H %gs",
+                &limit,
+                "HEAD",
+                "--",
+            ],
+            None,
+            deadline,
+            1024 * 1024,
+        )?;
+        let mut seen = BTreeSet::new();
+        let reflog = mine_reflog("");
+        let literal: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
+        for line in String::from_utf8_lossy(&listed).lines() {
+            let Some((commit, session)) = line
+                .split_once(' ')
+                .and_then(|(commit, msg)| Some((commit, msg.strip_prefix(&reflog)?)))
+            else {
+                continue;
+            };
+            if !live_peer(session) || !seen.insert(commit.to_owned()) {
+                continue;
+            }
+            let Ok(files) = super::commit::diff_safe(
+                root,
+                prefix,
+                &[&format!("{commit}^"), commit],
+                &literal,
+                deadline,
+            ) else {
+                continue;
+            };
+            for file in files {
+                for key in file.hunks.iter().flat_map(|h| &h.added) {
+                    lines.add(&file.path, key, session);
+                }
+            }
+        }
+        for entry in entries
+            .iter()
+            .filter(|e| e.adopted_from.is_none() && is_own(me, &e.session_id))
+        {
+            if let Some(keys) = lines.0.get_mut(&entry.path) {
+                for key in entry.lines.iter().flat_map(|l| &l.added) {
+                    keys.remove(key);
+                }
+            }
+        }
+        Ok(lines)
+    }
 }
 
 /// Hunks of `path` that remove a non-trivial line added by a peer: one `Revert` per hunk and peer.
@@ -195,6 +278,48 @@ pub(super) fn held(
     ) {
         return Ok(Vec::new());
     }
+    Ok(found)
+}
+
+/// Strict unattended hold check (ADR 0062): detects peer lines that `staged`
+/// would remove without ever recording or honoring a `journal::told` retry
+/// override. Fails closed if the coordinator cannot report live sessions.
+pub(crate) fn detect_strict(
+    state_dir: &Path,
+    root: &Path,
+    workspace_id: &str,
+    me: &str,
+    staged: &[(FileDiff, Choice)],
+    prefix: &[String],
+    deadline: Instant,
+) -> Result<Vec<Revert>, crate::Error> {
+    let live = super::commit::live_in(state_dir, workspace_id, deadline)?;
+    detect_strict_with_live(state_dir, root, me, staged, &live, prefix, deadline)
+}
+
+/// Inner strict hold check taking an already-resolved live session set.
+pub(crate) fn detect_strict_with_live(
+    state_dir: &Path,
+    root: &Path,
+    me: &str,
+    staged: &[(FileDiff, Choice)],
+    live: &BTreeSet<String>,
+    prefix: &[String],
+    deadline: Instant,
+) -> Result<Vec<Revert>, crate::Error> {
+    let paths: Vec<String> = staged.iter().map(|(file, _)| file.path.clone()).collect();
+    let entries = crate::journal::entries_for(state_dir, root, &paths);
+    let peers = PeerLines::read_strict(me, root, &paths, &entries, live, prefix, deadline)?;
+    let found: Vec<Revert> = staged
+        .iter()
+        .flat_map(|(file, choice)| {
+            let hunks: Vec<&Hunk> = match choice {
+                Choice::Whole => file.hunks.iter().collect(),
+                Choice::Hunks(own) => own.iter().filter_map(|i| file.hunks.get(*i)).collect(),
+            };
+            reverted(&file.path, hunks, &peers)
+        })
+        .collect();
     Ok(found)
 }
 
