@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.45.0](https://github.com/Langspan/LangSpan.dev/compare/v0.44.1...v0.45.0) (2026-12-03)
+
+
+### Features
+
+* **review:** show changes, tree-bound checks and unresolved concerns ([#1090](https://github.com/Langspan/LangSpan.dev/issues/1090)) ([3ace741](https://github.com/Langspan/LangSpan.dev/commit/3ace741ac5cc94de0d86ec51d88868761e58c24e))
+* **setup:** end the guide by offering LangSpan Live, not the browser ([#1081](https://github.com/Langspan/LangSpan.dev/issues/1081)) ([bbaee81](https://github.com/Langspan/LangSpan.dev/commit/bbaee819c24c79cf7085c2f68d87e480b8242f9e))
+
 ## [0.44.1](https://github.com/Langspan/LangSpan.dev/compare/v0.44.0...v0.44.1) (2026-12-03)
 
 
