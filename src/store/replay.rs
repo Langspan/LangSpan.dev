@@ -17,6 +17,9 @@ impl Store {
             Route::Read | Route::Store | Route::Internal => return Ok(None),
             Route::Decide | Route::Index => {}
         }
+        if let Some(staged) = self.replay_held(request_id, original, now_ms) {
+            return Ok(Some(staged));
+        }
         let receipt: Option<(String, String)> = self
             .connection
             .query_row(

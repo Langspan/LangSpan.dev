@@ -41,16 +41,7 @@ pub fn search(
         Err(reply) => return reply,
     };
     let ids = identities_for(source, host_session, tool_use_id);
-    let session = Session {
-        config: &config,
-        deadline,
-        root: &config.root,
-        source,
-        parent,
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(&config, deadline, source, parent);
     let mut reply = record_search(&session, &ids, scope, cwd);
     if let Some(name) = pattern.and_then(super::search_context::plain_name) {
         let (stdout, why) = super::search_context::answer(&session, &ids, &name);
@@ -59,7 +50,7 @@ pub fn search(
             reply.stdout = context;
         }
     }
-    reply
+    session.finish_with(reply)
 }
 
 /// The search's scope, recorded as the session's presence.
@@ -145,69 +136,63 @@ pub fn outline_read(
     };
     let lines = line_count(&bytes);
     let ids = identities_for(source, host_session, tool_use_id);
-    let session = Session {
-        config,
-        deadline,
-        root: &config.root,
-        source,
-        parent,
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
-    if let Err(failure) = session.attach(&ids) {
-        return failure_reply(failure);
-    }
-    let answer = session.call(
-        wire_id("outline", &[source, &ids.operation_id]),
-        Command::OutlineRead {
-            session_id: ids.session_id.clone(),
-            path: key.to_owned(),
-            digest: sha256::hex(&sha256::digest(&bytes)),
-            lines,
-            bytes: bytes.len() as u64,
-        },
-    );
-    match answer.map(|response| response.outcome) {
-        Ok(Outcome::ReadOutline {
-            outline: Some(entries),
-            definitions,
-            ..
-        }) if !entries.is_empty() => {
-            let reason = outline_text(key, lines, &entries, definitions);
-            Reply {
-                message_output: Vec::new(),
-                stdout: json!({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "deny",
-                        "permissionDecisionReason": reason,
-                    }
-                })
-                .to_string(),
-                coverage: "outlined",
-                detail: format!(
-                    "whole read refused once with an outline of {} definition(s)",
-                    entries.len()
-                ),
+    let session = Session::new(config, deadline, source, parent);
+    let reply = (|| -> Reply {
+        if let Err(failure) = session.attach(&ids) {
+            return failure_reply(failure);
+        }
+        let answer = session.call(
+            wire_id("outline", &[source, &ids.operation_id]),
+            Command::OutlineRead {
+                session_id: ids.session_id.clone(),
+                path: key.to_owned(),
+                digest: sha256::hex(&sha256::digest(&bytes)),
+                lines,
+                bytes: bytes.len() as u64,
+            },
+        );
+        match answer.map(|response| response.outcome) {
+            Ok(Outcome::ReadOutline {
+                outline: Some(entries),
+                definitions,
+                ..
+            }) if !entries.is_empty() => {
+                let reason = outline_text(key, lines, &entries, definitions);
+                Reply {
+                    message_output: Vec::new(),
+                    stdout: json!({
+                        "hookSpecificOutput": {
+                            "hookEventName": "PreToolUse",
+                            "permissionDecision": "deny",
+                            "permissionDecisionReason": reason,
+                        }
+                    })
+                    .to_string(),
+                    coverage: "outlined",
+                    detail: format!(
+                        "whole read refused once with an outline of {} definition(s)",
+                        entries.len()
+                    ),
+                }
             }
-        }
-        Ok(Outcome::ReadOutline { skipped, .. }) if skipped.as_deref() == Some("shown") => {
-            Reply::none(
-                "outline_shown",
-                "this session was given this version's outline; the read proceeds",
-            )
-        }
-        Ok(Outcome::ReadOutline { skipped, .. }) => Reply::none(
-            "not_outlined",
-            format!(
-                "no outline ({}); the read proceeds",
-                skipped.as_deref().unwrap_or("none")
+            Ok(Outcome::ReadOutline { skipped, .. }) if skipped.as_deref() == Some("shown") => {
+                Reply::none(
+                    "outline_shown",
+                    "this session was given this version's outline; the read proceeds",
+                )
+            }
+            Ok(Outcome::ReadOutline { skipped, .. }) => Reply::none(
+                "not_outlined",
+                format!(
+                    "no outline ({}); the read proceeds",
+                    skipped.as_deref().unwrap_or("none")
+                ),
             ),
-        ),
-        Ok(_) => Reply::none("unknown", "unexpected answer to an outline request"),
-        Err(failure) => failure_reply(failure),
-    }
+            Ok(_) => Reply::none("unknown", "unexpected answer to an outline request"),
+            Err(failure) => failure_reply(failure),
+        }
+    })();
+    session.finish_with(reply)
 }
 
 /// Lines as an editor counts them: a last line without a newline counts.

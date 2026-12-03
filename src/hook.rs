@@ -142,6 +142,70 @@ enum BreakCheck {
     Now,
 }
 
+/// One staged hook-batch connection, owned by a single `Session` or shared
+/// across a multi-folder Antigravity lifecycle event. Dropping an unfinished
+/// slot discards the staged batch with zero commits.
+#[derive(Default)]
+struct BatchSlot {
+    batch: std::cell::RefCell<Option<client::Batch>>,
+    /// An older daemon refused the batch frame, so each call uses its own connection.
+    direct: std::cell::Cell<bool>,
+    /// A transport failure that broke and aborted the open batch before finish.
+    lost: std::cell::RefCell<Option<(&'static str, String)>>,
+}
+
+impl BatchSlot {
+    fn abandon(&self) {
+        if let Some(mut batch) = self.batch.borrow_mut().take() {
+            batch.disconnect();
+        }
+    }
+
+    fn record_lost(&self, cov: &'static str, detail: String) {
+        let mut lost = self.lost.borrow_mut();
+        if lost.is_none() {
+            *lost = Some((cov, detail));
+        }
+    }
+
+    fn finish(&self, deadline: Instant) -> Result<(), Failure> {
+        if let Some((cov, detail)) = self.lost.borrow_mut().take() {
+            self.abandon();
+            return Err(Failure::Transport(cov, detail));
+        }
+        let Some(mut batch) = self.batch.borrow_mut().take() else {
+            return Ok(());
+        };
+        let grace = Instant::now() + Duration::from_millis(200);
+        let by = if deadline > grace { deadline } else { grace };
+        match batch.finish(by) {
+            Ok(_) => Ok(()),
+            Err(client::ClientError::Refused(message)) => Err(Failure::Rejected(message)),
+            Err(error) => Err(Failure::Transport(coverage(&error), error.to_string())),
+        }
+    }
+}
+
+impl Drop for BatchSlot {
+    fn drop(&mut self) {
+        self.abandon();
+    }
+}
+
+enum BatchRef<'a> {
+    Owned(BatchSlot),
+    Shared(&'a BatchSlot),
+}
+
+impl BatchRef<'_> {
+    fn slot(&self) -> &BatchSlot {
+        match self {
+            Self::Owned(slot) => slot,
+            Self::Shared(slot) => slot,
+        }
+    }
+}
+
 struct Session<'a> {
     config: &'a Config,
     deadline: Instant,
@@ -155,6 +219,8 @@ struct Session<'a> {
     /// A call of this run was answered: the daemon has noted the session's
     /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
+    /// The hook's staged batch connection.
+    batch: BatchRef<'a>,
 }
 
 enum Failure {
@@ -162,19 +228,98 @@ enum Failure {
     Rejected(String),
 }
 
-impl Session<'_> {
+impl<'a> Session<'a> {
+    fn new(
+        config: &'a Config,
+        deadline: Instant,
+        source: &'a str,
+        parent: Option<&'a str>,
+    ) -> Self {
+        Self::with_batch(
+            config,
+            deadline,
+            source,
+            parent,
+            BatchRef::Owned(BatchSlot::default()),
+        )
+    }
+
+    fn with_slot(
+        config: &'a Config,
+        deadline: Instant,
+        source: &'a str,
+        parent: Option<&'a str>,
+        slot: &'a BatchSlot,
+    ) -> Self {
+        Self::with_batch(config, deadline, source, parent, BatchRef::Shared(slot))
+    }
+
+    fn with_batch(
+        config: &'a Config,
+        deadline: Instant,
+        source: &'a str,
+        parent: Option<&'a str>,
+        batch: BatchRef<'a>,
+    ) -> Self {
+        Self {
+            config,
+            deadline,
+            root: &config.root,
+            source,
+            parent,
+            headless: headless_host(source),
+            unreachable: Default::default(),
+            reached: Default::default(),
+            batch,
+        }
+    }
+
     fn call(&self, request_id: String, command: Command) -> Result<Response, Failure> {
         self.call_by(request_id, command, self.deadline)
     }
 
     /// `call`, answered `by` then: a step before the admission leaves it time.
     fn call_by(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
+        let slot = self.batch.slot();
+        if slot.direct.get() {
+            return self.exchange(id, command, by);
+        }
+        let response = match self.batch_call(id.clone(), command.clone(), by) {
+            Ok(response) => response,
+            Err(error) => {
+                let cov = coverage(&error);
+                let detail = error.to_string();
+                self.unreachable.set(true);
+                slot.abandon();
+                slot.record_lost(cov, detail.clone());
+                return Err(Failure::Transport(cov, detail));
+            }
+        };
+        let old_daemon = response.request_id.is_empty()
+            && matches!(
+                &response.outcome,
+                Outcome::Error { code, .. } if code == ErrorCode::InvalidRequest.as_str()
+            )
+            && !self.reached.get();
+        if old_daemon {
+            slot.abandon();
+            slot.direct.set(true);
+            return self.exchange(id, command, by);
+        }
+        self.classify(response)
+    }
+
+    fn exchange(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
         let request = Request::new(id, command);
         let response =
             client::call_until(&self.config.state_dir, &request, by).map_err(|error| {
                 self.unreachable.set(true);
                 Failure::Transport(coverage(&error), error.to_string())
             })?;
+        self.classify(response)
+    }
+
+    fn classify(&self, response: Response) -> Result<Response, Failure> {
         match &response.outcome {
             Outcome::Error { code, message }
                 if code == ErrorCode::CoordinationUnavailable.as_str() =>
@@ -189,6 +334,74 @@ impl Session<'_> {
                 self.reached.set(true);
                 Ok(response)
             }
+        }
+    }
+
+    fn batch_call(
+        &self,
+        id: String,
+        command: Command,
+        by: Instant,
+    ) -> Result<Response, client::ClientError> {
+        let mut slot = self.batch.slot().batch.borrow_mut();
+        if slot.is_none() {
+            let open_by = if self.deadline > by {
+                self.deadline
+            } else {
+                by
+            };
+            *slot = Some(client::Batch::open(&self.config.state_dir, open_by)?);
+        }
+        let Some(batch) = slot.as_mut() else {
+            return Err(client::ClientError::Unavailable(
+                "the hook batch is closed".into(),
+            ));
+        };
+        batch.call(&Request::new(id, command), by)
+    }
+
+    /// Set the batch aside so the holder of a lease can release it. Direct
+    /// calls, with no batch open, already leave the actor free.
+    fn pause_for_others(&self) -> Result<(), Failure> {
+        let slot = self.batch.slot();
+        let mut guard = slot.batch.borrow_mut();
+        let Some(batch) = guard.as_mut() else {
+            return Ok(());
+        };
+        let grace = Instant::now() + Duration::from_millis(200);
+        let by = if self.deadline > grace {
+            self.deadline
+        } else {
+            grace
+        };
+        batch.pause_for_others(by).map_err(|error| {
+            let cov = coverage(&error);
+            let detail = error.to_string();
+            self.unreachable.set(true);
+            slot.record_lost(cov, detail.clone());
+            Failure::Transport(cov, detail)
+        })
+    }
+
+    /// Commit the hook's staged commands before returning the reply.
+    /// Any finish failure (including `storage_error`) marks `unreachable` so
+    /// spooled and fresh post-hook reports are kept rather than dropped.
+    fn finish_batch(&self) -> Result<(), Failure> {
+        let result = self.batch.slot().finish(self.deadline);
+        if result.is_err() {
+            self.unreachable.set(true);
+        }
+        result
+    }
+
+    /// Commit the staged batch and preserve any failure in the returned reply.
+    /// If the reply already reports an earlier transport/timeout failure, keep
+    /// its coverage and detail intact rather than overwriting it.
+    fn finish_with(&self, reply: Reply) -> Reply {
+        match self.finish_batch() {
+            Ok(()) => reply,
+            Err(_) if matches!(reply.coverage, "timeout" | "unavailable") => reply,
+            Err(failure) => failure_reply(failure),
         }
     }
 
@@ -302,6 +515,117 @@ impl Session<'_> {
                 "{}",
                 json!({"event":"liveness_unavailable", "coverage":diagnostic.coverage, "detail":diagnostic.detail})
             );
+        }
+    }
+}
+
+/// Confirm delivered message/inflight outputs after stdout succeeded (Boundary 2).
+/// Pays zero commits when `confirmations` is empty and at most one durable
+/// commit across all confirmations when stdout succeeded.
+pub fn confirm_message_output(
+    confirmations: &[OutputConfirmation],
+    state_dir: &Path,
+    deadline: Instant,
+) {
+    let items: Vec<(&str, Request)> = confirmations
+        .iter()
+        .filter_map(|(command, _lock)| {
+            let Command::ConfirmMessageOutput {
+                session_id,
+                brief_id,
+                message_ids,
+                inflight_keys,
+            } = command
+            else {
+                return None;
+            };
+            let mut ids = vec![session_id.as_str(), brief_id.as_str()];
+            ids.extend(message_ids.iter().map(String::as_str));
+            let prefix = if inflight_keys.is_empty() {
+                "confirm-message-output"
+            } else {
+                ids.push("");
+                ids.extend(inflight_keys.iter().map(String::as_str));
+                "confirm-brief-output"
+            };
+            Some((
+                brief_id.as_str(),
+                Request::new(wire_id(prefix, &ids), command.clone()),
+            ))
+        })
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    let warn = |brief_id: &str| {
+        eprintln!(
+            "{}",
+            json!({"level":"warn","event":"message_output_unconfirmed","brief_id":brief_id})
+        );
+    };
+    if items.len() == 1 {
+        if let Some((brief_id, request)) = items.first()
+            && !matches!(
+                client::call_until(state_dir, request, deadline),
+                Ok(Response {
+                    outcome: Outcome::MessageOutputConfirmed { .. },
+                    ..
+                })
+            )
+        {
+            warn(brief_id);
+        }
+        return;
+    }
+    let mut batch = match client::Batch::open(state_dir, deadline) {
+        Ok(batch) => batch,
+        Err(_) => {
+            for (brief_id, _) in &items {
+                warn(brief_id);
+            }
+            return;
+        }
+    };
+    let mut confirmed = Vec::with_capacity(items.len());
+    let mut fallback = false;
+    for (index, (brief_id, request)) in items.iter().enumerate() {
+        match batch.call(request, deadline) {
+            Ok(Response {
+                request_id,
+                outcome: Outcome::Error { code, .. },
+                ..
+            }) if index == 0
+                && request_id.is_empty()
+                && code == ErrorCode::InvalidRequest.as_str() =>
+            {
+                batch.disconnect();
+                fallback = true;
+                break;
+            }
+            Ok(Response {
+                outcome: Outcome::MessageOutputConfirmed { .. },
+                ..
+            }) => confirmed.push(*brief_id),
+            _ => warn(brief_id),
+        }
+    }
+    if fallback {
+        for (brief_id, request) in &items {
+            if !matches!(
+                client::call_until(state_dir, request, deadline),
+                Ok(Response {
+                    outcome: Outcome::MessageOutputConfirmed { .. },
+                    ..
+                })
+            ) {
+                warn(brief_id);
+            }
+        }
+        return;
+    }
+    if batch.finish(deadline).is_err() {
+        for brief_id in confirmed {
+            warn(brief_id);
         }
     }
 }

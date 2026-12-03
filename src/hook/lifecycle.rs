@@ -108,6 +108,7 @@ pub fn lifecycle_event(
         &config,
         deadline,
         BRIEFING_LIMIT,
+        None,
     ))
 }
 
@@ -228,7 +229,67 @@ pub fn lifecycle_resolved(
         config,
         deadline,
         room.min(BRIEFING_LIMIT),
+        None,
     )
+}
+
+/// Runs a lifecycle event across several already-resolved workspaces on one
+/// shared hook batch so all folders commit together in at most one durable
+/// pre-output transaction (issue #963).
+pub(crate) fn lifecycle_many(
+    source: &str,
+    kind: &LifecycleKind,
+    event_name: &str,
+    deadline: Instant,
+    entries: Vec<Result<(Config, String), Reply>>,
+    measure: impl Fn(&Reply) -> Option<usize>,
+) -> Vec<Reply> {
+    let slot = BatchSlot::default();
+    let mut used = 0_usize;
+    let mut replies = Vec::with_capacity(entries.len());
+    let mut staged = Vec::with_capacity(entries.len());
+    for entry in entries {
+        match entry {
+            Err(reply) => {
+                replies.push(reply);
+                staged.push(false);
+            }
+            Ok((resolved, host_session)) => {
+                let separator = if used == 0 { 0 } else { 2 };
+                let reply = if !valid_host_id(&host_session) {
+                    no_session_identity()
+                } else {
+                    lifecycle(
+                        source,
+                        &host_session,
+                        kind.clone(),
+                        (event_name, None, true),
+                        &resolved,
+                        deadline,
+                        BRIEFING_LIMIT.saturating_sub(used + separator),
+                        Some(&slot),
+                    )
+                };
+                if let Some(len) = measure(&reply) {
+                    used += separator + len;
+                }
+                replies.push(reply);
+                staged.push(true);
+            }
+        }
+    }
+    if let Err(failure) = slot.finish(deadline) {
+        let (coverage, detail) = match failure {
+            Failure::Transport(cov, detail) => (cov, detail),
+            Failure::Rejected(detail) => ("unknown", detail),
+        };
+        for (reply, was_staged) in replies.iter_mut().zip(staged) {
+            if was_staged && !matches!(reply.coverage, "timeout" | "unavailable") {
+                *reply = Reply::none(coverage, detail.clone());
+            }
+        }
+    }
+    replies
 }
 
 fn no_session_identity() -> Reply {
@@ -238,6 +299,7 @@ fn no_session_identity() -> Reply {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lifecycle(
     source: &str,
     host_session: &str,
@@ -246,6 +308,7 @@ fn lifecycle(
     config: &Config,
     deadline: Instant,
     room: usize,
+    shared: Option<&BatchSlot>,
 ) -> Reply {
     if Instant::now() >= deadline {
         return Reply::none("timeout", "hook deadline elapsed before coordination");
@@ -274,283 +337,309 @@ fn lifecycle(
         String::new()
     };
     let derived_parent = derived_parent(source, host_session);
-    let session = Session {
-        config,
-        deadline,
-        root: &config.root,
-        source,
-        parent: derived_parent.as_deref(),
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
+    let session = match shared {
+        Some(slot) => Session::with_slot(config, deadline, source, derived_parent.as_deref(), slot),
+        None => Session::new(config, deadline, source, derived_parent.as_deref()),
     };
-    let failed = |failure| {
-        let mut reply = failure_reply(failure);
-        reply.detail.push_str(&closed);
-        reply
-    };
-    if let Err(failure) = session.attach(&ids) {
-        return failed(failure);
-    }
-    // The default is sent here, at each session event, so that a session
-    // whose hook turned presence back on is shown again.
-    if session.default_presence()
-        && let Err(failure) = session.set_presence(&ids)
-    {
-        return failed(failure);
-    }
-    session.report_liveness(&ids);
-    let step = |kind: &str, command: Command| {
-        session.call(wire_id(kind, &[source, &ids.operation_id]), command)
-    };
-    if kind == LifecycleKind::Start {
-        if fresh {
-            crate::setup_connection::hook(&config.state_dir, &config.root, source, &ids.session_id);
+    let reply = (|| -> Reply {
+        let failed = |failure| {
+            let mut reply = failure_reply(failure);
+            reply.detail.push_str(&closed);
+            reply
+        };
+        if let Err(failure) = session.attach(&ids) {
+            return failed(failure);
         }
-        attach_wake(&step, &ids.session_id);
-    }
-    let mut prompt_text = None;
-    let (ask, prompt_recorded) = match kind {
-        LifecycleKind::End => {
-            // The trail's line ranges and uncommitted files (roadmap C9),
-            // read within half the time left; past it, what was read goes
-            // with the end, marked partial.
+        // The default is sent here, at each session event, so that a session
+        // whose hook turned presence back on is shown again.
+        if session.default_presence()
+            && let Err(failure) = session.set_presence(&ids)
+        {
+            return failed(failure);
+        }
+        session.report_liveness(&ids);
+        let step = |kind: &str, command: Command| {
+            session.call(wire_id(kind, &[source, &ids.operation_id]), command)
+        };
+        if kind == LifecycleKind::Start {
+            if fresh {
+                crate::setup_connection::hook(
+                    &config.state_dir,
+                    &config.root,
+                    source,
+                    &ids.session_id,
+                );
+            }
+            attach_wake(&step, &ids.session_id);
+        }
+        let mut prompt_text = None;
+        let (ask, prompt_recorded) = match kind {
+            LifecycleKind::End => {
+                return end_lifecycle_session(&session, &ids, &closed, &step);
+            }
+            LifecycleKind::Prompt { prompt } => {
+                prompt_text = prompt.clone();
+                let (lines, ask) = prompt_parts(prompt.as_deref(), config);
+                let recorded = lines.is_some();
+                if let Some(lines) = lines
+                    && let Err(failure) = record_prompt(&step, &ids.session_id, &lines)
+                {
+                    return failure_reply(failure);
+                }
+                (ask, recorded)
+            }
+            LifecycleKind::Start => (CodeAsk::default(), false),
+        };
+        session.count_turn(&ids);
+        // At a start after the workspace was away (roadmap C10): what happened
+        // since its last interactive session, first, within the same room. A
+        // reply joining several workspaces may leave this one too little room
+        // for it: it is cut to fit, or left out.
+        let mut away_note = String::new();
+        let (own_id, id_room) = own_id_line(starting, &ids.session_id);
+        let room = room.saturating_sub(id_room);
+        let since_section = starting
+            .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
+            .flatten();
+        let room = since_section
+            .as_ref()
+            .map_or(room, |text| room.saturating_sub(text.len() + 2));
+        // The target branch's changes to code this session edited (issue #558).
+        let (upstream, since_section, room) =
+            super::main_moved::after(since_section, config, &ids.session_id, room, deadline);
+        // The code section is looked up before the briefing, so that the files
+        // this prompt points at are compared with other sessions' in it.
+        let code = session.code_context(&ids, ask);
+        // Prompt targets (roadmap C8) go with a recorded prompt: only with the
+        // prompt summary and the code briefing on, and only from an index with
+        // a complete scan. Paths only; a failure to record them is noted and
+        // leaves the briefing as it would have been.
+        let mut targets_note = String::new();
+        if prompt_recorded
+            && let Some((matches, coverage)) = code.as_ref()
+            && coverage.scanned
+        {
+            let paths = prompt_target_paths(matches);
+            if !paths.is_empty()
+                && let Err(failure) = step(
+                    "prompt-targets",
+                    Command::SetPromptTargets {
+                        session_id: ids.session_id.clone(),
+                        paths,
+                    },
+                )
+            {
+                targets_note = format!(
+                    "; prompt targets not recorded: {}",
+                    failure_reply(failure).detail
+                );
+            }
+        }
+        // At a start, the sessions whose journaled lines are still uncommitted
+        // here: the coordinator names the ended ones nobody adopted (issue
+        // #161). Half the time left at most, so the briefing still has its own.
+        let left = if starting {
             let now = Instant::now();
             let until = now + deadline.saturating_duration_since(now) / 2;
-            let trail = crate::trail::facts(
-                &config.state_dir,
-                &config.root,
-                &ids.session_id,
-                config.share_prompt,
-                until,
-            );
-            return match step(
-                "session-end",
-                Command::SessionEnd {
-                    session_id: ids.session_id.clone(),
-                    trail: Some(trail),
-                },
-            ) {
-                Ok(_) => end_host_sessions(&session, &ids.session_id, &closed),
-                Err(failure) => failed(failure),
-            };
-        }
-        LifecycleKind::Prompt { prompt } => {
-            prompt_text = prompt.clone();
-            let (lines, ask) = prompt_parts(prompt.as_deref(), config);
-            let recorded = lines.is_some();
-            if let Some(lines) = lines
-                && let Err(failure) = record_prompt(&step, &ids.session_id, &lines)
-            {
-                return failure_reply(failure);
-            }
-            (ask, recorded)
-        }
-        LifecycleKind::Start => (CodeAsk::default(), false),
-    };
-    session.count_turn(&ids);
-    // At a start after the workspace was away (roadmap C10): what happened
-    // since its last interactive session, first, within the same room. A
-    // reply joining several workspaces may leave this one too little room
-    // for it: it is cut to fit, or left out.
-    let mut away_note = String::new();
-    let (own_id, id_room) = own_id_line(starting, &ids.session_id);
-    let room = room.saturating_sub(id_room);
-    let since_section = starting
-        .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
-        .flatten();
-    let room = since_section
-        .as_ref()
-        .map_or(room, |text| room.saturating_sub(text.len() + 2));
-    // The target branch's changes to code this session edited (issue #558).
-    let (upstream, since_section, room) =
-        super::main_moved::after(since_section, config, &ids.session_id, room, deadline);
-    // The code section is looked up before the briefing, so that the files
-    // this prompt points at are compared with other sessions' in it.
-    let code = session.code_context(&ids, ask);
-    // Prompt targets (roadmap C8) go with a recorded prompt: only with the
-    // prompt summary and the code briefing on, and only from an index with
-    // a complete scan. Paths only; a failure to record them is noted and
-    // leaves the briefing as it would have been.
-    let mut targets_note = String::new();
-    if prompt_recorded
-        && let Some((matches, coverage)) = code.as_ref()
-        && coverage.scanned
-    {
-        let paths = prompt_target_paths(matches);
-        if !paths.is_empty()
-            && let Err(failure) = step(
-                "prompt-targets",
-                Command::SetPromptTargets {
-                    session_id: ids.session_id.clone(),
-                    paths,
-                },
-            )
-        {
-            targets_note = format!(
-                "; prompt targets not recorded: {}",
-                failure_reply(failure).detail
-            );
-        }
-    }
-    // At a start, the sessions whose journaled lines are still uncommitted
-    // here: the coordinator names the ended ones nobody adopted (issue
-    // #161). Half the time left at most, so the briefing still has its own.
-    let left = if starting {
-        let now = Instant::now();
-        let until = now + deadline.saturating_duration_since(now) / 2;
-        crate::adopt::left_sessions(&config.state_dir, &config.root, &ids.session_id, until)
-    } else {
-        Vec::new()
-    };
-    let code_part = || {
-        code.as_ref()
-            .map(|(matches, coverage)| (matches.as_slice(), coverage))
-    };
-    let brief = |kind: &str, deliver: bool| match step(
-        kind,
-        Command::Brief {
-            session_id: ids.session_id.clone(),
-            max_peers: BRIEF_PEERS,
-            deliver,
-            mid_turn: false,
-            left: left.clone(),
-            // What changed recently goes only into a starting context.
-            recent: starting,
-            recent_window_ms: None,
-            mcp: false,
-            // A new or resumed context gets the full view; a prompt in a
-            // continuing one only what changed since it was last told.
-            changes_only: !starting,
-            // Told only once this hook confirms it placed it (issue #531).
-            confirm: deliver,
-            // This hook renders teammates' messages from other machines.
-            confirm_messages: deliver,
-            confirm_inflight: deliver,
-            remote_messages: true,
-        },
-    ) {
-        Ok(Response {
-            outcome: Outcome::Briefing { briefing },
-            ..
-        }) => Ok(briefing),
-        Ok(other) => Err(Reply::none(
-            "unknown",
-            format!("unexpected outcome {other:?}"),
-        )),
-        Err(failure) => Err(failure_reply(failure)),
-    };
-    // Delivering a briefing acknowledges its messages and check results, so
-    // with less than the whole limit left (a reply joining several
-    // workspaces) it is first looked at without delivery, and delivered
-    // only if it fits the room, every in-flight line included. Otherwise it
-    // waits for the next event. A delivered briefing that has grown since its preview is shown whole.
-    let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
-    let preview = if room.saturating_add(id_room) >= BRIEFING_LIMIT {
-        None
-    } else {
-        match brief("brief-preview", false) {
-            // The preview only sizes the reply; a note about it is not kept.
-            Ok(preview) => {
-                Some(session.confirm_recent(preview, &ids.session_id, starting, &mut String::new()))
-            }
-            Err(reply) => return reply,
-        }
-    };
-    // What the core recorded as told: what the text did not place is
-    // forgotten below (review comment 4711375989).
-    let mut delivered = None;
-    let mut output = None;
-    let briefing = match preview {
-        Some(None) => None,
-        Some(Some(preview)) if !fits_whole(&preview, code_part(), room, own) => {
-            targets_note.push_str("; peer briefing deferred: no room left in this reply");
-            None
-        }
-        _ => match session.message_output(&ids, "brief") {
-            Ok(guard) => match brief("brief", true) {
-                Ok(briefing) => {
-                    output = (!briefing.messages.is_empty()
-                        || briefing
-                            .inflight
-                            .iter()
-                            .any(|notice| notice.output_key.is_some()))
-                    .then_some(guard);
-                    delivered = Some(briefing.clone());
-                    session.confirm_recent(briefing, &ids.session_id, starting, &mut targets_note)
-                }
-                Err(reply) => return reply,
+            crate::adopt::left_sessions(&config.state_dir, &config.root, &ids.session_id, until)
+        } else {
+            Vec::new()
+        };
+        let code_part = || {
+            code.as_ref()
+                .map(|(matches, coverage)| (matches.as_slice(), coverage))
+        };
+        let brief = |kind: &str, deliver: bool| match step(
+            kind,
+            Command::Brief {
+                session_id: ids.session_id.clone(),
+                max_peers: BRIEF_PEERS,
+                deliver,
+                mid_turn: false,
+                left: left.clone(),
+                // What changed recently goes only into a starting context.
+                recent: starting,
+                recent_window_ms: None,
+                mcp: false,
+                // A new or resumed context gets the full view; a prompt in a
+                // continuing one only what changed since it was last told.
+                changes_only: !starting,
+                // Told only once this hook confirms it placed it (issue #531).
+                confirm: deliver,
+                // This hook renders teammates' messages from other machines.
+                confirm_messages: deliver,
+                confirm_inflight: deliver,
+                remote_messages: true,
             },
-            Err(error) => {
-                targets_note.push_str(&format!("; peer briefing deferred: {error}"));
+        ) {
+            Ok(Response {
+                outcome: Outcome::Briefing { briefing },
+                ..
+            }) => Ok(briefing),
+            Ok(other) => Err(Reply::none(
+                "unknown",
+                format!("unexpected outcome {other:?}"),
+            )),
+            Err(failure) => Err(failure_reply(failure)),
+        };
+        // Delivering a briefing acknowledges its messages and check results, so
+        // with less than the whole limit left (a reply joining several
+        // workspaces) it is first looked at without delivery, and delivered
+        // only if it fits the room, every in-flight line included. Otherwise it
+        // waits for the next event. A delivered briefing that has grown since its preview is shown whole.
+        let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
+        let preview = if room.saturating_add(id_room) >= BRIEFING_LIMIT {
+            None
+        } else {
+            match brief("brief-preview", false) {
+                // The preview only sizes the reply; a note about it is not kept.
+                Ok(preview) => Some(session.confirm_recent(
+                    preview,
+                    &ids.session_id,
+                    starting,
+                    &mut String::new(),
+                )),
+                Err(reply) => return reply,
+            }
+        };
+        // What the core recorded as told: what the text did not place is
+        // forgotten below (review comment 4711375989).
+        let mut delivered = None;
+        let mut output = None;
+        let briefing = match preview {
+            Some(None) => None,
+            Some(Some(preview)) if !fits_whole(&preview, code_part(), room, own) => {
+                targets_note.push_str("; peer briefing deferred: no room left in this reply");
                 None
             }
-        },
-    };
-    let deliver = briefing.is_some();
-    // The code section is about this prompt, so it is sent whether or not
-    // the peer briefing changed. It is never remembered as delivered.
-    let (context, placed) = compose_context_placed(briefing.as_ref(), code_part(), room, own)
-        .map_or((None, None), |(text, placed)| (Some(text), placed));
-    // A worked example of a task like this one (roadmap C11), last.
-    let offer_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
-    let offer = (code.as_ref().filter(|(_, coverage)| coverage.scanned))
-        .and_then(|(matches, _)| session.example_offer(&ids, matches, offer_room));
-    let context = joined(context, offer);
-    // The area's work-in-progress limit (issue #760), after the rest.
-    let wip_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
-    let wip = super::wip_limit::notice(&step, config, &ids.session_id, prompt_text.as_deref());
-    let context = joined(context, wip.filter(|text| text.len() <= wip_room));
-    targets_note.push_str(&away_note);
-    let told_since = since_section.is_some();
-    let context = joined(since_section, context);
-    let briefed = context.is_some();
-    let context = joined(own_id, context);
-    if let Some(delivered) = &delivered {
-        session.forget_unplaced(
-            wire_id("forget", &[source, &ids.operation_id]),
-            &ids.session_id,
-            delivered,
-            placed.as_ref().filter(|_| deliver),
-        );
-    }
-    session.count_placed(&ids, context.as_deref());
-    let Some(context) = context.clone().filter(|_| briefed) else {
-        return nothing_new(context, event_name, &targets_note);
-    };
-    if let Some(briefing) = &briefing {
-        targets_note.push_str(&report_shown(&step, briefing, &context));
-    }
-    // Last before the reply: a hook that timed out before this leaves what
-    // it would have shown untold (issue #531).
-    if let Some(placed) = placed.as_ref().filter(|_| deliver) {
-        session.confirm_placed(
-            wire_id("confirm", &[source, &ids.operation_id]),
-            &ids.session_id,
-            placed,
-        );
-    }
-    upstream.inspect(|up| up.told(&config.state_dir));
-    let stdout = json!({
-        "hookSpecificOutput": {
-            "hookEventName": event_name,
-            "additionalContext": context,
+            _ => match session.message_output(&ids, "brief") {
+                Ok(guard) => match brief("brief", true) {
+                    Ok(briefing) => {
+                        output = (!briefing.messages.is_empty()
+                            || briefing
+                                .inflight
+                                .iter()
+                                .any(|notice| notice.output_key.is_some()))
+                        .then_some(guard);
+                        delivered = Some(briefing.clone());
+                        session.confirm_recent(
+                            briefing,
+                            &ids.session_id,
+                            starting,
+                            &mut targets_note,
+                        )
+                    }
+                    Err(reply) => return reply,
+                },
+                Err(error) => {
+                    targets_note.push_str(&format!("; peer briefing deferred: {error}"));
+                    None
+                }
+            },
+        };
+        let deliver = briefing.is_some();
+        // The code section is about this prompt, so it is sent whether or not
+        // the peer briefing changed. It is never remembered as delivered.
+        let (context, placed) = compose_context_placed(briefing.as_ref(), code_part(), room, own)
+            .map_or((None, None), |(text, placed)| (Some(text), placed));
+        // A worked example of a task like this one (roadmap C11), last.
+        let offer_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
+        let offer = (code.as_ref().filter(|(_, coverage)| coverage.scanned))
+            .and_then(|(matches, _)| session.example_offer(&ids, matches, offer_room));
+        let context = joined(context, offer);
+        // The area's work-in-progress limit (issue #760), after the rest.
+        let wip_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
+        let wip = super::wip_limit::notice(&step, config, &ids.session_id, prompt_text.as_deref());
+        let context = joined(context, wip.filter(|text| text.len() <= wip_room));
+        targets_note.push_str(&away_note);
+        let told_since = since_section.is_some();
+        let context = joined(since_section, context);
+        let briefed = context.is_some();
+        let context = joined(own_id, context);
+        if let Some(delivered) = &delivered {
+            session.forget_unplaced(
+                wire_id("forget", &[source, &ids.operation_id]),
+                &ids.session_id,
+                delivered,
+                placed.as_ref().filter(|_| deliver),
+            );
         }
-    })
-    .to_string();
-    let matched = code.map_or(0, |(matches, _)| matches.len());
-    Reply {
-        stdout,
-        message_output: output.map_or_else(Vec::new, |guard| guard.placed(placed.as_ref())),
-        coverage: if deliver || told_since {
-            "briefed"
-        } else {
-            "code_briefed"
+        session.count_placed(&ids, context.as_deref());
+        let Some(context) = context.clone().filter(|_| briefed) else {
+            return nothing_new(context, event_name, &targets_note);
+        };
+        if let Some(briefing) = &briefing {
+            targets_note.push_str(&report_shown(&step, briefing, &context));
+        }
+        // Last before the reply: a hook that timed out before this leaves what
+        // it would have shown untold (issue #531).
+        if let Some(placed) = placed.as_ref().filter(|_| deliver) {
+            session.confirm_placed(
+                wire_id("confirm", &[source, &ids.operation_id]),
+                &ids.session_id,
+                placed,
+            );
+        }
+        upstream.inspect(|up| up.told(&config.state_dir));
+        let stdout = json!({
+            "hookSpecificOutput": {
+                "hookEventName": event_name,
+                "additionalContext": context,
+            }
+        })
+        .to_string();
+        let matched = code.map_or(0, |(matches, _)| matches.len());
+        Reply {
+            stdout,
+            message_output: output.map_or_else(Vec::new, |guard| guard.placed(placed.as_ref())),
+            coverage: if deliver || told_since {
+                "briefed"
+            } else {
+                "code_briefed"
+            },
+            detail: format!(
+                "{} peer session(s); {matched} prompt name(s) found in the source index{targets_note}",
+                briefing.as_ref().map_or(0, |b| b.peers.len())
+            ),
+        }
+    })();
+    if shared.is_some() {
+        reply
+    } else {
+        session.finish_with(reply)
+    }
+}
+
+fn end_lifecycle_session(
+    session: &Session<'_>,
+    ids: &Identities,
+    closed: &str,
+    step: &impl Fn(&str, Command) -> Result<Response, Failure>,
+) -> Reply {
+    // The trail's line ranges and uncommitted files (roadmap C9), read within
+    // half the time left; past it, what was read goes with the end, marked partial.
+    let now = Instant::now();
+    let until = now + session.deadline.saturating_duration_since(now) / 2;
+    let trail = crate::trail::facts(
+        &session.config.state_dir,
+        &session.config.root,
+        &ids.session_id,
+        session.config.share_prompt,
+        until,
+    );
+    match step(
+        "session-end",
+        Command::SessionEnd {
+            session_id: ids.session_id.clone(),
+            trail: Some(trail),
         },
-        detail: format!(
-            "{} peer session(s); {matched} prompt name(s) found in the source index{targets_note}",
-            briefing.as_ref().map_or(0, |b| b.peers.len())
-        ),
+    ) {
+        Ok(_) => end_host_sessions(session, &ids.session_id, closed),
+        Err(failure) => {
+            let mut reply = failure_reply(failure);
+            reply.detail.push_str(closed);
+            reply
+        }
     }
 }
 
@@ -808,16 +897,7 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
     if Instant::now() >= deadline {
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
-    let session = Session {
-        config: &config,
-        deadline,
-        root: &config.root,
-        source,
-        parent: parent.as_deref(),
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(&config, deadline, source, parent.as_deref());
     // The prompt whose reply finished, which ends a between-step watcher
     // started for it (issue #214). A subagent's stop ends no prompt.
     let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);
@@ -851,7 +931,7 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
         let recorded = session.record_usage(&own, transcript.as_deref());
         reply.detail.push_str(&recorded);
     }
-    reply
+    session.finish_with(reply)
 }
 
 impl Session<'_> {

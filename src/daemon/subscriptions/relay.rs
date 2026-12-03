@@ -53,6 +53,18 @@ impl Relay {
         Self(sender)
     }
 
+    /// Whether `response` carries a message that should be pushed to a
+    /// listening MCP process after its commit returns.
+    pub(in crate::daemon) fn wants_push(response: &Response) -> bool {
+        pushable(response).is_some()
+    }
+
+    /// Pushes `response` to a listening MCP process after its commit returns.
+    pub(in crate::daemon) fn publish(&self, state: &State, response: Response) {
+        let (reply, _rx) = oneshot::channel();
+        self.answer(state, response, reply);
+    }
+
     /// Answers `reply` with `response`, pushing first if sent with `now`.
     pub(in crate::daemon) fn answer(
         &self,
