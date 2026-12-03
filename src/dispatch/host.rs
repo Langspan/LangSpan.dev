@@ -133,7 +133,7 @@ impl Host {
                 if enrolled {
                     let Some(ch) = channel else {
                         return Err(
-                            "Worker dispatch is paused for this enrollment until the confined commit channel passes native verification."
+                            "An enrolled Codex worker needs its private native commit channel."
                                 .into(),
                         );
                     };
@@ -1259,7 +1259,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn enrolled_worker_stays_paused_and_the_policy_probe_checks_write_denial() {
+    fn enrolled_worker_requires_its_channel_and_the_policy_probe_checks_write_denial() {
         use std::os::unix::fs::PermissionsExt as _;
 
         let raw_base =

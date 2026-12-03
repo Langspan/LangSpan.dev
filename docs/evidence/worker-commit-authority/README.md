@@ -48,7 +48,7 @@ unattended commit execution:
   the Codex preflight also runs a policy-boundary probe under the same
   `langspan-dispatch` profile to confirm the sandbox denies creating, modifying
   and unlinking a probe file in the state directory. After preflight, an
-  enrolled worker stays paused until the confined channel passes native verification.
+  enrolled worker stayed paused in the policy-only candidate.
 
 ## Reproduce the native sandbox probe
 
@@ -95,14 +95,11 @@ the receipt in the surviving parent. It also checks an interruption before
 the ref update, including when another request later publishes the same
 content.
 
-## What remains pending before rollout
+## Native evidence
 
-The native sandbox probe covers the policy directory alone. The linked
-checkout test in [ADR 0062](../../adr/0062-codex-worker-commit-permission.md#release-evidence-and-rollout-gates)
-still requires an enrolled Codex worker, a trusted record of its edits,
-recovery of the committed SHA after interruption, and proof that a peer's
-work and the shared staging area survive.
-
+The policy-boundary probe covers the coordinator directory. The following
+runs add native session identity, per-hunk ownership and the actual worker
+commit on a linked checkout.
 
 ### Native session identity probe
 
@@ -143,10 +140,7 @@ file.
 
 The probe requires Python, Git, Codex and `zstd` for compressed model requests.
 It starts each Codex process with a private profile and sends model requests to loopback.
-The queued commit publisher still needs to bind these host records to exact
-owned lines, including overlapping edits. The existing hook's caller-supplied
-session ID and the dispatcher's generated job ID cannot establish it. Shell
-writes also need positive attribution before the publisher can include them.
+Shell writes without a completed native patch record cannot authorize a commit.
 
 ### Candidate worker verification
 
@@ -160,10 +154,35 @@ changed paths. A changed preimage requires manual verification.
 The native commit fixture starts two real Codex processes, an isolated
 coordinator and a loopback model. It checks the resulting commit, the other
 worker's edit, an owner edit, the staged patch and the remote refs. Run it
-with the CLI and lib test executable built from the same candidate:
+through the CLI, or pass `--unit` with the matching Rust lib test binary to exercise the launcher directly:
 
 ```sh
-python3 -IB docs/evidence/worker-commit-authority/native_worker.py --cli /path/to/langspan --unit /path/to/langspan-lib-test
+python3 -IB docs/evidence/worker-commit-authority/native_worker.py --cli /path/to/langspan
+python3 -IB docs/evidence/worker-commit-authority/native_worker.py --cli /path/to/langspan --revoked
 ```
 
-Dispatch stays paused pending a successful native commit fixture and review.
+On December 3, 2026, the macOS executables from the Rust checks for candidate
+`2480a710` passed the native commit fixture with Codex CLI 0.172.0. Two
+native Codex processes overlapped in one linked checkout using separate
+private profiles and deterministic model responses from loopback. The
+enrolled worker invoked the real request CLI and received the SHA of the
+only new commit. The parent compared its blob with the expected worker edit,
+the shared index with the expected staged peer hunk and file, and the
+worktree with the expected staged, unstaged, and pre-existing owner edits.
+All comparisons passed. The remote ref listing matched before and after.
+The worker's shell also confirmed that all three exclusive-create canaries
+were denied in the linked Git directory, common Git directory and coordinator
+state. The run used an isolated owner grant, and it exercised the dispatch
+launcher directly. [Build and test archive](https://github.com/Langspan/LangSpan.dev/actions/runs/47179307151)
+
+The same executable passed the initial native scenario again with two
+additional checks. A request carrying an unrelated fixture token was refused.
+Repeating the successful request ID returned the recorded SHA and indicated
+a replay. The final branch still had only one new commit.
+
+Two Linux shards in this candidate's hosted run failed. On a clean runner
+the channel fixture omitted Git identity for the trusted writer, and two
+dispatch tests still expected the pre-native stand-in to run while the rollout
+gate was closed. The fixture now configures its repository-local identity;
+the dispatch stand-in uses the native protocol. No user identity or permission
+setting was changed to address either failure.

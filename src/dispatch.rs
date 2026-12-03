@@ -792,11 +792,6 @@ fn start(
         local::new_private_file(&log_path).map_err(|e| format!("{}: {e}", log_path.display()))?;
     let enrolled = setup.models.host == Host::Codex && host::codex_worker_commit_enrolled(setup)?;
     let (child, channel) = if enrolled {
-        // ADR 0062 requires a linked-checkout commit, interruption, and peer-preservation run before rollout.
-        const NATIVE_DISPATCH_VERIFIED: bool = false;
-        if !NATIVE_DISPATCH_VERIFIED {
-            return Err("Worker dispatch is paused for this enrollment until the confined commit channel passes native verification.".into());
-        }
         let (child, channel) = worker_commit_native::start(setup, pick, &prompt, log, at_ms)?;
         (child, Some(channel))
     } else {

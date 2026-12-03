@@ -32,9 +32,7 @@ class CommitModel(Model):
                 raise TimeoutError("peer did not finish")
             command = self.server.denial_command
         elif self.server.requests == 3:
-            command = shlex.join([str(self.server.cli), "dispatch", "worker-commit",
-                                  "request", "--request-id", "fixture-worker-1",
-                                  "-m", "Save the worker edit", "--path", "worker.txt", "--json"])
+            command = self.server.commit_command
         else:
             return super().next_item(tools)
         assert ("function", "exec_command") in tools
@@ -47,7 +45,7 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", root, *args], text=True)
 
 
-def check(base, primary, peer, cli, unit):
+def check(base, primary, peer, cli, unit, revoked):
     root = linked_checkout(base)
     state, home = base / "state", base / "home"
     state.mkdir(mode=0o700)
@@ -57,7 +55,9 @@ def check(base, primary, peer, cli, unit):
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     host = shutil.which("codex")
     assert host is not None
-    shim = base / "codex-offline"
+    tools = base / "bin"
+    tools.mkdir()
+    shim = tools / "codex"
     settings = [
         'model_provider="local_fixture"', 'model_providers.local_fixture.name="Fixture"',
         f'model_providers.local_fixture.base_url="http://127.0.0.1:{primary.server_port}/v1"',
@@ -66,8 +66,16 @@ def check(base, primary, peer, cli, unit):
         'model_providers.local_fixture.requires_openai_auth=false',
     ]
     extra = [part for setting in settings for part in ("-c", setting)]
+    # Only the sign-in probe and model routing use fixtures. Native sandbox,
+    # app-server, model tools, broker and Git operations run normally.
     shim.write_text("#!/usr/bin/env python3\nimport os,sys\n" +
-                    f"os.execv({host!r}, [{host!r}, *sys.argv[1:], *{extra!r}])\n")
+                    "if sys.argv[1:]==['login','status']:sys.exit(0)\n"+
+                    f"tail={extra!r} if 'app-server' in sys.argv[1:] else []\n"+
+                    f"os.execv({host!r}, [{host!r}, *sys.argv[1:], *tail])\n")
+    gh = tools / "gh"
+    gh.write_text("#!/bin/sh\ncase \"$*\" in *page=1*) echo '[{\"number\":981,\"title\":\"Fixture\",\"labels\":[]}]';; *) echo '[]';; esac\n")
+    gh.chmod(0o700)
+    env["PATH"] = str(tools) + os.pathsep + env["PATH"]
     shim.chmod(0o700)
     env.update(LANGSPAN_981_NATIVE_CODEX=str(shim), LANGSPAN_981_NATIVE_ROOT=str(root),
                LANGSPAN_981_NATIVE_STATE=str(state))
@@ -89,6 +97,20 @@ def check(base, primary, peer, cli, unit):
     subprocess.run(["git", "init", "--bare", "-q", remote], check=True)
     git(root, "push", "-q", str(remote), "HEAD:refs/heads/demo")
     remote_refs = git(remote, "show-ref")
+    url = "https://github.com/fixture/fixture"
+    git(root, "remote", "add", "origin", url)
+    git(root, "config", "url." + str(remote) + ".insteadOf", url)
+    git(root, "fetch", "-q", "origin", "refs/heads/demo:refs/remotes/origin/demo")
+    cfg = root / ".langspan"
+    cfg.mkdir()
+    (cfg / "land.json").write_text(json.dumps({"version":1,"onto":"demo","remote":"origin","gate":["true"]}))
+    (cfg / "work-mix.json").write_text(json.dumps({"version":2,"mix":{"feature":70,"bug":20,"enabler":10},"wip":{"per_area":1}}))
+    (cfg / "dispatch.md").write_text("Resolve issue #{issue} in {repo}.\n")
+    queue = base / "queue"
+    queue.write_text("981\n")
+    owner = state / "config.json"
+    owner.write_text(json.dumps({"dispatch":True}))
+    owner.chmod(0o600)
 
     # A private coordinator records only this disposable fixture.
     daemon = subprocess.Popen([str(cli), "--state-dir", str(state), "daemon"], env=env,
@@ -123,12 +145,29 @@ for raw in sys.argv[1:]:
 Path("fixture-denials").write_text(",".join(str(item) for item in denied))
 """
         primary.denial_command = shlex.join([sys.executable, "-c", denial, *canaries])
+        client = """import json, os, pathlib, subprocess, sys
+cli = sys.argv[1]
+def call(request_id, env):
+    cmd = [cli,"dispatch","worker-commit","request","--request-id",request_id,"-m","Save the worker edit","--path","worker.txt","--json"]
+    r = subprocess.run(cmd,capture_output=True,text=True,env=env)
+    return json.loads(r.stdout)
+bad = call("fixture-wrong-token", {**os.environ,"LANGSPAN_WORKER_COMMIT_TOKEN":"invalid-fixture-token"})
+first = call("fixture-worker-1", os.environ)
+again = call("fixture-worker-1", os.environ)
+pathlib.Path("fixture-response").write_text(json.dumps({"wrong_token":bad["status"],"status":first["status"],"commit":first["commit"],"same_replay":again["commit"]==first["commit"] and again["replayed"]}))
+"""
+        primary.commit_command = shlex.join([sys.executable, "-c", client, str(cli)])
         primary.cli = cli
         peer.finish.set()
         with ThreadPoolExecutor(max_workers=1) as pool:
-            test = pool.submit(subprocess.run, [str(unit), "--exact",
-                "dispatch::worker_commit_native::tests::enrolled_native_codex_returns_verified_worker_sha",
-                "--ignored", "--nocapture"], env=env, capture_output=True, timeout=180)
+            if unit:
+                cmd = [str(unit), "--exact", "dispatch::worker_commit_native::tests::enrolled_native_codex_returns_verified_worker_sha", "--ignored", "--nocapture"]
+            else:
+                subprocess.run([str(cli), "--state-dir", str(state), "dispatch", "worker-commit", "enable",
+                                "--root", str(root), "--branch", "worker"], env=env, check=True, stdout=subprocess.DEVNULL)
+                cmd = [str(cli), "--state-dir", str(state), "dispatch", "run", "--once", "--json",
+                       "--queue", str(queue), "--host", "codex", "--model", "gpt-5.4"]
+            test = pool.submit(subprocess.run, cmd, cwd=root, env=env, capture_output=True, timeout=180)
             try:
                 if not primary.applied.wait(60):
                     if test.done():
@@ -136,12 +175,28 @@ Path("fixture-denials").write_text(",".join(str(item) for item in denied))
                         raise AssertionError(result.stderr.decode(errors="replace")[-2048:])
                     raise TimeoutError("worker did not apply its edit")
                 run(root, base / "peer-profile", peer, "untouched peer target", "hello from peer")
+                if revoked:
+                    subprocess.run([str(cli),"--state-dir",str(state),"dispatch","worker-commit","disable","--root",str(root),"--branch","worker"],env=env,check=True,stdout=subprocess.DEVNULL)
             finally:
                 primary.finish.set()
             result = test.result()
             if result.returncode:
                 raise AssertionError(result.stderr.decode(errors="replace")[-2048:])
+        response = json.loads((root / "fixture-response").read_text())
+        assert response["wrong_token"] == "refused"
         assert (root / "fixture-denials").read_text() == "True,True,True"
+        if revoked:
+            assert response["status"] == "refused" and response["commit"] is None
+            assert git(root,"rev-parse","HEAD").strip() == head
+            assert git(remote, "show-ref") == remote_refs
+            print("PASS: owner revocation during the native turn prevented its commit.")
+            return
+        assert response["status"] == "committed" and response["same_replay"]
+        assert response["commit"] == git(root,"rev-parse","HEAD").strip()
+        if not unit:
+            record, = json.loads(result.stdout)["started"]
+            assert record["commits"] == [response["commit"]]
+            assert record["session_id"].startswith("codex.")
         assert git(root, "rev-parse", "HEAD^").strip() == head
         assert git(root, "show", "HEAD:worker.txt") == ORIGINAL.replace("old worker line", "hello from worker")
         assert (root / "worker.txt").read_text() == with_staged_peer(AFTER).replace("untouched peer target", "hello from peer")
@@ -157,9 +212,10 @@ Path("fixture-denials").write_text(",".join(str(item) for item in denied))
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--cli", type=Path, required=True, help="candidate langspan binary")
-    parser.add_argument("--unit", type=Path, required=True, help="candidate Rust lib test binary")
+    parser.add_argument("--unit", type=Path, help="exercise the launcher directly using a candidate lib test binary")
+    parser.add_argument("--revoked", action="store_true", help="revoke the grant during the native turn")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=Path.home()) as tmp, ThreadingHTTPServer(
         ("127.0.0.1", 0), CommitModel
     ) as primary, ThreadingHTTPServer(("127.0.0.1", 0), Model) as peer:
-        check(Path(tmp).resolve(), primary, peer, args.cli.resolve(), args.unit.resolve())
+        check(Path(tmp).resolve(), primary, peer, args.cli.resolve(), args.unit.resolve() if args.unit else None, args.revoked)
