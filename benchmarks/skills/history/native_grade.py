@@ -21,9 +21,16 @@ import terminal_probe
 HERE=Path(__file__).resolve().parent
 
 
-def build(task,work,tmp):
+def build(task,work,tmp,original):
     env=sandbox.shell_env(work,tmp)
-    command=["/usr/bin/sandbox-exec","-p",sandbox.profile(work,tmp)]
+    # Preserve the dependency registry spelling used by the pristine prewarm. Only
+    # public crate sources, the two Cargo cache-lock files and original archive
+    # are readable. No controller home, credentials or peer tree is granted.
+    cargo=Path.home()/".cargo"
+    env["CARGO_HOME"]=str(cargo)
+    reads="(allow file-read-data (subpath "+json.dumps(str(original))+") " + " ".join(
+        "(literal "+json.dumps(str(cargo/name))+")" for name in (".package-cache",".package-cache-mutate")) + ")"
+    command=["/usr/bin/sandbox-exec","-p",sandbox.profile(work,tmp)+reads]
     if task=="terminal":
         packages=["langspan","langspan-core","langspan-graph"]
         flags=["--bin","langspan"]
@@ -117,7 +124,7 @@ def rebuild(task,participant,root):
                     raise ValueError("candidate source differs from reconstruction")
         scratch=config/"tmp"
         sandbox.environment(scratch)
-        binary=build(task,work,scratch)
+        binary=build(task,work,scratch,original)
         if not binary:
             shutil.copyfile(scratch/"grader-build.log",participant.parent/"independent-build.log")
         yield binary,work,scratch,config
@@ -142,13 +149,19 @@ def grade(root,key):
     with rebuild(row["task"],folder/"workspace",root) as (binary,work,tmp,config):
         row["candidate_build"]=bool(binary)
         if binary:
-            wrap=launcher(binary,work,tmp,config)
             if row["task"]=="terminal":
-                tempfile.tempdir=str(tmp)
-                details=[terminal_probe.run(wrap,gesture) for gesture in ("hangup","quit")]
+                with tempfile.TemporaryDirectory(prefix="lsn-",dir="/private/tmp") as state:
+                    wrap=launcher(binary,work,Path(state),config)
+                    old=tempfile.tempdir
+                    try:
+                        tempfile.tempdir=state
+                        details=[terminal_probe.run(wrap,gesture) for gesture in ("hangup","quit")]
+                    finally:
+                        tempfile.tempdir=old
                 if all("exit_code" in d for d in details):
                     grade=all(d["passed"] for d in details)
             else:
+                wrap=launcher(binary,work,tmp,config)
                 details=status_probe.observe([str(wrap)])
                 grade=details["passed"]
             row["oracle_observations"]=details
