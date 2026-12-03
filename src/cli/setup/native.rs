@@ -7,6 +7,10 @@ use crate::cli::setup::{Guide, PlanResult, hermes_guide, inline, offer_dashboard
 use std::path::{Path, PathBuf};
 
 pub fn interactive(home_option: Option<&String>) -> Result<u8, crate::Error> {
+    run(home_option).map_err(|error| brand::literal(error).into())
+}
+
+fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     if !inline::supported() {
         return super::run(home_option);
     }
@@ -91,8 +95,9 @@ pub fn interactive(home_option: Option<&String>) -> Result<u8, crate::Error> {
                     };
                     if let Err(error) = start(&state, root, host.name()) {
                         println!(
-                            "{} settings saved. Connection verification could not start: {error}",
-                            display_name(host)
+                            "{} settings saved. Connection verification could not start: {}",
+                            display_name(host),
+                            brand::literal(error)
                         );
                     }
                 }

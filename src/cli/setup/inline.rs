@@ -61,6 +61,8 @@ pub(super) fn menu(
     review: bool,
     changed: Option<&dyn Fn() -> bool>,
 ) -> io::Result<Answer> {
+    #[cfg(unix)]
+    let signals = crate::cli::exit_signals::ExitSignals::install()?;
     terminal::enable_raw_mode()?;
     let _raw = RawMode;
     let height = labels.len() as u16 + 3;
@@ -100,10 +102,12 @@ pub(super) fn menu(
             frame.render_widget(Paragraph::new(lines), frame.area());
         })?;
         let result = loop {
-            if let Some(check) = changed
-                && !event::poll(std::time::Duration::from_secs(1))?
-            {
-                if check() {
+            #[cfg(unix)]
+            if signals.requested() {
+                break Answer::Exit;
+            }
+            if !event::poll(std::time::Duration::from_millis(250))? {
+                if changed.is_some_and(|check| check()) {
                     break Answer::Changed;
                 }
                 continue;

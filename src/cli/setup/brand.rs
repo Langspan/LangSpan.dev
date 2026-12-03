@@ -120,3 +120,16 @@ fn painted(text: &str, code: &str) -> String {
         text.to_owned()
     }
 }
+
+/// Show paths and other external text on one terminal line. Escape control and
+/// invisible formatting characters, preserving ordinary punctuation and spaces.
+pub(super) fn literal(value: impl std::fmt::Display) -> String {
+    let mut shown = String::new();
+    for ch in value.to_string().chars() {
+        match ch {
+            '\\' | '\'' | '"' => shown.push(ch),
+            _ => shown.extend(ch.escape_debug()),
+        }
+    }
+    shown
+}

@@ -6,6 +6,7 @@ import json
 import os
 import pty
 import select
+import signal
 import struct
 import subprocess
 import sys
@@ -46,7 +47,10 @@ with subprocess.Popen(sys.argv[2:], stdin=slave, stdout=slave, stderr=slave) as 
             if steps and steps[0][0].encode() in tail:
                 needle, keys = steps.pop(0)
                 _, tail = tail.split(needle.encode(), 1)
-                os.write(master, keys.encode())
+                if keys in ("SIGTERM", "SIGINT", "SIGHUP"):
+                    child.send_signal(getattr(signal, keys))
+                else:
+                    os.write(master, keys.encode())
     finally:
         if child.poll() is None:
             child.kill()

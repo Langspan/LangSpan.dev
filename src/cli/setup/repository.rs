@@ -4,6 +4,7 @@ mod create;
 #[path = "repo_inspect.rs"]
 mod inspect;
 
+use super::brand::literal;
 use crate::{Error, landing::gate};
 use std::path::Path;
 
@@ -21,8 +22,11 @@ fn yes(prompt: &str) -> Result<bool, Error> {
 }
 
 fn release(root: &Path, remote: &str) -> Result<(), Error> {
-    match inspect::remote_head(root, remote)? {
+    let head = inspect::remote_head(root, remote)?;
+    let remote = literal(remote);
+    match head {
         Some(name) => {
+            let name = literal(name);
             println!("  Release        {name} (Git host default cached at {remote}/HEAD)")
         }
         None => println!("  Release        Git host default unknown ({remote}/HEAD is unset)"),
@@ -32,10 +36,14 @@ fn release(root: &Path, remote: &str) -> Result<(), Error> {
 }
 
 fn existing(root: &Path, config: &gate::Config, source: &str) -> Result<(), Error> {
-    println!("  Remote         {}", config.remote);
-    println!("  Integration    {} ({source})", config.onto);
+    println!("  Remote         {}", literal(&config.remote));
+    println!(
+        "  Integration    {} ({})",
+        literal(&config.onto),
+        literal(source)
+    );
     release(root, &config.remote)?;
-    println!("  Landing check  {}", check_text(&config.gate)?);
+    println!("  Landing check  {}", literal(check_text(&config.gate)?));
     println!("This repository already has a landing policy.");
     Ok(())
 }
@@ -122,7 +130,10 @@ fn choose_branch(
         if let Some(revision) = inspect::branch(root, remote, name)? {
             return Ok(Some((name.to_owned(), revision)));
         }
-        println!("Choose a branch that exists locally or under {remote}.");
+        println!(
+            "Choose a branch that exists locally or under {}.",
+            literal(remote)
+        );
     }
 }
 
@@ -180,10 +191,14 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
     {
         return existing(root, &policy, &format!("{revision}:{POLICY}"));
     }
-    println!("  Remote         {remote} (Git remote)");
+    println!("  Remote         {} (Git remote)", literal(&remote));
     release(root, &remote)?;
     if let Some((branch, revision)) = &candidate {
-        println!("  Integration    {branch} ({revision})");
+        println!(
+            "  Integration    {} ({})",
+            literal(branch),
+            literal(revision)
+        );
     } else {
         println!("  Integration    Choose an existing branch");
     }
@@ -191,7 +206,7 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
         return Ok(());
     }
     if remotes.len() > 1 {
-        println!("Available Git remotes: {}", remotes.join(", "));
+        println!("Available Git remotes: {}", literal(remotes.join(", ")));
         let choice = input(&format!("Remote [{remote}] or q to skip > "), 256)?;
         if choice == "q" {
             return Ok(());
@@ -214,7 +229,10 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
         return existing(root, &policy, &format!("{revision}:{POLICY}"));
     }
     if inspect::remote_head(root, &remote)?.as_deref() == Some(onto.as_str()) {
-        println!("Landing on {onto} sends checked changes directly to the release branch.");
+        println!(
+            "Landing on {} sends checked changes directly to the release branch.",
+            literal(&onto)
+        );
         if !yes("Use the release branch for landings? [y/N] ")? {
             return Ok(());
         }
@@ -227,15 +245,19 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
     )?;
     let config = gate::parse(&bytes)?;
     println!("  Create         {POLICY}");
-    println!("  Integration    {}/{}", config.remote, config.onto);
-    println!("  Landing check  {}", check_text(&config.gate)?);
+    println!(
+        "  Integration    {}/{}",
+        literal(&config.remote),
+        literal(&config.onto)
+    );
+    println!("  Landing check  {}", literal(check_text(&config.gate)?));
     println!("  Auto-promote   Off");
     if yes("Create this landing policy? [y/N] ")? {
         create::policy(root, &bytes)
             .map_err(|error| format!("Could not create {POLICY}. {error}"))?;
         println!(
             "Created {POLICY}. Review and commit it on {} to use it.",
-            config.onto
+            literal(&config.onto)
         );
     }
     Ok(())

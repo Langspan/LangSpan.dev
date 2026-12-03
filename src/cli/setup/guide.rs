@@ -17,7 +17,7 @@ fn answer(prompt: &str) -> Result<Option<String>, crate::Error> {
 }
 
 fn input(prompt: &str, limit: usize) -> Result<Option<String>, crate::Error> {
-    print!("{prompt}");
+    print!("{}", brand::literal(prompt));
     std::io::stdout().flush()?;
     let mut line = String::new();
     std::io::stdin()
@@ -136,7 +136,7 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
             "Start a fresh {} session in this checkout",
             display_name(host)
         );
-        println!("  {}", root.display());
+        println!("  {}", brand::literal(root.display()));
     } else {
         println!("In your current {} session:", display_name(host));
     }
@@ -361,7 +361,7 @@ fn finish(home: &UserHome, state: &Path, checkout: Option<&Path>) -> Result<u8, 
         if end_of_input(&error) {
             return Ok(0);
         }
-        println!("Repository setup stopped. {error}");
+        println!("Repository setup stopped. {}", brand::literal(error));
     }
     super::offer_dashboard(home, state)?;
     Ok(0)
@@ -398,7 +398,7 @@ fn verify(host: Vendor, root: Option<&Path>, state: &Path, changed: bool) {
                 println!("Connection verification could not reach the coordinator.");
             } else {
                 println!("Connection verification could not start.");
-                println!("{error}");
+                println!("{}", brand::literal(error));
             }
         }
     }

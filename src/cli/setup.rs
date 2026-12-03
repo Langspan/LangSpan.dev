@@ -867,7 +867,9 @@ pub fn user_install(
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
     if !mode.guided() {
-        notes.iter().for_each(|note| println!("{note}"));
+        notes
+            .iter()
+            .for_each(|note| println!("{}", brand::literal(note)));
     }
     Ok(changed)
 }
@@ -1228,7 +1230,7 @@ fn install_service(
     } else {
         println!(
             "Started the login service, but the coordinator did not accept connections within 5 seconds; see {}.",
-            crate::autostart::log_path(state_dir).display()
+            brand::literal(crate::autostart::log_path(state_dir).display())
         );
     }
     Ok(())
