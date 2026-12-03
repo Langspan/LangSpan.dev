@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.1](https://github.com/Langspan/LangSpan.dev/compare/v0.46.0...v0.46.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **setup:** unpack ribbon colours without indexing ([#1096](https://github.com/Langspan/LangSpan.dev/issues/1096)) ([cdcf65f](https://github.com/Langspan/LangSpan.dev/commit/cdcf65fd3f426267330a57585e76773551fffcbd))
+
 ## [0.46.0](https://github.com/Langspan/LangSpan.dev/compare/v0.45.0...v0.46.0) (2026-12-03)
 
 
