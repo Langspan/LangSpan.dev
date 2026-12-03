@@ -301,6 +301,14 @@ def main():
     parser.add_argument("--task", choices=fixtures.TASKS, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    # A revision in a receipt must identify the sources that actually ran.
+    # Check before allocating a started marker or consuming a provider call.
+    if git("status", "--porcelain", "--untracked-files=all", "--",
+           ":(glob)benchmarks/skills/outcomes/*.py", "benchmarks/skills/outcomes/protocol.md"):
+        parser.error("run the study from a clean checkout of the frozen runner")
+    controls = hosts.check_isolation(args.host)
+    if not all(controls.values()):
+        parser.error(f"native host confinement control failed: {controls}")
     args.out.mkdir(parents=True, exist_ok=True)
     revision = git("rev-parse", "HEAD")
     arms = ARMS.copy()
