@@ -116,6 +116,9 @@ return.
 | `langspan integrate check WORKSPACE --onto BRANCH` | Combines branches outside your checkout and runs a command on the result. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check run WORKSPACE --name NAME -- COMMAND` | Runs a command and records its result for the exact tree. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check status WORKSPACE` | Which recorded results apply to the tree as it is now. | [Checks and landing](../usage/checks-and-landing.md) |
+| `langspan review` | Read-only local comparison from a reviewed revision to the current candidate: deltas, commit versus tree identity, tree-bound checks, missing evidence, reviewer handoff and unresolved concerns. | [Checks and landing](../usage/checks-and-landing.md) |
+| `langspan review handoff --summary TEXT` | Records a short local reviewer handoff bound to a revision and carries unresolved concerns forward. | [Checks and landing](../usage/checks-and-landing.md) |
+| `langspan review resolve ID --disposition KIND` | Marks a recorded review concern resolved only with an explicit disposition and `--evidence` or `--note`. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check auto WORKSPACE` | Runs a check after each session's batch of writes, when turned on. | [Automatic checks](../usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes) |
 | `langspan wake enable WORKSPACE --host claude-code` | Starts Claude Code headless, in a Git worktree of its own, for an owner message nobody has taken. Off until enabled; an owner grant. | [Wake an agent](../usage/wake-an-agent.md) |
 | `langspan dispatch run --queue FILE --max N` | Keeps up to N agents working through a queue of GitHub issues in this checkout on the selected host (`--host claude-code`, `codex`, or `cursor`) and its own sign-in. Off until `"dispatch": true` is in `config.json`. | [Dispatch agents](../usage/dispatch-agents.md) |
