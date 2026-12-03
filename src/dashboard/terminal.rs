@@ -219,8 +219,26 @@ fn project(snapshot: &langspan_core::Dashboard, events: &[DashboardEvent]) -> Li
             label.push_str(peer);
         }
         let row = Row::new(e.seq.to_string(), label);
-        if e.refusal.is_some() {
-            blocked_writes.push(row.clone());
+        if let Some(reason) = e.refusal {
+            let path = e.paths.first().map(String::as_str).unwrap_or("Write");
+            let mut brief = path.to_owned();
+            if let Some(peer) = &e.peer_session_id {
+                let role = if reason == langspan_core::RefusalKind::Conflict {
+                    "held by"
+                } else {
+                    "peer"
+                };
+                brief.push_str(&format!(" · {role} {peer}"));
+            }
+            if let Some(session) = &e.session_id {
+                brief.push_str(&format!(" · {session}"));
+            }
+            brief.push_str(&format!(
+                " · {} · #{}",
+                reason.name().replace('_', " "),
+                e.seq
+            ));
+            blocked_writes.push(Row::new(row.key.clone(), brief));
         }
         activity.push(row);
     }
@@ -273,11 +291,11 @@ mod tests {
         refusal.refusal = Some(langspan_core::RefusalKind::Conflict);
         refusal.peer_session_id = Some("codex.owner".into());
         let waiting = project(&dashboard, &[refusal]);
-        assert_eq!(waiting.blocked_writes, waiting.activity);
+        assert_eq!(waiting.blocked_writes[0].key, waiting.activity[0].key);
         assert!(
             waiting.blocked_writes[0]
                 .label
-                .contains("held by codex.owner")
+                .starts_with("f · held by codex.owner")
         );
         let held = &waiting.held_writes[0].label;
         assert!(held.contains("line break") && held.contains("codex.owner"));
