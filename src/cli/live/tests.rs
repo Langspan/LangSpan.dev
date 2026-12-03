@@ -371,3 +371,45 @@ fn lanes_show_each_sessions_steps_and_zoom() {
     press(&mut view, KeyCode::Char('y'));
     assert_eq!(view.effects.last(), Some(&Effect::Copy("codex.b".into())));
 }
+
+#[test]
+fn a_quiet_overview_is_a_home_screen_with_the_lockup_and_first_steps() {
+    let mut view = View::default();
+    let mut data = snapshot(&[]);
+    data.activity
+        .push(Row::new("1".into(), "Booted · #1".into()));
+    view.update(Ok(data.clone()));
+    assert!(view.rows().is_empty());
+    let home = screen(&mut view, 120, 34);
+    for part in ["LangSpan Live", "Nothing needs you", "langspan demo", "▄"] {
+        assert!(home.contains(part), "missing {part:?}");
+    }
+    assert!(!home.contains("Booted"));
+    data.agents
+        .push(Row::new("a".into(), "claude-code a · active".into()));
+    view.update(Ok(data));
+    let busy = screen(&mut view, 120, 34);
+    assert!(!busy.contains("Nothing needs you"));
+    assert!(busy.contains("Booted"));
+}
+
+#[test]
+fn true_colour_draws_the_rail_and_inspector_as_surfaces_and_marks_the_focused_pane() {
+    let tones = theme::Tones::new(theme::Depth::True, false);
+    let (surface, focus) = (tones.surface, tones.focus.fg);
+    let mut view = View::new(tones, false);
+    view.update(Ok(snapshot(&[("one", "a.rs · held by codex b")])));
+    press(&mut view, KeyCode::Char('3'));
+    let mut terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
+    terminal.draw(|f| view.draw(f)).unwrap();
+    let buf = terminal.backend().buffer();
+    // The rail, at the left of the body, is filled; the list's corner is warm.
+    assert_eq!(buf[(2, 20)].bg, surface.unwrap());
+    let corner = (0..140).find(|x| buf[(*x, 1)].symbol() == "╭").unwrap();
+    assert_eq!(Some(buf[(corner, 1)].fg), focus);
+    // The inspector has no box of its own: one rounded corner on its row.
+    let corners = (0..140).filter(|x| buf[(*x, 1)].symbol() == "╭").count();
+    assert_eq!(corners, 1);
+    let plain = screen(&mut View::default(), 140, 30);
+    assert!(plain.contains("╭"));
+}

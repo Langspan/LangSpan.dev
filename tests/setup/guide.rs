@@ -44,7 +44,7 @@ fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
             .lines()
             .filter(|line| line.chars().any(|c| "▀▄█".contains(c)))
             .count(),
-        8
+        10
     );
     assert_eq!(base.snapshot(), before);
 }
@@ -53,7 +53,7 @@ fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
 fn a_monochrome_terminal_shows_the_mark_without_color_codes() {
     let base = Base::new();
     let shown = guide(&base, "q\n", true);
-    assert!(shown.contains("▄▄███▄▄▄▄"), "{shown}");
+    assert!(shown.contains("▄▄██▀▄▄▄"), "{shown}");
     assert!(!shown.contains('\x1b'), "{shown}");
 }
 
@@ -179,7 +179,7 @@ fn antigravity_is_recommended_from_native_settings_then_recognized_as_configured
     fs::create_dir_all(base.home().join(".gemini/antigravity-cli")).unwrap();
     let shown = guide(&base, "\ny\nn\n", true);
     assert!(shown.contains("Set up Antigravity"), "{shown}");
-    assert!(shown.contains("Open the local dashboard now?"), "{shown}");
+    assert!(shown.contains("Open LangSpan Live now?"), "{shown}");
     assert!(base.home().join(".gemini/config/hooks.json").is_file());
     assert!(base.home().join(".gemini/config/mcp_config.json").is_file());
     let shown = guide(&base, "q\n", true);

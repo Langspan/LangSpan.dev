@@ -12,7 +12,10 @@ pub(crate) mod mark;
 pub mod options;
 pub mod render;
 pub mod replay;
+mod review;
 pub mod setup;
+
+pub use review::run as review;
 
 use langspan_core::{Command, Outcome};
 

@@ -79,9 +79,15 @@ notices. The window title counts the problems, the writes held in the last
 behind others. When the coordinator stops answering, the header says since
 when and the lists dim until it answers again.
 
-A tall window shows the LangSpan mark, drawn in half-block pixels, at the
-foot of the section list, and the mark opens the screen until the
-coordinator first answers. Colours follow what the terminal says it can show: `NO_COLOR` or
+Before the coordinator first answers, and while the Overview has nothing
+to show (no agents and nothing needing you), Live opens on a home screen:
+the LangSpan mark, drawn in half-block pixels, beside its name, version and
+tagline, with what to do next. Otherwise the header carries the name alone.
+Where the terminal shows 256 or more colours, the section list, the Now
+line, the inspector and anything opened over the screen are filled
+surfaces instead of boxes; the pane the keys move in has a warmer border;
+the selected row has a quiet background; and a lane with a step in the
+last 15 seconds has a soft sweep across its name. Colours follow what the terminal says it can show: `NO_COLOR` or
 `TERM=dumb` turns them off, `COLORTERM=truecolor` draws the brand colours,
 and 16-colour terminals keep their own theme's colours. Every colour comes
 with a mark or a word, so nothing depends on colour alone. Set

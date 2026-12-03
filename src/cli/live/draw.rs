@@ -1,7 +1,7 @@
 //! Drawing Live: the header, the section rail or tabs, the body of the
 //! current section, the footer of keys, and what opens over them.
 
-use super::theme::{Tones, overlay, panel};
+use super::theme::{Tones, focused, overlay, sheet};
 use super::{
     Hit, LANES, Mode, SECTIONS, TABS, Tone, VALUE, View, group, lanes, logo, palette, value,
 };
@@ -113,16 +113,18 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
     ),
 ];
 
-/// A value as a bar of one of eight heights.
-fn spark(values: &[u32]) -> String {
+/// Each value as a bar of one of eight heights; empty minutes are a quiet
+/// baseline, so the bars carry the colour.
+fn spark(values: &[u32], t: &Tones) -> Vec<Span<'static>> {
     let top = values.iter().copied().max().unwrap_or(0).max(1);
     values
         .iter()
         .map(|v| {
             if *v == 0 {
-                '▁'
+                Span::styled("▁", t.muted)
             } else {
-                char::from_u32(0x2581 + (v * 7).div_ceil(top).min(7)).unwrap_or('█')
+                let bar = char::from_u32(0x2581 + (v * 7).div_ceil(top).min(7)).unwrap_or('█');
+                Span::styled(bar.to_string(), t.accent)
             }
         })
         .collect()
@@ -141,7 +143,8 @@ fn pulse(view: &View) -> Option<Vec<u32>> {
             *slot += card.count;
         }
     }
-    Some(minutes)
+    // A line of empty minutes says nothing; leave it out.
+    minutes.iter().any(|m| *m > 0).then_some(minutes)
 }
 
 pub(super) fn wrap_details(text: &str, width: u16) -> Vec<Line<'static>> {
@@ -289,9 +292,8 @@ impl View {
         // Drop from the middle until it fits, keeping the first and quit.
         let size = |h: &[(&str, String, KeyCode)]| -> usize {
             h.iter()
-                .map(|(k, w, _)| k.chars().count() + w.chars().count() + 4)
+                .map(|(k, w, _)| k.chars().count() + w.chars().count() + 6)
                 .sum::<usize>()
-                + 1
         };
         while size(&hints) > usize::from(width) && hints.len() > 2 {
             hints.remove(hints.len() - 2);
@@ -308,17 +310,19 @@ impl View {
     ) {
         let mut spans = vec![Span::raw(" ")];
         let mut x = area.x + 1;
-        for (key, what, code) in hints {
-            let width = u16::try_from(key.chars().count() + what.chars().count() + 4).unwrap_or(0);
+        for (i, (key, what, code)) in hints.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::styled("  ·  ", t.muted));
+                x = x.saturating_add(5);
+            }
+            let width = u16::try_from(key.chars().count() + what.chars().count() + 1).unwrap_or(0);
             if *code != KeyCode::Null {
-                self.hits.push((
-                    Rect::new(x, area.y, width.saturating_sub(3), 1),
-                    Hit::Key(*code),
-                ));
+                self.hits
+                    .push((Rect::new(x, area.y, width, 1), Hit::Key(*code)));
             }
             x = x.saturating_add(width);
             spans.push(Span::styled(*key, Style::new().bold()));
-            spans.push(Span::styled(format!(" {what}   "), t.muted));
+            spans.push(Span::styled(format!(" {what}"), t.muted));
         }
         if matches!(self.mode, Mode::Filter) {
             spans.push(Span::styled(format!("/{}▏", self.filter), t.accent));
@@ -329,8 +333,8 @@ impl View {
     fn draw_header(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
         frame.render_widget(
             Line::from(vec![
-                Span::styled(" ◆ ", t.accent),
-                Span::styled("LangSpan Live", Style::new().bold()),
+                Span::styled(" LangSpan", Style::new().bold()),
+                Span::styled(" Live", t.accent.bold()),
             ]),
             area,
         );
@@ -365,7 +369,7 @@ impl View {
             if area.width >= 110
                 && let Some(minutes) = pulse(self)
             {
-                right.push(Span::styled(spark(&minutes), t.accent));
+                right.extend(spark(&minutes, t));
                 right.push(Span::styled(format!(" {PULSE}m  "), t.muted));
             }
         }
@@ -409,6 +413,13 @@ impl View {
     }
 
     fn draw_rail(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
+        // The rail is a filled surface where the terminal can show one.
+        if let Some(surface) = t.surface {
+            frame.render_widget(
+                ratatui::widgets::Block::new().style(Style::new().bg(surface)),
+                area,
+            );
+        }
         let mut lines = vec![Line::raw("")];
         for (index, name) in SECTIONS.iter().enumerate() {
             let heading = match index {
@@ -448,22 +459,7 @@ impl View {
                 Span::styled(format!("{count:>3}"), if current { style } else { t.muted }),
             ]));
         }
-        let used = u16::try_from(lines.len()).unwrap_or(u16::MAX);
         frame.render_widget(Paragraph::new(lines), area);
-        // The mark at the foot of the rail, where a tall window has room;
-        // before the first answer the body shows it instead.
-        if self.data.is_some()
-            && area.height >= used + logo::HEIGHT + 2
-            && area.width >= logo::WIDTH + 3
-        {
-            let at = Rect::new(
-                area.x + 3,
-                area.y + area.height - logo::HEIGHT - 1,
-                logo::WIDTH,
-                logo::HEIGHT,
-            );
-            frame.render_widget(Paragraph::new(logo::lines(t)), at);
-        }
     }
 
     fn draw_tabs(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
@@ -513,7 +509,8 @@ impl View {
 
     /// A list section, with the Overview's "Now" panel above its groups.
     fn draw_section(&mut self, frame: &mut Frame<'_>, body: Rect, t: &Tones) {
-        let body = if self.section == 0 && body.height >= 16 && self.data.is_some() {
+        let body = if self.section == 0 && body.height >= 16 && self.data.is_some() && !self.quiet()
+        {
             let [now, rest] =
                 Layout::vertical([Constraint::Length(3), Constraint::Min(1)]).areas(body);
             self.draw_now(frame, now, t);
@@ -528,7 +525,7 @@ impl View {
                     .areas(body);
             self.draw_list(frame, list, t);
             if let Some((text, _)) = self.inspect() {
-                let block = panel(" Inspector ", t);
+                let block = sheet(" Inspector ", t);
                 let width = block.inner(detail).width.max(1);
                 let lines = wrap_details(&text, width);
                 frame.render_widget(Paragraph::new(lines).block(block), detail);
@@ -541,7 +538,7 @@ impl View {
     /// The Overview's line of figures: what needs attention, then the work.
     fn draw_now(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
         let Some(data) = &self.data else { return };
-        let block = panel(" Now ", t);
+        let block = sheet(" Now ", t);
         let inside = block.inner(area);
         frame.render_widget(block, area);
         let mut tiles: Vec<(String, Style, &str, usize)> = Vec::new();
@@ -594,7 +591,7 @@ impl View {
         if let Some(minutes) = pulse(self) {
             let tail = minutes.len() + format!(" steps, last {PULSE}m").len();
             if usize::from(x - inside.x) + tail <= usize::from(inside.width) {
-                spans.push(Span::styled(spark(&minutes), t.accent));
+                spans.extend(spark(&minutes, t));
                 spans.push(Span::styled(format!(" steps, last {PULSE}m"), t.muted));
             }
         }
@@ -607,7 +604,7 @@ impl View {
                 Line::raw(""),
                 Line::styled(" ◌ Waiting for coordinator data", t.muted),
             ];
-            frame.render_widget(Paragraph::new(lines).block(panel(" Lanes ", t)), body);
+            frame.render_widget(Paragraph::new(lines).block(focused(" Lanes ", t)), body);
             return;
         };
         let window = lanes::WINDOWS
@@ -631,7 +628,7 @@ impl View {
 
     /// The Value section: the delivery figures, or why there are none yet.
     fn draw_value(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
-        let block = panel(" Value delivery ", t);
+        let block = focused(" Value delivery ", t);
         let inside = block.inner(area);
         frame.render_widget(block, area);
         let (lines, marks) = match &self.value {
@@ -807,17 +804,59 @@ impl View {
         block: ratatui::widgets::Block<'_>,
         t: &Tones,
     ) {
-        let mut lines = vec![Line::raw("")];
+        let inner = block.inner(body);
         let section = self.section;
-        if let (None, Some(error)) = (&self.data, &self.error) {
-            lines.push(Line::styled(" ✗ The coordinator is not reachable.", t.bad));
-            lines.push(Line::styled(format!("   {error}"), t.muted));
-            lines.push(Line::raw(""));
-            lines.push(Line::raw("   Start it:     langspan daemon"));
-            lines.push(Line::raw("   Find out why: langspan doctor"));
-        } else if self.data.is_none() {
-            lines.push(Line::styled(" ◌ Waiting for coordinator data", t.muted));
-        } else if self.filter.is_empty() {
+        // Before the first answer, and on an Overview with nothing at all to
+        // show, the screen is a home: the lockup and what to do next.
+        let quiet = self.quiet();
+        if self.data.is_none() || (section == 0 && quiet && self.filter.is_empty()) {
+            let now_ms = crate::store::wall_now_ms();
+            let below = match (&self.data, &self.error) {
+                (None, Some(error)) => vec![
+                    Line::styled("✗ The coordinator is not reachable", t.bad),
+                    Line::styled(error.clone(), t.muted),
+                    Line::raw(""),
+                    Line::from(vec![
+                        Span::styled("langspan daemon", Style::new().bold()),
+                        Span::styled("  start it", t.muted),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("langspan doctor", Style::new().bold()),
+                        Span::styled("  find out why", t.muted),
+                    ]),
+                ],
+                (None, None) => vec![logo::shimmer(
+                    "Connecting to the coordinator…",
+                    t,
+                    self.animate,
+                    now_ms,
+                )],
+                _ => vec![
+                    Line::from(vec![
+                        Span::styled("✓ ", t.good),
+                        Span::raw("Nothing needs you"),
+                    ]),
+                    logo::shimmer("Waiting for agents to start work…", t, self.animate, now_ms),
+                    Line::raw(""),
+                    Line::from(vec![
+                        Span::styled("langspan demo", Style::new().bold()),
+                        Span::styled("  watch a refusal happen", t.muted),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("?", Style::new().bold()),
+                        Span::styled("  every key", t.muted),
+                    ]),
+                ],
+            };
+            let mut lines = logo::lockup(t, inner.width, below);
+            let top = usize::from(inner.height).saturating_sub(lines.len()) / 3;
+            let mut padded = vec![Line::raw(""); top];
+            padded.append(&mut lines);
+            frame.render_widget(Paragraph::new(padded).block(block), body);
+            return;
+        }
+        let mut lines = vec![Line::raw("")];
+        if self.filter.is_empty() {
             let empty = if section == 0 {
                 "All quiet"
             } else {
@@ -834,24 +873,8 @@ impl View {
         } else {
             lines.push(Line::raw(" No matches · Esc clears the filter"));
         }
-        // Before the first answer, the mark above why there is none yet.
-        let inner = block.inner(body);
-        let room = usize::from(inner.height).saturating_sub(lines.len());
-        let text = if self.data.is_none() && room > usize::from(logo::HEIGHT) + 1 {
-            let pad = " ".repeat(usize::from(inner.width.saturating_sub(logo::WIDTH) / 2));
-            let mut mark: Vec<Line> = vec![Line::raw("")];
-            mark.extend(logo::lines(t).into_iter().map(|line| {
-                let mut spans = vec![Span::raw(pad.clone())];
-                spans.extend(line.spans);
-                Line::from(spans)
-            }));
-            mark.extend(lines);
-            mark
-        } else {
-            lines
-        };
         frame.render_widget(
-            Paragraph::new(text)
+            Paragraph::new(lines)
                 .block(block)
                 .wrap(ratatui::widgets::Wrap { trim: false }),
             body,
@@ -867,7 +890,7 @@ impl View {
         } else {
             format!(" {name} · {} matching “{}” ", rows.len(), self.filter)
         };
-        let block = panel(&title, t);
+        let block = focused(&title, t);
         let inside = block.inner(body);
         if rows.is_empty() {
             self.draw_empty(frame, body, block, t);
