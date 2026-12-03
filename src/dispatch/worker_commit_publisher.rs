@@ -1359,7 +1359,9 @@ fn publish_ref(
         return Err("simulated interrupt before publishing the branch".into());
     }
 
-    // A slow disk flush must not extend enrollment or silently change the target.
+    // Serialize the final check and Git CAS with the owner's enable and disable.
+    // Once disable returns, this request either already moved the ref or must refuse.
+    let policy_guard = worker_commit_policy::lock_policy(state_dir)?;
     let current = verify_live_authority(state_dir, job, live_check)
         .and_then(|()| verify_head_branch(root, &job.branch, safe_prefix, deadline));
     if let Err(error) = current {
@@ -1385,6 +1387,13 @@ fn publish_ref(
         deadline,
         GIT_LIMIT,
     );
+    #[cfg(test)]
+    if updated.is_ok()
+        && let Some(hook) = hooks.after_ref
+    {
+        hook();
+    }
+    drop(policy_guard);
     if let Err(update_err) = updated {
         // A Git timeout can lose the reply to a successful CAS. Check durable
         // branch evidence before replacing this request's prepared intent.
@@ -1403,11 +1412,6 @@ fn publish_ref(
             ));
         }
         return Ok(Some(AttemptResult::Done(replay)));
-    }
-
-    #[cfg(test)]
-    if let Some(hook) = hooks.after_ref {
-        hook();
     }
 
     Ok(None)
@@ -2273,7 +2277,30 @@ mod tests {
 
         // Re-enable policy and simulate a post-commit shared-index reconciliation failure.
         worker_commit_policy::enable(&fx.state, &fx.linked, "work/981").unwrap();
+        let revoker = Mutex::new(None);
+        let concurrent_revoke = || {
+            assert_ne!(fx.head(), head_before);
+            let state = fx.state.clone();
+            let root = fx.linked.clone();
+            let (probed_tx, probed_rx) = std::sync::mpsc::channel();
+            let disable = std::thread::spawn(move || {
+                let file =
+                    local::private_file(&state.join("worker-commit-policy.lock"), true).unwrap();
+                let blocked = matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock));
+                drop(file);
+                probed_tx.send(blocked).unwrap();
+                worker_commit_policy::disable(&state, &root, "work/981")
+                    .unwrap()
+                    .1
+            });
+            assert!(
+                probed_rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+                "revocation must still contend on the owner lock after Git CAS"
+            );
+            *revoker.lock().unwrap() = Some(disable);
+        };
         let hooks_reconcile = PublishHooks {
+            after_ref: Some(&concurrent_revoke),
             force_reconcile_error: Some("simulated shared index lock failure"),
             live_sessions: Some(&live),
             ..PublishHooks::default()
@@ -2289,6 +2316,7 @@ mod tests {
             &|| Ok(()),
             &hooks_reconcile,
         );
+        assert!(revoker.into_inner().unwrap().unwrap().join().unwrap());
         assert_eq!(failed_rec.status, "reconciliation_failed", "{failed_rec:?}");
         let sha = failed_rec.commit.clone().expect("committed sha reported");
         assert_eq!(fx.head(), sha);
