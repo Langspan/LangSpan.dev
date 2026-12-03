@@ -29,9 +29,34 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import django_evidence as evidence  # noqa: E402
 import django_experiment as exp  # noqa: E402
 import driver  # noqa: E402
 import test_django_fixture  # noqa: E402
+
+
+class PublicEvidenceTests(unittest.TestCase):
+    def test_failed_attempt_keeps_unknown_cost_without_exporting_free_text(self):
+        private = "private native prompt and private filesystem path"
+        row = {
+            "task_id": exp.FROZEN_TASK_IDS[0], "arm": "broadcast",
+            "status": "auth_quota_error", "tokens": None, "cost_usd": None,
+            "broadcast": {"status": "none", "bytes": 0, "line": private},
+            "error": private, "attempts": [{
+                "attempt": 1, "kind": "initial", "outcome": "auth_quota_error",
+                "wall_clock_s": 2, "reason": private, "cost_usd": None,
+                "tool_check": {"status": "passed", "unexpected": [private]},
+            }],
+        }
+        trial, attempts = evidence.public_trial(row)
+        self.assertNotIn(private, json.dumps([trial, attempts]))
+        self.assertIsNone(trial["cost_usd"])
+        self.assertIsNone(attempts[0]["cost_usd"])
+        self.assertEqual(attempts[0]["reason"], "auth_quota_error")
+        self.assertEqual(attempts[0]["tool_check"], {"status": "passed"})
+        row["status"] = private
+        with self.assertRaisesRegex(ValueError, "unreviewed public value in status"):
+            evidence.public_trial(row)
 
 
 def _make_synthetic_catalog(root, base_commit, task_ids=None):
