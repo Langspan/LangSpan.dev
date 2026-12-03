@@ -295,13 +295,8 @@ fn enrolled_codex_dispatch_commits_only_owned_lines_removes_git_writes_and_paren
     fs::write(world.linked.join("shared.txt"), &v3).unwrap();
     fs::write(world.linked.join("unobserved.txt"), "owner generated\n").unwrap();
 
-    // Stand-in Codex script:
-    // - `login`: succeeds
-    // - `sandbox`: runs the real policy-boundary probe against read-only dir
-    // - `exec`: records args & env, journals the enrolled worker's edit to line
-    //   18 under its enrolled session_id, exercises the real CLI request
-    //   command (valid commit, idempotent replay, payload mismatch, wrong
-    //   token, unobserved path refusal).
+    // The stand-in speaks the parent-owned app-server protocol. The tool
+    // script exercises the real CLI and the real trusted Git writer.
     let codex_script = format!(
         r#"#!/bin/sh
 set -eu
@@ -320,7 +315,8 @@ case "$1" in
     exit $?
     ;;
   exec) ;;
-  *) exit 100 ;;
+  *) export WC_STUB_EDIT=1
+     exec python3 "{protocol}" "$0" "$@" ;;
 esac
 rec="$WC_TEST_RECORD/worker"
 mkdir -p "$rec"
@@ -330,26 +326,6 @@ printf '%s' "${{LANGSPAN_WORKER_COMMIT_TOKEN:-}}" > "$rec/token"
 printf '%s' "${{SSH_AUTH_SOCK:-}}" > "$rec/ssh"
 printf '%s' "${{GIT_ASKPASS:-}}" > "$rec/askpass"
 cat > "$rec/prompt"
-
-# Wait for started.jsonl so the stand-in worker can journal under the
-# trusted-side session_id assigned to this job (mirroring Codex hooks).
-i=0
-while [ ! -s "$LANGSPAN_STATE_DIR/dispatch/started.jsonl" ] && [ "$i" -lt 200 ]; do
-  i=$((i + 1))
-done
-session=$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().splitlines()[-1])["session_id"])' "$LANGSPAN_STATE_DIR/dispatch/started.jsonl")
-host_sid="${{session#codex.}}"
-patch="*** Begin Patch\n*** Update File: shared.txt\n@@\n-line 18\n+line 18 WORKER_OWNED_LINE\n*** End Patch"
-
-# PreToolUse Codex apply_patch hook
-python3 -c 'import json,sys; print(json.dumps({{"hook_event_name":"PreToolUse","session_id":sys.argv[1],"tool_use_id":"w-op-1","tool_name":"apply_patch","cwd":sys.argv[2],"tool_input":{{"command":sys.argv[3]}}}}))' "$host_sid" "$PWD" "$(printf "$patch")" \
-  | "{bin}" hook codex --state-dir "$LANGSPAN_STATE_DIR" --workspace ws-linked --root "$PWD" > /dev/null
-
-python3 -c 'p="shared.txt"; s=open(p).read().replace("line 18\n","line 18 WORKER_OWNED_LINE\n"); open(p,"w").write(s)'
-
-# PostToolUse Codex apply_patch hook
-python3 -c 'import json,sys; print(json.dumps({{"hook_event_name":"PostToolUse","session_id":sys.argv[1],"tool_use_id":"w-op-1","tool_name":"apply_patch","cwd":sys.argv[2],"tool_input":{{"command":sys.argv[3]}},"tool_response":"Success. Updated the following files:\nM shared.txt\n"}}))' "$host_sid" "$PWD" "$(printf "$patch")" \
-  | "{bin}" hook codex --state-dir "$LANGSPAN_STATE_DIR" --workspace ws-linked --root "$PWD" > /dev/null
 
 # 1. Wrong token refused (exit 1)
 if LANGSPAN_WORKER_COMMIT_TOKEN="0000000000000000000000000000000000000000000000000000000000000000" \
@@ -376,6 +352,7 @@ if "{bin}" dispatch worker-commit request --request-id req-e2e-1 -m "different m
   exit 13
 fi
 "#,
+        protocol = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/worker_codex.py"),
         ro_dir = world.ro_probe_dir.display(),
         ro_file = world.ro_probe_file.display(),
         bin = langspan_bin,
@@ -586,7 +563,8 @@ case "$1" in
     exit $?
     ;;
   exec) ;;
-  *) exit 100 ;;
+  *) export WC_STUB_EDIT=0
+     exec python3 "{protocol}" "$0" "$@" ;;
 esac
 cat > /dev/null
 touch "{ready}"
@@ -600,6 +578,7 @@ if "{bin}" dispatch worker-commit request --request-id req-live-rev -m "after li
 fi
 exit 0
 "#,
+        protocol = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/worker_codex.py"),
         ro_dir = world.ro_probe_dir.display(),
         ro_file = world.ro_probe_file.display(),
         ready = ready_flag.display(),
