@@ -27,19 +27,22 @@ def policy(binary, scratch):
     # Only the native host can execute. Model actions have no shell or filesystem.
     dirs = ["/System", "/usr/lib", "/usr/share", "/Library/Apple", "/dev",
             "/private/etc", "/usr/bin", "/bin", str(scratch), str(binary.parent)]
+    executable_files = [str(binary)]
     if binary.name == "codex":
         files = [str(home / ".codex/auth.json")]
     else:
         # macOS Claude subscription login uses the system keychain. Preserve the original
         # CLI auth store as read-only; no refresh, export, login, or keychain edit.
+        # The CLI invokes the native Keychain helper for its ordinary account.
+        executable_files.append("/usr/bin/security")
         files = [str(home / ".claude.json")]
         dirs += [str(home / "Library/Keychains"), "/Library/Keychains",
                  "/private/var/db/timezone", "/Library/Preferences"]
     allow = " ".join(f"(subpath {json.dumps(x)})" for x in dirs)
     allow += " " + " ".join(f"(literal {json.dumps(x)})" for x in files)
+    allowed_exec = " ".join(f"(literal {json.dumps(x)})" for x in executable_files)
     return ("(version 1)(allow default)(deny file-read-data)(allow file-read-data (vnode-type DIRECTORY) "
-            + allow + ")(deny process-exec)(allow process-exec (literal "
-            + json.dumps(str(binary)) + "))"
+            + allow + ")(deny process-exec)(allow process-exec " + allowed_exec + ")"
             + "(deny file-write*)(allow file-write* (subpath " + json.dumps(str(scratch))
             + ') (literal "/dev/null") (literal "/dev/tty"))')
 
@@ -75,6 +78,8 @@ def native_result(host, raw, code, timed_out):
             message = obj.get("result", "")
             if obj.get("is_error") or obj.get("subtype") != "success":
                 reason = reason or "provider"
+            if obj.get("api_error_status") == 429:
+                reason = "usage_limit"
             if obj.get("api_error_status") == 401 or "not logged in" in message.lower():
                 reason = "authentication"
         else:
