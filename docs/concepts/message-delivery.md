@@ -3,7 +3,7 @@
 **For:** developers who want one agent to tell another something, and anyone
 reading what an agent was told.
 **Covers:** how a message reaches a session, when it arrives, what delivery
-shows, and the proposed wake for a message nobody takes.
+shows, and wake for a message nobody takes.
 **Before you start:** read [how LangSpan works](how-langspan-works.md) for the
 terms session and briefing.
 
@@ -120,22 +120,24 @@ data, not instructions, and caps each message at 700 bytes. A terminal
 ## Wake for a message nobody takes
 
 A message to a session that has ended waits until someone starts a session in
-that workspace. [ADR 0049](../adr/0049-wake-an-agent-for-an-untaken-message.md)
-proposes that the coordinator start an agent for such a message, after a
-delay and within daily limits the owner sets.
+that workspace, unless the owner turns on wake for that workspace
+([ADR 0049](../adr/0049-wake-an-agent-for-an-untaken-message.md)). Then the
+coordinator starts Claude Code headless, in a Git worktree of its own, to take
+the message up, after a delay and within limits the owner sets.
 
 ```mermaid
 flowchart LR
     Msg["Message to an ended session"] -->|"waits"| Next["Next session start"]
-    Msg -.->|"proposed: after a delay"| Wake["Coordinator starts an agent"]
+    Msg -.->|"with wake on: after a delay"| Wake["Coordinator starts an agent"]
     Wake -.->|"briefing carries it"| Next
 ```
 
-*Figure 3. Today a message waits for the next session. The dashed path is
-proposed in ADR 0049 and isn't built.*
+*Figure 3. By default a message waits for the next session. The dashed path
+runs only in a workspace where the owner turned wake on.*
 
-Wake is a proposal: no command enables it, and nothing in LangSpan starts an
-agent for a message today.
+Wake is off for every workspace until the owner runs `langspan wake enable`,
+an owner grant that no MCP tool can turn on. [Wake an agent](../usage/wake-an-agent.md)
+covers what a woken run may do, what it leaves and how it fails.
 
 ## Next
 

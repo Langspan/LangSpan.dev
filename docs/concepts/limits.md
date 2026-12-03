@@ -23,7 +23,7 @@ shows and doesn't show.
 
 ## What the benchmark shows
 
-The [coordination benchmark](../../benchmarks/coordination/README.md) has three
+The [coordination benchmark](../../benchmarks/coordination/README.md) has four
 runs, all with Claude Code on one Mac.
 
 - The [first run](../evidence/k1-benchmark/README.md) found that knowing peers'
@@ -38,10 +38,15 @@ runs, all with Claude Code on one Mac.
   both, so LangSpan made no difference to it there, and it used about 1.45
   times the tokens per accepted task. Its holds acted only when two sessions
   edited one file, and each held write was admitted later.
+- The [fourth run](../evidence/k1-shared-checkout-n10/README.md) repeated the
+  third at 10 sessions. In one checkout, `private_decision` and
+  `discovered_change` passed in 10 of 10 trials with or without LangSpan, and
+  LangSpan cost more tokens per accepted task in all three families (327,102
+  against 182,492 in `private_decision`).
 
-No run measures more than 5 agents, so the one-checkout default
+No run measures more than 10 agents, so the one-checkout default
 ([ADR 0046](../adr/0046-shared-checkout-by-default.md)) is measured only up
-to 5. A delivered notice
+to 10. A delivered notice
 shows receipt, not a change in the agent's approach.
 
 ## What a real host has verified
@@ -51,7 +56,7 @@ shows receipt, not a change in the agent's approach.
 | Claude Code | Verified on a real host |
 | Codex | Verified on a real host (codex-cli 0.171.0) |
 | Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), with [two limits](../usage/connect-a-native-agent.md#antigravity) |
-| Cursor | Built from documentation; not yet verified on a real host |
+| Cursor | CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not yet verified |
 
 [Host evidence and versions](../reference-overview.md#current-availability) list
 what each run covered. LangSpan no longer supports Gemini CLI. To remove an

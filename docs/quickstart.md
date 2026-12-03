@@ -61,12 +61,14 @@ langspan doctor
 ```
 
 Every line should start with `ok`. With Claude Code and Codex connected,
-`doctor` prints lines like these (from a run of a trunk build of 0.16.2, home
+`doctor` prints lines like these (from a run of release 0.40.0, home
 directory shown as `~`, some lines left out):
 
 ```text
+ok Coordinator reachable, generation 1, protocol 10.
 ok No workspace yet. Start an agent session in a Git repository; its first hook registers one.
 ok claude-code: user-level hooks installed in ~/.claude/settings.json for 10 event(s), state directory ~/.local/state/langspan.
+ok claude-code: MCP server `langspan` registered in ~/.claude.json, state directory ~/.local/state/langspan.
 ok codex: user-level hooks installed in ~/.codex/hooks.json for 6 event(s), state directory ~/.local/state/langspan. Codex runs them only after you review and trust them with /hooks.
 Nothing needs attention.
 ```
