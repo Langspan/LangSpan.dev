@@ -17,7 +17,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -25,7 +24,6 @@ use std::{
 mod support;
 use support::git;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
 
 struct Fixture {
@@ -66,14 +64,15 @@ impl Fixture {
     fn with_idle_exit(mut config_json: Value, idle_ms: Option<u64>) -> Self {
         // Turning a check on is an owner grant: allowed as its owner would.
         config_json["owner_grants"] = json!(true);
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-auto-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
+        // A previous interrupted test can leave the same PID's first slot.
+        let base = loop {
+            let path = support::scratch_path("auto");
+            match fs::create_dir(&path) {
+                Ok(()) => break path,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create test directory {}: {error}", path.display()),
+            }
+        };
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
