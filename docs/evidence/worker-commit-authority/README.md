@@ -103,6 +103,12 @@ Run the [native patch probe](native_patch.py) to repeat the observation:
 python3 -IB docs/evidence/worker-commit-authority/native_patch.py
 ```
 
+For comparison, `codex exec --json` with the same native host and patch
+reported a thread ID, path and update kind. Its file-change items omitted the
+diff. Reading that stream alone would identify the worker's file but would
+also admit an unobserved edit in the file if the publisher claimed the whole
+file.
+
 The probe requires Python, Git, Codex and `zstd` for compressed model requests.
 It starts Codex with a private profile and sends model requests to loopback.
 The queued commit publisher still needs to bind these host records to exact
