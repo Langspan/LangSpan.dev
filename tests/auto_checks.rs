@@ -936,7 +936,7 @@ fn a_command_that_looks_like_it_holds_a_secret_is_refused() {
 
 #[test]
 fn a_check_that_changes_the_tree_itself_is_recorded_inconclusive_and_said_so() {
-    let f = Fixture::new(10);
+    let f = Fixture::new(50);
     // The check can start during the batch hook. Let it change the tree
     // only after that hook returned and we captured the input revision.
     f.enable(
