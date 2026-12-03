@@ -36,6 +36,22 @@ import test_django_fixture  # noqa: E402
 
 
 class PublicEvidenceTests(unittest.TestCase):
+    def test_recovered_trial_links_to_its_own_complete_attempt_file(self):
+        identity = {"run_id": "0123", "task_id": "task", "arm": "broadcast"}
+        attempt = {"attempt": 1}
+        record = {**identity, "attempts": [attempt]}
+        with tempfile.TemporaryDirectory() as tmp:
+            trials = Path(tmp)
+            recovered = trials / "task-broadcast-0123"
+            recovered.mkdir()
+            (recovered / "record.json").write_text(json.dumps(record))
+            attempts = recovered / "attempts.jsonl"
+            attempts.write_text(json.dumps({**identity, **attempt}) + "\n")
+            self.assertEqual(evidence.reconcile_attempt_files(trials, [record]), {"0123": recovered})
+            attempts.write_text("")
+            with self.assertRaisesRegex(ValueError, "per-attempt file"):
+                evidence.reconcile_attempt_files(trials, [record])
+
     def test_provider_evidence_reads_only_numeric_errors_from_native_result_events(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "transcript-s1.jsonl"

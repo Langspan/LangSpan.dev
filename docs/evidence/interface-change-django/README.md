@@ -30,7 +30,7 @@ git rev-parse ddc97e0d840fa6a83e519595a26e98c75ffb41be:benchmarks/coordination/d
 
 The public trial ledger retains the inputs to the frozen statistics. The attempt ledger records the corresponding initial and repair attempts, session budgets, reported usage, numeric provider errors and grader outcomes. A null measurement means that the harness lacked that value. Parallel elapsed time comes from the trial clock. The study measures provider-reported model costs and omits human engineering time.
 
-With access to the private run directory, use the exporter to reconstruct the public rows. It compares the frozen statistical summary before and after selecting public fields and stops on any difference. Raw agent messages, check logs and machine paths stay in the private directory.
+With access to the private run directory, use the exporter to reconstruct the public rows. It first reconciles every retained trial record and ordered attempt file with the private ledger by run ID. It then compares the frozen statistical summary before and after selecting public fields and stops on any difference. Raw agent messages, check logs and machine paths stay in the private directory.
 
 ```sh
 python3 -IB benchmarks/coordination/django_evidence.py \

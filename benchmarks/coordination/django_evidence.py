@@ -147,18 +147,42 @@ def provider_errors(transcript):
     return sorted(errors)
 
 
+def reconcile_attempt_files(trials_dir, originals):
+    """Join all private records by run ID, including directories retained after recovery."""
+    ledger = {row["run_id"]: row for row in originals}
+    if not ledger or len(ledger) != len(originals):
+        raise ValueError("empty ledger or duplicate trial run ID")
+    directories = {}
+    for directory in trials_dir.iterdir():
+        if not directory.is_dir():
+            continue
+        record = json.loads((directory / "record.json").read_text())
+        run_id = record["run_id"]
+        if run_id in directories or ledger.get(run_id) != record:
+            raise ValueError("trial record differs from the ledger or repeats a run ID")
+        identity = pick(record, ("run_id", "task_id", "arm"))
+        expected = [{**identity, **attempt} for attempt in record["attempts"]]
+        actual = experiment.load_attempts_jsonl(directory / "attempts.jsonl")
+        if not expected or actual != expected:
+            raise ValueError("per-attempt file differs from the trial ledger")
+        directories[run_id] = directory
+    if directories.keys() != ledger.keys():
+        raise ValueError("one or more ledger rows lack a retained trial directory")
+    return directories
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ledger", type=Path)
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
     originals = experiment.load_attempts_jsonl(args.ledger)
+    directories = reconcile_attempt_files(args.ledger.parent / "trials", originals)
     trials, attempts = [], []
     for source in originals:
         trial, rows = public_trial(source)
         if trial["agent"] == "claude-code":
-            name = f"{trial['task_index']:02}-{trial['task_id']}-{trial['arm']}"
-            directory = args.ledger.parent / "trials" / name
+            directory = directories[trial["run_id"]]
             for attempt in rows:
                 if attempt["kind"] == "repair":
                     attempt["provider_http_errors"] = provider_errors(directory / "transcript-repair.jsonl")
