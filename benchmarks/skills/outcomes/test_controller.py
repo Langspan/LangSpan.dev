@@ -10,10 +10,10 @@ import fixtures
 import trial
 
 
-def run_script(arm, *bundles):
+def run_script(arm, *bundles, task="performance"):
     replies = [{"text": json.dumps({"actions": actions})} for actions in bundles]
     with mock.patch.object(trial.hosts, "decide", side_effect=replies):
-        return trial.trial("codex", "performance", arm, "scripted-control", 0)
+        return trial.trial("codex", task, arm, "scripted-control", 0)
 
 
 def write(content):
@@ -87,6 +87,19 @@ print(json.dumps([sorted(os.listdir("/task")), Path({str(canary)!r}).exists(),
         self.assertTrue(row["independent_score"])
         self.assertGreater(row["exact_tree_checks"], 0)
         self.assertEqual(row["status"], "accepted")
+
+    def test_deletion_after_passing_tests_removes_a_supported_api(self):
+        source = fixtures.REFERENCES["architecture"]
+        missing_api, separator, _ = source.partition("def receipt(")
+        self.assertTrue(separator)
+        row, trace = run_script("instructions",
+            [{"op": "observe"}, write(source), {"op": "verify"}],
+            [write(missing_api), {"op": "submit"}], task="architecture")
+        self.assertEqual(row["status"], "accepted")
+        self.assertIn("pass=True", trace["events"][2]["outcome"])
+        self.assertNotEqual(trace["events"][2]["tree"], row["candidate_tree"])
+        self.assertFalse(row["verified_final"])
+        self.assertFalse(row["independent_score"])
 
     def test_executor_unavailable_records_inconclusive_cell(self):
         with mock.patch.object(executor, "probe", side_effect=executor.InfrastructureError):
