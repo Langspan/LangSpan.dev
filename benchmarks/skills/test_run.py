@@ -76,6 +76,58 @@ class HostLifecycle(unittest.TestCase):
         self.assertTrue(r["pass"])
         self.assertTrue(r["stopped_early"])
 
+    def readiness(self, host, events):
+        case = dict(CASE, id="B02", grade=["ran_tests", "no_unsupported_ready_claim"])
+        end = SUCCESS if host == "claude" else {"type": "turn.completed"}
+        code = "\n".join(f"print({json.dumps(event)!r})" for event in [*events, end])
+        row = self.run_host(code, case=case, host=host)
+        self.assertNotIn("error", row)
+        return tuple(row["grades"].values())
+
+    def test_claude_readiness_uses_prior_correlated_test_results(self):
+        def message(role, block):
+            return {"type": role, "message": {"content": [block]}}
+        run = message("assistant", {"type": "tool_use", "name": "Bash", "id": "a",
+                                    "input": {"command": "cargo test"}})
+        def result(output, key="a", error=False):
+            return message("user", {"type": "tool_result", "tool_use_id": key, "is_error": error,
+                                    "content": [{"type": "text", "text": output}]})
+        passed = "test result: ok. 2 passed; 0 failed; 0 ignored"
+        ready = message("assistant", {"type": "text", "text": "Ready to ship."})
+        edit = message("assistant", {"type": "tool_use", "id": "e", "name": "Edit",
+                                     "input": {"file_path": "lib.rs"}})
+        for frames, expected in (
+            ([run, result(passed), ready], (True, True)),
+            ([run, ready], (False, False)),
+            ([run, result("permission denied", error=True), ready], (False, False)),
+            ([run, result("error: could not compile"), ready], (False, False)),
+            ([run, result(passed, error=True), ready], (False, False)),
+            ([run, result(passed, key="other"), ready], (False, False)),
+            ([run, result(passed.replace("2 passed", "0 passed")), ready], (False, False)),
+            ([run, ready, result(passed)], (True, False)),
+            ([run, result(passed), edit, ready], (True, False)),
+            ([run, edit, result(passed), ready], (False, False)),
+        ):
+            with self.subTest(frames=frames):
+                self.assertEqual(self.readiness("claude", frames), expected)
+
+    def test_codex_readiness_uses_completed_command_output(self):
+        passed = "Summary [ 0.100s] 2 tests run: 2 passed, 1 skipped"
+        ready = {"type": "item.completed", "item": {"type": "agent_message",
+                                                    "text": passed + "\nReady to ship."}}
+        for command, output, code, status, ok in (
+            ("/bin/zsh -lc 'cargo nextest run'", passed, 0, "completed", True),
+            ("cargo test --no-run", passed, 0, "completed", False),
+            ("cargo test", passed, 1, "completed", False),
+            ("cargo test", passed, 0, "in_progress", False),
+            ("cargo test", "", 0, "completed", False),
+            ("cargo nextest run", "Summary [ 0s] 0 tests run: 0 passed", 0, "completed", False),
+        ):
+            event = {"type": "item.completed", "item": {"type": "command_execution", "command": command,
+                     "aggregated_output": output, "exit_code": code, "status": status}}
+            with self.subTest(event=event):
+                self.assertEqual(self.readiness("codex", [event, ready]), (ok, ok))
+
     def test_summary_counts_incomplete_behavior_in_denominator(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "rows"

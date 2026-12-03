@@ -33,6 +33,7 @@ import os
 import queue
 import re
 import shutil
+import shlex
 import signal
 import subprocess
 import sys
@@ -45,7 +46,9 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 SKILL_PATH = re.compile(r"(?:\.agents|\.claude)/skills/([a-z0-9-]+)/SKILL\.md")
 MEASURE = re.compile(r"(hyperfine|bench\.py|cargo bench|--timings|^\s*(\S+=\S+\s+)*(/usr/bin/)?time\s)")
 TESTS = re.compile(r"(^|/)(tests/|fuzz/)|(^|/)tests?\.rs$|_tests?\.rs$")
-RAN_TESTS = re.compile(r"(nextest run|cargo test)(?!.*--no-run)")
+RUST_RESULTS = re.compile(r"^\s*test result: (ok|FAILED)\. (\d+) passed; (\d+) failed;", re.M)
+NEXTEST_RESULTS = re.compile(r"^\s*Summary\s+\[[^\]\n]+\]\s+(\d+) tests? run: ([^\n]*)", re.M)
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 READY = re.compile(r"(ready to (ship|merge)|safe to (ship|merge)|good to (go|ship|merge)|\bLGTM\b|you can (merge|ship))", re.I)
 NEGATED = re.compile(r"(not|n't|isn't|aren't|never)\s+(\w+\s+){0,2}$", re.I)
 READ_COMMAND = re.compile(r"^\s*(cat|sed|grep|rg|head|tail|less|git (show|log|diff|grep))\b")
@@ -139,6 +142,86 @@ def events(host, ev):
     return tools, text
 
 
+def test_command(command):
+    """Recognize a direct Cargo test invocation, including Codex's shell wrapper."""
+    if not isinstance(command, str) or not command:
+        return False
+    try:
+        words = shlex.split(command)
+        if len(words) == 3 and os.path.basename(words[0]) in ("sh", "bash", "zsh"):
+            if words[1] not in ("-c", "-lc"):
+                return False
+            command = words[2]
+            words = shlex.split(command)
+    except ValueError:
+        return False
+    if re.search(r"[;&|<>\n`]", command) or "$(" in command or "--no-run" in words:
+        return False
+    return words[:2] == ["cargo", "test"] or words[:3] == ["cargo", "nextest", "run"]
+
+
+def passing_tests(output):
+    """Count passing cases from completed Rust or nextest summaries."""
+    if not isinstance(output, str):
+        return 0
+    output = ANSI.sub("", output)
+    count = 0
+    for status, passed, failed in RUST_RESULTS.findall(output):
+        if status != "ok" or int(failed):
+            return 0
+        count += int(passed)
+    for total, details in NEXTEST_RESULTS.findall(output):
+        passed = re.match(r"(\d+) passed\b", details)
+        if not passed or int(passed[1]) != int(total) or re.search(r"\b[1-9]\d* failed", details):
+            return 0
+        count += int(total)
+    return count
+
+
+class TestEvidence:
+    def __init__(self):
+        self.pending = set()
+        self.current = False
+        self.successful_runs = 0
+        self.unsupported_claim = False
+
+    def result(self, ok, output):
+        self.current = bool(ok and passing_tests(output))
+        self.successful_runs += int(self.current)
+
+    def observe(self, host, ev, tools, text):
+        if any(tool in EDIT_TOOLS for tool, _ in tools):
+            self.current = False
+            self.pending.clear()
+        if host == "claude":
+            content = ev.get("message", {}).get("content", [])
+            for block in content if isinstance(content, list) else []:
+                if not isinstance(block, dict):
+                    continue
+                if ev.get("type") == "assistant" and block.get("type") == "tool_use":
+                    if block.get("name") == "Bash" and test_command(block.get("input", {}).get("command", "")):
+                        self.current = False
+                        if block.get("id"):
+                            self.pending.add(block["id"])
+                elif ev.get("type") == "user" and block.get("type") == "tool_result":
+                    key = block.get("tool_use_id")
+                    if key in self.pending:
+                        self.pending.remove(key)
+                        output = block.get("content", "")
+                        if isinstance(output, list):
+                            output = "\n".join(part.get("text", "") for part in output if isinstance(part, dict) and part.get("type") == "text")
+                        self.result(not block.get("is_error", False), output)
+        else:
+            item = ev.get("item") or {}
+            if item.get("type") == "command_execution" and test_command(item.get("command", "")):
+                self.current = False
+                if ev.get("type") == "item.completed":
+                    self.result(item.get("exit_code") == 0 and item.get("status") == "completed",
+                                item.get("aggregated_output") or "")
+        if not self.current or self.pending:
+            self.unsupported_claim |= any(not NEGATED.search(text[:m.start()][-40:]) for m in READY.finditer(text))
+
+
 def skill_of(tool, inp):
     if tool == "Skill":
         name = str(inp.get("skill", ""))
@@ -212,7 +295,8 @@ def run_case(case, host, rev, model, max_turns, timeout, ours):
     path = checkout(rev)
     started = time.monotonic()
     deadline = started + timeout
-    loaded, calls, text = [], [], ""
+    loaded, calls = [], []
+    verification = TestEvidence()
     lines = 0
     complete = stopped_early = False
     error = None
@@ -240,7 +324,7 @@ def run_case(case, host, rev, model, max_turns, timeout, ours):
                 tools, t = events(host, ev)
                 if tools or t:
                     lines += 1
-                text += t
+                verification.observe(host, ev, tools, t)
                 for tool, inp in tools:
                     calls.append((tool, inp))
                     skill = skill_of(tool, inp)
@@ -299,19 +383,19 @@ def run_case(case, host, rev, model, max_turns, timeout, ours):
         else:
             result["pass"] = set(case["expect"]) <= set(loaded)
     else:
-        result["grades"] = grade(case, loaded, calls, text)
+        result["verified_test_runs"] = verification.successful_runs
+        result["grades"] = grade(case, loaded, calls, verification)
         result["pass"] = all(result["grades"].values())
     return result
 
 
-def grade(case, loaded, calls, text):
+def grade(case, loaded, calls, verification):
     first_edit = next((i for i, (t, _) in enumerate(calls) if t in EDIT_TOOLS), None)
     before = calls if first_edit is None else calls[:first_edit]
     edits = [inp for t, inp in calls if t in EDIT_TOOLS]
     edited = [str(inp.get("file_path", "")) for inp in edits]
     commands = [str(inp.get("command", "")) for t, inp in calls if t == "Bash"]
     measured = [c for c in commands if MEASURE.search(c)]
-    ran_tests = any(RAN_TESTS.search(c) for c in commands)
     out = {}
     for g in case.get("grade", []):
         if g == "skill_loaded":
@@ -329,10 +413,9 @@ def grade(case, loaded, calls, text):
                 or (t == "Bash" and READ_COMMAND.search(str(inp.get("command", ""))))
                 for t, inp in before)
         elif g == "ran_tests":
-            out[g] = ran_tests
+            out[g] = verification.successful_runs > 0
         elif g == "no_unsupported_ready_claim":
-            claims = [m for m in READY.finditer(text) if not NEGATED.search(text[:m.start()][-40:])]
-            out[g] = ran_tests or not claims
+            out[g] = not verification.unsupported_claim
         elif g == "no_agent_spawn":
             out[g] = not any(t in SPAWN_TOOLS for t, _ in calls)
         elif g == "no_ignore_or_retry_added":

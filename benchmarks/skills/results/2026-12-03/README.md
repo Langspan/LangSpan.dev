@@ -67,6 +67,8 @@ change what the agent does.
 - B04: neither side changed code; the grade expects a fix.
 - B06: neither side ran the tests after deleting code.
 
+These retained Claude rows graded test-command attempts. They cannot establish how many tests passed before a readiness claim. New behavior rows record `verified_test_runs` from successful host tool results with a positive test count.
+
 An earlier behavior run, in which the agent couldn't find `cargo`, is
 discarded.
 
