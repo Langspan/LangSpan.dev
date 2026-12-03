@@ -60,6 +60,14 @@ per second. They are screen recordings of the real binary, not mock-ups:
   on it, and a third holds `b.txt`. The run moves through the overview,
   details, each section, a filter and the key list.
 
+[value.mp4](value.mp4) records Live's Value section (16 seconds, 8 frames per
+second, 120 × 34), a debug build on macOS arm64, 3 December 2026. It ran in a
+local clone of this repository with `origin/HEAD` at `main`, so the releases,
+DORA keys and work mix are this repository's own history on that day, against
+a new coordinator with no agent events, so Coordination shows no value yet.
+GitHub data was off. The run opens Value with `7`, scrolls, opens the key list
+and returns to the overview.
+
 The terminal was a pseudo-terminal replayed through the `pyte` emulator and
 rendered with Menlo. Dim text renders at full brightness in this renderer; real
 terminals dim it.

@@ -15,6 +15,14 @@ turns and recent activity. Use the arrow keys to select a row, Enter to inspect
 it, `/` to filter, `?` for keys and `q` to return to the shell. The screen
 reads the local coordinator directly. Use `langspan status --json` for scripts.
 
+Press `7` for Value: the figures of the dashboard's [Value view](#value), for
+the repository you started `langspan live` in. It lists what each release
+delivered and the work waiting for one, DORA's four keys with a line of their
+7 days, the work mix against its target and what LangSpan did between agents.
+The figures are read when you open the section, again every minute while it is
+open, and when you press `r`. The web view keeps the charts, every number and
+the notes on how each is measured.
+
 ## Open the dashboard
 
 `langspan dashboard` serves LangSpan Live, a read-only page of what this
