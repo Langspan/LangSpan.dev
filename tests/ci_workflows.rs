@@ -211,6 +211,30 @@ fn a_merge_group_of_markdown_or_unrelated_code_skips_what_a_pull_request_skips()
     );
 }
 
+/// The agent instructions, the engineering knowledge and the skills are
+/// Markdown that tests read (tests/engineering_knowledge.rs,
+/// tests/readme_and_agent_docs.rs), so a change to them alone still checks.
+#[test]
+fn a_change_to_agent_instructions_or_skills_still_checks() {
+    for path in [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "docs/engineering.md",
+        "docs/engineering-standard.md",
+        "docs/engineering/catalog.md",
+        ".agents/skills/test-integrity/SKILL.md",
+    ] {
+        let repo = Repo::new();
+        let base = repo.commit("src/lib.rs");
+        let head = repo.commit(path);
+        assert_eq!(
+            repo.decide("merge_group", &base, &head),
+            decided("true", "skip"),
+            "{path}"
+        );
+    }
+}
+
 #[test]
 fn a_merge_group_without_a_base_runs_everything() {
     let repo = Repo::new();
