@@ -20,8 +20,8 @@ Checks:
   is not a letter or digit, line breaks included;
 - home directories other than the placeholders tests use (/Users/owner,
   /home/user and similar);
-- links to agent sandboxes and agent sessions in the tree (pull request text
-  may end with either as the hosting agent's attribution);
+- links to agent sandboxes anywhere, and links to agent sessions in the tree
+  (pull request text may end with one as attribution);
 - names of the project's earlier repositories, and wording that says this
   repository is closed or needs access;
 - literal live-key-shaped strings (build test values at run time instead);
@@ -51,9 +51,9 @@ PLACEHOLDERS = {
 HOME = re.compile(r"/(?:Users|home)/([A-Za-z0-9._-]+)")
 # Each pattern is written so that it does not match its own text here.
 PATTERNS = [
-    # Session and sandbox links open only for the account that owns them.
-    # They are the attribution an agent's pull request ends with, so pull
-    # request text may carry them; a file in the tree may not.
+    # A session link opens only for the account that owns it. It is the
+    # attribution an agent's pull request ends with, so pull request text may
+    # carry it; a file in the tree may not.
     ("agent session link", re.compile(r"claude\.ai/code/session_", re.I)),
     ("agent sandbox link", re.compile(
         r"cursor\.com/agents|/workspace/(?:reports|scratch)", re.I)),
@@ -152,7 +152,7 @@ class Checker:
     def text(self, name, value):
         self.lines(
             ((f"{name}:{n}", t) for n, t in enumerate(value.splitlines(), 1)),
-            allowed=("agent session link", "agent sandbox link"),
+            allowed=("agent session link",),
         )
 
 
