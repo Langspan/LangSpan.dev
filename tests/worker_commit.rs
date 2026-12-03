@@ -432,7 +432,12 @@ fi
 
     // Parent session recovers the exact commit SHA from Pass.started AND from
     // durable dispatch job records.
-    assert_eq!(pass["started"][0]["commits"], json!([sha]));
+    let record = &pass["started"][0];
+    assert_eq!(record["commits"], json!([sha]));
+    let log = fs::read_to_string(record["log"].as_str().unwrap()).unwrap();
+    assert!(log.contains("fixture test passed"));
+    assert!(log.contains("Command exited with status 0."));
+    assert!(log.contains("Review the verified local commit."));
 
     // Verify Git tree & shared index preservation.
     let head = String::from_utf8(

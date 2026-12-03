@@ -109,6 +109,7 @@ impl Connection {
         evidence: &Mutex<NativeEvidence>,
         thread: &str,
         turn: &str,
+        log: &mut File,
         deadline: Instant,
     ) -> Result<(), Error> {
         let mut early = std::mem::take(&mut self.early).into_iter();
@@ -122,10 +123,33 @@ impl Connection {
             }
             let p = required(&m, "params")?;
             match m.get("method").and_then(Value::as_str) {
-                Some("item/completed") => evidence
-                    .lock()
-                    .map_err(|_| "native evidence unavailable")?
-                    .completed_item(p)?,
+                Some("item/completed") => {
+                    evidence
+                        .lock()
+                        .map_err(|_| "native evidence unavailable")?
+                        .completed_item(p)?;
+                    if required(p, "threadId")? == thread && required(p, "turnId")? == turn {
+                        let item = required(p, "item")?;
+                        match item.get("type").and_then(Value::as_str) {
+                            Some("agentMessage") => {
+                                if let Some(text) = item.get("text").and_then(Value::as_str) {
+                                    writeln!(log, "{text}")?;
+                                }
+                            }
+                            Some("commandExecution") => {
+                                if let Some(output) =
+                                    item.get("aggregatedOutput").and_then(Value::as_str)
+                                {
+                                    writeln!(log, "{output}")?;
+                                }
+                                if let Some(code) = item.get("exitCode").and_then(Value::as_i64) {
+                                    writeln!(log, "Command exited with status {code}.")?;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 Some("turn/completed") => {
                     if required(p, "threadId")? == thread
                         && required(required(p, "turn")?, "id")? == turn
@@ -264,7 +288,7 @@ pub(super) fn start(
                 let mut log = log;
                 let deadline = Instant::now()
                     + Duration::from_millis(worker_commit_channel::DEFAULT_JOB_TTL_MS);
-                let result = conn.monitor(&evidence, &id, &turn, deadline);
+                let result = conn.monitor(&evidence, &id, &turn, &mut log, deadline);
                 ended.store(true, Ordering::Release);
                 match result {
                     Ok(()) => {

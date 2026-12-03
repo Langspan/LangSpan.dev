@@ -2466,6 +2466,7 @@ mod tests {
             ("diff.external", "/bin/true"),
             ("core.fsmonitor", "/bin/true"),
             ("gpg.program", "/bin/true"),
+            ("gpg.ssh.defaultKeyCommand", "fixture-key-command"),
         ] {
             run_git(&fx.linked, &["config", "--local", key, val]);
             let resp = publish_with_hooks(

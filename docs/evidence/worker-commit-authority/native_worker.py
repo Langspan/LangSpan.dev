@@ -183,6 +183,7 @@ result = {
     "same_replay": again["replayed"] and again.get("commit") == first.get("commit"),
 }
 pathlib.Path("fixture-response").write_text(json.dumps(result))
+print("fixture request completed")
 """
         primary.commit_command = shlex.join([sys.executable, "-c", client, str(cli)])
         primary.cli = cli
@@ -234,6 +235,12 @@ pathlib.Path("fixture-response").write_text(json.dumps(result))
             "common_git_directory_write_denied": True,
             "coordinator_state_write_denied": True,
         }
+        if not unit:
+            record, = json.loads(result.stdout)["started"]
+            output = Path(record["log"]).read_text()
+            assert "Done." in output, "native handoff missing from dispatch log"
+            assert "fixture request completed" in output, "native tool result missing from dispatch log"
+            findings["native_handoff_and_command_output_recorded"] = True
         if revoked:
             assert response["status"] == response["retry_status"] == "refused"
             assert response["commit"] is None and response["retry_commit"] is None

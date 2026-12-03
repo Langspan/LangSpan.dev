@@ -44,5 +44,10 @@ for line in sys.stdin:
         send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": item}})
     outcome = subprocess.run([sys.argv[1], "exec", *sys.argv[2:]],
                              input=request["params"]["input"][0]["text"], text=True)
+    for item in [
+        {"type": "commandExecution", "aggregatedOutput": "fixture test passed", "exitCode": 0},
+        {"type": "agentMessage", "text": "Review the verified local commit."},
+    ]:
+        send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": item}})
     send({"method": "turn/completed", "params": {"threadId": thread, "turn": {
         "id": turn, "status": "completed" if outcome.returncode == 0 else "failed"}}})

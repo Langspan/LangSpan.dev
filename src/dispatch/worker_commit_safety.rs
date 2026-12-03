@@ -186,7 +186,11 @@ fn is_diff_exec_key(key: &str) -> bool {
 fn is_gpg_program_key(key: &str) -> bool {
     matches!(
         key,
-        "gpg.program" | "gpg.openpgp.program" | "gpg.ssh.program" | "gpg.x509.program"
+        "gpg.program"
+            | "gpg.openpgp.program"
+            | "gpg.ssh.program"
+            | "gpg.ssh.defaultkeycommand"
+            | "gpg.x509.program"
     )
 }
 
