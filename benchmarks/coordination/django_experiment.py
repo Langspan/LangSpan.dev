@@ -2338,24 +2338,20 @@ def _paired_contrast(arm_a, arm_b, rows_by_arm_task, bootstrap_resamples=BOOTSTR
     }
 
 
-def evaluate_decision_rule(arm_summaries, contrasts_by_key):
+def evaluate_decision_rule(arm_summaries, contrasts_by_key, rows):
     """Evaluate the pre-registered #933/#967 broadcast product decision rule."""
-    ls = arm_summaries.get("langspan")
-    bc = arm_summaries.get("broadcast")
-    contrast = contrasts_by_key.get("langspan_vs_broadcast")
-    min_arm_trials = min((arm_summaries[a]["trials"] for a in ARMS), default=0)
-    complete = (
-        min_arm_trials >= len(FROZEN_TASK_IDS)
-        and contrast is not None
-        and contrast["matched_pairs"] >= len(FROZEN_TASK_IDS)
-    )
-
-    if ls is None or bc is None or contrast is None or ls["trials"] == 0 or bc["trials"] == 0:
+    ls = arm_summaries["langspan"]
+    bc = arm_summaries["broadcast"]
+    contrast = contrasts_by_key["langspan_vs_broadcast"]
+    pairs = {(row.get("task_id"), row.get("arm")) for row in rows}
+    frozen = {(task, arm) for task in FROZEN_TASK_IDS for arm in ARMS}
+    if (pairs != frozen or len(rows) != len(frozen)
+            or any(row.get("dry_run") is not False or row.get("agent") != "claude-code" for row in rows)):
         return {
             "status": "incomplete",
             "complete": False,
             "ship_broadcast_default": None,
-            "reason": "incomplete matrix: requires 36 completed tasks in every arm before deciding",
+            "reason": "the decision requires one measured outcome for each of the 36 frozen tasks in all five arms",
             "criteria": None,
         }
 
@@ -2396,18 +2392,6 @@ def evaluate_decision_rule(arm_summaries, contrasts_by_key):
             "langspan_tokens_per_accepted_task": ls_tpa,
         },
     }
-
-    if not complete:
-        return {
-            "status": "incomplete",
-            "complete": False,
-            "ship_broadcast_default": None,
-            "reason": (
-                f"incomplete matrix: minimum completed tasks per arm is {min_arm_trials} of "
-                f"{len(FROZEN_TASK_IDS)}; decision rule requires all {len(FROZEN_TASK_IDS)} tasks per arm"
-            ),
-            "criteria": criteria,
-        }
 
     all_met = bool(c1 and c2 and c3)
     return {
@@ -2464,7 +2448,7 @@ def summarize_attempts(rows, bootstrap_resamples=BOOTSTRAP_RESAMPLES):
         for a, b in REFERENCE_CONTRASTS
     ]
     contrasts_by_key = {c["contrast"]: c for c in primary + reference}
-    decision = evaluate_decision_rule(arm_summaries, contrasts_by_key)
+    decision = evaluate_decision_rule(arm_summaries, contrasts_by_key, rows)
 
     prereg_commits = sorted({r.get("prereg_commit") for r in rows if r.get("prereg_commit")})
     runner_commits = sorted({r.get("runner_commit") for r in rows if r.get("runner_commit")})
