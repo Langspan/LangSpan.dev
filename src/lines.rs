@@ -367,6 +367,7 @@ mod tests {
                 removed: Vec::new(),
             }),
             partial: false,
+            adopted_from: None,
         }
     }
     fn range(start_line: u32, end_line: u32) -> LineRange {

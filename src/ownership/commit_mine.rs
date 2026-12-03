@@ -167,7 +167,7 @@ impl MineReport {
 }
 
 /// What to stage of one file.
-pub(super) enum Choice {
+pub(crate) enum Choice {
     /// Every change: stage the working-tree file.
     Whole,
     /// These hunks of the diff from `HEAD`.
@@ -183,11 +183,51 @@ pub(super) fn splits_only_whole(file: &FileDiff) -> bool {
     file.created || file.deleted || file.whole
 }
 
-struct Planned {
-    staged: Vec<(FileDiff, Choice)>,
-    claimed: Vec<String>,
-    left: Vec<Left>,
-    refused: Vec<Refusal>,
+pub(crate) struct Planned {
+    pub(crate) staged: Vec<(FileDiff, Choice)>,
+    pub(crate) claimed: Vec<String>,
+    pub(crate) left: Vec<Left>,
+    pub(crate) refused: Vec<Refusal>,
+}
+
+/// Rewrites adopted entries back to their original writer so unattended
+/// planning (ADR 0062) never treats adopted lines as `me`'s own.
+pub(crate) fn unadopted_entries(entries: &[Entry]) -> Vec<Entry> {
+    entries
+        .iter()
+        .map(|entry| match &entry.adopted_from {
+            Some(original) => {
+                let mut cloned = entry.clone();
+                cloned.session_id = original.clone();
+                cloned
+            }
+            None => entry.clone(),
+        })
+        .collect()
+}
+
+/// Strict ADR 0026 planning for unattended worker commits (ADR 0062):
+/// disables path-based claiming of unobserved lines (`named: None`) and
+/// excludes adopted entries.
+pub(crate) fn plan_strict(
+    me: &str,
+    root: &Path,
+    files: Vec<FileDiff>,
+    entries: &[Entry],
+    deadline: Instant,
+) -> Planned {
+    let strict_entries = unadopted_entries(entries);
+    plan(
+        me,
+        root,
+        files,
+        &strict_entries,
+        Reading {
+            deadline,
+            made: None,
+            named: None,
+        },
+    )
 }
 
 fn plan(
@@ -378,6 +418,22 @@ pub(super) fn git_in(
     git_bounded(root, args, index, deadline, MAX_DIFF_BYTES)
 }
 
+/// Runs one Git step with `prefix` `-c` arguments prepended, returning bounded
+/// redacted errors through `git::said` (ADR 0062).
+pub(crate) fn git_safe(
+    root: &Path,
+    prefix: &[String],
+    args: &[&str],
+    index: Option<&Path>,
+    deadline: Instant,
+    limit: usize,
+) -> Result<Vec<u8>, crate::Error> {
+    let mut full: Vec<&str> = Vec::with_capacity(prefix.len() + args.len());
+    full.extend(prefix.iter().map(String::as_str));
+    full.extend_from_slice(args);
+    git_bounded(root, &full, index, deadline, limit).map_err(Into::into)
+}
+
 /// The most characters of a Git command line named in an error.
 const SHOWN_COMMAND: usize = 160;
 
@@ -446,6 +502,7 @@ fn write_failed(what: &str, error: &std::io::Error) -> String {
 
 /// The version of `path` in the index at `index` (the shared one when
 /// `None`).
+#[cfg(test)]
 pub(super) fn index_blob(
     root: &Path,
     path: &str,
@@ -472,6 +529,18 @@ pub(super) fn stage(
     index: Option<&Path>,
     deadline: Instant,
 ) -> Result<(), String> {
+    stage_safe(root, git_dir, staged, index, &[], deadline).map_err(|e| e.to_string())
+}
+
+/// As `stage`, prepending `prefix` safe Git `-c` flags to every Git step.
+pub(crate) fn stage_safe(
+    root: &Path,
+    git_dir: &Path,
+    staged: &[(FileDiff, Choice)],
+    index: Option<&Path>,
+    prefix: &[String],
+    deadline: Instant,
+) -> Result<(), crate::Error> {
     let mut whole: Vec<&str> = Vec::new();
     let mut patches = Vec::new();
     // Each patched file that remains, and what the index must then hold.
@@ -494,7 +563,14 @@ pub(super) fn stage(
         let base = if file.created {
             Vec::new()
         } else {
-            index_blob(root, &file.path, index, deadline)?
+            git_safe(
+                root,
+                prefix,
+                &["cat-file", "blob", &format!(":{}", file.path)],
+                index,
+                deadline,
+                MAX_DIFF_BYTES,
+            )?
         };
         let after = apply_exactly(&base, file, &chosen).map_err(|why| {
             format!(
@@ -510,8 +586,9 @@ pub(super) fn stage(
     if !patches.is_empty() {
         let patch_file = git_dir.join(format!("{}.patch", private_name()));
         fs::write(&patch_file, &patches).map_err(|e| write_failed("the patch", &e))?;
-        let applied = git_in(
+        let applied = git_safe(
             root,
+            prefix,
             &[
                 "apply",
                 "--cached",
@@ -521,14 +598,24 @@ pub(super) fn stage(
             ],
             index,
             deadline,
+            MAX_DIFF_BYTES,
         );
         let _ = fs::remove_file(&patch_file);
         applied?;
         for (path, after) in expected {
-            if index_blob(root, path, index, deadline)? != after {
+            if git_safe(
+                root,
+                prefix,
+                &["cat-file", "blob", &format!(":{path}")],
+                index,
+                deadline,
+                MAX_DIFF_BYTES,
+            )? != after
+            {
                 return Err(format!(
                     "the patch of {path} was applied, but the index does not hold the version it should"
-                ));
+                )
+                .into());
             }
         }
     }
@@ -542,7 +629,7 @@ pub(super) fn stage(
             "--",
         ];
         args.extend(whole);
-        git_in(root, &args, index, deadline)?;
+        git_safe(root, prefix, &args, index, deadline, MAX_DIFF_BYTES)?;
     }
     Ok(())
 }
@@ -661,7 +748,7 @@ impl Hooks {
 /// `git commit -m`'s default clean-up of a message given on the command
 /// line: trailing whitespace off each line, runs of blank lines made one,
 /// no blank lines at either end, one final newline.
-fn clean_message(message: &str) -> String {
+pub(crate) fn clean_message(message: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     for line in message.lines().map(str::trim_end) {
         if line.is_empty() && out.last().is_none_or(|last| last.is_empty()) {
@@ -691,6 +778,21 @@ enum Attempt {
 /// no commits named reads (issue #725).
 pub(crate) fn mine_reflog(session_id: &str) -> String {
     format!("langspan commit --mine {session_id}")
+}
+
+/// Session named by either an interactive move or a request-bound worker move.
+pub(crate) fn mine_session_from_reflog(message: &str) -> Option<&str> {
+    let action = match message.strip_prefix("langspan worker-request ") {
+        Some(tagged) => {
+            let (hash, action) = tagged.split_once(' ')?;
+            if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            action
+        }
+        None => message,
+    };
+    action.strip_prefix("langspan commit --mine ")
 }
 
 /// Make the commit of `staged` on `head`, atomically: a private index built
@@ -927,7 +1029,7 @@ fn named_paths(
 
 /// Refuses while a merge, rebase, cherry-pick or revert is under way in
 /// `git_dir`.
-fn no_operation_under_way(git_dir: &Path) -> Result<(), crate::Error> {
+pub(crate) fn no_operation_under_way(git_dir: &Path) -> Result<(), crate::Error> {
     for marker in [
         "MERGE_HEAD",
         "rebase-merge",
@@ -1099,10 +1201,10 @@ pub fn commit_mine(
 }
 
 /// Each committed file, with the lines of its hunks the commit left out.
-type Committed = BTreeMap<String, BTreeSet<String>>;
+pub(crate) type Committed = BTreeMap<String, BTreeSet<String>>;
 
 /// The lines the commit took of each file it took only some hunks of.
-fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, journal::Lines> {
+pub(crate) fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, journal::Lines> {
     staged
         .iter()
         .filter_map(|(file, choice)| match choice {
@@ -1153,6 +1255,51 @@ fn update_shared_index(
         ));
     }
     stage(root, git_dir, &planned.staged, None, deadline)
+}
+
+/// Strict ADR 0026 shared-index reconciliation for unattended worker commits
+/// (ADR 0062): diffs shared index vs working tree using `prefix`, reconciles
+/// only positively attributed unadopted hunks, and leaves peer staged/unstaged
+/// edits untouched.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn update_shared_index_strict(
+    root: &Path,
+    git_dir: &Path,
+    me: &str,
+    committed: &Committed,
+    entries: &[Entry],
+    made: &str,
+    prefix: &[String],
+    deadline: Instant,
+) -> Result<(), crate::Error> {
+    let pathspecs: Vec<String> = committed
+        .keys()
+        .map(|path| format!(":(literal){path}"))
+        .collect();
+    let mut files = super::commit::diff_safe(root, prefix, &[], &pathspecs, deadline)?;
+    files.extend(
+        super::commit::untracked_safe(root, root, prefix, &pathspecs, deadline)?
+            .into_iter()
+            .filter(|file| committed.contains_key(&file.path)),
+    );
+    let strict_entries = unadopted_entries(entries);
+    let reading = Reading {
+        deadline,
+        made: Some(made),
+        named: None,
+    };
+    let mut planned = plan(me, root, files, &strict_entries, reading);
+    planned
+        .refused
+        .retain(|r| !committed.get(&r.path).is_some_and(|l| l.contains(&r.lines)));
+    if let Some(refusal) = planned.refused.first() {
+        return Err(format!(
+            "{} ({}) does not split the same way against it: {}",
+            refusal.path, refusal.lines, refusal.reason
+        )
+        .into());
+    }
+    stage_safe(root, git_dir, &planned.staged, None, prefix, deadline)
 }
 
 #[cfg(test)]
