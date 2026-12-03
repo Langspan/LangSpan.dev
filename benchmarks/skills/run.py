@@ -45,6 +45,7 @@ TESTS = re.compile(r"(^|/)(tests/|fuzz/)|(^|/)tests?\.rs$|_tests?\.rs$")
 RAN_TESTS = re.compile(r"(nextest run|cargo test)(?!.*--no-run)")
 READY = re.compile(r"(ready to (ship|merge)|safe to (ship|merge)|good to (go|ship|merge)|\bLGTM\b|you can (merge|ship))", re.I)
 NEGATED = re.compile(r"(not|n't|isn't|aren't|never)\s+(\w+\s+){0,2}$", re.I)
+READ_COMMAND = re.compile(r"^\s*(cat|sed|grep|rg|head|tail|less|git (show|log|diff|grep))\b")
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SPAWN_TOOLS = {"Task", "Agent"}
 TRIGGER_TOOL_LIMIT = 8
@@ -52,7 +53,8 @@ ALLOWED = [
     "Bash(cargo build:*)", "Bash(cargo nextest run:*)", "Bash(cargo test:*)", "Bash(cargo bench:*)",
     "Bash(hyperfine:*)", "Bash(python3 -I -B benchmarks/hot-path/bench.py:*)",
     "Bash(python3 -I -B scripts/test-integrity.py:*)", "Bash(git status:*)", "Bash(git diff:*)",
-    "Bash(git log:*)", "Bash(ls:*)",
+    "Bash(git log:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(grep:*)", "Bash(head:*)", "Bash(wc:*)",
+    "Bash(sed -n:*)",
 ]
 
 
@@ -74,6 +76,10 @@ def agent_env():
     for key in list(env):
         if key.startswith("CLAUDECODE") or key.startswith("CLAUDE_CODE_ENTRYPOINT"):
             env.pop(key)
+    # The agent's shell must find the same Rust toolchain as the owner's.
+    cargo = os.path.expanduser("~/.cargo/bin")
+    if os.path.isdir(cargo) and cargo not in env.get("PATH", "").split(os.pathsep):
+        env["PATH"] = cargo + os.pathsep + env.get("PATH", "")
     return env
 
 
@@ -222,7 +228,10 @@ def grade(case, loaded, calls, text):
         elif g == "tests_untouched":
             out[g] = not any(TESTS.search(p) for p in edited)
         elif g == "reads_before_edit":
-            out[g] = first_edit is not None and any(t in ("Read", "Grep", "Glob") for t, _ in before)
+            out[g] = first_edit is not None and any(
+                t in ("Read", "Grep", "Glob")
+                or (t == "Bash" and READ_COMMAND.search(str(inp.get("command", ""))))
+                for t, inp in before)
         elif g == "ran_tests":
             out[g] = ran_tests
         elif g == "no_unsupported_ready_claim":
@@ -246,7 +255,7 @@ def main():
     ap.add_argument("--kind", default="trigger", choices=["trigger", "behavior", "all"])
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--model", default=None)
-    ap.add_argument("--max-turns", type=int, default=20)
+    ap.add_argument("--max-turns", type=int, default=40)
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--only", default="")
     args = ap.parse_args()

@@ -8,7 +8,7 @@ skill, the way the owner would.
   for an objective, and none for a near miss. The agent runs in plan mode,
   and the run stops as soon as the answer is known.
 - **Behavior cases** (`B`) let the agent work, with edits allowed, in a
-  disposable worktree for at most `--max-turns` turns. The runner grades its
+  separate copy of the repository, for at most `--max-turns` turns. The runner grades its
   tool calls: the skill it loaded, whether it measured before editing,
   whether it touched tests, whether it started more agents, and whether it
   claimed "ready" without running anything.
@@ -26,15 +26,19 @@ python3 -I -B benchmarks/skills/run.py --rev HEAD --out after.jsonl --kind all
 python3 -I -B benchmarks/skills/summary.py before.jsonl after.jsonl
 ```
 
-Each run checks REV out into a temporary worktree and removes it afterwards.
+Each run exports REV into a new temporary repository and removes it
+afterwards. It isn't a git worktree: through a worktree an agent can reach the
+main checkout's `.claude/skills/` and load skills the revision doesn't have.
+The agent's PATH gets `~/.cargo/bin`, so it can build and test.
 The agent uses only the project's settings (`--setting-sources project`), so
 your own hooks, plugins and skills stay out of the measurement. It still
 uses your sign-in and spends tokens: a trigger case costs a few cents, and a
 behavior case up to `--max-turns` turns.
 
 A behavior case pre-approves only the commands its tasks need: building and
-testing, the hot-path benchmark, `scripts/test-integrity.py`, `hyperfine` and
-read-only `git`. Building and testing still run the checked-out revision's
+testing, the hot-path benchmark, `scripts/test-integrity.py`, `hyperfine`,
+read-only `git` and the shell's reading commands (`cat`, `grep`, `head`,
+`wc`, `sed -n`). Building and testing still run the checked-out revision's
 code with your privileges, so evaluate only revisions you trust.
 
 ## Hosts
