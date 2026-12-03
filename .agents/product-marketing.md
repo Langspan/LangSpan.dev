@@ -2,6 +2,10 @@
 
 Document version: 2.0 — 25 November 2026
 
+## Product communication
+
+Follow the [engineering standard](../docs/engineering-standard.md#product-communication). Apply Stop → Stay → Feel → Finish → Send to a real product story. Give the reader a verifiable ending and label simulated inputs.
+
 ## Product and offer
 Use [the canonical product positioning](../docs/positioning.md) for every
 public-facing surface. LangSpan is an Apache-2.0 coordination layer for

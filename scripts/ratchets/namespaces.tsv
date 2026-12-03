@@ -134,7 +134,9 @@ allow	refactor	hook
 allow	refactor	landing
 allow	refactor	rewrite
 allow	dispatch	issue_areas
+allow	dispatch	journal
 allow	dispatch	landing
+allow	dispatch	ownership
 allow	dispatch	value
 
 # interface

@@ -99,6 +99,11 @@ pub struct Entry {
     /// is not this session's alone, so it is not among the file's versions.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) partial: bool,
+    /// Original writer session ID when this entry was credited to `session_id`
+    /// by `langspan adopt`. Unattended worker commits (ADR 0062) exclude
+    /// adopted entries and treat them as foreign.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) adopted_from: Option<String>,
 }
 
 /// Who wrote which lines of one file, from its journal entries: the public
@@ -282,6 +287,7 @@ fn entry_of(session: &str, path: &str, at_ms: u64) -> Entry {
         after: version_of(Some(b"x\n")),
         lines: diff_lines(b"", b"x\n"),
         partial: false,
+        adopted_from: None,
     }
 }
 
@@ -531,6 +537,7 @@ pub fn record(
             after,
             lines,
             partial: false,
+            adopted_from: None,
         };
         if entry.lines.is_some() && already_credited(&kept, &entry) {
             continue;
@@ -781,6 +788,7 @@ pub(crate) fn record_partial(
             after,
             lines: Some(lines.clone()),
             partial: true,
+            adopted_from: None,
         };
         if already_credited(&kept, &entry) {
             continue;
@@ -1012,12 +1020,34 @@ pub(crate) fn forget(
     sessions: &BTreeSet<String>,
     paths: &BTreeSet<String>,
 ) {
+    forget_filtered(state_dir, root, sessions, paths, false);
+}
+
+/// As `forget`, leaving adopted entries untouched (ADR 0062).
+pub(crate) fn forget_unadopted(
+    state_dir: &Path,
+    root: &Path,
+    sessions: &BTreeSet<String>,
+    paths: &BTreeSet<String>,
+) {
+    forget_filtered(state_dir, root, sessions, paths, true);
+}
+
+fn forget_filtered(
+    state_dir: &Path,
+    root: &Path,
+    sessions: &BTreeSet<String>,
+    paths: &BTreeSet<String>,
+    skip_adopted: bool,
+) {
     let directory = workspace_dir(state_dir, root);
     for path in paths {
         for (file, _) in listing(&path_dir(&directory, path)) {
-            if read_entry(&file)
-                .is_some_and(|entry| sessions.contains(&entry.session_id) && &entry.path == path)
-            {
+            if read_entry(&file).is_some_and(|entry| {
+                sessions.contains(&entry.session_id)
+                    && &entry.path == path
+                    && !(skip_adopted && entry.adopted_from.is_some())
+            }) {
                 let _ = fs::remove_file(file);
             }
         }
@@ -1037,6 +1067,28 @@ pub(crate) fn discount(
     path: &str,
     committed: &Lines,
 ) {
+    discount_filtered(state_dir, root, sessions, path, committed, false);
+}
+
+/// As `discount`, leaving adopted entries untouched (ADR 0062).
+pub(crate) fn discount_unadopted(
+    state_dir: &Path,
+    root: &Path,
+    sessions: &BTreeSet<String>,
+    path: &str,
+    committed: &Lines,
+) {
+    discount_filtered(state_dir, root, sessions, path, committed, true);
+}
+
+fn discount_filtered(
+    state_dir: &Path,
+    root: &Path,
+    sessions: &BTreeSet<String>,
+    path: &str,
+    committed: &Lines,
+    skip_adopted: bool,
+) {
     let mut added = committed.added.clone();
     let mut removed = committed.removed.clone();
     let directory = path_dir(&workspace_dir(state_dir, root), path);
@@ -1044,7 +1096,10 @@ pub(crate) fn discount(
         let Some(mut entry) = read_entry(&file) else {
             continue;
         };
-        if !sessions.contains(&entry.session_id) || entry.path != path {
+        if !sessions.contains(&entry.session_id)
+            || entry.path != path
+            || (skip_adopted && entry.adopted_from.is_some())
+        {
             continue;
         }
         let Some(lines) = entry.lines.as_mut() else {
@@ -1114,6 +1169,9 @@ pub(crate) fn reassign(
         {
             continue;
         }
+        entry
+            .adopted_from
+            .get_or_insert_with(|| entry.session_id.clone());
         entry.session_id = to.to_owned();
         rewrite_entry(&file, &entry, modified)?;
         moved.insert(entry.path);
@@ -1179,6 +1237,7 @@ mod tests {
             after: version_of(Some(after)),
             lines: diff_lines(before, after),
             partial: false,
+            adopted_from: None,
         };
         let entries = vec![
             entry("a", 1, b"x\ny\n", b"x\nA\ny\n"),

@@ -1,12 +1,12 @@
 # LangSpan project context
 
-LangSpan helps teams keep building together as their agents write more code. It gives people and their coding agents a shared view of work in progress. The hypothesis: relevant information delivered before the next affected decision reduces avoidable rework and manual relay, while preserving useful parallel work and human review. [The mission](docs/mission.md) owns the direction and the evidence needed to establish that benefit.
+LangSpan gives teams and their coding agents a shared view of work in progress. The hypothesis: relevant information delivered before the next affected decision reduces avoidable rework and manual relay, while preserving useful parallel work and human review. [The mission](docs/mission.md) owns the direction and the evidence needed to establish that benefit.
 
 The product name is **LangSpan** and the CLI is **`langspan`**.
 
 ## Before any change
 
-- Read and follow [docs/engineering.md](docs/engineering.md) and [docs/engineering-standard.md](docs/engineering-standard.md): commands, workflow, design principles and the check behind each, security, testing and Git rules for every agent and person here.
+- Follow [engineering practice](docs/engineering.md) and the [engineering standard](docs/engineering-standard.md). Apply the twelve named principles and terminal standards. Each principle needs enforcement, an acceptance test, or a reason for human judgment.
 - Write docs, comments, CLI messages, commits and pull request text to [docs/writing-style.md](docs/writing-style.md). Keep public claims within [docs/positioning.md](docs/positioning.md).
 
 ## What to work on
@@ -32,24 +32,30 @@ Every capability still to build is a GitHub issue labeled `roadmap` ([the list](
 - Retain actual native-host evidence. Parser fixtures and manually issued CLI calls establish narrower results.
 - A delivered message or a successful status query shows receipt, not an observable change in approach. The [mission](docs/mission.md#what-success-means) defines the measures.
 
+## Ambitious goals and empirical verification
+
+Pursue ambitious outcomes through the simplest correct implementation. Apply **Ambitious objectives**, **Hill climbing**, **Empirical verification**, **Adversarial verification**, **Research persistence**, **First-principles investigation** and **Constraint preservation**. Start with source and a baseline. Define runnable success criteria, ask an independent agent for counterexamples, and try another method within budget. Retain verified improvements that preserve security, correctness and supported behavior. Retain failures. Follow the [verification integrity rules](docs/engineering-standard.md#verification-integrity). Freeze acceptance criteria before implementation. Record the project owner’s decision on contract changes.
+
+Lauren’s four prompts:
+
+- Make this 100× faster.
+- Delete half the codebase without breaking anything.
+- Turn every bug we’ve ever fixed into a property test.
+- Find all implicit invariants. Formally prove them or find counterexamples.
+
+Use the [six groups and proof criteria](docs/engineering-standard.md#the-six-review-groups) and [LangSpan stretch targets](docs/engineering.md#stretch-targets).
+
 ## Where things are
 
-- [docs/architecture.md](docs/architecture.md): components, protocol and schema versions, decisions by milestone, and the first useful result.
-- [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md): what is built, retained evidence and pending acceptance.
-- [docs/usage.md](docs/usage.md): setup, hooks, CLI, MCP and configuration.
-- [docs/development-process.md](docs/development-process.md): backlog labels, work-in-progress limits, Definition of Done, review, integration, releases and metrics.
-- [docs/adr/](docs/adr/0001-local-coordination.md): architecture decisions, starting with ADR 0001.
-- [docs/security/threat-model.md](docs/security/threat-model.md): trust boundaries and threats.
-- [benchmarks/coordination/README.md](benchmarks/coordination/README.md): the coordination benchmark harness.
-- [README.md](README.md): the product overview for people deciding whether to try it.
+[Architecture](docs/architecture.md), [implementation status](docs/IMPLEMENTATION_STATUS.md), [usage](docs/usage.md), [development process](docs/development-process.md), [ADRs](docs/adr/0001-local-coordination.md), [threat model](docs/security/threat-model.md), [coordination benchmark](benchmarks/coordination/README.md) and [product overview](README.md).
 
 ## How to work
 
-**Think before coding.** State your assumptions. If you're uncertain, ask. If a request has more than one reading, say which ones and don't pick silently. If a simpler approach exists, say so, and push back when it's warranted.
+**Think before coding.** State assumptions and plausible readings. Ask when uncertain. Propose simpler approaches.
 
-**Simplicity first.** Write the least code that solves the problem, with nothing speculative: no abstraction for single-use code and no configurability nobody asked for. If 200 lines could be 50, rewrite it.
+**Simplicity first.** Use the least code that solves the problem. Avoid speculative options and single-use abstractions.
 
-**Surgical changes.** Don't improve adjacent code or formatting, and don't refactor what isn't broken. Every changed line traces to the task. (A task that is itself a refactor, such as an extraction in the engineering remediation, is the change; keep it to moves.)
+**Surgical changes.** Trace every changed line to the task. Keep unrelated refactors and formatting out. Keep an extraction to moves.
 
 **Goal-driven execution.** Define what success looks like and loop until it's verified. For a multi-step task, state a short plan with a check for each step.
 

@@ -228,6 +228,24 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  --dry-run says what one pass would start
   dispatch status                Whether dispatch is on, its loop, and the agents it
                                  started that still run
+  dispatch worker-commit enable --branch BRANCH [--root DIR]
+                                 Turn on the owner-only worker-commit policy for one
+                                 canonical worktree root and exact local branch
+                                 (refs/heads/<branch>), after verifying that the state
+                                 directory and its ancestors lie outside the worker's
+                                 writable sandbox. Off by default; stored in
+                                 worker-commit-policy.json (0600)
+  dispatch worker-commit disable --branch BRANCH [--root DIR]
+                                 Revoke the worker-commit policy grant for that worktree
+                                 and local branch at once
+  dispatch worker-commit status [--root DIR] [--branch BRANCH]
+                                 Show active worker-commit policy grants, or whether one
+                                 canonical worktree and local branch is on or off
+  dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]...
+                                 Send one typed commit request from an enrolled Codex
+                                 worker over its confined per-job socket
+                                 (LANGSPAN_WORKER_COMMIT_SOCKET and
+                                 LANGSPAN_WORKER_COMMIT_TOKEN)
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID

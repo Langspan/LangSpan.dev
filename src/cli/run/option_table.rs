@@ -52,6 +52,10 @@ pub(crate) const COMMANDS: &[&str] = &[
     "catch-up",
     "dispatch run --queue q",
     "dispatch status",
+    "dispatch worker-commit enable --branch work --root ROOT",
+    "dispatch worker-commit disable --branch work --root ROOT",
+    "dispatch worker-commit status",
+    "dispatch worker-commit request --request-id r1 -m text",
     "promote",
     "land-queue w --onto main",
     "land-cancel w --onto main --request-id r1",
@@ -252,6 +256,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--refill", Some("5")),
     ("--every-s", Some("60")),
     ("--once", None),
+    ("--branch", Some("work")),
 ];
 
 /// The command line for `form` with `option` added before any `--`, its

@@ -120,6 +120,8 @@ return.
 | `langspan wake enable WORKSPACE --host claude-code` | Starts Claude Code headless, in a Git worktree of its own, for an owner message nobody has taken. Off until enabled; an owner grant. | [Wake an agent](../usage/wake-an-agent.md) |
 | `langspan dispatch run --queue FILE --max N` | Keeps up to N agents working through a queue of GitHub issues in this checkout on the selected host (`--host claude-code`, `codex`, or `cursor`) and its own sign-in. Off until `"dispatch": true` is in `config.json`. | [Dispatch agents](../usage/dispatch-agents.md) |
 | `langspan dispatch status` | Whether dispatch is on, its loop, and the agents it started that still run. | [Dispatch agents](../usage/dispatch-agents.md) |
+| `langspan dispatch worker-commit enable\|disable\|status` | Turns on, revokes, or shows the owner-only per-worktree and per-branch worker-commit policy in `worker-commit-policy.json` (`0600`). Off by default. | [Dispatch agents](../usage/dispatch-agents.md#unattended-codex-worker-commits-adr-0062) |
+| `langspan dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]...` | Sends one typed commit request from an enrolled Codex worker over its confined per-job Unix socket (`LANGSPAN_WORKER_COMMIT_SOCKET` and `LANGSPAN_WORKER_COMMIT_TOKEN`). | [Dispatch agents](../usage/dispatch-agents.md#unattended-codex-worker-commits-adr-0062) |
 | `langspan wake disable WORKSPACE` | Turns wake off. | [Wake an agent](../usage/wake-an-agent.md) |
 | `langspan check flaky WORKSPACE` | Tests that flipped on unchanged code. | [Tests that flip on unchanged code](../usage/checks-and-landing.md#tests-that-flip-on-unchanged-code) |
 

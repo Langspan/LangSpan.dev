@@ -88,6 +88,38 @@ every issue pending, reports why, and starts no other host. Give the worker a
 local brief through `--prompt` when the task needs issue details. Dispatch
 records the host and model started for every attempt, including retries.
 
+### Unattended Codex worker commits (ADR 0062)
+
+Unattended Codex worker commits ([ADR 0062](../adr/0062-codex-worker-commit-permission.md))
+are off by default. An owner can enable them for one registered linked
+worktree and its current local branch.
+
+```sh
+langspan dispatch worker-commit status
+langspan dispatch worker-commit enable --root /canonical/worktree --branch work-branch
+langspan dispatch worker-commit disable --root /canonical/worktree --branch work-branch
+```
+
+An enrolled worker requests one local commit through its private channel:
+
+```sh
+langspan dispatch worker-commit request --request-id save-1 -m "Save the validated change" --path src/example.rs
+```
+
+The trusted writer compares completed Codex patch events with the proposed
+Git tree and preserves other work in the shared index. The optional path
+limits the request. Unobserved shell changes, a changed preimage, or a
+mandatory check the writer cannot run safely require manual verification.
+A successful request returns a SHA for normal landing. Retrying the same
+request ID and payload returns its recorded result. An interrupted ref
+update reports the uncertainty or the recovered SHA.
+
+The owner policy lives outside the worker's writable roots. Revocation
+serializes with Git publication and applies to already-running workers.
+The worker receives no direct Git metadata write grant. A checkout without
+an applicable grant follows its existing dispatch configuration.
+[Verification and scope](../evidence/worker-commit-authority/README.md)
+
 ### Run Cursor
 
 Set `CURSOR_HOME` to the agents' own directory. It may sit under your
