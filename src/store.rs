@@ -43,6 +43,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
 mod sql;
+mod batch;
 pub mod chain;
 mod collisions;
 mod event_reader;
@@ -158,6 +159,14 @@ pub struct Store {
     /// The older intent and registration events a report folds at most:
     /// `REPORT_HISTORY_EVENTS`, which a test lowers likewise.
     report_history_events: usize,
+    /// Commands staged for one hook batch, published in one commit at finish.
+    hold: Option<batch::Hold>,
+    /// Published state from before `hold`, restored if the batch is dropped.
+    undo: Option<State>,
+    /// When an open hold is discarded because the client stopped sending.
+    hold_until: Option<Instant>,
+    /// When set, each durable commit appends its kind (`write` or `batch`).
+    commit_trace: Option<std::path::PathBuf>,
 }
 
 /// Events committed since the tap was last drained that its filter keeps,
@@ -366,11 +375,13 @@ impl Store {
             head,
             today_events: TODAY_EVENTS,
             report_history_events: langspan_core::REPORT_HISTORY_EVENTS,
+            hold: None,
+            undo: None,
+            hold_until: None,
+            commit_trace: std::env::var_os("LANGSPAN_COMMIT_TRACE").map(std::path::PathBuf::from),
         };
-        // The generation's clock against the wall clock, so times can be
-        // placed on a day (the status line and `today`). The same wall clock
-        // stamps records' ages, so a retention cutoff and a placed time are
-        // on one clock.
+        // The generation clock and the wall clock share this anchor, so a
+        // status time and a record's age are on one clock.
         let anchor = ClockAnchor {
             generation,
             clock_ms: crate::clock::now_ms(),
@@ -402,6 +413,11 @@ impl Store {
     }
 
     pub fn refresh(&mut self, now_ms: u64) -> StoreResult<()> {
+        // Expiry waits until the hook batch finishes, so a read-only batch
+        // does not gain a commit of its own.
+        if self.deferring() {
+            return Ok(());
+        }
         let events = expiry_events(&self.state, now_ms);
         if !events.is_empty() {
             self.commit(&events, None)?;
@@ -677,15 +693,26 @@ impl Store {
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
     ) -> StoreResult<()> {
-        self.commit_with_snapshot(events, receipt, None)
+        let snapshots: &[(&str, &str, &str)] = &[];
+        match receipt {
+            Some((request_id, command, outcome)) => {
+                let receipts = [(request_id, command, outcome)];
+                self.commit_with_snapshot(events, &receipts, snapshots, "write")
+            }
+            None => self.commit_with_snapshot(events, &[], snapshots, "write"),
+        }
     }
 
     fn commit_with_snapshot(
         &mut self,
         events: &[Event],
-        receipt: Option<(&str, &Command, &Outcome)>,
-        snapshot: Option<(&str, &str, &str)>,
+        receipts: &[(&str, &Command, &Outcome)],
+        snapshots: &[(&str, &str, &str)],
+        kind: &str,
     ) -> StoreResult<()> {
+        if self.hold.is_some() {
+            return self.stage_hold(events, receipts, snapshots);
+        }
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = self.state.clone();
         for event in events {
@@ -718,7 +745,7 @@ impl Store {
                 )?;
             }
         }
-        if let Some((request_id, command, outcome)) = receipt {
+        for (request_id, command, outcome) in receipts {
             transaction.execute(
                 "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms)
                  VALUES (?1, ?2, ?3, ?4)",
@@ -730,7 +757,7 @@ impl Store {
                 ],
             )?;
         }
-        if let Some((workspace_id, snapshot_json, summary_json)) = snapshot {
+        for (workspace_id, snapshot_json, summary_json) in snapshots {
             transaction.execute(
                 "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
                  ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
@@ -738,6 +765,7 @@ impl Store {
             )?;
         }
         transaction.commit()?;
+        self.trace_commit(kind);
         self.state = next_state;
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);

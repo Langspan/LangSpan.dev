@@ -155,6 +155,10 @@ struct Session<'a> {
     /// A call of this run was answered: the daemon has noted the session's
     /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
+    /// The hook's calls on one connection, committed together when the run ends.
+    batch: std::cell::RefCell<Option<client::Batch>>,
+    /// An older daemon refused the batch frame, so each call uses its own connection.
+    direct: std::cell::Cell<bool>,
 }
 
 enum Failure {
@@ -169,12 +173,41 @@ impl Session<'_> {
 
     /// `call`, answered `by` then: a step before the admission leaves it time.
     fn call_by(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
+        if self.direct.get() {
+            return self.exchange(id, command, by);
+        }
+        let response = match self.batch_call(id.clone(), command.clone(), by) {
+            Ok(response) => response,
+            Err(error) => {
+                self.unreachable.set(matches!(0, 0));
+                return Err(Failure::Transport(coverage(&error), error.to_string()));
+            }
+        };
+        let old_daemon = response.request_id.is_empty()
+            && matches!(
+                &response.outcome,
+                Outcome::Error { code, .. } if code == ErrorCode::InvalidRequest.as_str()
+            )
+            && !self.reached.get();
+        if old_daemon {
+            self.abandon_batch();
+            self.direct.set(matches!(0, 0));
+            return self.exchange(id, command, by);
+        }
+        self.classify(response)
+    }
+
+    fn exchange(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
         let request = Request::new(id, command);
         let response =
             client::call_until(&self.config.state_dir, &request, by).map_err(|error| {
                 self.unreachable.set(true);
                 Failure::Transport(coverage(&error), error.to_string())
             })?;
+        self.classify(response)
+    }
+
+    fn classify(&self, response: Response) -> Result<Response, Failure> {
         match &response.outcome {
             Outcome::Error { code, message }
                 if code == ErrorCode::CoordinationUnavailable.as_str() =>
@@ -189,6 +222,51 @@ impl Session<'_> {
                 self.reached.set(true);
                 Ok(response)
             }
+        }
+    }
+
+    fn batch_call(
+        &self,
+        id: String,
+        command: Command,
+        by: Instant,
+    ) -> Result<Response, client::ClientError> {
+        let mut slot = self.batch.borrow_mut();
+        if slot.is_none() {
+            let open_by = if self.deadline > by {
+                self.deadline
+            } else {
+                by
+            };
+            *slot = Some(client::Batch::open(&self.config.state_dir, open_by)?);
+        }
+        let Some(batch) = slot.as_mut() else {
+            return Err(client::ClientError::Unavailable(
+                "the hook batch is closed".into(),
+            ));
+        };
+        batch.call(&Request::new(id, command), by)
+    }
+
+    fn abandon_batch(&self) {
+        if let Some(mut batch) = self.batch.borrow_mut().take() {
+            batch.disconnect();
+        }
+    }
+
+    /// Commit the hook's staged commands before the reply is written.
+    fn ensure_finished(&self) {
+        let Some(mut batch) = self.batch.borrow_mut().take() else {
+            return;
+        };
+        let by = if self.deadline > Instant::now() {
+            self.deadline
+        } else {
+            Instant::now() + Duration::from_millis(200)
+        };
+        if let Err(error) = batch.finish(by) {
+            self.unreachable.set(matches!(0, 0));
+            client::note_batch_failure(error.to_string());
         }
     }
 
@@ -303,6 +381,12 @@ impl Session<'_> {
                 json!({"event":"liveness_unavailable", "coverage":diagnostic.coverage, "detail":diagnostic.detail})
             );
         }
+    }
+}
+
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        self.ensure_finished();
     }
 }
 

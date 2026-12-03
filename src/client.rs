@@ -38,7 +38,9 @@ fn corrupt(error: impl std::fmt::Display) -> ClientError {
 /// Windows its named pipe (ADR 0055).
 mod ipc {
     use super::{ClientError, corrupt};
-    use crate::protocol::{Capabilities, PROTOCOL_VERSION, Request, Response, encode, read_frame};
+    use crate::protocol::{
+        Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode, read_frame,
+    };
     use langspan_core::{ErrorCode, Outcome};
     #[cfg(unix)]
     use rustix::{
@@ -46,13 +48,14 @@ mod ipc {
         io::Errno,
         net::{self, AddressFamily, SocketAddrUnix, SocketType},
     };
-    #[cfg(unix)]
-    use std::{io::Read, os::unix::net::UnixStream};
     use std::{
-        io::{self, Write},
+        cell::Cell,
+        io::{self, BufRead, BufReader, Write},
         path::Path,
         time::{Duration, Instant},
     };
+    #[cfg(unix)]
+    use std::{io::Read, os::unix::net::UnixStream};
 
     const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -361,6 +364,172 @@ mod ipc {
 
         fn flush(&mut self) -> io::Result<()> {
             self.perform(PollFlags::OUT, Write::flush)
+        }
+    }
+
+    #[cfg(unix)]
+    impl DeadlineStream {
+        fn set_deadline(&mut self, deadline: Instant) {
+            self.deadline = deadline;
+        }
+    }
+
+    thread_local! {
+        static BATCH_FAILURE: Cell<Option<String>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn note_batch_failure(message: String) {
+        BATCH_FAILURE.with(|slot| slot.set(Some(message)));
+    }
+
+    pub fn take_batch_failure() -> Option<String> {
+        BATCH_FAILURE.with(|slot| slot.take())
+    }
+
+    #[cfg(unix)]
+    type Live = DeadlineStream;
+    #[cfg(windows)]
+    type Live = langspan_windows::PipeStream;
+
+    /// One hook's calls on a single connection. `finish` commits them once.
+    /// Dropping the batch without `disconnect` finishes it.
+    pub struct Batch {
+        reader: Option<BufReader<Live>>,
+        endpoint: String,
+        finished: bool,
+    }
+
+    impl Batch {
+        pub fn open(state_dir: &Path, deadline: Instant) -> Result<Self, ClientError> {
+            remaining(deadline).map_err(|error| lost(&error, error.to_string()))?;
+            crate::local::check_endpoint(state_dir).map_err(|error| {
+                ClientError::Unavailable(format!(
+                    "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
+                ))
+            })?;
+            let (endpoint, stream) = connect_endpoint(state_dir, deadline);
+            let stream = stream.map_err(|error| {
+                lost(
+                    &error,
+                    format!(
+                        "coordination unavailable at {endpoint}: {error}; start `langspan daemon --state-dir <dir>`"
+                    ),
+                )
+            })?;
+            let stream = with_deadline(stream, deadline).map_err(|error| {
+                lost(
+                    &error,
+                    format!("coordination unavailable at {endpoint}: {error}"),
+                )
+            })?;
+            Ok(Self {
+                reader: Some(BufReader::new(stream)),
+                endpoint,
+                finished: matches!(0, 1),
+            })
+        }
+
+        pub fn call(&mut self, request: &Request, by: Instant) -> Result<Response, ClientError> {
+            let mut request = request.clone();
+            crate::text::redact::redact_command(&mut request.command);
+            let frame = encode(&serde_json::json!({
+                "op": "batch",
+                "phase": "call",
+                "request": request,
+            }))
+            .map_err(|error| ClientError::Refused(error.to_string()))?;
+            let line = self.round_trip(&frame, by)?;
+            let response: Response = serde_json::from_slice(&line).map_err(corrupt)?;
+            let unread = response.request_id.is_empty()
+                && matches!(response.outcome, langspan_core::Outcome::Error { .. });
+            if response.request_id != request.request_id && !unread {
+                return Err(corrupt(
+                    "daemon response does not match the request identity or protocol version",
+                ));
+            }
+            Ok(response)
+        }
+
+        /// Commit the staged commands. A second call does nothing.
+        pub(crate) fn finish(&mut self, by: Instant) -> Result<(), ClientError> {
+            if self.finished {
+                return Ok(());
+            }
+            self.finished = matches!(0, 0);
+            let frame = encode(&serde_json::json!({"op": "batch", "phase": "finish"}))
+                .map_err(|error| ClientError::Refused(error.to_string()))?;
+            let line = self.round_trip(&frame, by)?;
+            let ack: serde_json::Value = serde_json::from_slice(&line).map_err(corrupt)?;
+            let ok = ack
+                .get("ok")
+                .and_then(serde_json::Value::as_bool)
+                .ok_or_else(|| corrupt("hook batch finish did not say whether it committed"))?;
+            if !ok {
+                return Err(ClientError::Unavailable(
+                    "the hook batch did not commit; retry its request ids".into(),
+                ));
+            }
+            Ok(())
+        }
+
+        /// Close without committing. Staged commands are discarded.
+        pub(crate) fn disconnect(&mut self) {
+            self.finished = matches!(0, 0);
+            self.reader.take();
+        }
+
+        /// Commit the staged commands when `commit` is set, or drop them.
+        pub fn end(&mut self, commit: bool, by: Instant) -> Result<(), ClientError> {
+            if commit {
+                self.finish(by)
+            } else {
+                self.disconnect();
+                Ok(())
+            }
+        }
+
+        fn round_trip(&mut self, frame: &[u8], by: Instant) -> Result<Vec<u8>, ClientError> {
+            let reader = self.reader.as_mut().ok_or_else(|| {
+                ClientError::Unavailable(format!(
+                    "coordination unavailable at {}: the hook batch is closed",
+                    self.endpoint
+                ))
+            })?;
+            let stream = reader.get_mut();
+            stream.set_deadline(by);
+            stream.write_all(frame).and_then(|_| stream.flush()).map_err(|error| {
+                lost(
+                    &error,
+                    format!(
+                        "coordination unavailable at {}: {error}; retry with the same request_id",
+                        self.endpoint
+                    ),
+                )
+            })?;
+            let mut line = Vec::new();
+            reader.read_until(b'\n', &mut line).map_err(|error| {
+                lost(
+                    &error,
+                    format!(
+                        "coordination unavailable at {}: {error}; retry with the same request_id",
+                        self.endpoint
+                    ),
+                )
+            })?;
+            if line.len() > MAX_FRAME_BYTES || line.last() != Some(&b'\n') {
+                return Err(corrupt(
+                    "expected one newline-terminated JSON frame of at most 64 KiB",
+                ));
+            }
+            Ok(line)
+        }
+    }
+
+    impl Drop for Batch {
+        fn drop(&mut self) {
+            if !self.finished {
+                let _ = self.finish(Instant::now() + Duration::from_secs(2));
+            }
         }
     }
 
@@ -957,7 +1126,9 @@ mod ipc {
     }
 }
 
-pub use ipc::{accepts, call, call_until};
+pub use ipc::Batch;
+pub(crate) use ipc::note_batch_failure;
+pub use ipc::{accepts, call, call_until, take_batch_failure};
 
 /// Pages `full_state` reads before it gives up: far more than any real
 /// history, so that a cursor that never ends cannot hold a caller forever.

@@ -187,18 +187,31 @@ mod unix {
             }
         }
     }
+    /// Where a job sits in a hook batch. `None` is a request of its own.
+    pub(super) enum BatchStep {
+        Call,
+        Finish,
+        Abort,
+    }
+
     pub(super) struct Job {
         pub(super) request: Request,
         pub(super) reply: oneshot::Sender<Response>,
         /// A worker's report about one registration of a workspace: refused,
         /// unhandled, once the workspace is no longer in it.
         of: Option<Registration>,
+        /// Set when the job belongs to a hook that is staging commands.
+        pub(super) batch: Option<BatchStep>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
         pub(super) fn new(request: Request, reply: oneshot::Sender<Response>) -> Self {
-            let of = None;
-            Self { request, reply, of }
+            Self {
+                request,
+                reply,
+                of: None,
+                batch: None,
+            }
         }
     }
 
@@ -652,49 +665,35 @@ mod unix {
                 let mut next_compaction = Instant::now();
                 let mut next_watch = Instant::now() + WATCH_EVERY;
                 let mut refusals = langspan_core::Refusals::default();
+                let mut parked = std::collections::VecDeque::new();
                 loop {
-                    match receiver.recv_timeout(store.maintenance_wait(Duration::from_millis(100))) {
-                        Ok(job) => {
-                            panic_for_test(&job.request.request_id);
-                            if graph_reader.is_none() {
-                                graph_reader = crate::graph::Index::open_reader(&graph_path).ok();
-                            }
-                            if let Some(refused) = stale_report(store.state(), &job) {
-                                let _ = job.reply.send(refused);
-                            } else if is_transfer(&job.request.command) {
-                                forward_transfer(store.state(), &transfer_sender, job);
-                            } else if is_report(&job.request.command) {
-                                forward_report(&store, &report_sender, job);
-                            } else {
-                            let touched = touched_workspace(store.state(), &job.request.command);
-                            let check_before = auto_check_of(store.state(), &job.request.command);
-                            let boundary = boundary_session(&job.request.command);
-                            let registration = super::refusals::registration(&job.request.command);
-                            let mut response = handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request);
-                            super::refusals::note(&mut refusals, registration, store.state(), &mut response, now_ms());
-                            let messages = [
-                                auto_check_message(store.state(), graph_reader.as_ref(), check_before, boundary, &response),
-                                interface_message(store.state(), graph_reader.as_ref(), &response),
-                            ];
-                            for message in messages.into_iter().flatten() {
-                                // Never waits: a full queue loses this one
-                                // trigger, and the session's next one counts.
-                                if let Err(error) = check_sender.try_send(message) {
-                                    eprintln!("{}", serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}));
-                                }
-                            }
-                            // A workspace where a session just acted is scanned ahead of the rest.
-                            if let Some(id) = touched
-                                && !urgent.contains(&id)
-                                && urgent.len() < 64
-                            {
-                                urgent.push_back(id);
-                            }
-                            owner_hub.1.answer(store.state(), response, job.reply); // Retry recovers a committed but dropped reply.
+                    match hook_batch::poll(&mut parked, &receiver, &store) {
+                        Err(hook_batch::PollWait::Stop) => break,
+                        Err(hook_batch::PollWait::Idle) => {
+                            if store.hold_expired() {
+                                store.abort_hold();
                             }
                         }
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Ok(job) => {
+                            hook_batch::dispatch(
+                                &mut store,
+                                job,
+                                &mut hook_batch::Parts {
+                                    graph_reader: &mut graph_reader,
+                                    graph_path: &graph_path,
+                                    transfer_sender: &transfer_sender,
+                                    report_sender: &report_sender,
+                                    owner_directory: &owner_directory,
+                                    refusals: &mut refusals,
+                                    check_sender: &check_sender,
+                                    urgent: &mut urgent,
+                                    relay: &owner_hub.1,
+                                },
+                            );
+                        }
+                    }
+                    if store.deferring() {
+                        continue;
                     }
                     let now = now_ms();
                     match store.maintain(now) {
@@ -896,6 +895,7 @@ mod unix {
                 request: Request::new(request_id, command),
                 reply,
                 of,
+                batch: None,
             })
             .ok()?;
         receive
@@ -1602,6 +1602,8 @@ mod unix {
             }
         }
     }
+
+    pub(super) mod hook_batch;
 
     #[cfg(test)]
     mod capability_tests;

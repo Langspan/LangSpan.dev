@@ -378,6 +378,8 @@ mod tests {
             parent: None,
             headless: false,
             unreachable: Default::default(),
+            batch: Default::default(),
+            direct: Default::default(),
             reached: Default::default(),
         };
         let ids = super::super::identities_for("claude-code", "alice", "a1");

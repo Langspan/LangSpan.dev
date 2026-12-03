@@ -49,6 +49,8 @@ pub fn search(
         parent,
         headless: headless_host(source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
     let mut reply = record_search(&session, &ids, scope, cwd);
@@ -153,6 +155,8 @@ pub fn outline_read(
         parent,
         headless: headless_host(source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
     if let Err(failure) = session.attach(&ids) {

@@ -1,7 +1,8 @@
 //! One client connection, on the owner-only local endpoint (a Unix socket,
 //! or a named pipe on Windows: `endpoint`) or the WebSocket (ADR 0043,
 //! "Transport"). A socket connection carries one request and its
-//! answer, as every hook sends. One whose request is `subscribe`, and
+//! answer, or one hook batch: several requests, then one finish, on the
+//! same connection. One whose request is `subscribe`, and
 //! every WebSocket connection, is held: it carries requests, their
 //! answers and the frames pushed to its subscriptions until the client
 //! closes it.
@@ -12,7 +13,7 @@ use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, unsupported_version};
 use super::websocket;
 use crate::protocol::{
-    self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
+    self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, SUBSCRIPTIONS,
     SubscribeCommand, SubscribeRequest,
 };
 use crate::store::EventReader;
@@ -172,6 +173,12 @@ async fn serve_socket(
         super::subscriptions::relay::listen(reader, writer, held, relay).await;
         return;
     }
+    if let Ok(bytes) = &read
+        && is_batch(bytes)
+    {
+        serve_batch(reader, writer, bytes.clone(), permit, context).await;
+        return;
+    }
     let bytes = answer(read, context).await;
     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
 }
@@ -193,6 +200,144 @@ fn is_subscribe(bytes: &[u8]) -> bool {
         command: Op,
     }
     serde_json::from_slice::<Envelope>(bytes).is_ok_and(|frame| frame.command.op == "subscribe")
+}
+
+/// Whether a frame is one step of a hook batch. Only its `op` is read here.
+fn is_batch(bytes: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Op {
+        op: String,
+    }
+    serde_json::from_slice::<Op>(bytes).is_ok_and(|frame| frame.op == "batch")
+}
+
+enum BatchPhase {
+    Call(Box<Request>),
+    Finish,
+}
+
+fn batch_phase(bytes: &[u8]) -> Option<BatchPhase> {
+    #[derive(Deserialize)]
+    struct Frame {
+        phase: String,
+        #[serde(default)]
+        request: Option<Request>,
+    }
+    let frame: Frame = serde_json::from_slice(bytes).ok()?;
+    match frame.phase.as_str() {
+        "call" => frame
+            .request
+            .map(|request| BatchPhase::Call(Box::new(request))),
+        "finish" => Some(BatchPhase::Finish),
+        _ => None,
+    }
+}
+
+fn batch_ack(ok: bool) -> Vec<u8> {
+    let mut bytes =
+        serde_json::to_vec(&serde_json::json!({ "op": "batch", "ok": ok })).unwrap_or_default();
+    bytes.push(b'\n');
+    bytes
+}
+
+fn enqueue_abort(context: &Context) {
+    let (tx, _rx) = oneshot::channel();
+    let _ = context.sender.try_send(super::unix::hook_batch::job(
+        Request::new(String::from("batch-abort"), Command::Status),
+        tx,
+        super::unix::BatchStep::Abort,
+    ));
+}
+
+async fn submit_batch(
+    context: &Context,
+    request: Request,
+    step: super::unix::BatchStep,
+) -> Response {
+    let id = request.request_id.clone();
+    let (tx, rx) = oneshot::channel();
+    let wait = Duration::from_millis(context.config.request_timeout_ms);
+    match context
+        .sender
+        .try_send(super::unix::hook_batch::job(request, tx, step))
+    {
+        Ok(()) => match timeout(wait, rx).await {
+            Ok(Ok(reply)) => reply,
+            _ => error(
+                id,
+                0,
+                ErrorCode::CoordinationUnavailable,
+                "request outcome is unknown; retry the identical request ID",
+            ),
+        },
+        Err(_) => error(
+            id,
+            0,
+            ErrorCode::CoordinationUnavailable,
+            "coordinator queue unavailable; retry the identical request ID",
+        ),
+    }
+}
+
+/// The hook's requests, then its finish, on one connection. The permit stays
+/// held so the hook keeps the request slot it took. A dropped connection
+/// discards the staged commands.
+async fn serve_batch(
+    mut reader: BufReader<EndpointReader>,
+    mut writer: EndpointWriter,
+    first: Vec<u8>,
+    _permit: OwnedSemaphorePermit,
+    context: &Context,
+) {
+    let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
+    let mut pending = Some(first);
+    loop {
+        let bytes = match pending.take() {
+            Some(bytes) => bytes,
+            None => match timeout(io_timeout, read_line(&mut reader)).await {
+                Ok(Ok(Some(bytes))) => bytes,
+                _ => {
+                    enqueue_abort(context);
+                    return;
+                }
+            },
+        };
+        match batch_phase(&bytes) {
+            Some(BatchPhase::Call(request)) => {
+                let mut request = *request;
+                crate::text::redact::redact_command(&mut request.command);
+                let reply = submit_batch(context, request, super::unix::BatchStep::Call).await;
+                let frame = protocol::encode(&reply).unwrap_or_default();
+                if timeout(io_timeout, writer.write_all(&frame)).await.is_err() {
+                    enqueue_abort(context);
+                    return;
+                }
+            }
+            Some(BatchPhase::Finish) => {
+                let reply = submit_batch(
+                    context,
+                    Request::new(String::from("batch-finish"), Command::Status),
+                    super::unix::BatchStep::Finish,
+                )
+                .await;
+                let ok = !matches!(reply.outcome, Outcome::Error { .. });
+                let _ = timeout(io_timeout, writer.write_all(&batch_ack(ok))).await;
+                return;
+            }
+            None => {
+                let reply = error(
+                    String::new(),
+                    0,
+                    ErrorCode::InvalidRequest,
+                    invalid_request(),
+                );
+                let frame = protocol::encode(&reply).unwrap_or_default();
+                let _ = timeout(io_timeout, writer.write_all(&frame)).await;
+                enqueue_abort(context);
+                return;
+            }
+        }
+    }
 }
 
 /// Why a request that does not parse as a typed request is refused.

@@ -266,8 +266,7 @@ fn lifecycle(
     };
     let ids = identities_for(source, host_session, &nonce);
     let starting = kind == LifecycleKind::Start;
-    // An ended session runs nothing: its shell runs whose result never came
-    // are closed, whatever the coordinator answers.
+    // An ended session runs nothing: unfinished shell runs are closed.
     let closed = if kind == LifecycleKind::End {
         closed_runs(&config.state_dir, &ids.session_id, "the session ended")
     } else {
@@ -282,6 +281,8 @@ fn lifecycle(
         parent: derived_parent.as_deref(),
         headless: headless_host(source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
     let failed = |failure| {
@@ -816,6 +817,8 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
         parent: parent.as_deref(),
         headless: headless_host(source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
     // The prompt whose reply finished, which ends a between-step watcher

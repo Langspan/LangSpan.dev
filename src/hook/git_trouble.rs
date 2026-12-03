@@ -53,6 +53,8 @@ pub(crate) fn execute_shell(
         parent: parent.as_deref(),
         headless: headless_host(&source),
         unreachable: Default::default(),
+        batch: Default::default(),
+        direct: Default::default(),
         reached: Default::default(),
     };
     reply.detail = format!(

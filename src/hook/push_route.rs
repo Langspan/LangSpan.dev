@@ -685,6 +685,8 @@ mod tests {
             parent: None,
             headless: false,
             unreachable: Default::default(),
+            batch: Default::default(),
+            direct: Default::default(),
             reached: Default::default(),
         };
         let reply = session.shell_pre(&ids, &operation, Vec::new(), None, false, Some(&call), true);
