@@ -12,3 +12,4 @@ crates/langspan-core/tests/fixtures/** text eol=lf
 scripts/ratchets/baseline/crates/langspan-core/api.txt text eol=lf
 # Space-prefixed empty context lines are meaningful in archived participant patches.
 benchmarks/skills/history/native-patches/*.patch whitespace=-blank-at-eol
+benchmarks/skills/history/qualified/patches/*.patch whitespace=-blank-at-eol
