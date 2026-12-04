@@ -32,6 +32,10 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
                 dep["rename"].is_null(),
                 "unreviewed core dependency alias: {dep}"
             );
+            assert!(
+                dep["target"].is_null(),
+                "target-specific core dependency: {dep}"
+            );
             (
                 dep["kind"].as_str().unwrap_or("normal"),
                 dep["name"].as_str().unwrap(),

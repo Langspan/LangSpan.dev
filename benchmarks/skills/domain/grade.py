@@ -32,8 +32,8 @@ def evaluate(candidate, windows):
         root = Path(tmp)
         shutil.copyfile(candidate, root / "candidate.rs")
         (root / "main.rs").write_text(DRIVER)
-        subprocess.run(["rustc", "--edition=2024", "-F", "unsafe_code", "main.rs", "-o", "run"],
-                       cwd=root, check=True, timeout=30)
+        subprocess.run(["rustc", "--edition=2024", "-F", "unsafe_code", root / "main.rs", "-o", root / "run"],
+                       cwd=ROOT, check=True, timeout=30)
         inputs = "".join(f"{now} {ran} {age} {'-' if anchor is None else anchor}\n"
                          for now, ran, age, anchor, _ in windows)
         result = subprocess.run([root / "run"], input=inputs, text=True, capture_output=True,
