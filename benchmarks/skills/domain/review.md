@@ -24,3 +24,9 @@ python3 -IB benchmarks/skills/domain/history.py
 ```
 
 The pair covers one purposively selected task with one attempt per condition. It measures a small implementation and proposed interface decisions. It does not measure accepted repository patches, native interactive debugging or downstream shipping outcomes. No comparative token, spending, elapsed-time or rework conclusion follows from these two artifacts.
+
+## Assignment and interpretation
+
+After the grader recorded the blind scores at `4d4a6efe`, the controller disclosed that A was ordinary execution and B received the complete Rust engineering and software architecture entry points inline. The controller randomly assigned conditions before dispatching A. Both participants received the same task in fresh OpenAI conversations with tools disabled. They could read the supplied text but could neither inspect the repository nor follow links to references. The controller offered neither a repair turn nor feedback. Per-participant model version, token use, elapsed time and cost were not recorded.
+
+The observed difference in accepted artifacts is zero (0/1 in each condition). Ordinary and guided execution missed the same numerical and compatibility cases. The concrete ownership proposal in B makes that error easier to locate; neither answer demonstrated the full boundary. The task says older receipts may lack the field but does not specify the mixed-version retry rule explicitly. The grade uses the actual historical contract. The task also only hints at the ordering of capping and validation. Agents working in a repository can investigate both rules in source. This closed-book pair cannot distinguish a lack of domain expertise from a lack of access to that evidence. It provides no basis for mandatory skill loading or a population-level estimate.
