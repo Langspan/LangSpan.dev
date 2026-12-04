@@ -8,7 +8,10 @@ Refs [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md),
 [#886](https://github.com/Langspan/LangSpan.dev/issues/886),
 [#887](https://github.com/Langspan/LangSpan.dev/issues/887) and
 [#1153](https://github.com/Langspan/LangSpan.dev/issues/1153). This plan
-records the adopted design. Each implementation slice needs its own evidence. Every number comes from this
+records the adopted design. The owner's P0 amendment caps every warm trunk gate at 60 seconds and
+requires a full run for each pushed tree. The earlier estimates and proposed
+test selection below are historical. [Implemented scope and measurements](../adr/0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit)
+Every number comes from this
 repository's landings on the night of 3 to 4 December 2026 on the owner's
 machine, or from measurement builds made that morning. Section 9 says how to
 reproduce them.

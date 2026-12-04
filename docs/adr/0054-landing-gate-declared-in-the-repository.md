@@ -8,14 +8,15 @@ Implementation decision, 28 November 2026
 exact trees, the push turn) and
 [ADR 0046](0046-shared-checkout-by-default.md) (the shared checkout).
 
-**Amended 4 December 2026.** The owner adopted two gates for this repository. Tier
-1 checks the exact combined tree before the push to `trunk`. Tier 2 runs the full
-suite on that tree before promotion to `main`. Keep the current full landing gate
-until both boundaries and recovery pass an end-to-end check. The implementing issues cover
-tier selection and quarantine (#1184), dependency checks on either policy input
-and daily (#1183), Linux observation (#1188), base diagnostics (#1180) and
-base-owned gate code (#1153).
-[Fast landing plan](../plans/fast-landing-gate.md)
+**Amendment (4 December 2026, owner P0,
+[issue #1184](https://github.com/Langspan/LangSpan.dev/issues/1184)).**
+The repository declares a 60-second Tier 1 on the exact combined tree.
+This supersedes the requirement below to run every CI check and the full
+suite under the push turn. A failed Tier 1 step or timeout refuses the
+push. Every trunk push runs Tier 2 on GitHub. A red issue holds the line
+for an owner-directed revert through the same gate. Promotion pull
+requests require the full suite. The budget and measurements are in
+[ADR 0061](0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit).
 
 ## Context
 
@@ -110,16 +111,9 @@ verification to the promotion boundary.
   repository can keep build output outside this checkout through its own
   settings, such as `CARGO_TARGET_DIR` in the caller's environment.
   [Issue #1181](https://github.com/Langspan/LangSpan.dev/issues/1181)
-- This repository's gate, `scripts/land-gate.sh`, runs every check its CI
-  runs on a pull request as the workflow writes it, or lists why not, and
-  `tests/land_gate_ci.rs` fails when a workflow gains one it lacks. It runs
-  CI's full lane the way CI runs it
-  ([ADR 0061](0061-land-gate-matches-ci-full-lane.md)): `LANGSPAN_CHECK_LANE=build`
-  once, then parallel `shard` jobs with `time:K/6` and
-  `LANGSPAN_BENCH_DRY_RUNS=skip`, with a failed test tried twice more as
-  CI's full lane does. It is not only the fast lane a pull request gets: on
-  28 and 29 November 2026 tests only the full lane runs got past a
-  fast-lane gate and blocked every merge into `main`.
+- The 1 December gate ran the full CI build and six shards locally after
+  full-only failures escaped in November. The 4 December amendment moves
+  that coverage to trunk postsubmit and promotion.
 - **Closing what landed.** An integration branch is often not the default
   branch, where a host closes an issue on `Fixes #N`. An optional
   `close_issue` command, read and bounded like the gate and required to

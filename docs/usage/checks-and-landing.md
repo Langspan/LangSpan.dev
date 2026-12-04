@@ -203,8 +203,24 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 `.langspan/land.json`:
 
 ```json
-{"version": 1, "onto": "trunk", "gate": ["sh", "scripts/land-gate.sh"]}
+{"version": 1, "onto": "trunk", "gate": ["sh", "scripts/land-gate.sh", "tier1"], "timeout_s": 60}
 ```
+
+In this repository, Tier 1 checks content, generated docs, engineering
+knowledge, fixed sleeps and ratchets. Workflow changes also run actionlint.
+Rust changes run format and `cargo check` for the changed packages.
+Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
+Point `LANGSPAN_GATE_TARGET_DIR` at a persistent build directory outside
+the checkout to keep the build warm.
+
+Every push to `trunk` starts the full Linux lane on GitHub. A failed run
+opens or updates one issue labelled `trunk-red` with the commit, run and
+reported test failures. Hold landings and promotion while that issue is
+open. The owner decides the revert, lands it through Tier 1 and closes the
+issue after Tier 2 passes on the repaired tip. Check any outstanding
+auto-merge request during the hold. The CLI guard is tracked in
+[#1269](https://github.com/Langspan/LangSpan.dev/issues/1269).
+Promotion pull requests still run the full suite before merge.
 
 | Key | Meaning |
 | --- | --- |
