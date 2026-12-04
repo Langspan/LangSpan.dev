@@ -1407,6 +1407,7 @@ fn store_records_and_replays_each_command_by_its_route() {
         "dashboard",
         "status_line",
         "task_list",
+        "swarm_get",
         "remote_outbox",
         "check_status",
         "flaky_tests",
