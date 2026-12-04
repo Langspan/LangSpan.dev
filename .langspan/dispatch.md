@@ -1,5 +1,7 @@
 Resolve issue #{issue} in {repo} (`gh issue view {issue} -R {repo} --comments`). The outcome: the issue's goal is met and proven by real tests (no mocks), and its commits are landed. You decide the steps. Check what the integration branch already has first, since part of it may be done.
 
+Share the checkout and build cache. Create a separate worktree or build folder only for isolation. Remove yours once its work has landed and the tree is clean. Keep concurrent heavy builds to about one per three cores at most. Stop adding agents when load exceeds the core count or the coordinator slows.
+
 An earlier session may have left uncommitted work for this issue in this checkout (`langspan status --all`, `git diff`). If so, continue from it: take that session's lines with `langspan commit --mine --adopt SESSION`, and never take lines that belong to other work.
 
 If the issue's acceptance or evidence asks for a real-host run, do it on the agents' own sign-in, never the owner's, and never auto-approve a prompt by any mechanism. Record it under `docs/evidence/` as other issues did, and run live tests through `tests/live` with both the real-host and the unit tests passing.

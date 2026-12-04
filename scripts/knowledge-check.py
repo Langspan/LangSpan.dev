@@ -53,7 +53,7 @@ REQUIRED = (
     + [f"DES-{n:03}" for n in range(1, 21)]
     + [f"REV-{n:03}" for n in range(1, 10)]
     + [f"TUI-{n:03}" for n in range(1, 7)]
-    + [f"PAR-{n:03}" for n in range(1, 14)]
+    + [f"PAR-{n:03}" for n in range(1, 17)]
     + ["STO-001"]
 )
 PLAYBOOKS = [

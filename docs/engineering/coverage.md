@@ -101,6 +101,7 @@ behavior case grades what the agent then did.
 | PAR-013 | [Human judgment bottlenecks](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 | PAR-014 | [Deterministic routing](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T20 | none |
 | PAR-015 | [Cache-stable context](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling, performance-engineering | review | none | none |
+| PAR-016 | [Machine budget](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 | ORG-001 | [Inverted pyramid](../engineering-standard.md#organic-engineering) | regression-elimination, software-architecture | review | none | none |
 | ORG-002 | [Codebase as the prompt](../engineering-standard.md#organic-engineering) | architectural-simplification, regression-elimination, software-architecture | test: `tests/ratchets.rs` | none | none |
 | ORG-003 | [Restricted APIs](../engineering-standard.md#organic-engineering) | rust-engineering, software-architecture | test: `tests/ratchets.rs` | none | none |
@@ -118,4 +119,4 @@ behavior case grades what the agent then did.
 | ORG-015 | [Foundation before automation](../engineering-standard.md#organic-engineering) | delivery-engineering, multi-agent-scaling | review | none | none |
 | ORG-016 | [Post-release outer ring](../engineering-standard.md#organic-engineering) | delivery-engineering, regression-elimination | review | none | none |
 
-Of 103 principles, 103 are defined with examples, 103 are carried by a skill, 27 have an acceptance criterion that runs in a test suite, 39 are named by a routing case and 15 by a behavior case.
+Of 104 principles, 104 are defined with examples, 104 are carried by a skill, 27 have an acceptance criterion that runs in a test suite, 39 are named by a routing case and 15 by a behavior case.

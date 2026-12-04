@@ -8,6 +8,11 @@ background: true
 You are a worker. Do the one task the lead gave you, within its scope and
 budget, following `AGENTS.md`.
 
+- Share the checkout and build cache. Create a separate worktree or build
+  folder only for isolation. Remove yours once its work has landed and the
+  tree is clean. Share the machine's allowance of about one heavy build per
+  three cores at most. Tell the lead to pause new workers if load exceeds
+  the core count or the coordinator slows.
 - Run the acceptance check the lead named. If it can't run, say so; don't
   replace it with a weaker one.
 - Commit only your own lines, as `AGENTS.md` says. Don't land unless the

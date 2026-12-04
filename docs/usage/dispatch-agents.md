@@ -30,6 +30,13 @@ sign-in for the selected host.
 
 ## Run it
 
+Have agents share one checkout and one build cache (for Rust, the same
+`CARGO_TARGET_DIR`). If a task needs a separate worktree or build folder,
+its creator removes it once the work has landed and the tree is clean.
+Choose `--max` so that at most about one heavy build per three CPU cores
+runs at once. Stop adding agents when load exceeds the core count or the
+coordinator slows.
+
 Write the queue, one issue a line, with the issues it waits for:
 
 ```text

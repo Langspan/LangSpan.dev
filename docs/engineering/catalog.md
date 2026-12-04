@@ -222,6 +222,7 @@ and name its replacement. The source column refers to the
 | PAR-013 | Human judgment bottlenecks | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-008 |
 | PAR-014 | Deterministic routing | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-009 |
 | PAR-015 | Cache-stable context | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-011 |
+| PAR-016 | Machine budget | [engineering standard](../engineering-standard.md#multi-agent-execution), [EXE-012](../engineering-standard.md#every-failure-leaves-a-permanent-defense). Enforcement pending in [#1249](https://github.com/Langspan/LangSpan.dev/issues/1249). | REPO-005 |
 | ORG-001 | Inverted pyramid | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
 | ORG-002 | Codebase as the prompt | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
 | ORG-003 | Restricted APIs | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |

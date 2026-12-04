@@ -11,6 +11,10 @@ the commits with the fetched target, and checks the resulting tree with the
 gate in `.langspan/land.json`. A separate `integrate check` is unnecessary.
 Read the landing result to confirm what reached the remote.
 
+If isolation required a separate worktree or build folder, its creator
+removes it after all its work has landed and the tree is clean. Keep the
+shared checkout and build cache.
+
 With `"promote": true` in `land.json`, the landing starts a background
 follower and prints its log path. The log ends with the follower's JSON,
 whose `stopped` gives the reason it stopped and `next` the next step. Your next
