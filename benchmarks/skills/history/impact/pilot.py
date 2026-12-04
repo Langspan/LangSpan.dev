@@ -32,10 +32,17 @@ def enroll(calibrations):
         raise ValueError("missing protected negative control")
 
 
-def run(study, calibrations):
+def run(study, calibrations, first_block=None):
     if not __debug__:
         raise ValueError("qualification assertions required")
     enroll(calibrations)
+    if first_block is not None:
+        prior = [json.loads(line) for line in first_block.read_text().splitlines()]
+        if ({(r["block"],r["arm"]) for r in prior} != {(1,"ordinary-impact"),(1,"consumer-evidence")}
+                or len(prior)!=2 or any(should_stop(r) for r in prior)):
+            raise ValueError("the first matched block did not meet continuation criteria")
+        if sum(p["usd"] for r in prior for p in r["phases"])+1.20>2.40:
+            raise ValueError("second block exceeds remaining authorized spend")
     study.mkdir(mode=0o700)
     evidence = (HERE/"preedit-cue.txt").read_text().strip()
     arms = ["ordinary-impact","consumer-evidence"]
@@ -45,12 +52,14 @@ def run(study, calibrations):
         if summary["passed"] is not None and set(summary["checks"])!={"expiry","restart"}:
             raise ValueError("unexpected public contract")
         return summary
-    order = 0
-    for block in (1,2):
+    order = 0 if first_block is None else 2
+    if first_block is not None:
+        arms.reverse()
+    for block in ((1,) if first_block is None else (2,)):
         for arm in arms:
             order += 1
             row = task_cell(study,arm,block,order,foreground_only=True,consumer_check=public,
-                           consumer_cue=evidence if arm=="consumer-evidence" else "")
+                           consumer_cue=evidence if arm=="consumer-evidence" else "", scratch_unix=block==2)
             cell = study/row["run_id"]
             # Persist the actual host outcome before starting any independent rebuild.
             (cell/"attempt.json").write_text(json.dumps(row))
@@ -65,19 +74,23 @@ def run(study, calibrations):
                 out.write(json.dumps(row,sort_keys=True)+"\n")
             print(row["run_id"],row["submitted"],row["final_grade"],row["lifecycle"]["passed"],
                   row["eligible_before_source_review"],flush=True)
-            if (row["violations"] or not row["tool_inventory_verified"] or row["final_grade"] is None
-                    or row["lifecycle"]["passed"] is None or
-                    (row["proposal_check"] is not None and row["proposal_check"]["passed"] is None) or
-                    any(p["tokens"] is None or p["usd"] is None for p in row["phases"])):
+            if should_stop(row):
                 print("Enrollment stopped under the frozen host, resource and oracle rules.",flush=True)
                 return
-        arms.reverse()
+
+
+def should_stop(row):
+    return (bool(row["violations"]) or not row["tool_inventory_verified"] or row["final_grade"] is None
+            or row["lifecycle"]["passed"] is None or
+            (row["proposal_check"] is not None and row["proposal_check"]["passed"] is None) or
+            any(p["tokens"] is None or p["usd"] is None for p in row["phases"]))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("private_directory",type=Path)
     parser.add_argument("calibrations",type=Path)
+    parser.add_argument("--second-block-after",type=Path,help="qualified first-block native results ledger")
     args = parser.parse_args()
     os.umask(0o077)
-    run(args.private_directory.resolve(),args.calibrations)
+    run(args.private_directory.resolve(),args.calibrations,args.second_block_after)
