@@ -196,14 +196,30 @@ async fn doctor_matches_the_cli_and_writes_nothing() {
     );
 
     let before = digest(&home.0, &home.state());
-    let expected = cli_doctor(&home);
-    let call = CallToolRequestParams::new("langspan_doctor")
-        .with_arguments(json!({}).as_object().expect("object").clone());
-    let result = timeout(DEADLINE, client.call_tool(call))
-        .await
-        .expect("call timed out")
-        .expect("call failed");
-    let value = result.structured_content.expect("structured result");
+    // The coordinator records events in the background after it starts,
+    // such as the hosts its first check finds without hooks, and the
+    // doctor counts the event log. So the CLI's answer is taken before and
+    // after the MCP call, and compared only when the two agree: the state
+    // the MCP doctor read did not change between them.
+    let started = Instant::now();
+    let (value, expected) = loop {
+        let expected = cli_doctor(&home);
+        let call = CallToolRequestParams::new("langspan_doctor")
+            .with_arguments(json!({}).as_object().expect("object").clone());
+        let result = timeout(DEADLINE, client.call_tool(call))
+            .await
+            .expect("call timed out")
+            .expect("call failed");
+        let value = result.structured_content.expect("structured result");
+        let after = cli_doctor(&home);
+        if after == expected {
+            break (value, expected);
+        }
+        assert!(
+            started.elapsed() < DEADLINE,
+            "the coordinator's state kept changing around the MCP doctor: {expected} then {after}"
+        );
+    };
 
     assert_eq!(value["problems"], expected["problems"], "{value}");
     assert_eq!(value["findings"], expected["findings"], "{value}");
