@@ -3,6 +3,7 @@
 use super::attribution::{Owner, Reading, file_owners, is_own, lines_of};
 use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, untracked};
 use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
+use super::commit_notice::notify_writers;
 use super::reverts::{self, Revert};
 use super::status_mine::{current_head, private_name};
 use crate::journal::{self, Entry};
@@ -28,9 +29,33 @@ pub struct Refusal {
     pub path: String,
     pub lines: String,
     pub reason: String,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) sessions: BTreeSet<String>,
 }
 
 impl Refusal {
+    fn named(file: &FileDiff, owners: &[Owner], whole: bool, sessions: BTreeSet<String>) -> Self {
+        let overlaps: Vec<_> = owners
+            .iter()
+            .zip(&file.hunks)
+            .filter(|(owner, _)| **owner != Owner::Own)
+            .map(|(_, hunk)| lines_of(hunk))
+            .collect();
+        Self {
+            path: file.path.clone(),
+            lines: if overlaps.is_empty() || whole {
+                "the whole file".into()
+            } else {
+                overlaps.join(", ")
+            },
+            reason: format!(
+                "you named it, but another session ({}) has uncommitted changes in it",
+                sessions.iter().cloned().collect::<Vec<_>>().join(", ")
+            ),
+            sessions,
+        }
+    }
+
     fn line(&self) -> String {
         format!("  {} ({}): {}", self.path, self.lines, self.reason)
     }
@@ -73,6 +98,12 @@ pub struct MineReport {
 }
 
 impl MineReport {
+    fn failure(&self, why: String) -> crate::Error {
+        let mut lines = vec![why];
+        lines.extend(self.refused.iter().map(Refusal::line));
+        lines.join("\n").into()
+    }
+
     pub fn exit_code(&self) -> u8 {
         match self.result {
             "refused" => 1,
@@ -95,8 +126,6 @@ impl MineReport {
                 ));
                 if !self.refused.is_empty() {
                     out.push("Left out, because LangSpan could not tell whose they are:".into());
-                    out.extend(self.refused.iter().map(Refusal::line));
-                    out.push(COMMIT_YOURSELF.into());
                 }
             }
             "nothing_to_commit" => out.push(format!(
@@ -112,9 +141,11 @@ impl MineReport {
                 out.push(
                     "LangSpan could not tell whose these changes are, so nothing was committed and nothing was staged:".into(),
                 );
-                out.extend(self.refused.iter().map(Refusal::line));
-                out.push(COMMIT_YOURSELF.into());
             }
+        }
+        out.extend(self.refused.iter().map(Refusal::line));
+        if !self.refused.is_empty() && self.refused.iter().all(|r| r.sessions.is_empty()) {
+            out.push(COMMIT_YOURSELF.into());
         }
         if !self.claimed.is_empty() {
             out.push(format!(
@@ -268,7 +299,11 @@ fn plan(
         let named = reading
             .named
             .is_some_and(|named| named.contains(&file.path));
-        if named && owners.iter().any(|owner| *owner != Owner::Own) {
+        let separable = owners.contains(&Owner::Own)
+            && owners
+                .iter()
+                .all(|o| matches!(o, Owner::Own | Owner::Others(_)));
+        if named && !separable {
             let mut others: BTreeSet<String> =
                 attributed.foreign.iter().flatten().cloned().collect();
             for owner in &owners {
@@ -291,15 +326,9 @@ fn plan(
                 );
             }
             if !others.is_empty() {
-                let others: Vec<&str> = others.iter().map(String::as_str).collect();
-                planned.refused.push(Refusal {
-                    path: file.path.clone(),
-                    lines: "the lines not this session's".into(),
-                    reason: format!(
-                        "you named it, but another session ({}) has uncommitted changes in it, so lines no session's edits wrote there may be that session's; leave the file to it or ask the owner",
-                        others.join(", ")
-                    ),
-                });
+                planned
+                    .refused
+                    .push(Refusal::named(&file, &owners, attributed.whole, others));
                 continue;
             }
             let lines = claims.get(file.path.as_str());
@@ -327,6 +356,7 @@ fn plan(
                         ),
                         _ => (*reason).into(),
                     },
+                    sessions: attributed.foreign.get(index).cloned().unwrap_or_default(),
                 }),
             }
         }
@@ -350,6 +380,7 @@ fn plan(
                 path: file.path.clone(),
                 lines: "the whole file".into(),
                 reason: ONLY_WHOLE.into(),
+                sessions: others,
             });
             continue;
         }
@@ -1046,6 +1077,26 @@ pub(crate) fn no_operation_under_way(git_dir: &Path) -> Result<(), crate::Error>
     Ok(())
 }
 
+fn changed_files(
+    root: &Path,
+    head: &str,
+    named: &BTreeSet<String>,
+    deadline: Instant,
+) -> Result<Vec<FileDiff>, crate::Error> {
+    let mut files = diff(root, &[head], &[], deadline)?;
+    files.extend(untracked(root, root, &[], deadline)?);
+    if !named.is_empty() {
+        files.retain(|file| named.contains(&file.path));
+        let changed: BTreeSet<&String> = files.iter().map(|file| &file.path).collect();
+        if let Some(path) = named.iter().find(|path| !changed.contains(path)) {
+            return Err(format!(
+                "{path} has no uncommitted change; name only changed files (`git status` lists them)"
+            ).into());
+        }
+    }
+    Ok(files)
+}
+
 /// Commit only `session_id`'s changes in the checkout at `root`. With
 /// `names` (relative to `root`), only those files' changes, and lines no
 /// session wrote in them as this session's where no other session has
@@ -1053,7 +1104,7 @@ pub(crate) fn no_operation_under_way(git_dir: &Path) -> Result<(), crate::Error>
 pub fn commit_mine(
     state_dir: &Path,
     root: &Path,
-    session_id: &str,
+    (session_id, sender_source): (&str, &str),
     message: &str,
     names: &[String],
 ) -> Result<MineReport, crate::Error> {
@@ -1072,18 +1123,7 @@ pub fn commit_mine(
     // changes are planned again on top of the commit that moved it.
     let mut moved = false;
     let (report, commit, taken) = loop {
-        let mut files = diff(&root, &[&head], &[], deadline)?;
-        files.extend(untracked(&root, &root, &[], deadline)?);
-        if !named.is_empty() {
-            files.retain(|file| named.contains(&file.path));
-            let changed: BTreeSet<&String> = files.iter().map(|file| &file.path).collect();
-            if let Some(path) = named.iter().find(|path| !changed.contains(path)) {
-                return Err(format!(
-                    "{path} has no uncommitted change; name only changed files (`git status` lists them)"
-                )
-                .into());
-            }
-        }
+        let files = changed_files(&root, &head, &named, deadline)?;
         let reading = Reading {
             deadline,
             made: None,
@@ -1103,14 +1143,21 @@ pub fn commit_mine(
             index: None,
             moved,
         };
-        // What it cannot attribute is left out; the rest is committed.
-        if !report.refused.is_empty() && planned.staged.is_empty() {
-            report.paths.clear();
-            report.claimed.clear();
-            return Ok(report);
-        }
+        notify_writers(
+            state_dir,
+            &root,
+            &head,
+            &entries,
+            &mut report,
+            sender_source,
+            deadline,
+        );
         if planned.staged.is_empty() {
-            report.result = "nothing_to_commit";
+            if report.refused.is_empty() {
+                report.result = "nothing_to_commit";
+            } else {
+                report.claimed.clear();
+            }
             return Ok(report);
         }
         match reverts::held(state_dir, &root, session_id, &planned.staged, deadline) {
@@ -1136,12 +1183,12 @@ pub fn commit_mine(
                 head = current_head(&root, deadline)?;
             }
             Err(Attempt::Moved) => {
-                return Err("HEAD moved twice while the commit was being made; nothing was committed. Run the command again".into());
+                return Err(report.failure("HEAD moved twice while the commit was being made; nothing was committed. Run the command again".into()));
             }
             Err(Attempt::Failed(error)) => {
-                return Err(
-                    format!("{error}; nothing was committed, and the index is as it was").into(),
-                );
+                return Err(report.failure(format!(
+                    "{error}; nothing was committed, and the index is as it was"
+                )));
             }
         }
     };

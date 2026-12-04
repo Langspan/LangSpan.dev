@@ -1,0 +1,118 @@
+use super::attribution::is_own;
+use super::commit::{live_in, workspace_at};
+use super::commit_mine::MineReport;
+use crate::protocol::Request;
+use langspan_core::{Command, Outcome};
+use std::{collections::BTreeSet, path::Path, time::Instant};
+
+pub(super) fn notify_writers(
+    state_dir: &Path,
+    root: &Path,
+    head: &str,
+    entries: &[crate::journal::Entry],
+    report: &mut MineReport,
+    sender_source: &str,
+    deadline: Instant,
+) {
+    let writers: BTreeSet<_> = report
+        .refused
+        .iter()
+        .flat_map(|r| r.sessions.iter().cloned())
+        .collect();
+    if writers.is_empty() {
+        return;
+    }
+    let recipients = workspace_at(state_dir, root, deadline).and_then(|id| {
+        let workspace = id.ok_or("checkout has no registered workspace")?;
+        let live = live_in(state_dir, &workspace, deadline)?;
+        Ok((workspace, live))
+    });
+    for writer in writers {
+        let affected: Vec<_> = report
+            .refused
+            .iter_mut()
+            .filter(|r| r.sessions.contains(&writer))
+            .collect();
+        let outcome = match &recipients {
+            Err(error) => format!("Could not queue a notice for {writer}: {error}."),
+            Ok((workspace, live)) => {
+                let recipient = live
+                    .iter()
+                    .filter(|s| is_own(s, &writer))
+                    .max_by_key(|s| s.len());
+                if let Some(to) = recipient {
+                    let locations: Vec<_> = affected
+                        .iter()
+                        .map(|r| format!("{:?} ({})", r.path, r.lines))
+                        .collect();
+                    let paths: BTreeSet<_> = affected.iter().map(|r| r.path.as_str()).collect();
+                    let latest = entries
+                        .iter()
+                        .filter(|e| paths.contains(e.path.as_str()))
+                        .map(|e| e.at_ms)
+                        .max()
+                        .unwrap_or_default();
+                    match queue_notice(
+                        state_dir,
+                        workspace,
+                        &format!("{head}:{latest}"),
+                        (&report.session_id, sender_source),
+                        to,
+                        &locations,
+                        deadline,
+                    ) {
+                        Ok(()) => format!("LangSpan recorded a notice for {to}."),
+                        Err(error) => format!("Could not queue a notice for {to}: {error}."),
+                    }
+                } else {
+                    format!("{writer} has no live session here.")
+                }
+            }
+        };
+        for refusal in affected {
+            refusal.reason.push_str(&format!(". {outcome} If you continue the work after that session ends, run `langspan adopt -- {writer}` and retry the commit."));
+        }
+    }
+}
+
+fn queue_notice(
+    state_dir: &Path,
+    workspace: &str,
+    revision: &str,
+    (from, sender_source): (&str, &str),
+    to: &str,
+    locations: &[String],
+    deadline: Instant,
+) -> Result<(), crate::Error> {
+    let locations = locations.join(", ");
+    let id = crate::ids::wire_id(
+        "commit-overlap",
+        &[workspace, revision, from, sender_source, to, &locations],
+    );
+    let recovery = format!(
+        "If you continue the work after the writer ends, run `langspan adopt -- {from}` and retry the commit."
+    );
+    let prefix = format!("commit --mine left changes uncommitted in {locations}.");
+    let available = langspan_core::MESSAGE_BYTES
+        .checked_sub(recovery.len() + 1)
+        .ok_or("session ID is too long for a commit notice")?;
+    let prefix = crate::text::clean(&prefix, available);
+    let command = Command::SendMessage {
+        workspace_id: workspace.into(),
+        from: Some(from.into()),
+        to: Some(to.into()),
+        text: format!("{prefix} {recovery}"),
+        paths: Vec::new(),
+        to_paths: Vec::new(),
+        to_symbol: None,
+        sender_source: Some(sender_source.into()),
+        remote: false,
+        now: false,
+    };
+    let reply = crate::client::call_until(state_dir, &Request::new(id, command), deadline)?;
+    match reply.outcome {
+        Outcome::MessageSent { .. } => Ok(()),
+        Outcome::Error { message, .. } => Err(message.into()),
+        _ => Err("coordinator did not confirm the message".into()),
+    }
+}

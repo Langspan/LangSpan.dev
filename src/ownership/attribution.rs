@@ -774,6 +774,15 @@ pub(super) fn file_owners(
             (owner, _) => owner,
         };
         let mut theirs = foreign_sessions(me, hunk, path);
+        if matches!(owner, Owner::Unknown(_)) {
+            theirs.extend(
+                hunk_claims(hunk, path)
+                    .flatten()
+                    .flatten()
+                    .filter(|id| !is_own(me, id))
+                    .map(|id| (*id).to_owned()),
+            );
+        }
         if !unseen.is_empty() {
             owner = match owner {
                 Owner::Own => match copies

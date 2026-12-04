@@ -398,10 +398,13 @@ LangSpan code at all. Tests: `tests/commit_revert.rs`, and on Claude Code
   So is a file a session's own command generated while another session's
   command ran (ADR 0011 cannot tell the two apart). Naming such files,
   `commit --mine -m MSG PATH...` (MCP `paths`), commits only them and takes
-  their lines no session wrote as this session's, listed as `claimed`; a
-  named file in which another session has uncommitted changes is refused,
-  naming that session, and a hunk whose owner is not known is refused as
-  before (issue #685). Naming is the agent's word that the file is its
+  their lines no session wrote as this session's, listed as `claimed`.
+  When another session also edited a named tracked file, the same hunk
+  attribution applies as when the path is omitted if every hunk is known
+  and this session owns at least one (#1177). Otherwise the named file
+  stays uncommitted (#685). For overlaps the refusal names the peer and
+  offers adoption after it ends. A local message reaches the live peer
+  through the existing briefing delivery. Naming is the agent's word that the file is its
   own; it is not checked against what its commands wrote. The alternative,
   crediting a command with every file created while it ran that no other
   live session touched, was not taken: an overlapping command of another

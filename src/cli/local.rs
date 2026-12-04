@@ -63,6 +63,11 @@ fn commit_mine(
     let adopt = options.remove("--adopt");
     let same_task = options.remove("--same-task").is_some();
     no_unused_options(options)?;
+    let sender_source = if session.is_some() {
+        "given"
+    } else {
+        "shell_hook"
+    };
     let session = resolve_session(state_dir, &root, session)?;
     // Issue #729: an ended session's lines are made this session's first.
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -82,7 +87,13 @@ fn commit_mine(
             state_dir, &root, &session, deadline,
         )?);
     }
-    let report = langspan::commit::commit_mine(state_dir, &root, &session, &message, &paths)?;
+    let report = langspan::commit::commit_mine(
+        state_dir,
+        &root,
+        (&session, sender_source),
+        &message,
+        &paths,
+    )?;
     if json {
         let mut value = serde_json::to_value(&report)?;
         if !adopted.is_empty()
