@@ -21,7 +21,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
-| `--request-id ID` | Identifies a coordinator mutation. Swarm start and stop supply their own IDs. For a task change, pass a fresh ID and reuse it with the identical command if you need to retry. |
+| `--request-id ID` | Required by every command that changes state, except `swarm start` and `swarm stop`, which supply their own. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
 | Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall`, `land` and `refactor`, show the change and write it only with `--apply`. |
 
 ## Environment variables

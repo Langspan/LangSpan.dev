@@ -715,10 +715,10 @@ A hook or `mcp` that finds no coordinator, where no login service is installed f
 its state directory, starts `langspan daemon` in the background and logs it to
 daemon.log in the state directory. LANGSPAN_AUTOSTART=off turns that off.
 
-Every coordinator mutation needs a request ID. Swarm start and stop supply their
-own. For task changes, pass --request-id ID. Retry the identical ID and command after
-an unknown outcome; a new operation needs a new ID. Old grants never become fresh
-on retry. Admission is cooperative and does not fence filesystem writes.
+Every mutation requires --request-id ID, except swarm start and stop, which
+supply their own. Retry the identical ID and command after an unknown outcome;
+a new operation needs a new ID. Old grants never become fresh on retry.
+Admission is cooperative and does not fence filesystem writes.
 
 State directory: --state-dir, then LANGSPAN_STATE_DIR, then XDG_STATE_HOME/langspan
 or $HOME/.local/state/langspan. Optional owner-only config.json in that directory.
