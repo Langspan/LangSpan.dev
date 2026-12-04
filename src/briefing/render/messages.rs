@@ -1,6 +1,40 @@
 //! Render the messages that can be confirmed after the output write.
 use super::*;
 
+/// The line telling a session to disregard a message it received and that
+/// was since withdrawn. The quoted text is the message's first bytes.
+fn retracted_line(retracted: &langspan_core::RetractedMessage) -> String {
+    let text = clean(&retracted.text, langspan_core::RETRACTED_TEXT_BYTES);
+    let line = match &retracted.from {
+        Some(session) => format!(
+            "- Session {} withdrew its message {:?}",
+            clean(session, 128),
+            if retracted.cut {
+                format!("{text}...")
+            } else {
+                text
+            }
+        ),
+        None => format!(
+            "- The owner withdrew the message {:?}",
+            if retracted.cut {
+                format!("{text}...")
+            } else {
+                text
+            }
+        ),
+    };
+    let first = if retracted.cut {
+        format!(" (first {} bytes)", langspan_core::RETRACTED_TEXT_BYTES)
+    } else {
+        String::new()
+    };
+    truncate(
+        &format!("{line}{first}: disregard it."),
+        langspan_core::MESSAGE_LINE_LIMIT,
+    )
+}
+
 pub(super) fn place(
     briefing: &langspan_core::Briefing,
     placed: &mut langspan_core::Briefing,

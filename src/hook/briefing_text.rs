@@ -344,6 +344,8 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         trail: None,
         recent: None,
         reserved: Vec::new(),
+        tasks: Vec::new(),
+        omitted_tasks: 0,
     }
 }
 

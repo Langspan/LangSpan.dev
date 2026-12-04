@@ -187,6 +187,130 @@ fn replay_refuses_forged_changes_atomically() {
     }
 }
 
+#[test]
+fn member_briefings_carry_owned_tasks_and_rejoins_add_open_tasks_under_the_cap() {
+    let mut state = setup();
+    let outside = "claude-code.outside";
+    assert_eq!(
+        send(
+            &mut state,
+            json!({"op":"session_register","session_id":outside,"workspace_id":"w"})
+        )
+        .1,
+        1
+    );
+    // t1: claimed by LEAD; t2: blocked by LEAD; t3: verified by LEAD;
+    // t4: done by LEAD (excluded); t5: claimed by WORKER (excluded for LEAD);
+    // t6..=t13: 8 open tasks (shown only on start/rejoin, capped at 8 total).
+    for n in 1..=13 {
+        assert_eq!(send(&mut state, add(LEAD, &format!("task {n}"))).1, 1);
+    }
+    let act = |state: &mut State, by: &str, id: &str, action: &str, extra: Value| {
+        let mut cmd = json!({"op":"task_update","session_id":by,"task_id":id,"action":action});
+        if let Some(obj) = extra.as_object() {
+            for (k, v) in obj {
+                cmd[k] = v.clone();
+            }
+        }
+        assert_eq!(send(state, cmd).1, 1);
+    };
+    act(&mut state, LEAD, "t1", "claim", json!({}));
+    act(&mut state, LEAD, "t2", "claim", json!({}));
+    act(&mut state, LEAD, "t2", "block", json!({"reason":"waiting"}));
+    act(&mut state, LEAD, "t3", "claim", json!({}));
+    act(&mut state, LEAD, "t3", "verify", json!({"evidence":"ok"}));
+    act(&mut state, LEAD, "t4", "claim", json!({}));
+    act(&mut state, LEAD, "t4", "verify", json!({"evidence":"ok"}));
+    act(&mut state, LEAD, "t4", "done", json!({}));
+    act(&mut state, WORKER, "t5", "claim", json!({}));
+
+    let task_ids = |outcome: &Value| -> Vec<String> {
+        outcome["briefing"]["tasks"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .map(|t| t["task_id"].as_str().unwrap().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    // A session outside the swarm sees no ledger tasks at all.
+    let (out, _) = send(
+        &mut state,
+        json!({"op":"brief","session_id":outside,"max_peers":4,"deliver":false,"recent":true}),
+    );
+    assert!(out["briefing"].get("tasks").is_none());
+    assert!(out["briefing"].get("omitted_tasks").is_none());
+
+    // Continuing turn (`recent: false, changes_only: true`): LEAD sees only its
+    // own unfinished tasks (t1, t2, t3), never done, worker-owned or open ones.
+    let prompt_brief = json!({
+        "op": "brief",
+        "session_id": LEAD,
+        "max_peers": 4,
+        "deliver": true,
+        "changes_only": true,
+    });
+    let (first, _) = send(&mut state, prompt_brief.clone());
+    assert_eq!(first["briefing"]["changed"], true);
+    assert_eq!(task_ids(&first), ["t1", "t2", "t3"]);
+    assert!(first["briefing"].get("omitted_tasks").is_none());
+
+    // An unchanged continuing turn does not repeat those tasks.
+    let (repeat, _) = send(&mut state, prompt_brief.clone());
+    assert_eq!(repeat["briefing"]["changed"], false);
+    assert!(repeat["briefing"].get("tasks").is_none());
+
+    // Changing one owned task makes it news again.
+    act(&mut state, LEAD, "t2", "claim", json!({}));
+    let (changed, _) = send(&mut state, prompt_brief.clone());
+    assert_eq!(changed["briefing"]["changed"], true);
+    assert_eq!(task_ids(&changed), ["t2"]);
+
+    // Rejoining after a restart (`recent: true, changes_only: false`, across a
+    // daemon boot generation) returns owned unfinished tasks first, then open
+    // tasks, capped at 8 with the rest counted in `omitted_tasks`.
+    apply(&mut state, &langspan_core::Event::Booted { generation: 2 }).unwrap();
+    assert_eq!(
+        send(
+            &mut state,
+            json!({"op":"session_register","session_id":LEAD,"workspace_id":"w"})
+        )
+        .1,
+        1
+    );
+    assert_eq!(
+        send(
+            &mut state,
+            json!({"op":"swarm_attach","session_id":LEAD,"swarm_id":"s"})
+        )
+        .1,
+        0
+    );
+    let (rejoin, _) = send(
+        &mut state,
+        json!({"op":"brief","session_id":LEAD,"max_peers":4,"deliver":true,"recent":true}),
+    );
+    assert_eq!(rejoin["briefing"]["changed"], true);
+    assert_eq!(
+        task_ids(&rejoin),
+        ["t1", "t2", "t3", "t6", "t7", "t8", "t9", "t10"]
+    );
+    assert_eq!(rejoin["briefing"]["omitted_tasks"], 3);
+
+    // Stopping the swarm removes ledger tasks from briefings.
+    assert_eq!(
+        send(&mut state, json!({"op":"swarm_stop","swarm_id":"s"})).1,
+        1
+    );
+    let (after_stop, _) = send(
+        &mut state,
+        json!({"op":"brief","session_id":LEAD,"max_peers":4,"deliver":false,"recent":true}),
+    );
+    assert!(after_stop["briefing"].get("tasks").is_none());
+}
+
 proptest! {
     #[test]
     fn commands_follow_the_table(steps in prop::collection::vec((0usize..3, 0usize..6), 0..64)) {

@@ -305,6 +305,12 @@ pub(crate) fn encode_chained(
             _ => {}
         }
     }
+    if !granted.has("task_ledger")
+        && let Outcome::Briefing { briefing } = &mut earlier.outcome
+    {
+        briefing.tasks.clear();
+        briefing.omitted_tasks = 0;
+    }
     let mut value = serde_json::to_value(&earlier)?;
     if !granted.has("wake")
         && let Some(state) = value

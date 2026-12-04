@@ -5,6 +5,8 @@ use crate::*;
 const MAX_TASKS: usize = 64;
 // Sixteen tasks fit a 64 KiB frame even if JSON escapes every text byte.
 const PAGE_SIZE: usize = 16;
+/// Maximum ledger tasks carried in one briefing; the rest are counted.
+pub(crate) const BRIEF_TASKS: usize = 8;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -25,6 +27,18 @@ pub enum TaskState {
     Blocked,
     Verified,
     Done,
+}
+
+impl TaskState {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Claimed => "claimed",
+            Self::Blocked => "blocked",
+            Self::Verified => "verified",
+            Self::Done => "done",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -303,4 +317,90 @@ pub(crate) fn apply_task(state: &mut State, event: &Event) -> Result<(), CoreErr
         _ => return Err(error("invalid_event", "Expected a task ledger event.")),
     }
     Ok(())
+}
+
+/// Tasks for a joined swarm member's briefing: its own unfinished tasks first,
+/// plus open tasks when starting or rejoining (`include_open`), capped at
+/// `BRIEF_TASKS` with the rest counted. Non-members, ended sessions and stopped
+/// swarms get none.
+pub(crate) fn brief_tasks(
+    state: &State,
+    session: &Session,
+    include_open: bool,
+) -> (Vec<LedgerTask>, u32) {
+    if session.headless
+        || state
+            .activity
+            .get(&session.session_id)
+            .is_some_and(|a| a.ended)
+    {
+        return (Vec::new(), 0);
+    }
+    let Some(swarm) = swarm::live_in(state, &session.workspace_id) else {
+        return (Vec::new(), 0);
+    };
+    let joined = swarm.members.iter().any(|m| {
+        m.state == SwarmMemberState::Joined && m.reservation.session_id == session.session_id
+    });
+    if !joined {
+        return (Vec::new(), 0);
+    }
+    let mut selected: Vec<LedgerTask> = swarm
+        .ledger
+        .iter()
+        .filter(|t| {
+            t.state != TaskState::Done && t.owner.as_deref() == Some(session.session_id.as_str())
+        })
+        .cloned()
+        .collect();
+    if include_open {
+        selected.extend(
+            swarm
+                .ledger
+                .iter()
+                .filter(|t| t.state == TaskState::Open)
+                .cloned(),
+        );
+    }
+    let omitted = selected.len().saturating_sub(BRIEF_TASKS);
+    selected.truncate(BRIEF_TASKS);
+    (selected, u32::try_from(omitted).unwrap_or(u32::MAX))
+}
+
+pub(crate) fn brief_tasks_signed(
+    state: &State,
+    session: &Session,
+    signature: &mut String,
+) -> (Vec<LedgerTask>, u32) {
+    let (tasks, omitted) = brief_tasks(state, session, false);
+    for task in &tasks {
+        signature.push_str(&format!(
+            "task|{}|{}|{}|{}|{}|{}\n",
+            task.task_id,
+            task.state.as_str(),
+            task.owner.as_deref().unwrap_or(""),
+            task.title,
+            task.reason.as_deref().unwrap_or(""),
+            task.evidence.as_deref().unwrap_or(""),
+        ));
+    }
+    (tasks, omitted)
+}
+
+pub(crate) fn task_key(task: &LedgerTask) -> u64 {
+    crate::briefing::item_key(&[
+        "task",
+        &task.task_id,
+        task.state.as_str(),
+        task.owner.as_deref().unwrap_or(""),
+        &task.title,
+        task.reason.as_deref().unwrap_or(""),
+        task.evidence.as_deref().unwrap_or(""),
+    ])
+}
+
+pub(crate) fn fill_rejoin_tasks(state: &State, session: &Session, briefing: &mut Briefing) {
+    let (tasks, omitted) = brief_tasks(state, session, true);
+    briefing.tasks = tasks;
+    briefing.omitted_tasks = omitted;
 }
