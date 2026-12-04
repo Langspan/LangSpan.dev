@@ -59,6 +59,10 @@ pub mod index_file;
 // shell
 pub mod shell;
 
+// tmux
+#[cfg(unix)]
+pub mod tmux;
+
 // install
 mod binary_version;
 pub mod guidance;

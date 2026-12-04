@@ -3222,10 +3222,19 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
             "python3 -m venv \"$RUNNER_TEMP/pytest\"",
             "-m pip install --disable-pip-version-check pytest==",
             "-m pytest --version",
+            "tmux -V",
         ] {
             assert!(job.contains(line), "the {id} job lacks {line}");
         }
     }
+    assert!(
+        job(&text, "linux-tests").contains("apt-get install -y --no-install-recommends tmux"),
+        "linux-tests does not install tmux"
+    );
+    assert!(
+        job(&text, "macos-tests").contains("brew install tmux"),
+        "macos-tests does not install tmux"
+    );
 }
 
 #[test]

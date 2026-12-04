@@ -784,31 +784,14 @@ fn run_bounded_stdout(command: &mut Command, setup: &Setup) -> Result<(bool, Str
         .root
         .canonicalize()
         .unwrap_or_else(|_| setup.root.clone());
-    command
-        .current_dir(&root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let (mut child, group) = crate::process::group::spawn(command)?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            group.kill()?;
-            child.wait()?;
-            return Ok((false, String::new()));
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
-    let mut bytes = [0u8; 512];
-    let n = child
-        .stdout
-        .take()
-        .map_or(0, |mut pipe| pipe.read(&mut bytes).unwrap_or(0));
-    let out = String::from_utf8_lossy(bytes.get(..n).unwrap_or_default()).into_owned();
-    Ok((status.success(), out))
+    command.current_dir(&root);
+    match crate::process::bounded::run(command, Duration::from_secs(15), 512, 0)? {
+        crate::process::bounded::BoundedOutput::Exited { status, stdout, .. } => Ok((
+            status.success(),
+            String::from_utf8_lossy(&stdout).into_owned(),
+        )),
+        crate::process::bounded::BoundedOutput::TimedOut => Ok((false, String::new())),
+    }
 }
 
 /// Probes inside the worker's effective Codex sandbox that the worker cannot
