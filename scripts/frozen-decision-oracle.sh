@@ -37,7 +37,9 @@ binary=$(jq -ers --arg source "$tree/$harness" '
 git diff --exit-code "$base" -- "$harness" "$vectors"
 
 for test in decisions_match_their_golden every_command_has_a_golden_decision; do
-  "$binary" --exact "$test" | tee "$scratch/result"
+  # The harness names the commands added since the base instead of failing on them.
+  LANGSPAN_FROZEN_DECISIONS_BASE=$base "$binary" --exact "$test" --nocapture |
+    tee "$scratch/result"
   # The Rust test runner exits successfully even when a filter or ignored test runs zero cases.
   grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$scratch/result"
 done
