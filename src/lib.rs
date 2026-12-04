@@ -122,6 +122,9 @@ mod wait;
 // refactor
 pub mod refactor;
 
+// swarm
+pub mod swarm;
+
 // Interface layer.
 
 // daemon

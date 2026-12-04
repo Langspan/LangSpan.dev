@@ -106,6 +106,7 @@ namespace	spool	application
 namespace	wait	application
 namespace	refactor	application
 namespace	dispatch	application
+namespace	swarm	application
 allow	auto_check	integrate
 allow	auto_check	landing
 allow	auto_check	test_output
