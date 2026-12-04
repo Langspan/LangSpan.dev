@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from phase_ledger import phase_metrics
+from phase_ledger import closure_metrics, phase_metrics
 
 from run import Observer, native_evidence, native_host
 from status_probe import counts_match
@@ -95,6 +95,14 @@ class TestObserver(unittest.TestCase):
                 self.assertEqual(counts_match(actual, expected, strict_count_types=True), strict)
         self.assertTrue(counts_match({}, {}, strict_count_types=True))
         self.assertFalse(counts_match({"s2":0}, {}, strict_count_types=True))
+
+    def test_terminal_receipt_and_exit_can_disagree(self):
+        start = event("system", subtype="task_started", task_id="a",task_type="local_bash",is_backgrounded=True)
+        details = closure_metrics([self.init,start,result(duration_ms=123)],{"failure":"time_limit"})
+        self.assertTrue(details["native_success_receipt"])
+        self.assertFalse(details["completed_under_controller"])
+        self.assertEqual(details["host_duration_ms"],123)
+        self.assertEqual(details["background_starts_without_terminal_notice"],1)
 
     def test_public_phase_projection(self):
         init = dict(self.init, model="claude-sonnet-5-5", claude_code_version="2.1.332")

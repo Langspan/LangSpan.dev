@@ -49,6 +49,24 @@ def phase_metrics(events):
     return metrics
 
 
+def closure_metrics(events, phase):
+    """Report receipt and clean process completion separately, retaining monitored Bash activity."""
+    root = events[0].get("session_id") if events else None
+    stream = [e for e in events if root and e.get("session_id") == root and not e.get("parent_tool_use_id")]
+    terminals = [e for e in stream if e.get("type") == "result"]
+    end = terminals[0] if len(terminals) == 1 and stream[-1] is terminals[0] else {}
+    starts = {e["task_id"]:e.get("is_backgrounded") for e in stream
+              if e.get("subtype") == "task_started" and e.get("task_type") == "local_bash" and e.get("task_id")}
+    finished = {e.get("task_id") for e in stream if e.get("subtype") == "task_notification"
+                and e.get("status") in ("completed","failed","stopped","cancelled","killed")}
+    return dict(native_success_receipt=end.get("subtype") == "success" and end.get("is_error") is False,
+                completed_under_controller=phase.get("failure") is None,
+                host_duration_ms=nonnegative_int(end.get("duration_ms")),
+                local_bash_starts=len(starts),
+                background_starts_without_terminal_notice=sum(
+                    background is True and task not in finished for task,background in starts.items()))
+
+
 def ledger(directory):
     for line in (directory / "results.jsonl").read_text().splitlines():
         row = json.loads(line)
@@ -57,7 +75,7 @@ def ledger(directory):
             raise ValueError("unrecognized qualified run ID")
         for i in range(len(row["phases"])):
             events = json.loads((directory / cell / f"events-{i}.json").read_text())
-            yield dict(run_id=cell, phase_index=i, **phase_metrics(events))
+            yield dict(run_id=cell, phase_index=i, **phase_metrics(events), **closure_metrics(events,row["phases"][i]))
 
 
 if __name__ == "__main__":
