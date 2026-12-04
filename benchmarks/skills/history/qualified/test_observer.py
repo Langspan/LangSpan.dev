@@ -1,5 +1,10 @@
 """Exercise the qualified runner's receipt and usage boundaries without a model."""
+from pathlib import Path
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from phase_ledger import phase_metrics
 
 from run import Observer, native_evidence, native_host
 
@@ -76,6 +81,23 @@ class TestObserver(unittest.TestCase):
         self.assertEqual(meter([self.init, result(subtype="error_max_turns")]), (22, .04, False))
         self.assertEqual(meter([self.init, result(), result()]), (None, None, False))
         self.assertEqual(meter([self.init, result(session_id="child")]), (None, None, False))
+
+    def test_public_phase_projection(self):
+        init = dict(self.init, model="claude-sonnet-5-5", claude_code_version="2.1.332")
+        observed = event("assistant", message={"model":"claude-sonnet-5-5","content":[]})
+        complete = result(num_turns=7, duration_api_ms=3812, terminal_reason="completed")
+        expected = dict(observed_host="claude-code", observed_host_version="2.1.332",
+                        configured_model="claude-sonnet-5-5", observed_models=["claude-sonnet-5-5"],
+                        actual_turns=7, duration_api_ms=3812, terminal_reason="completed")
+        self.assertEqual(phase_metrics([init, observed, complete]), expected)
+        for log in ([init,observed], [init,observed,complete,complete],
+                    [init,observed,result(session_id="child",num_turns=7)]):
+            self.assertIsNone(phase_metrics(log)["actual_turns"])
+        private_fields = phase_metrics([dict(init, model="sensitive",claude_code_version="sensitive"),
+                                       result(num_turns=True,duration_api_ms=-1,terminal_reason="sensitive")])
+        self.assertNotIn("sensitive",str(private_fields))
+        self.assertIsNone(private_fields["duration_api_ms"])
+        self.assertIsNone(private_fields["actual_turns"])
 
     def test_partial_native_message_counts_are_idempotent(self):
         m = {"id":"unique","content":[],"usage":result()["usage"]}
