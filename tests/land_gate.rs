@@ -657,6 +657,150 @@ fn the_gate_comes_from_the_integration_branch_not_from_the_commits_landed() {
 }
 
 #[test]
+fn base_scripts_and_their_delegates_decide_until_a_policy_change_lands() {
+    let w = World::new();
+    let work = w.work();
+    fs::create_dir(work.join("scripts")).unwrap();
+    fs::write(
+        work.join("gate.sh"),
+        r#"exec python3 -I -B "$(dirname "$0")/scripts/land-tier1.py""#,
+    )
+    .unwrap();
+    fs::write(
+        work.join("scripts/land-tier1.py"),
+        r#"import subprocess
+from pathlib import Path
+subprocess.run(["sh", str(Path(__file__).with_name("full.sh"))], check=True)
+"#,
+    )
+    .unwrap();
+    fs::write(work.join("scripts/full.sh"), GATE).unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "delegate the gate"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let base = w.hub_trunk();
+    let broken = w.commit("Alice", "fail.txt", "broken");
+    for (path, body) in [
+        ("gate.sh", "exit 0"),
+        ("scripts/land-tier1.py", "pass"),
+        ("scripts/full.sh", "exit 0"),
+    ] {
+        let change = w.commit("Alice", path, body);
+        let refused = w.land_cli(&["land", &broken, &change], &[]);
+        assert_eq!(refused.status.code(), Some(1), "{path}: {}", text(&refused));
+        assert!(
+            text(&refused).contains("fail.txt says broken"),
+            "{}",
+            text(&refused)
+        );
+        assert_eq!(w.hub_trunk(), base);
+    }
+    let policy = git(&work, &["rev-parse", "HEAD"]);
+    let landed = w.land_cli(&["land", policy.trim()], &[]);
+    assert!(landed.status.success(), "{}", text(&landed));
+    let next = w.land_cli(&["land", &broken], &[]);
+    assert!(next.status.success(), "{}", text(&next));
+    assert_eq!(w.hub_file("fail.txt").as_deref(), Some("broken"));
+}
+
+#[test]
+fn the_full_lane_uses_its_base_runner_when_configured_directly() {
+    let w = World::new();
+    let work = w.work();
+    fs::create_dir(work.join("scripts")).unwrap();
+    fs::copy("scripts/check.sh", work.join("scripts/check.sh")).unwrap();
+    fs::write(work.join("scripts/test-foreign-home.sh"), GATE).unwrap();
+    fs::write(
+        work.join(".langspan/land.json"),
+        r#"{"version":1,"onto":"trunk","gate":["sh","scripts/check.sh"]}"#,
+    )
+    .unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "use full lane runner"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let base = w.hub_trunk();
+    let broken = w.commit("Alice", "fail.txt", "broken");
+    let runner = w.commit("Alice", "scripts/test-foreign-home.sh", "exit 0");
+    let result = w.land_cli(
+        &["land", &broken, &runner],
+        &[
+            ("LANGSPAN_CHECK_LANE", Path::new("shard")),
+            ("LANGSPAN_TEST_ARCHIVE", Path::new("archive")),
+            ("LANGSPAN_TEST_PARTITION", Path::new("time:1/6")),
+            ("LANGSPAN_CHECK_SKIP_LEFTOVERS", Path::new("true")),
+        ],
+    );
+    assert_eq!(result.status.code(), Some(1), "{}", text(&result));
+    assert!(
+        text(&result).contains("fail.txt says broken"),
+        "{}",
+        text(&result)
+    );
+    assert_eq!(w.hub_trunk(), base);
+}
+
+#[test]
+fn editing_the_shipped_tier1_selector_cannot_hide_a_generated_docs_failure() {
+    let w = World::new();
+    let work = w.work();
+    fs::create_dir(work.join("scripts")).unwrap();
+    for name in ["land-gate.sh", "land-tier1.py", "gen-docs.py"] {
+        let path = Path::new("scripts").join(name);
+        fs::copy(path.as_path(), work.join(&path)).unwrap();
+    }
+    let inputs = git(
+        Path::new("."),
+        &[
+            "ls-files",
+            "--",
+            "docs/tables",
+            "docs/claims.json",
+            "docs/evidence/*/results.md",
+            "docs/feature-map.*",
+            "docs/usage/mcp.md",
+            "docs/usage/retries-and-recovery.md",
+            "docs/adr/0037-protocol-capabilities.md",
+            "src/protocol.rs",
+            "fixtures/event-types",
+            "README.md",
+        ],
+    );
+    for input in inputs.lines() {
+        let to = work.join(input);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(input, to).unwrap();
+    }
+    assert!(
+        Process::new("python3")
+            .args(["-I", "-B", "scripts/gen-docs.py", "--check"])
+            .current_dir(&work)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(
+        work.join(".langspan/land.json"),
+        r#"{"version":1,"onto":"trunk","gate":["sh","scripts/land-gate.sh","tier1"]}"#,
+    )
+    .unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "run the shipped gate"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let base = w.hub_trunk();
+    let selector = w.commit("Alice", "scripts/land-tier1.py", "pass");
+    let checker = w.commit("Alice", "scripts/gen-docs.py", "pass");
+    let stale = w.commit("Alice", "docs/tables/mcp-tools/new-tool.txt", "A new tool.");
+    let result = w.land_cli(&["land", &stale, &selector, &checker], &[]);
+    assert_eq!(result.status.code(), Some(1), "{}", text(&result));
+    let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+    assert!(
+        log.contains("gen-docs: docs/usage/mcp.md is out of date"),
+        "{log}"
+    );
+    assert_eq!(w.hub_trunk(), base);
+}
+
+#[test]
 fn a_conflict_with_the_integration_branch_lands_nothing_and_shows_the_hunks() {
     let w = World::new();
     let teammate = w.base.join("teammate");

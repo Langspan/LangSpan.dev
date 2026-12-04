@@ -320,6 +320,60 @@ pub(crate) fn read(root: &Path, revision: &str, deadline: Instant) -> Result<Con
     config(File::read(root, revision, deadline)?)
 }
 
+pub(super) fn recorded_command(
+    root: &Path,
+    merged: &integrate::Merged,
+    check: &Check,
+) -> Result<String, crate::Error> {
+    let command = super::command_line(&check.argv);
+    if !check.baseline {
+        return Ok(command);
+    }
+    let base = merged.inputs.first().ok_or("landing has no policy base")?;
+    Ok(format!(
+        "{command} # policy-tree {}",
+        super::checkout::policy_tree(root, base)?
+    ))
+}
+
+pub(super) fn for_attempt(
+    root: &Path,
+    tip: &str,
+    check: Option<&Check>,
+) -> Result<Option<Check>, crate::Error> {
+    check
+        .filter(|c| c.baseline)
+        .map(|c| at_base(root, tip, c))
+        .transpose()
+}
+
+pub(super) fn current_proof(
+    state: &Path,
+    root: &Path,
+    target: &Target,
+    merged: &integrate::Merged,
+    policy: Option<&Check>,
+) -> Result<(String, Option<langspan_core::CheckRecord>), crate::Error> {
+    let (why, record) = super::readiness(state, target, &merged.tree)?;
+    let Some(check) = policy else {
+        return Ok((why, record));
+    };
+    let command = recorded_command(root, merged, check)?;
+    Ok((
+        why,
+        record.filter(|r| r.command == command && r.inputs.first() == merged.inputs.first()),
+    ))
+}
+
+pub(super) fn at_base(root: &Path, base: &str, check: &Check) -> Result<Check, crate::Error> {
+    let config = read(root, base, Instant::now() + BUDGET)?;
+    Ok(Check {
+        argv: config.gate,
+        timeout_s: config.timeout_s,
+        ..check.clone()
+    })
+}
+
 /// A gated landing's result, with what it ran.
 #[derive(Debug, Clone, Serialize)]
 pub struct GatedLanding {

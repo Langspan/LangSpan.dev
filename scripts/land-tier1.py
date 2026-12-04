@@ -11,7 +11,7 @@ import time
 TOTAL = 59
 DISCOVERY = 3
 STEPS = (
-    ("always", 2, "python3 -I -B scripts/gen-docs.py --check"),
+    ("always", 2, "python3 -I -B scripts/gen-docs.py --check --root ."),
     ("always", 2, "python3 -I -B scripts/knowledge-check.py --check"),
     ("always", 2, "python3 -I -B scripts/fixed-sleeps.py tests"),
     ("workflows", 2, "actionlint -shellcheck="),
@@ -23,7 +23,8 @@ CARGO_CHECK = (55, "cargo check --locked")
 
 
 def changed_paths():
-    refs = subprocess.check_output([
+    base = os.environ.get("LANGSPAN_GATE_BASE")
+    refs = [base] if base else subprocess.check_output([
         "git", "for-each-ref", "--sort=refname", "--format=%(refname)",
         "refs/langspan/land/origin/trunk", "refs/remotes/origin/trunk",
     ]).splitlines()
@@ -66,6 +67,8 @@ def plan(paths):
         if (scope == "rust" and not rust) or (scope == "workflows" and not workflows):
             continue
         args = cmd.split()
+        if args[0] == "python3":
+            args[3] = str(Path(__file__).with_name(Path(args[3]).name))
         if args[0] == "actionlint":
             args += sorted(str(p) for p in Path(".github/workflows").glob("*.yml")
                            if not p.name.endswith(".lock.yml"))

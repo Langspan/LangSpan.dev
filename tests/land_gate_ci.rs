@@ -30,7 +30,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     );
     assert_eq!(config["timeout_s"], 60);
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
-    assert!(gate.contains("tier1) exec python3 -I -B scripts/land-tier1.py ;;"));
+    assert!(gate.contains("tier1) exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"));
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);
     let lanes = plan[2].as_array().unwrap();
     assert_eq!(lanes.len(), 2);
@@ -60,7 +60,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     assert_eq!(commands.len(), 7);
     assert!(commands[3].starts_with("actionlint -shellcheck= "));
     for (index, expected) in [
-        (0, "python3 -I -B scripts/gen-docs.py --check"),
+        (0, "python3 -I -B scripts/gen-docs.py --check --root ."),
         (1, "python3 -I -B scripts/knowledge-check.py --check"),
         (2, "python3 -I -B scripts/fixed-sleeps.py tests"),
         (4, "cargo fmt --all --check"),

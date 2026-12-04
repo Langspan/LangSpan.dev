@@ -25,7 +25,17 @@ pub(super) fn gate_passes(
     else {
         return Err("unexpected reply to landing readiness".into());
     };
-    match check.map(|check| check.result) {
+    let base = inputs.first().ok_or("merge-back has no policy base")?;
+    let gate = super::gate::at_base(root, base, gate)?;
+    let policy = super::super::checkout::policy_tree(root, base)?;
+    let command = format!(
+        "{} # policy-tree {policy}",
+        super::super::command_line(&gate.argv)
+    );
+    match check
+        .filter(|c| c.command == command)
+        .map(|check| check.result)
+    {
         Some(CheckResult::Passed {}) => return Ok(true),
         Some(CheckResult::Failed { exit_code }) => {
             use std::io::Write;
@@ -44,7 +54,7 @@ pub(super) fn gate_passes(
         .map_err(|e| e.to_string())?;
     let started = Instant::now();
     let (ran, _) = integrate::with_checkout(root, commit, Instant::now() + BUDGET, |dir| {
-        integrate::run_command_logged(dir, &gate.argv, limit, &file, &[])
+        super::super::checkout::run_policy(dir, base, &gate.argv, limit, &file, &[])
     })?;
     let result = match ran {
         integrate::Ran::Exited(0) => CheckResult::Passed {},
@@ -55,7 +65,7 @@ pub(super) fn gate_passes(
     let record = Command::RecordCheck {
         workspace_id: workspace_id.to_owned(),
         name: GATE_RECORD.into(),
-        command: super::super::command_line(&gate.argv),
+        command,
         tree_oid: tree.to_owned(),
         head_oid: Some(commit.to_owned()),
         inputs,

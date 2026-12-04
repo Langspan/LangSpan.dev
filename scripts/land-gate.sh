@@ -18,6 +18,8 @@
 # refused as before. With LANGSPAN_GATE_ONLY, on the base, only the tests
 # that file names run.
 set -eu
+policy_scripts=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+export LANGSPAN_GATE_POLICY="${policy_scripts%/*}"
 failures=${LANGSPAN_GATE_FAILURES:-}
 if [ -n "$failures" ]; then : >"$failures"; fi
 named=
@@ -26,7 +28,7 @@ if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
   export CARGO_TARGET_DIR
 fi
 case "${1:-}" in
-  tier1) exec python3 -I -B scripts/land-tier1.py ;;
+  tier1) exec python3 -I -B "$policy_scripts/land-tier1.py" ;;
   '') ;;
   *) echo "land-gate: unknown mode $1" >&2; exit 2 ;;
 esac
@@ -56,9 +58,9 @@ step() {
 
 # The base, asked which of a landing's failed tests it fails too.
 if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
-  filter=$(sh scripts/gate-tests.sh filter "$LANGSPAN_GATE_ONLY")
+  filter=$(sh "$policy_scripts/gate-tests.sh" filter "$LANGSPAN_GATE_ONLY")
   step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
-    sh scripts/test-foreign-home.sh --no-tests=pass -E "$filter"
+    sh "$policy_scripts/test-foreign-home.sh" --no-tests=pass -E "$filter"
   if [ -n "$named" ]; then exit 1; fi
   echo "land-gate: passed"
   exit 0
@@ -92,7 +94,7 @@ ci_full_lane() {
     LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
     NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
     LANGSPAN_BENCH_DRY_RUNS=skip LANGSPAN_TEST_ARCHIVE="$archive" \
-    sh scripts/check.sh || return $?
+    sh "$policy_scripts/check.sh" || return $?
 
   mkdir -p "$target/land-gate-shards"
   k=1
@@ -126,7 +128,7 @@ ci_full_lane() {
         LANGSPAN_GATE_FAILURES=$shard_fail
         export LANGSPAN_GATE_FAILURES
       fi
-      sh scripts/check.sh
+      sh "$policy_scripts/check.sh"
     ) >"$target/land-gate-shards/shard-$k.log" 2>&1 &
     pids="$pids $!"
     k=$((k + 1))
@@ -182,11 +184,11 @@ ci_full_lane() {
     return 86
   fi
 
-  env LANGSPAN_CHECK_LANE=leftovers sh scripts/check.sh
+  env LANGSPAN_CHECK_LANE=leftovers sh "$policy_scripts/check.sh"
 }
 
 # Content check before any npm install (TypeScript's node_modules).
-step "content check" python3 -I -B scripts/content-check.py .
+step "content check" python3 -I -B "$policy_scripts/content-check.py" .
 
 # The lander fetches the target to its private ref while it holds the push turn.
 # A developer running the gate directly can use the remote-tracking branch.
@@ -196,7 +198,7 @@ frozen_decisions() (
   if ! git rev-parse --verify --quiet "$target_ref" >/dev/null; then
     target_ref=refs/remotes/origin/trunk
   fi
-  BASE_SHA=$(git merge-base "$target_ref" "$HEAD_SHA") || exit 1
+  BASE_SHA=${LANGSPAN_GATE_BASE:-$(git merge-base "$target_ref" "$HEAD_SHA")} || exit 1
   runner_ref=$BASE_SHA
   if ! git cat-file -e "$runner_ref:scripts/frozen-decision-oracle.sh"; then
     runner_ref=6ad34918d9b34998cc4048cb89441314807294f5
@@ -223,8 +225,8 @@ workflow_lint() (
 # Failures print their log and stop the gate.
 mkdir -p "$target/land-gate-shards"
 (
-  python3 -I -B scripts/fixed-sleeps.py tests &&
-    python3 -I -B scripts/ratchets.py --check . &&
+  python3 -I -B "$policy_scripts/fixed-sleeps.py" tests &&
+    python3 -I -B "$policy_scripts/ratchets.py" --check . &&
     zizmor --offline . &&
     workflow_lint
 ) >"$target/land-gate-shards/cheap.log" 2>&1 &

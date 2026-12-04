@@ -680,7 +680,6 @@ fn run_check(
     check: &Check,
     check_id: String,
 ) -> Result<(CheckRecord, bool, Option<Inconclusive>), crate::Error> {
-    let limit = Duration::from_secs(check.timeout_s);
     // Before the command, from the object database: advisory, and never
     // part of the result.
     let symbol_findings = check.symbols.then(|| {
@@ -706,25 +705,14 @@ fn run_check(
                 integrate::working_tree(dir, Instant::now() + SNAPSHOT_BUDGET).map(|(_, tree)| tree)
             };
             let before = snapshot()?;
-            let (ran, duration_ms) = match (&check.log, &failures) {
-                (None, _) => integrate::run_command(dir, &check.argv, limit)?,
-                (Some(path), _) if before != merged.tree => {
-                    baseline::empty(path)?;
-                    (Ran::Unfinished, 0)
-                }
-                (Some(path), _) if !quarantine.problems.is_empty() => {
-                    quarantine::refuse_before_the_gate(path, &quarantine)?
-                }
-                (Some(path), failures) => {
-                    let env: Vec<(&str, &Path)> = failures
-                        .iter()
-                        .map(|failures| (baseline::FAILURES, failures.as_path()))
-                        .collect();
-                    let log = crate::fs::local::private_file(path, true)?;
-                    log.set_len(0)?;
-                    integrate::run_command_logged(dir, &check.argv, limit, &log, &env)?
-                }
-            };
+            let (ran, duration_ms) = checkout::execute(
+                dir,
+                merged,
+                check,
+                &before,
+                failures.as_deref(),
+                &quarantine,
+            )?;
             let after = snapshot()?;
             let held = before == merged.tree && after == merged.tree;
             let differed = |cause, tree: &str| {
@@ -751,7 +739,7 @@ fn run_check(
             };
             Ok((ran, duration_ms, held, inconclusive))
         })?;
-    let mut command = command_line(&check.argv);
+    let mut command = gate::recorded_command(root, merged, check)?;
     let result = match ran {
         _ if !held => CheckResult::Inconclusive {},
         Ran::Exited(0) => CheckResult::Passed {},
@@ -1264,6 +1252,19 @@ pub fn cancel(
     }
 }
 
+fn record(
+    attempts: &mut Vec<LandingAttempt>,
+    tip: &str,
+    commit: Option<String>,
+    result: AttemptResult,
+) {
+    attempts.push(LandingAttempt {
+        target_oid: Some(tip.to_owned()),
+        commit_oid: commit,
+        result,
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn attempt(
     state_dir: &Path,
@@ -1294,13 +1295,6 @@ fn attempt(
     };
     let mut moved = false;
     for number in 1..=MAX_LANDING_ATTEMPTS {
-        let record = |attempts: &mut Vec<LandingAttempt>, tip: &str, commit, result| {
-            attempts.push(LandingAttempt {
-                target_oid: Some(tip.to_owned()),
-                commit_oid: commit,
-                result,
-            })
-        };
         renew(format!("{number}-start"))?;
         // Always fetched after the turn is held: whatever landed while this
         // landing waited is part of what it combines.
@@ -1320,7 +1314,12 @@ fn attempt(
             });
         }
         let commit = Some(merged.commit.clone());
-        let check = match (readiness(state_dir, target, &merged.tree)?, check_again) {
+        let policy = gate::for_attempt(root, &tip, check_again)?;
+        let check_again = policy.as_ref().or(check_again);
+        let check = match (
+            gate::current_proof(state_dir, root, target, &merged, policy.as_ref())?,
+            check_again,
+        ) {
             ((_, Some(check)), _) => check,
             ((_, None), Some(command)) => {
                 let (check, _, inconclusive) = run_check(

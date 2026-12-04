@@ -2972,7 +2972,7 @@ fn cargo_audit_takes_its_ignores_from_deny_toml() {
     let check = read("scripts/check.sh");
     for line in [
         "cargo deny --locked check\n",
-        "audit_flags=$(python3 -I -B scripts/advisory-ignores.py --audit-flags)\n",
+        "audit_flags=$(python3 -I -B \"$policy_scripts/advisory-ignores.py\" --audit-flags)\n",
         "cargo audit --deny warnings $audit_flags\n",
     ] {
         assert!(check.contains(line), "check.sh lacks {line}");
@@ -3132,7 +3132,7 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
     // last line.
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
-        "  LANGSPAN_TEST_SHARD=${partition#time:} sh scripts/test-foreign-home.sh\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
+        "  LANGSPAN_TEST_SHARD=${partition#time:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
     ));
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }

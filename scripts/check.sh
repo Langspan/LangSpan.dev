@@ -32,6 +32,7 @@
 # dependencies and the docs. CI's macOS job sets it, since Linux runs them
 # on the same commit; lint, the build and the tests still run.
 set -eu
+policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
 lane=${LANGSPAN_CHECK_LANE:-full}
 portable=${LANGSPAN_CHECK_PORTABLE:-true}
 case $portable in
@@ -136,7 +137,7 @@ fi
 # A shard runs its part of the tests the build lane archived, under the
 # same foreign home, and nothing else: the build lane ran the other checks.
 if [ "$lane" = shard ]; then
-  LANGSPAN_TEST_SHARD=${partition#time:} sh scripts/test-foreign-home.sh
+  LANGSPAN_TEST_SHARD=${partition#time:} sh "$policy_scripts/test-foreign-home.sh"
   if [ "${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}" != true ]; then
     leftovers
   fi
@@ -163,7 +164,7 @@ if [ "$portable" = true ]; then
   # cargo-audit reads the RustSec database too, with the ignores deny.toml
   # lists (the script checks each has a reason and a review date still ahead).
   # Its warnings (unmaintained, unsound, yanked) fail, as cargo-deny's do.
-  audit_flags=$(python3 -I -B scripts/advisory-ignores.py --audit-flags)
+  audit_flags=$(python3 -I -B "$policy_scripts/advisory-ignores.py" --audit-flags)
   # shellcheck disable=SC2086 # each flag and id is one word
   cargo audit --deny warnings $audit_flags
   # The advisory dry run (check.yml's advisory_dry_run input): the same
@@ -193,11 +194,11 @@ fi
 tests=0
 if [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.
-  targets=$(sh scripts/ci-fast-targets.sh)
+  targets=$(sh "$policy_scripts/ci-fast-targets.sh")
   # shellcheck disable=SC2086 # one argument per line, none with a space
-  sh scripts/test-foreign-home.sh $targets || tests=$?
+  sh "$policy_scripts/test-foreign-home.sh" $targets || tests=$?
 else
-  sh scripts/test-foreign-home.sh || tests=$?
+  sh "$policy_scripts/test-foreign-home.sh" || tests=$?
 fi
 case $tests in
   0 | 86) ;;
@@ -215,10 +216,10 @@ fi
 # release build below is the plain build. Both are under CARGO_TARGET_DIR
 # when that is set, as a landing's gate sets it.
 target=${CARGO_TARGET_DIR:-target}
-LANGSPAN=$target/debug/langspan bash scripts/demo-two-developers.sh
+LANGSPAN=$target/debug/langspan bash "$policy_scripts/demo-two-developers.sh"
 if [ "${LANGSPAN_CHECK_RELEASE:-true}" != false ]; then
   cargo build --workspace --release --locked
-  LANGSPAN=$target/release/langspan bash scripts/demo-two-developers.sh
+  LANGSPAN=$target/release/langspan bash "$policy_scripts/demo-two-developers.sh"
 fi
 # Only named tests failed: the gate reads them from LANGSPAN_GATE_FAILURES.
 if [ "$tests" = 86 ]; then
