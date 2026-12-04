@@ -12,6 +12,8 @@
 //! and runs again, so work that lands just as the holder stops still gets
 //! promoted, and two starts still open only one pull request.
 
+mod journal;
+
 use super::promote::{self, Promoted, Promotion};
 use crate::fs::local;
 use std::{
@@ -41,7 +43,7 @@ enum Step {
 const RESTART: &str =
     "the next landing starts a follower again; to start one now, run `langspan promote --follow`";
 
-fn ended(runs: Vec<Promotion>, failed: Option<&crate::Error>, out_of_time: bool) -> Followed {
+fn ended(runs: Vec<Promotion>, failed: Option<&crate::Error>) -> Followed {
     let last = runs.last();
     let name = |result: &Promoted| {
         serde_json::to_value(result)
@@ -61,14 +63,6 @@ fn ended(runs: Vec<Promotion>, failed: Option<&crate::Error>, out_of_time: bool)
         (None, Some(Promoted::ChecksFailed { url, checks })) => (
             format!("check(s) failed on {url}: {}", checks.join(", ")),
             "land a fix; its landing starts a follower again".into(),
-        ),
-        (None, Some(result)) if out_of_time => (
-            format!(
-                "it reached its limit of {} h or {RUNS} runs; the last run ended with {}",
-                LIMIT.as_secs() / 3600,
-                name(result)
-            ),
-            format!("see the pull request; {RESTART}"),
         ),
         (None, Some(result)) => (
             format!("the last run ended with {}", name(result)),
@@ -133,28 +127,61 @@ pub fn follow(state_dir: &Path, root: &Path) -> Result<Followed, crate::Error> {
     )
 }
 
-fn wait_for_proof(
-    dir: &Path,
-    reason: &str,
-    head: Option<&str>,
-    delay: &mut Duration,
-    sleep: &mut impl FnMut(Duration),
-) -> Result<(), crate::Error> {
-    let hold = serde_json::json!({
-        "reason": reason, "candidate": head,
-        "next_check_at_ms": crate::shell::now_ms().saturating_add(delay.as_millis() as u64),
-    });
-    local::replace_private(dir, "last-hold", &serde_json::to_vec(&hold)?)?;
-    sleep(*delay);
-    *delay = (*delay * 2).min(POLL);
-    Ok(())
+fn decision(p: &Promotion) -> (Step, &'static str, String) {
+    if let Some(promote::Line::NotRecorded { error }) = &p.line
+        && !p.evidence.is_empty()
+    {
+        return (
+            Step::Later,
+            "holding",
+            format!("waiting for the coordinator to record the promotion verdict: {error}"),
+        );
+    }
+    if let Some(reason) = &p.admission_hold {
+        return (Step::Later, "holding", reason.clone());
+    }
+    match &p.result {
+        Promoted::RepairPending { reason, .. } => (Step::Later, "holding", reason.clone()),
+        Promoted::ChecksFailed { checks, url } => (
+            Step::Stop,
+            "failed",
+            format!("checks {checks:?} failed on {url}; land a repair"),
+        ),
+        Promoted::NothingToPromote => (
+            Step::Stop,
+            "synchronised",
+            "nothing waits to be promoted".into(),
+        ),
+        Promoted::DryRun { .. } | Promoted::Updated { .. } => (
+            Step::Stop,
+            "stopping",
+            "promotion inspection completed".into(),
+        ),
+        Promoted::MergeRequested { url, .. } => {
+            (Step::Now, "running", format!("merge requested for {url}"))
+        }
+        other => (
+            Step::Later,
+            "waiting",
+            serde_json::to_string(other).unwrap_or_default(),
+        ),
+    }
 }
 
 /// The follower, with how it runs one promotion and how it waits given.
 pub(crate) fn follow_with(
     dir: &Path,
+    run: impl FnMut() -> Result<Promotion, crate::Error>,
+    sleep: impl FnMut(Duration),
+) -> Result<Followed, crate::Error> {
+    follow_until(dir, run, sleep, Instant::now)
+}
+
+fn follow_until(
+    dir: &Path,
     mut run: impl FnMut() -> Result<Promotion, crate::Error>,
     mut sleep: impl FnMut(Duration),
+    now: impl Fn() -> Instant,
 ) -> Result<Followed, crate::Error> {
     local::private_directory(dir)?;
     let mark = dir.join("again");
@@ -169,61 +196,86 @@ pub(crate) fn follow_with(
             failed: false,
         });
     }
-    let mut started = Instant::now();
+    let started = now();
+    let mut attempts = 0;
     let mut runs = Vec::new();
     let mut delay = FIRST_RECHECK;
-    let mut last_repair = None;
+    let mut journal = journal::Journal::new(dir);
     loop {
         let _ = std::fs::remove_file(&mark);
-        while runs.len() < RUNS && started.elapsed() < LIMIT {
-            let promotion = match run() {
-                Ok(promotion) => promotion,
+        let mut last_hold = None;
+        let mut failure = None;
+        loop {
+            attempts += 1;
+            let result = run();
+            let promotion = result.as_ref().ok();
+            let (step, state, reason) = match &result {
                 Err(error) if error.is::<promote::admission::Held>() => {
-                    wait_for_proof(dir, &error.to_string(), None, &mut delay, &mut sleep)?;
-                    started = Instant::now();
-                    continue;
+                    (Step::Later, "holding", error.to_string())
                 }
-                Err(error) => {
-                    runs.extend(last_repair.take());
-                    let _ = std::fs::remove_file(dir.join("last-hold"));
-                    let _ = lock.unlock();
-                    return Ok(ended(runs, Some(&error), false));
-                }
+                Err(error) => (Step::Stop, "failed", error.to_string()),
+                Ok(p) => decision(p),
             };
-            let next = match &promotion.result {
-                Promoted::RepairPending { reason, .. } => {
-                    wait_for_proof(dir, reason, Some(&promotion.head), &mut delay, &mut sleep)?;
-                    last_repair = Some(promotion);
-                    started = Instant::now();
-                    continue;
-                }
-                Promoted::MergeRequested { .. } => Step::Now,
-                Promoted::Opened { .. }
-                | Promoted::Queued { .. }
-                | Promoted::AutoMergeRequested { .. }
-                | Promoted::ChecksPending { .. }
-                | Promoted::HeadNotCurrent { .. } => Step::Later,
-                Promoted::NothingToPromote
-                | Promoted::DryRun { .. }
-                | Promoted::Updated { .. }
-                | Promoted::ChecksFailed { .. } => Step::Stop,
-            };
-            if let Some(held) = last_repair.take() {
-                runs.push(held);
+            let expired =
+                step != Step::Stop && (attempts >= RUNS || now().duration_since(started) >= LIMIT);
+            let wait = if state == "holding" { delay } else { POLL };
+            let wait = wait.min(LIMIT.saturating_sub(now().duration_since(started)));
+            if expired {
+                let error: crate::Error = format!(
+                    "deadline reached (limit {} h or {RUNS} attempts): {reason}",
+                    LIMIT.as_secs() / 3600
+                )
+                .into();
+                journal.record("deadline", &error.to_string(), promotion, None, RESTART)?;
+                failure = Some(error);
+            } else {
+                journal.record(
+                    state,
+                    &reason,
+                    promotion,
+                    (step == Step::Later).then_some(wait),
+                    match step {
+                        Step::Later => "recheck promotion evidence at the scheduled time",
+                        Step::Now => "check for newly landed work",
+                        Step::Stop if state == "synchronised" => {
+                            "the next landing starts a follower"
+                        }
+                        Step::Stop => RESTART,
+                    },
+                )?;
             }
-            let _ = std::fs::remove_file(dir.join("last-hold"));
-            delay = FIRST_RECHECK;
-            runs.push(promotion);
-            match next {
-                Step::Now => {}
-                Step::Later => sleep(POLL),
-                Step::Stop => break,
+            match result {
+                Ok(p) if state == "holding" => last_hold = Some(p),
+                Ok(p) => {
+                    runs.extend(last_hold.take());
+                    runs.push(p);
+                }
+                Err(error) if step == Step::Stop => failure = Some(error),
+                _ => {}
+            }
+            if expired || step == Step::Stop {
+                break;
+            }
+            if step == Step::Later {
+                sleep(wait)
+            }
+            delay = if state == "holding" {
+                (delay * 2).min(POLL)
+            } else {
+                FIRST_RECHECK
+            };
+            if now().duration_since(started) >= LIMIT {
+                let last = last_hold.as_ref().or(runs.last());
+                let error: crate::Error = format!("deadline reached waiting for {reason}").into();
+                journal.record("deadline", &error.to_string(), last, None, RESTART)?;
+                failure = Some(error);
+                break;
             }
         }
+        runs.extend(last_hold);
         lock.unlock()?;
-        let out_of_time = runs.len() >= RUNS || started.elapsed() >= LIMIT;
-        if out_of_time || !mark.exists() || lock.try_lock().is_err() {
-            return Ok(ended(runs, None, out_of_time));
+        if failure.is_some() || !mark.exists() || lock.try_lock().is_err() {
+            return Ok(ended(runs, failure.as_ref()));
         }
     }
 }
@@ -314,7 +366,7 @@ mod tests {
     fn waiting_for_repair_caps_backoff_and_retains_one_observation() {
         let dir = dir("repair-backoff");
         let mut waits = Vec::new();
-        let mut left = RUNS + 1;
+        let mut left = RUNS - 1;
         let followed = follow_with(
             &dir,
             || {
@@ -362,6 +414,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn p0_a_held_follower_records_its_deadline_and_recovery_owner() {
+        let dir = dir("hold-deadline");
+        let mut attempts = 0;
+        let result = follow_with(
+            &dir,
+            || {
+                attempts += 1;
+                if attempts > RUNS {
+                    return Err("missed retry bound".into());
+                }
+                Err(promote::admission::Held("waiting for exact hosted proof".into()).into())
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert!(result.failed);
+        assert_eq!(attempts, RUNS);
+        let state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+        assert_eq!(state["state"], "failed");
+        assert!(state["reason"].as_str().unwrap().contains("deadline"));
+        assert!(
+            state["reason"]
+                .as_str()
+                .unwrap()
+                .contains("exact hosted proof")
+        );
+        assert_eq!(state["recovery_owner"], "repository owner");
+        assert!(state["next"].as_str().unwrap().contains("promote --follow"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn elapsed_deadline_ends_the_wait_without_another_attempt() {
+        let dir = dir("elapsed");
+        let now = std::cell::Cell::new(Instant::now());
+        let mut attempts = 0;
+        let followed = follow_until(
+            &dir,
+            || {
+                attempts += 1;
+                Err(promote::admission::Held("waiting for run 42".into()).into())
+            },
+            |_| now.set(now.get() + LIMIT),
+            || now.get(),
+        )
+        .unwrap();
+        let state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+        assert_eq!(attempts, 1);
+        assert!(followed.failed);
+        assert_eq!(state["state"], "failed");
+        assert_eq!(state["recovery_owner"], "repository owner");
+        assert!(state["reason"].as_str().unwrap().contains("run 42"));
+        assert!(state["next"].as_str().unwrap().contains("promote --follow"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn said(followed: &Followed) -> (String, String) {
         (
             followed.stopped.clone().unwrap_or_default(),
@@ -393,7 +504,7 @@ mod tests {
             next.contains("next landing") && next.contains("promote --follow"),
             "{next}"
         );
-        assert!(!followed.failed);
+        assert!(followed.failed);
         let again = follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
         assert_eq!(again.runs.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);

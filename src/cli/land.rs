@@ -703,7 +703,11 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
             format!(", fixing {}", fixes.join(", "))
         }
     );
+    if let Some(reason) = &promotion.admission_hold {
+        println!("{reason}");
+    }
     match &promotion.result {
+        Promoted::AdmissionHeld => {}
         Promoted::NothingToPromote => {
             println!("{into} already has every change on {onto}; no pull request is needed.")
         }

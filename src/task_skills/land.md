@@ -38,8 +38,9 @@ follower and prints its log path. The log ends with the follower's JSON,
 whose `stopped` gives the reason it stopped and `next` the next step. Your next
 landing starts the follower again. On a qualified promotion queue, the
 follower reads the existing entry and re-enqueues eligible work after repair.
-Read `last-hold` beside the log for the blocking proof or red issue. The follower merges the default branch
-back after each promotion. To do that by hand, run
+Read `state.json` beside the log for delivery, admission, hosted evidence
+and the next check. A failed wait names the recovery owner and the next
+action. The follower merges the default branch back after each promotion. To do that by hand, run
 `langspan ship BRANCH --sync`; never merge it into the integration branch
 with plain Git, which can bring back content the branch removed.
 

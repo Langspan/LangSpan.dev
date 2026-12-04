@@ -369,3 +369,28 @@ fn a_main_update_during_full_verification_invalidates_the_snapshot() {
 
 #[path = "merge_queue.rs"]
 mod merge_queue;
+
+#[test]
+fn p0_an_open_red_issue_holds_a_synchronised_tip() {
+    let w = enforced();
+    git(&w.work(), &["push", "-q", "origin", "HEAD:main"]);
+    w.github(
+        "issues",
+        json!([{"url":"https://github.com/acme/shop/issues/99"}]),
+    );
+    let (code, result) = w.promote(&["--merge"]);
+    assert_ne!(code, 0);
+    assert_eq!(result["delivery"], "synchronised", "{result}");
+    assert!(
+        result["admission_hold"]
+            .as_str()
+            .unwrap()
+            .contains("/issues/99")
+    );
+    assert!(result.to_string().contains("/issues/99"), "{result}");
+    assert!(
+        !requests(&w)
+            .iter()
+            .any(|call| call.iter().any(|s| s == "create"))
+    );
+}

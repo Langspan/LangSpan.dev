@@ -1,8 +1,13 @@
 use super::{call, shown};
 use crate::Error;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
-use std::{collections::BTreeSet, path::Path, time::Instant};
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Instant,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct Github<'a> {
@@ -10,6 +15,18 @@ pub(super) struct Github<'a> {
     pub repo: &'a str,
     pub onto: &'a str,
     pub into: &'a str,
+    pub evidence: &'a RefCell<Vec<Observation>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(in crate::landing) struct Observation {
+    pub candidate: String,
+    pub accepted: bool,
+    predicate: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    #[serde(flatten)]
+    observed: BTreeMap<&'static str, Value>,
 }
 
 #[derive(Deserialize)]
@@ -78,17 +95,57 @@ struct Step {
     conclusion: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) struct HostedProof {
     pub run_id: u64,
     pub job_id: u64,
     repository: String,
     workflow: String,
+    #[serde(default)]
+    sha: String,
+    #[serde(default)]
+    conclusion: String,
     platform: String,
     steps: Vec<String>,
 }
 
 impl Github<'_> {
+    pub(super) fn accepted_tip(&self, head: &str) -> bool {
+        let observations = self.evidence.borrow();
+        let mut matching = observations
+            .iter()
+            .filter(|r| r.candidate == head && r.observed.contains_key("expected_workflow"))
+            .peekable();
+        matching.peek().is_some() && matching.all(|r| r.accepted)
+    }
+
+    pub(super) fn merged_checks(
+        &self,
+        head: &str,
+        number: u64,
+        checks: &[super::Check],
+        required: &BTreeSet<String>,
+        accepted: bool,
+    ) {
+        let jobs=checks.iter().filter_map(|check| {
+            let name=check.name.as_ref().or(check.context.as_ref())?;
+            if !required.contains(name) {return None}
+            let ids=check.details_url.as_deref().and_then(super::diagnostic::parse_actions_job);
+            Some(json!({"name":name,"run_id":ids.as_ref().map(|p| &p.0),"job_id":ids.as_ref().map(|p| &p.1),"conclusion":check.conclusion.as_ref().or(check.state.as_ref())}))
+        }).collect::<Vec<_>>();
+        self.evidence.borrow_mut().push(Observation {
+            candidate: head.to_owned(),
+            accepted,
+            predicate: "merged promotion head and all required checks match".into(),
+            reason: (!accepted).then(|| {
+                format!(
+                    "PR #{number} must have distinct passing results for {required:?} at {head}"
+                )
+            }),
+            observed: BTreeMap::from([("promotion", json!(number)), ("jobs", json!(jobs))]),
+        });
+    }
+
     fn json<T: DeserializeOwned>(&self, args: &[&str], deadline: Instant) -> Result<T, Error> {
         Ok(serde_json::from_slice(&call(self.gh, args, deadline)?)?)
     }
@@ -165,12 +222,20 @@ impl Github<'_> {
             deadline,
         )?;
         if let Some(issue) = issues.first() {
-            return Err(format!("trunk-red issue {}", shown(&issue.url)).into());
+            return Err(
+                format!("waiting for trunk-red issue {} to close", shown(&issue.url)).into(),
+            );
         }
         Ok(())
     }
 
-    fn push_run(&self, workflow: &str, head: &str, deadline: Instant) -> Result<Run, Error> {
+    fn push_run(
+        &self,
+        workflow: &str,
+        head: &str,
+        deadline: Instant,
+        observed: &mut BTreeMap<&'static str, Value>,
+    ) -> Result<Run, Error> {
         let path =
             format!("actions/workflows/{workflow}/runs?event=push&head_sha={head}&per_page=2");
         let answer: RunList = self.api(&path, deadline)?;
@@ -178,6 +243,18 @@ impl Github<'_> {
         let Some(run) = runs.next() else {
             return Err(format!("expected one full push run on {head}").into());
         };
+        observed.extend([
+            ("run_id", json!(run.id)),
+            ("sha", json!(run.head_sha)),
+            ("workflow", json!(run.path)),
+            ("conclusion", json!(run.conclusion)),
+            ("status", json!(run.status)),
+            ("attempt", json!(run.run_attempt)),
+            ("event", json!(run.event)),
+            ("branch", json!(run.head_branch)),
+            ("repository", json!(run.head_repository.full_name)),
+            ("count", json!(answer.total_count)),
+        ]);
         let path = format!(".github/workflows/{workflow}");
         if runs.next().is_some()
             || answer.total_count != 1
@@ -207,7 +284,7 @@ impl Github<'_> {
         head: &str,
         deadline: Instant,
     ) -> Result<bool, Error> {
-        let run = self.push_run(workflow, head, deadline)?;
+        let run = self.push_run(workflow, head, deadline, &mut BTreeMap::new())?;
         Ok(run.status == "completed" && run.conclusion.as_deref() == Some("failure"))
     }
 
@@ -217,8 +294,40 @@ impl Github<'_> {
         head: &str,
         jobs: &BTreeSet<String>,
         deadline: Instant,
+        definition: impl FnOnce() -> Result<(), Error>,
     ) -> Result<(), Error> {
-        self.passing_jobs(workflow, head, jobs, deadline).map(drop)
+        self.observe(
+            workflow,
+            head,
+            "trusted verifier and all declared jobs pass",
+            |observed| {
+                self.passing_jobs(workflow, head, jobs, deadline, observed)?;
+                definition()
+            },
+        )
+    }
+
+    fn observe<T>(
+        &self,
+        workflow: &str,
+        head: &str,
+        predicate: &str,
+        check: impl FnOnce(&mut BTreeMap<&'static str, Value>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut observed = BTreeMap::from([("expected_workflow", json!(workflow))]);
+        let result = check(&mut observed);
+        let observed = Observation {
+            candidate: head.to_owned(),
+            accepted: result.is_ok(),
+            predicate: predicate.to_owned(),
+            reason: result.as_ref().err().map(ToString::to_string),
+            observed,
+        };
+        let mut evidence = self.evidence.borrow_mut();
+        if !evidence.contains(&observed) {
+            evidence.push(observed);
+        }
+        result
     }
 
     fn passing_jobs(
@@ -227,8 +336,9 @@ impl Github<'_> {
         head: &str,
         jobs: &BTreeSet<String>,
         deadline: Instant,
+        observed: &mut BTreeMap<&'static str, Value>,
     ) -> Result<Vec<Job>, Error> {
-        let run = self.push_run(workflow, head, deadline)?;
+        let run = self.push_run(workflow, head, deadline, observed)?;
         if run.status != "completed"
             || run.conclusion.as_deref() != Some("success")
             || run.run_attempt != 1
@@ -245,6 +355,9 @@ impl Github<'_> {
             deadline,
         )?;
         let list = answer.jobs;
+        observed.insert("jobs",json!(list.iter().filter(|job| jobs.contains(&job.name)).map(|job| json!({
+            "job_id":job.id,"name":job.name,"sha":job.head_sha,"run_id":job.run_id,"conclusion":job.conclusion
+        })).collect::<Vec<_>>()));
         if jobs.is_empty() || answer.total_count != list.len() {
             return Err("incomplete postsubmit job inventory".into());
         }
@@ -270,6 +383,7 @@ impl Github<'_> {
             .collect())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn repair(
         &self,
         head: &str,
@@ -278,69 +392,89 @@ impl Github<'_> {
         failed_head: &str,
         failed_url: &str,
         deadline: Instant,
+        definition: impl FnOnce() -> Result<(), Error>,
     ) -> Result<HostedProof, Error> {
         let workflow = "check.yml";
-        let job = self
-            .passing_jobs(workflow, head, &BTreeSet::from([name.to_owned()]), deadline)?
-            .pop()
-            .ok_or("missing repair job")?;
-        let job_id = job
-            .id
-            .filter(|id| *id > 0)
-            .ok_or("missing hosted job identity")?;
-        if !job.labels.iter().any(|label| {
-            let label = label.split('-').next().unwrap_or(label);
-            let os = if label.eq_ignore_ascii_case("ubuntu") {
-                "linux"
-            } else {
-                label
-            };
-            os.eq_ignore_ascii_case(platform)
-        }) {
-            return Err(format!("{name} lacks a {platform} runner label").into());
-        }
-        let (run, id) = super::diagnostic::parse_actions_job(failed_url)
-            .ok_or("missing failed job identity")?;
-        let failed: Job = self.api(&format!("actions/jobs/{id}"), deadline)?;
-        if failed.id != Some(id.parse()?)
-            || failed.run_id != run.parse::<u64>()?
-            || failed.head_sha != failed_head
-            || failed.name != name
-            || failed.status != "completed"
-            || failed.conclusion.as_deref() != Some("failure")
-        {
-            return Err("failed job does not match the original promotion failure".into());
-        }
-        let mut steps = Vec::new();
-        for prior in failed.steps {
-            if prior.status == "completed" && prior.conclusion.as_deref() == Some("failure") {
-                steps.push(prior.name.clone());
-            }
-            if steps.is_empty() && prior.conclusion.as_deref() == Some("skipped") {
-                continue;
-            }
-            let mut matching = job.steps.iter().filter(|step| step.name == prior.name);
-            if !matching.next().is_some_and(|step| {
-                step.status == "completed" && step.conclusion.as_deref() == Some("success")
-            }) || matching.next().is_some()
-            {
-                return Err(format!(
-                    "{name} lacks a completed pass for step {} on {head}",
-                    shown(&prior.name)
-                )
-                .into());
-            }
-        }
-        if steps.is_empty() {
-            return Err(format!("the original {name} job has no failed workload step").into());
-        }
-        Ok(HostedProof {
-            run_id: job.run_id,
-            job_id,
-            repository: self.repo.to_owned(),
-            workflow: workflow.to_owned(),
-            platform: platform.to_owned(),
-            steps,
-        })
+        self.observe(
+            workflow,
+            head,
+            "trusted verifier and original failed workload passes on replacement",
+            |observed| {
+                let job = self
+                    .passing_jobs(
+                        workflow,
+                        head,
+                        &BTreeSet::from([name.to_owned()]),
+                        deadline,
+                        observed,
+                    )?
+                    .pop()
+                    .ok_or("missing repair job")?;
+                definition()?;
+                let job_id = job
+                    .id
+                    .filter(|id| *id > 0)
+                    .ok_or("missing hosted job identity")?;
+                if !job.labels.iter().any(|label| {
+                    let label = label.split('-').next().unwrap_or(label);
+                    let os = if label.eq_ignore_ascii_case("ubuntu") {
+                        "linux"
+                    } else {
+                        label
+                    };
+                    os.eq_ignore_ascii_case(platform)
+                }) {
+                    return Err(format!("{name} lacks a {platform} runner label").into());
+                }
+                let (run, id) = super::diagnostic::parse_actions_job(failed_url)
+                    .ok_or("missing failed job identity")?;
+                let failed: Job = self.api(&format!("actions/jobs/{id}"), deadline)?;
+                if failed.id != Some(id.parse()?)
+                    || failed.run_id != run.parse::<u64>()?
+                    || failed.head_sha != failed_head
+                    || failed.name != name
+                    || failed.status != "completed"
+                    || failed.conclusion.as_deref() != Some("failure")
+                {
+                    return Err("failed job does not match the original promotion failure".into());
+                }
+                let mut steps = Vec::new();
+                for prior in failed.steps {
+                    if prior.status == "completed" && prior.conclusion.as_deref() == Some("failure")
+                    {
+                        steps.push(prior.name.clone());
+                    }
+                    if steps.is_empty() && prior.conclusion.as_deref() == Some("skipped") {
+                        continue;
+                    }
+                    let mut matching = job.steps.iter().filter(|step| step.name == prior.name);
+                    if !matching.next().is_some_and(|step| {
+                        step.status == "completed" && step.conclusion.as_deref() == Some("success")
+                    }) || matching.next().is_some()
+                    {
+                        return Err(format!(
+                            "{name} lacks a completed pass for step {} on {head}",
+                            shown(&prior.name)
+                        )
+                        .into());
+                    }
+                }
+                if steps.is_empty() {
+                    return Err(
+                        format!("the original {name} job has no failed workload step").into(),
+                    );
+                }
+                Ok(HostedProof {
+                    run_id: job.run_id,
+                    job_id,
+                    repository: self.repo.to_owned(),
+                    workflow: workflow.to_owned(),
+                    sha: job.head_sha,
+                    conclusion: job.conclusion.ok_or("missing passing conclusion")?,
+                    platform: platform.to_owned(),
+                    steps,
+                })
+            },
+        )
     }
 }

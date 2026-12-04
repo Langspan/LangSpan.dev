@@ -224,15 +224,26 @@ or revert and closes the issue after the repaired postsubmit passes.
 Repositories opt into promotion checks with `.langspan/promotion.json`,
 alongside the version 1 landing configuration. It identifies the push workflow,
 its policy files and required jobs, and the platform and command for independent
-full verification. Promotion reads the verifier from the candidate’s first
-parent, or from the default branch when bootstrapping. It runs the local command
-in a detached checkout and stores the result under `STATE_DIR/promotion-proof/`.
+full verification. Promotion checks the hosted definition against the protected
+default branch once enrolled, or the candidate’s first parent during enrollment. The local verifier
+comes from the first parent when present and otherwise from the default branch.
+Promotion runs the local command in a detached checkout and stores the result
+under `STATE_DIR/promotion-proof/`.
 Its Cargo target in that directory is exclusive to the full verifier.
 A change of parent, tree or verifier requires fresh evidence.
 
 In this mode `promote` disarms outstanding promotion auto-merges. An open
 issue, a missing full result or an unreadable response holds promotion. The
 follower records the reason in `last-hold` beside its log and checks again.
+Read `state.json` beside the log to see delivery, promotion admission, each
+decision and its evidence without starting a follower. Delivery can be
+synchronised while an issue or missing receipt still holds admission. Each
+follower checks at most 240 times within four hours. At its limit it records
+the failed wait, the recovery owner and the command to resume.
+A repaired workload can change source files and dependencies. Its exact hosted
+run must use the trusted workflow and declared verifier files. When a green
+promotion delivers a repair, the recovery record retains the failed check,
+the verified replacement and the merge receipt.
 After repair, closure and full verification it resumes snapshot publication.
 On the qualified branch the follower enqueues the verified PR at its exact
 head. A restart reads its current GitHub queue entry. The watcher removes

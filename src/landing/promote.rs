@@ -33,6 +33,7 @@
 //! `max_batch` warns the person.
 
 pub(super) mod admission;
+mod assessment;
 mod diagnostic;
 mod merge_back_gate;
 mod postsubmit;
@@ -68,7 +69,7 @@ const MAX_FIXES: usize = 100;
 /// The most recent pull requests merged into the default branch read for
 /// the heads they took.
 const MERGED_READ: &str = "100";
-const MERGED_FIELDS: &str = "headRefName,headRefOid,isCrossRepository,mergedAt,mergeCommit";
+const MERGED_FIELDS: &str = "number,headRefName,headRefOid,isCrossRepository,mergedAt,mergeCommit,baseRefName,headRepository";
 /// How long merging the default branch back waits for the push turn; the
 /// next run tries again.
 const MERGE_BACK_WAIT_S: u64 = 120;
@@ -81,6 +82,11 @@ pub struct Promotion {
     pub into: String,
     /// The integration branch's commit the listing is of.
     pub head: String,
+    pub delivery: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub admission_hold: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) evidence: Vec<postsubmit::Observation>,
     /// The head of the last merged promotion, when one is known here.
     pub since: Option<String>,
     /// Commits since then, merges left out, and the issues they fix.
@@ -236,6 +242,7 @@ pub enum Line {
 pub enum Promoted {
     /// The default branch has every change; no pull request is opened.
     NothingToPromote,
+    AdmissionHeld,
     /// `--dry-run`: what the pull request would say.
     DryRun {
         title: String,
@@ -290,6 +297,9 @@ pub enum Promoted {
 
 impl Promotion {
     pub fn exit_code(&self) -> u8 {
+        if self.admission_hold.is_some() {
+            return 1;
+        }
         match self.result {
             Promoted::ChecksFailed { .. } | Promoted::RepairPending { .. } => 1,
             Promoted::ChecksPending { .. } | Promoted::HeadNotCurrent { .. } => 7,
@@ -469,12 +479,21 @@ fn open_snapshot(
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Merged {
+    number: Option<u64>,
+    base_ref_name: Option<String>,
+    head_repository: Option<HeadRepository>,
     head_ref_name: String,
     is_cross_repository: bool,
     head_ref_oid: String,
     merged_at: Option<String>,
     #[serde(default)]
     merge_commit: Option<MergeCommit>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeadRepository {
+    name_with_owner: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1145,133 +1164,20 @@ pub fn promote(
     let config = gate::read(root, "HEAD", deadline)?;
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
     let (into, repository, gh) = destination(root, remote, onto, deadline)?;
-    let (guard, merged_back) =
-        admission::prepare(state_dir, root, &config, (&gh, &repository, &into), dry_run)?;
-    let admission = guard.as_ref();
-    let deadline = Instant::now() + BUDGET;
-    let tip = integrate::remote_tip(root, remote, onto, deadline)?;
-    let main = integrate::remote_tip(root, remote, &into, deadline)?;
-    if let Some(a) = admission {
-        a.guard(Some(&tip), Some(&main), false)?;
-    }
-    let merged: Vec<Merged> = list_pulls(
-        &gh,
-        &repository,
-        &into,
-        "merged",
-        None,
-        MERGED_FIELDS,
-        deadline,
-    )?;
+    let evidence = std::cell::RefCell::default();
     let hub = postsubmit::Github {
         gh: &gh,
         repo: &repository,
         onto,
         into: &into,
+        evidence: &evidence,
     };
-    let (head, branch, pushed, initial_repair) = match repair::resolve_candidate(
-        state_dir, root, hub, &tip, &main, &merged, &config, admission, dry_run, deadline,
-    )? {
-        repair::Candidate::Promote {
-            head,
-            branch,
-            pushed,
-            repair,
-        } => (head, branch, pushed, repair),
-        suppressed => {
-            return repair::suppressed_promotion(
-                root,
-                &config,
-                into.clone(),
-                &main,
-                merged,
-                merged_back,
-                suppressed,
-                deadline,
-            );
-        }
-    };
-    let (promoted, lost) = promoted(root, &head, onto, merged, deadline);
-    let since = promoted.first().cloned();
-    let (total, changes, fixes, oldest) = landed(root, &head, &main, &promoted, deadline)?;
-    let batch = Batch::new(total, oldest, config.max_batch, crate::shell::now_ms());
-    let promotion = Promotion {
-        onto: onto.to_owned(),
-        into: into.clone(),
-        head: head.clone(),
-        since: since.clone(),
-        changes: total,
-        fixes: fixes.clone(),
-        batch: batch.clone(),
-        result: Promoted::NothingToPromote,
-        line: None,
-        merged_back,
-        repair: initial_repair,
-    };
-    let done = |result| Promotion {
-        result,
-        ..promotion.clone()
-    };
-    if total == 0 {
-        return reconcile_empty(
-            state_dir,
-            root,
-            remote,
-            &gh,
-            &repository,
-            onto,
-            &head,
-            &tip,
-            dry_run,
-            promotion,
-            deadline,
-        );
-    }
-    if let Some(a) = admission {
-        a.guard(Some(&head), Some(&main), true)?;
-    }
-    let deadline = Instant::now() + BUDGET;
-    let (title, body) = text(
-        onto,
-        &into,
-        since.as_deref(),
-        &changes,
-        total,
-        &fixes,
-        &batch,
-        config.commit_override,
-        lost,
-    );
-    if dry_run {
-        return Ok(done(Promoted::DryRun { title, body }));
-    }
-    let pull = Pull {
-        gh: &gh,
-        repository: &repository,
-        into: &into,
-        title: &title,
-        body: &body,
-        admission,
-        main: &main,
-    };
-    let repair_ctx = repair::Context {
-        state_dir,
-        root,
-        hub,
-        main: &main,
-        promoted: &promoted,
-        config: &config,
-        deadline,
-    };
-    open_or_update(
-        &pull,
-        &repair_ctx,
-        remote,
-        &branch,
-        pushed,
-        promotion,
-        merge,
-    )
+    let _lock = (!dry_run)
+        .then(|| repair::supersession::lock(state_dir, hub))
+        .transpose()?;
+    let mut promotion = assessment::assess(state_dir, root, hub, &config, merge, dry_run)?;
+    promotion.evidence = evidence.into_inner();
+    Ok(promotion)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1336,35 +1242,6 @@ fn open_or_update(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn reconcile_empty(
-    state_dir: &Path,
-    root: &Path,
-    remote: &str,
-    gh: &Path,
-    repository: &str,
-    onto: &str,
-    head: &str,
-    tip: &str,
-    dry_run: bool,
-    mut outcome: Promotion,
-    deadline: Instant,
-) -> Result<Promotion, crate::Error> {
-    if !dry_run && head == tip {
-        outcome.line =
-            reconcile::merged_verdict(state_dir, root, remote, gh, repository, &outcome, deadline)
-                .unwrap_or_else(|e| {
-                    Some(Line::NotRecorded {
-                        error: e.to_string(),
-                    })
-                });
-        if matches!(outcome.line, Some(Line::Green)) {
-            outcome.repair = repair::record_green(state_dir, repository, onto, head)?;
-        }
-    }
-    Ok(outcome)
-}
-
-#[allow(clippy::too_many_arguments)]
 fn update_open(
     state_dir: &Path,
     root: &Path,
@@ -1406,12 +1283,8 @@ fn update_open(
     let line = decided.then(|| record_line(state_dir, root, head, failed, deadline));
     let repair = if decided && failed {
         repair::record_failure(repair_ctx, open, required.as_ref())?
-    } else if decided && !failed {
-        repair::record_green(state_dir, repository, &promotion.onto, head)?
-    } else if promotion.repair.is_some() {
-        promotion.repair.clone()
     } else {
-        repair::active_for_head(state_dir, repository, &promotion.onto, head)?
+        promotion.repair.clone()
     };
     let done = |result| Promotion {
         line: line.clone(),
@@ -1471,6 +1344,13 @@ pub(crate) mod tests {
             onto: "trunk".into(),
             into: "main".into(),
             head: "0".repeat(40),
+            delivery: if result == Promoted::NothingToPromote {
+                "synchronised"
+            } else {
+                "pending"
+            },
+            admission_hold: None,
+            evidence: vec![],
             since: None,
             changes: 0,
             fixes: Vec::new(),
@@ -1530,6 +1410,9 @@ pub(crate) mod tests {
         ]);
         let tip = head();
         let merged = |oid: &str, at: &str| Merged {
+            number: None,
+            base_ref_name: None,
+            head_repository: None,
             head_ref_name: "trunk".into(),
             is_cross_repository: false,
             head_ref_oid: oid.to_owned(),
@@ -1642,6 +1525,9 @@ pub(crate) mod tests {
         git(&["merge", "-q", "--no-edit", "main"]);
         let synced = head();
         let pr = Merged {
+            number: None,
+            base_ref_name: None,
+            head_repository: None,
             head_ref_name: "promote/0123456789ab".into(),
             is_cross_repository: false,
             head_ref_oid: promotion.clone(),

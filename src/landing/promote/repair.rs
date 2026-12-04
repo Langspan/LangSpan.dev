@@ -5,13 +5,16 @@
 //! files, bounded in count and size so follower restarts and duplicate check
 //! events remain idempotent without changing the core event schema.
 
+#[path = "supersession.rs"]
+pub(super) mod supersession;
+
 use super::{
-    BUDGET, Batch, Line, Merged, MergedBack, Open, Promoted, Promotion, Repair, call,
+    BUDGET, Line, Merged, Open, Repair, call,
     diagnostic::{
         FailedJob, FailureKind, ParsedFailure, fetch_failed_log, first_failing_required_job,
         parse_diagnostic, parse_iso_ms, sanitize_text,
     },
-    gate, landed, open_snapshot,
+    gate, open_snapshot,
     postsubmit::{Github, HostedProof},
     promoted, record_line, shown, snapshot_branch, verdict,
 };
@@ -41,6 +44,10 @@ const LOG_READ_LIMIT: usize = 512 * 1024;
 struct RepairState {
     #[serde(default)]
     active: Option<ActiveFailure>,
+    #[serde(default)]
+    other: BTreeMap<String, ActiveFailure>,
+    #[serde(default)]
+    released: BTreeMap<String, supersession::Release>,
     #[serde(default)]
     notified: BTreeMap<String, u64>,
     #[serde(default)]
@@ -108,6 +115,8 @@ struct VerifiedCandidate {
     diagnostic: Option<String>,
     location: Option<String>,
     log_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trusted_base: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hosted: Option<HostedProof>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,28 +169,23 @@ pub(super) enum Candidate {
 /// Choose the head and branch to promote, recording any failed snapshot
 /// check and suppressing repeat promotions carrying an unchanged reproducible
 /// defect until a repaired candidate passes focused verification.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_candidate(
-    state_dir: &Path,
-    root: &Path,
-    hub: Github<'_>,
+    ctx: &Context<'_>,
     tip: &str,
-    main: &str,
     merged: &[Merged],
-    config: &gate::Config,
     admission: Option<&super::admission::Admission<'_>>,
     dry_run: bool,
-    deadline: Instant,
+    admission_held: bool,
 ) -> Result<Candidate, crate::Error> {
-    let ctx = Context {
+    let Context {
         state_dir,
         root,
         hub,
-        main,
-        promoted: &[],
         config,
+        main,
         deadline,
-    };
+        ..
+    } = *ctx;
     let open = if config.snapshot {
         open_snapshot(hub.gh, hub.repo, hub.into, deadline)?
     } else {
@@ -206,11 +210,30 @@ pub(super) fn resolve_candidate(
             && open.head_ref_name == snapshot_branch(&open.head_ref_oid)
             && integrate::is_ancestor(root, main, tip, deadline)?;
         if open.head_ref_oid == tip || !(retire || failed || repaired) {
+            let head = &open.head_ref_oid;
+            let repair = if dry_run {
+                None
+            } else {
+                match evaluate_candidate(ctx, head, true)? {
+                    Decision::Proceed(repair) => repair,
+                    Decision::Suppress { repair, reason } => {
+                        return Ok(Candidate::Suppressed {
+                            head: head.clone(),
+                            url: Some(shown(&open.url)),
+                            failed_head: repair.candidate.clone(),
+                            check: repair.check.clone(),
+                            reason,
+                            line: None,
+                            repair,
+                        });
+                    }
+                }
+            };
             return Ok(Candidate::Promote {
-                head: open.head_ref_oid.clone(),
+                head: head.clone(),
                 branch: open.head_ref_name.clone(),
                 pushed: false,
-                repair: None,
+                repair,
             });
         }
         if failed && !dry_run {
@@ -231,7 +254,7 @@ pub(super) fn resolve_candidate(
             notice_sent = record_failure(
                 &Context {
                     promoted: &prior,
-                    ..ctx
+                    ..*ctx
                 },
                 open,
                 required.as_ref(),
@@ -242,7 +265,7 @@ pub(super) fn resolve_candidate(
     let repair = if dry_run {
         None
     } else {
-        match evaluate_candidate(&ctx, tip)? {
+        match evaluate_candidate(ctx, tip, false)? {
             Decision::Proceed(repair) => repair,
             Decision::Suppress { repair, .. } if !config.snapshot && repair.candidate == tip => {
                 None
@@ -261,7 +284,10 @@ pub(super) fn resolve_candidate(
             }
         }
     };
-    if !dry_run && let Some(open) = &open {
+    if !dry_run
+        && !admission_held
+        && let Some(open) = &open
+    {
         let number = open.number.to_string();
         let mut args = vec!["pr", "close", &number, "-R", hub.repo];
         if let Some(a) = admission {
@@ -280,53 +306,6 @@ pub(super) fn resolve_candidate(
         },
         pushed: config.snapshot,
         repair,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn suppressed_promotion(
-    root: &Path,
-    config: &gate::Config,
-    into: String,
-    main: &str,
-    merged: Vec<Merged>,
-    merged_back: Option<MergedBack>,
-    candidate: Candidate,
-    deadline: Instant,
-) -> Result<Promotion, crate::Error> {
-    let Candidate::Suppressed {
-        head,
-        url,
-        failed_head,
-        check,
-        reason,
-        line,
-        repair,
-    } = candidate
-    else {
-        return Err("expected a suppressed promotion candidate".into());
-    };
-    let (promoted_list, _) = promoted(root, &head, &config.onto, merged, deadline);
-    let since = promoted_list.first().cloned();
-    let (total, _, fixes, oldest) = landed(root, &head, main, &promoted_list, deadline)?;
-    let batch = Batch::new(total, oldest, config.max_batch, crate::shell::now_ms());
-    Ok(Promotion {
-        onto: config.onto.clone(),
-        into,
-        head,
-        since,
-        changes: total,
-        fixes,
-        batch,
-        result: Promoted::RepairPending {
-            url,
-            failed_head,
-            check,
-            reason,
-        },
-        line,
-        merged_back,
-        repair: Some(repair),
     })
 }
 
@@ -407,6 +386,7 @@ fn save_state(
     state: &mut RepairState,
 ) -> Result<(), crate::Error> {
     prune_map(&mut state.notified, MAX_NOTIFIED, |v| *v);
+    prune_map(&mut state.released, MAX_VERIFIED, |v| v.verification.at_ms);
     prune_map(&mut state.verified, MAX_VERIFIED, |v| v.at_ms);
     let bytes = serde_json::to_vec(state)?;
     if bytes.len() as u64 > MAX_STATE_BYTES {
@@ -509,6 +489,12 @@ pub(super) fn record_failure(
     let job_key = job.job_id.clone().unwrap_or_else(|| job.job_name.clone());
     let mut repair_state = load_state(ctx.state_dir, ctx.hub.repo, ctx.hub.onto)?;
 
+    let key = format!("{}:{job_key}", open.head_ref_oid);
+    if let Some(previous) = repair_state.other.remove(&key)
+        && let Some(other) = repair_state.active.replace(previous)
+    {
+        repair_state.other.insert(other.key(), other);
+    }
     // If this exact candidate + job is already tracked as active, reuse its
     // original timestamps and avoid re-fetching logs or sending a second notice.
     if let Some(active) = repair_state
@@ -614,35 +600,39 @@ pub(super) fn record_failure(
         corrected_at_ms: None,
     };
     let summary = to_public(&active, notice_sent, false, None, None);
-    repair_state.active = Some(active);
+    if let Some(other) = repair_state.active.replace(active) {
+        repair_state.other.insert(other.key(), other);
+    }
     save_state(ctx.state_dir, ctx.hub.repo, ctx.hub.onto, &mut repair_state)?;
     Ok(Some(summary))
 }
 
 /// Decide whether integration tip `tip` may launch or replace a promotion given
 /// any active persisted failure for `(repository, onto)`.
-pub(super) fn evaluate_candidate(ctx: &Context<'_>, tip: &str) -> Result<Decision, crate::Error> {
+fn evaluate_candidate(ctx: &Context<'_>, tip: &str, open: bool) -> Result<Decision, crate::Error> {
     let mut repair_state = load_state(ctx.state_dir, ctx.hub.repo, ctx.hub.onto)?;
-    let Some(active) = repair_state.active.clone() else {
-        return Ok(Decision::Proceed(None));
-    };
-    // Infrastructure and unknown failures are handled separately from
-    // reproducible compile/test defects: they never suppress a newer candidate.
-    if active.kind != FailureKind::Reproducible {
-        if tip != active.candidate {
-            repair_state.active = None;
-            save_state(ctx.state_dir, ctx.hub.repo, ctx.hub.onto, &mut repair_state)?;
+    let mut result = None;
+    for active in repair_state.failures() {
+        if (open && active.candidate == tip)
+            || active.kind != FailureKind::Reproducible
+            || !integrate::is_ancestor(ctx.root, &active.candidate, tip, ctx.deadline)?
+        {
+            continue;
         }
-        return Ok(Decision::Proceed(None));
+        match evaluate_failure(ctx, &mut repair_state, active, tip)? {
+            Decision::Proceed(repair) => result = repair.or(result),
+            held => return Ok(held),
+        }
     }
-    // Already merged into the default branch, or superseded by a rewritten head.
-    let in_main = integrate::is_ancestor(ctx.root, &active.candidate, ctx.main, ctx.deadline)?;
-    let in_tip = integrate::is_ancestor(ctx.root, &active.candidate, tip, ctx.deadline)?;
-    if in_main || !in_tip {
-        repair_state.active = None;
-        save_state(ctx.state_dir, ctx.hub.repo, ctx.hub.onto, &mut repair_state)?;
-        return Ok(Decision::Proceed(None));
-    }
+    Ok(Decision::Proceed(result))
+}
+
+fn evaluate_failure(
+    ctx: &Context<'_>,
+    repair_state: &mut RepairState,
+    active: ActiveFailure,
+    tip: &str,
+) -> Result<Decision, crate::Error> {
     if tip == active.candidate {
         let reason = format!(
             "reproducible {} failure on {} awaits a repair before retrying promotion",
@@ -652,74 +642,7 @@ pub(super) fn evaluate_candidate(ctx: &Context<'_>, tip: &str) -> Result<Decisio
         let repair = to_public(&active, false, true, None, None);
         return Ok(Decision::Suppress { repair, reason });
     }
-    if !candidate_attempts_repair(ctx.root, &active, tip, ctx.deadline)? {
-        let reason = format!(
-            "changes since {} do not touch blamed files or declare Fixes-promotion; repeat promotion suppressed",
-            short(&active.candidate)
-        );
-        let repair = to_public(&active, false, true, None, None);
-        return Ok(Decision::Suppress { repair, reason });
-    }
-    verify_repair_candidate(ctx, &mut repair_state, active, tip)
-}
-
-/// Clear any active repair state once `head` passes required promotion checks,
-/// returning the completed repair summary with end-to-end timings when present.
-pub(super) fn record_green(
-    state_dir: &Path,
-    repository: &str,
-    onto: &str,
-    head: &str,
-) -> Result<Option<Repair>, crate::Error> {
-    let mut repair_state = load_state(state_dir, repository, onto)?;
-    let Some(active) = repair_state.active.take() else {
-        return Ok(None);
-    };
-    let verified = repair_state
-        .verified
-        .values()
-        .find(|v| v.passed && v.candidate == head && v.failed_candidate == active.candidate);
-    if head != active.candidate
-        && verified.is_none()
-        && active.first_corrected_candidate.as_deref() != Some(head)
-    {
-        return Ok(None);
-    }
-    let status = verified.map(|_| "passed");
-    let log = verified.and_then(|v| v.log_path.clone());
-    save_state(state_dir, repository, onto, &mut repair_state)?;
-    Ok(Some(to_public(&active, false, false, status, log)))
-}
-
-/// Return the currently tracked repair summary for `head` if `head` is the
-/// verified repair candidate whose full promotion CI is running.
-pub(super) fn active_for_head(
-    state_dir: &Path,
-    repository: &str,
-    onto: &str,
-    head: &str,
-) -> Result<Option<Repair>, crate::Error> {
-    let repair_state = load_state(state_dir, repository, onto)?;
-    let Some(active) = repair_state.active.as_ref() else {
-        return Ok(None);
-    };
-    let verified = repair_state
-        .verified
-        .values()
-        .find(|v| v.passed && v.candidate == head && v.failed_candidate == active.candidate);
-    Ok(
-        (verified.is_some() || active.first_corrected_candidate.as_deref() == Some(head)).then(
-            || {
-                to_public(
-                    active,
-                    false,
-                    false,
-                    Some("passed"),
-                    verified.and_then(|v| v.log_path.clone()),
-                )
-            },
-        ),
-    )
+    verify_repair_candidate(ctx, repair_state, active, tip)
 }
 
 /// Check whether `active.candidate..tip` touches any repair path or declares
@@ -789,7 +712,6 @@ fn hosted_verification(
     tip: &str,
     platform: &str,
 ) -> Result<VerifiedCandidate, crate::Error> {
-    super::admission::unchanged_repair_workload(ctx.root, &active.candidate, tip, ctx.deadline)?;
     let proof = ctx.hub.repair(
         tip,
         &active.job_name,
@@ -800,6 +722,7 @@ fn hosted_verification(
             .as_deref()
             .ok_or("missing original job URL")?,
         ctx.deadline,
+        || super::admission::trusted_repair_definition(ctx.root, ctx.main, tip, ctx.deadline),
     )?;
     let url = format!(
         "https://github.com/{}/actions/runs/{}/job/{}",
@@ -814,6 +737,7 @@ fn hosted_verification(
         diagnostic: None,
         location: None,
         log_path: Some(url),
+        trusted_base: Some(ctx.main.to_owned()),
         hosted: Some(proof),
         original_failure: Some(Box::new(active.clone())),
     })
@@ -833,6 +757,8 @@ fn local_verification(
             tip,
             &active.candidate,
             &active.job_key,
+            &active.fingerprint,
+            ctx.main,
             check_key,
             &serde_json::to_string(argv)?,
             std::env::consts::OS,
@@ -854,39 +780,69 @@ fn verify_repair_candidate(
     mut active: ActiveFailure,
     tip: &str,
 ) -> Result<Decision, crate::Error> {
-    let verified = if let Some(platform) = active
+    let hosted = active
         .platform
         .as_deref()
-        .filter(|p| *p != std::env::consts::OS)
-    {
-        let result = match hosted_verification(ctx, &active, tip, platform) {
-            Ok(proof) => proof,
-            Err(error) => {
-                let mut repair =
-                    to_public(&active, false, true, Some("platform_unavailable"), None);
+        .map(|platform| hosted_verification(ctx, &active, tip, platform))
+        .transpose();
+    let verified = match hosted {
+        Err(error)
+            if active
+                .platform
+                .as_deref()
+                .is_some_and(|platform| platform != std::env::consts::OS) =>
+        {
+            let mut repair = to_public(&active, false, true, Some("platform_unavailable"), None);
+            let reason = format!(
+                "Waiting for {} on {} at {tip}: {error}",
+                active.job_name,
+                active.platform.as_deref().unwrap_or("hosted runner")
+            );
+            repair.next_step = reason.clone();
+            return Ok(Decision::Suppress { repair, reason });
+        }
+        Ok(Some(result)) => {
+            let key = crate::ids::wire_id(
+                "promotion-hosted-check",
+                &[tip, &active.candidate, &active.job_key],
+            );
+            if let Some(prior) = repair_state.verified.get(&key)
+                && prior.trusted_base == result.trusted_base
+                && prior.hosted == result.hosted
+                && prior
+                    .original_failure
+                    .as_ref()
+                    .is_some_and(|f| f.fingerprint == active.fingerprint)
+            {
+                return Ok(Decision::Proceed(Some(to_public(
+                    &active,
+                    false,
+                    false,
+                    Some("passed"),
+                    result.log_path,
+                ))));
+            }
+            repair_state.verified.insert(key, result.clone());
+            result
+        }
+        _ => {
+            if !candidate_attempts_repair(ctx.root, &active, tip, ctx.deadline)? {
                 let reason = format!(
-                    "Waiting for {} on {platform} at {tip}: {error}",
-                    active.job_name
+                    "changes since {} do not touch blamed files or declare Fixes-promotion; repeat promotion suppressed",
+                    short(&active.candidate)
                 );
-                repair.next_step = reason.clone();
+                let repair = to_public(&active, false, true, None, None);
                 return Ok(Decision::Suppress { repair, reason });
             }
-        };
-        let key = crate::ids::wire_id(
-            "promotion-hosted-check",
-            &[tip, &active.candidate, &active.job_key],
-        );
-        repair_state.verified.insert(key, result.clone());
-        result
-    } else {
-        let Some((key, argv)) = match_repair_check(ctx.config, &active) else {
-            let repair = to_public(&active, false, true, Some("not_configured"), None);
-            return Ok(Decision::Suppress {
-                reason: repair.next_step.clone(),
-                repair,
-            });
-        };
-        local_verification(ctx, repair_state, &active, tip, &key, argv)?
+            let Some((key, argv)) = match_repair_check(ctx.config, &active) else {
+                let repair = to_public(&active, false, true, Some("not_configured"), None);
+                return Ok(Decision::Suppress {
+                    reason: repair.next_step.clone(),
+                    repair,
+                });
+            };
+            local_verification(ctx, repair_state, &active, tip, &key, argv)?
+        }
     };
 
     if verified.passed {
@@ -895,7 +851,7 @@ fn verify_repair_candidate(
             active.corrected_at_ms = Some(verified.at_ms);
         }
         let summary = to_public(&active, false, false, Some("passed"), verified.log_path);
-        repair_state.active = Some(active);
+        repair_state.update(active);
         save_state(ctx.state_dir, ctx.hub.repo, ctx.hub.onto, repair_state)?;
         return Ok(Decision::Proceed(Some(summary)));
     }
@@ -953,7 +909,7 @@ fn verify_repair_candidate(
     }
     summary.routed_to = target.routed_to();
     summary.fallback_reason = target.fallback_reason();
-    repair_state.active = Some(active);
+    repair_state.update(active);
     save_state(ctx.state_dir, ctx.hub.repo, ctx.hub.onto, repair_state)?;
     Ok(Decision::Suppress {
         repair: summary,
@@ -1024,6 +980,7 @@ fn run_focused_check(
         diagnostic,
         location,
         log_path: Some(log_path.display().to_string()),
+        trusted_base: None,
         hosted: None,
         original_failure: None,
     })

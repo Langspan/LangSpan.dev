@@ -53,37 +53,6 @@ pub(in crate::landing) fn enrolled(
     Ok(!last.is_empty())
 }
 
-pub(super) fn prepare<'a>(
-    state: &'a Path,
-    root: &'a Path,
-    config: &'a super::gate::Config,
-    (gh, repo, into): (&'a Path, &'a str, &'a str),
-    dry_run: bool,
-) -> Result<(Option<Admission<'a>>, Option<super::MergedBack>), Error> {
-    if dry_run {
-        return Ok((None, None));
-    }
-    let remote = &config.remote;
-    let onto = &config.onto;
-    let guard = Admission {
-        state,
-        root,
-        remote,
-        hub: Github {
-            gh,
-            repo,
-            onto,
-            into,
-        },
-    };
-    let guard = guard.enabled()?.then_some(guard);
-    if let Some(a) = &guard {
-        a.begin()?;
-    }
-    let sync = super::merge_back(state, root, remote, onto, into, (gh, repo), guard.as_ref());
-    Ok((guard, sync))
-}
-
 impl super::Pull<'_> {
     pub(super) fn verify(&self, head: &str) -> Result<(), crate::Error> {
         if let Some(admission) = self.admission {
@@ -114,65 +83,21 @@ pub(super) fn required_passed(required: &BTreeSet<String>, checks: &[super::Chec
         })
 }
 
-pub(super) fn unchanged_repair_workload(
+pub(super) fn trusted_repair_definition(
     root: &Path,
-    failed: &str,
+    base: &str,
     head: &str,
     deadline: Instant,
 ) -> Result<(), Error> {
     let workflow = ".github/workflows/check.yml";
-    if enrolled(root, failed, deadline)? {
-        let policy = Policy::read(root, failed, deadline)?;
-        return unchanged_hosted_policy(
-            root,
-            failed,
-            head,
-            workflow,
-            &policy.hosted_policy,
-            deadline,
-        );
-    }
-    unchanged_hosted_policy(root, failed, head, workflow, &[], deadline)?;
-    let source = git::output(
-        root,
-        &["show", &format!("{failed}:{workflow}")],
-        deadline,
-        1 << 20,
-    )?;
-    let references: BTreeSet<_> = std::str::from_utf8(&source)?
-        .lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .flat_map(|line| line.split(|c: char| !(c.is_alphanumeric() || "/_.-".contains(c))))
-        .filter(|word| !word.is_empty())
-        .collect();
-    let diff = git::output(
-        root,
-        &[
-            "diff",
-            "--no-renames",
-            "--name-only",
-            "-z",
-            failed,
-            head,
-            "--",
-        ],
-        deadline,
-        4 << 20,
-    )?;
-    for changed in std::str::from_utf8(&diff)?.split_terminator('\0') {
-        if references.contains(changed)
-            || Path::new(changed)
-                .ancestors()
-                .filter_map(|p| p.to_str())
-                .filter(|p| !p.is_empty())
-                .any(|p| references.contains(format!("./{p}").as_str()))
-        {
-            return Err(
-                format!("the hosted workflow input {changed} changed since {failed}").into(),
-            );
+    if enrolled(root, base, deadline)? {
+        let policy = Policy::read(root, base, deadline)?;
+        if policy.workflow != "check.yml" {
+            return Err("repair run is outside the trusted workflow".into());
         }
+        return policy.definition(root, base, head, deadline);
     }
-    Ok(())
+    unchanged_hosted_policy(root, base, head, workflow, &[], deadline)
 }
 
 fn unchanged_hosted_policy(
@@ -201,12 +126,20 @@ fn unchanged_hosted_policy(
     {
         return Err("the trusted hosted policy lacks a declared verifier path".into());
     }
-    let mut args = vec!["--literal-pathspecs", "diff", "--quiet", base, head, "--"];
+    let mut args = vec![
+        "--literal-pathspecs",
+        "diff",
+        "--name-only",
+        base,
+        head,
+        "--",
+    ];
     args.extend(paths);
-    let (status, _) = git::run_with_env(root, &args, &[], deadline, 4096)?;
-    if !status.success() {
+    let changed = git::output(root, &args, deadline, 65536)?;
+    if !changed.is_empty() {
         return Err(format!(
-            "the hosted workflow on {head} differs from the full verifier policy at {base}"
+            "the hosted workflow on {head} differs from the full verifier policy at {base}: {}",
+            String::from_utf8_lossy(&changed).trim()
         )
         .into());
     }
@@ -214,6 +147,28 @@ fn unchanged_hosted_policy(
 }
 
 impl Policy {
+    fn definition(
+        &self,
+        root: &Path,
+        base: &str,
+        head: &str,
+        deadline: Instant,
+    ) -> Result<(), Error> {
+        let workflow = format!(".github/workflows/{}", self.workflow);
+        unchanged_hosted_policy(root, base, head, &workflow, &self.hosted_policy, deadline)?;
+        let candidate = Self::read(root, head, deadline)?;
+        if candidate.workflow != self.workflow
+            || candidate.hosted_policy != self.hosted_policy
+            || candidate.jobs != self.jobs
+        {
+            return Err(format!(
+                "declared hosted policy in {POLICY} differs between {head} and trusted {base}"
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     fn read(root: &Path, base: &str, deadline: Instant) -> Result<Policy, Error> {
         let bytes = git::output(
             root,
@@ -277,16 +232,10 @@ impl Admission<'_> {
         head: &str,
         deadline: Instant,
     ) -> Result<(), Error> {
-        let workflow = format!(".github/workflows/{}", policy.workflow);
-        unchanged_hosted_policy(
-            self.root,
-            base,
-            head,
-            &workflow,
-            &policy.hosted_policy,
-            deadline,
-        )?;
-        self.hub.run(&policy.workflow, head, &policy.jobs, deadline)
+        self.hub
+            .run(&policy.workflow, head, &policy.jobs, deadline, || {
+                policy.definition(self.root, base, head, deadline)
+            })
     }
 
     fn local_proof(
@@ -361,18 +310,10 @@ impl Admission<'_> {
         {
             return Err("promotion parents moved".into());
         }
-        let parent = format!("{candidate}^1");
-        let policy_base = if git::output(
-            self.root,
-            &["ls-tree", &parent, "--", POLICY],
-            deadline,
-            4096,
-        )?
-        .is_empty()
-        {
+        let policy_base = if enrolled(self.root, &current_main, deadline)? {
             current_main.clone()
         } else {
-            parent
+            format!("{candidate}^1")
         };
         let policy = Policy::read(self.root, &policy_base, deadline)?;
         self.hosted_proof(&policy, &policy_base, &tip, deadline)?;
@@ -383,14 +324,27 @@ impl Admission<'_> {
             if candidate != tip {
                 self.hosted_proof(&policy, &policy_base, candidate, deadline)?;
             }
-            self.local_proof(&policy, candidate, &current_main, &policy_base)?;
+            let parent = format!("{candidate}^1");
+            let local_base = if git::output(
+                self.root,
+                &["ls-tree", &parent, "--", POLICY],
+                deadline,
+                4096,
+            )?
+            .is_empty()
+            {
+                &current_main
+            } else {
+                &parent
+            };
+            let local_policy = Policy::read(self.root, local_base, deadline)?;
+            self.local_proof(&local_policy, candidate, &current_main, local_base)?;
             if self.refs(Instant::now() + BUDGET)? != (tip.clone(), current_main) {
                 return Err("promotion parents changed during full verification".into());
             }
             let deadline = Instant::now() + BUDGET;
             self.hub.line(deadline)?;
-            self.hub
-                .run(&policy.workflow, &tip, &policy.jobs, deadline)?;
+            self.hosted_proof(&policy, &policy_base, &tip, deadline)?;
         }
         Ok(())
     }

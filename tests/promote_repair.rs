@@ -60,7 +60,8 @@ if [ "$1 $2" = "run view" ]; then
   exit 1
 fi
 case "$1 $2" in
-  "issue list") echo '[]' ;;
+  "issue list") cat "$dir/issues.json" 2>/dev/null || echo '[]' ;;
+  "pr view") exec cat "$dir/merged-checks.json" ;;
   "pr list")
     while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
     cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
