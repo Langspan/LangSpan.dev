@@ -44,6 +44,11 @@ export interface SwarmAttachCommand {
   swarm_id: string;
 }
 
+export interface SwarmGetCommand {
+  op: "swarm_get";
+  workspace_id: string;
+}
+
 export interface SwarmStopCommand {
   op: "swarm_stop";
   swarm_id: string;

@@ -534,6 +534,7 @@ fn decide_checked(
             ledger::decide_task(state, command, now_ms)
         }
         Command::SwarmStart { .. }
+        | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
         | Command::SwarmAttach { .. }
         | Command::SwarmStop { .. }

@@ -7,6 +7,7 @@ import type {
   TaskUpdateCommand,
   TaskListCommand,
   SwarmStartCommand,
+  SwarmGetCommand,
   ObserveSwarmCommand,
   SwarmAttachCommand,
   SwarmStopCommand,
@@ -281,6 +282,7 @@ export const OPS = [
   "status_line",
   "status_records",
   "swarm_attach",
+  "swarm_get",
   "swarm_start",
   "swarm_stop",
   "take_turn",
@@ -310,6 +312,7 @@ export type Command =
   | TaskUpdateCommand
   | TaskListCommand
   | SwarmStartCommand
+  | SwarmGetCommand
   | ObserveSwarmCommand
   | SwarmAttachCommand
   | SwarmStopCommand

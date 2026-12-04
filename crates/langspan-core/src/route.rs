@@ -70,6 +70,7 @@ impl Command {
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
             Command::TaskList { .. }
+            | Command::SwarmGet { .. }
             | Command::Status
             | Command::Dashboard
             | Command::StatusLine { .. }

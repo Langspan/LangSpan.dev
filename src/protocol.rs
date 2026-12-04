@@ -860,6 +860,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
             granted.has("task_ledger")
         }
         Command::SwarmStart { .. }
+        | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
         | Command::SwarmAttach { .. }
         | Command::SwarmStop { .. }

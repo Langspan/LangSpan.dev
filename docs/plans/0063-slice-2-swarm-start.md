@@ -59,6 +59,7 @@ The layers follow [the architecture module map](../architecture.md#module-map) a
 - A same-user caller can still send `ObserveSwarm` with a forged pane ID.
 - Defense: every pane LangSpan creates gets the pane option `@langspan-swarm=<id>`.
 - `stop` and the jump key re-read that option from `tmux` and act only when it matches.
+- Stop reads its workspace's roster with `swarm_get`. The dashboard can omit live swarms to keep its response bounded.
 - This goes in [the threat model](../security/threat-model.md#starting-a-swarm).
 
 ## 2. Key decisions
@@ -191,7 +192,7 @@ The swarm owns the ledger, and the ledger is in `State.swarms[*].ledger`. There 
 ### 2.5 Protocol and schema
 
 - No protocol version bump. The `CAPABILITIES` table grows from 51 to 53 entries, under its limit of 64.
-  - `swarms`: `swarm_start`, `observe_swarm`, `swarm_attach`, `swarm_stop`, `observe_session_waiting`, the `swarm_*` and `session_waiting_observed` events, the dashboard's `swarms` and the briefing's `swarm`.
+  - `swarms`: `swarm_start`, `swarm_get`, `observe_swarm`, `swarm_attach`, `swarm_stop`, `observe_session_waiting`, the `swarm_*` and `session_waiting_observed` events, the dashboard's `swarms` and the briefing's `swarm`.
   - `task_ledger`: the task commands, events and outcome.
 - Each capability has an entry in `docs/tables/capabilities/` and gets `gen-docs.py` run.
 - No SQLite schema marker change: events are stored as JSON rows.

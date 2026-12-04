@@ -70,6 +70,7 @@ vectors! {
         TaskList => "task-list-command-v10.json",
         TaskUpdate => "task-update-command-v10.json",
         SwarmStart => "swarm-start-command-v10.json",
+        SwarmGet => "swarm-get-command-v10.json",
         ObserveSwarm => "observe-swarm-command-v10.json",
         SwarmAttach => "swarm-attach-command-v10.json",
         SwarmStop => "swarm-stop-command-v10.json",
@@ -299,7 +300,9 @@ fn recorded_route(op: &str) -> Route {
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "remote_outbox" | "check_status"
         | "flaky_tests" | "landing_readiness" | "turn_queue" | "workspace_list" | "recap"
-        | "trails" | "policy" | "holders" | "recall" | "decisions" | "task_list" => Route::Read,
+        | "trails" | "policy" | "holders" | "recall" | "decisions" | "task_list" | "swarm_get" => {
+            Route::Read
+        }
         // A dry run without `apply`, as its vector sends it.
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,

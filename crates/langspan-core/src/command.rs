@@ -433,6 +433,10 @@ pub enum Command {
         workspace_id: String,
         members: Vec<SwarmReservation>,
     },
+    /// The live roster in one workspace, even when its dashboard row was omitted.
+    SwarmGet {
+        workspace_id: String,
+    },
     ObserveSwarm {
         swarm_id: String,
         step: SwarmStep,
