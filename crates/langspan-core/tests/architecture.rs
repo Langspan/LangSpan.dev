@@ -4,25 +4,45 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
-    let manifest = include_str!("../Cargo.toml");
-    let dependencies: BTreeSet<_> = manifest
-        .split("[dependencies]")
-        .nth(1)
-        .expect("dependency section")
-        .split('\n')
-        .take_while(|line| !line.starts_with('['))
-        .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim()))
+    // Cargo includes optional, renamed, build and target-specific declarations even
+    // on hosts where those dependencies are inactive. Read their package names.
+    let cargo = std::process::Command::new(env!("CARGO"))
+        .args(["metadata", "--format-version", "1", "--no-deps", "--frozen"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("read Cargo metadata for the core boundary");
+    assert!(
+        cargo.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cargo.stderr)
+    );
+    let metadata: serde_json::Value = serde_json::from_slice(&cargo.stdout).unwrap();
+    let core = metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|package| package["name"] == "langspan-core")
+        .unwrap();
+    let dependencies: BTreeSet<_> = core["dependencies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|dep| {
+            (
+                dep["kind"].as_str().unwrap_or("normal"),
+                dep["name"].as_str().unwrap(),
+            )
+        })
         .collect();
-    assert_eq!(dependencies, BTreeSet::from(["serde"]));
-    let dev_dependencies: BTreeSet<_> = manifest
-        .split("[dev-dependencies]")
-        .nth(1)
-        .expect("test dependency section")
-        .split('\n')
-        .take_while(|line| !line.starts_with('['))
-        .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim()))
-        .collect();
-    assert_eq!(dev_dependencies, BTreeSet::from(["proptest", "serde_json"]));
+    assert_eq!(
+        dependencies,
+        BTreeSet::from([
+            ("normal", "serde"),
+            ("dev", "proptest"),
+            ("dev", "serde_json"),
+        ]),
+        "unreviewed dependency in the pure core"
+    );
 
     // Keep the production std boundary explicit. An intentional new pure import
     // can extend this list; clocks, files, sockets and root adapters cannot slip
