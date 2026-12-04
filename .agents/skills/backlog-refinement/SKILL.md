@@ -17,6 +17,8 @@ Read the source issue, the approved behavior, its non-goals and affected consume
 
 Search by symptom and operation across open and closed work. For a match, inspect the issue, PR, acceptance and release separately. Recommend adding evidence to an existing item, reopening, splitting or drafting a new issue. Keep one issue when one change can be released and tested independently. Add children only for distinct outcomes. Specify which dependency unblocks which acceptance check and which siblings can proceed independently.
 
+A mechanical change that reaches the whole codebase, such as renaming a shared type, can't land green as one slice. Sequence it as expand–contract: one issue adds the new form beside the old; migration issues move callers in batches sized by reach (a crate or a directory), each blocked by the expand and green because the old form remains; a last issue, blocked by every batch, removes the old form. When a batch can't be green alone, the batches share a branch and only a final integrate-and-verify issue promises green.
+
 ## Tools
 
 Use the repository's feature or defect issue form, MoSCoW labels, WSJF inputs and area limits. Keep score inputs unknown until supported. Apply EXE-003 and REV-005 when defining an executable check and its exact candidate.
