@@ -10,8 +10,8 @@ A finding quotes its evidence; an approval names what was checked.
 
 ## Load
 
-From the [catalog](../../../docs/engineering/catalog.md): REV-001 to REV-009,
-VER-001 to VER-011, ORG-006 to ORG-009, ORG-013, and the principles of the area the change touches. Read
+From the [catalog](../../../docs/engineering/catalog.md): REV-001 to REV-010,
+VER-001 to VER-012, ORG-006 to ORG-009, ORG-013, and the principles of the area the change touches. Read
 the [review practices](../../../docs/engineering.md#reviewing-agent-changes)
 and the [review policy](../../../docs/development-process.md#review). Load
 `test-integrity` for any change to tests, golden files or CI.
@@ -37,8 +37,15 @@ and the [review policy](../../../docs/development-process.md#review). Load
    Skip a reviewer whose area the diff doesn't touch.
 4. **Check the evidence:** the tree, the commands and the executed, failed
    and skipped counts. Run `scripts/test-integrity.py` on the diff.
+   Answer each claim from the tool output and the diff, not the pull
+   request's description: a judge that believed the agent's report over its
+   tool errors approved an email that was never scheduled.
 5. **Seek counterexamples.** Try the failure path, the retry, the stale read
-   and the empty input.
+   and the empty input. For a costly boundary, predict the result at the
+   exact limit before reading the author's tests, then run it. For
+   an authorization finding, write down who may perform the operation and
+   run one allowed and one denied case through the public entry point,
+   then try the same check on the sibling operations.
 6. **Write each finding with its evidence.** Start it with the file and line
    it concerns, quoted. Give a confidence of 25, 50, 75 or 100; a finding at
    75 or more without a quoted line drops to 50. Give a severity and an owner.
@@ -68,12 +75,22 @@ For host configuration, external commands or dependencies, follow the [boundary 
   landing pushes over it", and gives confidence 75 and severity high.
 - Bad: "Looks good, tests pass", with no tree or counts.
 - Bad: a fifth round of the same finding, fixed and reintroduced.
+- Bad: an invite check `now > expires_at` and two tests, one before and one
+  after 48 hours, written from the same reading as the code. At exactly 48
+  hours the expired invite still works and both tests pass.
+- Good: a stack of pull requests behind a flag, where the reviewer reads the
+  one change a revert can't undo, the schema migration, line by line.
 
 ## Evidence and acceptance
 
 - The reviewed commit, the risk class, the findings with their evidence and
   the checks run with counts.
 - Unresolved findings carried, with their severity and owner.
+- REV-010: when review guidance, a reviewer or a filter changes, run old and
+  new on the same known defects and clean changes, with
+  `benchmarks/skills/outcomes/review_trial.py`. Report caught and missed
+  defects, false alarms, findings the filter dropped and reviews that
+  stopped. A filter held back nine real bugs it rated below its threshold.
 
 ## Continue, stop or escalate
 
@@ -86,4 +103,6 @@ For host configuration, external commands or dependencies, follow the [boundary 
 - The reviewer repeats the author's narrative.
 - Stale approval: evidence from an earlier commit.
 - Treating agreement between agents as proof.
+- Merging on "every required check passed" when none is required: a pull
+  request in such a repository merged before CI started.
 - Blocking on style while missing the failure path.

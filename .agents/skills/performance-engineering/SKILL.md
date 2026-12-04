@@ -72,12 +72,17 @@ Answer each question with evidence, or the number isn't ready:
 5. Does it reproduce: at least five interleaved runs per side, reported as
    median and range?
 6. Does it matter end to end, and what share of the whole path is it?
+7. For agent cost: were the host version, model, effort and tool settings
+   the same in both arms, and is the cost divided by accepted results,
+   failed attempts included? The same model scored and cost differently in
+   three harnesses, and more effort passed fewer checkpoints at
+   four times the cost.
 
 ## Tools
 
 For a storage change, trace the transaction owner and the cost of the read with the [SQLite store example](references/sqlite-store.md).
 
-- For token cost, the [prompt-cache rules](references/prompt-cache.md): `/usage`, `codex exec --json` and separate cache-read and cache-write counts.
+- For token cost, the [prompt-cache rules](references/prompt-cache.md): `/usage`, `codex exec --json` and separate cache-read and cache-write counts. Tool descriptions, returned results and instructions are separate costs; a clock or ID early in the prompt makes everything after it a full-price read.
 - `benchmarks/hot-path/bench.py` and the other benchmarks in `benchmarks/`.
 - `cargo nextest run --workspace --locked`, whose timings show slow tests.
 - A platform profiler (`perf`, Instruments, `cargo flamegraph`) if it is
@@ -92,6 +97,8 @@ For a storage change, trace the transaction owner and the cost of the read with 
 - Bad: memoizing one function, measuring a different workload afterwards
   and reporting "40% faster".
 - Bad: skipping the `fsync` that durability depends on.
+- Bad: trimming tool output to save tokens and reporting the saving, while
+  the bill rose from extra calls.
 
 ## Evidence and acceptance
 

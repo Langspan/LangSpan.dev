@@ -19,7 +19,15 @@ result.
    beats that floor, and report the floor with every result. The
    [outcomes protocol](../../../../benchmarks/skills/outcomes/protocol.md#noise-floor)
    fixes how.
-4. Keep failed and incomplete runs. A line absorbed by the model, within the
+4. Record, separately for each run, whether the skill loaded, whether its
+   own checker ran, and whether the task passed the protected check. A
+   skill's checker can pass while the outcome doesn't change: in one test the
+   agent ignored a design skill's recommended palette on every run (SRC-034).
+5. For a remembered fact or rule, put the fact behind a later decision and
+   record when the host supplied it and what the agent did next. Saved is not
+   read: on one machine 19 of over 355 sessions opened a memory file while 80
+   wrote one (SRC-030).
+6. Keep failed and incomplete runs. A line absorbed by the model, within the
    floor, isn't proof it does nothing: it is only no longer shown to help.
 
 ## What to keep

@@ -37,7 +37,9 @@ website repository's own instructions and checks.
    fine)`, inputs at 16 px or more, numbers in `tabular-nums` where they
    change.
 5. **Break it** with long text, empty and single items, a narrow phone,
-   reduced motion and input during an animation.
+   reduced motion and input during an animation. For a draggable sheet, try
+   a slow drag, a quick flick and a grab while it closes, on a real phone
+   (DES-015).
 6. **Compare prototypes** for a real design question, and record the choice.
 7. **Review the rendered page** as before, after and why, on a phone and a
    desktop.

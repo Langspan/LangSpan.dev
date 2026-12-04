@@ -34,7 +34,10 @@ several actors.
    - `git log --oneline --grep '^fix' RANGE` and the commits it names;
    - `gh issue list --state closed --label bug --limit 500`;
    - reverts (`git log --grep '^Revert'`);
-   - the CI issue "Flaky tests seen on main".
+   - the CI issue "Flaky tests seen on main";
+   - review comments and the owner's corrections;
+   - sessions that succeeded after a repeated search or a workaround: the
+     step that cost work is a finding too.
 2. **Record each defect:** the defective revision, the reproduction, the
    expected behavior, the symptom and the impact. Group defects into classes
    but keep each example.
@@ -64,6 +67,8 @@ several actors.
    then a static check (a lint, a type check, a test), then runtime or
    formal verification, then explanatory text. A debugging session ends in
    a check or an API change, never in a rules line or a code comment.
+   Show the new defense failing on a real mistake from history and passing
+   a valid look-alike.
    Record why a higher layer was chosen and open an issue for the lower one. The
    [worked example](references/permanent-defenses.md) applies this to seven
    failures from one day's work on epic #1142.

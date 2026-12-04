@@ -48,6 +48,8 @@ result.
    to the person only for a decision or a sign-off. Remove its work tools
    rather than asking it to delegate; see [lead and workers](references/lead-and-workers.md).
 7. **Keep claims short and recoverable,** and give every wait a bound.
+   Accept a result only from the current claim: a worker whose claim lapsed
+   can't complete a task another has taken (PAR-005).
 8. **Partition a monolithic failure** against a trusted reference to find
    which part breaks.
 9. **Verify each task and the combined tree.** A worker's report is a short
@@ -75,6 +77,9 @@ result.
 - Compare the [worked critical path and marginal cost example](references/worker-economics.md) before expanding a crew.
 - Compare the [prompt-cache rules](../performance-engineering/references/prompt-cache.md) before switching a running session's model, compacting a lead or connecting an MCP server mid-run (PAR-015).
 - Bad: 200 agents, one per failing test, all fixing the same first failure.
+- Good: a lead, workers with a clean context and an agent whose job is to
+  disagree found 66 of 70 planted bugs in each of three runs, against 14 to
+  27 for one agent. The arms differ in structure and in compute.
 - Bad: 700 agents reviewing each other's findings with no end condition and
   no final report.
 - Bad: a lead told to use a subagent "when appropriate" that does every task
@@ -88,6 +93,9 @@ result.
 - Each task's check result and the combined tree's gate result.
 - Accepted throughput and cost compared with fewer agents.
 - The final report: done, open, cost, time, agent count and why it stopped.
+- For each run, the stop reason (finished, time limit, budget, refusal) and
+  its last saved result, checked on its own. Some hosts show a refusal as a
+  timeout or an empty answer.
 
 ## Continue, stop or escalate
 

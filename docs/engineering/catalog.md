@@ -169,6 +169,7 @@ and name its replacement. The source column refers to the
 | VER-009 | Continuous regression detection | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-010 | Disposable implementations | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-011 | Protected acceptance criteria | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
+| VER-012 | Lossless failure summary | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-027 |
 | DES-001 | Codified taste | [engineering standard](../engineering-standard.md#interaction-design) | SRC-001 |
 | DES-002 | Frequency-based motion | [engineering standard](../engineering-standard.md#interaction-design) | SRC-001 |
 | DES-003 | Instant keyboard response | [engineering standard](../engineering-standard.md#interaction-design) | SRC-001 |
@@ -198,6 +199,7 @@ and name its replacement. The source column refers to the
 | REV-007 | Independent verification | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-005 |
 | REV-008 | Human accountability | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-005 |
 | REV-009 | Outcome-driven engineering | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-005 |
+| REV-010 | Review noise accounting | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-042 |
 | TUI-001 | TUI-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
 | TUI-002 | Keyboard-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
 | TUI-003 | Attention-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |

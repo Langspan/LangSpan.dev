@@ -43,6 +43,7 @@ skill's examples apply these to its task.
 | VER-009 | Periodic reports of correctness and performance changes on the same workload. | Comparing only the final version, or discarding bad runs. |
 | VER-010 | Keep the reference and discard a slower or unsound candidate. | Shipping a large flawed rewrite because many agents worked on it. |
 | VER-011 | A protected baseline kept apart from ordinary development tests. | An agent edits protected tests, policy and code, then approves itself. |
+| VER-012 | A 301-test run shortened to the failing test, its error, the summary counts and a path to the full log. | The first and last lines of a long log, with the one failure in the middle cut out. |
 | DES-001 | Explain the response curve and how often the interaction happens. | Asking for generic polish and accepting decorative gradients. |
 | DES-002 | An instant command palette, used hundreds of times a day. | Animating routine navigation over and over. |
 | DES-003 | Escape dismisses the inspector and restores focus on the keypress. | Waiting for a 150 ms exit before returning control. |
@@ -72,6 +73,7 @@ skill's examples apply these to its task.
 | REV-007 | Challenge both the code and the tests' power to detect defects. | Consensus between models called proof. |
 | REV-008 | GitHub or an approved policy enforces approval bound to the revision. | An agent vote replaces a human review, or a stale approval is reused. |
 | REV-009 | Link the accepted change, the tested tree and the release. | Counting agent sessions, tokens or pull requests as delivered value. |
+| REV-010 | A new review filter is run on twenty known bugs and twenty safe look-alikes, and the bugs it dropped are counted. | A reviewer that reports no false alarms, praised without checking how many real bugs it held back. |
 | TUI-001 | Extend the Live inspector from existing coordinator records. | A competing browser interface for the same task, without evidence. |
 | TUI-002 | Escape closes the inspector at once; selection survives refresh. | Motion or a refresh that steals focus or delays input. |
 | TUI-003 | A current block is clearly set apart from an old refusal. | A blocked landing buried among counts. |

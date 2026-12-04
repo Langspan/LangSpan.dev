@@ -47,6 +47,14 @@ admission is cooperative.
    SQLite, as `tests/landing.rs`, `tests/spool.rs` and
    `tests/messages/output.rs` do.
 7. **Keep counterexamples** minimized, as regression tests.
+   - Stop the worker after the effect and before its receipt is saved, then
+     retry with the same request ID and arguments. Count the durable effects
+     and recheck any authority that can expire.
+   - Let a claim lapse, let another holder take the task, then deliver the
+     first holder's result. Only the current claim may complete it.
+   - Show a trace that reaches the intended success, so a safety property
+     can't pass on a model where nothing happens. Remove each guard in turn
+     and keep the counterexample it lets through.
 8. **Report the scope:** what is proved, what is checked to which bounds, and
    what is open.
 
@@ -70,6 +78,8 @@ For an executable proof boundary and counterexample method, use the [worked boun
   wait-for graph.
 - Bad: one green run of a race test, reported as proof of freedom from
   races.
+- Bad: "never charged twice" passes because a typo made payment
+  unreachable.
 
 ## Evidence and acceptance
 
