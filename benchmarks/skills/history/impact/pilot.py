@@ -32,15 +32,35 @@ def enroll(calibrations):
         raise ValueError("missing protected negative control")
 
 
-def run(study, calibrations, first_block=None):
+def run(study, calibrations, first_block=None, compatible_controls=None):
     if not __debug__:
         raise ValueError("qualification assertions required")
     enroll(calibrations)
+    score = evaluate
     if first_block is not None:
+        if compatible_controls is None:
+            raise ValueError("second block requires independent compatibility controls")
+        from accept_v2 import evaluate as score
+        enroll(compatible_controls)
+        compatible = {r["patch_sha256"]:r for r in
+                      (json.loads(s) for s in compatible_controls.read_text().splitlines())
+                      if r["revision"]==ORIGINAL and r["scope"]=="final"}
         prior = [json.loads(line) for line in first_block.read_text().splitlines()]
         if ({(r["block"],r["arm"]) for r in prior} != {(1,"ordinary-impact"),(1,"consumer-evidence")}
-                or len(prior)!=2 or any(should_stop(r) for r in prior)):
+                or len(prior)!=2):
             raise ValueError("the first matched block did not meet continuation criteria")
+        for row in prior:
+            receipt = compatible.get(row["patch_sha256"])
+            if receipt is None or type(receipt["passed"]) is not bool:
+                raise ValueError("candidate not independently scoreable under compatible adapter")
+            reads = receipt.get("read_control", {})
+            count = reads.get("individual_reads")
+            if count is None or count != reads["unchanged_event_state_and_database"]:
+                raise ValueError("read-only behavior was not established")
+            if row["lifecycle"]["passed"] is None and count < 1:
+                raise ValueError("new adapter did not exercise the unsupported read")
+            if should_stop({**row,"lifecycle":receipt}):
+                raise ValueError("an independent host or resource stop still applies")
         if sum(p["usd"] for r in prior for p in r["phases"])+1.20>2.40:
             raise ValueError("second block exceeds remaining authorized spend")
     study.mkdir(mode=0o700)
@@ -48,7 +68,7 @@ def run(study, calibrations, first_block=None):
     arms = ["ordinary-impact","consumer-evidence"]
     random.Random(1137).shuffle(arms)
     def public(patch):
-        summary = evaluate(ORIGINAL,patch,hashlib.sha256(patch).hexdigest(),"public")
+        summary = score(ORIGINAL,patch,hashlib.sha256(patch).hexdigest(),"public")
         if summary["passed"] is not None and set(summary["checks"])!={"expiry","restart"}:
             raise ValueError("unexpected public contract")
         return summary
@@ -64,7 +84,7 @@ def run(study, calibrations, first_block=None):
             # Persist the actual host outcome before starting any independent rebuild.
             (cell/"attempt.json").write_text(json.dumps(row))
             patch = (cell/"candidate.patch").read_bytes()
-            row["lifecycle"] = evaluate(ORIGINAL,patch,row["patch_sha256"],"final")
+            row["lifecycle"] = score(ORIGINAL,patch,row["patch_sha256"],"final")
             row["frozen_rust"] = replay(ORIGINAL,patch)
             row["discovery"] = classify(json.loads((cell/"events-0.json").read_text()))
             row["cue_sha256"] = hashlib.sha256(evidence.encode()).hexdigest() if arm=="consumer-evidence" else None
@@ -91,6 +111,7 @@ if __name__ == "__main__":
     parser.add_argument("private_directory",type=Path)
     parser.add_argument("calibrations",type=Path)
     parser.add_argument("--second-block-after",type=Path,help="qualified first-block native results ledger")
+    parser.add_argument("--compatible-controls",type=Path,help="independent read-adapter recalibration ledger")
     args = parser.parse_args()
     os.umask(0o077)
-    run(args.private_directory.resolve(),args.calibrations,args.second_block_after)
+    run(args.private_directory.resolve(),args.calibrations,args.second_block_after,args.compatible_controls)
