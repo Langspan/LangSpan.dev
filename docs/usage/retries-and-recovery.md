@@ -178,6 +178,7 @@ upgrade the client to read them all.
 | 0.47.2 | 99 | none |
 | 0.48.0 | 99 | none |
 | 0.49.0 | 99 | none |
+| 0.49.1 | 99 | none |
 
 <!-- end generated -->
 
