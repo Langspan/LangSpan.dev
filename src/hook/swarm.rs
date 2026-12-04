@@ -54,6 +54,7 @@ pub(crate) fn observe(
     subagent: bool,
     (event, detail): (&str, Option<&str>),
     deadline: Instant,
+    after_output: Option<&mut Vec<OutputConfirmation>>,
 ) {
     if swarm_id().is_none()
         || subagent
@@ -67,6 +68,18 @@ pub(crate) fn observe(
         return;
     };
     let session_id = format!("{source}.{host_session}");
+    let command = Command::ObserveSessionWaiting {
+        session_id: session_id.clone(),
+        waiting,
+    };
+    // A slow report can consume the entire deadline. If the reply carries
+    // a message, let the host write and acknowledge it first.
+    if let Some(output) = after_output
+        && let Some((_, lock)) = output.last()
+    {
+        output.push((command, lock.clone()));
+        return;
+    }
     // Each report is its own request: the core records only a change.
     let nonce = format!(
         "{}-{}",
@@ -76,13 +89,7 @@ pub(crate) fn observe(
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     );
-    let request = Request::new(
-        wire_id("waiting", &[&session_id, event, &nonce]),
-        Command::ObserveSessionWaiting {
-            session_id,
-            waiting,
-        },
-    );
+    let request = Request::new(wire_id("waiting", &[&session_id, event, &nonce]), command);
     let _stale_flag_at_worst = client::call_until(state_dir, &request, deadline);
 }
 
@@ -119,14 +126,14 @@ pub(crate) fn open(
     own_id: Option<String>,
     context: Option<String>,
     in_swarm: bool,
-    delivered: &Option<langspan_core::Briefing>,
+    roster: impl FnOnce() -> Option<langspan_core::SwarmBrief>,
     ids: &Identities,
     config: &Config,
 ) -> (Option<String>, bool, bool) {
-    let brief = (delivered.as_ref())
-        .and_then(|briefing| briefing.swarm.as_ref())
-        .filter(|_| in_swarm)
-        .map(|swarm| render::render_swarm_brief(swarm, &ids.session_id, &config.workspace_id));
+    let brief = in_swarm
+        .then(roster)
+        .flatten()
+        .map(|swarm| render::render_swarm_brief(&swarm, &ids.session_id, &config.workspace_id));
     let told = brief.is_some();
     let context = super::lifecycle::joined(brief, context);
     let briefed = context.is_some();

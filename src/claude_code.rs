@@ -149,6 +149,7 @@ fn dispatch(
             event.agent_id.is_some(),
             (&event.hook_event_name, detail),
             deadline,
+            None,
         );
     }
     let phase = match event.hook_event_name.as_str() {

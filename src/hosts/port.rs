@@ -77,12 +77,11 @@ pub struct Reply {
     pub stdout: String,
     pub coverage: &'static str,
     pub detail: String,
-    /// Message-bearing briefings to confirm once the host's output write succeeds.
+    /// Commands after a successful host write, with message confirmations first.
     pub message_output: Vec<OutputConfirmation>,
 }
 
-/// Confirmation to send and the lock that keeps a second hook from offering
-/// the same messages while this reply is in flight.
+/// Output-related command and the lock that protects its briefing until confirmation.
 pub(crate) type OutputConfirmation = (langspan_core::Command, std::sync::Arc<std::fs::File>);
 
 impl PartialEq for Reply {

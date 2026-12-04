@@ -135,6 +135,7 @@ pub fn render_swarm_brief(brief: &langspan_core::SwarmBrief, own: &str, workspac
         clean(workspace, 128),
         clean(own, 128),
     ));
+    text.push_str("Use `langspan task list --session SESSION` to see the ledger. Its other commands are add, claim, block, verify, done and reopen.\n");
     text.push_str(&format!(
         "Take the work until its checks pass. The swarm has at most {} agents, the lead included.\n",
         brief.max_members

@@ -101,7 +101,7 @@ pub fn lifecycle_event(
         .source
         .as_deref()
         .filter(|_| kind == LifecycleKind::Start);
-    let reply = lifecycle(
+    let mut reply = lifecycle(
         source,
         &host_session,
         kind,
@@ -118,6 +118,7 @@ pub fn lifecycle_event(
             false,
             (&event.hook_event_name, None),
             deadline,
+            Some(&mut reply.message_output),
         );
     }
     Some(reply)
@@ -362,10 +363,7 @@ fn lifecycle(
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
     session.count_turn(&ids);
-    // At a start after the workspace was away (roadmap C10): what happened
-    // since its last interactive session, first, within the same room. A
-    // reply joining several workspaces may leave this one too little room
-    // for it: it is cut to fit, or left out.
+    // Reserve the session ID and fixed roster before sizing the other sections.
     let mut away_note = String::new();
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
     let room = room.saturating_sub(id_room + swarm_room);
@@ -453,11 +451,8 @@ fn lifecycle(
         )),
         Err(failure) => Err(failure_reply(failure)),
     };
-    // Delivering a briefing acknowledges its messages and check results, so
-    // with less than the whole limit left (a reply joining several
-    // workspaces) it is first looked at without delivery, and delivered
-    // only if it fits the room, every in-flight line included. Otherwise it
-    // waits for the next event. A delivered briefing that has grown since its preview is shown whole.
+    // Delivery acknowledges messages and checks. Preview a reduced budget first.
+    // If the briefing grows after preview, show everything already delivered.
     let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
     let preview = if room.saturating_add(id_room + swarm_room) >= BRIEFING_LIMIT {
         None
@@ -517,8 +512,13 @@ fn lifecycle(
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = joined(since_section, context);
+    // A deferred peer briefing can still supply the roster without acknowledging messages.
+    let roster = || match &delivered {
+        Some(briefing) => briefing.swarm.clone(),
+        None => brief("swarm-roster", false).ok()?.swarm,
+    };
     let (context, briefed, told_swarm) =
-        super::swarm::open(own_id, context, in_swarm, &delivered, &ids, config);
+        super::swarm::open(own_id, context, in_swarm, roster, &ids, config);
     if let Some(delivered) = &delivered {
         session.forget_unplaced(
             wire_id("forget", &[source, &ids.operation_id]),
@@ -871,6 +871,7 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
         event.agent_id.is_some(),
         (&event.hook_event_name, None),
         deadline,
+        Some(&mut reply.message_output),
     );
     reply
 }

@@ -303,6 +303,60 @@ fn assert_brief_opens(context: &str) {
 
 const FILES: [(&str, &str); 2] = [("a.txt", "hello\n"), ("README.md", "# demo\n")];
 
+#[test]
+fn a_joining_member_gets_its_roster_while_another_hook_holds_message_output() {
+    let f = Fixture::new(&FILES);
+    f.start_swarm();
+    f.hook("session-start", None);
+    let path = f
+        .state()
+        .join("message-output")
+        .join(langspan::hook::wire_id("session", &[LEAD]));
+    let lock = fs::File::open(path).unwrap();
+    lock.try_lock().unwrap();
+
+    let (transcript, start) = f.hook("session-start", Some(SWARM));
+    assert!(
+        transcript.contains("peer briefing deferred"),
+        "{transcript}"
+    );
+    assert_eq!(f.joined(), 1);
+    assert_brief_opens(context(&start));
+}
+
+#[test]
+fn message_confirmation_precedes_the_waiting_report_that_can_exhaust_the_deadline() {
+    let f = Fixture::new(&FILES);
+    f.start_swarm();
+    f.hook("session-start", Some(SWARM));
+    for event in ["user-prompt-submit", "post-tool-batch"] {
+        f.hook("notification-permission-prompt", Some(SWARM));
+        let start = f.events().len();
+        let message = serde_json::from_value(serde_json::json!({
+            "op": "send_message", "workspace_id": WORKSPACE, "to": LEAD,
+            "text": event, "paths": [],
+        }))
+        .unwrap();
+        assert!(matches!(
+            f.call(event, message),
+            Outcome::MessageSent { .. }
+        ));
+        let (_, reply) = f.hook(event, Some(SWARM));
+        assert!(context(&reply).contains(event));
+        let order: Vec<_> = f
+            .events()
+            .into_iter()
+            .skip(start)
+            .filter_map(|e| match e {
+                Event::MessageAcknowledged { message_id, .. } if message_id == event => Some("ack"),
+                Event::SessionWaitingObserved { waiting: None, .. } => Some("clear"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, ["ack", "clear"], "{event}");
+    }
+}
+
 /// In a pane, the start joins the swarm and its context has the brief;
 /// a permission prompt, a question and an idle prompt each set the waiting
 /// state, and the next prompt or tool batch clears it. The end of the
@@ -399,10 +453,27 @@ fn a_refused_swarm_call_leaves_the_reply_unchanged() {
     ];
     let transcript = |swarm: Option<&str>| {
         let f = Fixture::new(&FILES);
-        names
+        let replies = names
             .iter()
             .map(|name| f.hook(name, swarm).0)
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        // Refusals and no-op reports leave no events. Their receipts still
+        // distinguish zero calls from calls that left the host reply alone.
+        let db = rusqlite::Connection::open_with_flags(
+            f.state().join("state.sqlite3"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        for (op, expected) in [("swarm_attach", 1), ("observe_session_waiting", 7)] {
+            let counts: (u32, u32) = db.query_row(
+                "SELECT count(*), count(CASE WHEN json_extract(outcome_json, '$.type') = 'error' THEN 1 END)
+                 FROM receipts WHERE json_extract(command_json, '$.op') = ?1",
+                [op], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap();
+            let calls = if swarm.is_some() { expected } else { 0 };
+            assert_eq!(counts, (calls, calls), "{op}: (attempts, refusals)");
+        }
+        replies
     };
     let plain = transcript(None);
     let refused = transcript(Some("s-unknown"));
