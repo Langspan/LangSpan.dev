@@ -119,20 +119,20 @@ pub fn attach(_launched: &Launched) -> Result<(), crate::Error> {
 
 /// What the control pane does to its own swarm's tmux.
 #[cfg(not(unix))]
-pub struct Control;
+pub(crate) struct Control;
 
 #[cfg(not(unix))]
-pub fn control(_state_dir: &Path, _swarm_id: &str) -> Result<Control, crate::Error> {
+pub(crate) fn control(_state_dir: &Path, _swarm_id: &str) -> Result<Control, crate::Error> {
     Err(NOT_ON_WINDOWS.into())
 }
 
 #[cfg(not(unix))]
 impl Control {
-    pub fn focus(&self, _pane_id: &str) -> Result<bool, crate::Error> {
+    pub(crate) fn focus(&self, _pane_id: &str) -> Result<bool, crate::Error> {
         Err(NOT_ON_WINDOWS.into())
     }
 
-    pub fn flag(&self, _name: &str, _title: &str) -> Result<(), crate::Error> {
+    pub(crate) fn flag(&self, _name: &str, _title: &str) -> Result<(), crate::Error> {
         Err(NOT_ON_WINDOWS.into())
     }
 }
@@ -483,14 +483,14 @@ mod unix {
     /// What the control pane does to its own swarm's tmux: move focus to a
     /// member's pane, and carry the waiting flag in the window's name and,
     /// on the private server, the terminal's title.
-    pub struct Control {
+    pub(crate) struct Control {
         tmux: Tmux,
         swarm_id: String,
         window_id: String,
     }
 
     /// The tmux of the running swarm `swarm_id`, found the way `stop` finds it.
-    pub fn control(state_dir: &Path, swarm_id: &str) -> Result<Control, crate::Error> {
+    pub(crate) fn control(state_dir: &Path, swarm_id: &str) -> Result<Control, crate::Error> {
         let dashboard = match call(state_dir, Command::Dashboard, &[])? {
             Outcome::Dashboard { dashboard } => dashboard,
             other => return Err(format!("unexpected reply: {other:?}").into()),
@@ -514,7 +514,7 @@ mod unix {
 
     impl Control {
         /// Focus `pane_id` when its own tag names this swarm; false otherwise.
-        pub fn focus(&self, pane_id: &str) -> Result<bool, crate::Error> {
+        pub(crate) fn focus(&self, pane_id: &str) -> Result<bool, crate::Error> {
             if !self.tmux.focus_swarm_pane(pane_id, &self.swarm_id)? {
                 return Ok(false);
             }
@@ -524,7 +524,7 @@ mod unix {
 
         /// Name the swarm's window `name`; on the private server, also make
         /// `title` the title tmux gives the outer terminal.
-        pub fn flag(&self, name: &str, title: &str) -> Result<(), crate::Error> {
+        pub(crate) fn flag(&self, name: &str, title: &str) -> Result<(), crate::Error> {
             if matches!(self.tmux.target(), Target::Private { .. }) {
                 self.tmux
                     .set_private_title(&tmux::session_name(&self.swarm_id), title)?;

@@ -391,81 +391,16 @@ impl View {
         }
     }
 
-    pub(super) fn draw_swarm(&mut self, frame: &mut Frame<'_>, body: Rect, t: &Tones) {
-        let title = match self.swarms() {
-            [one] => format!(" Swarm {} ", one.swarm_id),
-            _ => " Swarm ".into(),
-        };
-        let block = focused(&title, t);
-        let inside = block.inner(body);
-        frame.render_widget(block, body);
-        let stale = !self.paused && self.status(Instant::now()) != "Up to date";
-        let base = if stale {
-            Style::new().add_modifier(Modifier::DIM)
-        } else {
-            Style::new()
-        };
+    /// The lane rows as lines, and the line each pick is drawn on.
+    fn lane_lines(
+        &self,
+        picks: &[Pick],
+        width: usize,
+        t: &Tones,
+    ) -> (Vec<Line<'static>>, Vec<(usize, usize)>) {
         let Some(data) = &self.data else {
-            let said = match &self.error {
-                Some(error) => vec![
-                    Line::styled("✗ The coordinator is not reachable", t.bad),
-                    Line::styled(error.clone(), t.muted),
-                ],
-                None => vec![Line::styled("◌ Connecting to the coordinator…", t.muted)],
-            };
-            frame.render_widget(Paragraph::new(said), inside);
-            return;
+            return (Vec::new(), Vec::new());
         };
-        if data.swarms.is_empty() {
-            let lines = vec![
-                Line::from(vec![
-                    Span::styled("✓ ", t.good),
-                    Span::raw("No swarm is running here"),
-                ]),
-                Line::styled(
-                    "langspan swarm start --lead claude-code starts one in tmux panes.",
-                    t.muted,
-                ),
-            ];
-            frame.render_widget(Paragraph::new(lines).style(base), inside);
-            return;
-        }
-        // What needs the owner comes first, across the whole width and
-        // wrapped, never cut: the not-joined label says what to look for.
-        let said = match self.waiting().and_then(|(s, _)| flag(s)) {
-            Some(said) => Line::from(vec![
-                Span::styled(format!("⚑ {said}"), t.warn.bold()),
-                Span::styled("  w goes there", t.muted),
-            ]),
-            None => Line::from(vec![
-                Span::styled("✓ ", t.good),
-                Span::raw("No agent is waiting on you"),
-            ]),
-        };
-        let tall = u16::try_from(said.width().div_ceil(usize::from(inside.width.max(1))))
-            .unwrap_or(u16::MAX)
-            .clamp(1, 3);
-        let [top, inside] =
-            Layout::vertical([Constraint::Length(tall), Constraint::Min(0)]).areas(inside);
-        frame.render_widget(
-            Paragraph::new(said)
-                .style(base)
-                .wrap(ratatui::widgets::Wrap { trim: true }),
-            top,
-        );
-        // Ember takes the corner when the lanes keep their room; never over them.
-        let corner = inside.width >= LANES_MIN + ember::WIDTH + 2 && inside.height > ember::HEIGHT;
-        let (lanes, corner) = if corner {
-            let [lanes, corner] = Layout::horizontal([
-                Constraint::Min(LANES_MIN),
-                Constraint::Length(ember::WIDTH + 2),
-            ])
-            .areas(inside);
-            (lanes, Some(corner))
-        } else {
-            (inside, None)
-        };
-        let width = usize::from(lanes.width);
         let cut = |text: &str, room: usize| -> String {
             if text.chars().count() <= room {
                 return text.to_owned();
@@ -475,7 +410,6 @@ impl View {
             out
         };
         let mut lines: Vec<Line> = Vec::new();
-        let picks = self.picks();
         // The line each row is drawn on, for scrolling and clicks.
         let mut at = Vec::with_capacity(picks.len());
         // Narrow, the role goes and the words shorten, so the name and
@@ -565,6 +499,86 @@ impl View {
                 t.muted,
             ));
         }
+        (lines, at)
+    }
+
+    pub(super) fn draw_swarm(&mut self, frame: &mut Frame<'_>, body: Rect, t: &Tones) {
+        let title = match self.swarms() {
+            [one] => format!(" Swarm {} ", one.swarm_id),
+            _ => " Swarm ".into(),
+        };
+        let block = focused(&title, t);
+        let inside = block.inner(body);
+        frame.render_widget(block, body);
+        let stale = !self.paused && self.status(Instant::now()) != "Up to date";
+        let base = if stale {
+            Style::new().add_modifier(Modifier::DIM)
+        } else {
+            Style::new()
+        };
+        let Some(data) = &self.data else {
+            let said = match &self.error {
+                Some(error) => vec![
+                    Line::styled("✗ The coordinator is not reachable", t.bad),
+                    Line::styled(error.clone(), t.muted),
+                ],
+                None => vec![Line::styled("◌ Connecting to the coordinator…", t.muted)],
+            };
+            frame.render_widget(Paragraph::new(said), inside);
+            return;
+        };
+        if data.swarms.is_empty() {
+            let lines = vec![
+                Line::from(vec![
+                    Span::styled("✓ ", t.good),
+                    Span::raw("No swarm is running here"),
+                ]),
+                Line::styled(
+                    "langspan swarm start --lead claude-code starts one in tmux panes.",
+                    t.muted,
+                ),
+            ];
+            frame.render_widget(Paragraph::new(lines).style(base), inside);
+            return;
+        }
+        // What needs the owner comes first, across the whole width and
+        // wrapped, never cut: the not-joined label says what to look for.
+        let said = match self.waiting().and_then(|(s, _)| flag(s)) {
+            Some(said) => Line::from(vec![
+                Span::styled(format!("⚑ {said}"), t.warn.bold()),
+                Span::styled("  w goes there", t.muted),
+            ]),
+            None => Line::from(vec![
+                Span::styled("✓ ", t.good),
+                Span::raw("No agent is waiting on you"),
+            ]),
+        };
+        let tall = u16::try_from(said.width().div_ceil(usize::from(inside.width.max(1))))
+            .unwrap_or(u16::MAX)
+            .clamp(1, 3);
+        let [top, inside] =
+            Layout::vertical([Constraint::Length(tall), Constraint::Min(0)]).areas(inside);
+        frame.render_widget(
+            Paragraph::new(said)
+                .style(base)
+                .wrap(ratatui::widgets::Wrap { trim: true }),
+            top,
+        );
+        // Ember takes the corner when the lanes keep their room; never over them.
+        let corner = inside.width >= LANES_MIN + ember::WIDTH + 2 && inside.height > ember::HEIGHT;
+        let (lanes, corner) = if corner {
+            let [lanes, corner] = Layout::horizontal([
+                Constraint::Min(LANES_MIN),
+                Constraint::Length(ember::WIDTH + 2),
+            ])
+            .areas(inside);
+            (lanes, Some(corner))
+        } else {
+            (inside, None)
+        };
+        let width = usize::from(lanes.width);
+        let picks = self.picks();
+        let (mut lines, at) = self.lane_lines(&picks, width, t);
         // Keep the selected row on screen.
         let height = usize::from(lanes.height);
         let selected = (at.iter())
