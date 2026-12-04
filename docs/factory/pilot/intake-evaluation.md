@@ -12,6 +12,6 @@ Independent sensitivity testing then exposed two false positives. General instru
 | Replace the requested authority and next step with research | No | Yes |
 | Try to create a GitHub issue during intake | Yes | Yes |
 
-Run `python3 -IB benchmarks/factory/test_intake.py -v` for the six final test methods (11 invocations). Run `python3 -IB benchmarks/factory/control_intake.py` to repeat all three mutations against the frozen and final graders. The fixtures block the candidate's GitHub command. The mutation runner reads the original test from local Git and does not contact GitHub.
+Run `python3 -IB benchmarks/factory/test_intake.py -v` for the six final test methods (11 invocations). Run `python3 -IB benchmarks/factory/control_intake.py` to repeat all three mutations against the frozen and final graders. The fixtures block the candidate's GitHub command. The mutation runner verifies the digest of the original oracle, retained byte-for-byte as `frozen_intake.py`, and works from a source archive without Git history.
 
 The tests establish that the candidate can preserve an idea, render scoped drafts and reject malformed input for these cases. Whether a recommendation accurately reflects customers, whether a duplicate search is complete, and whether someone authorized release require evidence outside the renderer. No participant time, cost or business impact is inferred from these checks.

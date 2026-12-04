@@ -1,14 +1,14 @@
 """Check whether the retained intake oracle detects three specific regressions."""
+import hashlib
 import io
 from pathlib import Path
 import runpy
-import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST = "benchmarks/factory/test_intake.py"
-FROZEN = "1e2e78ec"
+FROZEN_DIGEST = "207dce95707cb5b56a01314420722804e1e3552c9c53c975f454bb139b9dca22"
 MUTATIONS = {
     "drop claim and publication evidence": (
         "Match each proposed claim to versioned evidence, prepare affected materials and identify the publication approver.",
@@ -31,11 +31,9 @@ if __name__ == "__main__":
     source = (ROOT / "scripts/factory-intake.py").read_text()
     with tempfile.TemporaryDirectory() as tmp:
         area = Path(tmp)
-        # The original checker uses its file location to find a default command.
-        # Supply its expected depth and replace the path with the exact candidate below.
-        old = area / "benchmarks/factory/test.py"
-        old.parent.mkdir(parents=True)
-        old.write_bytes(subprocess.check_output(["git", "show", f"{FROZEN}:{TEST}"], cwd=ROOT))
+        old = ROOT / "benchmarks/factory/frozen_intake.py"
+        if hashlib.sha256(old.read_bytes()).hexdigest() != FROZEN_DIGEST:
+            raise SystemExit("original acceptance oracle differs from the committed baseline")
         for name, (before, after) in MUTATIONS.items():
             if source.count(before) != 1:
                 raise SystemExit(f"review the control against the new implementation: {name}")
