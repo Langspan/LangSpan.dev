@@ -1,0 +1,2 @@
+{"candidate": "A.rs", "executed": 11, "mismatches": [7], "sha256": "8139ddaac8e5bb6f04035558b548c772897fa5324b9a8ed4d841ce4d57b99b1f"}
+{"candidate": "B.rs", "executed": 11, "mismatches": [7], "sha256": "66c7bd6a7f4b74bfdd116c943c5955fb570fd17bca9ddb028a42a4353aafc84f"}
