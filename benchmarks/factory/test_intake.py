@@ -61,6 +61,23 @@ class Intake(unittest.TestCase):
         self.assertRegex(result, "approv|authoriz|permission")
         self.assertRegex(result, "publish|publication")
 
+    def test_requested_authority_survives_handoff(self):
+        for authority in ("research", "draft", "deliver"):
+            with self.subTest(authority=authority):
+                result = self.good("Prepare the next onboarding update.", "--authority", authority)
+                section = result.split("## authority", 1)[1].split("##", 1)[0].strip()
+                self.assertRegex(section, rf"^{authority}\b")
+                if authority == "deliver":
+                    self.assertRegex(section, "approv|owner")
+                    self.assertRegex(section, "scope|issue")
+
+    def test_claim_and_permission_belong_to_release_handoff(self):
+        result = self.good("Prepare a release brief.", "--route", "release")
+        section = result.split("## next handoff", 1)[1]
+        actions = [line for line in section.splitlines() if line.lstrip().startswith("-")]
+        self.assertTrue(any("claim" in a and "evidence" in a for a in actions), actions)
+        self.assertTrue(any("publi" in a and "approv" in a for a in actions), actions)
+
     def test_rejects_invalid_intake(self):
         for data, args in [(b" \n", []), (b"\xff", []),
                            (b"Ship it", ["--authority", "publish"]),
