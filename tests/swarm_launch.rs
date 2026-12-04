@@ -655,6 +655,41 @@ fn disabled_hooks_refuse_before_reservation_and_respect_local_overrides() {
     fixture.start(&[], &fixture.env()).unwrap();
 }
 
+/// `swarm start --json` is for scripts: it prints the launch as JSON and
+/// leaves the panes running instead of attaching the caller's terminal.
+#[test]
+fn start_json_prints_the_launch_and_does_not_attach() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture.install_hooks();
+    let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let out = support::in_home(&mut cli, &fixture.home())
+        .current_dir(fixture.root())
+        .env("PATH", fixture.path())
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .env_remove("LANGSPAN_SWARM")
+        .env("TMUX_TMPDIR", fixture.base.join("t"))
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .args(["--json", "swarm", "start", "--lead", "claude-code"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let launched: Value = serde_json::from_slice(&out.stdout).expect("only JSON on stdout");
+    assert!(launched["swarm_id"].is_string(), "{launched}");
+    let panes = fixture.tmux(&["list-panes", "-a", "-F", "#{pane_id}"]);
+    assert!(!panes.stdout.is_empty(), "the panes are still running");
+    let clients = fixture.tmux(&["list-clients"]);
+    assert!(
+        clients.status.success() && clients.stdout.is_empty(),
+        "no terminal attached: {clients:?}"
+    );
+}
+
 #[test]
 fn a_linked_worktree_joins_through_the_main_checkouts_local_hooks() {
     if !require_tmux() {
