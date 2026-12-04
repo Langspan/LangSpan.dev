@@ -598,7 +598,7 @@ mod ember_poses {
     fn home_at_40_columns_wraps_the_tagline_without_truncating_words() {
         let mut view = View::default();
         view.update(Err(
-            "coordination unavailable: No such file or directory".into(),
+            "coordination unavailable: No such file or directory".into()
         ));
         let home = screen(&mut view, 40, 30);
         assert!(home.contains("▄█████▄▄█████"), "{home}");
