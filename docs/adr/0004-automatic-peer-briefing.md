@@ -532,3 +532,11 @@ core does with an eight-hour gap.
   SubagentStart and SubagentStop, so the adapter still refuses a Codex event
   that carries one. Codex has no session-end event in the
   inspected contract, so a Codex session is never marked ended.
+
+**Amended 4 December 2026.** The Codex contract inspected above lacked a
+session-end event. On hosts that supply them, `Stop` ends a turn and `SessionEnd`
+ends the session. A smaller briefing establishes the number of bytes delivered.
+Claim a cache saving only after comparing provider cache reads on equivalent runs.
+Revisit when the host changes its end events or a comparison measures the cache
+effect. [ADR 0027](0027-turn-and-batch-events.md)
+[Prompt-cache measurement](../feature-map.md#prompt-cache-effect-of-briefings)

@@ -38,6 +38,13 @@ it already bounds the cost:
 So a conflicted file is refused at most once per session that holds an older
 read, and never for a session without one.
 
+**Amended 4 December 2026.** A stale write gets one refusal for that version. The
+refusal asks the session to read the markers and records the current version. A
+retry can proceed without an observed read. The first whole-file replacement of an
+existing file with no recorded version also gets one refusal. Revisit if a host
+can require a fresh read while preserving recovery for hosts without read events.
+[ADR 0005](0005-source-versions-and-stale-writes.md)
+
 ## Consequences
 
 - An agent may lose one turn to the refusal. In exchange it does not resolve

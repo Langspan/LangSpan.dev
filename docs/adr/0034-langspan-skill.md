@@ -13,6 +13,20 @@ been observed using the skill on a real host yet.
 `~/.gemini/GEMINI.md`. The Gemini CLI parts below record the decision as it
 was made.
 
+**Amended 4 December 2026.** Real hosts have now loaded the skill. The
+general-skill runs completed the task. The land-skill run loaded the skill and
+left the task unfinished. The skill explains the next action. Hooks, the
+coordinator and the gate enforce the rules on the paths they control. Measure the
+action and the accepted result on matched tasks with and without the skill.
+Revisit if a mistake recurs after loading or a comparison finds added cost without
+better outcomes. [General-skill runs](../evidence/skill-general/README.md)
+[Land-skill run](../evidence/land-skill/README.md)
+
+In the four-condition trial, Claude Code measured before editing on zero of six
+tasks with the skill alone, five with visible checkpoints and six with enforced
+checkpoints. All 48 agents passed the final independent checks.
+[Trial and results](../../benchmarks/skills/outcomes/README.md)
+
 ## Context
 
 An agent that meets LangSpan for the first time sees its briefings, refusals
@@ -156,5 +170,5 @@ the project files a given session's chain includes.
   existing `--skill` switch instead of a second flag. Same rules as above: a
   file of the name without the mark stops the install before any write,
   `uninstall` removes only LangSpan's. Codex, Cursor and Antigravity get none:
-  no documented skill folder. No agent has been observed loading them on a
-  real host yet.
+  no documented skill folder. As of 29 November the task skills had no real-host load
+  capture. The 4 December amendment records the later land-skill run.

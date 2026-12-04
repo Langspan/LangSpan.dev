@@ -99,6 +99,13 @@ different functions of one file still each re-read after the other's write.
 What this decision removes is the denial **while the other edit is in
 progress**.
 
+**Amended 4 December 2026.** With a file-level base, the refusal records the file
+version after the peer's edit. Ask the session to reread. Its next attempt can
+proceed even if the host reported no read. Clients that supply a base for each key
+follow ADR 0043. Revisit when a supported host can require a fresh read and still
+admit valid retries. [ADR 0005](0005-source-versions-and-stale-writes.md)
+[ADR 0043](0043-coordination-protocol.md)
+
 ## Consequences and limits
 
 - Names, not resolution. A Rust method is keyed by its name only, because an

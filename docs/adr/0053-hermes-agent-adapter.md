@@ -193,6 +193,13 @@ Still unverified: the first-use approval prompt (the run used
 rotated by compression, and a peer that is a real Claude Code session
 rather than `langspan admit`.
 
+**Amended 4 December 2026.** Include Hermes under Connect an agent harness with
+its user-level install scope. Confine the bounded, read-only lookup of a host
+session directory to the Hermes adapter. The lookup has a database fixture.
+Verifying it on the real host still requires a two-workspace capture. Revisit if
+the database shape changes or the hook supplies the session directory directly.
+[Restricted APIs](../engineering-standard.md#restricted-apis-in-langspan)
+
 ## Consequences
 
 - The Hermes agent joins the other hosts on one daemon, ID scheme,

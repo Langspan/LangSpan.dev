@@ -133,3 +133,10 @@ Proposed with the build, in the same pull request as the code:
   while the model sees nothing; the documentation says so too.
 - **Bound.** The 30-second interval is fixed; a setting follows when a run
   shows a need for another value.
+
+**Amended 4 December 2026.** A push acknowledgement records what the host
+accepted. To claim model receipt, retain a real session that quotes the message or
+acts on it. Record the host version and channel settings alongside the capture.
+Revisit if the host exposes a stronger receipt or acknowledged messages repeatedly
+fail to reach the recipient.
+[Messages and handoffs](../feature-map.md#messages-and-handoffs)

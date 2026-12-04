@@ -15,6 +15,16 @@ awareness through refs on the repository's own Git remote
 ([ADR 0006](0006-remote-awareness-through-git-refs.md)). It has no server,
 no accounts and no outbound calls beyond that opt-in remote.
 
+**Amended 4 December 2026.** The core runs locally. The owner can enable Git
+sharing and separately opt in to bounded remote messages. Promotion and the
+optional GitHub source in Value view use the owner's `gh`. These grants specify
+which data can leave the machine. A hosted service still needs a replacement ADR.
+Revisit if a core operation needs credentials or a service beyond a documented
+owner action. [ADR 0006](0006-remote-awareness-through-git-refs.md)
+[ADR 0041](0041-cross-machine-messages.md)
+[ADR 0045](0045-dashboard-value-view.md)
+[ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+
 ## Decision
 
 LangSpan does not build these rows. The table records what stands in their
