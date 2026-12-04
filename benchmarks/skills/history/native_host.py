@@ -50,9 +50,11 @@ def kill_process_group(pid):
 
 
 def invoke(host, work, tmp, config, prompt, seconds, tool_limit, budget=.5, *, max_turns=None, observe=None,
-           foreground_only=False):
+           foreground_only=False, scratch_unix=False):
     environment = sandbox.shell_env(work, tmp)
     if host == "codex":
+        if scratch_unix:
+            raise ValueError("scratch Unix sockets are only qualified for the Claude Bash prefix")
         environment["CODEX_HOME"] = str(config)
         argv = [str(hosts.executable(host)), "exec", "--json", "--ephemeral", "--skip-git-repo-check",
                 "--ignore-user-config", "--ignore-rules", *sandbox.options(work,tmp),
@@ -63,7 +65,7 @@ def invoke(host, work, tmp, config, prompt, seconds, tool_limit, budget=.5, *, m
             argv += ["--disable", feature]
         argv += ["-"]
     else:
-        wrapper = sandbox.prefix(config, work, tmp)
+        wrapper = sandbox.prefix(config, work, tmp, scratch_unix=scratch_unix)
         environment.update(HOME=str(Path.home()), USER=os.environ["USER"], CLAUDE_CODE_SHELL_PREFIX=str(wrapper),
                            CLAUDE_CODE_SUBPROCESS_ENV_SCRUB="1", CLAUDE_CODE_SKIP_PROMPT_HISTORY="1")
         if foreground_only:

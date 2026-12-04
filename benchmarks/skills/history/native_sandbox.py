@@ -46,13 +46,18 @@ def environment(tmp):
     (tmp/"cargo/registry").symlink_to(REGISTRY)
 
 
-def prefix(root, work, tmp):
-    script = root/"confined-shell"
+def prefix(root, work, tmp, *, scratch_unix=False):
+    script = root/("confined-shell-unix" if scratch_unix else "confined-shell")
     if script.exists():
         return script
+    policy = profile(work, tmp)
+    if scratch_unix:
+        subtree = "(subpath " + json.dumps(str(tmp.resolve())) + ")"
+        policy += ("(allow network-bind network-inbound (local unix-socket " + subtree + "))"
+                   "(allow network-outbound (remote unix-socket " + subtree + "))")
     script.write_text("#!/bin/sh\ncd " + shlex.quote(str(work)) + " || exit 1\nexec /usr/bin/env -i " +
         " ".join(shlex.quote(k+"="+v) for k,v in shell_env(work,tmp).items()) +
-        " /usr/bin/sandbox-exec -p " + shlex.quote(profile(work,tmp)) + " /bin/bash -c \"$1\"\n")
+        " /usr/bin/sandbox-exec -p " + shlex.quote(policy) + " /bin/bash -c \"$1\"\n")
     script.chmod(0o500)
     return script
 
