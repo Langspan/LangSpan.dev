@@ -86,11 +86,11 @@ if [ "$lane" = shard ]; then
   esac
 fi
 
-# Each lane ends here. It fails while a process whose arguments name the
-# build's target directory still runs 5 s after the checks, such as a
-# coordinator a test or the demonstration started and never stopped
-# (issue #313). Both spellings of the directory count, as given and
-# resolved, since a test names the binary by the path cargo gave it.
+# Each lane ends here. It fails while a process this check started, whose
+# arguments name the target directory as given or resolved (issue #313),
+# still runs 5 s after the checks: one this shell started, or an orphan
+# (parent PID 1, or a Linux user systemd) whose matching ancestors lead there.
+# One with a live parent outside, such as a peer's `du`, isn't counted.
 leftovers() {
   target=${CARGO_TARGET_DIR:-target}
   [ -d "$target" ] || return 0
@@ -100,8 +100,19 @@ leftovers() {
   while :; do
     # The directories reach awk through the environment, so its own
     # arguments don't match.
-    left=$(ps -ww -A -o pid= -o args= |
-      G=$given R=$resolved awk 'index($0, ENVIRON["G"]) || index($0, ENVIRON["R"])')
+    left=$(ps -ww -A -o pid= -o ppid= -o args= | G=$given R=$resolved S=$$ awk '
+      { a = $0; sub(/^ *[0-9]+ +[0-9]+ /, "", a)
+        up[$1] = $2; cmd[$1] = a; named[$1] = index(a, ENVIRON["G"]) || index(a, ENVIRON["R"]) }
+      END {
+        for (p in named) {
+          if (!named[p]) continue
+          top = p
+          for (n = 0; n < 500 && (up[top] in named) && named[up[top]]; n++) top = up[top]
+          mine = 0
+          q = up[p]; for (n = 0; n < 500 && q > 1; n++) { if (q == ENVIRON["S"]) mine = 1; q = up[q] }
+          if (mine || up[top] == 1 || cmd[up[top]] ~ /(^|\/)systemd --user/) print p, cmd[p]
+        }
+      }')
     if [ -z "$left" ]; then return 0; fi
     tries=$((tries + 1))
     if [ "$tries" -ge 10 ]; then

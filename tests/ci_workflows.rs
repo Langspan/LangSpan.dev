@@ -3120,9 +3120,7 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }
 
-/// Runs check.sh's `leftovers` function in `dir`, whose target directory
-/// is `dir/target`; returns (success, stderr).
-fn leftovers(dir: &Path) -> (bool, String) {
+fn sweep(dir: &Path, script: &str) -> (bool, String) {
     let check = read("scripts/check.sh");
     let start = check
         .find("\nleftovers() {\n")
@@ -3131,10 +3129,8 @@ fn leftovers(dir: &Path) -> (bool, String) {
     let function = &body[..body.find("\n}\n").expect("leftovers ends") + 3];
     let out = Command::new("sh")
         .arg("-c")
-        .arg(format!("{function}leftovers"))
+        .arg(format!("{function}{script}"))
         .current_dir(dir)
-        // As a shell started there would have it, so `pwd` gives the path
-        // as written (macOS's temporary directory is behind a symlink).
         .env("PWD", dir)
         .env_remove("CARGO_TARGET_DIR")
         .output()
@@ -3142,31 +3138,78 @@ fn leftovers(dir: &Path) -> (bool, String) {
     (out.status.success(), String::from_utf8(out.stderr).unwrap())
 }
 
+fn leftovers(dir: &Path) -> (bool, String) {
+    sweep(dir, "leftovers")
+}
+
+fn start_waiting_on_stdin_naming_target_coordinator(
+    dir: &Path,
+    script: &str,
+) -> std::process::Child {
+    Command::new("sh")
+        .args(["-c", script])
+        .arg(dir.join("target/debug/langspan"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
 #[test]
-fn check_sh_fails_while_a_process_started_from_the_target_directory_runs() {
+fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
     let dir = temp_dir("leftovers");
     fs::create_dir_all(dir.join("target/debug")).unwrap();
     assert_eq!(leftovers(&dir), (true, String::new()));
 
-    // A stand-in for a coordinator a test left running: its arguments name
-    // the target directory, by the path the test used, not the resolved one.
-    // It waits in the shell's own `read`, so killing it leaves no child.
-    let fake = dir.join("target/debug/langspan");
-    let mut child = Command::new("sh")
-        .args(["-c", "read line"])
-        .arg(&fake)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut exited_starter_of_orphan = start_waiting_on_stdin_naming_target_coordinator(
+        &dir,
+        "sh -c 'read line' \"$0\" 0<&0 & echo $!",
+    );
+    let orphan_input_held_open = exited_starter_of_orphan.stdin.take();
+    let mut pid = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(exited_starter_of_orphan.stdout.take().unwrap()),
+        &mut pid,
+    )
+    .unwrap();
+    exited_starter_of_orphan.wait().unwrap();
     let (ok, stderr) = leftovers(&dir);
-    let _ = child.kill();
-    let _ = child.wait();
-    assert!(!ok, "a leftover process passed: {stderr}");
-    assert!(stderr.contains(&child.id().to_string()), "{stderr}");
+    drop(orphan_input_held_open);
+    assert!(!ok, "an orphaned leftover passed: {stderr}");
+    assert!(stderr.contains(pid.trim()), "{stderr}");
+    assert!(stderr.contains("target/debug/langspan"), "{stderr}");
     assert!(stderr.contains("stop them with kill PID"), "{stderr}");
     assert_eq!(leftovers(&dir), (true, String::new()));
+
+    let (ok, stderr) = sweep(
+        &dir,
+        "sh -c 'while :; do sleep 1; done' \"$PWD/target/debug/langspan\" >/dev/null 2>&1 &
+kid=$!
+leftovers; status=$?
+kill $kid
+echo \"kid $kid\" >&2
+exit $status",
+    );
+    assert!(
+        !ok,
+        "a leftover the check's own shell started passed: {stderr}"
+    );
+    let kid = stderr.lines().last().unwrap().trim_start_matches("kid ");
+    assert!(stderr.contains(&format!("{kid} sh -c")), "{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory() {
+    let dir = temp_dir("leftovers-unrelated");
+    fs::create_dir_all(dir.join("target/debug")).unwrap();
+    let mut peer_shell_running_du_like_command =
+        start_waiting_on_stdin_naming_target_coordinator(&dir, "sh -c 'read line' \"$0\" 0<&0; :");
+    let (ok, stderr) = leftovers(&dir);
+    drop(peer_shell_running_du_like_command.stdin.take());
+    let _ = peer_shell_running_du_like_command.wait();
+    assert_eq!((ok, stderr.as_str()), (true, ""));
     let _ = fs::remove_dir_all(&dir);
 }
 
