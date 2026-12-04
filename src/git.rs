@@ -1,4 +1,5 @@
 //! Read-only Git operations with bounded output and a caller-owned deadline.
+pub(crate) mod landing_policy;
 use std::{
     fs,
     io::{self, Read},

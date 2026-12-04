@@ -18,21 +18,18 @@
 //! Its output goes to a log in the state directory, not to the caller.
 
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
+use crate::git::landing_policy::{CONFIG_LIMIT, CONFIG_PATH, File};
 use crate::integrate::{
     self, Shape,
     pick::{self, Picked},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-/// Where the repository declares its landing gate.
-const CONFIG_PATH: &str = ".langspan/land.json";
-/// The largest configuration file read.
-const CONFIG_LIMIT: usize = 64 * 1024;
 const DEFAULT_TIMEOUT_S: u64 = 1800;
 /// The landings one promotion may carry before `promote` warns (issue #740),
 /// and the most a repository may allow.
@@ -56,23 +53,6 @@ const MAX_ISSUES: usize = 16;
 const CLOSE_LIMIT: Duration = Duration::from_secs(60);
 /// The largest reflog or `git cherry` listing read for the unlanded commits.
 const UNLANDED_LIMIT: usize = 4 * 1024 * 1024;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct File {
-    version: u32,
-    onto: String,
-    remote: Option<String>,
-    gate: Vec<String>,
-    timeout_s: Option<u64>,
-    close_issue: Option<Vec<String>>,
-    max_batch: Option<usize>,
-    snapshot: Option<bool>,
-    commit_override: Option<bool>,
-    promote: Option<bool>,
-    repair_checks: Option<BTreeMap<String, Vec<String>>>,
-    quarantine: Option<String>,
-}
 
 /// A repository's landing gate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -150,17 +130,12 @@ pub(crate) fn fixed_issues(message: &str, issues: &mut std::collections::BTreeSe
 /// Parse and bound `.langspan/land.json`. Anything unknown is refused, so a
 /// misspelt key cannot leave a gate out unnoticed.
 pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
+    config(File::parse(bytes)?)
+}
+
+fn config(file: File) -> Result<Config, crate::Error> {
     let bad = |why: String| format!("{CONFIG_PATH} {why}");
-    let file: File =
-        serde_json::from_slice(bytes).map_err(|e| bad(format!("is not valid: {e}")))?;
-    if file.version != 1 {
-        return Err(bad(format!(
-            "has version {}; this LangSpan reads version 1",
-            file.version
-        ))
-        .into());
-    }
-    let remote = file.remote.unwrap_or_else(|| "origin".into());
+    let remote = file.remote().to_owned();
     integrate::revision(&file.onto).map_err(|e| bad(format!("names onto {e}")))?;
     integrate::revision(&remote).map_err(|e| bad(format!("names remote {e}")))?;
     if file.gate.first().is_none_or(String::is_empty) {
@@ -342,21 +317,7 @@ fn close_issues(
 
 /// The configuration as committed at `revision`.
 pub(crate) fn read(root: &Path, revision: &str, deadline: Instant) -> Result<Config, crate::Error> {
-    let spec = format!("{revision}:{CONFIG_PATH}");
-    let (status, bytes) = crate::git::run_with_env(
-        root,
-        &["cat-file", "blob", &spec],
-        &[],
-        deadline,
-        CONFIG_LIMIT,
-    )?;
-    if !status.success() {
-        return Err(format!(
-            "{revision} has no {CONFIG_PATH}, which names the integration branch and its gate (ADR 0054); nothing was landed"
-        )
-        .into());
-    }
-    parse(&bytes)
+    config(File::read(root, revision, deadline)?)
 }
 
 /// A gated landing's result, with what it ran.
