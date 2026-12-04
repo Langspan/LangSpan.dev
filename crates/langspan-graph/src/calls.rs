@@ -234,12 +234,12 @@ fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut V
     if bytes.len() < 2 {
         return;
     }
-    // Use an array expression to separate top-level operands, preserving line
+    // Use a tuple expression to separate top-level operands, preserving line
     // offsets even for comments, nested tuples and generic argument lists.
     let input = [
-        b"const _: () = [".as_slice(),
+        b"const _: () = (".as_slice(),
         &bytes[1..bytes.len() - 1],
-        b"];",
+        b");",
     ]
     .concat();
     let Some(tree) = parser.parse(&input, None) else {
@@ -248,15 +248,15 @@ fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut V
     if tree.root_node().has_error() {
         return;
     }
-    let Some(array) = tree
+    let Some(tuple) = tree
         .root_node()
         .named_child(0)
         .and_then(|c| c.child_by_field_name("value"))
     else {
         return;
     };
-    let mut cursor = array.walk();
-    let mut stack: Vec<_> = array
+    let mut cursor = tuple.walk();
+    let mut stack: Vec<_> = tuple
         .named_children(&mut cursor)
         .filter(|child| !child.is_extra())
         .take(operands)

@@ -693,6 +693,7 @@ impl A {
         assert!(self.status(), "{}", self.message_only());
         assert!(self
             .status());
+        assert_eq!(self.opaque(); self.malformed());
     }
 }
 "#;
