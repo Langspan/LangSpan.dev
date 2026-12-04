@@ -366,3 +366,6 @@ fn a_main_update_during_full_verification_invalidates_the_snapshot() {
             .any(|a| a == "create" || a == "--match-head-commit")
     }));
 }
+
+#[path = "merge_queue.rs"]
+mod merge_queue;

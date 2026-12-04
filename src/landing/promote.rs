@@ -36,6 +36,7 @@ pub(super) mod admission;
 mod diagnostic;
 mod merge_back_gate;
 mod postsubmit;
+mod queue;
 mod reconcile;
 pub(super) mod repair;
 mod squash_base;
@@ -259,6 +260,9 @@ pub enum Promoted {
         url: String,
         checks: Vec<String>,
     },
+    Queued {
+        url: String,
+    },
     /// `--merge`: not merged, because these checks have not passed.
     ChecksPending {
         url: String,
@@ -335,36 +339,6 @@ const SNAPSHOT: &str = "promote/";
 /// The snapshot branch for `head`.
 fn snapshot_branch(head: &str) -> String {
     format!("{SNAPSHOT}{}", head.get(..12).unwrap_or(head))
-}
-
-/// Ask GitHub to squash-merge pull request `number` at `head` only; a
-/// snapshot branch is spent once merged and is deleted with it.
-fn merge_pull(
-    gh: &Path,
-    repository: &str,
-    number: &str,
-    head: &str,
-    snapshot: bool,
-    auto: bool,
-    deadline: Instant,
-) -> Result<(), crate::Error> {
-    let mut args = vec![
-        "pr",
-        "merge",
-        number,
-        "-R",
-        repository,
-        "--squash",
-        "--match-head-commit",
-        head,
-    ];
-    if snapshot {
-        args.push("--delete-branch");
-    }
-    if auto {
-        args.push("--auto");
-    }
-    call(gh, &args, deadline).map(drop)
 }
 
 /// A pull request's place and text.
@@ -455,7 +429,7 @@ fn opened(
     let Some(names) = required else {
         return Ok(Promoted::Opened { url });
     };
-    merge_pull(
+    queue::merge_pull(
         pull.gh,
         pull.repository,
         &url,
@@ -1460,13 +1434,13 @@ fn update_open(
         return Ok(done(Promoted::ChecksFailed { url, checks: names }));
     }
     if let Some(a) = pull.admission {
-        return Err(a.await_server(green).into());
+        return Ok(done(a.queue(open.number, pull.main, head, url, green)?));
     }
     let auto = !names.is_empty();
     if auto && !required_read {
         return Ok(done(Promoted::ChecksPending { url, checks: names }));
     }
-    merge_pull(gh, repository, &number, head, snapshot, auto, deadline)?;
+    queue::merge_pull(gh, repository, &number, head, snapshot, auto, deadline)?;
     if auto {
         return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
     }

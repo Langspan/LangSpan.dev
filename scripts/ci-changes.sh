@@ -3,7 +3,7 @@
 # to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
 # jobs start together. check.yml reads `code`; bench.yml reads `dry_runs`.
 #
-# A pull request or merge-queue commit that changes only Markdown builds
+# A pull request that changes only Markdown builds
 # nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
 # the engineering knowledge and the skills, which tests read
 # (tests/engineering_knowledge.rs, tests/readme_and_agent_docs.rs). Other files under docs/
@@ -23,7 +23,7 @@
 # HEAD^1..HEAD. A merge-queue commit is its group's base..head, so the pull
 # requests queued ahead count too. A push to main is HEAD^1..HEAD when it
 # adds one commit (a squash merge), and otherwise runs them. Manual and
-# nightly runs always run them. Anything unsure runs them.
+# nightly runs always run them. Every merge group runs the full code lane.
 #
 # Environment: EVENT (github.event_name), BEFORE (github.event.before),
 # BASE_SHA and HEAD_SHA (the merge group's), GITHUB_OUTPUT.
@@ -58,7 +58,7 @@ elif [ "$EVENT" = push ] && [ "$(git rev-parse HEAD^1)" = "$BEFORE" ]; then
 fi
 if [ -n "$from" ]; then
   changed=$(git diff --name-only "$from" "$to")
-  if [ "$EVENT" != push ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
+  if [ "$EVENT" = pull_request ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
       && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS"; then
     code=false
   fi

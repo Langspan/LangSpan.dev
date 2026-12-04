@@ -825,15 +825,39 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
         run: python3 -I -B scripts/ci-main-red.py
   trunk-decisions:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/trunk'
+    if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/trunk')
     permissions:
       contents: read
     uses: ./.github/workflows/decision-oracle.yml # zizmor: ignore[self-repository] - run this commit's workflow
   trunk-typescript:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/trunk'
+    if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/trunk')
     permissions:
       contents: read
     uses: ./.github/workflows/typescript-client.yml # zizmor: ignore[self-repository] - run this commit's workflow
+  trunk-hold:
+    name: Trunk hold
+    needs: [linux-result, workflows, trunk-decisions, trunk-typescript]
+    if: always() && (github.event_name == 'merge_group' || github.event_name == 'pull_request')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the candidate and trunk evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          POLICY_ROOT: .
+          QUEUE_BRANCH: ${{ vars.LANGSPAN_QUEUE_BRANCH }}
+        run: python3 -I -B scripts/trunk-hold.py check
   trunk-red:
     needs: [linux-result, trunk-decisions, trunk-typescript, workflows]
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/trunk' && contains(needs.*.result, 'failure')

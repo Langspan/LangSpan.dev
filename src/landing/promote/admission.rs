@@ -436,14 +436,4 @@ impl Admission<'_> {
                     .failed(&policy.workflow, &open.head_ref_oid, deadline)?,
         )
     }
-
-    pub(super) fn await_server(&self, green: bool) -> Held {
-        if !green {
-            return Held("required checks have no complete positive result".into());
-        }
-        Held(format!(
-            "full verification passed; {} needs a server-side merge condition that orders a trunk-red report against an in-flight merge",
-            self.hub.into
-        ))
-    }
 }

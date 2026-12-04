@@ -721,6 +721,9 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
             "Asked GitHub to merge {url} at {}: all {checks} check(s) passed on it. {what}; {into}'s own rules decide when it merges.",
             promotion.head
         ),
+        Promoted::Queued { url } => {
+            println!("GitHub queued {url} for {into} at {}.", promotion.head)
+        }
         Promoted::AutoMergeRequested { url, checks } => println!(
             "Asked GitHub to merge {url} at {} once its required check(s) pass: {} still running. {what}.",
             promotion.head,

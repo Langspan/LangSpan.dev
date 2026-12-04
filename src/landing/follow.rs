@@ -199,6 +199,7 @@ pub(crate) fn follow_with(
                 }
                 Promoted::MergeRequested { .. } => Step::Now,
                 Promoted::Opened { .. }
+                | Promoted::Queued { .. }
                 | Promoted::AutoMergeRequested { .. }
                 | Promoted::ChecksPending { .. }
                 | Promoted::HeadNotCurrent { .. } => Step::Later,

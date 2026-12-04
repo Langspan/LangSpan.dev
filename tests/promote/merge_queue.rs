@@ -1,0 +1,255 @@
+use super::*;
+use std::{process::Output, time::Duration};
+
+fn ready() -> (World, String) {
+    let w = enforced();
+    let config = w.work().join(".langspan/land.json");
+    let mut settings: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    settings["snapshot"] = json!(true);
+    fs::write(config, settings.to_string()).unwrap();
+    w.commit("policy-ready.txt", "install the qualified base policy");
+    git(&w.work(), &["push", "-q", "origin", "HEAD:main"]);
+    w.commit("snapshot.txt", "the promoted change");
+    git(&w.work(), &["push", "-q", "origin", "HEAD:trunk"]);
+    let head = git(&w.work(), &["rev-parse", "HEAD"]).trim().to_owned();
+    let main = git(&w.work(), &["rev-parse", "origin/main"]);
+    let tree = git(&w.work(), &["rev-parse", "HEAD^{tree}"]);
+    let group = git(
+        &w.work(),
+        &[
+            "commit-tree",
+            tree.trim(),
+            "-p",
+            main.trim(),
+            "-p",
+            &head,
+            "-m",
+            "queue candidate",
+        ],
+    );
+    git(
+        &w.work(),
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{}:refs/heads/group", group.trim()),
+        ],
+    );
+    let checks = ["Linux", "Content", "Workflows", "Trunk hold"];
+    w.github("rules", json!([{"type":"merge_queue","parameters":{"merge_method":"MERGE","grouping_strategy":"ALLGREEN","max_entries_to_build":1,"max_entries_to_merge":1}},
+        {"type":"required_status_checks","parameters":{"required_status_checks":checks.map(|context| if context == "Trunk hold" { json!({"context":context,"integration_id":15368}) } else { json!({"context":context}) })}}]));
+    w.github("open", json!([{"number":7,"url":"https://github.com/acme/shop/pull/7","title":"snapshot","body":"","headRefName":format!("promote/{}", &head[..12]),"headRefOid":head,
+        "isCrossRepository":false,"statusCheckRollup":checks.map(|name|json!({"name":name,"status":"COMPLETED","conclusion":"SUCCESS"}))}]));
+    w.github("queue-branch", json!("main"));
+    w.github("entry", json!(null));
+    w.github("merged", json!(null));
+    w.github("race", json!(false));
+    w.github("group-job", json!({}));
+    w.github("event", json!({"merge_group":{"base_ref":"refs/heads/main","head_sha":group.trim(),"base_sha":main.trim()}}));
+    (w, head)
+}
+
+fn workflow(w: &World, mode: &str) -> Output {
+    let group = git(&w.work(), &["rev-parse", "origin/group"])
+        .trim()
+        .to_owned();
+    Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            if mode == "watch" {
+                concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/watch-merge-queue.py")
+            } else {
+                concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/trunk-hold.py")
+            },
+        ])
+        .current_dir(w.work())
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                w.base.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .env("GH_REPO", "acme/shop")
+        .env("QUEUE_BRANCH", "main")
+        .env("GITHUB_EVENT_NAME", "merge_group")
+        .env("GITHUB_SHA", group)
+        .env("GITHUB_RUN_ID", "43")
+        .env("GITHUB_RUN_ATTEMPT", "1")
+        .env("GITHUB_EVENT_PATH", w.base.join("bin/event.json"))
+        .env("POLICY_ROOT", w.work())
+        .output()
+        .unwrap()
+}
+
+fn red(w: &World) {
+    w.github("issues",json!([{"url":"https://github.com/acme/shop/issues/99","html_url":"https://github.com/acme/shop/issues/99","created_at":"2026-01-01T00:00:00Z"}]));
+}
+
+fn ok(out: &Output) {
+    assert!(out.status.success(), "{out:?}");
+}
+
+fn effects(w: &World, mutation: &str) -> usize {
+    requests(w)
+        .iter()
+        .filter(|args| args.iter().any(|s| s.contains(mutation)))
+        .count()
+}
+
+#[test]
+fn hold_then_red_dequeues_before_merge_and_a_running_follower_restores_the_same_entry() {
+    let (w, head) = ready();
+    let old_main = git(&w.work(), &["rev-parse", "origin/main"]);
+    let (code, out) = w.promote(&["--merge"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out["result"], "queued");
+    ok(&workflow(&w, "check"));
+    red(&w);
+    let held = workflow(&w, "watch");
+    ok(&held);
+    assert!(String::from_utf8_lossy(&held.stdout).contains("dequeued"));
+    let finish = || {
+        Command::new(w.base.join("bin/gh"))
+            .arg("finish")
+            .status()
+            .unwrap()
+    };
+    ok(&workflow(&w, "watch"));
+    assert!(!finish().success());
+    assert_eq!(
+        git(&w.base.join("hub.git"), &["rev-parse", "main"]),
+        old_main
+    );
+    let state = w.base.join("state");
+    let mut cmd = w.command(&[
+        "promote",
+        "--state-dir",
+        state.to_str().unwrap(),
+        "--follow",
+    ]);
+    let follower = support::Owned::spawn(&mut cmd);
+    support::wait_until(
+        "follower saw the red report",
+        Duration::from_secs(30),
+        || {
+            fs::read_dir(state.join("promote-follow"))
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|d| {
+                    fs::read_to_string(d.path().join("last-hold"))
+                        .is_ok_and(|s| s.contains("/issues/99"))
+                })
+        },
+    );
+    w.commit("repair.txt", "authorized repair on trunk");
+    git(&w.work(), &["push", "-q", "origin", "HEAD:trunk"]);
+    w.github("issues", json!([]));
+    support::wait_until(
+        "the follower re-enqueued PR 7",
+        Duration::from_secs(95),
+        || fs::read_to_string(w.base.join("bin/entry.json")).is_ok_and(|s| s.contains("ENTRY")),
+    );
+    drop(follower);
+    ok(&workflow(&w, "check"));
+    assert_eq!(effects(&w, "enqueuePullRequest(input"), 2);
+    assert_eq!(effects(&w, "dequeuePullRequest(input"), 1);
+    let (code, result) = w.promote(&["--merge"]);
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(result["result"], "queued", "{result}");
+    assert_eq!(
+        effects(&w, "enqueuePullRequest(input"),
+        2,
+        "restart duplicated enqueue"
+    );
+    assert!(finish().success());
+    assert_eq!(
+        git(&w.base.join("hub.git"), &["rev-parse", "main^{tree}"]),
+        git(&w.work(), &["rev-parse", &format!("{head}^{{tree}}")])
+    );
+}
+
+#[test]
+fn a_merge_winning_during_revocation_is_recorded_with_its_commit() {
+    let (w, _) = ready();
+    let (code, result) = w.promote(&["--merge"]);
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(result["result"], "queued", "{result}");
+    ok(&workflow(&w, "check"));
+    red(&w);
+    w.github("race", json!(true));
+    let outcome = workflow(&w, "watch");
+    let receipt = String::from_utf8_lossy(&outcome.stdout);
+    assert!(!outcome.status.success(), "{receipt}");
+    assert!(
+        receipt.contains("already_merged")
+            && receipt.contains(git(&w.work(), &["rev-parse", "origin/group"]).trim()),
+        "{outcome:?}"
+    );
+    let restarted = workflow(&w, "watch");
+    assert!(
+        String::from_utf8_lossy(&restarted.stdout).contains("already_merged"),
+        "{restarted:?}"
+    );
+    assert_eq!(effects(&w, "dequeuePullRequest(input"), 1);
+}
+
+#[test]
+fn hold_requires_readable_full_evidence_on_the_group_and_current_trunk() {
+    let (w, _) = ready();
+    let (code, result) = w.promote(&["--merge"]);
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(result["result"], "queued", "{result}");
+    ok(&workflow(&w, "check"));
+    for change in [
+        json!({"conclusion":"neutral"}),
+        json!({"head_sha":"0".repeat(40)}),
+        json!({"status":"in_progress"}),
+        json!({"run_id":42}),
+    ] {
+        w.github("group-job", change);
+        assert!(!workflow(&w, "check").status.success());
+    }
+    w.github("group-job", json!({}));
+    w.github("jobs", json!(["Linux"]));
+    assert!(!workflow(&w, "check").status.success());
+    w.github("jobs", json!(["Linux", "Linux tests 1"]));
+    for bad_reports in [json!([null]), json!({}), json!([{}])] {
+        w.github("issues", bad_reports);
+        assert!(!workflow(&w, "check").status.success());
+    }
+    fs::write(w.base.join("bin/issues.json"), "{").unwrap();
+    assert!(!workflow(&w, "check").status.success());
+}
+
+#[test]
+fn restart_recovers_a_lost_enqueue_reply_without_enqueuing_twice() {
+    let (w, _) = ready();
+    fs::write(w.base.join("bin/lose-enqueue-reply"), "").unwrap();
+    let (code, result) = w.promote(&["--merge"]);
+    assert_ne!(code, 0, "{result}");
+    let (code, resumed) = w.promote(&["--merge"]);
+    assert_eq!(code, 0, "{resumed}");
+    assert_eq!(resumed["result"], "queued", "{resumed}");
+    assert_eq!(effects(&w, "enqueuePullRequest(input"), 1);
+}
+
+#[test]
+fn installing_the_rules_without_qualifying_the_branch_keeps_the_client_held() {
+    let (w, _) = ready();
+    w.github("queue-branch", json!("qualify-scratch"));
+    let (code, result) = w.promote(&["--merge"]);
+    assert_ne!(code, 0, "{result}");
+    assert!(
+        result
+            .to_string()
+            .contains("qualified server-side merge condition"),
+        "{result}"
+    );
+    assert_eq!(effects(&w, "enqueuePullRequest(input"), 0);
+}

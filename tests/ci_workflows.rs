@@ -195,14 +195,14 @@ fn a_merge_group_decides_from_its_base_not_only_head_parent() {
 }
 
 #[test]
-fn a_merge_group_of_markdown_or_unrelated_code_skips_what_a_pull_request_skips() {
+fn even_a_markdown_only_merge_group_runs_the_full_suite() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
     repo.commit("docs/a.md");
     let head = repo.commit("README.md");
     assert_eq!(
         repo.decide("merge_group", &base, &head),
-        decided("false", "skip")
+        decided("true", "skip")
     );
     let head = repo.commit("src/cli.rs");
     assert_eq!(
