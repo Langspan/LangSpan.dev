@@ -496,6 +496,13 @@ struct Merged {
     is_cross_repository: bool,
     head_ref_oid: String,
     merged_at: Option<String>,
+    #[serde(default)]
+    merge_commit: Option<MergeCommit>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct MergeCommit {
+    oid: String,
 }
 
 impl Merged {
@@ -798,7 +805,10 @@ fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, crate::E
 /// a squash merge left them off its history.
 ///
 /// A rewritten history keeps a promoted commit's tree under a new ID, so a
-/// recorded head that is no longer an ancestor is placed by its tree. The
+/// recorded head that is no longer an ancestor is placed by its tree. A head
+/// that had the default branch merged in before a squash merge has neither;
+/// it is placed as it is when its merge commit is in `head`'s history, which
+/// then has everything it carried. The
 /// second return is true when a merged same-repository integration or
 /// snapshot branch cannot be placed. Unrelated PR objects are often present
 /// after fetching review branches and do not establish a missing promotion.
@@ -858,6 +868,13 @@ fn promoted(
         });
         match by_tree.get(&tree) {
             Some(found) => placed.push(found.clone()),
+            None if pr
+                .merge_commit
+                .as_ref()
+                .is_some_and(|merge| oid(&merge.oid) && ancestor(&merge.oid)) =>
+            {
+                placed.push(commit);
+            }
             None => lost |= expected,
         }
     }
@@ -1164,7 +1181,7 @@ pub fn promote(
         &into,
         "merged",
         None,
-        "headRefName,headRefOid,isCrossRepository,mergedAt",
+        "headRefName,headRefOid,isCrossRepository,mergedAt,mergeCommit",
         deadline,
     )?;
     let (head, branch, pushed, initial_repair) = match repair::resolve_candidate(
@@ -1521,6 +1538,7 @@ pub(crate) mod tests {
             is_cross_repository: false,
             head_ref_oid: oid.to_owned(),
             merged_at: Some(at.to_owned()),
+            merge_commit: None,
         };
         let deadline = Instant::now() + BUDGET;
         let (placed, lost) = promoted(
@@ -1572,6 +1590,84 @@ pub(crate) mod tests {
         assert!(
             placed.is_empty() && lost,
             "a missing integration branch head requires review"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A promotion branch that had the default branch merged into it, then
+    /// was squash-merged after the default branch moved on, has a head that
+    /// is neither in the integration history nor carried there by tree. Its
+    /// squash commit is, once the integration branch syncs with the default
+    /// branch, so everything it carried is placed. Before that sync, it is not.
+    #[test]
+    fn a_squashed_promotion_with_main_merged_in_is_placed_by_its_merge_commit() {
+        let root = std::env::temp_dir().join(format!("ls-squashed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        let head = || {
+            git::output(&root, &["rev-parse", "HEAD"], Instant::now() + BUDGET, 64)
+                .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+                .unwrap()
+        };
+        let commit = |name: &str| {
+            std::fs::write(root.join(name), name).unwrap();
+            git(&["add", "."]);
+            git(&["commit", "-q", "-m", name]);
+        };
+        git(&["init", "-q", "--initial-branch=main"]);
+        commit("a");
+        git(&["checkout", "-q", "-b", "trunk"]);
+        commit("t1");
+        git(&["checkout", "-q", "main"]);
+        commit("m1");
+        git(&["checkout", "-q", "-b", "promote/0123456789ab", "trunk"]);
+        git(&["merge", "-q", "--no-edit", "main"]);
+        let promotion = head();
+        git(&["checkout", "-q", "main"]);
+        commit("m2");
+        git(&["merge", "-q", "--squash", "promote/0123456789ab"]);
+        git(&["commit", "-q", "-m", "land 1 change(s) from trunk"]);
+        let squash = head();
+        git(&["checkout", "-q", "trunk"]);
+        commit("t2");
+        let unsynced = head();
+        git(&["merge", "-q", "--no-edit", "main"]);
+        let synced = head();
+        let pr = Merged {
+            head_ref_name: "promote/0123456789ab".into(),
+            is_cross_repository: false,
+            head_ref_oid: promotion.clone(),
+            merged_at: Some("2026-12-01T10:00:00Z".into()),
+            merge_commit: Some(MergeCommit {
+                oid: squash.clone(),
+            }),
+        };
+        let deadline = Instant::now() + BUDGET;
+        let (placed, lost) = promoted(&root, &synced, "trunk", vec![pr.clone()], deadline);
+        assert_eq!(placed, vec![promotion], "placed at its own head");
+        assert!(!lost, "its squash commit is in the integration history");
+        let (total, changes, _, _) = landed(&root, &synced, &squash, &placed, deadline).unwrap();
+        assert_eq!(
+            (total, changes.len()),
+            (1, 1),
+            "only t2 is listed, not the promoted t1: {changes:?}"
+        );
+        let (placed, lost) = promoted(&root, &unsynced, "trunk", vec![pr], deadline);
+        assert!(
+            placed.is_empty() && lost,
+            "a history without the squash commit cannot place the promotion"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
