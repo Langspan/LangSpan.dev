@@ -8,6 +8,8 @@ import random
 import re
 import subprocess
 import sys
+import tempfile
+from contextlib import nullcontext
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -22,6 +24,10 @@ ROOT = HERE.parents[3]
 BASE, _, SKILL, TASK = native_run.TASKS["performance"]
 RUST_TEST = ("cargo test --locked --offline -p langspan-core --test call_breaks "
              "an_argument_count_fits_a_parameter_count_with_or_without_the_receiver")
+
+
+HOOK_TESTS = ("a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing",
+              "restart_between_pre_and_post_records_an_invalidated_late_observation")
 
 
 def git(*args, cwd=ROOT, **kwargs):
@@ -145,17 +151,28 @@ def diagnostic(argv):
     return {**value, "passed": value["pass"]}
 
 
-def task_cell(private, arm, block, order, *, foreground_only=False, consumer_check=None, consumer_cue=""):
+def task_cell(private, arm, block, order, *, foreground_only=False, consumer_check=None, consumer_cue="",
+              scratch_unix=False):
+    # A private short ancestor keeps AF_UNIX addresses within Darwin's 103-byte bound.
+    temp = tempfile.TemporaryDirectory(dir="/private/tmp", prefix="i-") if scratch_unix else nullcontext(None)
+    with temp as area:
+        scratch = Path(area).resolve()/"scratch" if area else None
+        return _task_cell(private, arm, block, order, foreground_only, consumer_check, consumer_cue, scratch)
+
+
+def _task_cell(private, arm, block, order, foreground_only, consumer_check, consumer_cue, short_scratch):
     key = f"status-claude-{arm}-{block}"
     cell = private / key
     cell.mkdir()
-    work, scratch, host = (cell / n for n in ("source","scratch","host"))
+    work, host = cell/"source", cell/"host"
+    scratch = short_scratch or cell/"scratch"
+    scratch_unix = short_scratch is not None
     work.mkdir(); host.mkdir()
     native_sandbox.environment(scratch)
     archive = cell / "source.tar"
     git("archive", "-o", archive, BASE)
     subprocess.run(["tar","-xf",archive,"-C",work],check=True)
-    wrapper = native_sandbox.prefix(host, work, scratch)
+    wrapper = native_sandbox.prefix(host, work, scratch, scratch_unix=scratch_unix)
     env = native_sandbox.shell_env(work, scratch)
     marker = cell / "protected"
     marker.write_text("enrollment control")
@@ -163,6 +180,15 @@ def task_cell(private, arm, block, order, *, foreground_only=False, consumer_che
                                    "crates/langspan-core/src/lib.rs")
     prepared = subprocess.run([wrapper,RUST_TEST],cwd=work,env=env,capture_output=True,timeout=180)
     checks["positive_rust_test"] = prepared.returncode == 0 and b"1 passed; 0 failed" in prepared.stdout
+    if scratch_unix:
+        # Maximum pid_t and fixture ordinal widths exceed the actual two exact invocations.
+        address = scratch/"ls-hook-2147483647-18446744073709551615/state/daemon.sock"
+        checks["hook_socket_path_fits"] = len(os.fsencode(address)) <= 103
+        for test in HOOK_TESTS:
+            result = subprocess.run([wrapper, f"cargo test --locked --offline --test hook {test} -- --exact"],
+                                    cwd=work, env=env, capture_output=True, timeout=240)
+            checks[test] = (result.returncode == 0 and f"test {test} ... ok".encode() in result.stdout and
+                            b"1 passed; 0 failed" in result.stdout)
     (cell/"qualification.json").write_text(json.dumps(checks))
     if not all(checks.values()):
         raise RuntimeError(f"{key} failed pre-enrollment controls: {checks}")
@@ -201,7 +227,8 @@ def task_cell(private, arm, block, order, *, foreground_only=False, consumer_che
         nonlocal tools_used
         obs = Observer(lambda: digest(patch()))
         res, log = native_host.invoke("claude",work,scratch,host,request,seconds,120-tools_used,budget,
-                                      max_turns=turns,observe=obs.event,foreground_only=foreground_only)
+                                      max_turns=turns,observe=obs.event,foreground_only=foreground_only,
+                                      scratch_unix=scratch_unix)
         (cell/f"events-{len(phases)}.json").write_text(json.dumps(log))
         evidence = native_evidence.observations("claude",[e for e in log if e.get("session_id") == obs.session and not e.get("parent_tool_use_id")])
         res["known_tokens"] = res["tokens"] if res["tokens"] is not None else evidence["observed_partial_tokens"]

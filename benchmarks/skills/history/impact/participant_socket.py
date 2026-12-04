@@ -6,7 +6,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import native_sandbox
@@ -14,12 +13,6 @@ import native_sandbox
 REV = "fb4a60acf50c0154866423464b3ca9d5efc98d7f"
 TESTS = ("a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing",
          "restart_between_pre_and_post_records_an_invalidated_late_observation")
-
-
-def unix_profile(original, private):
-    subtree = "(subpath " + json.dumps(str(private)) + ")"
-    return (original + "(allow network-bind network-inbound (local unix-socket " + subtree + "))"
-            "(allow network-outbound (remote unix-socket " + subtree + "))")
 
 
 def measure(base):
@@ -30,14 +23,11 @@ def measure(base):
     root = Path(__file__).resolve().parents[4]
     subprocess.run(["git", "-C", root, "archive", "-o", archive, REV], check=True)
     subprocess.run(["tar", "-xf", archive, "-C", work], check=True)
-    frozen, optional = base/"frozen", base/"optional"
-    frozen.mkdir()
-    optional.mkdir()
-    before = native_sandbox.prefix(frozen, work, scratch)
-    # Only the generated optional prefix has a new profile. Each gets identical env and cwd.
-    config = unix_profile(native_sandbox.profile(work, scratch), scratch)
-    with patch.object(native_sandbox, "profile", return_value=config):
-        after = native_sandbox.prefix(optional, work, scratch)
+    host = base/"host"
+    host.mkdir()
+    before = native_sandbox.prefix(host, work, scratch)
+    after = native_sandbox.prefix(host, work, scratch, scratch_unix=True)
+    assert before != after
 
     env = native_sandbox.shell_env(work, scratch)
     def call(wrapper, args, timeout=90):
