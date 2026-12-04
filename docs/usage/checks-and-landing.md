@@ -498,7 +498,7 @@ The default branch's own rules, such as reviews or a merge queue, still apply.
 | Key | Effect |
 | --- | --- |
 | `"snapshot": true` | The pull request comes from `promote/COMMIT`, a branch pushed once at the integration branch's head. Later landings leave its checks running. A failed snapshot is replaced when a newer head repairs a reproducible failure (or after an infrastructure failure or superseded head). A snapshot that GitHub reports as conflicting is replaced once the newer head contains the default branch. Closing or merging the snapshot deletes its branch. |
-| `"commit_override": true` | The body ends with a `BEGIN_COMMIT_OVERRIDE` block that lists each landed conventional subject, one per line, for release-please. A subject that isn't conventional, or holds an `@`, is left out. |
+| `"commit_override": true` | For a squash promotion, the PR body ends with a `BEGIN_COMMIT_OVERRIDE` block listing each landed conventional subject for release-please. It skips subjects containing `@`. For a merge commit, release-please reads the landed commits directly. |
 | `"repair_checks": {...}` | Maps a failed check, job, or platform name (for example `"Linux"`, `"Linux build"`, or `"*"`) to a focused command that verifies a repaired candidate before `promote` retries full promotion. |
 
 The title is always conventional: `feat: land N change(s) from BRANCH`,

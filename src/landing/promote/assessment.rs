@@ -237,6 +237,14 @@ fn promote_work(
         a.guard(Some(&head), Some(main), true)?;
     }
     let deadline = Instant::now() + BUDGET;
+    let rules = if dry_run && !config.commit_override {
+        Vec::new()
+    } else {
+        branch_rules(gh, repository, into, deadline)
+    };
+    let methods = (config.commit_override && admission.is_none())
+        .then(|| MergeMethods::read(gh, repository, &rules, deadline))
+        .transpose()?;
     let (title, body) = text(
         onto,
         into,
@@ -245,7 +253,7 @@ fn promote_work(
         promotion.changes,
         &promotion.fixes,
         &promotion.batch,
-        config.commit_override,
+        methods.is_some_and(MergeMethods::uses_squash),
         lost,
     );
     if dry_run {
@@ -260,6 +268,8 @@ fn promote_work(
         into,
         title: &title,
         body: &body,
+        rules,
+        methods,
         admission,
         main,
     };

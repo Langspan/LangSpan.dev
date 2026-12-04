@@ -2,7 +2,6 @@ use super::{BUDGET, Promoted, admission::Admission, admission::Held, call};
 use crate::Error;
 use serde::Deserialize;
 use serde_json::Value;
-use std::path::Path;
 use std::time::Instant;
 
 const ENQUEUE: &str = "mutation($pr:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$pr,expectedHeadOid:$head}){mergeQueueEntry{id pullRequest{id headRefOid}}}}";
@@ -178,34 +177,4 @@ impl Admission<'_> {
             .map_err(|err| Held(err.to_string()))?;
         Ok(Promoted::Queued { url })
     }
-}
-
-/// Ask GitHub to squash-merge pull request `number` at `head` only; a
-/// snapshot branch is spent once merged and is deleted with it.
-pub(super) fn merge_pull(
-    gh: &Path,
-    repository: &str,
-    number: &str,
-    head: &str,
-    snapshot: bool,
-    auto: bool,
-    deadline: Instant,
-) -> Result<(), crate::Error> {
-    let mut args = vec![
-        "pr",
-        "merge",
-        number,
-        "-R",
-        repository,
-        "--squash",
-        "--match-head-commit",
-        head,
-    ];
-    if snapshot {
-        args.push("--delete-branch");
-    }
-    if auto {
-        args.push("--auto");
-    }
-    call(gh, &args, deadline).map(drop)
 }

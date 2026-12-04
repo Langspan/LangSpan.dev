@@ -1,34 +1,30 @@
 use super::{Pull, call};
 use serde::Deserialize;
 use serde_json::Value;
-use std::time::Instant;
+use std::{path::Path, time::Instant};
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct MergeMethods {
+pub(super) struct MergeMethods {
     merge_commit_allowed: bool,
     squash_merge_allowed: bool,
 }
 
-impl Pull<'_> {
-    pub(super) fn merge(
-        &self,
-        number: &str,
-        head: &str,
-        snapshot: bool,
-        auto: bool,
+impl MergeMethods {
+    pub(super) fn read(
+        gh: &Path,
+        repository: &str,
         rules: &[Value],
         deadline: Instant,
-    ) -> Result<(), crate::Error> {
+    ) -> Result<Self, crate::Error> {
         let settings = [
             "repo",
             "view",
-            self.repository,
+            repository,
             "--json",
             "mergeCommitAllowed,squashMergeAllowed",
         ];
-        let mut methods: MergeMethods =
-            serde_json::from_slice(&call(self.gh, &settings, deadline)?)?;
+        let mut methods: MergeMethods = serde_json::from_slice(&call(gh, &settings, deadline)?)?;
         for rule in rules {
             match rule.get("type").and_then(Value::as_str) {
                 Some("required_linear_history") => methods.merge_commit_allowed = false,
@@ -44,6 +40,27 @@ impl Pull<'_> {
                 _ => {}
             }
         }
+        Ok(methods)
+    }
+
+    pub(super) fn uses_squash(self) -> bool {
+        !self.merge_commit_allowed && self.squash_merge_allowed
+    }
+}
+
+impl Pull<'_> {
+    pub(super) fn merge(
+        &self,
+        number: &str,
+        head: &str,
+        snapshot: bool,
+        auto: bool,
+        deadline: Instant,
+    ) -> Result<(), crate::Error> {
+        let methods = match self.methods {
+            Some(methods) => methods,
+            None => MergeMethods::read(self.gh, self.repository, &self.rules, deadline)?,
+        };
         let mut args = vec![
             "pr",
             "merge",

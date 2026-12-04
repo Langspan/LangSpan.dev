@@ -633,6 +633,10 @@ fn nothing_is_opened_when_the_default_branch_has_every_change() {
 #[test]
 fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
     let (world, old, c) = World::new();
+    world.github(
+        "methods",
+        json!({"mergeCommitAllowed":false,"squashMergeAllowed":true}),
+    );
     let work = world.work();
     let config = json!({"version": 1, "onto": "trunk", "gate": ["true"],
         "snapshot": true, "commit_override": true});
@@ -664,6 +668,19 @@ fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
     assert!(
         body.ends_with("BEGIN_COMMIT_OVERRIDE\nfix: c\nfeat: b\nEND_COMMIT_OVERRIDE\n"),
         "{body}"
+    );
+    world.github(
+        "methods",
+        json!({"mergeCommitAllowed":true,"squashMergeAllowed":true}),
+    );
+    let (code, merge) = world.promote(&["--dry-run"]);
+    assert_eq!(code, 0, "{merge}");
+    assert!(
+        !merge["body"]
+            .as_str()
+            .unwrap()
+            .contains("BEGIN_COMMIT_OVERRIDE"),
+        "{merge}"
     );
 
     // Trunk moves on while the snapshot's checks run: nothing is pushed or

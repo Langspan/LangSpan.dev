@@ -199,13 +199,8 @@ pub(super) fn resolve_candidate(
             .transpose()
             .map_err(|e| super::admission::Held(e.to_string()))?
             .unwrap_or(false);
-        let (_, failed, required) = verdict(
-            hub.gh,
-            hub.repo,
-            hub.into,
-            &open.status_check_rollup,
-            deadline,
-        );
+        let rules = super::branch_rules(hub.gh, hub.repo, hub.into, deadline);
+        let (_, failed, required) = verdict(&rules, &open.status_check_rollup);
         let repaired = open.mergeable.as_deref() == Some("CONFLICTING")
             && open.head_ref_name == snapshot_branch(&open.head_ref_oid)
             && integrate::is_ancestor(root, main, tip, deadline)?;

@@ -36,12 +36,14 @@ pub(super) mod admission;
 mod assessment;
 mod diagnostic;
 mod merge_back_gate;
+mod merge_method;
 mod postsubmit;
 mod queue;
 mod reconcile;
 pub(super) mod repair;
 mod squash_base;
 
+use merge_method::MergeMethods;
 pub use squash_base::integration_branch_sync_base;
 
 use super::gate;
@@ -360,6 +362,8 @@ struct Pull<'a> {
     body: &'a str,
     admission: Option<&'a admission::Admission<'a>>,
     main: &'a str,
+    rules: Vec<serde_json::Value>,
+    methods: Option<MergeMethods>,
 }
 
 impl Pull<'_> {
@@ -432,22 +436,13 @@ fn opened(
     merge: bool,
     deadline: Instant,
 ) -> Result<Promoted, crate::Error> {
-    let required = (merge && pull.admission.is_none())
-        .then(|| required_checks(pull.gh, pull.repository, pull.into, deadline))
-        .flatten()
-        .filter(|names| !names.is_empty());
-    let Some(names) = required else {
+    if !merge || pull.admission.is_some() {
+        return Ok(Promoted::Opened { url });
+    }
+    let Some(names) = required_checks(&pull.rules, false) else {
         return Ok(Promoted::Opened { url });
     };
-    queue::merge_pull(
-        pull.gh,
-        pull.repository,
-        &url,
-        head,
-        snapshot,
-        true,
-        deadline,
-    )?;
+    pull.merge(&url, head, snapshot, true, deadline)?;
     Ok(Promoted::AutoMergeRequested {
         url,
         checks: names.into_iter().collect(),
@@ -517,15 +512,17 @@ impl Merged {
     }
 }
 
-/// The names of the status checks a branch's rules require, from GitHub's
-/// rules for `branch`; `None` when the rules can't be read or require none.
-fn required_checks(
+fn branch_rules(
     gh: &Path,
     repository: &str,
     branch: &str,
     deadline: Instant,
-) -> Option<BTreeSet<String>> {
-    read_required_checks(gh, repository, branch, deadline, false)
+) -> Vec<serde_json::Value> {
+    let path = format!("repos/{repository}/rules/branches/{branch}");
+    call(gh, &["api", &path], deadline)
+        .ok()
+        .and_then(|answer| serde_json::from_slice(&answer).ok())
+        .unwrap_or_default()
 }
 
 /// Reconciliation has no subsequent GitHub merge request to enforce an
@@ -536,21 +533,12 @@ fn required_checks_for_reconciliation(
     branch: &str,
     deadline: Instant,
 ) -> Option<BTreeSet<String>> {
-    read_required_checks(gh, repository, branch, deadline, true)
+    required_checks(&branch_rules(gh, repository, branch, deadline), true)
 }
 
-fn read_required_checks(
-    gh: &Path,
-    repository: &str,
-    branch: &str,
-    deadline: Instant,
-    exact: bool,
-) -> Option<BTreeSet<String>> {
-    let path = format!("repos/{repository}/rules/branches/{branch}");
-    let answer = call(gh, &["api", &path], deadline).ok()?;
-    let rules: Vec<serde_json::Value> = serde_json::from_slice(&answer).ok()?;
+fn required_checks(rules: &[serde_json::Value], exact: bool) -> Option<BTreeSet<String>> {
     if exact {
-        for rule in &rules {
+        for rule in rules {
             if rule.get("type")?.as_str()? == "required_status_checks" {
                 for check in rule
                     .pointer("/parameters/required_status_checks")?
@@ -589,13 +577,10 @@ fn read_required_checks(
 /// when the rules can't be read, as before. Returns the required check set
 /// when GitHub's rules were read.
 fn verdict(
-    gh: &Path,
-    repository: &str,
-    into: &str,
+    rules: &[serde_json::Value],
     checks: &[Check],
-    deadline: Instant,
 ) -> (Vec<String>, bool, Option<BTreeSet<String>>) {
-    let required = required_checks(gh, repository, into, deadline);
+    let required = required_checks(rules, false);
     let (names, failed) = not_passed(&deciding(checks, required.as_ref()));
     (names, failed, required)
 }
@@ -1267,8 +1252,7 @@ fn update_open(
     }
     pull.verify(head)?;
     let changed = pull.update(open, &number, deadline)?;
-    let (names, failed, required) =
-        verdict(gh, repository, into, &open.status_check_rollup, deadline);
+    let (names, failed, required) = verdict(&pull.rules, &open.status_check_rollup);
     let required_read = required.is_some();
     let green = if pull.admission.is_some() {
         required
@@ -1311,11 +1295,10 @@ fn update_open(
     if auto && !required_read {
         return Ok(done(Promoted::ChecksPending { url, checks: names }));
     }
-    queue::merge_pull(gh, repository, &number, head, snapshot, auto, deadline)?;
+    pull.merge(&number, head, snapshot, auto, deadline)?;
     if auto {
         return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
     }
-    // The promotion's squash commit, back on the integration branch.
     let merged_back = merge_back(
         state_dir,
         root,

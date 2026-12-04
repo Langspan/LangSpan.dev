@@ -335,7 +335,9 @@ and used the workflow's config and manifest at that commit.
 default merge message repeated the conventional PR title as a third fix.
 With LangSpan's subject `Merge promotion into main` and body `Promoted
 head SHA`, the changelog selected v0.49.1 and listed each fix once,
-`e4a64631` and `98c7b881`. The original production run used a squash.
+`e4a64631` and `98c7b881`. With the configured commit override in the
+same PR body, the replay produced eight entries for two fixes. Only squash
+promotions include that override. The original production run used a squash.
 [Promotion #1149](https://github.com/Langspan/LangSpan.dev/pull/1149),
 [CI checkout](https://github.com/Langspan/LangSpan.dev/actions/runs/47275788276),
 [release workflow run](https://github.com/Langspan/LangSpan.dev/actions/runs/47331369916).

@@ -108,9 +108,10 @@ gets the next one. Otherwise `promote` pushes nothing.
 
 The pull request's title is a [Conventional Commits](https://www.conventionalcommits.org/)
 message (`feat: land 12 change(s) from trunk`), so release tools that read
-the squash commit see a release-worthy type. With `"commit_override": true`,
-the body ends with a `BEGIN_COMMIT_OVERRIDE` block listing each landed
-conventional subject, which release-please reads instead of the title.
+the squash commit see a release-worthy type. For a squash promotion,
+`"commit_override": true` adds a `BEGIN_COMMIT_OVERRIDE` block listing each
+landed conventional subject. With a merge commit, release-please reads the
+landed commits directly.
 
 ## Stop the line
 
