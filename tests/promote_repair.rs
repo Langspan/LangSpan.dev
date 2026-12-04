@@ -62,6 +62,7 @@ fi
 case "$1 $2" in
   "issue list") cat "$dir/issues.json" 2>/dev/null || echo '[]' ;;
   "pr view") exec cat "$dir/merged-checks.json" ;;
+  "repo view") echo '{"mergeCommitAllowed":false,"squashMergeAllowed":true}' ;;
   "pr list")
     while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
     cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;

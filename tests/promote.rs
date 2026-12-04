@@ -32,6 +32,7 @@ mkdir -p "$dir/calls"
 printf '%s\0' "$@" > "$dir/calls/$(ls "$dir/calls" | wc -l | tr -d ' ')"
 [ "$1" = api ] && exec cat "$dir/rules.json"
 case "$1 $2" in
+  "repo view") cat "$dir/methods.json" 2>/dev/null || echo '{"mergeCommitAllowed":true,"squashMergeAllowed":true}' ;;
   "pr list")
     while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
     cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
@@ -470,6 +471,7 @@ fn merge_with_required_checks_running_asks_github_to_merge_at_the_head_once_they
         let merged = merges(world.calls());
         assert_eq!(merged.len(), 1, "{merged:?}");
         assert!(merged[0].iter().any(|word| word == "--auto"), "{merged:?}");
+        assert!(merged[0].iter().any(|word| word == "--merge"), "{merged:?}");
         assert_eq!(after(&merged[0], "--match-head-commit"), c);
     }
     open(json!([passed, failed]));
@@ -480,6 +482,55 @@ fn merge_with_required_checks_running_asks_github_to_merge_at_the_head_once_they
         "{said}"
     );
     assert!(merges(world.calls()).is_empty());
+}
+
+#[test]
+fn promotion_auto_merge_respects_repository_and_branch_merge_methods() {
+    let (world, _, head) = World::new();
+    let required = json!({"type":"required_status_checks","parameters":{
+        "required_status_checks":[{"context":"Linux"}]}});
+    for (merge, squash, branch_methods, expected) in [
+        (false, true, json!(["merge", "squash"]), Some("--squash")),
+        (true, true, json!(["squash"]), Some("--squash")),
+        (true, true, json!(["merge", "squash"]), Some("--merge")),
+        (true, false, json!(["squash"]), None),
+    ] {
+        world.github(
+            "methods",
+            json!({"mergeCommitAllowed":merge,"squashMergeAllowed":squash}),
+        );
+        world.github(
+            "rules",
+            json!([required,{"type":"pull_request","parameters":{
+            "allowed_merge_methods":branch_methods}}]),
+        );
+        let result = world.run(&["--merge"]);
+        let calls = world.calls();
+        let merged = calls.iter().find(|call| call[..2] == ["pr", "merge"]);
+        assert_eq!(result.status.success(), expected.is_some(), "{result:?}");
+        if let Some(flag) = expected {
+            let merged = merged.unwrap();
+            assert!(merged.iter().any(|arg| arg == flag), "{merged:?}");
+            assert!(merged.iter().any(|arg| arg == "--auto"), "{merged:?}");
+            assert_eq!(after(merged, "--match-head-commit"), head);
+            if flag == "--squash" {
+                assert!(
+                    !merged
+                        .iter()
+                        .any(|arg| arg == "--subject" || arg == "--body")
+                );
+                assert!(
+                    String::from_utf8_lossy(&result.stderr).contains("squash"),
+                    "{result:?}"
+                );
+            } else {
+                assert_eq!(after(merged, "--subject"), "Merge promotion into main");
+                assert_eq!(after(merged, "--body"), format!("Promoted head {head}"));
+            }
+        } else {
+            assert!(merged.is_none(), "{calls:?}");
+        }
+    }
 }
 
 /// Issue #740. Real Git, because the batch's oldest landing is Git's

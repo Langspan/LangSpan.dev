@@ -1,11 +1,7 @@
 #![cfg(unix)]
 //! `langspan promote` merges the default branch back into the integration
 //! branch (issue #877), under the push turn: before it opens a pull
-//! request, and again after a promotion merged. Real Git with a bare
-//! remote, and a real coordinator for the turn. GitHub is the one thing
-//! not run: a `gh` first on `PATH` answers `pr list` from files and, for
-//! `pr merge`, squash-merges the head into the bare remote's `main`, as
-//! GitHub would.
+//! request, and again after a promotion merged.
 
 use serde_json::{Value, json};
 use std::{
@@ -22,18 +18,27 @@ const URL: &str = "https://github.com/acme/shop.git";
 const GH: &str = r#"#!/bin/sh
 dir=$(dirname "$0")
 case "$1 $2" in
+  "repo view") cat "$dir/methods.json" 2>/dev/null || echo '{"mergeCommitAllowed":true,"squashMergeAllowed":true}' ;;
   "pr list")
     while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
     cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
   "pr create") echo "https://github.com/acme/shop/pull/7" ;;
   "pr close") : > "$dir/closed"; echo '[]' > "$dir/open.json" ;;
   "pr merge")
-    while [ $# -gt 0 ]; do [ "$1" = --match-head-commit ] && head=$2; shift; done
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --match-head-commit) head=$2 ;;
+        --merge|--squash) method=$1 ;;
+      esac
+      shift
+    done
     hub="$dir/../hub.git"
     tree=$(git --git-dir="$hub" rev-parse "$head^{tree}")
-    squash=$(git --git-dir="$hub" -c user.name=gh -c user.email=gh@example.invalid \
-      commit-tree "$tree" -p refs/heads/main -m "feat: land from trunk (#7)")
-    git --git-dir="$hub" update-ref refs/heads/main "$squash" ;;
+    set -- -p refs/heads/main
+    case "$method" in --merge) set -- "$@" -p "$head" ;; --squash) ;; *) exit 1 ;; esac
+    commit=$(git --git-dir="$hub" -c user.name=gh -c user.email=gh@example.invalid \
+      commit-tree "$tree" "$@" -m "feat: land from trunk (#7)") || exit 1
+    git --git-dir="$hub" update-ref refs/heads/main "$commit" ;;
 esac
 "#;
 
@@ -185,6 +190,11 @@ fn promote_merges_the_default_branch_back_with_the_integration_branchs_side_winn
         "title": "t", "body": "b", "headRefOid": tip,
         "statusCheckRollup": [{"name": "Linux", "status": "COMPLETED", "conclusion": "SUCCESS"}]}]);
     fs::write(w.base.join("bin/open.json"), open.to_string()).unwrap();
+    fs::write(
+        w.base.join("bin/methods.json"),
+        r#"{"mergeCommitAllowed":false,"squashMergeAllowed":true}"#,
+    )
+    .unwrap();
     let (code, said) = w.promote(&["--merge"]);
     assert_eq!(
         (code, &said["result"]),
@@ -193,10 +203,54 @@ fn promote_merges_the_default_branch_back_with_the_integration_branchs_side_winn
     );
     let squash = w.hub(&["rev-parse", "main"]);
     assert_ne!(squash, main, "GitHub merged");
+    assert_eq!(w.hub(&["show", "-s", "--format=%P", "main"]), main);
     assert_eq!(said["merged_back"]["result"], "merged", "{said}");
     assert_eq!(said["merged_back"]["main"], squash.as_str());
     // Fails unless trunk has main's squash.
     w.hub(&["merge-base", "--is-ancestor", "main", "trunk"]);
+}
+
+#[test]
+fn two_promotions_preserve_each_landed_head_and_merge_back_without_new_content() {
+    let w = World::new(false);
+    let (_, start) = w.promote(&[]);
+    assert_eq!(start["merged_back"]["result"], "merged", "{start}");
+    let work = w.base.join("work");
+    for change in ["first", "second"] {
+        git(&work, &["fetch", "-q", "origin"]);
+        git(&work, &["merge", "--ff-only", "origin/trunk"]);
+        fs::write(work.join("feature"), change).unwrap();
+        git(&work, &["add", "feature"]);
+        git(&work, &["commit", "-qm", "fix: update feature"]);
+        git(&work, &["push", "-q", "origin", "trunk"]);
+        let head = w.hub(&["rev-parse", "trunk"]);
+        let main = w.hub(&["rev-parse", "main"]);
+        let open = json!([{"number":7,"url":"https://github.com/acme/shop/pull/7",
+            "title":"t","body":"b","headRefOid":head,
+            "statusCheckRollup":[{"name":"Linux","status":"COMPLETED","conclusion":"SUCCESS"}]}]);
+        fs::write(w.base.join("bin/open.json"), open.to_string()).unwrap();
+        let (code, said) = w.promote(&["--merge"]);
+        assert_eq!(
+            (code, &said["result"]),
+            (0, &json!("merge_requested")),
+            "{said}"
+        );
+        let parents = w.hub(&["show", "-s", "--format=%P", "main"]);
+        assert_eq!(
+            parents,
+            format!("{main} {head}"),
+            "{change} promotion lost the checked head"
+        );
+        assert_eq!(said["merged_back"]["result"], "merged", "{said}");
+        w.hub(&["merge-base", "--is-ancestor", "main", "trunk"]);
+        w.hub(&["diff", "--exit-code", &head, "main"]);
+        w.hub(&["diff", "--exit-code", "main", "trunk"]);
+        println!(
+            "{change}: {} parents {parents}, synced tree {}",
+            w.hub(&["rev-parse", "main"]),
+            w.hub(&["rev-parse", "trunk^{tree}"])
+        );
+    }
 }
 
 /// The merge's tree is new (main's release meets trunk's changes), so the

@@ -1,0 +1,81 @@
+use super::{Pull, call};
+use serde::Deserialize;
+use serde_json::Value;
+use std::time::Instant;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MergeMethods {
+    merge_commit_allowed: bool,
+    squash_merge_allowed: bool,
+}
+
+impl Pull<'_> {
+    pub(super) fn merge(
+        &self,
+        number: &str,
+        head: &str,
+        snapshot: bool,
+        auto: bool,
+        rules: &[Value],
+        deadline: Instant,
+    ) -> Result<(), crate::Error> {
+        let settings = [
+            "repo",
+            "view",
+            self.repository,
+            "--json",
+            "mergeCommitAllowed,squashMergeAllowed",
+        ];
+        let mut methods: MergeMethods =
+            serde_json::from_slice(&call(self.gh, &settings, deadline)?)?;
+        for rule in rules {
+            match rule.get("type").and_then(Value::as_str) {
+                Some("required_linear_history") => methods.merge_commit_allowed = false,
+                Some("pull_request") => {
+                    if let Some(allowed) = rule
+                        .pointer("/parameters/allowed_merge_methods")
+                        .and_then(Value::as_array)
+                    {
+                        methods.merge_commit_allowed &= allowed.iter().any(|name| name == "merge");
+                        methods.squash_merge_allowed &= allowed.iter().any(|name| name == "squash");
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut args = vec![
+            "pr",
+            "merge",
+            number,
+            "-R",
+            self.repository,
+            "--match-head-commit",
+            head,
+        ];
+        let subject = format!("Merge promotion into {}", self.into);
+        let body = format!("Promoted head {head}");
+        if methods.merge_commit_allowed {
+            args.extend(["--merge", "--subject", &subject, "--body", &body]);
+        } else if methods.squash_merge_allowed {
+            eprintln!(
+                "{} disallows merge commits on {}. Requesting a squash merge.",
+                self.repository, self.into
+            );
+            args.push("--squash");
+        } else {
+            return Err(format!(
+                "{} disallows both merge commits and squash merges on {}. Enable one to promote.",
+                self.repository, self.into
+            )
+            .into());
+        }
+        if snapshot {
+            args.push("--delete-branch");
+        }
+        if auto {
+            args.push("--auto");
+        }
+        call(self.gh, &args, deadline).map(drop)
+    }
+}
