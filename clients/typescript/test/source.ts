@@ -99,7 +99,10 @@ function fields(lines: string[], indent: string, structDefault: boolean, prefix 
       continue;
     }
     const renamed = /\brename = "(\w+)"/.exec(attributes)?.[1];
-    shape.set(renamed ?? field[1]!, wireField(field[2]!, attributes, structDefault));
+    // A field under `#[serde(skip)]` is never on the wire.
+    if (!attributes.includes("#[serde(skip)]")) {
+      shape.set(renamed ?? field[1]!, wireField(field[2]!, attributes, structDefault));
+    }
     attributes = "";
   }
   return shape;

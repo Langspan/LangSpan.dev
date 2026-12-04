@@ -104,6 +104,17 @@ export interface ObserveSessionLivenessCommand {
   status: LivenessStatus;
 }
 
+/**
+ * A resumed session's new process. The coordinator attaches it only after
+ * it verifies that the bound process exited, and then ends the session's
+ * active leases.
+ */
+export interface SessionResumeCommand {
+  op: "session_resume";
+  session_id: string;
+  process: ProcessIdentity;
+}
+
 /** A hook run of the session reached the coordinator. */
 export interface SessionSeenCommand {
   op: "session_seen";

@@ -18,6 +18,7 @@ import type {
   WorkspaceRemoveCommand,
   SessionRegisterCommand,
   ObserveSessionLivenessCommand,
+  SessionResumeCommand,
   SessionSeenCommand,
   RecordContextCommand,
   ForgetToldCommand,
@@ -271,6 +272,7 @@ export const OPS = [
   "session_end",
   "session_prompt",
   "session_register",
+  "session_resume",
   "session_seen",
   "session_stop",
   "set_policy",
@@ -323,6 +325,7 @@ export type Command =
   | WorkspaceRemoveCommand
   | SessionRegisterCommand
   | ObserveSessionLivenessCommand
+  | SessionResumeCommand
   | SessionSeenCommand
   | RecordContextCommand
   | ForgetToldCommand
