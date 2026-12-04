@@ -30,6 +30,27 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   setup --interactive              Open the keyboard-driven setup guide
   live                             Watch agent activity in this terminal; the same
                                  as langspan with no command once an agent is set up
+  swarm start --lead HOST [--with HOST,...]
+                                 Start up to four agents in tmux panes in this
+                                 workspace. Use claude-code for each harness.
+                                 Give the task to the lead in its pane. With
+                                 --json, print the pane details and stay in the shell
+  swarm stop                     Stop this workspace's swarm and close its panes
+  swarm view [SWARM]             Open the terminal interface on the Swarm section
+  task add TITLE --session SESSION --request-id ID
+                                 Add an open task to the session's swarm
+  task claim TASK --session SESSION --request-id ID
+                                 Claim an open task or resume a blocked task
+  task block TASK --reason TEXT --session SESSION --request-id ID
+                                 Record why work on the task is blocked
+  task verify TASK --evidence TEXT --session SESSION --request-id ID
+                                 Record the evidence that verifies the task
+  task done TASK --session SESSION --request-id ID
+                                 Mark a verified task done as the lead
+  task reopen TASK --session SESSION --request-id ID
+                                 Return a task to open as the lead
+  task list --session SESSION [--after TASK]
+                                 List the swarm's tasks with their state and owner
   dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
             [--allow-host HOST]... [--token-file FILE]
             [--root DIR] [--onto BRANCH] [--replay DIR]
@@ -694,7 +715,8 @@ A hook or `mcp` that finds no coordinator, where no login service is installed f
 its state directory, starts `langspan daemon` in the background and logs it to
 daemon.log in the state directory. LANGSPAN_AUTOSTART=off turns that off.
 
-Every mutation requires --request-id ID. Retry the identical ID and command after
+Every coordinator mutation needs a request ID. Swarm start and stop supply their
+own. For task changes, pass --request-id ID. Retry the identical ID and command after
 an unknown outcome; a new operation needs a new ID. Old grants never become fresh
 on retry. Admission is cooperative and does not fence filesystem writes.
 

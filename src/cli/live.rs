@@ -41,7 +41,7 @@ const STALE: Duration = Duration::from_secs(6);
 const VALUE_REFRESH: Duration = Duration::from_secs(60);
 /// How long a notice stays on screen.
 const NOTICE: Duration = Duration::from_secs(6);
-const SECTIONS: [&str; 9] = [
+const SECTIONS: [&str; 10] = [
     "Overview",
     "Refusals",
     "Queue",
@@ -51,13 +51,15 @@ const SECTIONS: [&str; 9] = [
     "Workspaces",
     "Activity",
     "Value",
+    "Swarm",
 ];
 /// Each session's recent work on a line of time.
 const LANES: usize = 5;
 /// The section of delivery figures, drawn as text instead of a list.
 const VALUE: usize = 8;
+const SWARM: usize = 9;
 /// Section names short enough for one row of tabs at 80 columns.
-const TABS: [&str; 9] = [
+const TABS: [&str; 10] = [
     "Overview",
     "Refusals",
     "Queue",
@@ -67,10 +69,11 @@ const TABS: [&str; 9] = [
     "Workspaces",
     "Activity",
     "Value",
+    "Swarm",
 ];
 /// The Overview's groups, in order, and how many rows each shows there. An
 /// 80×24 overview holds five groups with these limits, with their headings.
-const OVERVIEW: [(usize, usize); 7] = [
+const OVERVIEW: [(usize, usize); 8] = [
     (0, usize::MAX),
     (1, 2),
     (2, 2),
@@ -78,6 +81,7 @@ const OVERVIEW: [(usize, usize); 7] = [
     (4, 3),
     (6, 1),
     (7, 3),
+    (SWARM, 0),
 ];
 
 /// The rows of a list section, or of an Overview group. Group 0 is what
@@ -91,6 +95,7 @@ fn group(live: &Live, section: usize) -> &[Row] {
         4 => &live.agents,
         6 => &live.workspaces,
         7 => &live.activity,
+        SWARM => &live.swarm,
         _ => &[],
     }
 }
@@ -502,7 +507,7 @@ impl View {
             KeyCode::BackTab | KeyCode::Left => {
                 self.switch((self.section + SECTIONS.len() - 1) % SECTIONS.len())
             }
-            KeyCode::Char(c @ '0'..='8') => self.switch((c as u8 - b'0') as usize),
+            KeyCode::Char(c @ '0'..='9') => self.switch((c as u8 - b'0') as usize),
             KeyCode::Up | KeyCode::Char('k') => self.selection = self.selection.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 self.selection = self.selection.saturating_add(1).min(last)
@@ -648,7 +653,7 @@ impl View {
         let Some(data) = &self.data else {
             return entries;
         };
-        for section in [0, 1, 2, 3, 4, 6, 7] {
+        for section in [0, 1, 2, 3, 4, 6, 7, SWARM] {
             for row in group(data, section) {
                 entries.push(Entry {
                     label: row.label.chars().take(120).collect(),
@@ -851,9 +856,17 @@ impl Drop for Screen {
 }
 
 pub fn run(state: &Path) -> Result<u8, crate::Error> {
+    run_section(state, 0, None)
+}
+
+pub fn swarm(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
+    run_section(state, SWARM, id)
+}
+
+fn run_section(state: &Path, section: usize, swarm_id: Option<&str>) -> Result<u8, crate::Error> {
     #[cfg(unix)]
     let had_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
-    let destination = match interactive(state) {
+    let destination = match interactive(state, section, swarm_id) {
         Ok(Some(destination)) => destination,
         Ok(None) => return Ok(0),
         // The terminal can vanish between the hangup check and a frame write.
@@ -891,7 +904,11 @@ pub fn run(state: &Path) -> Result<u8, crate::Error> {
     }
 }
 
-fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
+fn interactive(
+    state: &Path,
+    section: usize,
+    swarm_id: Option<&str>,
+) -> Result<Option<Destination>, crate::Error> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("LangSpan's terminal interface needs an interactive terminal.".into());
     }
@@ -920,12 +937,16 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let values = value_reader(&state)?;
     let (refresh, requests) = mpsc::channel();
     let (send, updates) = mpsc::channel();
+    let swarm_id = swarm_id.map(str::to_owned);
     thread::Builder::new()
         .name("langspan-live-reader".into())
         .spawn(move || {
             let mut reader = Reader::default();
             while requests.recv().is_ok() {
-                if send.send(reader.read(&state, edits)).is_err() {
+                if send
+                    .send(reader.read(&state, edits, swarm_id.as_deref()))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -936,6 +957,7 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let mut tones = Tones::new(depth, light);
     tones.blend &= animate;
     let mut view = View::new(tones, animate);
+    view.switch(section);
     refresh.send(())?;
     let mut next = None;
     let mut title = String::new();

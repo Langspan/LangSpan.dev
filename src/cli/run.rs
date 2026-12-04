@@ -42,6 +42,8 @@ mod option_matrix;
 #[cfg(test)]
 #[path = "run/option_table.rs"]
 mod option_table;
+#[path = "swarm.rs"]
+mod swarm;
 
 fn setup_command(
     options: &mut std::collections::BTreeMap<String, String>,
@@ -109,11 +111,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
     let flags = flags_of(&words, before_command);
     flags.symbol.check("--symbol", symbols.len())?;
     flags.tag.check("--tag", tags.len())?;
-    if let [action] = args.as_slice()
-        && (action == "install" || action == "uninstall")
-    {
+    if let [action @ ("install" | "uninstall")] = words.as_slice() {
         user_install(
-            action == "install",
+            *action == "install",
             &mut options,
             if apply { Mode::Apply } else { Mode::DryRun },
         )?;
@@ -240,16 +240,17 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
                 .into(),
         );
     }
-    if words == ["live"] {
-        no_unused_options(&options)?;
-        if json || !symbols.is_empty() || !tags.is_empty() {
-            return Err(
-                "Use langspan in a terminal or langspan status --json for a snapshot.".into(),
-            );
-        }
-        return langspan::cli::live::run(&state_dir);
-    }
     match words.as_slice() {
+        ["live"] => {
+            no_unused_options(&options)?;
+            if json {
+                return Err(
+                    "Use langspan in a terminal or langspan status --json for a snapshot.".into(),
+                );
+            }
+            langspan::cli::live::run(&state_dir)
+        }
+        ["swarm", rest @ ..] => swarm::run(&state_dir, rest, &mut options, json),
         ["dashboard"] => dashboard(state_dir, options, json).await,
         ["daemon"] => daemon(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,

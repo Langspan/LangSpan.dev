@@ -21,7 +21,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
-| `--request-id ID` | Required by every command that changes state. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
+| `--request-id ID` | Identifies a coordinator mutation. Swarm start and stop supply their own IDs. For a task change, pass a fresh ID and reuse it with the identical command if you need to retry. |
 | Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall`, `land` and `refactor`, show the change and write it only with `--apply`. |
 
 ## Environment variables
@@ -55,6 +55,26 @@ stdout carries the result, or JSON with `--json`. Logs go to stderr.
 
 The [error codes](../usage.md#error-codes) name each refusal a command can
 return.
+
+## Swarms and their tasks
+
+Run swarm commands from the workspace. Each task command takes the joined
+agent's `--session SESSION`. Task changes also take `--request-id ID`.
+A successful task command exits 0. A refused change exits 1 and gives the reason.
+See the [swarm guide](../usage/start-a-swarm.md) for the release status.
+
+| Command | What it does |
+| --- | --- |
+| `langspan swarm start --lead HOST [--with HOST,...]` | Starts a lead and up to three other agents in tmux. Use `claude-code` for each harness. With `--json`, prints the pane details and leaves the swarm running. |
+| `langspan swarm stop` | Stops this workspace's swarm and reports panes left open. |
+| `langspan swarm view [SWARM]` | Opens the terminal interface on Swarm. Give a swarm ID to see its members. |
+| `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
+| `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
+| `langspan task block TASK --reason TEXT` | Records what blocks a claimed task. |
+| `langspan task verify TASK --evidence TEXT` | Records the evidence for a claimed task. |
+| `langspan task done TASK` | Marks a verified task done. Only the lead can do this. |
+| `langspan task reopen TASK` | Returns the task to open and clears its owner. Only the lead can do this. |
+| `langspan task list [--after TASK]` | Lists up to 16 tasks with their owners, reasons and evidence. Use the returned cursor for the next page. |
 
 ## Set up and connect
 

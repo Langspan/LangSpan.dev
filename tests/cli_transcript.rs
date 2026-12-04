@@ -878,11 +878,98 @@ fn transcript_of_the_remaining_outcomes() {
         "r-ledger-join",
         json!({"op":"swarm_attach","session_id":"claude-code.crew1","swarm_id":"s1"}),
     );
-    t.request(
-        "task ledger",
-        "r-ledger",
-        json!({"op":"task_add","session_id":"claude-code.crew1","title":"Check the parser"}),
+    let mut python = Command::new("python3");
+    let pane = support::in_home(&mut python, &t.base.join("home"))
+        .current_dir(t.work())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            include_str!("live_terminal/hangup.py"),
+            "swarm",
+        ])
+        .arg(env!("CARGO_BIN_EXE_langspan"))
+        .arg("--state-dir")
+        .arg(t.base.join("state"))
+        .args(["swarm", "view", "s1"])
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .output()
+        .unwrap();
+    assert!(
+        pane.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pane.stderr)
     );
+    t.case(
+        "task ledger",
+        &[
+            "task",
+            "add",
+            "Check the parser",
+            "--session",
+            "claude-code.crew1",
+            "--request-id",
+            "r-ledger",
+        ],
+    );
+    let lead = "claude-code.crew1";
+    let list = ["task", "list", "--session", lead];
+    let (code, listed, _) = t.run(&list);
+    assert_eq!(code, Some(0));
+    for word in ["t1", "open", "Check the parser"] {
+        assert!(listed.contains(word), "{listed}");
+    }
+    let ledger = t.case("list swarm tasks", &list);
+    assert_eq!(ledger["tasks"].as_array().unwrap().len(), 1, "retried add");
+    let after = t.case(
+        "list after last task",
+        &["task", "list", "--session", lead, "--after", "t1"],
+    );
+    assert_eq!(after["tasks"], json!([]));
+    let outsider = t.case("refuse nonmember", &["task", "list", "--session", "s2"]);
+    assert_eq!(outsider["code"], "not_swarm_member");
+    let refused = t.case(
+        "refuse unverified task",
+        &[
+            "task",
+            "done",
+            "t1",
+            "--session",
+            lead,
+            "--request-id",
+            "r-early",
+        ],
+    );
+    assert_eq!(refused["code"], "invalid_task");
+    for (id, args, expected) in [
+        ("r-claim", vec!["claim", "t1"], "claimed"),
+        (
+            "r-block",
+            vec!["block", "t1", "--reason", "Needs a fixture"],
+            "blocked",
+        ),
+        ("r-resume", vec!["claim", "t1"], "claimed"),
+        (
+            "r-verify",
+            vec!["verify", "t1", "--evidence", "Parser test passed"],
+            "verified",
+        ),
+        ("r-done", vec!["done", "t1"], "done"),
+        ("r-reopen", vec!["reopen", "t1"], "open"),
+    ] {
+        let mut words = vec!["task"];
+        words.extend(args);
+        words.extend(["--session", lead, "--request-id", id]);
+        let outcome = t.case("change swarm task", &words);
+        assert_eq!(outcome["tasks"][0]["state"], expected);
+        let (_, listed, _) = t.run(&list);
+        for field in ["owner", "reason", "evidence"] {
+            if let Some(value) = outcome["tasks"][0][field].as_str() {
+                assert!(listed.contains(value), "{field}: {listed}");
+            }
+        }
+    }
     t.request(
         "wake",
         "r-wk1",

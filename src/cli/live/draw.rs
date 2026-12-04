@@ -33,7 +33,7 @@ const HEADINGS: [&str; 9] = [
     "Recent activity",
     "",
 ];
-const EMPTY: [&str; 9] = [
+const EMPTY: [&str; 10] = [
     "Nothing needs you",
     "No recent write refusals",
     "Landing queue is empty",
@@ -43,6 +43,7 @@ const EMPTY: [&str; 9] = [
     "No workspaces",
     "No recent activity",
     "",
+    "No agents in this swarm view",
 ];
 /// One line under each empty section: what would appear there, and when.
 const TEACH: [&str; 9] = [
@@ -63,7 +64,7 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
         "Move",
         &[
             ("Tab  ← →", "Next or previous section"),
-            ("0 – 8", "Go to a section (5 Lanes, 8 Value)"),
+            ("0 – 9", "Go to a section (5 Lanes, 8 Value, 9 Swarm)"),
             ("↑ ↓  j k", "Select a row; PgUp, PgDn, g and G jump"),
             (":  Ctrl-P", "Find any section, row, lane or action by name"),
             (
@@ -461,7 +462,7 @@ impl View {
 
     fn draw_tabs(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
         let mut labels = Vec::new();
-        if area.width < 70 {
+        if area.width < 78 {
             let name = SECTIONS.get(self.section).copied().unwrap_or_default();
             labels.push(Span::styled(
                 format!(" ‹ {} {name} ›", self.section),
@@ -482,23 +483,29 @@ impl View {
             for (index, name) in TABS.iter().enumerate() {
                 let mut label = match self.count(index).filter(|n| *n > 0 && index > 0) {
                     Some(n) if area.width >= 104 => format!("{index} {name} {n}"),
-                    _ if area.width >= 98 => format!("{index} {name}"),
+                    _ if area.width >= 104 => format!("{index} {name}"),
                     _ => (*name).to_owned(),
                 };
                 if self.unread.contains(&index) {
                     label.push('•');
                 }
                 let width = u16::try_from(label.chars().count()).unwrap_or(0);
+                // At 80 columns keep Overview separate and fit every section on the row.
+                let gap = if area.width < 85 && index > 0 {
+                    " "
+                } else {
+                    "  "
+                };
                 self.hits
                     .push((Rect::new(x, area.y, width, 1), Hit::Section(index)));
-                x = x.saturating_add(width + 2);
+                x = x.saturating_add(width + gap.len() as u16);
                 let style = if index == self.section {
                     t.accent.bold().underlined()
                 } else {
                     t.muted
                 };
                 labels.push(Span::styled(label, style));
-                labels.push(Span::raw("  "));
+                labels.push(Span::raw(gap));
             }
         }
         frame.render_widget(Line::from(labels), area);

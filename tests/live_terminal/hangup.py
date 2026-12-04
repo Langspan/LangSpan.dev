@@ -29,10 +29,15 @@ def wait_for_frame(master, child, marker):
 
 master, slave = pty.openpty()
 # The compact view has a distinct "Resize" message in its first frame.
-fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 4, 16, 0, 0))
+size = (24, 60) if sys.argv[1] == "swarm" else (4, 16)
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
 env = dict(os.environ, TERM="xterm-256color")
 child = subprocess.Popen(sys.argv[2:], stdin=slave, stdout=slave, stderr=slave, env=env)
 try:
+    if sys.argv[1] == "swarm":
+        wait_for_frame(master, child, b"claude-1")
+        os.write(master, b"q")
+        sys.exit(child.wait(timeout=5))
     wait_for_frame(master, child, b"Resize")
     if sys.argv[1] == "partial-key":
         os.write(master, bytes([0xC3]))

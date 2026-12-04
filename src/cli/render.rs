@@ -9,6 +9,7 @@ mod messages;
 mod recaps;
 mod remote;
 mod state;
+mod task;
 mod wake;
 mod workspaces;
 
@@ -332,7 +333,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::AutoCheckDisabled { workspace_id } => {
             println!("Automatic check is off for workspace {workspace_id}.")
         }
-        Outcome::TaskLedger { tasks, .. } => println!("Tasks returned: {}", tasks.len()),
+        Outcome::TaskLedger { tasks, next } => task::print(tasks, next.as_deref()),
         Outcome::Swarm { swarm } => println!("Swarm {}", swarm.swarm_id),
         Outcome::Wake { workspace_id, wake } => wake::print_setting(workspace_id, wake),
         // Briefings, refused edits and source versions

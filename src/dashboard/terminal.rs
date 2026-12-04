@@ -59,6 +59,7 @@ impl Row {
 pub(crate) struct Live {
     pub(crate) active_agents: u32,
     pub(crate) agents: Vec<Row>,
+    pub(crate) swarm: Vec<Row>,
     pub(crate) workspaces: Vec<Row>,
     pub(crate) held_writes: Vec<Row>,
     pub(crate) blocked_writes: Vec<Row>,
@@ -91,6 +92,7 @@ impl Reader {
         &mut self,
         state_dir: &Path,
         edits: fn(&str) -> bool,
+        swarm_id: Option<&str>,
     ) -> Result<Live, crate::Error> {
         let snapshot = read_snapshot(state_dir)?;
         if self.generation != Some(snapshot.generation) {
@@ -162,6 +164,7 @@ impl Reader {
             state_dir,
             edits,
             crate::store::wall_now_ms(),
+            swarm_id,
         ))
     }
 }
@@ -560,6 +563,7 @@ fn project(
     state_dir: &Path,
     edits: fn(&str) -> bool,
     now_ms: u64,
+    swarm_id: Option<&str>,
 ) -> Live {
     let wall = clock(snapshot, events);
     let workspaces = snapshot
@@ -654,6 +658,7 @@ fn project(
         .filter(|c| c.step == Step::Held && recent(c.first_ms))
         .count();
     Live {
+        swarm: swarm_rows(snapshot, swarm_id),
         active_agents: snapshot.active_agents,
         agents: agent_rows(snapshot, now_ms),
         workspaces,
@@ -667,6 +672,48 @@ fn project(
         working,
         held_recent,
     }
+}
+
+fn swarm_rows(snapshot: &langspan_core::Dashboard, id: Option<&str>) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for view in &snapshot.swarms {
+        let swarm = &view.swarm;
+        if id.is_some_and(|id| id != swarm.swarm_id) {
+            continue;
+        }
+        for member in &swarm.members {
+            let agent = &member.reservation;
+            let role = if agent.lead { "lead" } else { "agent" };
+            let state = match member.state {
+                langspan_core::SwarmMemberState::Reserved => "reserved",
+                langspan_core::SwarmMemberState::Started => "started",
+                langspan_core::SwarmMemberState::Joined => "joined",
+                langspan_core::SwarmMemberState::Exited => "exited",
+            };
+            rows.push(
+                Row::new(
+                    agent.session_id.clone(),
+                    format!("{} · {role} · {state} · {}", agent.name, swarm.swarm_id),
+                )
+                .copy(&agent.session_id)
+                .facts(vec![
+                    format!("Workspace {}", swarm.workspace_id),
+                    format!("Harness {}", agent.host),
+                    format!("Session {}", agent.session_id),
+                ]),
+            );
+        }
+    }
+    if snapshot.more_swarms > 0 {
+        rows.push(Row::new(
+            "more".into(),
+            format!(
+                "{} more swarms omitted from this snapshot",
+                snapshot.more_swarms
+            ),
+        ));
+    }
+    rows
 }
 
 #[cfg(test)]
@@ -705,7 +752,14 @@ mod tests {
         );
         refusal.refusal = Some(langspan_core::RefusalKind::Conflict);
         refusal.peer_session_id = Some("codex.owner".into());
-        let waiting = project(&dashboard, &[refusal], Path::new("/state"), |_| false, 0);
+        let waiting = project(
+            &dashboard,
+            &[refusal],
+            Path::new("/state"),
+            |_| false,
+            0,
+            None,
+        );
         assert_eq!(waiting.blocked_writes[0].key, waiting.activity[0].key);
         assert!(
             waiting.blocked_writes[0]
@@ -718,7 +772,7 @@ mod tests {
         target.waiting.clear();
         target.holder = Some("ticket".into());
         target.holder_session = Some("codex.owner".into());
-        let holding = project(&dashboard, &[], Path::new("/state"), |_| false, 0);
+        let holding = project(&dashboard, &[], Path::new("/state"), |_| false, 0, None);
         assert_eq!(waiting.landing_queue[0].key, holding.landing_queue[0].key);
         assert_ne!(
             waiting.landing_queue[0].label,
