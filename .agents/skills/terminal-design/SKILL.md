@@ -41,6 +41,8 @@ in.
    restored on exit and on error.
 5. **Give motion a job.** Name the state change each effect reports. Keys and
    navigation never animate. A rare moment, such as finishing setup, may.
+   Draw each frame from the state and elapsed time alone, as Ember's `pose`
+   does, so a test can render any frame and the still one.
 6. **Break it with worst-case data** from the matrix: zero, one and 100
    agents, a 90-character name, wide characters, a narrow terminal, a resize
    during refresh, monochrome and a disconnected coordinator. Change the

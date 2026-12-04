@@ -50,6 +50,8 @@ website repository's own instructions and checks.
 - The reduced-motion setting of the operating system.
 
 For a live comparison, use the [worked interaction review](references/comparing-interactions.md).
+For anything that plays on its own, write the brief, the clock and the
+checks from [motion that can be checked](references/motion.md).
 
 ## Examples
 
