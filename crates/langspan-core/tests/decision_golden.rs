@@ -450,7 +450,7 @@ cases! {
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold, Trails],
     "hosts" => [ObserveHosts],
-    "swarm" => [SwarmStart, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting],
+    "swarm" => [SwarmStart, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
     "wake" => [WakeEnable, WakeDisable, ObserveWake, WakeAttach, WakeAnswer],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,

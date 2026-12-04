@@ -218,6 +218,78 @@
     }
   }
 }
+## task_add
+{
+  "events": [
+    {
+      "type": "task_added",
+      "swarm_id": "s1",
+      "task_id": "t1",
+      "title": "Check the parser",
+      "by": "claude-code.swarm1",
+      "at_ms": 6
+    }
+  ],
+  "outcome": {
+    "type": "task_ledger",
+    "tasks": [
+      {
+        "task_id": "t1",
+        "title": "Check the parser",
+        "state": "open",
+        "owner": null,
+        "evidence": null,
+        "reason": null
+      }
+    ]
+  }
+}
+## task_update
+{
+  "events": [
+    {
+      "type": "task_changed",
+      "swarm_id": "s1",
+      "task_id": "t1",
+      "to": "claimed",
+      "owner": "claude-code.swarm1",
+      "evidence": null,
+      "reason": null,
+      "by": "claude-code.swarm1",
+      "at_ms": 6
+    }
+  ],
+  "outcome": {
+    "type": "task_ledger",
+    "tasks": [
+      {
+        "task_id": "t1",
+        "title": "Check the parser",
+        "state": "claimed",
+        "owner": "claude-code.swarm1",
+        "evidence": null,
+        "reason": null
+      }
+    ]
+  }
+}
+## task_list
+{
+  "events": [],
+  "outcome": {
+    "type": "task_ledger",
+    "tasks": [
+      {
+        "task_id": "t1",
+        "title": "Check the parser",
+        "state": "claimed",
+        "owner": "claude-code.swarm1",
+        "evidence": null,
+        "reason": null
+      }
+    ]
+  }
+}
 ## member-exits
 {
   "events": [

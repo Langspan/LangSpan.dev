@@ -150,6 +150,96 @@ fn swarm_start_receipt_survives_restart_and_old_clients_keep_their_dashboard() {
 }
 
 #[test]
+fn task_retries_after_restart_keep_one_event_and_the_original_reply() {
+    use langspan::protocol::{Capabilities, PROTOCOL_VERSION, Request, fits_with};
+    use langspan_core::Event;
+    use serde_json::json;
+
+    let db = Database::new();
+    let mut store = Store::open(&db.path()).unwrap();
+    let id = "claude-code.swarm1";
+    for (key, command) in [
+        (
+            "workspace",
+            json!({"op":"workspace_register","workspace_id":"app","root":"/work/app"}),
+        ),
+        (
+            "start",
+            json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"app","members":[{"name":"lead","host":"claude-code","session_id":id,"lead":true}]}),
+        ),
+        (
+            "register",
+            json!({"op":"session_register","session_id":id,"workspace_id":"app"}),
+        ),
+        (
+            "attach",
+            json!({"op":"swarm_attach","session_id":id,"swarm_id":"s1"}),
+        ),
+    ] {
+        assert!(!matches!(
+            execute(&mut store, key, serde_json::from_value(command).unwrap(), 1),
+            Outcome::Error { .. }
+        ));
+    }
+    let mut receipts = Vec::new();
+    let swarm_only = ["swarms".to_owned()];
+    for wire in [
+        include_str!("../fixtures/task-add-command-v10.json"),
+        include_str!("../fixtures/task-update-command-v10.json"),
+        include_str!("../fixtures/task-list-command-v10.json"),
+    ] {
+        let req: Request = serde_json::from_str(wire).unwrap();
+        assert!(!fits_with(
+            Capabilities::negotiate(PROTOCOL_VERSION, Some(&swarm_only)),
+            &req.command
+        ));
+        assert!(fits_with(Capabilities::ALL, &req.command));
+        let first = store
+            .execute(&req.request_id, &req.command, &req.command, 2)
+            .unwrap();
+        assert!(!first.replayed && matches!(first.outcome, Outcome::TaskLedger { .. }));
+        if !matches!(req.command, Command::TaskList { .. }) {
+            receipts.push((req, first.outcome));
+        }
+    }
+    drop(store);
+    let mut store = Store::open(&db.path()).unwrap();
+    for (req, expected) in receipts {
+        let reply = store
+            .execute(&req.request_id, &req.command, &req.command, 3)
+            .unwrap();
+        assert!(reply.replayed);
+        assert_eq!(reply.outcome, expected);
+    }
+    let page = execute(
+        &mut store,
+        "events",
+        Command::Events {
+            after: 0,
+            limit: 100,
+        },
+        4,
+    );
+    let Outcome::Events { events } = page else {
+        panic!("expected events")
+    };
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e.event, Event::TaskAdded { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e.event, Event::TaskChanged { .. }))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn semantic_tool_input_is_part_of_durable_retry_identity() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
@@ -1316,6 +1406,7 @@ fn store_records_and_replays_each_command_by_its_route() {
         "status",
         "dashboard",
         "status_line",
+        "task_list",
         "remote_outbox",
         "check_status",
         "flaky_tests",

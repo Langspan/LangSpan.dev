@@ -68,6 +68,7 @@ export const CAPABILITIES = [
   "subscriptions",
   "swarms",
   "symbol_findings",
+  "task_ledger",
   "tolerant_responses",
   "trails",
   "unreadable_waits",

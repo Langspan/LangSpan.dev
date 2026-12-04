@@ -39,6 +39,7 @@ mod plan;
 mod policy;
 mod push;
 pub use push::{Delivery, PushReason};
+mod ledger;
 mod rank;
 mod recall;
 mod recent;
@@ -131,6 +132,7 @@ pub use keys::{
     ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
     MAX_RECORDED_KEYS, MISSING, Rebased, RecordedKey, StaleKey, UnitKey,
 };
+pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub use message_symbol::ToSymbol;
 pub use messages::*;
 pub use notices::*;
@@ -527,6 +529,9 @@ fn decide_checked(
         ),
         Command::AutoCheckDisable { workspace_id } => {
             checks::decide_auto_check_disable(state, workspace_id)
+        }
+        Command::TaskAdd { .. } | Command::TaskList { .. } | Command::TaskUpdate { .. } => {
+            ledger::decide_task(state, command, now_ms)
         }
         Command::SwarmStart { .. }
         | Command::ObserveSwarm { .. }
@@ -1073,6 +1078,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::AutoCheckDisabled { workspace_id } => {
             checks::apply_auto_check_disabled(state, workspace_id)?
         }
+        Event::TaskAdded { .. } | Event::TaskChanged { .. } => ledger::apply_task(state, event)?,
         Event::SwarmStarted { .. }
         | Event::SwarmMemberStarted { .. }
         | Event::SwarmMemberJoined { .. }

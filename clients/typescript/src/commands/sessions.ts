@@ -1,8 +1,29 @@
 // Commands: workspaces and sessions (`Command` in
 // `crates/langspan-core/src/command.rs`, in its order).
 
-import type { SwarmReservation, SwarmStep, WaitKind } from "../values.ts";
+import type { SwarmReservation, SwarmStep, TaskAction, WaitKind } from "../values.ts";
 import type { LivenessStatus, ProcessIdentity, U64 } from "../values.ts";
+
+export interface TaskAddCommand {
+  op: "task_add";
+  session_id: string;
+  title: string;
+}
+
+export interface TaskUpdateCommand {
+  op: "task_update";
+  session_id: string;
+  task_id: string;
+  action: TaskAction;
+  evidence?: string;
+  reason?: string;
+}
+
+export interface TaskListCommand {
+  op: "task_list";
+  session_id: string;
+  after?: string;
+}
 
 export interface SwarmStartCommand {
   op: "swarm_start";

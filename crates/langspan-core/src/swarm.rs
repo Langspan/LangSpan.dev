@@ -82,6 +82,8 @@ pub struct Swarm {
     pub members: Vec<SwarmMember>,
     pub started: Stamp,
     pub stopped: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ledger: Vec<LedgerTask>,
 }
 
 /// Only the reserved roster enters a member's brief.
@@ -194,10 +196,23 @@ fn reserve(
         started,
         members,
         stopped: false,
+        ledger: Vec::new(),
     })
 }
 
 impl Swarm {
+    /// Roster responses have their own byte budget. Members read tasks through TaskList.
+    fn roster(&self) -> Self {
+        Self {
+            swarm_id: self.swarm_id.clone(),
+            workspace_id: self.workspace_id.clone(),
+            members: self.members.clone(),
+            started: self.started,
+            stopped: self.stopped,
+            ledger: Vec::new(),
+        }
+    }
+
     fn member(&mut self, name: &str) -> Result<&mut SwarmMember, CoreError> {
         self.members
             .iter_mut()
@@ -391,7 +406,7 @@ pub(crate) fn decide_swarm(
     Ok(Decision {
         events: changed.then_some(event).into_iter().collect(),
         outcome: Outcome::Swarm {
-            swarm: Box::new(after),
+            swarm: Box::new(after.roster()),
         },
     })
 }
@@ -498,7 +513,7 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                     kind,
                 });
             SwarmView {
-                swarm: swarm.clone(),
+                swarm: swarm.roster(),
                 waiting,
             }
         })

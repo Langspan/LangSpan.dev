@@ -89,6 +89,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("subscriptions", None),
     ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
+    ("task_ledger", None),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
     ("unreadable_waits", None),
@@ -572,6 +573,7 @@ fn event_needs(event: &Event) -> Needs {
         E::UsageRecorded { .. } => Needs::Capability("usage"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
+        E::TaskAdded { .. } | E::TaskChanged { .. } => Needs::Capability("task_ledger"),
         E::SwarmStarted { .. }
         | E::SwarmMemberStarted { .. }
         | E::SwarmMemberJoined { .. }
@@ -845,6 +847,9 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::Decide { .. } | Command::Decisions { .. } => granted.has("standing_decisions"),
         Command::Collisions { .. } => granted.has("collisions"),
         Command::CollisionResolve { .. } => granted.has("collision_resolve"),
+        Command::TaskAdd { .. } | Command::TaskUpdate { .. } | Command::TaskList { .. } => {
+            granted.has("task_ledger")
+        }
         Command::SwarmStart { .. }
         | Command::ObserveSwarm { .. }
         | Command::SwarmAttach { .. }

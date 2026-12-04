@@ -1,0 +1,1 @@
+{"version":10,"request_id":"task-update-1","command":{"op":"task_update","session_id":"claude-code.swarm1","task_id":"t1","action":"claim"},"capabilities":["task_ledger"]}

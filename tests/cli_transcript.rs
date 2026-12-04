@@ -243,6 +243,7 @@ cases! {
     AutoCheck => "auto check enable",
     AutoCheckDisabled => "auto check disable",
     Swarm => "swarm",
+    TaskLedger => "task ledger",
     Wake => "wake",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
@@ -866,6 +867,21 @@ fn transcript_of_the_remaining_outcomes() {
         "r-swarm",
         json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
             {"name":"claude-1","host":"claude-code","session_id":"claude-code.crew1","lead":true}]}),
+    );
+    t.request(
+        "register swarm lead",
+        "r-ledger-register",
+        json!({"op":"session_register","session_id":"claude-code.crew1","workspace_id":"w"}),
+    );
+    t.request(
+        "join swarm",
+        "r-ledger-join",
+        json!({"op":"swarm_attach","session_id":"claude-code.crew1","swarm_id":"s1"}),
+    );
+    t.request(
+        "task ledger",
+        "r-ledger",
+        json!({"op":"task_add","session_id":"claude-code.crew1","title":"Check the parser"}),
     );
     t.request(
         "wake",

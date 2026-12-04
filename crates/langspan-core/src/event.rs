@@ -424,6 +424,23 @@ pub enum Event {
     AutoCheckDisabled {
         workspace_id: String,
     },
+    TaskAdded {
+        swarm_id: String,
+        task_id: String,
+        title: String,
+        by: String,
+        at_ms: u64,
+    },
+    TaskChanged {
+        swarm_id: String,
+        task_id: String,
+        to: crate::TaskState,
+        owner: Option<String>,
+        evidence: Option<String>,
+        reason: Option<String>,
+        by: String,
+        at_ms: u64,
+    },
     SwarmStarted {
         swarm_id: String,
         workspace_id: String,

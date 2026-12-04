@@ -18,7 +18,7 @@ use crate::{
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
     WrittenLines, is_false, is_zero,
 };
-use crate::{Swarm, WakeWorkspace};
+use crate::{LedgerTask, Swarm, WakeWorkspace};
 
 use crate::Collision;
 use crate::CollisionList;
@@ -228,6 +228,12 @@ pub enum Outcome {
     },
     AutoCheckDisabled {
         workspace_id: String,
+    },
+    /// The changed task, or one page in task ID order.
+    TaskLedger {
+        tasks: Vec<LedgerTask>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<String>,
     },
     /// The bounded roster after a swarm command, including observed panes for stop.
     Swarm {

@@ -76,6 +76,7 @@ invalid_swarm
 invalid_symbol
 invalid_symbols
 invalid_tag
+invalid_task
 invalid_test_name
 invalid_test_results
 invalid_told
@@ -96,6 +97,7 @@ not_checkout_top
 not_holder
 not_queued
 not_sender
+not_swarm_member
 old_root_exists
 old_root_missing
 other_workspace

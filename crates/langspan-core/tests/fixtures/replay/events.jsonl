@@ -145,5 +145,7 @@
 {"type":"session_registered","session":{"session_id":"claude-code.swarm1","workspace_id":"work","generation":2}}
 {"type":"swarm_member_joined","swarm_id":"s1","session_id":"claude-code.swarm1"}
 {"type":"session_waiting_observed","swarm_id":"s1","session_id":"claude-code.swarm1","waiting":"permission","at":{"at_ms":60404,"generation":2}}
+{"type":"task_added","swarm_id":"s1","task_id":"t1","title":"Check the parser","by":"claude-code.swarm1","at_ms":60404}
+{"type":"task_changed","swarm_id":"s1","task_id":"t1","to":"claimed","owner":"claude-code.swarm1","evidence":null,"reason":null,"by":"claude-code.swarm1","at_ms":60404}
 {"type":"swarm_member_exited","swarm_id":"s1","member":"claude-1"}
 {"type":"swarm_stopped","swarm_id":"s1"}

@@ -239,6 +239,7 @@ time:
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
 | `invalid_symbols` | No | A write check names too many symbols. |
 | `invalid_tag` | No | A tag or tag list is invalid. |
+| `invalid_task` | No | The task ID, text, count or requested change is invalid. |
 | `invalid_test_name` | No | A test name is invalid. |
 | `invalid_test_results` | No | Test results do not match their run. |
 | `invalid_told` | No | A delivery tells too few or too many notices. |
@@ -259,6 +260,7 @@ time:
 | `not_holder` | No | Only the session holding the lease can do that. |
 | `not_queued` | No | The landing is no longer waiting for the push turn. |
 | `not_sender` | No | Only the sender, or the owner, can withdraw a message. |
+| `not_swarm_member` | New ID | Join a running swarm before using its task ledger. |
 | `old_root_exists` | No | A move without `--switch` names an old root that still exists. |
 | `old_root_missing` | No | A move with `--switch` names an old root that no longer exists. |
 | `other_workspace` | No | That session worked in another workspace. |

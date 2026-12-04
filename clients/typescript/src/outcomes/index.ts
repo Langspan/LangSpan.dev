@@ -61,6 +61,7 @@ import type {
   AutoCheckOutcome,
   AutoCheckDisabledOutcome,
   SwarmOutcome,
+  TaskLedgerOutcome,
   WakeOutcome,
   CheckRecordedOutcome,
   ChecksOutcome,
@@ -234,6 +235,7 @@ export const OUTCOME_TYPES = [
   "status_line",
   "status_records",
   "swarm",
+  "task_ledger",
   "today",
   "told_confirmed",
   "told_forgotten",
@@ -316,6 +318,7 @@ export type Outcome =
   | AutoCheckOutcome
   | AutoCheckDisabledOutcome
   | SwarmOutcome
+  | TaskLedgerOutcome
   | WakeOutcome
   | CheckRecordedOutcome
   | ChecksOutcome

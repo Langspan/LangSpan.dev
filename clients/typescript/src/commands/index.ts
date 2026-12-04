@@ -3,6 +3,9 @@
 // checks each one, field by field, against that enum.
 
 import type {
+  TaskAddCommand,
+  TaskUpdateCommand,
+  TaskListCommand,
   SwarmStartCommand,
   ObserveSwarmCommand,
   SwarmAttachCommand,
@@ -281,6 +284,9 @@ export const OPS = [
   "swarm_start",
   "swarm_stop",
   "take_turn",
+  "task_add",
+  "task_list",
+  "task_update",
   "today",
   "trails",
   "turn_queue",
@@ -300,6 +306,9 @@ export type Op = (typeof OPS)[number];
 
 /** A command of this coordinator, told apart by `op`. */
 export type Command =
+  | TaskAddCommand
+  | TaskUpdateCommand
+  | TaskListCommand
   | SwarmStartCommand
   | ObserveSwarmCommand
   | SwarmAttachCommand

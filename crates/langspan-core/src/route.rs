@@ -69,7 +69,8 @@ impl Command {
             // Without `apply`, a dry run that says what would end.
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
-            Command::Status
+            Command::TaskList { .. }
+            | Command::Status
             | Command::Dashboard
             | Command::StatusLine { .. }
             | Command::RemoteOutbox { .. }
@@ -115,6 +116,8 @@ impl Command {
             | Command::ShowExample { .. }
             | Command::AutoCheckEnable { .. }
             | Command::AutoCheckDisable { .. }
+            | Command::TaskAdd { .. }
+            | Command::TaskUpdate { .. }
             | Command::SwarmStart { .. }
             | Command::ObserveSwarm { .. }
             | Command::SwarmAttach { .. }

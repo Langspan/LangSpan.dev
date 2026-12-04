@@ -736,6 +736,16 @@
     },
     "swarms": {
       "s1": {
+        "ledger": [
+          {
+            "evidence": null,
+            "owner": "claude-code.swarm1",
+            "reason": null,
+            "state": "claimed",
+            "task_id": "t1",
+            "title": "Check the parser"
+          }
+        ],
         "members": [
           {
             "host": "claude-code",

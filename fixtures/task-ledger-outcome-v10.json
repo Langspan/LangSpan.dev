@@ -1,0 +1,1 @@
+{"version":10,"request_id":"task-list-1","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"task_ledger","tasks":[{"task_id":"t1","title":"Check the parser","state":"claimed","owner":"claude-code.swarm1","evidence":null,"reason":null}]}}

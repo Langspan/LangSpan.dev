@@ -17,7 +17,7 @@ use crate::{
     WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
 use crate::{GitTroubleKind, GitVerb};
-use crate::{SwarmReservation, SwarmStep, WaitKind};
+use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 use crate::{WakeSetting, WakeStep};
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -402,6 +402,24 @@ pub enum Command {
     },
     AutoCheckDisable {
         workspace_id: String,
+    },
+    TaskAdd {
+        session_id: String,
+        title: String,
+    },
+    TaskUpdate {
+        session_id: String,
+        task_id: String,
+        action: TaskAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        evidence: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    TaskList {
+        session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
     },
     SwarmStart {
         swarm_id: String,

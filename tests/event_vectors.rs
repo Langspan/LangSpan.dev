@@ -79,6 +79,8 @@ vectors! {
     CheckRecorded => "check-recorded-event-v10.json",
     AutoCheckEnabled => "auto-check-enabled-event-v10.json",
     AutoCheckDisabled => "auto-check-disabled-event-v10.json",
+    TaskAdded => "task-added-event-v10.json",
+    TaskChanged => "task-changed-event-v10.json",
     SwarmStarted => "swarm-started-event-v10.json",
     SwarmMemberStarted => "swarm-member-started-event-v10.json",
     SwarmMemberJoined => "swarm-member-joined-event-v10.json",
