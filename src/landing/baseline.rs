@@ -138,9 +138,7 @@ pub(crate) fn base_fails_all(
         )?;
         let env = [(FAILURES, failures.as_path()), (ONLY, only.as_path())];
         let ran = integrate::with_checkout(root, base, Instant::now() + CHECKOUT_BUDGET, |dir| {
-            integrate::run_command_logged(dir, argv, limit, log, &env)
-                .map(|(ran, _)| ran)
-                .map_err(|e| e.to_string())
+            integrate::run_command_logged(dir, argv, limit, log, &env).map(|(ran, _)| ran)
         })?;
         match ran {
             Ran::Exited(0) => {}

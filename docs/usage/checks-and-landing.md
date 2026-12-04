@@ -230,7 +230,7 @@ the landing stands either way.
 ```mermaid
 flowchart LR
     Commits["commit --mine commits<br/>(or the session's own)"] -->|"cherry-pick in memory"| Onto["Integration branch<br/>as fetched"]
-    Onto -->|"push turn, then fetch"| Gate["Gate in a temporary<br/>checkout of the result"]
+    Onto -->|"push turn, then fetch"| Gate["Gate in its own<br/>checkout of the result"]
     Gate -->|"passes"| Push["Push without force"]
     Gate -->|"fails"| Fail["Last 40 lines, exit 1"]
     Push -->|"branch moved"| Onto
@@ -250,8 +250,12 @@ branch as fetched, so a commit can't change the gate it lands under. It
 cherry-picks the named commits in memory onto that branch, leaving out any
 whose change is already there. Then it lands them as `land --rebase
 --check-again` does: it waits for the push turn (`--wait-s`, default 240),
-fetches, runs the gate in a temporary checkout of exactly the result, and
+fetches, runs the gate in a detached checkout of exactly the result, and
 pushes without force, combining again when the branch moved.
+
+Landings to the same target in a workspace reuse the gate checkout. LangSpan
+discards tracked edits and removes untracked and ignored files there before
+the gate runs. Keep reusable build output outside that checkout.
 
 Your checkout, index and branches are not changed, so other sessions'
 uncommitted work in a shared checkout stays as it is.

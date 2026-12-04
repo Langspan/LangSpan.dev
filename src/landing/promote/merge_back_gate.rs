@@ -44,7 +44,7 @@ pub(super) fn gate_passes(
         .map_err(|e| e.to_string())?;
     let started = Instant::now();
     let (ran, _) = integrate::with_checkout(root, commit, Instant::now() + BUDGET, |dir| {
-        integrate::run_command_logged(dir, &gate.argv, limit, &file, &[]).map_err(|e| e.to_string())
+        integrate::run_command_logged(dir, &gate.argv, limit, &file, &[])
     })?;
     let result = match ran {
         integrate::Ran::Exited(0) => CheckResult::Passed {},

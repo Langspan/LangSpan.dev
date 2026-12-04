@@ -750,6 +750,56 @@ impl World {
 
 const VERIFY: &str = "test -f a.txt && test -f b.txt";
 
+#[test]
+fn consecutive_landings_clean_and_reuse_the_same_gate_checkout() {
+    let w = World::new();
+    let work = w.work();
+    fs::create_dir(work.join(".langspan")).unwrap();
+    let config = serde_json::json!({
+        "version": 1, "onto": "main", "gate": ["sh", "-ec",
+            "test ! -e leftover && test ! -e ignored && pwd -P && git rev-parse HEAD"]
+    });
+    fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
+    fs::write(work.join(".gitignore"), "ignored\n").unwrap();
+    git(&work, &["add", ".langspan", ".gitignore"]);
+    git(&work, &["commit", "-qm", "configure gate"]);
+    git(&work, &["push", "-q", "origin", "main"]);
+    let mut checkouts = Vec::new();
+    for branch in ["feature-a", "feature-b"] {
+        let commit = git(&work, &["rev-parse", branch]);
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .current_dir(&work)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(w.base.join("state"))
+            .args(["land", &commit, "--session", "worker"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+        let (path, head) = log.trim_end().rsplit_once('\n').unwrap();
+        assert_eq!(head, git(&w.hub(), &["rev-parse", "main"]));
+        let path = PathBuf::from(path);
+        assert_ne!(path, work);
+        let modified = fs::metadata(path.join(".gitignore"))
+            .and_then(|file| file.modified())
+            .ok();
+        if checkouts.is_empty() && path.is_dir() {
+            fs::write(path.join("leftover"), "old build").unwrap();
+            fs::write(path.join("ignored"), "old build").unwrap();
+            fs::write(path.join("a.txt"), "dirty").unwrap();
+            git(&path, &["add", "a.txt"]);
+        }
+        checkouts.push((path, modified));
+    }
+    assert_eq!(checkouts[0], checkouts[1]);
+    assert!(checkouts[1].1.is_some());
+    assert_eq!(
+        fs::read_to_string(checkouts[1].0.join("a.txt")).unwrap(),
+        "A\n"
+    );
+}
+
 fn land_args<'a>(branch: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
     [
         &[

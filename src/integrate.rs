@@ -1342,8 +1342,8 @@ pub(crate) fn with_checkout<T>(
     root: &Path,
     commit: &str,
     deadline: Instant,
-    body: impl FnOnce(&Path) -> Result<T, String>,
-) -> Result<T, String> {
+    body: impl FnOnce(&Path) -> Result<T, crate::Error>,
+) -> Result<T, crate::Error> {
     let dir = temp_path("check");
     let path = dir.to_str().ok_or("temporary directory is not UTF-8")?;
     let status = git::run_network(

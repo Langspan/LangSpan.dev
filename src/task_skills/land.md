@@ -17,6 +17,9 @@ the result under a unique run name before the next batch can overwrite it.
 After fetching, use `git cherry REMOTE/BRANCH BRANCH` to find candidate
 patches still to land. A minus marks an equivalent patch on the remote.
 
+LangSpan cleans its detached gate checkout before each run, including
+ignored files. Keep reusable build output outside that checkout.
+
 If isolation required a separate worktree or build folder, its creator
 removes it after all its work has landed and the tree is clean. Keep the
 shared checkout and build cache.

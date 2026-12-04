@@ -20,6 +20,7 @@ use support::{Owned, git};
 /// at most 20 s, when that is set; adds a line to `$LAND_COUNT` per run
 /// when that is set.
 const GATE: &str = r#"#!/bin/sh
+if [ -n "$LANGSPAN_TEST_GATE_PATH" ]; then pwd -P > "$LANGSPAN_TEST_GATE_PATH"; fi
 if [ -n "$LAND_HOLD" ]; then
   n=0; while [ ! -e "$LAND_HOLD" ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done
 fi
@@ -89,6 +90,7 @@ impl World {
             .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env_remove("LANGSPAN_TEST_GATE_PATH")
             .arg("--state-dir")
             .arg(self.base.join("state"))
             .args(args)
@@ -184,7 +186,8 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     w.commit("Other", "other.txt", "theirs\n");
     let mine = w.commit("Alice", "mine.txt", "mine\n");
     let before = w.checkout();
-    let landed = w.land_cli(&["land", &mine], &[]);
+    let gate_path = w.base.join("gate-path");
+    let landed = w.land_cli(&["land", &mine], &[("LANGSPAN_TEST_GATE_PATH", &gate_path)]);
     let said = text(&landed);
     assert_eq!(landed.status.code(), Some(0), "{said}");
     assert!(said.contains("LANDED "), "{said}");
@@ -201,7 +204,13 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
         "2",
         "linear"
     );
-    assert_eq!(w.checkout(), before, "the shared checkout is not touched");
+    let path = fs::read_to_string(gate_path).unwrap();
+    let kept = format!(
+        "worktree {}\nHEAD {}\ndetached\n\n",
+        path.trim_end(),
+        w.hub_trunk()
+    );
+    assert_eq!(w.checkout(), format!("{before}{kept}"));
     let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
     assert_eq!(log, "gate ran on base\n");
     // Landing the same commit again finds its change already there.
@@ -884,27 +893,37 @@ fn a_killed_landings_turn_passes_to_the_next_landing_at_its_short_deadline() {
     let tmp = w.base.join("tmp");
     fs::create_dir(&tmp).unwrap();
     let ttl = Path::new("2000");
+    let first_path = w.base.join("first-path");
+    let second_path = w.base.join("second-path");
     let mut one = Owned::spawn(&mut w.command(
         &["land", &first, "--session", "s1"],
         &[
             ("LAND_HOLD", hold.as_path()),
+            ("LANGSPAN_TEST_GATE_PATH", first_path.as_path()),
             (TURN_TTL, ttl),
             ("TMPDIR", tmp.as_path()),
         ],
     ));
     support::wait_until(
-        "the first landing to hold the turn",
+        "the first gate to start under its turn",
         Duration::from_secs(20),
-        || !w.queue()["holder"].is_null(),
+        || first_path.exists() && !w.queue()["holder"].is_null(),
     );
     one.stop();
     // Lets the killed landing's gate, in a process group of its own, end.
     fs::write(&hold, "").unwrap();
     let two = w
-        .command(&["land", &second, "--session", "s2", "--wait-s", "60"], &[])
+        .command(
+            &["land", &second, "--session", "s2", "--wait-s", "60"],
+            &[("LANGSPAN_TEST_GATE_PATH", &second_path)],
+        )
         .output()
         .unwrap();
     assert_eq!(two.status.code(), Some(0), "{}", text(&two));
+    assert_ne!(
+        fs::read(first_path).unwrap(),
+        fs::read(second_path).unwrap()
+    );
     assert_eq!(w.hub_file("two.txt").as_deref(), Some("2\n"));
     assert_eq!(w.hub_file("one.txt"), None, "the killed landing pushed");
 }

@@ -10,6 +10,7 @@
 
 mod baseline;
 mod batch;
+mod checkout;
 mod deferred;
 pub mod follow;
 mod turn;
@@ -699,32 +700,29 @@ fn run_check(
     // Where a landing's gate names the failures it had, if it can.
     let failures = baseline::failures_file(check)?;
     let quarantine = quarantine::for_landing(state_dir, root, merged, &failures)?;
-    // The checkout must hold exactly the combined tree before the command
-    // runs and still hold it after; otherwise the result is about some other
-    // code. What differed is read while the checkout still exists.
     let (ran, duration_ms, held, inconclusive) =
-        integrate::with_checkout(root, &merged.commit, Instant::now() + GIT_BUDGET, |dir| {
+        checkout::run(state_dir, root, target, &merged.commit, check, |dir| {
             let snapshot = || {
                 integrate::working_tree(dir, Instant::now() + SNAPSHOT_BUDGET).map(|(_, tree)| tree)
             };
             let before = snapshot()?;
             let (ran, duration_ms) = match (&check.log, &failures) {
                 (None, _) => integrate::run_command(dir, &check.argv, limit)?,
+                (Some(path), _) if before != merged.tree => {
+                    baseline::empty(path)?;
+                    (Ran::Unfinished, 0)
+                }
                 (Some(path), _) if !quarantine.problems.is_empty() => {
-                    quarantine::refuse_before_the_gate(path, &quarantine)
-                        .map_err(|e| e.to_string())?
+                    quarantine::refuse_before_the_gate(path, &quarantine)?
                 }
                 (Some(path), failures) => {
                     let env: Vec<(&str, &Path)> = failures
                         .iter()
                         .map(|failures| (baseline::FAILURES, failures.as_path()))
                         .collect();
-                    crate::fs::local::private_file(path, true)
-                        .and_then(|log| Ok(log.set_len(0).map(|()| log)?))
-                        .and_then(|log| {
-                            integrate::run_command_logged(dir, &check.argv, limit, &log, &env)
-                        })
-                        .map_err(|e| e.to_string())?
+                    let log = crate::fs::local::private_file(path, true)?;
+                    log.set_len(0)?;
+                    integrate::run_command_logged(dir, &check.argv, limit, &log, &env)?
                 }
             };
             let after = snapshot()?;

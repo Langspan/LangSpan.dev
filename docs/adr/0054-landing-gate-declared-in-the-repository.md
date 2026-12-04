@@ -80,9 +80,12 @@ under the gate the repository declares in `.langspan/land.json`.**
 - The first `.langspan/land.json` of a repository reaches its integration
   branch by another route (a pull request or `ship`), because landing reads
   the gate from that branch.
-- A fresh checkout per gate run rebuilds what the gate builds. A repository
-  shares build output through its own settings, such as `CARGO_TARGET_DIR`
-  in the caller's environment, which the gate inherits.
+- Landings reuse a detached checkout for the same workspace and target.
+  Git restores the candidate and removes untracked and ignored files before
+  the gate runs. Unchanged sources keep their modification times. A
+  repository can keep build output outside this checkout through its own
+  settings, such as `CARGO_TARGET_DIR` in the caller's environment.
+  [Issue #1181](https://github.com/Langspan/LangSpan.dev/issues/1181)
 - This repository's gate, `scripts/land-gate.sh`, runs every check its CI
   runs on a pull request as the workflow writes it, or lists why not, and
   `tests/land_gate_ci.rs` fails when a workflow gains one it lacks. It runs
