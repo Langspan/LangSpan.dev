@@ -5,6 +5,8 @@ changes the work an agent delivers. It scores the exact submitted files against
 protected acceptance criteria. The [evaluation protocol](outcomes/protocol.md)
 defines each comparison and how to report costs, missing observations and failed trials.
 
+For trials on the real Rust repository, use the [historical native corpus](history/README.md).
+
 Use the discovery benchmark below to check whether the host routes an objective
 to the appropriate skill. A trigger case stops once the expected skill appears.
 The original behavior cases also record tool-call patterns. The [grader audit](outcomes/audit.md)

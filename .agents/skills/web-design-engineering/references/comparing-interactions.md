@@ -1,0 +1,18 @@
+# Compare an interaction
+
+Use two versions of the same task, content, viewport and input sequence. Choose a difference that would change the user's decision or ability to act. A side panel retaining list context and a full-screen inspector maximizing detail make a useful pair. Four recolors of one panel answer a different question.
+
+1. Seed an urgent refusal beside routine activity. Ask an unfamiliar reviewer to find the reason and return to the selected item. Counterbalance the order across reviewers. Record first choice, completion, hints, time, focus and any lost selection. Keep both recordings and the rejected alternative.
+2. Repeat with zero, one and 100 items, a 90-character path, a combining character and a narrow viewport. Press Escape during a refresh, interrupt setup, reconnect and repeat with motion disabled. Observe whether further input works and whether the shell is restored. Compare singular wording, clipping, state freshness and intervention visibility.
+3. For the website, test touch and focus without hover. Try zoom and a 16 px input on an actual phone. Capture key-to-first-visible-frame and steady-state frame timing on the target device. Record the frame interval and the recording's resolution. Observing a frame at 30 fps cannot establish a 10 ms response. The same movement can look different at 30 and 60 fps.
+4. Name the failure and propose a single change. Example review note: “Escape dismisses on keypress, but the panel obscures the list until its exit ends. Remove exit motion on the keyboard path. Check the first frame and send the next key before a pointer exit would finish.” Have a reviewer try both versions and record the choice and reason. Distinguish a preference from a failed contract.
+
+For a native terminal, use the real PTY controls in `tests/live_terminal.rs` for a partial Escape sequence followed by resize and for terminal hangup. Screen-state unit tests in `src/cli/live/tests.rs` cover selection across refresh, narrow-width wrapping, unread refusals, pause and the palette. Neither measures uncoached comprehension.
+
+## Vocabulary and exceptions from the source
+
+A **pop-in** makes a surface appear near its final size. **Stagger** reveals a sequence across time. **Morph** preserves shape identity across states, as in the Dynamic Island example. **Rubber-banding** adds resistance as a drag approaches a boundary, as in the Sonner example. Choose the effect by the relationship it communicates. Test key, pointer and motion-off behavior separately.
+
+The source's Quiet, Paper, Round and Snappy are names of live prototype alternatives. Reuse the comparison method. Stageshow, Living Canvas and Impeccable are existing design resources to check in the target project. The source names seven upstream skills: emil-design-eng, review-animations, animation-vocabulary, prototype, animation-performance, mobile and break-ui. Upstream names can change. The source mentions a 91-term vocabulary but supplies only some definitions.
+
+For a 150 ms exit, inspect the frame near 40 ms. The reported example had about 11% versus 80% of the exit complete. An ordinary menu at 180 ms versus 400 ms illustrates why frequency matters. A toast traversing its own height can justify Sonner's reported 400 ms plain ease. A dialog grows in place. A popover starts at zero opacity and approximately 0.95 scale with its origin at the trigger. Press scale 0.97 is a web example. Consult the [standard](../../../../docs/engineering-standard.md#interaction-design) for ranges. On a terminal, 100–150 ms emphasis and 200–300 ms onboarding were proposed optional budgets. Actual key response and motion-off settings take precedence. Installing the original skill still left an animated Escape in the reported example.

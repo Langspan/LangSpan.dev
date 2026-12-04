@@ -1,0 +1,131 @@
+--- a/src/cli/live.rs
++++ b/src/cli/live.rs
+@@ -35,6 +35,7 @@
+ use theme::Tones;
+ 
+ const REFRESH: Duration = Duration::from_secs(2);
++const INPUT_WAIT: Duration = Duration::from_millis(150);
+ const STALE: Duration = Duration::from_secs(6);
+ /// How often the Value section reads its figures again while it is open.
+ const VALUE_REFRESH: Duration = Duration::from_secs(60);
+@@ -833,6 +834,79 @@
+     }
+ }
+ 
++fn read_event() -> io::Result<Option<Event>> {
++    if event::poll(INPUT_WAIT)? {
++        return event::read().map(Some);
++    }
++    Ok(None)
++}
++
++// Crossterm's Unix reader can get stuck retrying EOF after a hangup. Keep
++// the screen loop free to detect the hangup and restore the terminal.
++#[cfg(unix)]
++struct Input {
++    request: mpsc::Sender<()>,
++    answer: mpsc::Receiver<io::Result<Option<Event>>>,
++    pending: bool,
++}
++
++#[cfg(unix)]
++impl Input {
++    fn start() -> io::Result<Self> {
++        let (request, requests) = mpsc::channel();
++        let (answers, answer) = mpsc::channel();
++        thread::Builder::new()
++            .name("langspan-live-input".into())
++            .spawn(move || {
++                // Only read on request so a quit or handoff key is the last
++                // input Live consumes.
++                while requests.recv().is_ok() {
++                    if answers.send(read_event()).is_err() {
++                        break;
++                    }
++                }
++            })?;
++        Ok(Self {
++            request,
++            answer,
++            pending: false,
++        })
++    }
++
++    fn next(&mut self) -> Result<Option<Event>, crate::Error> {
++        if !self.pending {
++            self.request.send(())?;
++            self.pending = true;
++        }
++        match self.answer.recv_timeout(INPUT_WAIT) {
++            Ok(event) => {
++                self.pending = false;
++                Ok(event?)
++            }
++            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
++            Err(error) => Err(error.into()),
++        }
++    }
++}
++
++#[cfg(unix)]
++fn terminal_gone() -> io::Result<bool> {
++    use rustix::event::{PollFd, PollFlags, Timespec, poll};
++
++    let stdin = io::stdin();
++    if !stdin.is_terminal() {
++        return Ok(true);
++    }
++    let mut fds = [PollFd::new(&stdin, PollFlags::empty())];
++    match poll(&mut fds, Some(&Timespec::default())) {
++        Ok(_) => Ok(fds[0]
++            .revents()
++            .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)),
++        Err(rustix::io::Errno::INTR) => Ok(false),
++        Err(error) => Err(error.into()),
++    }
++}
++
+ pub fn run(state: &Path) -> Result<u8, crate::Error> {
+     let Some(destination) = interactive(state)? else {
+         return Ok(0);
+@@ -885,6 +959,8 @@
+     // the shell or the setup guide drew before Live.
+     terminal.clear()?;
+ 
++    #[cfg(unix)]
++    let mut input = Input::start()?;
+     let state = state.to_owned();
+     let values = value_reader(&state)?;
+     let (refresh, requests) = mpsc::channel();
+@@ -910,7 +986,7 @@
+     let mut title = String::new();
+     loop {
+         #[cfg(unix)]
+-        if signals.requested() {
++        if signals.requested() || terminal_gone()? {
+             return Ok(None);
+         }
+         match updates.try_recv() {
+@@ -943,14 +1019,14 @@
+             title = now;
+         }
+         terminal.draw(|f| view.draw(f))?;
+-        let leave = if event::poll(Duration::from_millis(150))? {
+-            match event::read()? {
+-                Event::Key(key) => view.key(key),
+-                Event::Mouse(mouse) if view.mouse => view.mouse_event(mouse),
+-                _ => false,
+-            }
+-        } else {
+-            false
++        #[cfg(unix)]
++        let event = input.next()?;
++        #[cfg(not(unix))]
++        let event = read_event()?;
++        let leave = match event {
++            Some(Event::Key(key)) => view.key(key),
++            Some(Event::Mouse(mouse)) if view.mouse => view.mouse_event(mouse),
++            _ => false,
+         };
+         for effect in std::mem::take(&mut view.effects) {
+             let mut out = io::stdout();

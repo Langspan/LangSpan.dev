@@ -49,6 +49,8 @@ admission is cooperative.
 8. **Report the scope:** what is proved, what is checked to which bounds, and
    what is open.
 
+For an executable proof boundary and counterexample method, use the [worked bounded check](references/bounded-check.md).
+
 ## Tools
 
 - `proptest`, already a dependency, as in

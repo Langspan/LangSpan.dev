@@ -83,7 +83,8 @@ ordering, retries or several actors.
 ## Continue, stop or escalate
 
 - Continue until every reproducible defect in the range has a status.
-- Stop on a defect you can't reproduce, and record what you tried.
+- Record an unreproduced defect and what you tried, then continue with the
+  other independent defects in the inventory. Report the missing reproducer.
 - Escalate a defect whose correct behavior is unclear: the expected result
   needs the owner, not a guess.
 

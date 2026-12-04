@@ -1,0 +1,2 @@
+{"executed": 1, "missed_live_holder": true, "passed": false, "revision": "a78e716619600f8f9d72b0462ebf97e63498b1c7", "test": "an_interface_change_observed_during_an_active_lease_names_its_holder"}
+{"executed": 1, "missed_live_holder": false, "passed": true, "revision": "9246846d3e738613256765eb4ae3381ee68689b1", "test": "an_interface_change_observed_during_an_active_lease_names_its_holder"}

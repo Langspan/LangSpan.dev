@@ -49,6 +49,8 @@ website repository's own instructions and checks.
   panel for frame and input timing.
 - The reduced-motion setting of the operating system.
 
+For a live comparison, use the [worked interaction review](references/comparing-interactions.md).
+
 ## Examples
 
 - Good: the menu took 400 ms with ease-in. At 180 ms with the fast-start

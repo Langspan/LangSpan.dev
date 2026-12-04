@@ -1,0 +1,173 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -188,6 +188,7 @@
+  "crossterm_winapi",
+  "derive_more",
+  "document-features",
++ "filedescriptor",
+  "mio",
+  "parking_lot",
+  "rustix",
+@@ -335,6 +336,17 @@
+ version = "0.1.9"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
++
++[[package]]
++name = "filedescriptor"
++version = "0.8.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e40758ed24c9b2eeb76c35fb0aebc66c626084edd827e07e1552279814c6682d"
++dependencies = [
++ "libc",
++ "thiserror 1.0.69",
++ "winapi",
++]
+ 
+ [[package]]
+ name = "find-msvc-tools"
+@@ -581,7 +593,7 @@
+ dependencies = [
+  "hashbrown",
+  "portable-atomic",
+- "thiserror",
++ "thiserror 2.0.21",
+ ]
+ 
+ [[package]]
+@@ -838,9 +850,9 @@
+ 
+ [[package]]
+ name = "pin-project-lite"
+-version = "0.2.19"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
++version = "0.2.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+ 
+ [[package]]
+ name = "pkg-config"
+@@ -967,7 +979,7 @@
+  "palette",
+  "serde",
+  "strum",
+- "thiserror",
++ "thiserror 2.0.21",
+  "unicode-segmentation",
+  "unicode-truncate",
+  "unicode-width",
+@@ -1082,7 +1094,7 @@
+  "serde",
+  "serde_json",
+  "sha2",
+- "thiserror",
++ "thiserror 2.0.21",
+  "tokio",
+  "tokio-stream",
+  "tokio-util",
+@@ -1111,7 +1123,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+ dependencies = [
+- "thiserror",
++ "thiserror 2.0.21",
+ ]
+ 
+ [[package]]
+@@ -1400,11 +1412,31 @@
+ 
+ [[package]]
+ name = "thiserror"
++version = "1.0.69"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
++dependencies = [
++ "thiserror-impl 1.0.69",
++]
++
++[[package]]
++name = "thiserror"
+ version = "2.0.21"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+ dependencies = [
+- "thiserror-impl",
++ "thiserror-impl 2.0.21",
++]
++
++[[package]]
++name = "thiserror-impl"
++version = "1.0.69"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
+ ]
+ 
+ [[package]]
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -25,7 +25,8 @@
+ 
+ [dependencies]
+ ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29"] }
+-crossterm = "=0.29.0"
++# The Unix poll backend returns on its deadline when terminal reads reach EOF.
++crossterm = { version = "=0.29.0", features = ["use-dev-tty"] }
+ langspan-core = { path = "crates/langspan-core" }
+ langspan-graph = { path = "crates/langspan-graph" }
+ serde = { version = "=1.0.229", features = ["derive"] }
+--- a/src/cli/live.rs
++++ b/src/cli/live.rs
+@@ -833,6 +833,25 @@
+     }
+ }
+ 
++#[cfg(unix)]
++fn terminal_hung_up(input: &impl std::os::fd::AsFd) -> io::Result<bool> {
++    use rustix::{
++        event::{PollFd, PollFlags, Timespec, poll},
++        io::Errno,
++    };
++
++    // Request readable status to get hangup notifications on macOS as well.
++    // Leave any input bytes for Crossterm to decode.
++    let mut fds = [PollFd::new(input, PollFlags::IN)];
++    match poll(&mut fds, Some(&Timespec::default())) {
++        Ok(_) => Ok(fds[0]
++            .revents()
++            .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)),
++        Err(Errno::INTR) => Ok(false),
++        Err(error) => Err(error.into()),
++    }
++}
++
+ pub fn run(state: &Path) -> Result<u8, crate::Error> {
+     let Some(destination) = interactive(state)? else {
+         return Ok(0);
+@@ -910,7 +929,7 @@
+     let mut title = String::new();
+     loop {
+         #[cfg(unix)]
+-        if signals.requested() {
++        if signals.requested() || terminal_hung_up(&io::stdin())? {
+             return Ok(None);
+         }
+         match updates.try_recv() {
+@@ -943,7 +962,12 @@
+             title = now;
+         }
+         terminal.draw(|f| view.draw(f))?;
+-        let leave = if event::poll(Duration::from_millis(150))? {
++        let ready = event::poll(Duration::from_millis(150));
++        #[cfg(unix)]
++        if ready.is_err() && (signals.requested() || terminal_hung_up(&io::stdin())?) {
++            return Ok(None);
++        }
++        let leave = if ready? {
+             match event::read()? {
+                 Event::Key(key) => view.key(key),
+                 Event::Mouse(mouse) if view.mouse => view.mouse_event(mouse),
