@@ -774,6 +774,7 @@ esac
     let run_hook = |host: &str, event: Value| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
             .args(["hook", host, "--state-dir"])
             .arg(&state)
             .args(["--workspace", "shared", "--root"])
@@ -1164,6 +1165,7 @@ fn a_headless_session_started_elsewhere_holds_its_slot_and_its_issue() {
         let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .env("CLAUDE_CODE_SESSION_ATTENDED", "0")
+            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
             .args(["hook", "claude-code", "--state-dir"])
             .arg(world.state())
             .args(["--workspace", "demo", "--root"])

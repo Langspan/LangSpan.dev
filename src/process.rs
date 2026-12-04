@@ -441,8 +441,14 @@ mod host_name_tests {
 
 /// Only accept a recognized native host ancestor, never the short-lived hook or
 /// shell itself. Ambiguous process trees remain unknown and can be attached
-/// explicitly through the CLI. Process arguments/environment are never inspected.
+/// explicitly through the CLI. Other processes' arguments and environment are
+/// never inspected. A test names the host it simulates in
+/// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
+/// a real host's session does not find that host (issue #1145).
 pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
+    if let Ok(pid) = std::env::var("LANGSPAN_TEST_HOST_PID") {
+        return identify(pid.parse().ok()?).ok();
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         // No host whose processes are known: nothing to look for.

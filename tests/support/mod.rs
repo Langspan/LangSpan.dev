@@ -457,6 +457,7 @@ pub fn hook_call(
 ) -> std::process::Output {
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
         .args(["hook", vendor, "--state-dir"])
         .arg(state_dir)

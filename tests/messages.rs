@@ -105,6 +105,7 @@ impl Fixture {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         command.env("LANGSPAN_AUTOSTART", "off");
         command.env_remove("CLAUDE_CODE_SESSION_ATTENDED");
+        command.env("LANGSPAN_TEST_HOST_PID", ""); // No host ancestor (#1145).
         if headless {
             command.env("CLAUDE_CODE_SESSION_ATTENDED", "0");
         }
