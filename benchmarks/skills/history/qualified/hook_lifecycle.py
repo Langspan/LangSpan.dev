@@ -58,8 +58,17 @@ def run(revision, patch, sha):
             return dict(result,reason="build_timeout",seconds=round(time.monotonic()-start,2))
         result["build"] = build.returncode
         executables = {}
+        errors = set()
         for line in build.stdout.splitlines():
             m = json.loads(line)
+            if m.get("reason") == "compiler-message" and m["message"].get("level") == "error":
+                diagnostic = m["message"]
+                code = (diagnostic.get("code") or {}).get("code")
+                for span in diagnostic.get("spans", []):
+                    path = span.get("file_name", "")
+                    if span.get("is_primary") and re.fullmatch(r"(?:src|tests|crates)/[A-Za-z0-9_./-]+\.rs",path):
+                        errors.add((code if code and re.fullmatch(r"E[0-9]{4}",code) else None,
+                                    path,span["line_start"]))
             if m.get("reason") != "compiler-artifact" or not m.get("executable"):
                 continue
             t = m["target"]
@@ -70,7 +79,8 @@ def run(revision, patch, sha):
                 raise ValueError("unknown executable path")
             executables[t["name"]] = binary
         if build.returncode or set(executables) != {"hook","langspan"}:
-            return dict(result,reason="missing_built_test_or_cli",seconds=round(time.monotonic()-start,2))
+            return dict(result,reason="missing_built_test_or_cli",compiler_errors=sorted(errors,key=str),
+                        seconds=round(time.monotonic()-start,2))
         def literal(path):
             return json.dumps(str(path))
         profile += ("(deny process-exec)(allow process-exec " +
