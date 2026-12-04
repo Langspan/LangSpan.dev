@@ -62,7 +62,7 @@ On macOS or Linux with [Homebrew](https://brew.sh), close Claude Code and run:
 brew install langspan/tap/langspan && langspan
 ```
 
-The second command opens the setup guide after Homebrew finishes. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
+On a computer with no agent set up, the second command opens the setup guide after Homebrew finishes; once one is, `langspan` opens the terminal interface and `langspan setup --interactive` opens the guide. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
 
 The formula installs the latest release's archive for your target, checks it against the SHA-256 the formula holds, and links `langspan` into Homebrew's `bin`. `brew test langspan` runs the installed `langspan --version`. `brew upgrade langspan` installs a newer release; then run `langspan doctor`, which names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)). Hooks that `langspan setup` installs name Homebrew's `opt` link, so they run the upgraded binary. `brew uninstall langspan` removes the binary; [Remove LangSpan](#remove-langspan) removes the rest.
 
@@ -114,7 +114,7 @@ mkdir -p "$HOME/.local/bin" &&
 install -m 0755 langspan "$HOME/.local/bin/langspan" &&
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.$(basename "$SHELL")rc" &&
 export PATH="$HOME/.local/bin:$PATH" &&
-langspan &&
+langspan setup --interactive &&
 langspan doctor
 ```
 
@@ -126,7 +126,7 @@ The block does the following:
 2. Downloads the archive and checks it against `SHA256SUMS`. The check prints `OK`; on Linux without `shasum`, use `sha256sum -c` instead.
 3. Extracts the archive into a folder of the same name and enters it.
 4. Installs `langspan` in `~/.local/bin`, and adds that folder to `PATH` in your shell's startup file (`~/.zshrc` or `~/.bashrc`) for new shells.
-5. Runs `langspan`. Choose your agents, review the changes and approve the plan to start the coordinator.
+5. Runs `langspan setup --interactive`. Choose your agents, review the changes and approve the plan to start the coordinator.
 
 zsh and bash 5.1 or later take a pasted block as a whole, so setup's question waits for you. An older bash, such as macOS's `/bin/bash` 3.2, runs pasted lines one at a time, and this block isn't tested there; use zsh.
 

@@ -15,9 +15,11 @@ overlapping edits there, and each agent commits only its own lines with
 `langspan commit --mine`
 ([commits in a shared checkout](commits-in-a-shared-checkout.md)).
 
-Run `langspan` without arguments to open the keyboard-driven guide described
-below. In a terminal smaller than 58 × 14, or when input or output is not a
-terminal, the guide asks typed questions instead. In a UTF-8 terminal at
+In a terminal, `langspan` without arguments opens the keyboard-driven guide
+described below on a computer where no agent is set up yet;
+`langspan setup --interactive` opens it at any time. In a terminal smaller
+than 58 × 14 the guide asks typed questions instead. When input or output is
+not a terminal, `langspan` prints its help. In a UTF-8 terminal at
 least 30 rows tall the guide opens with the LangSpan mark, drawn in
 half-block pixels; it unfolds row by row on the first run on a computer, and
 `LANGSPAN_NO_ANIMATION=1` keeps it still. A shorter terminal shows a one-line
@@ -26,12 +28,16 @@ changes**, enter `f` to see individual file paths, then approve or decline.
 
 ### Use the keyboard-driven guide
 
-Run `langspan`, or `langspan setup --interactive`, in a terminal. The guide
+Run `langspan` in a terminal on a computer with no agent set up, or
+`langspan setup --interactive` at any time. The guide
 has three numbered steps. Use the arrow keys and Space to choose agents, then
 review the changes before applying them. The connection step lists three
 states, one per line: settings **Saved**, startup hook **Observed** and MCP
 briefing **Verified**, and numbers what to do next in the agent. You can reopen the guide from the same checkout to check
-again. Choose **Open LangSpan Live** for the terminal dashboard.
+again. When `langspan` started the guide, it opens the terminal dashboard
+once setup finishes. When `langspan setup --interactive` started it, choose
+**Open LangSpan**. A terminal too small for the guide gets a plain one that
+asks instead.
 
 ## Run setup
 
@@ -110,7 +116,7 @@ Setup ends on two lines. The first, how to work, is also the line
 
 ```text
 Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.
-Watch agent activity with langspan live.
+Watch agent activity: run langspan in a terminal.
 ```
 
 To give each agent its own worktree instead, see

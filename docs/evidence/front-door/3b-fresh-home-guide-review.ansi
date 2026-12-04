@@ -1,0 +1,30 @@
+          ▄▄██▀[38;2;216;120;89m▄▄▄[39m
+      ▄▄███[48;2;216;120;89m▀[38;2;216;120;89m[49m▄██[38;2;161;161;170m[48;2;216;120;89m▄▄[49m███[39m
+   ▄███[48;2;216;120;89m▀▀[38;2;216;120;89m[49m███[38;2;161;161;170m[48;2;216;120;89m▄▄[49m██▀▀[39m
+  ██[48;2;216;120;89m▀[38;2;216;120;89m[49m███[38;2;161;161;170m[48;2;216;120;89m▄▄[49m██▀[38;2;216;120;89m[48;2;161;161;170m▄[39m[49m ██▄▄
+  ██[48;2;216;120;89m▄[38;2;216;120;89m[49m██[48;2;161;161;170m▄[38;2;161;161;170m[49m▀▀[39m  [38;2;216;120;89m▀▀██▄[39m[48;2;216;120;89m▀[49m███▄   [1mLangSpan[0m
+  ▀███[48;2;216;120;89m▄[38;2;216;120;89m[49m▀██▄▄[39m  [38;2;161;161;170m▄▄[48;2;216;120;89m▄[38;2;216;120;89m[49m██[39m[48;2;216;120;89m▀[49m██   [2mThe shipping layer for AI coding agents[0m
+     ▀▀██ [38;2;161;161;170m[48;2;216;120;89m▄[49m▄██[38;2;216;120;89m[48;2;161;161;170m▄▄[49m███[39m[48;2;216;120;89m▄[49m██
+      [38;2;161;161;170m▄▄██[38;2;216;120;89m[48;2;161;161;170m▄▄[49m███[39m[48;2;216;120;89m▄▄[49m███▀
+    [38;2;161;161;170m███[38;2;216;120;89m[48;2;161;161;170m▄▄[49m██▀[39m[48;2;216;120;89m▄[49m███▀▀
+      [38;2;216;120;89m▀▀▀[39m▄██▀▀
+
+Connect your coding agents to see who is working in this checkout.
+[38;2;216;120;89m✓[39m Choose agents  Claude Code
+
+[1mReview changes[0m
+Enable the LangSpan status line in Claude Code.
+  [32mCreate[39m  ~/.claude/settings.json
+  [33mUpdate[39m  ~/.claude.json
+  [32mCreate[39m  ~/.claude/skills/langspan/SKILL.md
+  Install or update 3 Claude Code task skill files
+
+  State         ~/.local/state/langspan
+  Coordinator   Manual start (autostart is off)
+
+[1mApply these changes?[0;2m  ·  2 of 3[0m
+[38;2;216;120;89m› [1mApply changes[0;2m  [0m
+[38;2;216;120;89m  [39mList every file[2m  [0m
+[38;2;216;120;89m  [39mCancel[2m  [0m
+
+[2menter continue · f list files · esc back · q quit[0m

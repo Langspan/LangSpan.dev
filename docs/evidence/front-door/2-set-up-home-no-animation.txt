@@ -1,0 +1,30 @@
+ LangSpan          ✗ coordinator unavailable · coordination unavailable: no such file or directory…
+                        ╭ Overview ────────────────────────────────────────────────────────────────╮
+ ▌0 Overview            │                                                                          │
+                        │                                                                          │
+  Needs attention       │                                                                          │
+  1 Refusals            │                                                                          │
+  2 Queue               │                                                                          │
+  3 Active holds        │         ▄▄██▀▄▄▄                                                         │
+                        │     ▄▄███▀▄██▄▄███                                                       │
+  Work                  │  ▄███▀▀███▄▄██▀▀                                                         │
+  4 Agents              │ ██▀███▄▄██▀▄ ██▄▄      LangSpan  0.49.0                                  │
+  5 Lanes               │ ██▄██▄▀▀  ▀▀██▄▀███▄   The shipping layer for AI coding agents           │
+  6 Workspaces          │ ▀███▄▀██▄▄  ▄▄▄██▀██                                                     │
+  7 Activity            │    ▀▀██ ▄▄██▄▄███▄██   ✗ The coordinator is not reachable                │
+                        │     ▄▄██▄▄███▄▄███▀    coordination unavailable: No such file or directo │
+  Outcomes              │   ███▄▄██▀▄███▀▀                                                         │
+  8 Value               │     ▀▀▀▄██▀▀           langspan daemon  start it                         │
+                        │                        langspan doctor  find out why                     │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        ╰──────────────────────────────────────────────────────────────────────────╯
+ ↑↓ select  ·  enter inspect  ·  y copy  ·  / filter  ·  : find  ·  p pause  ·  q quit

@@ -1,0 +1,30 @@
+          ▄▄██▀▄▄▄
+      ▄▄███▀▄██▄▄███
+   ▄███▀▀███▄▄██▀▀
+  ██▀███▄▄██▀▄ ██▄▄
+  ██▄██▄▀▀  ▀▀██▄▀███▄   LangSpan
+  ▀███▄▀██▄▄  ▄▄▄██▀██   The shipping layer for AI coding agents
+     ▀▀██ ▄▄██▄▄███▄██
+      ▄▄██▄▄███▄▄███▀
+    ███▄▄██▀▄███▀▀
+      ▀▀▀▄██▀▀
+
+Connect your coding agents to see who is working in this checkout.
+✓ Choose agents  Claude Code
+
+Review changes
+Enable the LangSpan status line in Claude Code.
+  Create  ~/.claude/settings.json
+  Update  ~/.claude.json
+  Create  ~/.claude/skills/langspan/SKILL.md
+  Install or update 3 Claude Code task skill files
+
+  State         ~/.local/state/langspan
+  Coordinator   Manual start (autostart is off)
+
+Apply these changes?  ·  2 of 3
+› Apply changes
+  List every file
+  Cancel
+
+enter continue · f list files · esc back · q quit

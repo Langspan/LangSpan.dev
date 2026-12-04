@@ -163,3 +163,9 @@ remains the fallback when standard input or output is not a terminal, or the
 terminal is smaller than 58 × 14. The
 [native terminal review](../evidence/native-terminal/README.md) still measures
 the flow; its result can reverse this choice.
+
+On 3 December 2026 [ADR 0063](0063-start-a-crew-from-langspan.md) changed
+what bare `langspan` opens. In a terminal it opens the terminal interface,
+no longer called Live, once an agent is set up on the computer, and the guide
+first otherwise, ending in the interface. `langspan setup --interactive`
+always opens the guide, and `langspan live` stays as an alias.

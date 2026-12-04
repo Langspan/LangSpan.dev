@@ -25,10 +25,11 @@ verify the download yourself or install by hand, see the
 ## 2. Connect your agents
 
 If the installer opened the guide, continue there. To open it again, run
-this from a checkout you use with your agents.
+this from a checkout you use with your agents. Once an agent is set up,
+`langspan` alone opens the terminal interface.
 
 ```shell
-langspan
+langspan setup --interactive
 ```
 
 When the guide suggests agents to set up, press Enter to review them. Use

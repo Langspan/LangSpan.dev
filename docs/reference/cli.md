@@ -169,7 +169,7 @@ return.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan live` | Shows local agents, coordination activity and the landing queue in the terminal. | [Terminal dashboard](../usage/the-live-dashboard.md#watch-from-a-terminal) |
+| `langspan` (or `langspan live`) | Shows local agents, coordination activity and the landing queue in the terminal. With no agent set up, `langspan` runs the setup guide first. | [Terminal dashboard](../usage/the-live-dashboard.md#watch-from-a-terminal) |
 | `langspan dashboard` | Serves the live, read-only page on loopback; `--open` opens it. | [The live dashboard](../usage/the-live-dashboard.md) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |

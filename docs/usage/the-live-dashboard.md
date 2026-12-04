@@ -10,10 +10,12 @@ browser check.
 
 ## Watch from a terminal
 
-Run `langspan live` in a terminal to watch the local coordinator: what needs
+Run `langspan` in a terminal to watch the local coordinator: what needs
 you, each agent's work as it happens, the landing queue and the delivery
 figures. It reads the coordinator directly and needs no browser. Use
-`langspan status --json` for scripts.
+`langspan status --json` for scripts. On a computer with no agent set up yet,
+`langspan` runs the [setup guide](set-up-in-one-command.md#use-the-keyboard-driven-guide)
+first. `langspan live` opens the terminal dashboard directly, set up or not.
 
 | Section | Key | What it shows |
 | --- | --- | --- |
@@ -25,7 +27,7 @@ figures. It reads the coordinator directly and needs no browser. Use
 | Lanes | `5` | Each session's recent work on one row of time, as the web [Live view](#live) draws it (below). |
 | Workspaces | `6` | Each checkout and its branch. |
 | Activity | `7` | The newest 120 events in words, newest first, with their age. |
-| Value | `8` | The dashboard's [Value view](#value) for the repository you started Live in (below). |
+| Value | `8` | The dashboard's [Value view](#value) for the repository you started it in (below). |
 
 **Not coordinated** opens the Overview while there is a problem, with a `⚠`
 in the header: an agent host on this machine without LangSpan hooks, with
@@ -52,7 +54,7 @@ Each chart says its least-squares trend in words. Tables, the charts by
 four-hour window and how each figure is measured stay folded until you press
 `t`; `[` and `]` move between sections. The figures are read when you open
 the section, again every minute while it is open, and when you press `r`.
-While Live runs, its log lines go to `live.log` in the state directory
+While the terminal dashboard runs, its log lines go to `live.log` in the state directory
 instead of the screen.
 
 | Key | Does |
@@ -80,7 +82,7 @@ behind others. When the coordinator stops answering, the header says since
 when and the lists dim until it answers again.
 
 Before the coordinator first answers, and while the Overview has nothing
-to show (no agents and nothing needing you), Live opens on a home screen:
+to show (no agents and nothing needing you), it opens on a home screen:
 the LangSpan mark, drawn in half-block pixels, beside its name, version and
 tagline, with what to do next. Otherwise the header carries the name alone.
 Where the terminal shows 256 or more colours, the section list, the Now
