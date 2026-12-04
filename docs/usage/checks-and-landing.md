@@ -234,9 +234,12 @@ In this mode `promote` disarms outstanding promotion auto-merges. An open
 issue, a missing full result or an unreadable response holds promotion. The
 follower records the reason in `last-hold` beside its log and checks again.
 After repair, closure and full verification it resumes snapshot publication.
-The enrolled client currently stops before requesting the final merge, including
-when all checks pass. Enabling it requires the server change and race drill in
-ADR 0065. Removing the policy file from an enrolled branch keeps promotion held.
+On the qualified branch the follower enqueues the verified PR at its exact
+head. A restart reads its current GitHub queue entry. The watcher removes
+in-flight entries on red and records any merge that already completed. After
+the authorized repair and passing proof the follower can queue the same PR
+again. Until qualification the client holds the final merge. See
+[the activation drill](../plans/merge-queue-qualification.md). Removing the policy file from an enrolled branch keeps promotion held.
 
 | Key | Meaning |
 | --- | --- |
@@ -458,7 +461,7 @@ The command reports the paths for review. A busy turn or a red promotion line
 defers this merge until a later run. Local edits stay in the checkout.
 
 For repositories without the separate promotion policy, the options behave as follows.
-The enrolled follower instead retries holds and stops before final merge as described above.
+The enrolled follower retries holds and waits for the qualified queue as described above.
 
 | Option | Effect | Exit |
 | --- | --- | --- |

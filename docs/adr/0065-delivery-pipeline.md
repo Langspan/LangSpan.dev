@@ -42,18 +42,53 @@ Keep ADR 0007's tree binding, bounded turn renewal, non-forced push and moved-ba
 
 ## Promotion cutover
 
-The client reads the red report and the full push run, disables outstanding
-auto-merge requests, and requires local full proof for the snapshot and its
-current base. Its follower retries held work. The owner directs the repair
-and closes the report after the repaired run passes.
+On 4 December 2026 the owner chose GitHub’s merge queue for main, with merge
+commits and the existing Linux, Workflows and Content requirements. A group
+requests checks on its synthetic head, which includes the target and work
+ahead of the PR. A change to that group can require a new build. GitHub
+documents check submission and queue removal as separate operations. It
+offers no atomic callback from the final ref update to our trunk verifier.
+[Managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) · [Merge group event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group)
 
-The enrolled client currently holds even a green final merge. Cutover needs
-a merge authority that orders a red transition
-against a merge already in flight. The acceptance drill opens the red report
-after the last client read, moves each parent in turn, and observes the
-server’s refusal. Run the repair and verify that the follower delivers it to
-main. Once that mechanism is in service it owns the hold and its release.
-The owner no longer monitors promotion or cancels auto-merge by hand.
+| Mechanism | Authority and detection-to-enforcement interval |
+| --- | --- |
+| Required group check and dequeue watcher (proposed) | A passing check records the trunk observation at that time. GitHub accepts a removal request for a PR node. For each affected entry, record detection, the dequeue reply and confirmation that the PR is open or closed outside the queue. Record an earlier merge with its OID. The interval includes event delivery, runner wait, queue enumeration, mutation and readback. GitHub publishes no maximum. [Queue mutations and inputs](https://docs.github.com/en/graphql/reference/pulls#dequeuepullrequest) |
+| Required check read again at merge | Rules require checks from the configured source on the candidate. A previously reported success contains no live reference to a trunk issue. GitHub documents neither a synchronous external recheck at the ref update nor a latency guarantee for replacing an earlier success. There is no established enforcement interval for a later red using this check alone. [Required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) |
+| Watcher activates a restrict-updates ruleset | Only bypass actors may update the protected ref once this rule takes effect. Updating it needs repository administration write permission on a GitHub App installation token or fine-grained personal access token. The ordinary workflow token lacks this permission. The interval includes detection, runner wait, API update and GitHub’s enforcement. An API acknowledgement has no documented propagation deadline or ordering against a locked merge. This alternative also needs safe restoration of concurrent administrative changes. [Restrict updates](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-updates) · [Ruleset permissions](https://docs.github.com/en/rest/repos/rules#update-a-repository-ruleset) |
+
+**Pending owner decision.** Accept a per-entry hold when GitHub confirms
+removal, with reconciliation of merges that win before confirmation. A red
+report starts revocation. An observed empty queue is a snapshot. Subsequent
+entries need their own admission and group check. A watcher failure leaves
+the outcome unresolved. The five-minute schedule supplements issue events
+and completed trunk runs. Actions can delay or drop scheduled runs. An issue
+created by a workflow token may produce no issue-triggered run.
+[Schedule delivery](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [Workflow token events](https://docs.github.com/en/actions/concepts/security/github_token)
+
+The proposal retains all three check contexts and adds the Actions-issued
+`Trunk hold`. It requests one build and one merge at a time, `ALLGREEN`,
+a minimum group size of one, zero accumulation wait, merge commits and a
+60-minute CI response timeout. The timeout ejects a candidate missing its
+checks. It puts no bound on revocation. The proposal removes the live
+repository-role PR bypass so that the same requirements govern each PR.
+Review changes to the workflow that supplies a required context as part of
+the trusted policy. [Ruleset proposal](../../.github/main-merge-queue.proposed.json)
+
+On a promotion PR the check validates its immutable push evidence. In the
+group it verifies every declared hosted job on that group SHA and the first
+full push run on the current trunk SHA. Markdown-only groups run the full
+lane. A promotion also needs its locally verified snapshot tree to match the
+group tree and include the base. An open red report, an incomplete inventory
+or unreadable evidence stops the check. Enqueue pins the PR head with
+`expectedHeadOid`. The follower reads membership on every restart and
+resumes the same eligible promotion after authorized repair, full evidence
+and report closure. A failed snapshot can require a verified replacement.
+[Enqueue without auto-merge](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue)
+
+Production stays held until the lead qualifies the ordering on GitHub, the
+owner accepts the interval, and the lead activates both the rules and the
+branch variable. The fake exercises both orders. Its elapsed times do not
+measure GitHub. [Scratch qualification and activation](../plans/merge-queue-qualification.md)
 
 ## Consequences and revisit
 

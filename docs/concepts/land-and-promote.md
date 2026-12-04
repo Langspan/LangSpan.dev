@@ -147,8 +147,9 @@ With `.langspan/promotion.json`, GitHub’s trunk postsubmit and independent
 full verification also govern promotion. The follower disables outstanding
 auto-merges, records a red or unreadable result, and waits through the repair.
 Closing the issue and passing full verification on the repaired tip lets the
-follower resume snapshot publication. Final merge remains held pending the
-server-side cutover in [ADR 0065](../adr/0065-delivery-pipeline.md#promotion-cutover).
+follower resume snapshot publication. On a qualified branch, GitHub checks the
+merge group and the follower reconciles queue membership after a restart.
+Production activation requires the scratch drill in [ADR 0065](../adr/0065-delivery-pipeline.md#promotion-cutover).
 
 ## Limits
 
