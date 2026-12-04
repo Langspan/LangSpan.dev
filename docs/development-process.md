@@ -566,6 +566,19 @@ production `fn` signatures with a `workspace_id: &str` or `session_id: &str`
 parameter. Only a crate with a row is measured; today that is
 `langspan-core`. Take `&WorkspaceId` or `&SessionId` instead (issue #370).
 
+`scripts/ratchets/comments.tsv` caps comment lines in every tracked Rust,
+JavaScript, TypeScript, Python and shell file, tests included, with one row
+per kind: `rs`, `rs-doc` (`///`, `//!` and their block forms), `js`, `mjs`,
+`ts`, `py` and `sh` ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)).
+Fixtures, fuzz corpora, vendored code and `docs/evidence/` don't count, and
+neither do `// SAFETY:` comments, shebangs, SPDX lines or tool directives
+that give a reason, such as `# shellcheck disable=SC2086 # reason`,
+`// eslint-disable-next-line RULE -- reason`, `# noqa: E402  reason` and
+`# type: ignore[code]`. Text in a string literal isn't a comment. A failure
+names the new lines, uncommitted ones first, and says how to put the
+comment's content into code. When a count falls, run
+`python3 -I -B scripts/ratchets.py --tighten scripts/ratchets/comments.tsv`.
+
 The test files have one number of their own, checked by the same test in
 Rust rather than by the script: how many files under `tests/`, outside
 `tests/support/`, define their own `fn git(` or `fn hook(`. It may not go
