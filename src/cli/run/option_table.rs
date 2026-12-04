@@ -23,6 +23,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "task claim t1 --session s1 --request-id r1",
     "task block t1 --session s1 --reason text --request-id r1",
     "task verify t1 --session s1 --evidence text --request-id r1",
+    "task release t1 --session s1 --request-id r1",
     "task done t1 --session s1 --request-id r1",
     "task reopen t1 --session s1 --request-id r1",
     "task list --session s1",

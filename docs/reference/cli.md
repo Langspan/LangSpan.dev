@@ -72,6 +72,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
 | `langspan task block TASK --reason TEXT` | Records what blocks a claimed task. |
 | `langspan task verify TASK --evidence TEXT` | Records the evidence for a claimed task. |
+| `langspan task release TASK` | Gives a claimed or blocked task back to the pool and clears its owner. The owner or the lead can do this. |
 | `langspan task done TASK` | Marks a verified task done. Only the lead can do this. |
 | `langspan task reopen TASK` | Returns the task to open and clears its owner. Only the lead can do this. |
 | `langspan task list [--after TASK]` | Lists up to 16 tasks with their owners, reasons and evidence. Use the returned cursor for the next page. |

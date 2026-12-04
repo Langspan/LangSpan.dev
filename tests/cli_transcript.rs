@@ -1232,3 +1232,73 @@ fn transcript_of_the_remaining_outcomes() {
     );
     t.request("usage", "read", json!({"op": "usage", "workspace_id": "w"}));
 }
+
+/// `task release` gives a claimed task back to the pool. Another member who
+/// is not the lead gets the ledger's refusal.
+// Unix only, like the other transcripts: they share one daemon harness.
+#[cfg(unix)]
+#[test]
+fn task_release_returns_an_owned_task_to_the_pool() {
+    let mut t = Transcript::new("release");
+    let work = t.work().display().to_string();
+    t.run(&["workspace", "add", "w", &work, "--request-id", "r-ws"]);
+    let (lead, owner, peer) = ("claude-code.lead", "claude-code.owner", "claude-code.peer");
+    t.request(
+        "swarm",
+        "r-swarm",
+        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
+            {"name":"lead","host":"claude-code","session_id":lead,"lead":true},
+            {"name":"owner","host":"claude-code","session_id":owner,"lead":false},
+            {"name":"peer","host":"claude-code","session_id":peer,"lead":false}]}),
+    );
+    for (i, id) in [lead, owner, peer].into_iter().enumerate() {
+        t.request(
+            "register swarm lead",
+            &format!("r-reg{i}"),
+            json!({"op":"session_register","session_id":id,"workspace_id":"w"}),
+        );
+        t.request(
+            "join swarm",
+            &format!("r-join{i}"),
+            json!({"op":"swarm_attach","session_id":id,"swarm_id":"s1"}),
+        );
+    }
+    t.case(
+        "task ledger",
+        &[
+            "task",
+            "add",
+            "Check",
+            "--session",
+            lead,
+            "--request-id",
+            "r-add",
+        ],
+    );
+    let state = |t: &mut Transcript, id: &str, session: &str, rid: &str, action: &str| {
+        t.case(
+            "change swarm task",
+            &[
+                "task",
+                action,
+                id,
+                "--session",
+                session,
+                "--request-id",
+                rid,
+            ],
+        )
+    };
+    assert_eq!(
+        state(&mut t, "t1", owner, "r-claim", "claim")["tasks"][0]["state"],
+        "claimed"
+    );
+    let refused = state(&mut t, "t1", peer, "r-peer", "release");
+    assert_eq!(refused["code"], "invalid_task", "{refused}");
+    let released = state(&mut t, "t1", owner, "r-release", "release");
+    assert_eq!(released["tasks"][0]["state"], "open", "{released}");
+    assert!(released["tasks"][0]["owner"].is_null(), "{released}");
+    let (code, _, stderr) = t.run(&["task", "release", "t1", "--session", owner]);
+    assert_eq!(code, Some(1), "release needs --request-id");
+    assert!(stderr.contains("--request-id"), "{stderr}");
+}

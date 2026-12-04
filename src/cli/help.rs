@@ -45,6 +45,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  Record why work on the task is blocked
   task verify TASK --evidence TEXT --session SESSION --request-id ID
                                  Record the evidence that verifies the task
+  task release TASK --session SESSION --request-id ID
+                                 Give your claimed or blocked task back to the pool
   task done TASK --session SESSION --request-id ID
                                  Mark a verified task done as the lead
   task reopen TASK --session SESSION --request-id ID

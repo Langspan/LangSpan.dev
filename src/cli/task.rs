@@ -2,7 +2,7 @@
 use langspan_core::{Command, TaskAction};
 use std::collections::BTreeMap;
 
-const USAGE: &str = "Give task add a title or task claim|block|verify|done|reopen a task ID. Use task list to find the ID.";
+const USAGE: &str = "Give task add a title or task claim|block|verify|release|done|reopen a task ID. Use task list to find the ID.";
 
 pub(super) fn command(
     words: &[&str],
@@ -25,6 +25,7 @@ pub(super) fn command(
                 "claim" => TaskAction::Claim,
                 "block" => TaskAction::Block,
                 "verify" => TaskAction::Verify,
+                "release" => TaskAction::Release,
                 "done" => TaskAction::Done,
                 "reopen" => TaskAction::Reopen,
                 _ => return Err("unknown task action; run langspan --help".into()),

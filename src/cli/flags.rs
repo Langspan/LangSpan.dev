@@ -96,7 +96,12 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words, ["task", "add" | "claim" | "done" | "reopen", _]),
+        form: |words, _| {
+            matches!(
+                words,
+                ["task", "add" | "claim" | "release" | "done" | "reopen", _]
+            )
+        },
         values: &["--session"],
         ..Flags::NONE
     },
