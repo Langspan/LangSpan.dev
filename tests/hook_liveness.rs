@@ -112,6 +112,7 @@ impl Fixture {
     /// One Claude Code hook run, as the host would start it.
     fn hook(&self, event: &Value) -> String {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", "claude-code", "--state-dir"])
             .arg(self.state_dir())

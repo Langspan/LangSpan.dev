@@ -136,10 +136,7 @@ pub(super) fn declare(capabilities: &mut rmcp::model::ServerCapabilities, accept
 /// The host process this server runs under: the `claude` ancestor the hooks
 /// also report, or for tests only `LANGSPAN_TEST_HOST_PID`.
 fn host_process() -> Option<ProcessIdentity> {
-    match std::env::var("LANGSPAN_TEST_HOST_PID") {
-        Ok(pid) => crate::process::identify(pid.parse().ok()?).ok(),
-        Err(_) => crate::process::host_parent("claude-code"),
-    }
+    crate::process::host_parent("claude-code")
 }
 
 /// A connection to the coordinator's Unix socket.

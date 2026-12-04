@@ -116,7 +116,11 @@ ci_full_lane() {
       export NEXTEST_RETRIES=2
       # The TypeScript lane's `npm ci` runs in this tree, so the client's
       # package test runs in the shards too, where the home is read-only.
-      export npm_config_cache="$extract/npm-cache"
+      # Absolute: npm resolves a relative cache from the client's directory.
+      case $extract in
+        /*) export npm_config_cache="$extract/npm-cache" ;;
+        *) export npm_config_cache="$PWD/$extract/npm-cache" ;;
+      esac
       if [ -n "$shard_fail" ]; then
         LANGSPAN_GATE_FAILURES=$shard_fail
         export LANGSPAN_GATE_FAILURES
