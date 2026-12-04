@@ -373,6 +373,21 @@ fn a_probe_of_another_users_process_is_recorded_as_unknown() {
     // Unknown is not exited: the session is still in a peer's briefing.
     f.prompt(BOB, "Fix the upload handler");
     assert!(lists(&f.bobs_briefing(), &alice));
+    // A resume that replaces no binding is the same observation (ADR 0003).
+    let resumed = f.call(
+        "theirs-resumed",
+        Command::SessionResume {
+            session_id: alice.clone(),
+            process: state.session_liveness()[&alice].process.clone(),
+            exited: None,
+        },
+    );
+    assert!(
+        matches!(&resumed.outcome, Outcome::SessionLiveness { liveness }
+            if liveness.status == LivenessStatus::Unknown),
+        "{:?}",
+        resumed.outcome
+    );
 }
 
 #[test]
