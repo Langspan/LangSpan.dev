@@ -659,6 +659,12 @@ pub(crate) fn promote(
     Ok(code)
 }
 
+/// The commit a promotion checked is the open pull request's, which is not
+/// always the tip of `onto`.
+fn green_line(onto: &str, head: &str) -> String {
+    format!("Promoting {head}, the open pull request's commit; {onto} is green: landings are open.")
+}
+
 /// What `promote` found and did, for a person.
 fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
     use langspan::landing::promote::{Line, MergedBack, Promoted};
@@ -767,7 +773,7 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
         Some(Line::Red { fix_line }) => println!(
             "Line stopped: {onto} is red at {head}. `langspan land` now holds every commit without the line `{fix_line}`, until a promotion passes."
         ),
-        Some(Line::Green) => println!("{onto} is green at {head}: landings are open."),
+        Some(Line::Green) => println!("{}", green_line(onto, head)),
         Some(Line::NotRecorded { error }) => println!(
             "Not recorded for `langspan land`, which doesn't know whether {onto} is red: {error}"
         ),
@@ -1074,7 +1080,15 @@ pub(crate) fn catch_up(
 
 #[cfg(test)]
 mod tests {
-    use super::{GATE_ERROR_LINES, first_errors};
+    use super::{GATE_ERROR_LINES, first_errors, green_line};
+
+    #[test]
+    fn the_green_line_names_the_commit_it_checked_not_the_branch_tip() {
+        let said = green_line("trunk", "abc1234");
+        assert!(said.contains("abc1234"), "{said}");
+        assert!(said.contains("open pull request's commit"), "{said}");
+        assert!(!said.contains("trunk is green at"), "{said}");
+    }
 
     #[test]
     fn a_failing_gate_shows_its_first_errors_and_the_step_not_its_tail() {
