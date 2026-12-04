@@ -116,7 +116,7 @@ impl Read {
                         prepare::prepare_register(state, workspace_id, root)
                             .map_err(|e| (ErrorCode::InvalidPath, e.to_string()))
                     }
-                    _ => unreachable!(),
+                    _ => Err((ErrorCode::Internal, "invalid workspace read".into())),
                 };
                 let repository = match &prepared {
                     Ok(Command::WorkspaceRegisterVerified {
@@ -263,4 +263,14 @@ pub(super) fn read_for_test(
     Read::for_command(state, &request.command).map_or(Inputs::None, |read| {
         read.perform(state, directory, None, request)
     })
+}
+
+#[test]
+fn workspace_read_rejects_an_unexpected_command() {
+    let request = crate::protocol::Request::new("mismatch", Command::Status);
+    let inputs = Read::Workspace.perform(&State::default(), Path::new("."), None, &request);
+    assert!(matches!(
+        inputs,
+        Inputs::Workspace(read) if matches!(read.prepared, Err((ErrorCode::Internal, _)))
+    ));
 }
