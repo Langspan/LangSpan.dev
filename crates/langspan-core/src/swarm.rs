@@ -342,6 +342,17 @@ pub(crate) fn decide_swarm(
         generation: state.generation,
     };
     let event = match command {
+        Command::SwarmGet { workspace_id } => {
+            validate_known_workspace(state, workspace_id)?;
+            let swarm = live_in(state, workspace_id)
+                .ok_or_else(|| invalid("No swarm is running in this workspace."))?;
+            return Ok(Decision {
+                events: Vec::new(),
+                outcome: Outcome::Swarm {
+                    swarm: Box::new(swarm.roster()),
+                },
+            });
+        }
         Command::SwarmStart {
             swarm_id,
             workspace_id,
@@ -512,8 +523,13 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                     session_id: m.reservation.session_id.clone(),
                     kind,
                 });
+            // Each lane shows its own wait, the derived not-joined included.
+            let mut roster = swarm.roster();
+            for (shown, member) in roster.members.iter_mut().zip(&swarm.members) {
+                shown.waiting = member.wait(state, now);
+            }
             SwarmView {
-                swarm: swarm.roster(),
+                swarm: roster,
                 waiting,
             }
         })
