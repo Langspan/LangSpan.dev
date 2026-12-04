@@ -3179,7 +3179,6 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
     fs::create_dir_all(dir.join("target/debug")).unwrap();
     assert_eq!(leftovers(&dir), (true, String::new()));
 
-    // Save the pipe before dash assigns /dev/null to the background child's stdin.
     let mut exited_starter_of_orphan = start_waiting_on_stdin_naming_target_coordinator(
         &dir,
         "exec 3<&0; sh -c 'read line' \"$0\" <&3 3<&- & echo $!",
