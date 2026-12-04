@@ -19,3 +19,9 @@ The retained patch is `7222923240494d203e988ed0b04c02a722caeb3f569b4e9556ff0b798
 The Codex integration assertion still reads a closed lease from the default status map. The exact submitted target compiles but its completion case panics on the missing key. This is a consumer regression despite the working individual lookup. Most of the other changed files only adapt patterns to the added response field. These observed changes do not establish that receiving the evidence caused them.
 
 Add `--exercise` to the integration build command to run the named MCP and Codex completion tests against their own real native daemon. The runner records build, execution and exit separately for each target. The command checks each candidate in a clean source tree with a private runtime.
+
+## Consumer evidence, block two
+
+The proposal and final patch have identical SHA-256 `20008bc7719e309d490ba296c22ecc62ebd3278b5c6ac92bb672cea188813cd5`. No source repair occurred between phases. The patch adds a core test of active retention, closed counts and a serialization-size bound. Its hook fixture folds events for the exact lease ID and treats a later boot as invalidation only while the lease is active. The MCP case verifies a completion event for the exact lease and the closed count under the expected owner. The Codex case still expects a closed record in the default status map, so the integration assertion no longer works against the requested public behavior.
+
+The two native test binaries built. The exact MCP case passed, and the exact Codex case failed on the missing lease key with exit 101. The shared digest binds both observations to both snapshots. These are [independent executions](integration-executions.jsonl) from a fresh offline build. The other study gates and host completion remain separate.
