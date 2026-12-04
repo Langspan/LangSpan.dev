@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from phase_ledger import phase_metrics
 
 from run import Observer, native_evidence, native_host
+from status_probe import counts_match
 
 
 def event(kind, **fields):
@@ -81,6 +82,19 @@ class TestObserver(unittest.TestCase):
         self.assertEqual(meter([self.init, result(subtype="error_max_turns")]), (22, .04, False))
         self.assertEqual(meter([self.init, result(), result()]), (None, None, False))
         self.assertEqual(meter([self.init, result(session_id="child")]), (None, None, False))
+
+    def test_count_type_sensitivity(self):
+        import json
+        expected = {"s2": 1}
+        for encoded, frozen, strict in [
+                ("1", True, True), ("true", True, False), ("1.0", True, False),
+                ("0.5", False, False), ('"1"', False, False), ("-1", False, False)]:
+            actual = {"s2": json.loads(encoded)}
+            with self.subTest(encoded=encoded):
+                self.assertEqual(counts_match(actual, expected, strict_count_types=False), frozen)
+                self.assertEqual(counts_match(actual, expected, strict_count_types=True), strict)
+        self.assertTrue(counts_match({}, {}, strict_count_types=True))
+        self.assertFalse(counts_match({"s2":0}, {}, strict_count_types=True))
 
     def test_public_phase_projection(self):
         init = dict(self.init, model="claude-sonnet-5-5", claude_code_version="2.1.332")
