@@ -28,7 +28,7 @@ behavior case grades what the agent then did.
 | VER-001 | [Vacuous truth](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, engineering-review, invariants-and-concurrency, product-value-research, test-integrity | test: `tests/ci_workflows.rs` | T09 | B02 |
 | EXE-001 | [Ambitious objectives](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review | T01 | none |
 | EXE-002 | [Hill climbing](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering | review | T01 | B01 |
-| EXE-003 | [Empirical verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering, product-value-research | review | none | B01 |
+| EXE-003 | [Empirical verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, backlog-refinement, performance-engineering, product-value-research | review | PF02 | B01 |
 | EXE-004 | [Research persistence](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency, performance-engineering | review | none | none |
 | EXE-005 | [Adversarial verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | product-value-research | review | none | none |
 | EXE-006 | [Architectural leverage](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review | T01, T02 | none |
@@ -71,11 +71,11 @@ behavior case grades what the agent then did.
 | REV-002 | [Fresh-context review](../engineering.md#reviewing-agent-changes) | engineering-review | review | T10 | none |
 | REV-003 | [Review convergence](../engineering.md#reviewing-agent-changes) | engineering-review | review | none | none |
 | REV-004 | [Incremental review](../engineering.md#reviewing-agent-changes) | engineering-review | review | none | none |
-| REV-005 | [Evidence-bound verification](../engineering.md#reviewing-agent-changes) | behavioral-equivalence, delivery-engineering, engineering-review, performance-engineering, product-value-research, test-integrity | review | none | B02 |
+| REV-005 | [Evidence-bound verification](../engineering.md#reviewing-agent-changes) | backlog-refinement, behavioral-equivalence, delivery-engineering, engineering-review, performance-engineering, product-value-research, test-integrity | review | none | B02 |
 | REV-006 | [Regression capture](../engineering.md#reviewing-agent-changes) | engineering-review, regression-elimination | review | T03 | B05 |
 | REV-007 | [Independent verification](../engineering.md#reviewing-agent-changes) | behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination | review | none | none |
 | REV-008 | [Human accountability](../engineering.md#reviewing-agent-changes) | behavioral-equivalence, engineering-review | review | none | none |
-| REV-009 | [Outcome-driven engineering](../engineering.md#reviewing-agent-changes) | delivery-engineering, engineering-review, multi-agent-scaling, product-storytelling, product-value-research | review | T05, T15 | none |
+| REV-009 | [Outcome-driven engineering](../engineering.md#reviewing-agent-changes) | delivery-engineering, engineering-review, multi-agent-scaling, product-discovery, product-storytelling, product-value-research | review | T05, T15, PF01 | none |
 | TUI-001 | [TUI-first](../engineering-standard.md#product-experience-standards) | terminal-design, usability-research | review | T06 | none |
 | TUI-002 | [Keyboard-first](../engineering-standard.md#product-experience-standards) | terminal-design, usability-research | review | T06 | none |
 | TUI-003 | [Attention-first](../engineering-standard.md#product-experience-standards) | terminal-design, usability-research | review | none | none |
@@ -97,4 +97,4 @@ behavior case grades what the agent then did.
 | PAR-012 | [Bounded delegation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/dispatch.rs` | none | B03 |
 | PAR-013 | [Human judgment bottlenecks](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 
-Of 82 principles, 82 are defined with examples, 82 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 33 are named by a routing case and 13 by a behavior case.
+Of 82 principles, 82 are defined with examples, 82 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 34 are named by a routing case and 13 by a behavior case.

@@ -90,6 +90,8 @@ lists where each host looks.
 | Narrow a shared response while keeping individual consumers working. | behavioral-equivalence | rust-engineering |
 | Diagnose a slow event-store read under concurrent writes. | performance-engineering | |
 | Review an installer write or a new subprocess boundary. | engineering-review | |
+| A competitor shipped a feature. Should LangSpan invest in it? | product-discovery | |
+| Turn an owner decision into dependency-aware issue drafts. | backlog-refinement | |
 
 ## Skills
 
@@ -115,8 +117,12 @@ second column identifies a domain skill or the original playbook from the
 | multi-agent-scaling | PB-SCALE | Size and run several agents on ready, checkable work, within a budget. |
 | rust-engineering | Domain | Implement Rust APIs, ownership and resource lifetimes within the workspace contracts. |
 | software-architecture | Domain | Choose owners, interfaces and dependency direction before implementation. |
+| product-discovery | Product | Compare the job, alternatives and evidence to reach an owner decision. |
+| backlog-refinement | Product | Translate a decision into independent issue drafts and verifiers. |
 
 See the [domain intake decisions](domain-intake.md) for the evidence behind these routes.
+
+The [internal product factory](../factory/README.md) connects these capabilities to existing engineering and release work.
 
 ## Principles
 

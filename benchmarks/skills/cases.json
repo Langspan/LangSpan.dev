@@ -395,6 +395,28 @@
     "EXE-007",
     "VER-002"
    ]
+  },
+  {
+   "id": "PF01",
+   "kind": "trigger",
+   "prompt": "A competitor retired its browser dashboard. Find out whether that would serve LangSpan users.",
+   "expect": [
+    "product-discovery"
+   ],
+   "principles": [
+    "REV-009"
+   ]
+  },
+  {
+   "id": "PF02",
+   "kind": "trigger",
+   "prompt": "We approved a change to onboarding. Prepare deduplicated issue drafts with their dependencies and an independent acceptance check.",
+   "expect": [
+    "backlog-refinement"
+   ],
+   "principles": [
+    "EXE-003"
+   ]
   }
  ]
 }

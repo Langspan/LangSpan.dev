@@ -123,3 +123,6 @@ The [domain intake](domain-intake.md) ties these sources to observable LangSpan 
 | [Ratatui raw mode](https://ratatui.rs/concepts/backends/raw-mode/) | Ratatui project's MIT-licensed website. Consult the backend's version-specific API for actual cleanup. | Reference for terminal ownership with a real disconnect or interrupted setup. |
 
 These supporting materials were read as documentation. The [workspace examples](../../.agents/skills/rust-engineering/references/boundaries.md) link the locked Tokio, rusqlite, Serde, rmcp, Ratatui and Crossterm APIs. Their existing runtime features and permissions remain governed by the workspace manifest, lockfile and dependency policy.
+## Internal product workflows
+
+The [factory source decisions](../factory/sources.md) record reviewed revisions, rights, execution permissions and adoption decisions. The [website inventory](../factory/release-to-market.md) identifies its canonical production components and advisory resources.
