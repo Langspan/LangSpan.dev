@@ -1,0 +1,2 @@
+{"case": "T25", "kind": "trigger", "host": "claude", "rev": "origin/main", "model": null, "loaded": ["regression-elimination"], "tool_calls": 6, "seconds": 30.7, "stopped_early": false, "exit_code": 0, "pass": false, "run": 1}
+{"case": "T25", "kind": "trigger", "host": "claude", "rev": "30b1d358", "model": null, "loaded": ["compounding"], "tool_calls": 1, "seconds": 2.7, "stopped_early": true, "exit_code": null, "pass": true, "run": 1}
