@@ -21,6 +21,8 @@ Codex receive the same bytes. What each host then puts in its model's context
 (its own wrapping, whether it defers tool schemas until they are needed) is
 the host's choice and was not measured. Tokens were not measured either: they
 depend on each host's model tokenizer, which is not available offline.
+The token cost in Claude Code, with and without Tool Search, was measured
+later: [MCP token cost](../../docs/evidence/mcp-token-cost/README.md).
 
 ## Result
 
