@@ -85,6 +85,8 @@ lists where each host looks.
 | Prove LangSpan delivers value. | product-value-research | test-integrity, product-storytelling |
 | Agents are stuck waiting. | invariants-and-concurrency | delivery-engineering, performance-engineering |
 | Maximize the useful throughput of our coding agents. | multi-agent-scaling | invariants-and-concurrency, product-value-research |
+| A competitor shipped a feature. Should LangSpan invest in it? | product-discovery | |
+| Turn an owner decision into dependency-aware issue drafts. | backlog-refinement | |
 
 ## Skills
 
@@ -108,6 +110,10 @@ second column is the playbook's stable ID from the
 | product-storytelling | PB-STORY | Tell a true product story from recorded evidence. |
 | product-value-research | PB-VALUE | Measure accepted work and its cost, and report unfavorable results too. |
 | multi-agent-scaling | PB-SCALE | Size and run several agents on ready, checkable work, within a budget. |
+| product-discovery | Product | Compare the job, alternatives and evidence to reach an owner decision. |
+| backlog-refinement | Product | Translate a decision into independent issue drafts and verifiers. |
+
+The [internal product factory](../factory/README.md) connects these capabilities to existing engineering and release work.
 
 ## Principles
 

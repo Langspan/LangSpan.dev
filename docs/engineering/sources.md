@@ -109,3 +109,7 @@ Each resource was read in its actual files, with its license checked, on
 | [EveryInc/compound-engineering-plugin](https://github.com/EveryInc/compound-engineering-plugin) | MIT | Adapt | Reviewers chosen by what the diff touches, anchored confidence and quote-the-line findings. Its cross-provider review, which sends code to other services, is rejected. |
 | [trailofbits/skills](https://github.com/trailofbits/skills) | CC-BY-SA-4.0 | Adapt the method only | The property strength ladder and the equivalent-mutant triage, rewritten in LangSpan's words; the share-alike text isn't copied into Apache-2.0 files. |
 | [karpathy/autoresearch](https://github.com/karpathy/autoresearch) | No license file | Reference | The fixed-budget keep-or-revert experiment loop; no text copied. |
+
+## Internal product workflows
+
+The [factory source decisions](../factory/sources.md) record reviewed revisions, rights, execution permissions and adoption decisions. The [website inventory](../factory/release-to-market.md) identifies its canonical production components and advisory resources.
