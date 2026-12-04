@@ -668,3 +668,43 @@ fn swift_parameter_counts() {
     assert_eq!(a("class Basket: Base"), None);
     assert_eq!(a("let limit"), None);
 }
+
+#[test]
+fn rust_assertion_operands_keep_receiver_calls_without_resolving_their_target() {
+    let source = r#"
+struct A;
+struct B;
+impl A { fn status(&self) -> bool { true } }
+impl B { fn status(&self) -> bool { false } }
+fn inspect(a: A, b: B) {
+    assert_eq!(
+        a.status(),
+        b.status(),
+        "ignore f.fake()"
+    );
+    debug_assert!(a.status());
+    std::assert_ne!(b.status(), true);
+    arbitrary!(a.unexpanded());
+    stringify!(b.quoted());
+    custom::assert_eq!(a.unexpanded(), b.quoted());
+}
+impl A {
+    fn verify(&self) {
+        assert!(self.status(), "{}", self.message_only());
+        assert!(self
+            .status());
+    }
+}
+"#;
+    assert_eq!(
+        found(Language::Rust, source),
+        [
+            call("status", 8, Some(0), true),
+            call("status", 9, Some(0), true),
+            call("status", 12, Some(0), true),
+            call("status", 13, Some(0), true),
+            call("status", 20, Some(0), true),
+            call("status", 22, Some(0), true),
+        ]
+    );
+}

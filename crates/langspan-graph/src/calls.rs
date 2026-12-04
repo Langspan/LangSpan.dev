@@ -187,16 +187,21 @@ pub fn calls(language: Language, source: &[u8]) -> Result<Vec<Call>, String> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(format!("source exceeds {MAX_SOURCE_BYTES} bytes"));
     }
-    let tree = parse(language, source)?;
+    let mut parser = parser(language)?;
+    let tree = parser
+        .parse(source, None)
+        .ok_or("the parser returned no tree")?;
     let mut found = Vec::new();
     // An explicit stack: nesting depth is attacker-controlled.
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
-        if let Some(call) = call_site(language, node, source) {
+        if language == Language::Rust && node.kind() == "macro_invocation" {
+            assertion_calls(&mut parser, node, source, &mut found);
+        } else if let Some(call) = call_site(language, node, source) {
             found.push(call);
-            if found.len() >= MAX_CALLS {
-                break;
-            }
+        }
+        if found.len() >= MAX_CALLS {
+            break;
         }
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
@@ -205,12 +210,87 @@ pub fn calls(language: Language, source: &[u8]) -> Result<Vec<Call>, String> {
     Ok(found)
 }
 
-pub(crate) fn parse(language: Language, source: &[u8]) -> Result<tree_sitter::Tree, String> {
+// Rust's grammar leaves macro inputs as arbitrary tokens. Only reparse the
+// comparison/predicate operands of conventional assertion spellings as Rust
+// expressions. A call here describes written syntax, never macro resolution.
+fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut Vec<Call>) {
+    let Some(name) = node.child_by_field_name("macro") else {
+        return;
+    };
+    let name = text(name, source).trim_start_matches("::");
+    let name = name
+        .strip_prefix("std::")
+        .or_else(|| name.strip_prefix("core::"))
+        .unwrap_or(name);
+    let operands = match name {
+        "assert" | "debug_assert" => 1,
+        "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => 2,
+        _ => return,
+    };
+    let Some(tokens) = named_child_of_kinds(node, &["token_tree"]) else {
+        return;
+    };
+    let bytes = &source[tokens.byte_range()];
+    if bytes.len() < 2 {
+        return;
+    }
+    // Use an array expression to separate top-level operands, preserving line
+    // offsets even for comments, nested tuples and generic argument lists.
+    let input = [
+        b"const _: () = [".as_slice(),
+        &bytes[1..bytes.len() - 1],
+        b"];",
+    ]
+    .concat();
+    let Some(tree) = parser.parse(&input, None) else {
+        return;
+    };
+    if tree.root_node().has_error() {
+        return;
+    }
+    let Some(array) = tree
+        .root_node()
+        .named_child(0)
+        .and_then(|c| c.child_by_field_name("value"))
+    else {
+        return;
+    };
+    let mut cursor = array.walk();
+    let mut stack: Vec<_> = array
+        .named_children(&mut cursor)
+        .filter(|child| !child.is_extra())
+        .take(operands)
+        .collect();
+    if stack.len() != operands {
+        return;
+    }
+    stack.reverse();
+    let offset = line(tokens) - 1;
+    while let Some(expr) = stack.pop() {
+        if let Some(mut call) = call_site(Language::Rust, expr, &input) {
+            call.line += offset;
+            call.lines = (call.lines.0 + offset, call.lines.1 + offset);
+            found.push(call);
+            if found.len() == MAX_CALLS {
+                break;
+            }
+        }
+        let mut cursor = expr.walk();
+        let children: Vec<_> = expr.named_children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev());
+    }
+}
+
+fn parser(language: Language) -> Result<Parser, String> {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar())
         .map_err(|error| format!("cannot load the {} grammar: {error}", language.name()))?;
-    parser
+    Ok(parser)
+}
+
+pub(crate) fn parse(language: Language, source: &[u8]) -> Result<tree_sitter::Tree, String> {
+    parser(language)?
         .parse(source, None)
         .ok_or_else(|| "the parser returned no tree".into())
 }

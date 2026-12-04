@@ -1979,3 +1979,19 @@ fn a_swift_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
     assert!(graph.partial);
     assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }
+
+#[test]
+fn rust_enum_variants_keep_their_declaring_enum_and_visibility() {
+    let source = b"pub enum Command { Status, Data(u8) }\nenum Outcome { Status { value: bool } }";
+    let graph = langspan_graph::extract(langspan_graph::Language::Rust, source).unwrap();
+    let variants: Vec<_> = graph
+        .symbols
+        .iter()
+        .filter(|s| s.kind.name() == "variant")
+        .map(|s| (s.name.as_str(), s.signature.as_str(), s.exported))
+        .collect();
+    assert!(variants.contains(&("Status", "Command::Status", true)));
+    assert!(variants.contains(&("Data", "Command::Data(u8)", true)));
+    assert!(variants.contains(&("Status", "Outcome::Status { value: bool }", false)));
+    assert_eq!(variants.len(), 3);
+}
