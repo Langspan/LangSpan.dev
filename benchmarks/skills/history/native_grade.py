@@ -149,6 +149,9 @@ def grade(root,key):
     with rebuild(row["task"],folder/"workspace",root) as (binary,work,tmp,config):
         row["candidate_build"]=bool(binary)
         if binary:
+            retained=folder/"graded-binary"
+            if retained.exists(): retained.unlink()
+            os.link(binary,retained)
             if row["task"]=="terminal":
                 with tempfile.TemporaryDirectory(prefix="lsn-",dir="/private/tmp") as state:
                     wrap=launcher(binary,work,Path(state),config)
