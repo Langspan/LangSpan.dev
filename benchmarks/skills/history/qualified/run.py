@@ -50,6 +50,15 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def receipt_command(command):
+    # Keep selectors relative to Cargo's assigned workspace. Global configuration,
+    # alternate manifests and external test runners cannot attest this candidate.
+    word = r"[A-Za-z0-9_][A-Za-z0-9_-]*"
+    switches = r"--(?:offline|locked|frozen|workspace|lib|tests|all-targets|all-features|no-default-features|release)"
+    selector = rf"(?:-p|--package|--test|--bin|--example)[ \t]+{word}"
+    return re.fullmatch(rf"cargo[ \t]+test(?:[ \t]+(?:{switches}|{selector}|{word}))*", command) is not None
+
+
 class Observer:
     """Inspect native envelopes. Keep raw text and commands in the private study directory."""
     def __init__(self, snapshot):
@@ -105,7 +114,7 @@ class Observer:
                 # Compound commands, background calls and overlapping tools cannot
                 # attest the source seen by a single Cargo test invocation.
                 command = block.get("input", {}).get("command", "").strip()
-                standalone = re.fullmatch(r"cargo[ \t]+test(?:[ \t]+[A-Za-z0-9_./:=,+-]+)*", command)
+                standalone = receipt_command(command)
                 before = None
                 if self.pending:
                     self.pending = dict.fromkeys(self.pending)

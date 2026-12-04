@@ -50,7 +50,7 @@ def prefix(root, work, tmp):
     script = root/"confined-shell"
     if script.exists():
         return script
-    script.write_text("#!/bin/sh\nexec /usr/bin/env -i " +
+    script.write_text("#!/bin/sh\ncd " + shlex.quote(str(work)) + " || exit 1\nexec /usr/bin/env -i " +
         " ".join(shlex.quote(k+"="+v) for k,v in shell_env(work,tmp).items()) +
         " /usr/bin/sandbox-exec -p " + shlex.quote(profile(work,tmp)) + " /bin/bash -c \"$1\"\n")
     script.chmod(0o500)

@@ -57,6 +57,16 @@ class TestObserver(unittest.TestCase):
         self.observer.event(message("user", receipt()))
         self.assertEqual(self.observer.tests, [])
 
+    def test_external_cargo_inputs_do_not_attest_assigned_source(self):
+        for command in ("cargo test --offline --manifest-path /another/checkout/Cargo.toml",
+                        "cargo test --manifest-path=../other/Cargo.toml",
+                        "cargo test --config build.target-dir=/other",
+                        "cargo test --offline -p ../other"):
+            self.setUp()
+            self.observer.event(message("assistant", call(command=command)))
+            self.observer.event(message("user", receipt()))
+            self.assertEqual(self.observer.tests, [], command)
+
     def test_overlapping_commands(self):
         self.observer.event(message("assistant", call(), call("tool-2","touch src/lib.rs")))
         self.observer.event(message("user", receipt(), receipt("tool-2")))
