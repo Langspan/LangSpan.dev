@@ -14,9 +14,11 @@ mod checkout;
 mod deferred;
 pub mod follow;
 mod turn;
+pub use turn::QueueView;
 use turn::{Held, with_turn};
 pub(crate) use turn::{Run, land_batched};
 pub mod gate;
+mod gate_log;
 mod hold;
 mod line;
 pub mod promote;
@@ -1186,16 +1188,6 @@ fn wait_for_turn(
     }
 }
 
-/// Who holds a target's push turn and who waits for it.
-#[derive(Debug, Clone, Serialize)]
-pub struct QueueView {
-    pub workspace_id: String,
-    pub onto: String,
-    pub holder: Option<Turn>,
-    pub held_ms: Option<u64>,
-    pub waiting: Vec<QueuedLanding>,
-}
-
 /// The push turn of `onto` and the line for it.
 pub fn queue(state_dir: &Path, workspace_id: &str, onto: &str) -> Result<QueueView, crate::Error> {
     integrate::revision(onto)?;
@@ -1219,6 +1211,10 @@ pub fn queue(state_dir: &Path, workspace_id: &str, onto: &str) -> Result<QueueVi
             holder,
             held_ms,
             waiting,
+            recent_failures: gate_log::recent_failures(
+                &gate_log::latest(state_dir, workspace_id),
+                onto,
+            )?,
         }),
         _ => Err("unexpected reply to reading the landing queue".into()),
     }
@@ -1322,7 +1318,7 @@ fn attempt(
         ) {
             ((_, Some(check)), _) => check,
             ((_, None), Some(command)) => {
-                let (check, _, inconclusive) = run_check(
+                let (check, _, inconclusive) = gate_log::check(
                     state_dir,
                     root,
                     target,

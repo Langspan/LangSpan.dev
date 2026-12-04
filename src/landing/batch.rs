@@ -425,7 +425,13 @@ fn split(
 
 /// Record how each settled landing ended and tell its session, except
 /// `own`, which the caller reports itself.
-pub(super) fn report(state_dir: &Path, workspace_id: &str, settled: &Settled, own: &str) {
+pub(super) fn report(
+    state_dir: &Path,
+    workspace_id: &str,
+    settled: &Settled,
+    own: &str,
+    log: &Path,
+) {
     for (entry, landed) in settled {
         let result = match landed {
             Landed::Landed { landing, .. } => Done {
@@ -434,7 +440,7 @@ pub(super) fn report(state_dir: &Path, workspace_id: &str, settled: &Settled, ow
             },
             other => Done {
                 landing_id: None,
-                failed: Some(failure(other)),
+                failed: Some(failure(other, log)),
             },
         };
         finish(state_dir, workspace_id, entry, &result);
@@ -461,12 +467,17 @@ pub(super) fn report(state_dir: &Path, workspace_id: &str, settled: &Settled, ow
 }
 
 /// Why `landed` is not a landing, for a person.
-fn failure(landed: &Landed) -> String {
+fn failure(landed: &Landed, log: &Path) -> String {
     match landed {
-        Landed::CheckFailed { combined, .. } => format!(
-            "the gate failed on it alone on top of the branch (tree {}); land it again to see the gate's output, fix it, commit with --mine and land again.",
-            combined.tree
-        ),
+        Landed::CheckFailed { combined, .. } => {
+            let details = super::gate_log::for_result(log, landed)
+                .map(|path| {
+                    super::gate_log::failure(&path)
+                        .unwrap_or_else(|err| format!("Cannot read {}: {err}", path.display()))
+                })
+                .unwrap_or_default();
+            format!("The gate failed on tree {}. {details}", combined.tree)
+        }
         Landed::NotCombinable { paths, .. } => format!(
             "it conflicts with the branch in {}; edit those files so it fits, commit with --mine and land again.",
             paths.join(", ")

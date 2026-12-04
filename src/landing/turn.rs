@@ -14,6 +14,18 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Who holds a target's push turn and who waits for it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct QueueView {
+    pub workspace_id: String,
+    pub onto: String,
+    pub holder: Option<Turn>,
+    pub held_ms: Option<u64>,
+    pub waiting: Vec<langspan_core::QueuedLanding>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_failures: Vec<String>,
+}
+
 /// One attempt at landing `target` while the push turn is held: the
 /// signature of [`attempt`] with the turn bound. `request_id` names the
 /// attempt's steps, so each run in one turn needs its own.

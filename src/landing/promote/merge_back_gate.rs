@@ -1,22 +1,25 @@
 use super::BUDGET;
-use crate::integrate;
+use crate::{integrate, landing::gate_log};
 use langspan_core::{CheckResult, Command, Outcome};
-use std::{path::Path, time::Instant};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 const GATE_RECORD: &str = "land-gate";
 
-/// Whether `gate` passes on exactly `commit`: the record for its tree when
-/// one passed or failed (#1178), else a run in a temporary checkout, recorded.
-pub(super) fn gate_passes(
+pub(super) fn failed_log(
     state_dir: &Path,
     root: &Path,
-    workspace_id: &str,
+    target: &super::super::Target,
     (commit, tree, inputs): (&str, &str, Vec<String>),
     gate: &super::super::Check,
-    log: &Path,
-) -> Result<bool, crate::Error> {
+) -> Result<Option<PathBuf>, crate::Error> {
+    let workspace_id = &target.workspace_id;
+    let latest = gate_log::latest(state_dir, workspace_id);
     let read = Command::LandingReadiness {
-        workspace_id: workspace_id.to_owned(),
+        workspace_id: workspace_id.clone(),
         name: GATE_RECORD.into(),
         tree_oid: tree.to_owned(),
     };
@@ -32,26 +35,29 @@ pub(super) fn gate_passes(
         "{} # policy-tree {policy}",
         super::super::command_line(&gate.argv)
     );
-    match check
-        .filter(|c| c.command == command)
-        .map(|check| check.result)
-    {
-        Some(CheckResult::Passed {}) => return Ok(true),
-        Some(CheckResult::Failed { exit_code }) => {
-            use std::io::Write;
-            let mut file = crate::fs::local::private_file(log, true).map_err(|e| e.to_string())?;
-            writeln!(
-                file,
-                "langspan: the gate already failed (exit {exit_code}) on exactly tree {tree}; it is not run again on it"
-            )?;
-            return Ok(false);
+    if let Some(check) = check.filter(|c| c.command == command) {
+        match check.result {
+            CheckResult::Passed {} => return Ok(None),
+            CheckResult::Failed { exit_code } => {
+                if let Some(log) =
+                    gate_log::path(&latest, &check.check_id).filter(|path| path.is_file())
+                {
+                    return Ok(Some(log));
+                }
+                let (_, log) = gate_log::archive(&latest, tree)?;
+                let mut file = crate::fs::local::private_file(&log, true)?;
+                writeln!(
+                    file,
+                    "The gate already failed on tree {tree} (exit {exit_code}). The original run log is unavailable."
+                )?;
+                return Ok(Some(log));
+            }
+            CheckResult::Inconclusive {} => {}
         }
-        _ => {}
     }
+    let (id, log) = gate_log::start(&latest, tree)?;
     let limit = std::time::Duration::from_secs(gate.timeout_s);
-    let file = crate::fs::local::private_file(log, true)
-        .and_then(|file| Ok(file.set_len(0).map(|()| file)?))
-        .map_err(|e| e.to_string())?;
+    let mut file = crate::fs::local::private_file(&log, true)?;
     let started = Instant::now();
     let (ran, _) = integrate::with_checkout(root, commit, Instant::now() + BUDGET, |dir| {
         super::super::checkout::run_policy(dir, base, &gate.argv, limit, &file, &[])
@@ -62,6 +68,15 @@ pub(super) fn gate_passes(
         integrate::Ran::Unfinished => CheckResult::Inconclusive {},
     };
     let passed = result == CheckResult::Passed {};
+    if !passed {
+        gate_log::record_failure(&log, &target.onto)?;
+        if let CheckResult::Failed { exit_code } = result {
+            writeln!(
+                file,
+                "LangSpan recorded that the gate already failed on tree {tree} (exit {exit_code}). A retry reuses this result."
+            )?;
+        }
+    }
     let record = Command::RecordCheck {
         workspace_id: workspace_id.to_owned(),
         name: GATE_RECORD.into(),
@@ -78,10 +93,6 @@ pub(super) fn gate_passes(
         command_id: None,
         symbol_findings: None,
     };
-    super::super::ask(
-        state_dir,
-        super::super::fresh_id("promote", "merge-back-gate", &[tree]),
-        record,
-    )?;
-    Ok(passed)
+    super::super::ask(state_dir, id, record)?;
+    Ok((!passed).then_some(log))
 }

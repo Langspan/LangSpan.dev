@@ -76,9 +76,9 @@ at most 14 days. Keep the failure visible and run and report the test in Tier 2.
 
 - **Fail closed.** Without the coordinator there is no push turn and no
   landing. A checkout that is not a registered workspace is refused.
-- **The real error first.** The gate's output goes to
-  `STATE_DIR/land-gate-WORKSPACE.log`, owner-only and replaced on each run,
-  not to the caller. When the gate fails, its first error lines (a compiler
+- **The real error first.** Each gate writes an owner-only log named for
+  its time and combined tree. `STATE_DIR/land-gate-WORKSPACE.log` also opens
+  the latest run. When the gate fails, its first error lines (a compiler
   or lint error, a format diff, a failing test and its panic message, a
   script's refusal), at most 12, and its last line are printed before the
   outcome line, then where the whole output is. With no error line found,

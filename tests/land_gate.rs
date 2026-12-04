@@ -354,6 +354,73 @@ fn with_promote_a_landing_starts_a_follower_once_pushed_and_a_failed_promotion_l
 }
 
 #[test]
+fn the_first_failed_gate_keeps_its_reported_log_after_a_second_gate() {
+    let w = World::new();
+    let broken = w.commit(
+        "Alice",
+        "fail.txt",
+        "FAIL inventory::counts\nerror: expected three items\n",
+    );
+    let first = w.land_cli(&["land", &broken], &[]);
+    let message = text(&first);
+    assert_eq!(first.status.code(), Some(1), "{message}");
+    let (_, location) = message.split_once("its whole output is in ").unwrap();
+    let (reported, _) = location.split_once(". Fix it here").unwrap();
+    let passing = w.commit("Bob", "a.txt", "second gate\n");
+    let second = w.land_cli(&["land", &passing], &[]);
+    assert!(second.status.success(), "{}", text(&second));
+    let original = fs::read_to_string(reported).unwrap();
+    assert!(original.contains("FAIL inventory::counts"), "{original}");
+    assert!(
+        original.contains("error: expected three items"),
+        "{original}"
+    );
+    let latest = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+    assert_eq!(latest, "gate ran on second gate\n");
+    let history = w.queue().to_string();
+    assert!(history.contains("inventory::counts"), "{history}");
+    assert!(history.contains("expected three items"), "{history}");
+}
+
+#[test]
+fn the_queue_keeps_tests_named_only_in_the_gates_failure_list() {
+    let w = World::new();
+    let work = w.work();
+    fs::write(
+        work.join("gate.sh"),
+        r#"
+if [ -e fail.txt ]; then
+  echo 'stock::count' > "$LANGSPAN_GATE_FAILURES"
+  echo 'stock::price' >> "$LANGSPAN_GATE_FAILURES"
+  echo 'error: inventory did not match'
+  exit 1
+fi
+"#,
+    )
+    .unwrap();
+    git(&work, &["add", "gate.sh"]);
+    git(&work, &["commit", "-qm", "report failed inventory checks"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let commit = w.commit("Alice", "fail.txt", "break stock checks");
+    let failed = w.land_cli(&["land", &commit, "--json"], &[]);
+    assert_eq!(failed.status.code(), Some(1), "{}", text(&failed));
+    let record: serde_json::Value = serde_json::from_slice(&failed.stdout).unwrap();
+    fs::remove_file(record["log"].as_str().unwrap()).unwrap();
+    let queue = w
+        .command(&["land-queue", "app", "--onto", "trunk"], &[])
+        .output()
+        .unwrap();
+    assert!(queue.status.success(), "{}", text(&queue));
+    for expected in [
+        "stock::count",
+        "stock::price",
+        "error: inventory did not match",
+    ] {
+        assert!(text(&queue).contains(expected), "{}", text(&queue));
+    }
+}
+
+#[test]
 fn a_failing_gate_lands_nothing_and_prints_its_real_error_first() {
     let w = World::new();
     let tip = w.hub_trunk();

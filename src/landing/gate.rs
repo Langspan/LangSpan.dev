@@ -385,6 +385,8 @@ pub struct GatedLanding {
     pub picked: Vec<String>,
     /// The gate's output from its last run, and `close_issue`'s after it.
     pub log: PathBuf,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub first_errors: Vec<String>,
     pub landing: Landed,
     /// The issues the landed commits fix that `close_issue` closed, and
     /// those it failed to close or was not run for.
@@ -484,12 +486,13 @@ pub fn land_commits(
         Some(_) => issues_fixed(&root, commits, deadline)?,
         None => Vec::new(),
     };
-    let log = state_dir.join(format!("land-gate-{workspace_id}.log"));
+    let log = super::gate_log::latest(state_dir, &workspace_id);
     let done = |count, landing| GatedLanding {
         config: config.clone(),
         commits: count,
         picked: commits.clone(),
-        log: log.clone(),
+        log: super::gate_log::for_result(&log, &landing).unwrap_or_else(|| log.clone()),
+        first_errors: Vec::new(),
         landing,
         closed: Vec::new(),
         not_closed: Vec::new(),
@@ -553,6 +556,9 @@ pub fn land_commits(
         count
     };
     let mut result = done(count, landing);
+    if matches!(result.landing, Landed::CheckFailed { .. }) {
+        result.first_errors = super::gate_log::failure_lines(&result.log)?;
+    }
     (result.closed, result.not_closed) = (closed, not_closed);
     result.promotion = promotion;
     Ok(result)
@@ -681,7 +687,7 @@ fn land_in_batch(
             for _ in 0..super::batch::BATCHES {
                 let more =
                     super::batch::settle(state_dir, root, &template, request_id, run, &keep)?;
-                super::batch::report(state_dir, workspace_id, &more, &key);
+                super::batch::report(state_dir, workspace_id, &more, &key, log);
                 let found = more.iter().any(|(entry, _)| entry.key == key);
                 let empty = more.is_empty();
                 settled.extend(more);
@@ -764,7 +770,23 @@ fn close_batch(
                 issues_fixed(root, &entry.commits, Instant::now() + BUDGET).unwrap_or_default()
             }
         };
-        let (shut, open) = close_issues(root, command, &fixed, &landing.commit_oid, log);
+        if fixed.is_empty() {
+            continue;
+        }
+        let output = match super::gate_log::for_result(log, landed).filter(|path| path.is_file()) {
+            Some(path) => Ok(path),
+            None => super::gate_log::archive(log, &landing.tree_oid).map(|(_, path)| path),
+        };
+        let (shut, open) = match output {
+            Ok(path) => close_issues(root, command, &fixed, &landing.commit_oid, &path),
+            Err(error) => {
+                eprintln!(
+                    "Could not open the issue-close log for {}: {error}",
+                    landing.commit_oid
+                );
+                (Vec::new(), fixed)
+            }
+        };
         if entry.key == key {
             (closed, not_closed) = (shut, open);
         }

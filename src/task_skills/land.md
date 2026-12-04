@@ -21,8 +21,11 @@ tree and resumes snapshot publication. Final merge awaits the server-side
 cutover in ADR 0065.
 
 Let one queue advance each batch. Pause new landings during coordinator
-recovery and inspect the queue before resuming. Save the gate log named in
-the result under a unique run name before the next batch can overwrite it.
+recovery and inspect the queue before resuming. For a failed gate, open
+the run log named in the result. Later gates keep separate logs. Read
+`langspan land-queue WORKSPACE --onto BRANCH` for recent failing test
+names and error lines. LangSpan keeps up to 64 run logs per workspace and
+prunes runs older than seven days when the next gate starts.
 After fetching, use `git cherry REMOTE/BRANCH BRANCH` to find candidate
 patches still to land. A minus marks an equivalent patch on the remote.
 

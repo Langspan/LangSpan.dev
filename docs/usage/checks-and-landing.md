@@ -391,12 +391,20 @@ before the entry expires.
 
 | Result | Output | Exit |
 | --- | --- | --- |
-| The gate fails | Its last 40 lines first, then the outcome; nothing is pushed. | 1 |
+| The gate fails | The first errors, the failure outcome and the path to this run's log. | 1 |
 | A conflict | The hunks. | 2 |
 | Landed | `LANDED COMMIT on REMOTE/BRANCH` | 0 |
 | No running coordinator | Nothing lands. | |
 
-The gate's output goes to `STATE_DIR/land-gate-WORKSPACE.log`. `--session ID`
+Open the log named in the landing result to read that gate's output after
+another landing runs. Each run has a private directory named for its start
+time and combined tree. At the next run, LangSpan prunes logs older than
+seven days and keeps at most 64 runs per workspace. The path
+`STATE_DIR/land-gate-WORKSPACE.log` always shows the latest gate output.
+Run `langspan land-queue WORKSPACE --onto BRANCH` to see recent failures,
+including the test names the gate reported and its first error lines.
+
+`--session ID`
 names the session holding the turn (default: the one session running `commit
 --mine` here), and `--json` prints the configuration, the log's path and the
 landing's result. See
@@ -404,9 +412,7 @@ landing's result. See
 
 Have one queue advance each batch. During coordinator recovery, pause its
 consumer. Resume after the coordinator answers and you have checked the
-remote and queue for the previous outcome. Before starting the next batch,
-copy the gate log to a private file named for this run and its time. A later
-run in the workspace can overwrite the original. [Issue #1250](https://github.com/Langspan/LangSpan.dev/issues/1250)
+remote and queue for the previous outcome.
 
 After fetching, compare local patches with the remote integration branch.
 For example, `git cherry origin/trunk trunk` marks equivalent patches with
