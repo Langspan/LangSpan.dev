@@ -20,9 +20,8 @@ use crate::{
     activity_mut, current_session, error, is_false, is_zero_u64, known_session, look,
     normalized_workspace_links, presence_paths, presence_setting, prompt_target_paths, trail,
     validate_canonical_paths, validate_failure, validate_id, validate_presence_setting,
-    validate_prompt_summary, validate_request_id, validate_session_liveness,
-    validate_session_registration, validate_summary, validate_workspace,
-    validate_workspace_link_targets, workspaces, wrote_since_boundary,
+    validate_prompt_summary, validate_request_id, validate_session_registration, validate_summary,
+    validate_workspace, validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
 use crate::{IntentPart, SessionId, WorkspaceId};
 

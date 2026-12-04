@@ -1,7 +1,9 @@
 //! A process observation keeps its binding. Only an explicit, verified
 //! resume starts a new incarnation and retires that session's leases.
-use super::*;
-use crate::ErrorCode;
+use crate::{
+    Command, CoreError, Decision, ErrorCode, Event, LeaseStatus, LivenessStatus, Outcome,
+    SessionLiveness, State, error, validate_session_liveness,
+};
 
 pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<Decision, CoreError> {
     let (session_id, process, status, exited) = match command {
