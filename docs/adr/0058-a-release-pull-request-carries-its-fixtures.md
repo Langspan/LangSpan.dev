@@ -1,6 +1,7 @@
 # ADR 0058: A release pull request carries its own fixtures
 
-**Status:** Implementation decision, 29 November 2026. Changes how
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the release PR merge criteria.
+Implementation decision, 29 November 2026. Changes how
 [issue #566](https://github.com/Langspan/LangSpan.dev/issues/566) delivers a
 release's golden stores ([ADR 0015](0015-version-tolerance.md)) and frozen
 lists; what the tests ask of each release is unchanged, and now includes the

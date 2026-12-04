@@ -1,6 +1,7 @@
 # ADR 0054: The landing gate is declared in the repository
 
-**Status:** Implementation decision, 28 November 2026
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the gate, log retention, red hold, promotion and merge-back clauses here.
+Implementation decision, 28 November 2026
 ([issue #725](https://github.com/Langspan/LangSpan.dev/issues/725), part of
 [issue #682](https://github.com/Langspan/LangSpan.dev/issues/682)). Builds on
 [ADR 0007](0007-check-evidence-integration-and-landing.md) (checks bound to

@@ -72,3 +72,4 @@ when a later decision supersedes an entry or a moved link breaks.
 - [ADR 0062](0062-codex-worker-commit-permission.md): Workspace permission for unattended Codex worker commits
 - [ADR 0063](0063-start-a-crew-from-langspan.md): Start a swarm of agents from LangSpan
 - [ADR 0064](0064-block-code-comments-in-favor-of-checks.md): Block code comments in favor of checks
+- [ADR 0065](0065-delivery-pipeline.md) governs trunk verification, promotion and release.

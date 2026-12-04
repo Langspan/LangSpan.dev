@@ -1,6 +1,7 @@
 # ADR 0007: Check evidence, combined checks and landing
 
-**Status:** Implementation decision for the owner-directed coordination work,
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the disposable gate checkout and overflow/restart behavior.
+Implementation decision for the owner-directed coordination work,
 24 November 2026; push turn, retries and MCP tools added the same day; the
 landing queue, conflict hunks, followed renames and the merge-versus-rebase and
 attempt-count decisions added 24 November 2026; identifier renames, opt-in

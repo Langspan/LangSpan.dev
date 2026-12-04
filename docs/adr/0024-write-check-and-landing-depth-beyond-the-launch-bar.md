@@ -1,6 +1,7 @@
 # ADR 0024: Write, check and branch workflow beyond the launch bar
 
-**Status:** Not now. Decided 25 November 2026.
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the promotion check rule in F8.
+Not now. Decided 25 November 2026.
 
 ## Context
 

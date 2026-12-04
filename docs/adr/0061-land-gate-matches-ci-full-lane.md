@@ -1,6 +1,7 @@
 # ADR 0061: Selected tests before `trunk` and the full suite before promotion
 
-**Status:** Accepted process decision for this repository, 1 December 2026.
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the presubmit lane and its budget.
+Accepted process decision for this repository, 1 December 2026.
 Builds on [ADR 0054](0054-landing-gate-declared-in-the-repository.md) (repository
 gate) and [ADR 0060](0060-land-throughput-under-a-fat-gate.md) (exact-tree gate
 kept; throughput by packing lands). It does not weaken the exact-tree land
