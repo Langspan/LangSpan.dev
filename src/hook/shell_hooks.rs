@@ -322,6 +322,9 @@ impl Session<'_> {
                 Some(reply)
             }
         };
+        if record.commit_mine && !self.reached.get() {
+            let _ = self.attach(ids);
+        }
         let started = crate::shell::start(&self.config.state_dir, &ids.operation_id, &record);
         let mut reply = self.shell_decided(decided, note, started, &record);
         for detail in [routed, guarded, rewrite].into_iter().flatten() {

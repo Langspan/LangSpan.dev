@@ -24,10 +24,22 @@ pub(super) fn adoptable<'a>(
         ));
     }
     if super::finished(state, session_id) {
-        return Err(error(
-            "session_ended",
-            "This session has ended; adopt from the session that continues the task",
-        ));
+        let exited = state
+            .session_liveness
+            .get(session_id)
+            .is_some_and(|liveness| liveness.status == crate::LivenessStatus::Exited);
+        let message = if exited {
+            format!(
+                "Session {session_id} has ended (its process exited); adopt from a live session, or register a new session with `langspan session start SESSION {} --request-id ID`",
+                me.workspace_id
+            )
+        } else {
+            format!(
+                "Session {session_id} has ended; adopt from the session that continues the task, or register it again with `langspan session start {session_id} {} --request-id ID`",
+                me.workspace_id
+            )
+        };
+        return Err(error("session_ended", &message));
     }
     if theirs.workspace_id != me.workspace_id {
         return Err(error(

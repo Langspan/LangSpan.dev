@@ -15,6 +15,7 @@ mod report_worker;
 mod repository;
 mod request_id;
 mod scan_worker;
+mod seen;
 mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
@@ -1254,7 +1255,7 @@ mod unix {
         let mut response = answer(store, graph, state_dir, request, inputs);
         // Refused or retried, the request still shows the session's hook ran.
         if let Some(session_id) = acting {
-            record_seen(store, session_id);
+            super::seen::record(store, session_id, &response.outcome, now_ms());
         }
         if !reads_blind {
             for coverage in coverages(&mut response.outcome) {
@@ -1263,32 +1264,6 @@ mod unix {
             }
         }
         response
-    }
-
-    /// After a request a session made at work, note that its hook ran: at
-    /// most once per `SESSION_SEEN_INTERVAL_MS`, so a burst writes one event.
-    /// A failure is logged; the request's own answer stands (roadmap J12).
-    fn record_seen(store: &mut Store, session_id: String) {
-        let now = now_ms();
-        if !langspan_core::session_seen_due(store.state(), &session_id, now) {
-            return;
-        }
-        let id = super::internal_request_id("seen", store.state().generation(), now);
-        let command = Command::SessionSeen { session_id };
-        let failure = match store.execute(&id, &command, &command, now) {
-            Ok(Execution {
-                outcome: Outcome::Error { code, message },
-                ..
-            }) => Some(format!("{code}: {message}")),
-            Ok(_) => None,
-            Err(error) => Some(error.to_string()),
-        };
-        if let Some(detail) = failure {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"session_seen_failed","detail":detail})
-            );
-        }
     }
 
     /// Whether the client asked for `GraphCoverage::blind_in_scope`. Earlier

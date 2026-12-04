@@ -448,6 +448,7 @@ The adoption is refused, and nothing changes, in these cases:
 
 | Error | Cause |
 | --- | --- |
+| `session_ended` | The adopting session has ended (the host reported its end, or its process exited). The refusal names that session ID and the `langspan session start` command to register again. |
 | `session_live` | The session has not ended. A killed session whose process LangSpan never observed counts as live. |
 | `other_workspace` | It worked in another workspace. |
 | `already_adopted` | Another session already adopted it. |
