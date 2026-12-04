@@ -341,7 +341,10 @@ fn dashboard_views(page: &str) -> Vec<String> {
 #[test]
 fn the_feature_map_readers_find_sections_and_views() {
     let source = "const SECTIONS: [&str; 2] = [\n    \"Overview\",\n    \"Active holds\",\n];";
-    assert_eq!(string_array(source, "SECTIONS"), ["Overview", "Active holds"]);
+    assert_eq!(
+        string_array(source, "SECTIONS"),
+        ["Overview", "Active holds"]
+    );
     let page = "<div class=\"views\">\n    <button class=\"button\" type=\"button\" id=\"view-live\" aria-pressed=\"true\">Live</button>\n    <button type=\"button\" id=\"token-save\">Connect</button>\n    <button class=\"button\" type=\"button\" id=\"view-replay\" hidden>Replay</button>\n</div>";
     assert_eq!(dashboard_views(page), ["Live", "Replay"]);
 }
@@ -358,13 +361,18 @@ fn feature_map() -> serde_json::Value {
 
 /// Each feature of the map, with the name of its area.
 fn features(map: &serde_json::Value) -> Vec<(String, serde_json::Value)> {
-    let areas = map["areas"].as_array().expect("the map has an `areas` list");
+    let areas = map["areas"]
+        .as_array()
+        .expect("the map has an `areas` list");
     areas
         .iter()
         .flat_map(|area| {
             let name = area["name"].as_str().expect("each area has a `name`");
-            let list = area["features"].as_array().expect("each area has `features`");
-            list.iter().map(move |feature| (name.to_owned(), feature.clone()))
+            let list = area["features"]
+                .as_array()
+                .expect("each area has `features`");
+            list.iter()
+                .map(move |feature| (name.to_owned(), feature.clone()))
         })
         .collect()
 }
@@ -414,14 +422,37 @@ fn the_feature_map_names_every_command_and_view() {
     let page = fs::read_to_string(root.join("src/dashboard.html")).unwrap();
     let views: BTreeSet<String> = dashboard_views(&page).into_iter().collect();
     assert!(commands.len() > 50, "read only {} commands", commands.len());
-    assert!(sections.len() >= 9, "read only {} Live sections", sections.len());
-    assert!(views.len() >= 4, "read only {} dashboard views", views.len());
+    assert!(
+        sections.len() >= 9,
+        "read only {} Live sections",
+        sections.len()
+    );
+    assert!(
+        views.len() >= 4,
+        "read only {} dashboard views",
+        views.len()
+    );
 
     let mut problems = Vec::new();
     for (field, what, product, source) in [
-        ("commands", "command", &commands, "src/cli/run/option_table.rs"),
-        ("live_sections", "terminal Live section", &sections, "src/cli/live.rs SECTIONS"),
-        ("dashboard_views", "dashboard view", &views, "src/dashboard.html"),
+        (
+            "commands",
+            "command",
+            &commands,
+            "src/cli/run/option_table.rs",
+        ),
+        (
+            "live_sections",
+            "terminal Live section",
+            &sections,
+            "src/cli/live.rs SECTIONS",
+        ),
+        (
+            "dashboard_views",
+            "dashboard view",
+            &views,
+            "src/dashboard.html",
+        ),
     ] {
         let (missing, unknown) = held_to(&map, field, product);
         for name in missing {
@@ -453,7 +484,9 @@ fn every_feature_names_a_status_and_paths_that_exist() {
         let id = feature["id"].as_str().unwrap_or("").to_owned();
         let at = format!("{FEATURE_MAP}: {area} › {id:?}");
         if id.is_empty() || !ids.insert(id.clone()) {
-            problems.push(format!("{at}: give each feature a unique, non-empty \"id\""));
+            problems.push(format!(
+                "{at}: give each feature a unique, non-empty \"id\""
+            ));
         }
         for field in ["name", "summary"] {
             if feature[field].as_str().is_none_or(str::is_empty) {
@@ -462,11 +495,15 @@ fn every_feature_names_a_status_and_paths_that_exist() {
         }
         let status = feature["status"].as_str().unwrap_or("");
         if !STATUSES.contains(&status) {
-            problems.push(format!("{at}: \"status\" is {status:?}; use one of {STATUSES:?}"));
+            problems.push(format!(
+                "{at}: \"status\" is {status:?}; use one of {STATUSES:?}"
+            ));
         }
         if status == "proposed" {
             if feature["issue"].as_u64().is_none() {
-                problems.push(format!("{at}: a proposed feature names its roadmap \"issue\" number"));
+                problems.push(format!(
+                    "{at}: a proposed feature names its roadmap \"issue\" number"
+                ));
             }
         } else {
             for field in ["where", "modules", "docs", "tests"] {
