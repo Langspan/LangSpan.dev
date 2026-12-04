@@ -3946,10 +3946,68 @@ const NAMED_0_47_1: &[&str] = &[
     "worked_examples",
 ];
 
+/// 0.50.0 adds `session_resume`, `swarms`, `task_ledger` (written by `write_the_release_row`).
+const NAMED_0_50: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "briefing_outcomes",
+    "build_errors",
+    "chained_events",
+    "checkout_clock",
+    "collision_resolve",
+    "collisions",
+    "composition_table",
+    "confirmed_briefings",
+    "delta_briefings",
+    "git_trouble",
+    "inflight_output",
+    "inflight_partial",
+    "intent_contracts",
+    "intent_frames",
+    "intent_overlaps",
+    "interface_calls",
+    "interface_held",
+    "interface_notices",
+    "landing_held",
+    "landing_rewrites",
+    "message_paths",
+    "notice_recipients",
+    "opaque_events",
+    "outline_reads",
+    "output_receipts",
+    "place_told",
+    "push_messages",
+    "recap_since",
+    "refusal_outcomes",
+    "refused_roots",
+    "remote_messages",
+    "rename_held",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "same_task",
+    "sender_source",
+    "session_limits",
+    "session_resume",
+    "standing_decisions",
+    "subscriptions",
+    "swarms",
+    "symbol_findings",
+    "task_ledger",
+    "tolerant_responses",
+    "trails",
+    "unreadable_waits",
+    "usage",
+    "versioned_keys",
+    "wake",
+    "withheld_events",
+    "worked_examples",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 70] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 71] = [
     (
         "0.1.0",
         3,
@@ -4369,6 +4427,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 70] = [
         10,
         Some(NAMED_0_47_1),
         include_str!("../fixtures/event-types/0.49.1.txt"),
+    ),
+    (
+        "0.50.0",
+        10,
+        Some(NAMED_0_50),
+        include_str!("../fixtures/event-types/0.50.0.txt"),
     ),
 ];
 
