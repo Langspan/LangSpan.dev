@@ -44,6 +44,10 @@ action. The follower merges the default branch back after each promotion. To do 
 `langspan ship BRANCH --sync`; never merge it into the integration branch
 with plain Git, which can bring back content the branch removed.
 
+`langspan promote --merge` and the follower request a merge commit so the
+default branch contains the promoted commits. When the repository or branch
+allows squash and disallows merge commits, they say so and request a squash.
+
 ## Land named branches on an explicit target
 
 1. Check the branches combined, outside your checkout: `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`

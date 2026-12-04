@@ -437,7 +437,7 @@ your own `gh`, signed in.
 flowchart LR
     Promote["promote"] -->|"gh"| PR["One pull request:<br/>onto to default branch"]
     PR -->|"lists landed commits,<br/>Fixes #N per issue"| Body["Title and body"]
-    Promote -->|"--merge, head pinned,<br/>every check passed"| Merge["Squash merge"]
+    Promote -->|"--merge, head pinned,<br/>every check passed"| Merge["Merge commit or squash"]
     Promote -->|"a check failed"| Red["Tells the coordinator:<br/>stop the line"]
 ```
 
@@ -459,6 +459,12 @@ merges: what merges is the pull request's tree either way.
 A run opens the pull request, or brings its title and body up to date, or does
 nothing when the default branch already has every change.
 
+`--merge` and the follower request a merge commit so the default branch's
+history includes the checked integration head. If repository settings or
+default branch rules disallow merge commits and allow squash, `promote`
+reports the restriction and requests a squash merge. If both methods are
+disabled, it stops.
+
 Before opening a pull request and after a successful merge, `promote` checks
 whether the integration branch contains the current default branch. If it
 doesn't, it takes the push turn and merges the two committed heads. This brings
@@ -476,7 +482,7 @@ The enrolled follower retries holds and waits for the qualified queue as describ
 
 | Option | Effect | Exit |
 | --- | --- | --- |
-| `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). While a required check still runs, it asks GitHub to auto-merge at that commit once they pass. | 0 when merged or auto-merge was asked; 7 while a check runs and the rules can't be read, or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
+| `--merge` | Pins the merge to the checked pull request head. GitHub must report success for every required check, or every reported check when the branch rules are unreadable. While a required check runs, it requests auto-merge at the same head. | 0 when it requests a merge or auto-merge. 7 while checks run with unreadable rules or GitHub's head differs. 1 when a check fails. |
 | `--dry-run` | Prints the title and body and changes nothing. | |
 | `--follow` | Runs `--merge` until nothing waits. While GitHub checks or auto-merges the pull request, it waits a minute and runs again. Once it merges, the next run merges the default branch back (under the gate when that makes a new tree) and opens one pull request for what landed meanwhile. It stops when nothing waits, a check failed, a repair is pending or a run failed, and after four hours or 240 runs. Its last line, `The follower stopped:` (`--json`: `stopped` and `next`, and `failed` when a run failed), says which and what to do. Every landing starts a follower again. One follower runs per checkout: a second one tells the first to run once more and exits, so a start that arrives twice still opens one pull request. `--json` gives each run as `runs`. | The last run's exit; 1 when a run failed. |
 
