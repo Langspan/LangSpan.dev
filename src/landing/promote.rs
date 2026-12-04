@@ -997,7 +997,6 @@ fn merge_back(
         },
         Err(e) => return not_now(format!("the push turn needs the coordinator: {e}")),
     };
-    let log = state_dir.join(format!("land-gate-{}.log", target.workspace_id));
     let request_id = super::fresh_id("promote", "merge-back", &[into]);
     let turn = super::with_turn(
         state_dir,
@@ -1055,13 +1054,12 @@ fn merge_back(
             )?;
             let inputs = vec![tip.clone(), main.clone()];
             if String::from_utf8_lossy(&tip_tree).trim() != tree
-                && !merge_back_gate::gate_passes(
+                && let Some(log) = merge_back_gate::failed_log(
                     state_dir,
                     root,
-                    &target.workspace_id,
+                    &target,
                     (&commit, &tree, inputs),
                     &gate,
-                    &log,
                 )?
             {
                 let log = log.display().to_string();
