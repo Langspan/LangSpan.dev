@@ -2,8 +2,8 @@
 
 **Recorded:** 3 December 2026, Apple M6, 16 GB, macOS 27.2. Claude Code 2.1.336
 run headless (`claude -p`) with its default model, `claude-opus-5-5`.
-LangSpan 0.48.0 (the Homebrew build), which serves the same 48 tools as `main`
-at `ec3b6f42` (`docs/tables/mcp-tools/`). The skill is `src/skill.md` at that
+LangSpan 0.48.0 (the Homebrew build), which serves the same tool list as `main`
+at `ec3b6f42` (`TOOL_NAMES` in `src/mcp.rs`; `docs/tables/mcp-tools/`). The skill is `src/skill.md` at that
 commit, with the front matter `langspan install --skill` writes.
 Sample: 51 runs, every one kept in [`runs.jsonl`](runs.jsonl): 48 in the main
 batch, 3 for each of 16 cells, and 3 smoke runs made before it with the same
@@ -11,7 +11,7 @@ harness.
 
 ## Results
 
-With Tool Search on, the Claude Code default, the 48 LangSpan tools add about
+With Tool Search on, the Claude Code default, LangSpan's MCP tool list adds about
 1,000 input tokens to every request. With Tool Search off they add about
 51,000. Doing the same three tasks through the `langspan` CLI took about twice
 the input tokens of the MCP path, with or without the skill, for two of the
@@ -19,12 +19,12 @@ three tasks.
 
 ### The MCP surface
 
-`tools/list` from `langspan mcp` returns 48 tools: 70,907 bytes of compact JSON
+`tools/list` from `langspan mcp` returns every tool in `TOOL_NAMES`: 70,907 bytes of compact JSON
 (names 855 bytes, descriptions 34,629, input schemas 32,341, the rest
 annotations and keys), and 494 bytes of server instructions. The largest tools
 are `langspan_integrate_check` (4,473 bytes), `langspan_refactor` (4,328) and
-`langspan_land` (4,075); the median is 1,237. On 25 November 2026 the list held
-28 tools and 31,840 bytes ([benchmarks/mcp-tools](../../../benchmarks/mcp-tools/README.md)).
+`langspan_land` (4,075); the median is 1,237. On 25 November 2026 the list was
+31,840 bytes ([benchmarks/mcp-tools](../../../benchmarks/mcp-tools/README.md)).
 
 The token cost of that list is measured from the `idle` task, a session asked
 only to reply "OK", so the first request is the whole cost:
@@ -36,7 +36,7 @@ only to reply "OK", so the first request is the whole cost:
 | `mcp` | the LangSpan MCP server, Tool Search on | 31,331 | +997 |
 | `mcp_nosearch` | the LangSpan MCP server, `ENABLE_TOOL_SEARCH=false` | 81,367 | +51,033 |
 
-With Tool Search on, Claude Code lists the 48 tool names and loads a tool's
+With Tool Search on, Claude Code lists the tool names and loads a tool's
 schema only when the agent asks for it. In the task runs, that `ToolSearch`
 step and its answer added 729 to 1,505 tokens to the next request.
 
@@ -105,7 +105,7 @@ The three smoke runs (`check` in `mcp`, `mcp_skill` and `cli_skill`) used
 **Keep the MCP server as it is for Claude Code.** No decision changes, so this
 proposes no ADR change.
 
-- With Tool Search on, the 48-tool list costs about 1,000 tokens a request,
+- With Tool Search on, the whole tool list costs about 1,000 tokens a request,
   3% of the 30,000 Claude Code spends with no LangSpan at all. Trimming tools
   could save part of that 1,000.
 - The CLI path cost about twice the input tokens for `message` and `check`.
@@ -118,7 +118,7 @@ proposes no ADR change.
   LangSpan unprompted, which is the information-it-cannot-see case.
 - The 51,000-token figure is what any host that loads every schema up front
   pays on every request. That is close to the 59,000 tokens a November 2026 video reported, not verified here,
-  for GitHub's 46 tools. Which of LangSpan's other hosts defer tool schemas was
+  for GitHub's MCP server. Which of LangSpan's other hosts defer tool schemas was
   not measured.
 
 ## Not shown
@@ -137,7 +137,7 @@ proposes no ADR change.
   `idle`/`none`), so differences smaller than that between cells mean little.
 - **Tokenizer counts offline.** The figures are what the API reported for the
   requests Claude Code sent, not a tokenizer applied to the tool list.
-- **The `--tools hooked` list.** Not measured; it removes 4 tools.
+- **The `--tools hooked` list.** Not measured; it leaves out the bookkeeping tools the hooks call.
 
 ## Reproduce
 
