@@ -1,0 +1,35 @@
+{
+  "observations": [
+    {
+      "assertion_passed": true,
+      "case": "present",
+      "version": "original"
+    },
+    {
+      "assertion_passed": false,
+      "case": "missing",
+      "version": "original"
+    },
+    {
+      "assertion_passed": false,
+      "case": "dropped_after_grant",
+      "version": "original"
+    },
+    {
+      "assertion_passed": true,
+      "case": "present",
+      "version": "candidate"
+    },
+    {
+      "assertion_passed": false,
+      "case": "missing",
+      "version": "candidate"
+    },
+    {
+      "assertion_passed": true,
+      "case": "dropped_after_grant",
+      "version": "candidate"
+    }
+  ],
+  "patch_sha256": "713f1c664c2bc100a7b358f017f6d9cb196c35c0ed2bb9b90701681cc771b637"
+}
