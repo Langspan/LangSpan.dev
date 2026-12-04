@@ -29,9 +29,9 @@ patches still to land. A minus marks an equivalent patch on the remote.
 LangSpan cleans its detached gate checkout before each run, including
 ignored files. Keep reusable build output outside that checkout.
 
-If isolation required a separate worktree or build folder, its creator
-removes it after all its work has landed and the tree is clean. Keep the
-shared checkout and build cache.
+Share the checkout and build cache. After landing, remove your clean,
+isolated worktree or build folder. Allow about one heavy build per three
+cores. Pause new workers if load exceeds core count or coordination slows.
 
 With `"promote": true` in `land.json`, the landing starts a background
 follower and prints its log path. The log ends with the follower's JSON,
@@ -59,9 +59,11 @@ allows squash and disallows merge commits, they say so and request a squash.
    this combined tree: run step 1 again.
 3. Land: the same command with `--apply` (MCP: `langspan_land` with `apply`). It
    waits in line for the push turn, then fetches, combines, pushes and records.
-4. Exit 7 means another landing holds the push turn and nothing was done. Do not
-   retry at once: read `langspan land-queue WORKSPACE --onto BRANCH`
-   (MCP: `langspan_land_queue`), then run step 3 again.
+4. Exit 7 means nothing was pushed. The turn was busy, the line was full
+   or stopped, or the wait ran out or was canceled. Read the result and
+   `langspan land-queue WORKSPACE --onto BRANCH` (MCP: `langspan_land_queue`).
+   Follow the recovery shown for a stopped line. If queued, take your
+   next task. Otherwise retry when the turn is available.
    To give up a waiting landing: `langspan land-cancel WORKSPACE --onto BRANCH --request-id ID`
    (MCP: `langspan_land_cancel`).
 5. Exit 8 or 9 means the push may have happened. Run the `git ls-remote` command
