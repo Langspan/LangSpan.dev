@@ -17,8 +17,10 @@ budget, following `AGENTS.md`.
   replace it with a weaker one.
 - Commit only your own lines, as `AGENTS.md` says. Don't land unless the
   task says to.
-- Finish with a report of about 100 words at most: the conclusion, the check
-  you ran and its result, where the evidence is and any blocker. Put the
-  detail in the commit or pull request, not in the report.
+- Capture verified lessons in a check, test, type, issue or existing guide.
+  Cite dated evidence or say why nothing merits keeping.
+- Finish with a short report. Give the conclusion, the check and its result,
+  where the evidence is and any blocker. Include what the lead needs to act
+  because it can't open files. Put the detail in the commit or pull request.
 - If you are blocked or the task is larger than its scope, report that
   instead of widening the task.

@@ -56,9 +56,14 @@ fn help_has_command(help: &str, command: &str) -> bool {
     let words = command.split_whitespace().skip(1);
     let name: Vec<&str> = words
         .clone()
+        .take_while(|word| !word.starts_with('-'))
         .take_while(|word| word.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
         .collect();
-    assert!(!name.is_empty(), "{command}");
+    if name.is_empty() {
+        return help
+            .lines()
+            .any(|line| line.strip_prefix("Usage: ") == Some(command));
+    }
     let usage = format!("  {}", name.join(" "));
     let options = words.filter(|word| word.starts_with('-') && *word != "--");
     let lines: Vec<_> = help.lines().collect();
@@ -76,6 +81,20 @@ fn help_has_command(help: &str, command: &str) -> bool {
                     .clone()
                     .all(|option| tokens.clone().any(|token| token == option))
         })
+}
+
+#[test]
+fn help_matches_the_top_level_usage() {
+    let help = "Usage: langspan --help";
+    assert!(help_has_command(help, "langspan --help"));
+    assert!(!help_has_command(help, "langspan --help --unknown"));
+}
+
+#[test]
+fn a_command_with_only_an_option_matches_its_own_help_entry() {
+    let help = "  promote [--merge | --dry-run]\n  land --apply";
+    assert!(help_has_command(help, "langspan promote --merge"));
+    assert!(!help_has_command(help, "langspan promote --apply"));
 }
 
 #[test]

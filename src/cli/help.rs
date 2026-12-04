@@ -3,6 +3,7 @@
 pub(crate) const HELP: &str = r#"LangSpan — local cooperative coordination for AI coding agents
 
 Usage: langspan [--state-dir DIR] COMMAND [--json]
+Usage: langspan --help
 
   setup [--home DIR] [--hosts ...] [--yes] [--verbose]
                                  From nothing to coordinated sessions: shows one plan
@@ -471,9 +472,10 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  all its own, its hunks of files that hold others'
                                  too. Staged in a private index, committed with your
                                  identity and hooks; other changes stay as they are,
-                                 staged or not. Skips (exit 3) a hunk whose author is
-                                 not known. With PATH..., only those files, and lines
-                                 no session wrote in them (a script's output) are this
+                                 staged or not. Exit 3 means it committed some changes
+                                 and lists the hunks it refused. With PATH..., it checks
+                                 only those files. Lines no session wrote in them
+                                 (a script's output) are this
                                  session's unless another session has uncommitted
                                  changes there. Without --session, the session whose
                                  shell call is running it now. --adopt first takes
@@ -726,9 +728,9 @@ State directory: --state-dir, then LANGSPAN_STATE_DIR, then XDG_STATE_HOME/langs
 or $HOME/.local/state/langspan. Optional owner-only config.json in that directory.
 Use --json for the complete response, including replayed, generation, lease_valid.
 Exit codes: 0 success, 1 error/unavailable or a failed check, 2 conflict, a refused
-push or a target that kept moving, 3 inactive historical grant, 4 stale source (a file
+push or a target that kept moving, 3 inactive historical grant or partial commit, 4 stale source (a file
 changed since the session read it), 5 inconclusive check, 6 not ready to land (no
-current evidence), 7 the landing did not get the push turn: it did not wait, the line
-was full, its wait ran out or it was canceled (nothing was done), 8 pushed
+current evidence), 7 the landing pushed nothing: the turn was busy, the line was full
+or stopped, or the wait timed out or was canceled, 8 pushed
 but the landing not recorded, 9 whether a push happened is not known (see its output).
 "#;

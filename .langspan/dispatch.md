@@ -8,7 +8,9 @@ If the issue's acceptance or evidence asks for a real-host run, do it on the age
 
 Before committing, run `python3 -I -B scripts/ratchets.py --check .` on the uncommitted checkout. Fix failures in your changes and report any in another worker's files to the lead.
 
-Code bar: before you commit, reread your diff as a strict reviewer would. Write the simplest code that does the job, with no abstraction without a second caller, no needless allocation or copying on hot paths, and data and control flow you can follow top to bottom. Every line earns its place. Deleting code is better than adding it.
+Before you commit, read your diff. Write the simplest code that does the job. Add an abstraction only for a second caller. Avoid needless allocation or copying on hot paths. Keep data and control flow readable top to bottom. Prefer deleting code to adding it.
+
+Capture each verified lesson in a check, test, type, issue or existing guide. Cite dated evidence or say why nothing merits keeping.
 
 Commit only your own lines with `langspan commit --mine`, and land them with `langspan land`. The last commit's message ends with "Fixes #{issue}" when it finishes the issue, or "Part of #{issue}" for a partial step; then say in your final message what remains. If the issue turns out to be done already, comment on it with the evidence (the commit or pull request that did it), close it with `gh issue close`, and stop.
 <!-- retry -->

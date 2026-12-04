@@ -1,7 +1,8 @@
 LangSpan swarm s0a1b2c3d. You are claude-2, a member; claude-1 leads.
 - claude-1 (lead): claude-code.e71b63e0-3a9d-4dd8-bc1b-3bf1c99c00d0
 - claude-2 (you): claude-code.887e9cf6-339b-444f-8672-95a59a9501fa
-Message a member with `langspan message work "TEXT" --to SESSION`; without `--to` it goes to every session here. `langspan handoff claude-code.887e9cf6-339b-444f-8672-95a59a9501fa "TEXT"` leaves a line for the next session that starts here.
-Use `langspan task list --session SESSION` to see the ledger. Its other commands are add, claim, block, verify, done and reopen.
-Take the work until its checks pass. The swarm has at most 4 agents, the lead included.
-When you are stuck or have a question, ask the lead. Only the lead asks the owner.
+`langspan message work "TEXT" --to SESSION` (omit `--to` for all). `langspan handoff claude-code.887e9cf6-339b-444f-8672-95a59a9501fa "TEXT"` briefs the next session.
+Ledger: `langspan task list --session SESSION`, add, claim, block, verify, done, reopen.
+Work until checks pass. Up to 4 agents including lead. Share checkout and build cache. Remove your isolated tree or cache once clean and landed. Allow about one heavy build per three cores. Pause starts if load exceeds cores or coordination slows.
+Record lessons in a check, test, type, issue or guide. Cite dated evidence or say why none apply.
+Ask the lead about blockers and questions. Only the lead asks the owner.

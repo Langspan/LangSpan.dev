@@ -65,6 +65,12 @@ gives every member the same fixed brief: who is in the swarm, who leads, the
 cap of 4, and how to use `langspan message`, `handoff` and `langspan task`.
 Nothing from a repository or another agent enters the brief.
 
+Members share one checkout and build cache and allow about one heavy build
+per three cores. They pause new workers if load exceeds the core count or
+the coordinator slows. At the end of a task they capture verified lessons
+in a check, test, type, issue or guide, with dated evidence, or say why
+nothing merits keeping.
+
 Each agent runs under your own Claude Code permission settings. When any pane
 waits on you (a permission prompt, a question, a pane that has not joined yet
 or an idle prompt), the control pane and the terminal window title flag that

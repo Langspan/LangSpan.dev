@@ -14,7 +14,7 @@ Lauren Tan's four layers of trust that can hold it:
 These are seven failures from the work on epic
 [#1142](https://github.com/Langspan/LangSpan.dev/issues/1142) on
 4 December 2026. For each, the table gives the weak response, the permanent
-one and whether the permanent one exists. Two of the seven have one.
+one and whether the permanent one exists.
 
 | Failure | Weak response | Permanent response | Status |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@ one and whether the permanent one exists. Two of the seven have one.
 | The landing gate's leftover-process check flagged other agents' shells. `leftovers` in `scripts/check.sh` matches any process whose arguments contain the target directory's path, so another session's command in the same checkout counts as a leak. | Stop the other process, or rerun. | An enforced check that identifies only the processes the check's own run started, such as by process group or an inherited marker, with a test that a foreign process naming the path is ignored. | Not built. Issue drafted. |
 | The documentation test `tests/tool_count_in_docs.rs` read a percentage followed by the words "tool errors" as a stated count of tools. | Reword the sentence (`64f7718c`). The test is unchanged. | A test: the count finder stops treating a number as a count when punctuation separates it from the word "tool", with that case added to its own unit test. | Not built. Issue drafted. |
 | `commit --mine --adopt SESSION` was refused with `session_ended` while adopting an ended session's work. The core raises that code when the adopting session itself is finished (`sessions/adoptable.rs`). | Commit the files by explicit path. | A test that reproduces the refusal from the same session history, then a fix that resolves the adopter to the live session, or a refusal that names the session it found ended. | Not reproduced or built. Issue drafted. |
-| A reviewer's fix stayed uncommitted because two agents had edited the same file. | The lead relays the change by hand. | A test with two live sessions holding uncommitted lines in one file, in which each session's `commit --mine` commits its own lines or names the other session and the command that resolves the hold. | Not reproduced or built. Issue drafted. |
+| A reviewer's fix stayed uncommitted because two agents had edited the same file. | The lead relays the change by hand. | A test with two live sessions holding uncommitted lines in one file, in which each session's `commit --mine` commits its own lines or names the other session and the command that resolves the hold. | Separate edits and a refused overlap are covered by `each_writer_can_commit_its_own_lines_of_a_named_shared_file` and `a_refused_review_fix_reaches_the_other_writer_at_its_next_prompt` in [the commit guard tests](../../../../tests/commit_guard.rs). |
 | The gate runs the candidate's own gate script, so a candidate can change the check it lands under. | Review the gate script by hand in each change. | Construction: the gate's files come from the base revision. The owner decided this in issue [#1153](https://github.com/Langspan/LangSpan.dev/issues/1153), part S2. | Decided, not built. Drafted as a comment on #1153 rather than a new issue. |
 
 Only the first row uses construction, and only within the shared harness.

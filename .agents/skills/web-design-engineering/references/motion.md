@@ -1,8 +1,9 @@
 # Motion that can be checked
 
 Adapted from the website's motion playbook and its `langspan-motion`
-standard (REPO-004). On the website, that standard owns the numbers and wins
-over this file. Here it guides the dashboard's Live view
+standard (REPO-004). Use the [engineering standard's interaction rules](../../../../docs/engineering-standard.md#interaction-design)
+for curves and durations on both the website and the dashboard. Use the
+website playbook for other site-specific numbers. This reference guides the dashboard's Live view
 (`src/dashboard-live-view.js`), its demo page and any recording page in this
 repository. Unverified until measured under the
 [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156) protocol.
