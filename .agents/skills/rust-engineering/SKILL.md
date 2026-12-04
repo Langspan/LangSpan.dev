@@ -18,7 +18,7 @@ Pick a caller that must distinguish two outcomes. Record how it can observe each
 1. Choose the parameter from the work. Borrow a path or slice for a synchronous read. Move an owned value into a persisted event or spawned task. If an async job needs only a sequence range and path, extract those before spawning. Cloning the whole state can increase memory and couple the task to unrelated fields.
 2. Parse untrusted values at the adapter. Encode decisions with distinct enum variants when callers must respond differently. Use a newtype when interchanging two values of the same primitive type would produce a valid but wrong operation. Keep existing wire tags and serialized values covered at the boundary.
 3. Separate a valid empty result, an unknown record and an operation that failed. Carry the cause through the adapter. Propagate a fallible operation with `?` where the caller still gets the required cleanup, error code and retry identity.
-4. Trace successful completion, interruption and failure through every owner. Identify who releases the lock, ends and joins work, or restores the terminal. Use explicit fallible completion for writes that must be acknowledged. A destructor cannot report a failed flush to the caller.
+4. Trace successful completion, interruption and failure through every owner. Identify who releases the lock, ends and joins work, or restores the terminal. Use explicit fallible completion for writes that must be acknowledged. A destructor cannot report a failed flush to the caller. `tokio::select!` drops the losing branch's future, so anything it held mid-operation is lost: make the branch cancel-safe or keep its state outside the future. Unverified until measured under [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156).
 
 ## Tools
 
@@ -39,4 +39,4 @@ Revisit the ownership or error design if a caller needs to reconstruct a private
 
 ## Failure modes
 
-Dropping a join handle can leave its task running. Mapping every database error to an empty read can turn a failed check into an admission. Deriving `Default` for a domain value can silently invent an outcome for an absent wire field.
+Dropping a join handle can leave its task running. Mapping every database error to an empty read can turn a failed check into an admission. Deriving `Default` for a domain value can silently invent an outcome for an absent wire field. Struct fields drop in declaration order, so order a guard before or after the transaction it protects deliberately. Unverified until measured under #1156.

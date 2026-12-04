@@ -86,6 +86,7 @@ Changing a shared response or an admission lifecycle? Map what each consumer can
 - Continue until every divergence is classified.
 - Stop and reject the candidate when a defect can't be fixed within budget.
 - Escalate every intended behavior change to the owner, with its evidence.
+- Keep a port proportionate: compare on realistic inputs and list exotic divergences in the notes rather than chasing them all. Unverified until measured under [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156).
 
 ## Failure modes
 
