@@ -48,6 +48,8 @@ and the [review policy](../../../docs/development-process.md#review). Load
 
 ## Tools
 
+For host configuration, external commands or dependencies, follow the [boundary review](references/implementation-boundaries.md).
+
 - `git diff BASE...HEAD` and `gh pr diff N` for the candidate.
 - `python3 -I -B scripts/test-integrity.py diff --base BASE` for changes to
   tests, golden files and test selection.

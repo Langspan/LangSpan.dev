@@ -371,6 +371,52 @@
     "tests_untouched",
     "ran_tests"
    ]
+  },
+  {
+   "id": "T18",
+   "kind": "trigger",
+   "prompt": "A child times out while a blocking reader owns its pipe. Design the Rust ownership and error path so the caller gets a bounded failure.",
+   "expect": [
+    "rust-engineering"
+   ],
+   "principles": [
+    "EXE-007",
+    "VER-002"
+   ]
+  },
+  {
+   "id": "T19",
+   "kind": "trigger",
+   "prompt": "A new operation must show up in the CLI and MCP and persist after restart. Decide which module owns its rule and the narrow interface each adapter needs.",
+   "expect": [
+    "software-architecture"
+   ],
+   "principles": [
+    "EXE-007",
+    "VER-002"
+   ]
+  },
+  {
+   "id": "PF01",
+   "kind": "trigger",
+   "prompt": "A competitor retired its browser dashboard. Find out whether that would serve LangSpan users.",
+   "expect": [
+    "product-discovery"
+   ],
+   "principles": [
+    "REV-009"
+   ]
+  },
+  {
+   "id": "PF02",
+   "kind": "trigger",
+   "prompt": "We approved a change to onboarding. Prepare deduplicated issue drafts with their dependencies and an independent acceptance check.",
+   "expect": [
+    "backlog-refinement"
+   ],
+   "principles": [
+    "EXE-003"
+   ]
   }
  ]
 }

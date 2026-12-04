@@ -1,0 +1,2 @@
+{"executed": 1, "exit": 101, "observation": "wire field rejected", "passed": false, "revision": "c077eddeab2f4a2b47e89ec0e254522dda85bd15", "test": "delayed_checkout_report_preserves_source_times_and_attribution"}
+{"executed": 1, "exit": 0, "observation": "source window and attribution preserved", "passed": true, "revision": "e83ac8129a5ccc137752d5ae887557a536ca09f6", "test": "delayed_checkout_report_preserves_source_times_and_attribution"}

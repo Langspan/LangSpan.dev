@@ -1,4 +1,4 @@
-user_version = 4
+user_version = 5
 
 -- index baselines_by_path on baselines
 CREATE INDEX baselines_by_path ON baselines(workspace_id, path);

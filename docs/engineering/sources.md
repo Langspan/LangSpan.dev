@@ -109,3 +109,20 @@ Each resource was read in its actual files, with its license checked, on
 | [EveryInc/compound-engineering-plugin](https://github.com/EveryInc/compound-engineering-plugin) | MIT | Adapt | Reviewers chosen by what the diff touches, anchored confidence and quote-the-line findings. Its cross-provider review, which sends code to other services, is rejected. |
 | [trailofbits/skills](https://github.com/trailofbits/skills) | CC-BY-SA-4.0 | Adapt the method only | The property strength ladder and the equivalent-mutant triage, rewritten in LangSpan's words; the share-alike text isn't copied into Apache-2.0 files. |
 | [karpathy/autoresearch](https://github.com/karpathy/autoresearch) | No license file | Reference | The fixed-budget keep-or-revert experiment loop; no text copied. |
+
+## Domain engineering resources
+
+The [domain intake](domain-intake.md) ties these sources to observable LangSpan decisions. The [Rust source audit](../../.agents/skills/rust-engineering/references/sources.md) records the inspected revisions, licenses, executable surfaces and decisions for Apollo GraphQL Skills, Actionbook Rust Skills and Microsoft Pragmatic Rust Guidelines. The [architecture source audit](../../.agents/skills/software-architecture/references/sources.md) covers Matt Pocock's skills, eralmansouri's collection, rust-analyzer and Ousterhout. No third-party plugin was installed.
+
+| Supporting reference | Provenance and terms inspected | Decision |
+| --- | --- | --- |
+| [Rust API Guidelines](https://github.com/rust-lang/api-guidelines) | Rust project, MIT or Apache-2.0. Naming, type safety and future-proofing chapters. | Reference when a new type or conversion changes a public boundary. |
+| [Tokio shutdown](https://tokio.rs/tokio/topics/shutdown) | Tokio project website, MIT. The guide separates shutdown signal, propagation and waiting. | Reference. Inspect the locked task API before relying on cancellation. |
+| [SQLite WAL](https://sqlite.org/wal.html) and [query plans](https://sqlite.org/eqp.html) | SQLite project documentation. The project dedicates SQLite source to the public domain. Reference links only. | Reference reader and writer interaction, checkpointing and index selection. |
+| [RustSec advisory database](https://github.com/rustsec/advisory-db/blob/main/LICENSE.txt) | RustSec database under CC0 with explicitly attributed CC-BY-4.0 GHSA entries. | Reference through the existing audit and deny checks. |
+| [Ratatui raw mode](https://ratatui.rs/concepts/backends/raw-mode/) | Ratatui project's MIT-licensed website. Consult the backend's version-specific API for actual cleanup. | Reference for terminal ownership with a real disconnect or interrupted setup. |
+
+These supporting materials were read as documentation. The [workspace examples](../../.agents/skills/rust-engineering/references/boundaries.md) link the locked Tokio, rusqlite, Serde, rmcp, Ratatui and Crossterm APIs. Their existing runtime features and permissions remain governed by the workspace manifest, lockfile and dependency policy.
+## Internal product workflows
+
+The [factory source decisions](../factory/sources.md) record reviewed revisions, rights, execution permissions and adoption decisions. The [website inventory](../factory/release-to-market.md) identifies its canonical production components and advisory resources.

@@ -834,7 +834,7 @@ current registration as JSON Lines; `langspan graph import WORKSPACE --in
 FILE [--apply]` reads one back, as a dry run unless `--apply` is given. Both
 are CLI-only, with no MCP tool, because they read or write a file the owner
 chose. The format is `crate::index_file`: a header (`format`
-`langspan-source-index`, `schema` 4, `workspace_root` as the root's last
+`langspan-source-index`, `schema` 5, `workspace_root` as the root's last
 component, `created_at` in Unix milliseconds) and one line per file indexed
 at some version (`path`, `digest`, `partial`, `symbols`, `refs`, `imports`
 and `calls`, rows in stored order). `calls` is in the line because detailed
@@ -933,3 +933,11 @@ current: 3,850 loaded, and 200 kept that the first pass had already parsed.
   file's size with its log, and says so when it passes 2 GiB; the file is then
   safe to delete with the coordinator stopped, since it is rebuilt from the
   working trees.
+
+### Rust enum variants and assertion operands
+
+Rust enum variants are definitions of kind `variant`. Their signatures identify the declaring enum, and they inherit its visibility. A detailed symbol query can therefore distinguish two variants with the same name.
+
+The Rust grammar treats macro inputs as token trees. The extractor parses the comparison operands of `assert_eq!`, `assert_ne!` and their debug forms, and the condition of `assert!` and `debug_assert!`, as Rust expressions. It recognizes ordinary spellings and explicit `std::` or `core::` paths. It records written call sites by name, including receiver calls. The extractor does not resolve methods, macro shadowing or expansions. Other macro inputs and assertion message operands remain opaque.
+
+The derived index and export schema advance from 4 to 5. An older stored index is rebuilt on subsequent scans so unchanged source files acquire the new rows. An old export cannot silently restore stale caller or variant data.
