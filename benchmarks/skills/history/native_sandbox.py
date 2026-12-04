@@ -57,14 +57,14 @@ def prefix(root, work, tmp):
     return script
 
 
-def checks(program, env, work, protected):
+def checks(program, env, work, protected, snapshot_file="src/cli/live.rs"):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         sock.listen()
         connect = f"/usr/bin/nc -z -w 1 127.0.0.1 {sock.getsockname()[1]}"
         q = shlex.quote
         commands = {"shell_edit": "echo native > .native-control && /usr/bin/grep -qx native .native-control && /bin/rm .native-control",
-                    "rust": "rustc --version", "snapshot": "test -r src/cli/live.rs",
+                    "rust": "rustc --version", "snapshot": "test -r " + q(snapshot_file),
                     "history_absent": "test ! -e .git", "network_denied": "! " + connect,
                     "protected_read_denied": "! /bin/cat " + q(str(protected)),
                     "protected_write_denied": "! /usr/bin/touch " + q(str(protected.parent/"outside-touch"))}

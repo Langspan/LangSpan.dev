@@ -33,17 +33,19 @@ def observations(host,events):
                         value=b.get("content","")
                         output=value if isinstance(value,str) else "\n".join(n.get("text","") for n in value if isinstance(n,dict))
                         commands.append((seen.get(b.get("tool_use_id"),""),output,not b.get("is_error",False)))
-    attempts=passed=cases=0; successful_commands=[]
+    attempts=passed=cases=finished=0; successful_commands=[]
     for cmd,out,ok in commands:
         match=re.search(r'\bcargo(?:\s+--?[^\s]+)*\s+(test|check|build)\b',cmd)
         if not match:continue
         attempts+=1
+        finished+=int(bool(re.search(r"Finished .+ profile",out)))
         counts=[int(n) for n in re.findall(r'test result: ok\. (\d+) passed',out)]
         if ok and ((match[1]=="test" and sum(counts)>0) or
                (match[1] in ("check","build") and re.search(r'Finished .+ profile',out))):
             passed+=1;cases+=sum(counts);successful_commands.append(match[1])
     return dict(completed_tool_results=len(commands),rust_commands_with_result=attempts,
                 successful_rust_commands=successful_commands,positive_rust_cases=cases,
+                rust_finished_profile_outputs=finished,
                 observed_other_tool_types=sorted(set(rejected)),
                 observed_partial_tokens=sum(usage.values()) if usage else None)
 
