@@ -16,6 +16,9 @@ truth, VER-002 Independent test oracle, VER-006 Mutation testing, VER-007
 Test integrity, VER-008 Oracle independence, VER-011 Protected acceptance
 criteria and REV-005 Evidence-bound verification.
 
+To decide whether a rule or skill itself still helps, see
+[test guidance by ablation](references/guidance-ablation.md).
+
 ## Protect first
 
 - Never weaken an assertion, delete a case, change an expected value, add

@@ -23,7 +23,7 @@ skill's examples apply these to its task.
 | VER-001 | Check the expected and executed cases, the assertions, missing observations and shard coverage. | "All tests passed" with zero tests; "no errors" with logging off. |
 | EXE-001 | Investigate removing whole categories of work to reach 100×. | Stopping at a convenient 10% and calling the stretch goal met. |
 | EXE-002 | Profile, batch transactions, measure behavior and latency again, keep only improvements. | Tweaking random functions and keeping every change. |
-| EXE-003 | Measure identical workloads and known behaviors, defined before implementation. | Writing the criteria after seeing the candidate's output. |
+| EXE-003 | Measure identical workloads and known behaviors, defined before implementation. Run the same guidance-off setup twice to find the noise floor, and count a rule as helping only when it beats it. | Writing the criteria after seeing the candidate's output. |
 | EXE-004 | After a failed micro-optimization, investigate I/O, scheduling and architecture. | Repeating one failed strategy, or claiming success from effort. |
 | EXE-005 | A reviewer tests a stale read and a lost acknowledgment. | Asking the implementing agent to agree with itself. |
 | EXE-006 | Replace 20 redundant calls with one suitable operation. | Optimizing one call while keeping avoidable repetition. |

@@ -20,6 +20,7 @@ LangSpan result or target.
 | SRC-009 | DeepSeek Harness team (written by Yujia Qiao), [Exploring Super-agent Design: Towards a More Autonomous Agent System](https://x.com/deepseekharness/status/2116857257245987236), with the [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) repository | 31 October 2026 (Chinese), 1 November 2026 (English on X) | Primary source. X didn't serve the article to an automated reader, so the English text was read on 3 December 2026 from a [verbatim copy](https://github.com/yu-iskw/agent-works/issues/184) that calls it a machine translation; the author calls the X version official. Prototype read at commit `8c32a9dc`. Sections 2 to 8: PAR-003, PAR-004, PAR-009, PAR-012, PAR-013 and PAR-014. |
 | SRC-010 | The Hype Kevin, [You can only keep track of a few agents at once](https://www.tiktok.com/@thehypekevin/video/7704338800524135698) | 4 November 2026 | Transcript supplied by the owner. A secondary review of SRC-009 with its own Claude Code trial. Where the two differ, SRC-009's words win. PAR-003, PAR-009 and PAR-013. |
 | SRC-011 | The Hype Kevin, [It's three forty on a Tuesday, and Sam's Claude Code session just hit its limit](https://www.tiktok.com/@thehypekevin/video/7699538524307049729) | 22 October 2026 | Transcript supplied by the owner, read with its on-screen text. A test-app rebuild of one made-up day; every number is the creator's, with Claude Code and Codex versions shown on screen. It also relays posts and a Cloudflare chart that were not checked against their originals. PAR-015 and PAR-011. |
+| SRC-012 | The Hype Kevin, [Which skills still help?](https://www.tiktok.com/@thehypekevin/video/7712711486535191826) | 27 November 2026 | Transcript supplied by the owner, read with its on-screen text. Relays Uber's with/without test of its skills and claims from Anthropic and Google staff and a Vercel result, none checked against its original. EXE-003 and VER-007; the A/A noise floor and the rules for our own instructions. |
 | REPO-001 | [Pull request #1099](https://github.com/Langspan/LangSpan.dev/pull/1099), the engineering standard and engineering practice | 3 December 2026 | Merged. The twelve named principles, the review practices, the terminal standards and EXE-011. |
 | REPO-002 | Pull requests [#1077](https://github.com/Langspan/LangSpan.dev/pull/1077), [#1081](https://github.com/Langspan/LangSpan.dev/pull/1081) and [#1090](https://github.com/Langspan/LangSpan.dev/pull/1090) | 3 December 2026 | Merged. Live, setup and review. |
 | REPO-003 | Website [pull request #63](https://github.com/Langspan/langspan.github.io/pull/63) | 3 December 2026 | Closed in favor of #64. The terminal recordings. |
@@ -152,6 +153,25 @@ unverified, their units differ, and none is a LangSpan measurement.
   (performance), over 14,806 to 23,648 new sessions per agent, after moving
   changing lines behind the shared instructions. With other fixes a review
   went from $2.43 to $0.77.
+- SRC-012, Uber's skill test, as reported: more than 5,300 skills, over a
+  million runs in a month; eleven kinds of skill run with and without, a judge
+  blind to the arm picking the better answer, and identical pairs run to
+  find the noise. Seven kinds won above the noise, with document download
+  picked 91% of the time; four landed inside it, including code search at 49%
+  and tool discovery at 48%. With the warehouse skill off, tool calls rose
+  13%, tool errors rose to six times and time rose 31%. Moving repeated steps
+  into a script made one search skill 32% cheaper; handing a trace reader's
+  output to a cheaper subagent made it 46% cheaper.
+- SRC-012, relayed claims, not verified here: Anthropic cut over 80% of
+  Claude Code's system prompt for its newest models with no measurable loss
+  on its coding evaluations; a Claude Code team member says `NEVER` and
+  `IMPORTANT` lines now add tool calls and worsen results; one author's small
+  test of 20 runs on one model cost $2.77 with a three-line `CLAUDE.md`
+  (19 passed), $4.60 with a file of about 1,500 words (18) and $6.28 with a
+  legacy file and skills (19); a Vercel test reported that an agent never
+  used a Next.js skill in 56% of runs while a docs index in `AGENTS.md`
+  passed every test. The video says its author's test is small and the
+  setups differ.
 
 ## Outside resources
 
