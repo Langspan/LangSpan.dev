@@ -29,6 +29,7 @@ mod rename_hold;
 mod search_context;
 mod shell_hooks;
 mod shell_overwrite;
+pub(crate) mod swarm;
 mod tool_call;
 mod usage;
 mod wip_limit;
@@ -62,7 +63,10 @@ pub(crate) use push_route::PUSH_ROUTED;
 pub use reads::*;
 #[cfg(test)]
 use render::interface_change_text;
-pub use render::{BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing};
+pub use render::{
+    BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing,
+    render_swarm_brief,
+};
 #[cfg(test)]
 use render::{
     CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,

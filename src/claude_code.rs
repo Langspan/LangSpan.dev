@@ -41,6 +41,9 @@ struct HostEvent {
     error: Option<String>,
     /// Present when the event fired inside a subagent or in-process teammate.
     agent_id: Option<String>,
+    /// A Notification's kind, such as `permission_prompt` or `idle_prompt`;
+    /// its message text is never read.
+    notification_type: Option<String>,
 }
 
 fn unsupported(detail: impl Into<String>) -> Reply {
@@ -132,6 +135,22 @@ fn dispatch(
     }
     let event: HostEvent = serde_json::from_slice(&bytes)
         .map_err(|_| Reply::none("unknown", "malformed host event"))?;
+    // A swarm member's permission prompt or question waits on the owner.
+    // The report leaves the reply below as it is.
+    if let Some(host_session) = event.session_id.as_deref() {
+        let detail = match event.hook_event_name.as_str() {
+            "Notification" => event.notification_type.as_deref(),
+            _ => event.tool_name.as_deref(),
+        };
+        crate::hook::swarm::observe(
+            &config.state_dir,
+            SOURCE,
+            host_session,
+            event.agent_id.is_some(),
+            (&event.hook_event_name, detail),
+            deadline,
+        );
+    }
     let phase = match event.hook_event_name.as_str() {
         "PreToolUse" => Phase::Pre,
         "PostToolUse" => Phase::Post(ToolResult::Succeeded),

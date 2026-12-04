@@ -86,6 +86,66 @@ pub fn render_briefing(briefing: &langspan_core::Briefing) -> String {
     render_briefing_within(briefing, BRIEFING_LIMIT)
 }
 
+/// The room a start briefing keeps for a swarm member's brief: a lead's
+/// brief for four members with UUID session IDs and a 64-byte workspace ID
+/// fits it. Longer IDs are still shown whole.
+pub(crate) const SWARM_BRIEF_ROOM: usize = 1100;
+
+/// The brief every swarm member gets at its start
+/// ([ADR 0063](../../docs/adr/0063-start-a-crew-from-langspan.md) item 6):
+/// fixed text around the roster's IDs, `own` (the reader's session) and the
+/// workspace ID. Nothing a peer, an agent or the repository wrote is in it.
+pub fn render_swarm_brief(brief: &langspan_core::SwarmBrief, own: &str, workspace: &str) -> String {
+    let name = |id: &str| {
+        brief
+            .members
+            .iter()
+            .find(|m| m.session_id == id)
+            .map_or_else(|| clean(id, 128), |m| clean(&m.name, 128))
+    };
+    let me = name(own);
+    let mut text = if brief.is_lead {
+        format!(
+            "LangSpan swarm {}. You are {me} and you lead it.\n",
+            clean(&brief.swarm_id, 128)
+        )
+    } else {
+        format!(
+            "LangSpan swarm {}. You are {me}, a member; {} leads.\n",
+            clean(&brief.swarm_id, 128),
+            name(&brief.lead)
+        )
+    };
+    for member in &brief.members {
+        let role = match (member.lead, member.session_id == own) {
+            (true, true) => " (lead, you)",
+            (true, false) => " (lead)",
+            (false, true) => " (you)",
+            (false, false) => "",
+        };
+        text.push_str(&format!(
+            "- {}{role}: {}\n",
+            clean(&member.name, 128),
+            clean(&member.session_id, 128)
+        ));
+    }
+    text.push_str(&format!(
+        "Message a member with `langspan message {} \"TEXT\" --to SESSION`; without `--to` it goes to every session here. `langspan handoff {} \"TEXT\"` leaves a line for the next session that starts here.\n",
+        clean(workspace, 128),
+        clean(own, 128),
+    ));
+    text.push_str(&format!(
+        "Take the work until its checks pass. The swarm has at most {} agents, the lead included.\n",
+        brief.max_members
+    ));
+    text.push_str(if brief.is_lead {
+        "The owner gives you the task in your pane. Clear shared blockers before starting more agents. Add an agent only for ready, independent work. The swarm size is a maximum, not a target. Only you ask the owner a question for the swarm."
+    } else {
+        "When you are stuck or have a question, ask the lead. Only the lead asks the owner."
+    });
+    text
+}
+
 /// The share of the briefing cap an automatic check's results may take.
 pub(crate) const CHECKS_LIMIT: usize = 1200;
 const CHECK_LINE_LIMIT: usize = 300;

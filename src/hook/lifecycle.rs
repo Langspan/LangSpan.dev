@@ -93,10 +93,11 @@ pub fn lifecycle_event(
         Err(reply) => return Some(reply),
     };
     let (host_session, _) = enter_session(&config, source, host_session, None, deadline);
+    let prompted = matches!(kind, LifecycleKind::Prompt { .. });
     let event_id = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref())
-        .filter(|_| matches!(kind, LifecycleKind::Prompt { .. }))
+        .filter(|_| prompted)
         .map(str::to_owned);
-    Some(lifecycle(
+    let reply = lifecycle(
         source,
         &host_session,
         kind,
@@ -108,7 +109,18 @@ pub fn lifecycle_event(
         &config,
         deadline,
         BRIEFING_LIMIT,
-    ))
+    );
+    if prompted {
+        super::swarm::observe(
+            &config.state_dir,
+            source,
+            &host_session,
+            false,
+            (&event.hook_event_name, None),
+            deadline,
+        );
+    }
+    Some(reply)
 }
 
 /// What a submitted prompt contributes, within the settings of the workspace
@@ -309,6 +321,7 @@ fn lifecycle(
         }
         attach_wake(&step, &ids.session_id);
     }
+    let in_swarm = starting && super::swarm::attach(&step, source, &ids.session_id);
     let mut prompt_text = None;
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
@@ -355,7 +368,13 @@ fn lifecycle(
     // for it: it is cut to fit, or left out.
     let mut away_note = String::new();
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
-    let room = room.saturating_sub(id_room);
+    // A swarm member's brief comes first; the rest shares what is left.
+    let swarm_room = if in_swarm {
+        render::SWARM_BRIEF_ROOM
+    } else {
+        0
+    };
+    let room = room.saturating_sub(id_room + swarm_room);
     let since_section = starting
         .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
         .flatten();
@@ -446,7 +465,7 @@ fn lifecycle(
     // only if it fits the room, every in-flight line included. Otherwise it
     // waits for the next event. A delivered briefing that has grown since its preview is shown whole.
     let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
-    let preview = if room.saturating_add(id_room) >= BRIEFING_LIMIT {
+    let preview = if room.saturating_add(id_room + swarm_room) >= BRIEFING_LIMIT {
         None
     } else {
         match brief("brief-preview", false) {
@@ -504,6 +523,14 @@ fn lifecycle(
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = joined(since_section, context);
+    // The brief is fixed text around the roster's IDs: nothing a peer or
+    // the repository wrote is in it (ADR 0063 item 6).
+    let swarm_brief = (delivered.as_ref())
+        .and_then(|briefing| briefing.swarm.as_ref())
+        .filter(|_| in_swarm)
+        .map(|swarm| render::render_swarm_brief(swarm, &ids.session_id, &config.workspace_id));
+    let told_swarm = swarm_brief.is_some();
+    let context = joined(swarm_brief, context);
     let briefed = context.is_some();
     let context = joined(own_id, context);
     if let Some(delivered) = &delivered {
@@ -542,7 +569,7 @@ fn lifecycle(
     Reply {
         stdout,
         message_output: output.map_or_else(Vec::new, |guard| guard.placed(placed.as_ref())),
-        coverage: if deliver || told_since {
+        coverage: if deliver || told_since || told_swarm {
             "briefed"
         } else {
             "code_briefed"
@@ -851,6 +878,14 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
         let recorded = session.record_usage(&own, transcript.as_deref());
         reply.detail.push_str(&recorded);
     }
+    super::swarm::observe(
+        &config.state_dir,
+        source,
+        &own,
+        event.agent_id.is_some(),
+        (&event.hook_event_name, None),
+        deadline,
+    );
     reply
 }
 

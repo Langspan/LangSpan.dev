@@ -401,6 +401,7 @@ folders! {
     claude_code_2_1_330 => "claude-code-2.1.330",
     claude_code_2_1_331 => "claude-code-2.1.331",
     claude_code_2_1_332 => "claude-code-2.1.332",
+    claude_code_2_1_336_swarm => "claude-code-2.1.336-swarm",
     codex_0_171_0 => "codex-0.171.0",
     codex_0_172_0 => "codex-0.172.0",
     codex_2026_11_26 => "codex-2026-11-26",
