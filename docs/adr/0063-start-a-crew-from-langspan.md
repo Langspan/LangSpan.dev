@@ -1,9 +1,10 @@
-# ADR 0063: Start a crew of agents from LangSpan
+# ADR 0063: Start a swarm of agents from LangSpan
 
 **Status:** Proposed, 3 December 2026, from the owner's design review of
-the terminal interface. Revised 3 December 2026: crew sessions run
-interactively in terminal panes instead of headless, and four gaps from
-the engineering-knowledge review are added. Builds on
+the terminal interface. Revised 3 December 2026: swarm sessions run
+interactively in terminal panes instead of headless, four gaps from
+the engineering-knowledge review are added, "crew" becomes "swarm", and
+Ember replaces Inchy. Builds on
 [ADR 0009](0009-agent-messages-and-handoff.md) (messages and handoff),
 [ADR 0048](0048-push-a-message-into-an-open-session.md) (pushing a message
 into an open session),
@@ -11,7 +12,7 @@ into an open session),
 agents through fixed host command lines),
 [ADR 0054](0054-landing-gate-declared-in-the-repository.md) (landing) and
 [ADR 0040](0040-one-command-setup.md#terminal-setup-and-live) (the terminal
-interface). The crew launcher, its autonomy modes and its run view are
+interface). The swarm launcher, its autonomy modes and its run view are
 proposed.
 
 ## Context
@@ -31,7 +32,7 @@ This is how the owner works with several agents today:
 
 The coordination already works: messages, handoffs, admissions, held edits
 and landing. The labor is in steps 1–3: opening windows, getting every
-session registered and explaining the crew and how to work together, on
+session registered and explaining the swarm and how to work together, on
 every task. Step 5 means switching between terminals.
 
 An earlier draft of this record had LangSpan run a one-shot planner and
@@ -39,7 +40,7 @@ start one session per group of the plan. That made LangSpan the
 orchestrator, which it isn't meant to be: the owner wants the lead agent to
 plan, delegate and adapt as work proceeds.
 
-The first version of this record started every crew session headless.
+The first version of this record started every swarm session headless.
 Headless sessions can't ask the owner before a command, so the default
 mode had to refuse whatever the owner's own settings would ask about, and
 a separate Manual mode needed a permission-prompt adapter that was not yet
@@ -56,21 +57,21 @@ developers to give up a terminal they already use.
 
 ## Decision
 
-**LangSpan can assemble a crew: the owner picks the lead and the crew;
+**LangSpan can start a swarm: the owner picks the lead and the other agents;
 LangSpan opens each agent's own interactive interface in a terminal pane,
 registers and briefs every session, and shows the run beside them. The
 owner gives the lead the task in its pane. The agents plan and work the
-task through themselves. Starting a crew this way is the default path, not
+task through themselves. Starting a swarm this way is the default path, not
 the only one: agents started by hand are coordinated exactly as before.**
 
 1. **`langspan` is the front door.** Typing `langspan` opens the terminal
    interface, which is no longer called "Live". A machine not yet set up
    gets the setup guide first, then lands there. `langspan live` stays as
    an alias.
-2. **Enter starts a crew.** The start screen asks for the lead and the
-   crew (for example one more Claude Code and one Codex), how far the run
+2. **Enter starts a swarm.** The start screen asks for the lead and the
+   other agents (for example one more Claude Code and one Codex), how far the run
    goes and the autonomy mode. It remembers the last choice. Starting the
-   crew is the owner's approval; there is no plan review, because LangSpan
+   swarm is the owner's approval; there is no plan review, because LangSpan
    doesn't plan.
 3. **Each session runs interactively in its own pane.** LangSpan starts
    each agent's own terminal interface, not a headless mode, so the owner
@@ -82,38 +83,38 @@ the only one: agents started by hand are coordinated exactly as before.**
    - Outside tmux, LangSpan runs its own tmux server with its own
      configuration. It never reads or changes the owner's `.tmux.conf`,
      key bindings or server.
-   - Inside the owner's tmux, LangSpan opens the crew as a new window in
+   - Inside the owner's tmux, LangSpan opens the swarm as a new window in
      the owner's session, so tmux is never nested.
    - The layout is a control pane, which shows the run view, and one pane
-     per crew member.
-   - A crew requires tmux. Setup checks for it and shows the exact install
-     command for the platform. Starting a crew without tmux stops with that
-     command; there is no headless fallback for crews. `dispatch` stays
+     per agent in the swarm.
+   - A swarm requires tmux. Setup checks for it and shows the exact install
+     command for the platform. Starting a swarm without tmux stops with that
+     command; there is no headless fallback for swarms. `dispatch` stays
      headless ([ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)).
 5. **LangSpan registers and briefs every session before the owner types.**
-   Existing shared-checkout admission and commit rules apply. Crew
+   Existing shared-checkout admission and commit rules apply. Swarm
    membership grants no commit permission. Unattended Codex commits still
    require the separate workspace permission and ownership checks in
    [ADR 0062](0062-codex-worker-commit-permission.md). Each session is
-   registered as part of the crew before its first turn, and its output is
+   registered as part of the swarm before its first turn, and its output is
    recorded.
-6. **Every session gets the same brief:** who is on the crew and who
+6. **Every session gets the same brief:** who is in the swarm and who
    leads, how to reach each other (`langspan message --to`, `handoff`),
    how far to take the work and the run's limits. The brief is fixed text
    from LangSpan; nothing from a repository or another agent is added to
    it. The brief also tells the lead:
-   - to clear shared blockers before starting more workers;
-   - to add a worker only for ready, independent work;
-   - that the owner's crew size is a maximum, not a target.
+   - to clear shared blockers before starting more agents;
+   - to add an agent only for ready, independent work;
+   - that the owner's swarm size is a maximum, not a target.
 7. **The owner gives the lead the task in the lead's pane,** as today,
    with the agent's own features (paste, attachments, mentions). LangSpan
    records the task from that session.
-8. **The crew works the task through.** The sessions message each other,
+8. **The swarm works the task through.** The sessions message each other,
    split the work and hand it over as they do today. Only the lead starts
    more sessions, so delegation can't recurse. Each new session opens as a
-   new pane, up to the cap set in onboarding (4 by default). Closing a
-   worker's pane removes that agent from the crew, and LangSpan tells the
-   lead. A worker that is stuck or has a question asks the lead; only the
+   new pane, up to the cap set in onboarding (4 by default). Closing an
+   agent's pane removes that agent from the swarm, and LangSpan tells the
+   lead. An agent that is stuck or has a question asks the lead; only the
    lead raises a question to the owner. A wait on another session's held
    edit is time-bounded, and the lead is told when it expires.
 9. **A task ledger tracks the work.** The coordinator records each piece of
@@ -127,16 +128,16 @@ the only one: agents started by hand are coordinated exactly as before.**
     one key moves focus to that pane. The run view also shows each
     session's lane and current work, the messages between them, held edits
     and how far the run has got. The owner can message any session or the
-    whole crew, pause or stop the run.
-11. **A crew outlives its terminal window.** Closing the terminal detaches
-    from the crew; the sessions keep working, and `langspan` reattaches.
+    whole swarm, pause or stop the run.
+11. **A swarm outlives its terminal window.** Closing the terminal detaches
+    from the swarm; the sessions keep working, and `langspan` reattaches.
     When a run ends, its panes stay open for review until the owner closes
-    them. Stop ends every agent process in the crew. This replaces, for
-    crews, the rule that the terminal interface exits when its terminal
+    them. Stop ends every agent process in the swarm. This replaces, for
+    swarms, the rule that the terminal interface exits when its terminal
     closes.
 12. **Sessions started by hand stay first-class.** They show in the
     control pane as outside participants: coordinated and messageable, but
-    not crew members. Adding a running session to a crew is deferred.
+    not part of the swarm. Adding a running session to a swarm is deferred.
 13. **How far a run goes is chosen per run, and remembered:** when its
     checks pass; landed on the integration branch through LangSpan's gate;
     through to production by the repository's own CI/CD, which LangSpan
@@ -149,10 +150,10 @@ the only one: agents started by hand are coordinated exactly as before.**
     owner chose production. Required human approvals and branch
     protections still apply. A backlog run ends when its scoped queue is
     empty or a limit is reached.
-14. **A crew can't approve its own checks.** If a run changed protected
+14. **A swarm can't approve its own checks.** If a run changed protected
     tests or check configuration, it stops at an open pull request for
     review, whatever was chosen in item 13. The merge gate runs the checks
-    from the base revision, not the versions the crew edited.
+    from the base revision, not the versions the swarm edited.
 15. **Two autonomy modes, chosen in onboarding and changeable per run:**
     - *Your settings* (the default): each session runs on the owner's own
       harness settings and allowlists, never bypass. A command those
@@ -160,7 +161,7 @@ the only one: agents started by hand are coordinated exactly as before.**
       and the control pane flags it (item 10). A long run waits at the
       prompt; the time spent waiting counts against the run's time limit.
     - *Fully autonomous*: sessions run in the host's bypass mode, so
-      nothing asks. ADR 0059 refuses bypass for `dispatch`; for crews it is
+      nothing asks. ADR 0059 refuses bypass for `dispatch`; for swarms it is
       allowed only when the owner chooses this mode, and the start screen
       says so.
 
@@ -174,36 +175,53 @@ the only one: agents started by hand are coordinated exactly as before.**
 17. **Every run ends with a report:** what was accepted, what is still
     open, cost, time, sessions, and why the run stopped. The report feeds
     the Value tab's cost per accepted change.
-18. **Each agent is offered for a crew only after it passes its own
-    acceptance evidence** (below). Until then it is not in the crew picker.
-19. **Crews run on macOS, Linux and WSL.** On native Windows, sessions are
+18. **Each agent is offered for a swarm only after it passes its own
+    acceptance evidence** (below). Until then it is not in the swarm picker.
+19. **Swarms run on macOS, Linux and WSL.** On native Windows, sessions are
     started by hand, as today, because tmux is not native there
     ([ADR 0055](0055-windows.md)).
-20. **Inchy, the character, carries the run's state.** Inchy replaces
-    Weft from the first version of this record and is also LangSpan's logo.
-    - Inchy is a coral pixel caterpillar. Its head is the lead and carries
-      a signal light; each segment is a worker, in shades of coral. Crew
-      size and run state show at a glance.
-    - The light is gray while resting, amber while the crew assembles, red
-      when the run stops for the owner, and green while working and when a
-      piece ships. A word in the interface always accompanies the color.
+20. **Ember, the character, carries the run's state.** Ember replaces
+    Weft and Inchy from earlier versions of this record and is also
+    LangSpan's logo.
+    - Ember is a deep-red pixel ant in flat blocks: one block body with a
+      waist, bar eyes, six stub legs and two antennae whose tips are the
+      status light. A side view walks, carries and builds the bridge. Ants
+      coordinate through traces left for others to read, which is
+      LangSpan's job, and a swarm of ants linking into a bridge is a span.
+    - Ember's colour is deep red, kept apart from the rest of the brand
+      palette. It is not Claude's orange, and Ember is not called a fire ant.
+    - The tips are dim while resting, amber while the swarm forms, teal
+      while working and when a piece ships, and amber with a raised sign
+      when the run waits on the owner. Red is never the only signal, and a
+      word in the interface always accompanies the colour.
     - It appears on the entry and home screens and as a small presence in a
-      corner of the run view. It moves while work moves and stops, turned
-      red, when a pane waits on the owner. It never covers the lanes.
-    - It has some personality (a blink, a hop when a piece ships), and it
-      never speaks; words stay in the interface text beside it.
+      corner of the run view. It moves while work moves and stops when a
+      pane waits on the owner. It never covers the lanes.
+    - It has some personality (a blink, a hop when a piece ships, the
+      bridge when a swarm forms), and it never speaks; words stay in the
+      interface text beside it.
     - `LANGSPAN_NO_ANIMATION` and reduced-motion output keep every pose
-      still.
-    - The head alone is the small mark, for example the favicon. On the
-      website, Inchy appears where the product appears (recordings, docs
-      and setup), not in the homepage's first screen.
+      still, and terminals without colour show the state in words.
+    - The front view at 16 px is the small mark, for example the favicon.
+      On the website, Ember appears where the product appears (recordings,
+      docs and setup), not in the homepage's first screen.
+    - Before Ember ships as the brand mark, the name and mark are checked
+      for trademarks and seen beside Claude Code's own mascot in a real
+      terminal.
+21. **Words people already use.** The interface and docs say *harness*
+    for the tool that runs an agent (Claude Code, Codex, Cursor,
+    Antigravity), *agent* for one running instance, *swarm* for the agents
+    started together on one task, and *lead* for the agent given the task.
+    They do not call LangSpan an orchestrator (the lead orchestrates;
+    LangSpan coordinates) or a hive mind (each agent keeps its own harness
+    and context).
 
 ### In slices
 
 1. `langspan` opens the terminal interface; the "Live" name goes;
    `langspan live` stays as an alias.
-2. Crew start in tmux panes with Claude Code only: the start screen,
-   registration and the brief, `langspan crew start --lead HOST
+2. Swarm start in tmux panes with Claude Code only: the start screen,
+   registration and the brief, `langspan swarm start --lead HOST
    [--with HOST,...]` for use without the interface, the control pane, the
    waiting-pane flag and the jump key, and the task ledger.
 3. The lead adds panes up to the cap, closing a pane removes its session,
@@ -212,58 +230,58 @@ the only one: agents started by hand are coordinated exactly as before.**
    evidence.
 5. How far a run goes (land, production, backlog), the protected-check
    rule, the autonomy modes, the limits and the final report.
-6. Inchy in the terminal, then as the logo on the website and in docs.
+6. Ember in the terminal, then as the logo on the website and in docs.
 
 ## Consequences
 
 - Starting agents from the interface adds a trust boundary. Before
-  enabling it, document who may start a crew, permitted brief content,
+  enabling it, document who may start a swarm, permitted brief content,
   session permissions, the tmux server LangSpan runs and the limits that
   stop it in the threat model.
-- Crews depend on tmux. An owner without it installs it once, and native
-  Windows has no crews.
+- Swarms depend on tmux. An owner without it installs it once, and native
+  Windows has no swarms.
 - Interactive sessions let the owner answer each agent's own permission
   prompts, so the default mode no longer refuses what the owner's settings
   would ask about. The cost is that an unattended run in that mode stops at
   the first prompt until the owner answers or its time limit is reached.
 - Fully autonomous is an explicit, visible choice that relaxes ADR 0059's
-  refusal of bypass for crews only.
-- A crew can merge to the default branch without the owner reviewing the
+  refusal of bypass for swarms only.
+- A swarm can merge to the default branch without the owner reviewing the
   pull request when the run is set to production. That is the owner's
   choice per run, and the repository's branch protection still applies.
   Item 14 stops a run that changed its own checks before it can merge.
-- The quality of a run is the quality of the lead and the crew. LangSpan's
+- The quality of a run is the quality of the lead and the other agents. LangSpan's
   part is the same as for sessions started by hand: briefings, held edits,
   messages and the landing gate.
-- Positioning holds: LangSpan coordinates the agents people run; a crew is
+- Positioning holds: LangSpan coordinates the agents people run; a swarm is
   one way to start them. [Positioning](../positioning.md) says so.
 - A spend bound needs accounting for every running session. Before offering
   a hard bound, demonstrate enforcement across concurrent sessions, missing
   usage reports and in-flight work. Report partial measurements as partial.
-- Inchy replaces the pixel logo as the brand mark, which changes the
+- Ember replaces the pixel logo as the brand mark, which changes the
   website, favicon, docs and the setup glint ([ADR 0040](0040-one-command-setup.md#terminal-setup-and-live)).
 
 ## Acceptance evidence
 
 - For each agent before it is offered (item 18): in a fresh checkout,
   capture the real agent opened in a tmux pane joining the run, receiving
-  the brief, exchanging a message with another crew member, and stopping.
+  the brief, exchanging a message with another agent in the swarm, and stopping.
   Show which operations each host actually performed.
 - Capture a permission prompt in a pane that the owner answers, and one
   that waits while the control pane flags it and the jump key reaches it.
 - Exercise the selected authority and stopping limits. Include a revoked
-  worker permission, a full crew, a red integration branch, a run that
+  worker permission, a full swarm, a red integration branch, a run that
   changed a protected test stopping at a pull request, and a production run
   waiting for required human review.
-- Show detach and reattach with the crew still working, inside and outside
+- Show detach and reattach with the swarm still working, inside and outside
   the owner's own tmux, with the owner's tmux configuration unchanged.
-- Record a real terminal run before describing crew startup as available.
+- Record a real terminal run before describing swarm startup as available.
   Include a keyboard-only path and reduced-motion output.
 
 ## Revisit when
 
-- Owners want crews without a lead, as peers on a shared task.
-- Owners ask to add a session started by hand to a running crew.
-- Owners on native Windows ask for crews.
-- A crew's results can be compared with hand-started sessions on the
+- Owners want swarms without a lead, as peers on a shared task.
+- Owners ask to add a session started by hand to a running swarm.
+- Owners on native Windows ask for swarms.
+- A swarm's results can be compared with hand-started sessions on the
   mission's measures (repair, relay, review effort).
