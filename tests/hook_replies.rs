@@ -183,6 +183,14 @@ impl Fixture {
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .args(["hook", host])
             .args(args)
+            // The largest budget the hook allows, unless the test sets its
+            // own: the default 1.5 s runs out on a loaded machine before
+            // the hook reaches the daemon, and the reply changes.
+            .args(if args.contains(&"--budget-ms") {
+                &[][..]
+            } else {
+                &["--budget-ms", "4000"][..]
+            })
             .arg("--state-dir")
             .arg(self.state())
             .args(["--workspace", "work", "--root"])

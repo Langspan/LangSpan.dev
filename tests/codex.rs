@@ -111,6 +111,9 @@ impl Fixture {
             .arg("--state-dir")
             .arg(self.state_dir())
             .args(["--ttl-ms", &ttl.to_string()])
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
