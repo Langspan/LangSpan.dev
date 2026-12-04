@@ -18,27 +18,6 @@ concurrency:
   group: content-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  main-source:
-    name: Main PR source
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions: {}
-    steps:
-      - name: Check the pull request's source repository and branch
-        shell: bash
-        env:
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_BRANCH: ${{ github.head_ref }}
-        run: |
-          if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
-            case "$HEAD_BRANCH" in
-              trunk|release-please--branches--main--components--langspan) exit 0 ;;
-            esac
-            if [[ "$HEAD_BRANCH" =~ ^promote/[0-9a-f]{12}$ ]]; then exit 0; fi
-          fi
-          echo "Land work on trunk with langspan land. Only promotion and release branches target main." >&2
-          exit 1
   # The job name is the check name a ruleset requires: keep it stable.
   content:
     name: Content

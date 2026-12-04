@@ -719,11 +719,7 @@ the CLI and, through `langspan_integrate_check` and `langspan_land`, from an
 agent over MCP. Both interfaces run the same operations in `src/landing.rs`, in
 the calling process.
 
-For this repository, the `Main PR source` check reads the head repository
-and branch as data and needs no token permissions. A fork can choose the
-same branch name, so both fields must match. A writer in the repository
-can create a matching name. The check establishes branch origin only.
-On pushes to `main`, the trunk sync report runs code from the pushed
+For this repository, on pushes to `main`, the trunk sync report runs code from the pushed
 commit with `contents: read` and `issues: write`. Git computes conflicts
 in the object database. The reporter quotes path bytes for display in an
 indented code block and caps the issue body. The release app credential

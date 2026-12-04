@@ -168,13 +168,9 @@ checks the snapshot. The only other pull request to `main` is the
 release-please pull request. Its merge tags and publishes the release.
 See [the landing configuration](../.langspan/land.json) and [Releases](#releases).
 
-The `Main PR source` check accepts only this repository's `trunk`,
-`promote/COMMIT` (12 lowercase hex digits), or
-`release-please--branches--main--components--langspan`. We recommend
-requiring this check on `main` once the owner has reviewed its runs.
 The release workflow's fallback for missing fixtures still opens a
-`release-fixtures/TAG` pull request to `main`. The check flags that
-branch too. Land its fixture commit on `trunk` and promote the fix.
+`release-fixtures/TAG` pull request to `main`. Land its fixture commit on
+`trunk` and promote the fix.
 The current ruleset requires three checks in GitHub's merge queue.
 See [desired settings](../.github/desired-settings.json).
 

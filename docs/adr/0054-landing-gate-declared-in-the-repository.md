@@ -291,10 +291,12 @@ a snapshot promotion does, already passed that gate and is pushed without it.
 
 3 December 2026. Feature pull requests went straight to `main`, bypassing
 the landing gate, and landed work on `trunk` fell behind releases. All
-work in this repository lands on `trunk`. CI checks that a pull request
-to `main` comes from the repository's integration branch, a promotion
-snapshot or the release-please branch. The owner decides whether to
-require the check in the ruleset.
+work in this repository lands on `trunk`; AGENTS.md states the flow.
+
+4 December 2026, owner decision: no CI check on a pull request's source
+branch. Unless required, it only marked a pull request red; the cause was
+agents not knowing the flow, which AGENTS.md now states, and the report
+below shows any drift. Revisit if pull requests bypass `trunk` again.
 
 On each push to `main`, CI reports outstanding merge-back work in an
 issue, including conflicting paths. The release app has authority for
