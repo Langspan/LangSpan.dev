@@ -92,30 +92,34 @@ def replay(task, patch_path, expected_sha, temp_parent=None, observations_per_bi
         if not binary:
             result["reason"] = "build_failed"
             return result
-        wrapper = scoped_launcher(binary, work, scratch, area)
-        if task == "terminal":
-            previous_tmp = tempfile.tempdir
-            attempts = []
-            try:
-                tempfile.tempdir = str(scratch)
-                for _ in range(observations_per_binary):
-                    attempts.append([terminal_probe.run(wrapper, action) for action in ("hangup", "quit")])
-            finally:
-                tempfile.tempdir = previous_tmp
-            result["probe_attempts"] = attempts
-            # Score only the first attempt. Extra observations expose run-to-run sensitivity.
-            observations = attempts[0]
-            if all("exit_code" in r for r in observations):
-                result["grade"] = all(r["passed"] for r in observations)
-        else:
-            try:
-                observations = status_probe.observe([str(wrapper)])
-            except (RuntimeError, ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired):
-                result["reason"] = "missing_status_observation"
-                return result
-            result["grade"] = observations["passed"]
-        result["observations"] = observations
-        return result
+        # Darwin's UNIX socket pathname storage is only 104 bytes. A long build
+        # location previously made the editor fail to reach its first frame.
+        with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="ls-r-") as runtime_dir:
+            runtime = Path(runtime_dir)
+            wrapper = scoped_launcher(binary, work, runtime, area)
+            if task == "terminal":
+                previous_tmp = tempfile.tempdir
+                attempts = []
+                try:
+                    tempfile.tempdir = str(runtime)
+                    for _ in range(observations_per_binary):
+                        attempts.append([terminal_probe.run(wrapper, action) for action in ("hangup", "quit")])
+                finally:
+                    tempfile.tempdir = previous_tmp
+                result["probe_attempts"] = attempts
+                # Score only the first attempt. Extra observations expose run-to-run sensitivity.
+                observations = attempts[0]
+                if all("exit_code" in r for r in observations):
+                    result["grade"] = all(r["passed"] for r in observations)
+            else:
+                try:
+                    observations = status_probe.observe([str(wrapper)])
+                except (RuntimeError, ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired):
+                    result["reason"] = "missing_status_observation"
+                    return result
+                result["grade"] = observations["passed"]
+            result["observations"] = observations
+            return result
 
 
 if __name__ == "__main__":
