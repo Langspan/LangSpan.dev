@@ -40,6 +40,21 @@ The older fast-gate plan's “newest tip covers every landing” and “restart 
 
 Keep ADR 0007's tree binding, bounded turn renewal, non-forced push and moved-base retries. Keep ADR 0026's owned-hunk commit, ADR 0030's after-edit feedback and ADR 0046's shared workspace and explicit isolation exceptions. ADR 0031's SemVer, native archives, draft, provenance, installation check and withdrawal address properties a source test cannot check. Keep ADR 0055's Windows lane and ADR 0058's fixtures before merge, bounded release-app authority and tag recheck. ADRs 0047, 0059 and 0063 govern choosing and dispatching agent work. The landing queue orders submitted work only. The parallel 4 December shared-checkout work already records the merge choice in 0054. This status amendment also covers the older branch text. (REV-005, EXE-007, ORG-016, PAR-003.)
 
+## Promotion cutover
+
+The client reads the red report and the full push run, disables outstanding
+auto-merge requests, and requires local full proof for the snapshot and its
+current base. Its follower retries held work. The owner directs the repair
+and closes the report after the repaired run passes.
+
+The enrolled client currently holds even a green final merge. Cutover needs
+a merge authority that orders a red transition
+against a merge already in flight. The acceptance drill opens the red report
+after the last client read, moves each parent in turn, and observes the
+server’s refusal. Run the repair and verify that the follower delivers it to
+main. Once that mechanism is in service it owns the hold and its release.
+The owner no longer monitors promotion or cancels auto-merge by hand.
+
 ## Consequences and revisit
 
 An unselected failure can briefly reach trunk. A stopped line, a selection escape and a failed release installation each produce a receipt, a repair owner and a regression case. Main must wait if a required runner, reproducible full result or safe atomic merge is unavailable. At twelve agents we may need more verifier service capacity or smaller fixture costs. Apply admission backpressure until the backlog drains. (SYS-001, EXE-012, ORG-015.)

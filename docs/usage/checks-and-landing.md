@@ -213,14 +213,30 @@ Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
 Point `LANGSPAN_GATE_TARGET_DIR` at a persistent build directory outside
 the checkout to keep the build warm.
 
+The landing runs this repository’s gate from a separate checkout of the fetched
+base. Its scripts resolve delegated checkers beside themselves. Their working
+directory contains the candidate. The check record names both trees.
+
 Every push to `trunk` starts the full Linux lane on GitHub. A failed run
-opens or updates one issue labelled `trunk-red` with the commit, run and
-reported test failures. Hold landings and promotion while that issue is
-open. The owner decides the revert, lands it through Tier 1 and closes the
-issue after Tier 2 passes on the repaired tip. Check any outstanding
-auto-merge request during the hold. The CLI guard is tracked in
-[#1269](https://github.com/Langspan/LangSpan.dev/issues/1269).
-Promotion pull requests still run the full suite before merge.
+opens or updates one issue labelled `trunk-red`. The owner chooses a repair
+or revert and closes the issue after the repaired postsubmit passes.
+
+Repositories opt into promotion checks with `.langspan/promotion.json`,
+alongside the version 1 landing configuration. It identifies the push workflow,
+its policy files and required jobs, and the platform and command for independent
+full verification. Promotion reads the verifier from the candidate’s first
+parent, or from the default branch when bootstrapping. It runs the local command
+in a detached checkout and stores the result under `STATE_DIR/promotion-proof/`.
+Its Cargo target in that directory is exclusive to the full verifier.
+A change of parent, tree or verifier requires fresh evidence.
+
+In this mode `promote` disarms outstanding promotion auto-merges. An open
+issue, a missing full result or an unreadable response holds promotion. The
+follower records the reason in `last-hold` beside its log and checks again.
+After repair, closure and full verification it resumes snapshot publication.
+The enrolled client currently stops before requesting the final merge, including
+when all checks pass. Enabling it requires the server change and race drill in
+ADR 0065. Removing the policy file from an enrolled branch keeps promotion held.
 
 | Key | Meaning |
 | --- | --- |
@@ -440,6 +456,9 @@ content or change-versus-delete conflict, the integration branch's version
 wins. A rename conflict that Git cannot settle leaves both branches alone.
 The command reports the paths for review. A busy turn or a red promotion line
 defers this merge until a later run. Local edits stay in the checkout.
+
+For repositories without the separate promotion policy, the options behave as follows.
+The enrolled follower instead retries holds and stops before final merge as described above.
 
 | Option | Effect | Exit |
 | --- | --- | --- |

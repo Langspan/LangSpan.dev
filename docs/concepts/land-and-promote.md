@@ -93,7 +93,8 @@ attempts.
 ## Promote the integration branch
 
 `langspan promote` opens or updates the one pull request from the integration
-branch to the default branch, using your signed-in `gh`. With `--merge`, it
+branch to the default branch, using your signed-in `gh`. In repositories
+without the separate promotion policy, `--merge`
 asks GitHub to merge once every check the default branch requires has
 passed on that commit. The default
 branch's own rules, such as reviews, still apply.
@@ -141,6 +142,13 @@ The hold lifts when `promote` finds every check passed on a later head. The
 [live dashboard](../usage/the-live-dashboard.md) shows a held landing in its
 session's lane. For options, exit codes and examples, see
 [checks and landing](../usage/checks-and-landing.md#promote-the-integration-branch-with-one-pull-request).
+
+With `.langspan/promotion.json`, GitHub’s trunk postsubmit and independent
+full verification also govern promotion. The follower disables outstanding
+auto-merges, records a red or unreadable result, and waits through the repair.
+Closing the issue and passing full verification on the repaired tip lets the
+follower resume snapshot publication. Final merge remains held pending the
+server-side cutover in [ADR 0065](../adr/0065-delivery-pipeline.md#promotion-cutover).
 
 ## Limits
 

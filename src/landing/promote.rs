@@ -32,8 +32,10 @@
 //! the commit onto the integration branch. A batch over the repository's
 //! `max_batch` warns the person.
 
+pub(super) mod admission;
 mod diagnostic;
 mod merge_back_gate;
+mod postsubmit;
 mod reconcile;
 pub(super) mod repair;
 mod squash_base;
@@ -312,6 +314,7 @@ struct Check {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Open {
+    is_cross_repository: Option<bool>,
     number: u64,
     url: String,
     title: String,
@@ -371,6 +374,8 @@ struct Pull<'a> {
     into: &'a str,
     title: &'a str,
     body: &'a str,
+    admission: Option<&'a admission::Admission<'a>>,
+    main: &'a str,
 }
 
 impl Pull<'_> {
@@ -406,9 +411,11 @@ fn open_pull(
     push: bool,
     deadline: Instant,
 ) -> Result<String, crate::Error> {
+    pull.verify(head)?;
     if push && !integrate::push(root, remote, branch, head, deadline)? {
         return Err(format!("git push of {branch} was refused; nothing was opened").into());
     }
+    pull.verify(head)?;
     let args = [
         "pr",
         "create",
@@ -441,7 +448,7 @@ fn opened(
     merge: bool,
     deadline: Instant,
 ) -> Result<Promoted, crate::Error> {
-    let required = merge
+    let required = (merge && pull.admission.is_none())
         .then(|| required_checks(pull.gh, pull.repository, pull.into, deadline))
         .flatten()
         .filter(|names| !names.is_empty());
@@ -471,7 +478,7 @@ fn open_snapshot(
     into: &str,
     deadline: Instant,
 ) -> Result<Option<Open>, crate::Error> {
-    let fields = "number,url,title,body,headRefOid,headRefName,mergeable,statusCheckRollup";
+    let fields = "number,url,title,body,headRefOid,headRefName,isCrossRepository,mergeable,statusCheckRollup";
     let args = [
         "pr", "list", "-R", repository, "--base", into, "--state", "open", "--json", fields, "-L",
         "50",
@@ -948,6 +955,7 @@ fn merge_back(
     onto: &str,
     into: &str,
     github: (&Path, &str),
+    admission: Option<&admission::Admission<'_>>,
 ) -> Option<MergedBack> {
     let not_now = |reason: String| Some(MergedBack::NotNow { reason });
     let deadline = Instant::now() + BUDGET;
@@ -1067,6 +1075,9 @@ fn merge_back(
                 return Ok(Some(MergedBack::GateFailed { commit, main, log }));
             }
             let deadline = Instant::now() + BUDGET;
+            if let Some(a) = admission {
+                a.guard(Some(&tip), Some(&main), false)?;
+            }
             if !integrate::push(root, remote, onto, &commit, deadline)? {
                 return Ok(Some(MergedBack::NotNow {
                     reason: format!(
@@ -1160,12 +1171,15 @@ pub fn promote(
     let config = gate::read(root, "HEAD", deadline)?;
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
     let (into, repository, gh) = destination(root, remote, onto, deadline)?;
-    let merged_back = (!dry_run)
-        .then(|| merge_back(state_dir, root, remote, onto, &into, (&gh, &repository)))
-        .flatten();
+    let (guard, merged_back) =
+        admission::prepare(state_dir, root, &config, (&gh, &repository, &into), dry_run)?;
+    let admission = guard.as_ref();
     let deadline = Instant::now() + BUDGET;
     let tip = integrate::remote_tip(root, remote, onto, deadline)?;
     let main = integrate::remote_tip(root, remote, &into, deadline)?;
+    if let Some(a) = admission {
+        a.guard(Some(&tip), Some(&main), false)?;
+    }
     let merged: Vec<Merged> = list_pulls(
         &gh,
         &repository,
@@ -1185,6 +1199,7 @@ pub fn promote(
         &main,
         &merged,
         &config,
+        admission,
         dry_run,
         deadline,
     )? {
@@ -1198,7 +1213,7 @@ pub fn promote(
             return repair::suppressed_promotion(
                 root,
                 &config,
-                into,
+                into.clone(),
                 &main,
                 merged,
                 merged_back,
@@ -1243,6 +1258,10 @@ pub fn promote(
             deadline,
         );
     }
+    if let Some(a) = admission {
+        a.guard(Some(&head), Some(&main), true)?;
+    }
+    let deadline = Instant::now() + BUDGET;
     let (title, body) = text(
         onto,
         &into,
@@ -1263,6 +1282,8 @@ pub fn promote(
         into: &into,
         title: &title,
         body: &body,
+        admission,
+        main: &main,
     };
     let repair_ctx = repair::Context {
         state_dir,
@@ -1393,11 +1414,28 @@ fn update_open(
     let head = promotion.head.as_str();
     let url = shown(&open.url);
     let number = open.number.to_string();
+    if pull.admission.is_some() && open.head_ref_oid != head {
+        return Ok(Promotion {
+            result: Promoted::HeadNotCurrent {
+                url,
+                pull_request_head: shown(&open.head_ref_oid),
+            },
+            ..promotion
+        });
+    }
+    pull.verify(head)?;
     let changed = pull.update(open, &number, deadline)?;
     let (names, failed, required) =
         verdict(gh, repository, into, &open.status_check_rollup, deadline);
     let required_read = required.is_some();
-    let decided = open.head_ref_oid == head && (failed || names.is_empty());
+    let green = if pull.admission.is_some() {
+        required
+            .as_ref()
+            .is_some_and(|r| admission::required_passed(r, &open.status_check_rollup))
+    } else {
+        names.is_empty()
+    };
+    let decided = open.head_ref_oid == head && (failed || green);
     let line = decided.then(|| record_line(state_dir, root, head, failed, deadline));
     let repair = if decided && failed {
         repair::record_failure(repair_ctx, open, required.as_ref())?
@@ -1428,6 +1466,9 @@ fn update_open(
     if failed {
         return Ok(done(Promoted::ChecksFailed { url, checks: names }));
     }
+    if let Some(a) = pull.admission {
+        return Err(a.await_server(green).into());
+    }
     let auto = !names.is_empty();
     if auto && !required_read {
         return Ok(done(Promoted::ChecksPending { url, checks: names }));
@@ -1444,6 +1485,7 @@ fn update_open(
         &promotion.onto,
         into,
         (gh, repository),
+        pull.admission,
     )
     .or_else(|| promotion.merged_back.clone());
     Ok(Promotion {

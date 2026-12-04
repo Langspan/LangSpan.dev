@@ -12,11 +12,13 @@ gate in `.langspan/land.json`. A separate `integrate check` is unnecessary.
 Read the landing result to confirm what reached the remote.
 
 In the LangSpan project, Tier 1 has 60 seconds to check the combined tree.
-GitHub runs the full Linux suite after each push to `trunk`. If a
-`trunk-red` issue opens, pause landings and promotion. Read the failing run,
-take the owner's revert through the gate, and close the issue after a green
-postsubmit on the repaired tip. Check for an outstanding promotion with
-auto-merge enabled while the line is held.
+GitHub runs the full Linux suite after each push to `trunk`. The follower
+disarms outstanding auto-merges and holds promotion on a `trunk-red` issue,
+a failed postsubmit or unreadable state. Read the reason in `last-hold`
+beside the follower log. Land the owner-authorized repair through the gate.
+After a green repaired run and issue closure the follower verifies the exact
+tree and resumes snapshot publication. Final merge awaits the server-side
+cutover in ADR 0065.
 
 Let one queue advance each batch. Pause new landings during coordinator
 recovery and inspect the queue before resuming. Save the gate log named in

@@ -131,7 +131,22 @@ fn directory(state_dir: &Path, root: &Path) -> PathBuf {
 pub fn follow(state_dir: &Path, root: &Path) -> Result<Followed, crate::Error> {
     follow_with(
         &directory(state_dir, root),
-        || promote::promote(state_dir, root, true, false),
+        || {
+            promote::promote(state_dir, root, true, false).map_err(|error| {
+                if error.is::<promote::admission::Held>()
+                    || !promote::admission::enrolled(
+                        root,
+                        "HEAD",
+                        Instant::now() + super::GIT_BUDGET,
+                    )
+                    .unwrap_or(true)
+                {
+                    error
+                } else {
+                    promote::admission::Held(error.to_string()).into()
+                }
+            })
+        },
         std::thread::sleep,
     )
 }
@@ -155,13 +170,19 @@ pub(crate) fn follow_with(
             failed: false,
         });
     }
-    let started = Instant::now();
+    let mut started = Instant::now();
     let mut runs = Vec::new();
     loop {
         let _ = std::fs::remove_file(&mark);
         while runs.len() < RUNS && started.elapsed() < LIMIT {
             let promotion = match run() {
                 Ok(promotion) => promotion,
+                Err(error) if error.is::<promote::admission::Held>() => {
+                    local::replace_private(dir, "last-hold", error.to_string().as_bytes())?;
+                    sleep(POLL);
+                    started = Instant::now();
+                    continue;
+                }
                 Err(error) => {
                     let _ = lock.unlock();
                     return Ok(ended(runs, Some(&error), false));

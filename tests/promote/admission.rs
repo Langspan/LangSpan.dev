@@ -1,0 +1,368 @@
+use super::*;
+
+fn enforced() -> World {
+    let (w, _, _) = World::new();
+    let work = w.work();
+    let policy = json!({
+        "workflow":"check.yml","hosted_policy":[".github/workflows/check.yml"],"jobs":["Linux","Linux tests 1"],
+        "full":["sh","verify.sh"],"platform":std::env::consts::OS
+    });
+    fs::write(work.join(".langspan/promotion.json"), policy.to_string()).unwrap();
+    fs::create_dir_all(work.join(".github/workflows")).unwrap();
+    fs::write(work.join(".github/workflows/check.yml"), "name: Full").unwrap();
+    w.commit("verify.sh", "test -f b.txt && test ! -f broken");
+    w.commit("change.md", "candidate");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    fs::write(
+        w.base.join("bin/gh"),
+        include_str!("../fixtures/promotion-gh.py"),
+    )
+    .unwrap();
+    for (name, value) in [
+        ("issues", json!([])),
+        ("open", json!([])),
+        ("armed", json!([])),
+        ("run", json!({})),
+        ("jobs", json!(["Linux", "Linux tests 1"])),
+        ("job", json!({})),
+    ] {
+        w.github(name, value);
+    }
+    w
+}
+
+fn requests(w: &World) -> Vec<Vec<String>> {
+    fs::read_to_string(w.base.join("bin/requests"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn armed(w: &World) {
+    w.github(
+        "armed",
+        json!([{"number":7,"headRefName":"promote/0123456789ab",
+        "isCrossRepository":false,"autoMergeRequest":{"enabledAt":"yesterday"}}]),
+    );
+}
+
+#[test]
+fn a_failed_postsubmit_disarms_the_snapshot_before_any_promotion_mutation() {
+    let w = enforced();
+    armed(&w);
+    w.github("run", json!({"conclusion":"failure"}));
+    let (code, result) = w.promote(&["--merge"]);
+    assert_ne!(code, 0, "{result}");
+    assert!(result.to_string().contains("failure"), "{result}");
+    let calls = requests(&w);
+    assert!(
+        calls
+            .iter()
+            .any(|args| args.iter().any(|a| a == "--disable-auto")),
+        "{calls:?}"
+    );
+    assert!(!calls.iter().any(|args| {
+        args.iter()
+            .any(|a| matches!(a.as_str(), "create" | "edit" | "--match-head-commit"))
+    }));
+}
+
+#[test]
+fn an_open_issue_or_unreadable_state_holds_even_a_green_tip() {
+    let w = enforced();
+    w.github(
+        "issues",
+        json!([{"url":"https://github.com/acme/shop/issues/99"}]),
+    );
+    assert!(w.promote(&[]).1.to_string().contains("/issues/99"));
+    fs::remove_file(w.base.join("bin/issues.json")).unwrap();
+    assert_ne!(w.promote(&["--merge"]).0, 0);
+    assert!(
+        !requests(&w)
+            .iter()
+            .any(|args| args.iter().any(|a| a == "create"))
+    );
+}
+
+#[test]
+fn removing_the_policy_before_main_is_enrolled_keeps_the_repository_held() {
+    let w = enforced();
+    git(&w.work(), &["rm", ".langspan/promotion.json"]);
+    w.commit("delete-policy.md", "remove the policy on trunk");
+    w.commit("later.md", "the immediate parent lacks the policy too");
+    git(&w.work(), &["push", "-q", "origin", "trunk"]);
+    armed(&w);
+    let (code, result) = w.promote(&["--merge"]);
+    assert_ne!(code, 0, "{result}");
+    assert!(result.to_string().contains("promotion held"), "{result}");
+    assert!(
+        requests(&w)
+            .iter()
+            .any(|args| args.iter().any(|a| a == "--disable-auto"))
+    );
+    assert!(
+        !requests(&w)
+            .iter()
+            .any(|args| args.iter().any(|a| a == "--auto" || a == "create"))
+    );
+}
+
+#[test]
+fn an_incomplete_run_or_another_producer_cannot_publish_a_snapshot() {
+    let w = enforced();
+    for record in [
+        json!({"status":"in_progress"}),
+        json!({"conclusion":"neutral"}),
+        json!({"conclusion":"cancelled"}),
+        json!({"path":".github/workflows/tier1.yml"}),
+        json!({"head_repository":{"full_name":"other/shop"}}),
+        json!({"event":"pull_request"}),
+        json!({"head_sha":"0".repeat(40)}),
+    ] {
+        w.github("run", record);
+        assert_ne!(w.promote(&[]).0, 0);
+    }
+    w.github("run", json!({}));
+    w.github("job", json!({"conclusion":"skipped"}));
+    assert_ne!(w.promote(&[]).0, 0);
+    w.github("jobs", json!(["Linux"]));
+    w.github("job", json!({}));
+    assert_ne!(w.promote(&[]).0, 0);
+    assert!(
+        !requests(&w)
+            .iter()
+            .any(|args| args.iter().any(|a| a == "create"))
+    );
+}
+
+#[test]
+fn a_green_snapshot_stays_disarmed_when_the_server_lacks_a_merge_time_guard() {
+    let w = enforced();
+    let head = git(&w.work(), &["rev-parse", "HEAD"]);
+    w.github(
+        "open",
+        json!([{"number":7, "url":"https://github.com/acme/shop/pull/7",
+        "title":"snapshot", "body":"", "headRefOid":head.trim(), "headRefName":"trunk",
+        "isCrossRepository":false, "statusCheckRollup":[
+            {"name":"Linux", "status":"COMPLETED", "conclusion":"SUCCESS"}]}]),
+    );
+    w.github("rules", json!([{"type":"required_status_checks","parameters":{
+        "required_status_checks":[{"context":"Linux"}],"strict_required_status_checks_policy":false}}]));
+    let (code, result) = w.promote(&["--merge"]);
+    assert_ne!(code, 0, "{result}");
+    assert!(
+        result.to_string().contains("server-side merge condition"),
+        "{result}"
+    );
+    assert!(!requests(&w).iter().any(|args| {
+        args.iter()
+            .any(|a| a == "--match-head-commit" || a == "--auto")
+    }));
+}
+
+#[test]
+fn cached_full_proof_binds_both_parents_policy_and_tree() {
+    let w = enforced();
+    assert_eq!(w.promote(&[]).0, 0);
+    let proofs = w.base.join("state/promotion-proof");
+    let record = || {
+        fs::read_dir(&proofs)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_none() && p.file_name().unwrap() != "lock")
+            .unwrap()
+    };
+    let path = record();
+    let original: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let other_tree = git(&w.work(), &["rev-parse", "HEAD^1^{tree}"]);
+    assert_ne!(original["tree"], other_tree.trim());
+    let mut swapped = original.clone();
+    swapped["tree"] = json!(other_tree.trim());
+    fs::write(&path, swapped.to_string()).unwrap();
+    assert_ne!(
+        w.promote(&[]).0,
+        0,
+        "another real tree with the same test inventory"
+    );
+    for key in ["head", "base", "policy", "result", "command"] {
+        let mut different = original.clone();
+        different[key] = json!("mismatched");
+        fs::write(&path, different.to_string()).unwrap();
+        assert_ne!(w.promote(&[]).0, 0, "{key}");
+    }
+    fs::write(&path, "{").unwrap();
+    assert_ne!(w.promote(&[]).0, 0);
+    fs::write(&path, original.to_string()).unwrap();
+    let candidate = git(&w.work(), &["rev-parse", "HEAD"]);
+    w.commit("broken", "the next tree fails its full check");
+    git(&w.work(), &["push", "-q", "origin", "trunk"]);
+    assert_ne!(w.promote(&[]).0, 0, "stale head");
+    git(
+        &w.base.join("hub.git"),
+        &["update-ref", "refs/heads/main", candidate.trim()],
+    );
+    assert_ne!(w.promote(&[]).0, 0, "moved base");
+}
+
+#[test]
+fn slow_follower_resumes_snapshot_publication_after_the_repaired_tip_passes() {
+    use std::time::Duration;
+    let w = enforced();
+    let work = w.work();
+    let config = work.join(".langspan/land.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    snapshot["snapshot"] = json!(true);
+    fs::write(config, snapshot.to_string()).unwrap();
+    let red = w.commit("red.txt", "red snapshot");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    w.github("open",json!([{"number":7,"url":"https://github.com/acme/shop/pull/7","title":"old","body":"",
+        "headRefOid":red,"headRefName":format!("promote/{}", &red[..12]),"isCrossRepository":false}]));
+    armed(&w);
+    w.github(
+        "issues",
+        json!([{"url":"https://github.com/acme/shop/issues/99"}]),
+    );
+    let state = w.base.join("state");
+    let mut cmd = w.command(&[
+        "promote",
+        "--state-dir",
+        state.to_str().unwrap(),
+        "--follow",
+    ]);
+    let _follower = support::Owned::spawn(&mut cmd);
+    support::wait_until(
+        "follower recorded the red issue",
+        Duration::from_secs(30),
+        || {
+            fs::read_dir(state.join("promote-follow"))
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|d| {
+                    fs::read_to_string(d.path().join("last-hold"))
+                        .is_ok_and(|s| s.contains("/issues/99"))
+                })
+        },
+    );
+    let repair = w.commit("repair.txt", "fix: repair the reported failure");
+    git(&w.work(), &["push", "-q", "origin", "trunk"]);
+    w.github("issues", json!([]));
+    support::wait_until("repaired snapshot opened", Duration::from_secs(95), || {
+        requests(&w)
+            .iter()
+            .any(|args| args.starts_with(&["pr".into(), "create".into()]))
+    });
+    assert_eq!(
+        git(&w.work(), &["rev-parse", "origin/trunk"]).trim(),
+        repair
+    );
+    let calls = requests(&w);
+    assert!(
+        calls
+            .iter()
+            .any(|args| args.starts_with(&["pr".into(), "close".into(), "7".into()]))
+    );
+    let proofs = fs::read_dir(state.join("promotion-proof")).unwrap();
+    assert!(proofs.flatten().any(|p| {
+        fs::read(p.path())
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .is_some_and(|r| r["head"] == repair && r["result"] == "passed")
+    }));
+}
+
+#[test]
+fn the_shipped_full_verifier_requires_all_six_shard_summaries_in_its_own_target() {
+    let w = enforced();
+    let work = w.work();
+    fs::write(
+        work.join("test-integrity.py"),
+        include_str!("../../scripts/test-integrity.py"),
+    )
+    .unwrap();
+    fs::write(
+        work.join("verify.sh"),
+        include_str!("../../scripts/verify-promotion.sh"),
+    )
+    .unwrap();
+    w.commit("land-gate.sh", r#"set -eu
+test "$LANGSPAN_GATE_TARGET_DIR" = "$CARGO_TARGET_DIR"
+test "$LANGSPAN_GATE_SHARDS" = 6
+test "$LANGSPAN_REQUIRE_TOOLS" = 1
+mkdir -p "$CARGO_TARGET_DIR/land-gate-shards"
+for n in $(cat shards); do
+    echo 'Summary [65s] 2 tests run: 2 passed (1 slow), 0 skipped' > "$CARGO_TARGET_DIR/land-gate-shards/shard-$n.log"
+done"#);
+    w.commit("shards", "1 2 3 4 5");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let (code, result) = w.promote(&[]);
+    assert_ne!(code, 0, "{result}");
+    assert!(
+        result.to_string().contains("full verification failed"),
+        "{result}"
+    );
+    w.commit("shards", "1 2 3 4 5 6");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let (code, result) = w.promote(&[]);
+    assert_eq!(code, 0, "{result}");
+    w.commit("shards", "2 3 4 5 6");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let (code, result) = w.promote(&[]);
+    assert_ne!(
+        code, 0,
+        "a previous shard log approved the new tree: {result}"
+    );
+}
+
+#[test]
+fn the_candidate_cannot_replace_the_full_verifier_or_its_command() {
+    let w = enforced();
+    let work = w.work();
+    let policy = work.join(".langspan/promotion.json");
+    let mut changed: Value = serde_json::from_slice(&fs::read(&policy).unwrap()).unwrap();
+    changed["full"] = json!(["true"]);
+    fs::write(policy, changed.to_string()).unwrap();
+    fs::write(work.join("verify.sh"), "exit 0").unwrap();
+    w.commit("broken", "full verification fails on this tree");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let (code, result) = w.promote(&[]);
+    assert_ne!(code, 0, "{result}");
+    assert!(
+        result.to_string().contains("full verification failed"),
+        "{result}"
+    );
+    assert!(
+        !requests(&w)
+            .iter()
+            .any(|args| args.iter().any(|a| a == "create"))
+    );
+}
+
+#[test]
+fn a_main_update_during_full_verification_invalidates_the_snapshot() {
+    let w = enforced();
+    let work = w.work();
+    let hub = w.base.join("hub.git");
+    let old = git(&hub, &["rev-parse", "main"]);
+    let new = git(&hub, &["rev-parse", "trunk"]);
+    let change = format!(
+        "git -C '{}' update-ref refs/heads/main {} {}",
+        hub.display(),
+        new.trim(),
+        old.trim()
+    );
+    w.commit("verify.sh", &change);
+    w.commit("ready.txt", "another eligible snapshot");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let (code, result) = w.promote(&["--merge"]);
+    assert_ne!(code, 0, "{result}");
+    assert!(result.to_string().contains("parents changed"), "{result}");
+    assert_eq!(git(&hub, &["rev-parse", "main"]), new);
+    assert!(!requests(&w).iter().any(|args| {
+        args.iter()
+            .any(|a| a == "create" || a == "--match-head-commit")
+    }));
+}

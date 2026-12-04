@@ -150,6 +150,14 @@ fn a_test_run_that_ran_nothing_is_not_green() {
             "Summary [   1.2s] 12 tests run: 11 passed, 1 failed, 0 skipped\n",
             false,
         ),
+        (
+            "Summary [65s] 218 tests run: 218 passed (1 slow), 0 skipped\n",
+            true,
+        ),
+        (
+            "Summary [65s] 218 tests run: 217 passed (1 slow), 1 failed, 0 skipped\n",
+            false,
+        ),
         ("no summary at all\n", false),
         (
             "test result: ok. 1 passed; 0 failed; 0 ignored\nSummary [1s] 0 tests run: 0 passed, 2 skipped\n",

@@ -145,19 +145,22 @@ impl World {
             .unwrap_or_else(|_| json!({"said": format!("{output:?}")}))
     }
     fn langspan(&self, args: &[&str]) -> std::process::Output {
+        self.command(args).output().unwrap()
+    }
+    fn command(&self, args: &[&str]) -> Command {
         let path = format!(
             "{}:{}",
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        Command::new(env!("CARGO_BIN_EXE_langspan"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        command
             .args(args)
             .current_dir(self.work())
             .env("PATH", path)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap()
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command
     }
     fn promote(&self, flags: &[&str]) -> (i32, Value) {
         let output = self.run(&[&["--json"], flags].concat());
@@ -168,6 +171,9 @@ impl World {
         (output.status.code().unwrap(), value)
     }
 }
+
+#[path = "promote/admission.rs"]
+mod admission;
 
 /// The value after `flag` in a call's words.
 fn after<'a>(call: &'a [String], flag: &str) -> &'a str {

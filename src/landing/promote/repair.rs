@@ -220,6 +220,7 @@ pub(super) fn resolve_candidate(
     main: &str,
     merged: &[Merged],
     config: &gate::Config,
+    admission: Option<&super::admission::Admission<'_>>,
     dry_run: bool,
     deadline: Instant,
 ) -> Result<Candidate, crate::Error> {
@@ -254,6 +255,12 @@ pub(super) fn resolve_candidate(
         }
         return Ok(new_snapshot(None));
     };
+    if let Some(a) = admission
+        && a.retire_failed(&open, tip, main, deadline)
+            .map_err(|error| super::admission::Held(error.to_string()))?
+    {
+        return Ok(new_snapshot(None));
+    }
     let (_, failed, required) = verdict(gh, repository, into, &open.status_check_rollup, deadline);
     let repaired = open.mergeable.as_deref() == Some("CONFLICTING")
         && open.head_ref_name == snapshot_branch(&open.head_ref_oid)
