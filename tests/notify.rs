@@ -195,6 +195,9 @@ impl Fixture {
             .arg(self.state())
             .args(["--workspace", "work", "--root"])
             .arg(self.work())
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

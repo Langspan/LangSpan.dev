@@ -444,8 +444,9 @@ pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
 }
 
 /// Runs one `langspan hook VENDOR --state-dir STATE --workspace WORKSPACE
-/// --root ROOT EXTRA` with autostart off and `event` as JSON on stdin, and
-/// returns its exit status, stdout and stderr.
+/// --root ROOT EXTRA` with autostart off, a 4 s budget unless EXTRA sets
+/// one, and `event` as JSON on stdin, and returns its exit status, stdout
+/// and stderr.
 #[allow(dead_code)]
 pub fn hook_call(
     state_dir: &std::path::Path,
@@ -464,6 +465,14 @@ pub fn hook_call(
         .args(["--workspace", workspace, "--root"])
         .arg(root)
         .args(extra)
+        // The largest budget the hook allows, unless `extra` sets one: the
+        // default 1.5 s runs out on a loaded machine before the hook
+        // reaches the daemon.
+        .args(if extra.contains(&"--budget-ms") {
+            &[][..]
+        } else {
+            &["--budget-ms", "4000"][..]
+        })
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

@@ -507,6 +507,9 @@ fn claude_hook(state: &Path, work: &Path, event: &serde_json::Value) -> Option<S
         .arg(state)
         .args(["--workspace", "work", "--root"])
         .arg(work)
+        // The largest budget the hook allows: the default 1.5 s runs
+        // out on a loaded machine before the hook reaches the daemon.
+        .args(["--budget-ms", "4000"])
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

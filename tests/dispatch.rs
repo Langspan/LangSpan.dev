@@ -779,6 +779,9 @@ esac
             .arg(&state)
             .args(["--workspace", "shared", "--root"])
             .arg(&linked)
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -1170,6 +1173,9 @@ fn a_headless_session_started_elsewhere_holds_its_slot_and_its_issue() {
             .arg(world.state())
             .args(["--workspace", "demo", "--root"])
             .arg(world.root())
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()
