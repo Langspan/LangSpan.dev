@@ -695,9 +695,11 @@ fn slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left() {
 #[test]
 fn a_tree_change_while_the_check_runs_cancels_it_and_checks_the_new_tree() {
     let f = Fixture::new(200);
+    // The first run waits until it is cancelled, however long the second
+    // write takes to arrive; the run that follows it passes at once.
     f.enable(
         60,
-        r#"echo start >> "$0"; sleep 4; echo end >> "$0"; exit 0"#,
+        r#"echo start >> "$0"; [ "$(grep -c start "$0")" -gt 1 ] || exec sleep 600; echo end >> "$0"; exit 0"#,
     );
     f.write_batch("call-1", "one\n");
     f.wait_for_log(1);
