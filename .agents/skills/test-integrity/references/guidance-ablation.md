@@ -44,7 +44,9 @@ result.
 - A line written to correct an older model. As reported, newer models read
   `NEVER` and `IMPORTANT` literally and may follow them where they don't
   apply, adding tool calls and worse results. Prefer a plain reason to
-  capitals.
+  capitals, and the wanted behavior to a ban, as
+  [maintaining the knowledge](../../../../docs/engineering/maintaining.md#how-hosts-find-the-skills)
+  says.
 
 ## Before you cut a line
 

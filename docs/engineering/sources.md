@@ -193,14 +193,15 @@ Each resource was read in its actual files, with its license checked, on
 | [karpathy/autoresearch](https://github.com/karpathy/autoresearch) | No license file | Reference | The fixed-budget keep-or-revert experiment loop; no text copied. |
 | [deepseek-ai/dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) | MIT | Reference | The orchestrator and worker prompts, background shell jobs after 5 seconds, and reports that arrive as messages instead of waits. Its workers run commands without approval as the operator's OS user, which LangSpan rejects; no code copied. |
 | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) | Product documentation | Adopt | The `tools`, `disallowedTools` and `background` fields and the `Agent(worker)` allowlist used by `.claude/agents/`, checked 3 December 2026. |
-| [mattpocock/skills](https://github.com/mattpocock/skills/tree/e4d08bbd9e963d9c2ffabefe892a6b2e7f3d1ed1) (SRC-013) | MIT; notice [below](#mit-notice-for-mattpocockskills) | Adapt | From `diagnosing-bugs`, the `defect-diagnosis` skill: a fast failing check before any hypothesis, a shrunk case, three to five refutable hypotheses, tagged temporary logs and a missing test level as a finding. From `to-tickets`, expand–contract sequencing for a codebase-wide refactor, in `backlog-refinement`. From `code-review`, spec and standards findings reported as separate lists, in `engineering-review`. Its human-in-the-loop script and the `pr` skill aren't used. Unverified until measured, as SRC-013 says. |
+| [mattpocock/skills](https://github.com/mattpocock/skills/tree/e4d08bbd9e963d9c2ffabefe892a6b2e7f3d1ed1) (SRC-013) | MIT; notice [below](#mit-notice-for-mattpocockskills) | Adapt | From `diagnosing-bugs`, the `defect-diagnosis` skill: a fast failing check before any hypothesis, a shrunk case, three to five refutable hypotheses, tagged temporary logs and a missing test level as a finding. From `to-tickets`, expand–contract sequencing for a codebase-wide refactor, in `backlog-refinement`. From `code-review`, spec and standards findings reported as separate lists, in `engineering-review`. From `writing-for-agents`, one trigger for each case in a description and the wanted behavior instead of a ban, in [maintaining the knowledge](maintaining.md#how-hosts-find-the-skills). Its human-in-the-loop script and the `pr` skill aren't used. Unverified until measured, as SRC-013 says. |
 
 ### MIT notice for mattpocock/skills
 
 The files that adapt SRC-013 carry its text under this notice:
 `.agents/skills/defect-diagnosis/SKILL.md`,
-`.agents/skills/backlog-refinement/SKILL.md` and
-`.agents/skills/engineering-review/SKILL.md`.
+`.agents/skills/backlog-refinement/SKILL.md`,
+`.agents/skills/engineering-review/SKILL.md`, `docs/engineering/maintaining.md` and
+`.agents/skills/test-integrity/references/guidance-ablation.md`.
 
 ```text
 MIT License
