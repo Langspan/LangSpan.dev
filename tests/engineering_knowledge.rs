@@ -118,7 +118,11 @@ fn the_knowledge_check_fails_a_description_yaml_would_misread() {
             .lines()
             .find(|line| line.starts_with("description: "))
             .unwrap();
-        fs::write(&skill, original.replace(line, &format!("description: {text}"))).unwrap();
+        fs::write(
+            &skill,
+            original.replace(line, &format!("description: {text}")),
+        )
+        .unwrap();
         let (ok, report) = python(&[
             "scripts/knowledge-check.py",
             "--check",
