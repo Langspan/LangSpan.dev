@@ -286,7 +286,7 @@ fn installs_the_latest_release_for_each_platform_without_running_it() {
         for next in [
             "export PATH=\"$HOME/.local/bin:$PATH\"",
             ">> ~/.zshrc",
-            "Choose your agents: \"$HOME/.local/bin/langspan\"\n",
+            "Choose your agents: \"$HOME/.local/bin/langspan\" setup --interactive\n",
         ] {
             assert!(
                 stdout.contains(next),
@@ -321,7 +321,7 @@ fn installs_a_pinned_version_with_or_without_its_v() {
             !stdout.contains("export PATH"),
             "no PATH step when ~/.local/bin is on PATH: {stdout}"
         );
-        assert!(stdout.contains("1. Choose your agents: langspan\n"));
+        assert!(stdout.contains("1. Choose your agents: langspan setup --interactive\n"));
     }
 }
 

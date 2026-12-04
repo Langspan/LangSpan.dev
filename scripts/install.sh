@@ -249,11 +249,11 @@ if [ -z "${CI:-}" ] && [ "${LANGSPAN_NO_SETUP:-}" != 1 ] &&
 		cleanup
 		tmp=
 		trap 'exit 0' INT
-		if ! "$bin_dir/langspan" </dev/tty; then
-			printf 'LangSpan is installed. To reopen setup, run %s.\n' "$next" >&2
+		if ! "$bin_dir/langspan" setup --interactive </dev/tty; then
+			printf 'LangSpan is installed. To reopen setup, run %s setup --interactive.\n' "$next" >&2
 		fi
 		exit 0
 		;;
 	esac
 fi
-printf '  %s. Choose your agents: %s\n' "$step" "$next"
+printf '  %s. Choose your agents: %s setup --interactive\n' "$step" "$next"
