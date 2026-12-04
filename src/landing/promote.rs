@@ -1189,19 +1189,14 @@ pub fn promote(
         MERGED_FIELDS,
         deadline,
     )?;
+    let hub = postsubmit::Github {
+        gh: &gh,
+        repo: &repository,
+        onto,
+        into: &into,
+    };
     let (head, branch, pushed, initial_repair) = match repair::resolve_candidate(
-        state_dir,
-        root,
-        &gh,
-        &repository,
-        &into,
-        &tip,
-        &main,
-        &merged,
-        &config,
-        admission,
-        dry_run,
-        deadline,
+        state_dir, root, hub, &tip, &main, &merged, &config, admission, dry_run, deadline,
     )? {
         repair::Candidate::Promote {
             head,
@@ -1288,9 +1283,7 @@ pub fn promote(
     let repair_ctx = repair::Context {
         state_dir,
         root,
-        gh: &gh,
-        repository: &repository,
-        onto,
+        hub,
         main: &main,
         promoted: &promoted,
         config: &config,

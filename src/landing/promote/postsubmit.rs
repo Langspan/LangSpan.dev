@@ -1,9 +1,10 @@
 use super::{call, shown};
 use crate::Error;
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
+#[derive(Clone, Copy)]
 pub(super) struct Github<'a> {
     pub gh: &'a Path,
     pub repo: &'a str,
@@ -39,6 +40,7 @@ struct Repository {
 #[derive(Deserialize)]
 struct Run {
     id: u64,
+    repository: Repository,
     head_repository: Repository,
     event: String,
     path: String,
@@ -57,11 +59,33 @@ struct JobList {
 
 #[derive(Deserialize)]
 struct Job {
+    id: Option<u64>,
+    #[serde(default)]
+    labels: Vec<String>,
+    #[serde(default)]
+    steps: Vec<Step>,
     name: String,
     run_id: u64,
     head_sha: String,
     status: String,
     conclusion: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Step {
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct HostedProof {
+    pub run_id: u64,
+    pub job_id: u64,
+    repository: String,
+    workflow: String,
+    platform: String,
+    steps: Vec<String>,
 }
 
 impl Github<'_> {
@@ -157,6 +181,8 @@ impl Github<'_> {
         let path = format!(".github/workflows/{workflow}");
         if runs.next().is_some()
             || answer.total_count != 1
+            || run.id == 0
+            || !run.repository.full_name.eq_ignore_ascii_case(self.repo)
             || run.event != "push"
             || run.path != path
             || run.head_branch != self.onto
@@ -167,8 +193,8 @@ impl Github<'_> {
                 .eq_ignore_ascii_case(self.repo)
         {
             return Err(format!(
-                "full postsubmit on {head} has no completed first-attempt pass ({:?})",
-                run.conclusion
+                "expected a unique {workflow} push from {} on {head}",
+                self.repo
             )
             .into());
         }
@@ -192,14 +218,24 @@ impl Github<'_> {
         jobs: &BTreeSet<String>,
         deadline: Instant,
     ) -> Result<(), Error> {
+        self.passing_jobs(workflow, head, jobs, deadline).map(drop)
+    }
+
+    fn passing_jobs(
+        &self,
+        workflow: &str,
+        head: &str,
+        jobs: &BTreeSet<String>,
+        deadline: Instant,
+    ) -> Result<Vec<Job>, Error> {
         let run = self.push_run(workflow, head, deadline)?;
         if run.status != "completed"
             || run.conclusion.as_deref() != Some("success")
             || run.run_attempt != 1
         {
             return Err(format!(
-                "full postsubmit on {head} has no completed first-attempt pass ({:?})",
-                run.conclusion
+                "full postsubmit on {head} has no completed first-attempt pass (status {}, conclusion {:?})",
+                run.status, run.conclusion
             )
             .into());
         }
@@ -224,10 +260,87 @@ impl Github<'_> {
                 || job.conclusion.as_deref() != Some("success")
             {
                 return Err(
-                    format!("full postsubmit job {name} has no exact pass on {head}").into(),
+                    format!("expected one passing {name} on {head} from run {id}; got {} ({:?}) on {} from run {}", job.status, job.conclusion, job.head_sha, job.run_id).into(),
                 );
             }
         }
-        Ok(())
+        Ok(list
+            .into_iter()
+            .filter(|job| jobs.contains(&job.name))
+            .collect())
+    }
+
+    pub(super) fn repair(
+        &self,
+        head: &str,
+        name: &str,
+        platform: &str,
+        failed_head: &str,
+        failed_url: &str,
+        deadline: Instant,
+    ) -> Result<HostedProof, Error> {
+        let workflow = "check.yml";
+        let job = self
+            .passing_jobs(workflow, head, &BTreeSet::from([name.to_owned()]), deadline)?
+            .pop()
+            .ok_or("missing repair job")?;
+        let job_id = job
+            .id
+            .filter(|id| *id > 0)
+            .ok_or("missing hosted job identity")?;
+        if !job.labels.iter().any(|label| {
+            let label = label.split('-').next().unwrap_or(label);
+            let os = if label.eq_ignore_ascii_case("ubuntu") {
+                "linux"
+            } else {
+                label
+            };
+            os.eq_ignore_ascii_case(platform)
+        }) {
+            return Err(format!("{name} lacks a {platform} runner label").into());
+        }
+        let (run, id) = super::diagnostic::parse_actions_job(failed_url)
+            .ok_or("missing failed job identity")?;
+        let failed: Job = self.api(&format!("actions/jobs/{id}"), deadline)?;
+        if failed.id != Some(id.parse()?)
+            || failed.run_id != run.parse::<u64>()?
+            || failed.head_sha != failed_head
+            || failed.name != name
+            || failed.status != "completed"
+            || failed.conclusion.as_deref() != Some("failure")
+        {
+            return Err("failed job does not match the original promotion failure".into());
+        }
+        let mut steps = Vec::new();
+        for prior in failed.steps {
+            if prior.status == "completed" && prior.conclusion.as_deref() == Some("failure") {
+                steps.push(prior.name.clone());
+            }
+            if steps.is_empty() && prior.conclusion.as_deref() == Some("skipped") {
+                continue;
+            }
+            let mut matching = job.steps.iter().filter(|step| step.name == prior.name);
+            if !matching.next().is_some_and(|step| {
+                step.status == "completed" && step.conclusion.as_deref() == Some("success")
+            }) || matching.next().is_some()
+            {
+                return Err(format!(
+                    "{name} lacks a completed pass for step {} on {head}",
+                    shown(&prior.name)
+                )
+                .into());
+            }
+        }
+        if steps.is_empty() {
+            return Err(format!("the original {name} job has no failed workload step").into());
+        }
+        Ok(HostedProof {
+            run_id: job.run_id,
+            job_id,
+            repository: self.repo.to_owned(),
+            workflow: workflow.to_owned(),
+            platform: platform.to_owned(),
+            steps,
+        })
     }
 }

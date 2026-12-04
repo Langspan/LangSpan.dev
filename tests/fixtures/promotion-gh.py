@@ -44,7 +44,7 @@ def github():
         return read("rules")
     if args[0] == "api" and "/actions/workflows/" in args[1]:
         run = dict(id=42, path=".github/workflows/check.yml", head_sha=head, head_branch="trunk",
-                   head_repository={"full_name": "acme/shop"}, status="completed", conclusion="success",
+                   repository={"full_name": "acme/shop"}, head_repository={"full_name": "acme/shop"}, status="completed", conclusion="success",
                    run_attempt=1, event="push")
         requested = args[1].split("head_sha=")[1].split("&")[0]
         run.update(head_sha=requested)

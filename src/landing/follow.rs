@@ -22,34 +22,20 @@ use std::{
 const DIR: &str = "promote-follow";
 /// How long a follower waits between runs while a pull request is checked.
 const POLL: Duration = Duration::from_secs(60);
+const FIRST_RECHECK: Duration = Duration::from_secs(5);
 /// The longest one follower keeps going, and the most runs it makes.
 const LIMIT: Duration = Duration::from_secs(4 * 3600);
 const RUNS: usize = 240;
 
 /// What one `promote --merge` run leaves for the follower to do.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Step {
+enum Step {
     /// Run again at once: the pull request merged, so more may be waiting.
     Now,
     /// Wait, then run again: GitHub is still checking or merging it.
     Later,
     /// Nothing more to do: nothing waits, a check failed, or it needs review.
     Stop,
-}
-
-pub(crate) fn step(result: &Promoted) -> Step {
-    match result {
-        Promoted::MergeRequested { .. } => Step::Now,
-        Promoted::Opened { .. }
-        | Promoted::AutoMergeRequested { .. }
-        | Promoted::ChecksPending { .. }
-        | Promoted::HeadNotCurrent { .. } => Step::Later,
-        Promoted::NothingToPromote
-        | Promoted::DryRun { .. }
-        | Promoted::Updated { .. }
-        | Promoted::ChecksFailed { .. }
-        | Promoted::RepairPending { .. } => Step::Stop,
-    }
 }
 
 const RESTART: &str =
@@ -75,10 +61,6 @@ fn ended(runs: Vec<Promotion>, failed: Option<&crate::Error>, out_of_time: bool)
         (None, Some(Promoted::ChecksFailed { url, checks })) => (
             format!("check(s) failed on {url}: {}", checks.join(", ")),
             "land a fix; its landing starts a follower again".into(),
-        ),
-        (None, Some(Promoted::RepairPending { check, reason, .. })) => (
-            format!("{check} failed and awaits a verified repair: {reason}"),
-            "land the repair; its landing starts a follower again".into(),
         ),
         (None, Some(result)) if out_of_time => (
             format!(
@@ -151,6 +133,23 @@ pub fn follow(state_dir: &Path, root: &Path) -> Result<Followed, crate::Error> {
     )
 }
 
+fn wait_for_proof(
+    dir: &Path,
+    reason: &str,
+    head: Option<&str>,
+    delay: &mut Duration,
+    sleep: &mut impl FnMut(Duration),
+) -> Result<(), crate::Error> {
+    let hold = serde_json::json!({
+        "reason": reason, "candidate": head,
+        "next_check_at_ms": crate::shell::now_ms().saturating_add(delay.as_millis() as u64),
+    });
+    local::replace_private(dir, "last-hold", &serde_json::to_vec(&hold)?)?;
+    sleep(*delay);
+    *delay = (*delay * 2).min(POLL);
+    Ok(())
+}
+
 /// The follower, with how it runs one promotion and how it waits given.
 pub(crate) fn follow_with(
     dir: &Path,
@@ -172,23 +171,47 @@ pub(crate) fn follow_with(
     }
     let mut started = Instant::now();
     let mut runs = Vec::new();
+    let mut delay = FIRST_RECHECK;
+    let mut last_repair = None;
     loop {
         let _ = std::fs::remove_file(&mark);
         while runs.len() < RUNS && started.elapsed() < LIMIT {
             let promotion = match run() {
                 Ok(promotion) => promotion,
                 Err(error) if error.is::<promote::admission::Held>() => {
-                    local::replace_private(dir, "last-hold", error.to_string().as_bytes())?;
-                    sleep(POLL);
+                    wait_for_proof(dir, &error.to_string(), None, &mut delay, &mut sleep)?;
                     started = Instant::now();
                     continue;
                 }
                 Err(error) => {
+                    runs.extend(last_repair.take());
+                    let _ = std::fs::remove_file(dir.join("last-hold"));
                     let _ = lock.unlock();
                     return Ok(ended(runs, Some(&error), false));
                 }
             };
-            let next = step(&promotion.result);
+            let next = match &promotion.result {
+                Promoted::RepairPending { reason, .. } => {
+                    wait_for_proof(dir, reason, Some(&promotion.head), &mut delay, &mut sleep)?;
+                    last_repair = Some(promotion);
+                    started = Instant::now();
+                    continue;
+                }
+                Promoted::MergeRequested { .. } => Step::Now,
+                Promoted::Opened { .. }
+                | Promoted::AutoMergeRequested { .. }
+                | Promoted::ChecksPending { .. }
+                | Promoted::HeadNotCurrent { .. } => Step::Later,
+                Promoted::NothingToPromote
+                | Promoted::DryRun { .. }
+                | Promoted::Updated { .. }
+                | Promoted::ChecksFailed { .. } => Step::Stop,
+            };
+            if let Some(held) = last_repair.take() {
+                runs.push(held);
+            }
+            let _ = std::fs::remove_file(dir.join("last-hold"));
+            delay = FIRST_RECHECK;
             runs.push(promotion);
             match next {
                 Step::Now => {}
@@ -284,6 +307,39 @@ mod tests {
         assert_eq!(*waits.borrow(), 3, "it waits only while GitHub checks");
         assert!(!followed.handed_over);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn waiting_for_repair_caps_backoff_and_retains_one_observation() {
+        let dir = dir("repair-backoff");
+        let mut waits = Vec::new();
+        let mut left = RUNS + 1;
+        let followed = follow_with(
+            &dir,
+            || {
+                if left == 0 {
+                    return ran(Promoted::NothingToPromote);
+                }
+                left -= 1;
+                ran(Promoted::RepairPending {
+                    url: None,
+                    failed_head: "old".into(),
+                    check: "Linux tests 6".into(),
+                    reason: "hosted job pending".into(),
+                })
+            },
+            |delay| waits.push(delay.as_secs()),
+        )
+        .unwrap();
+        assert_eq!(followed.runs.len(), 2);
+        assert!(matches!(
+            followed.runs[0].result,
+            Promoted::RepairPending { .. }
+        ));
+        assert_eq!(&waits[..6], &[5, 10, 20, 40, 60, 60]);
+        assert!(waits.iter().all(|delay| *delay <= 60));
+        assert!(!dir.join("last-hold").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

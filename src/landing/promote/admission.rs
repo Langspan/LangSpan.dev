@@ -114,11 +114,130 @@ pub(super) fn required_passed(required: &BTreeSet<String>, checks: &[super::Chec
         })
 }
 
-impl Admission<'_> {
-    fn present(&self, rev: &str, deadline: Instant) -> Result<bool, Error> {
-        Ok(!git::output(self.root, &["ls-tree", rev, "--", POLICY], deadline, 4096)?.is_empty())
+pub(super) fn unchanged_repair_workload(
+    root: &Path,
+    failed: &str,
+    head: &str,
+    deadline: Instant,
+) -> Result<(), Error> {
+    let workflow = ".github/workflows/check.yml";
+    if enrolled(root, failed, deadline)? {
+        let policy = Policy::read(root, failed, deadline)?;
+        return unchanged_hosted_policy(
+            root,
+            failed,
+            head,
+            workflow,
+            &policy.hosted_policy,
+            deadline,
+        );
     }
+    unchanged_hosted_policy(root, failed, head, workflow, &[], deadline)?;
+    let source = git::output(
+        root,
+        &["show", &format!("{failed}:{workflow}")],
+        deadline,
+        1 << 20,
+    )?;
+    let references: BTreeSet<_> = std::str::from_utf8(&source)?
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .flat_map(|line| line.split(|c: char| !(c.is_alphanumeric() || "/_.-".contains(c))))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let diff = git::output(
+        root,
+        &[
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            failed,
+            head,
+            "--",
+        ],
+        deadline,
+        4 << 20,
+    )?;
+    for changed in std::str::from_utf8(&diff)?.split_terminator('\0') {
+        if references.contains(changed)
+            || Path::new(changed)
+                .ancestors()
+                .filter_map(|p| p.to_str())
+                .filter(|p| !p.is_empty())
+                .any(|p| references.contains(format!("./{p}").as_str()))
+        {
+            return Err(
+                format!("the hosted workflow input {changed} changed since {failed}").into(),
+            );
+        }
+    }
+    Ok(())
+}
 
+fn unchanged_hosted_policy(
+    root: &Path,
+    base: &str,
+    head: &str,
+    workflow: &str,
+    hosted_policy: &[String],
+    deadline: Instant,
+) -> Result<(), Error> {
+    let paths = std::iter::once(workflow).chain(hosted_policy.iter().map(String::as_str));
+    let paths: Vec<&str> = paths.collect();
+    let mut inventory = vec![
+        "--literal-pathspecs",
+        "ls-tree",
+        "--name-only",
+        "-z",
+        base,
+        "--",
+    ];
+    inventory.extend(&paths);
+    let present = git::output(root, &inventory, deadline, 65536)?;
+    if !paths
+        .iter()
+        .all(|path| present.split(|b| *b == 0).any(|p| p == path.as_bytes()))
+    {
+        return Err("the trusted hosted policy lacks a declared verifier path".into());
+    }
+    let mut args = vec!["--literal-pathspecs", "diff", "--quiet", base, head, "--"];
+    args.extend(paths);
+    let (status, _) = git::run_with_env(root, &args, &[], deadline, 4096)?;
+    if !status.success() {
+        return Err(format!(
+            "the hosted workflow on {head} differs from the full verifier policy at {base}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+impl Policy {
+    fn read(root: &Path, base: &str, deadline: Instant) -> Result<Policy, Error> {
+        let bytes = git::output(
+            root,
+            &["show", &format!("{base}:{POLICY}")],
+            deadline,
+            65536,
+        )?;
+        let policy: Policy = serde_json::from_slice(&bytes)?;
+        if policy.jobs.is_empty()
+            || policy.hosted_policy.is_empty()
+            || policy.full.is_empty()
+            || policy.workflow.is_empty()
+            || !policy
+                .workflow
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            return Err("invalid full verification policy".into());
+        }
+        Ok(policy)
+    }
+}
+
+impl Admission<'_> {
     fn refs(&self, deadline: Instant) -> Result<(String, String), Error> {
         let tip = integrate::remote_tip(self.root, self.remote, self.hub.onto, deadline)?;
         let main = integrate::remote_tip(self.root, self.remote, self.hub.into, deadline)?;
@@ -151,28 +270,6 @@ impl Admission<'_> {
         enabled.map_err(|error| if local_hint { self.hold(error) } else { error })
     }
 
-    fn policy(&self, base: &str, deadline: Instant) -> Result<Policy, Error> {
-        let bytes = git::output(
-            self.root,
-            &["show", &format!("{base}:{POLICY}")],
-            deadline,
-            65536,
-        )?;
-        let policy: Policy = serde_json::from_slice(&bytes)?;
-        if policy.jobs.is_empty()
-            || policy.hosted_policy.is_empty()
-            || policy.full.is_empty()
-            || policy.workflow.is_empty()
-            || !policy
-                .workflow
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        {
-            return Err("invalid full verification policy".into());
-        }
-        Ok(policy)
-    }
-
     fn hosted_proof(
         &self,
         policy: &Policy,
@@ -181,34 +278,14 @@ impl Admission<'_> {
         deadline: Instant,
     ) -> Result<(), Error> {
         let workflow = format!(".github/workflows/{}", policy.workflow);
-        let paths = std::iter::once(workflow.as_str())
-            .chain(policy.hosted_policy.iter().map(String::as_str));
-        let paths: Vec<&str> = paths.collect();
-        let mut inventory = vec![
-            "--literal-pathspecs",
-            "ls-tree",
-            "--name-only",
-            "-z",
+        unchanged_hosted_policy(
+            self.root,
             base,
-            "--",
-        ];
-        inventory.extend(&paths);
-        let present = git::output(self.root, &inventory, deadline, 65536)?;
-        if !paths
-            .iter()
-            .all(|path| present.split(|b| *b == 0).any(|p| p == path.as_bytes()))
-        {
-            return Err("the trusted hosted policy lacks a declared verifier path".into());
-        }
-        let mut args = vec!["--literal-pathspecs", "diff", "--quiet", base, head, "--"];
-        args.extend(paths);
-        let (status, _) = git::run_with_env(self.root, &args, &[], deadline, 4096)?;
-        if !status.success() {
-            return Err(format!(
-                "the hosted workflow on {head} differs from the full verifier policy at {base}"
-            )
-            .into());
-        }
+            head,
+            &workflow,
+            &policy.hosted_policy,
+            deadline,
+        )?;
         self.hub.run(&policy.workflow, head, &policy.jobs, deadline)
     }
 
@@ -285,12 +362,19 @@ impl Admission<'_> {
             return Err("promotion parents moved".into());
         }
         let parent = format!("{candidate}^1");
-        let policy_base = if self.present(&parent, deadline)? {
-            parent
-        } else {
+        let policy_base = if git::output(
+            self.root,
+            &["ls-tree", &parent, "--", POLICY],
+            deadline,
+            4096,
+        )?
+        .is_empty()
+        {
             current_main.clone()
+        } else {
+            parent
         };
-        let policy = self.policy(&policy_base, deadline)?;
+        let policy = Policy::read(self.root, &policy_base, deadline)?;
         self.hosted_proof(&policy, &policy_base, &tip, deadline)?;
         if full {
             if !integrate::is_ancestor(self.root, &current_main, candidate, deadline)? {
@@ -329,7 +413,7 @@ impl Admission<'_> {
         Held(detail).into()
     }
 
-    pub(super) fn retire_failed(
+    pub(super) fn should_retire(
         &self,
         open: &super::Open,
         tip: &str,
@@ -344,21 +428,13 @@ impl Admission<'_> {
         {
             return Err(Held("snapshot ownership or identity is unreadable".into()).into());
         }
-        let policy = self.policy(&format!("{tip}^1"), deadline)?;
-        if integrate::is_ancestor(self.root, main, &open.head_ref_oid, deadline)?
-            && !self
-                .hub
-                .failed(&policy.workflow, &open.head_ref_oid, deadline)?
-        {
-            return Ok(false);
-        }
-        self.guard(Some(tip), Some(main), true)?;
-        super::call(
-            self.hub.gh,
-            &["pr", "close", &open.number.to_string(), "-R", self.hub.repo],
-            Instant::now() + BUDGET,
-        )?;
-        Ok(true)
+        let policy = Policy::read(self.root, &format!("{tip}^1"), deadline)?;
+        Ok(
+            !integrate::is_ancestor(self.root, main, &open.head_ref_oid, deadline)?
+                || self
+                    .hub
+                    .failed(&policy.workflow, &open.head_ref_oid, deadline)?,
+        )
     }
 
     pub(super) fn await_server(&self, green: bool) -> Held {
