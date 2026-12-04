@@ -11,7 +11,7 @@ and stop when the next agent costs more than it saves.
 
 ## Load
 
-From the [catalog](../../../docs/engineering/catalog.md): PAR-001 to PAR-014,
+From the [catalog](../../../docs/engineering/catalog.md): PAR-001 to PAR-015,
 SYS-001 Liveness, SYS-002 Deadlock freedom, VER-002, VER-007, VER-011 and
 REV-009. Load `invariants-and-concurrency` for contention and waits,
 `test-integrity` for the checker and `product-value-research` to measure the
@@ -72,6 +72,7 @@ result.
   change, 150 go green, the remaining 50 fall into 4 causes, and 4 agents fix
   them.
 - Compare the [worked critical path and marginal cost example](references/worker-economics.md) before expanding a crew.
+- Compare the [prompt-cache rules](../performance-engineering/references/prompt-cache.md) before switching a running session's model, compacting a lead or connecting an MCP server mid-run (PAR-015).
 - Bad: 200 agents, one per failing test, all fixing the same first failure.
 - Bad: 700 agents reviewing each other's findings with no end condition and
   no final report.

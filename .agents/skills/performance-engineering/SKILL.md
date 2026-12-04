@@ -16,7 +16,8 @@ objectives, EXE-002 Hill climbing, EXE-003 Empirical verification, EXE-006
 Architectural leverage, EXE-007 Constraint preservation, EXE-004 Research
 persistence, EXE-011 First-principles investigation, VER-002 Independent
 test oracle, VER-009 Continuous regression detection, REV-005
-Evidence-bound verification and UX-004 Perceived latency. For a concurrent
+Evidence-bound verification and UX-004 Perceived latency. For token cost,
+add PAR-015 Cache-stable context. For a concurrent
 path add SYS-001 to SYS-003; for the terminal interface add DES-014. If the
 change also restructures code, load `behavioral-equivalence`.
 
@@ -76,6 +77,7 @@ Answer each question with evidence, or the number isn't ready:
 
 For a storage change, trace the transaction owner and the cost of the read with the [SQLite store example](references/sqlite-store.md).
 
+- For token cost, the [prompt-cache rules](references/prompt-cache.md): `/usage`, `codex exec --json` and separate cache-read and cache-write counts.
 - `benchmarks/hot-path/bench.py` and the other benchmarks in `benchmarks/`.
 - `cargo nextest run --workspace --locked`, whose timings show slow tests.
 - A platform profiler (`perf`, Instruments, `cargo flamegraph`) if it is

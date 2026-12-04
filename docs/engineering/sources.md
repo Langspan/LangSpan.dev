@@ -19,6 +19,7 @@ LangSpan result or target.
 | SRC-008 | The Hype Kevin, [How many AI agents are too many?](https://www.tiktok.com/@thehypekevin/video/7714734133590641927) | 2 December 2026 | Transcript supplied by the owner. PAR-001 to PAR-013. |
 | SRC-009 | DeepSeek Harness team (written by Yujia Qiao), [Exploring Super-agent Design: Towards a More Autonomous Agent System](https://x.com/deepseekharness/status/2116857257245987236), with the [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) repository | 31 October 2026 (Chinese), 1 November 2026 (English on X) | Primary source. X didn't serve the article to an automated reader, so the English text was read on 3 December 2026 from a [verbatim copy](https://github.com/yu-iskw/agent-works/issues/184) that calls it a machine translation; the author calls the X version official. Prototype read at commit `8c32a9dc`. Sections 2 to 8: PAR-003, PAR-004, PAR-009, PAR-012, PAR-013 and PAR-014. |
 | SRC-010 | The Hype Kevin, [You can only keep track of a few agents at once](https://www.tiktok.com/@thehypekevin/video/7704338800524135698) | 4 November 2026 | Transcript supplied by the owner. A secondary review of SRC-009 with its own Claude Code trial. Where the two differ, SRC-009's words win. PAR-003, PAR-009 and PAR-013. |
+| SRC-011 | The Hype Kevin, [It's three forty on a Tuesday, and Sam's Claude Code session just hit its limit](https://www.tiktok.com/@thehypekevin/video/7699538524307049729) | 22 October 2026 | Transcript supplied by the owner, read with its on-screen text. A test-app rebuild of one made-up day; every number is the creator's, with Claude Code and Codex versions shown on screen. It also relays posts and a Cloudflare chart that were not checked against their originals. PAR-015 and PAR-011. |
 | REPO-001 | [Pull request #1099](https://github.com/Langspan/LangSpan.dev/pull/1099), the engineering standard and engineering practice | 3 December 2026 | Merged. The twelve named principles, the review practices, the terminal standards and EXE-011. |
 | REPO-002 | Pull requests [#1077](https://github.com/Langspan/LangSpan.dev/pull/1077), [#1081](https://github.com/Langspan/LangSpan.dev/pull/1081) and [#1090](https://github.com/Langspan/LangSpan.dev/pull/1090) | 3 December 2026 | Merged. Live, setup and review. |
 | REPO-003 | Website [pull request #63](https://github.com/Langspan/langspan.github.io/pull/63) | 3 December 2026 | Closed in favor of #64. The terminal recordings. |
@@ -128,6 +129,29 @@ unverified, their units differ, and none is a LangSpan measurement.
   on foreground workers. Told to delegate in the background, a lead answered
   in about 1.2 to 1.6 seconds with its workers running, in three runs on a
   small test repository with Claude Code 2.1.314.
+- SRC-011, as reported, from the creator's test app (one run of a made-up
+  day, not a rate): turns matched about 96% from cache. After a model switch
+  the next turn read 0% from cache in Claude Code and Codex, cost 9.5 times
+  the turn before in Codex, and about 5 times in Claude Code when switching to
+  a model half the price; switching back recovered 79% (Claude Code) and 67%
+  (Codex). After `/compact`, 41% was read from cache (97% before) and the
+  turn cost about 9 times the one before. Rewriting a line of the
+  instructions every turn left the cache at 96.8%. A seventy-five-minute
+  lunch outlasted a one-hour lifetime.
+- SRC-011, relayed claims, not verified here: Claude Code asks for a
+  one-hour lifetime for the main conversation on subscriptions and five
+  minutes for subagents; a large idle conversation is compacted before the
+  hour ends; Codex keeps the cache indefinitely for logged-in users, per a
+  Codex team member's post; a one-hour cache write costs twice a five-minute
+  one, and a Claude Code team member wrote that giving subagents one hour
+  saves "nowhere near 12x". The price key shows input 1x, cache read 1/20 and
+  cache write 1.25x.
+- SRC-011, Cloudflare's AI code reviewer, as charted: first-request cache hits
+  rose from 14.0% to 90.7% (coordinator), 23.4% to 99.1% (compliance), 25.9%
+  to 99.5% (code quality), 17.7% to 98.3% (security) and 20.2% to 98.8%
+  (performance), over 14,806 to 23,648 new sessions per agent, after moving
+  changing lines behind the shared instructions. With other fixes a review
+  went from $2.43 to $0.77.
 
 ## Outside resources
 

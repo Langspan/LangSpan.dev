@@ -92,6 +92,7 @@ skill's examples apply these to its task.
 | PAR-012 | An explicit worker ceiling and progress checkpoints. A separate check that each worker is making real progress. | Hundreds of agents reviewing reports with no end condition. A session that loops for an hour and looks busy. |
 | PAR-013 | One design owner with bounded prototypes and a person's decision. One quiet trigger that reports a new CI failure with its evidence and otherwise stays silent. | Many agents independently redesigning the same checkout flow. A person copying updates between five agent tabs. |
 | PAR-014 | Code drops a bot that isn't on the allowlist and passes a review comment straight to the worker that owns the pull request. | A model reads every chat and CI message to decide whether any of it matters. |
+| PAR-015 | Start a worker on the stronger model for a hard bug; append a briefing after the conversation so far; send the same MCP tool list in every request. | `/model` mid-run, a compact out of nerves, a date at the top of the instructions or a tool list that changes when a lease is taken. |
 
 ## Teaching examples
 

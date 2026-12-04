@@ -97,5 +97,6 @@ behavior case grades what the agent then did.
 | PAR-012 | [Bounded delegation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/dispatch.rs` | none | B03 |
 | PAR-013 | [Human judgment bottlenecks](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 | PAR-014 | [Deterministic routing](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T20 | none |
+| PAR-015 | [Cache-stable context](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling, performance-engineering | review | none | none |
 
-Of 83 principles, 83 are defined with examples, 83 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 36 are named by a routing case and 15 by a behavior case.
+Of 84 principles, 84 are defined with examples, 84 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 36 are named by a routing case and 15 by a behavior case.
