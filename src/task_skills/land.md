@@ -11,6 +11,11 @@ the commits with the fetched target, and checks the resulting tree with the
 gate in `.langspan/land.json`. A separate `integrate check` is unnecessary.
 Read the landing result to confirm what reached the remote.
 
+With `"promote": true` in `land.json`, the landing starts a background
+follower and prints its log path. The log ends with the follower's JSON,
+whose `stopped` gives the reason it stopped and `next` the next step. Your next
+landing starts the follower again.
+
 ## Land named branches on an explicit target
 
 1. Check the branches combined, outside your checkout: `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`

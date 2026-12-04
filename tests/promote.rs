@@ -275,10 +275,10 @@ fn a_rewritten_promotion_head_is_placed_by_its_tree() {
 }
 
 /// A recorded head known to this repository whose tree no commit in
-/// trunk's history carries: the last promotion cannot be established, so
-/// `--merge` leaves the pull request for review and says why in its body.
+/// trunk's history carries: the body warns, and `--merge` still merges the
+/// green pull request at its head (issue #1179).
 #[test]
-fn an_unplaceable_promotion_head_leaves_the_pull_request_for_review() {
+fn an_unplaceable_promotion_head_still_merges_the_green_pull_request() {
     let (world, old, c) = World::new();
     // A commit this repository knows (it was made here) that trunk's
     // history does not contain and whose tree no trunk commit carries.
@@ -312,16 +312,19 @@ fn an_unplaceable_promotion_head_leaves_the_pull_request_for_review() {
     world.github(
         "open",
         json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
-            "title": plan["title"], "body": "stale", "headRefOid": c, "statusCheckRollup": []}]),
+            "title": plan["title"], "body": "stale", "headRefOid": c,
+            "statusCheckRollup": [{"name": "Linux", "status": "COMPLETED", "conclusion": "SUCCESS"}]}]),
     );
     world.calls();
-    let (code, kept) = world.promote(&["--merge"]);
-    assert_eq!(code, 7, "{kept}");
-    assert_eq!(kept["result"], "previous_promotion_unknown", "{kept}");
-    assert!(
-        world.calls().iter().all(|call| call[1] != "merge"),
-        "nothing was merged"
-    );
+    let (code, merged) = world.promote(&["--merge"]);
+    assert_eq!(code, 0, "{merged}");
+    assert_eq!(merged["result"], "merge_requested", "{merged}");
+    let calls = world.calls();
+    let merge = calls
+        .iter()
+        .find(|call| call[1] == "merge")
+        .unwrap_or_else(|| panic!("nothing was merged: {calls:?}"));
+    assert_eq!(after(merge, "--match-head-commit"), c, "{merge:?}");
 }
 
 #[test]

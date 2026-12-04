@@ -4,8 +4,8 @@
 //! pull request it waits and runs it again. Each run first merges the default
 //! branch back into the integration branch, under the gate when the merge
 //! makes a new tree, then opens one pull request for whatever landed in the
-//! meantime. The follower stops when nothing waits, a check failed, or a
-//! pull request needs review.
+//! meantime. `stopped` and `next` say why it stopped and what to do (#1179);
+//! the next landing starts it again.
 //!
 //! One follower runs for each checkout. A second one marks that more work
 //! landed and exits. The holder reads that mark after it releases the lock
@@ -48,8 +48,57 @@ pub(crate) fn step(result: &Promoted) -> Step {
         | Promoted::DryRun { .. }
         | Promoted::Updated { .. }
         | Promoted::ChecksFailed { .. }
-        | Promoted::PreviousPromotionUnknown { .. }
         | Promoted::RepairPending { .. } => Step::Stop,
+    }
+}
+
+const RESTART: &str =
+    "the next landing starts a follower again; to start one now, run `langspan promote --follow`";
+
+fn ended(runs: Vec<Promotion>, failed: Option<&crate::Error>, out_of_time: bool) -> Followed {
+    let last = runs.last();
+    let name = |result: &Promoted| {
+        serde_json::to_value(result)
+            .ok()
+            .and_then(|v| v["result"].as_str().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    let (reason, next) = match (failed, last.map(|p| &p.result)) {
+        (Some(error), _) => (
+            format!("a promote run failed: {error}"),
+            format!("fix what it names; {RESTART}"),
+        ),
+        (None, None | Some(Promoted::NothingToPromote)) => (
+            "nothing waits to be promoted".into(),
+            "nothing; the next landing starts a follower again".into(),
+        ),
+        (None, Some(Promoted::ChecksFailed { url, checks })) => (
+            format!("check(s) failed on {url}: {}", checks.join(", ")),
+            "land a fix; its landing starts a follower again".into(),
+        ),
+        (None, Some(Promoted::RepairPending { check, reason, .. })) => (
+            format!("{check} failed and awaits a verified repair: {reason}"),
+            "land the repair; its landing starts a follower again".into(),
+        ),
+        (None, Some(result)) if out_of_time => (
+            format!(
+                "it reached its limit of {} h or {RUNS} runs; the last run ended with {}",
+                LIMIT.as_secs() / 3600,
+                name(result)
+            ),
+            format!("see the pull request; {RESTART}"),
+        ),
+        (None, Some(result)) => (
+            format!("the last run ended with {}", name(result)),
+            RESTART.into(),
+        ),
+    };
+    Followed {
+        runs,
+        handed_over: false,
+        stopped: Some(reason),
+        next: Some(next),
+        failed: failed.is_some(),
     }
 }
 
@@ -60,6 +109,11 @@ pub struct Followed {
     pub runs: Vec<Promotion>,
     /// True when another follower held the lock: it was told, and runs again.
     pub handed_over: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    pub failed: bool,
 }
 
 /// The directory of the follower for the checkout at `root`.
@@ -96,6 +150,9 @@ pub(crate) fn follow_with(
         return Ok(Followed {
             runs: Vec::new(),
             handed_over: true,
+            stopped: None,
+            next: None,
+            failed: false,
         });
     }
     let started = Instant::now();
@@ -103,7 +160,13 @@ pub(crate) fn follow_with(
     loop {
         let _ = std::fs::remove_file(&mark);
         while runs.len() < RUNS && started.elapsed() < LIMIT {
-            let promotion = run()?;
+            let promotion = match run() {
+                Ok(promotion) => promotion,
+                Err(error) => {
+                    let _ = lock.unlock();
+                    return Ok(ended(runs, Some(&error), false));
+                }
+            };
             let next = step(&promotion.result);
             runs.push(promotion);
             match next {
@@ -115,10 +178,7 @@ pub(crate) fn follow_with(
         lock.unlock()?;
         let out_of_time = runs.len() >= RUNS || started.elapsed() >= LIMIT;
         if out_of_time || !mark.exists() || lock.try_lock().is_err() {
-            return Ok(Followed {
-                runs,
-                handed_over: false,
-            });
+            return Ok(ended(runs, None, out_of_time));
         }
     }
 }
@@ -221,6 +281,87 @@ mod tests {
         let followed = follow_with(&dir, || ran(results.borrow_mut().remove(0)), |_| {}).unwrap();
         assert_eq!(followed.runs.len(), 1);
         assert_eq!(results.borrow().len(), 1, "nothing ran after the failure");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn said(followed: &Followed) -> (String, String) {
+        (
+            followed.stopped.clone().unwrap_or_default(),
+            followed.next.clone().unwrap_or_default(),
+        )
+    }
+
+    #[test]
+    fn a_follower_that_reaches_its_limit_says_why_and_how_it_starts_again() {
+        let dir = dir("limit");
+        let followed = follow_with(
+            &dir,
+            || {
+                ran(Promoted::ChecksPending {
+                    url: url(),
+                    checks: vec!["Linux".into()],
+                })
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(followed.runs.len(), RUNS);
+        let (reason, next) = said(&followed);
+        assert!(
+            reason.contains("limit") && reason.contains("checks_pending"),
+            "{reason}"
+        );
+        assert!(
+            next.contains("next landing") && next.contains("promote --follow"),
+            "{next}"
+        );
+        assert!(!followed.failed);
+        let again = follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
+        assert_eq!(again.runs.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_run_ends_the_follower_with_its_error_and_the_runs_before_it() {
+        let dir = dir("error");
+        let results = RefCell::new(vec![
+            ran(Promoted::ChecksPending {
+                url: url(),
+                checks: vec!["Linux".into()],
+            }),
+            Err("gh pr list failed (exit 1)".into()),
+        ]);
+        let followed = follow_with(&dir, || results.borrow_mut().remove(0), |_| {}).unwrap();
+        assert_eq!(followed.runs.len(), 1);
+        let (reason, next) = said(&followed);
+        assert!(reason.contains("gh pr list failed"), "{reason}");
+        assert!(next.contains("promote --follow"), "{next}");
+        assert!(followed.failed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_stop_names_its_reason_and_what_to_do() {
+        let dir = dir("reasons");
+        let failed = follow_with(
+            &dir,
+            || {
+                ran(Promoted::ChecksFailed {
+                    url: url(),
+                    checks: vec!["Linux".into()],
+                })
+            },
+            |_| {},
+        )
+        .unwrap();
+        let (reason, next) = said(&failed);
+        assert!(
+            reason.contains("Linux") && reason.contains(&url()),
+            "{reason}"
+        );
+        assert!(next.contains("land a fix"), "{next}");
+        let done = follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
+        assert!(said(&done).0.contains("nothing waits"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -639,15 +639,21 @@ pub(crate) fn promote(
             .map_or(0, |promotion| promotion.exit_code());
         if json {
             println!("{}", serde_json::to_string(&followed)?);
-            return Ok(code);
+        } else {
+            if followed.handed_over {
+                println!("Another follower runs for this checkout; it was told to promote again.");
+            }
+            for promotion in &followed.runs {
+                print_promotion(promotion);
+            }
+            if let (Some(stopped), Some(next)) = (&followed.stopped, &followed.next) {
+                println!("The follower stopped: {stopped}. Next: {next}.");
+            }
         }
-        if followed.handed_over {
-            println!("Another follower runs for this checkout; it was told to promote again.");
-        }
-        for promotion in &followed.runs {
-            print_promotion(promotion);
-        }
-        return Ok(code);
+        return match followed.stopped {
+            Some(stopped) if followed.failed => Err(stopped.into()),
+            _ => Ok(code),
+        };
     }
     let promotion = promote::promote(state_dir, &root, merge, dry_run)?;
     let code = promotion.exit_code();
@@ -734,9 +740,6 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
         } => println!(
             "Not merged: {url} is at {pull_request_head}, not {onto}'s {}; GitHub has not caught up. Run promote --merge again.",
             promotion.head
-        ),
-        Promoted::PreviousPromotionUnknown { url } => println!(
-            "Not merged: a previous promotion could not be placed in {onto}'s history, so {url} may repeat changes already promoted. Review it, then promote again."
         ),
         Promoted::RepairPending {
             url,

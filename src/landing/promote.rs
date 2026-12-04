@@ -266,13 +266,6 @@ pub enum Promoted {
         url: String,
         pull_request_head: String,
     },
-    /// `--merge`: not merged, because a previous promotion's head could
-    /// not be placed in the integration branch's history, so the listing
-    /// may repeat changes already promoted. The pull request is left for
-    /// review.
-    PreviousPromotionUnknown {
-        url: String,
-    },
     /// A known reproducible failure on `failed_head` awaits a verified repair;
     /// no repeat promotion was launched (issue #1044).
     RepairPending {
@@ -288,9 +281,7 @@ impl Promotion {
     pub fn exit_code(&self) -> u8 {
         match self.result {
             Promoted::ChecksFailed { .. } | Promoted::RepairPending { .. } => 1,
-            Promoted::ChecksPending { .. }
-            | Promoted::HeadNotCurrent { .. }
-            | Promoted::PreviousPromotionUnknown { .. } => 7,
+            Promoted::ChecksPending { .. } | Promoted::HeadNotCurrent { .. } => 7,
             _ => 0,
         }
     }
@@ -726,7 +717,7 @@ fn text(
         body.push_str(&format!("Fixes #{issue}\n"));
     }
     if lost {
-        body.push_str("\nA previous promotion's head could not be placed in this history, so the list above may repeat changes already promoted. Review this pull request before merging it.\n");
+        body.push_str("\nA previous promotion's head could not be placed in this history, so the list above may repeat changes already promoted. What merges is this branch's tree either way; only the list and its release notes may repeat.\n");
     }
     body.push_str("\nKept current by `langspan promote`; `promote --merge` merges it only once every check on its head commit has passed.\n");
     if commit_override {
@@ -1292,7 +1283,6 @@ pub fn promote(
         pushed,
         promotion,
         merge,
-        lost,
     )
 }
 
@@ -1305,7 +1295,6 @@ fn open_or_update(
     pushed: bool,
     promotion: Promotion,
     merge: bool,
-    lost: bool,
 ) -> Result<Promotion, crate::Error> {
     let deadline = repair_ctx.deadline;
     let open: Vec<Open> = match pushed {
@@ -1331,18 +1320,14 @@ fn open_or_update(
             pushed,
             deadline,
         )?;
-        let result = if merge && lost {
-            Promoted::PreviousPromotionUnknown { url }
-        } else {
-            opened(
-                pull,
-                url,
-                &head,
-                repair_ctx.config.snapshot,
-                merge,
-                deadline,
-            )?
-        };
+        let result = opened(
+            pull,
+            url,
+            &head,
+            repair_ctx.config.snapshot,
+            merge,
+            deadline,
+        )?;
         return Ok(Promotion {
             result,
             ..promotion
@@ -1358,7 +1343,6 @@ fn open_or_update(
         repair_ctx,
         merge,
         repair_ctx.config.snapshot,
-        lost,
         deadline,
     )
 }
@@ -1403,7 +1387,6 @@ fn update_open(
     repair_ctx: &repair::Context<'_>,
     merge: bool,
     snapshot: bool,
-    lost: bool,
     deadline: Instant,
 ) -> Result<Promotion, crate::Error> {
     let (gh, repository, into) = (pull.gh, pull.repository, pull.into);
@@ -1440,9 +1423,6 @@ fn update_open(
             url,
             pull_request_head,
         }));
-    }
-    if lost {
-        return Ok(done(Promoted::PreviousPromotionUnknown { url }));
     }
     let checks = open.status_check_rollup.len();
     if failed {
