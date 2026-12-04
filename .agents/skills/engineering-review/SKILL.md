@@ -42,7 +42,12 @@ and the [review policy](../../../docs/development-process.md#review). Load
 6. **Write each finding with its evidence.** Start it with the file and line
    it concerns, quoted. Give a confidence of 25, 50, 75 or 100; a finding at
    75 or more without a quoted line drops to 50. Give a severity and an owner.
-7. **Converge.** Later rounds review the delta and carry unresolved findings
+7. **Report spec and standards findings as two lists.** Spec findings quote
+   the issue line: asked for but missing or partial, done but not asked for,
+   or implemented wrong. Standards findings cite the documented rule the diff
+   breaks. Rank within each list and name each list's worst finding, so a
+   change that follows every rule can still fail its spec.
+8. **Converge.** Later rounds review the delta and carry unresolved findings
    forward. After three automatic review-and-fix cycles, stop and reassess
    the design and the tests.
 
