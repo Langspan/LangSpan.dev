@@ -9,7 +9,10 @@
 //! applies each decision's events before the next step. What `decide`
 //! returned for each step is in `<domain>.golden`; for a command the daemon's
 //! stores answer, that is the core's routing error. Every command maps to
-//! its domain in `cases!`, an exhaustive match.
+//! its domain in `cases!`. The frozen run (`scripts/frozen-decision-oracle.sh`)
+//! compiles this file from the base revision against a candidate's core, so
+//! a command added since then has no case there; that run names it and
+//! leaves it unjudged.
 //!
 //! To accept a changed decision on purpose, run
 //! `cargo nextest run -p langspan-core --test decision_golden --run-ignored only -E 'test(bless)'`
@@ -388,12 +391,17 @@ fn check(domain: &str) -> Result<(), String> {
 
 macro_rules! cases {
     ($($domain:literal => [$($variant:ident),* $(,)?],)*) => {
-        /// The domain whose steps hold each command's golden decision. The
-        /// match is exhaustive, so a new command fails to compile here until
-        /// it has a case; a prepared adapter input is a case of its own.
-        fn case(command: &Command) -> (&'static str, &'static str) {
+        /// The domain whose steps hold each command's golden decision; a
+        /// prepared adapter input is a case of its own. A command added
+        /// after this harness has none, because the frozen run must still
+        /// compile against it. Outside that run,
+        /// `every_command_has_a_golden_decision` fails on a wire command
+        /// without a case.
+        fn case(command: &Command) -> Option<(&'static str, &'static str)> {
             match command {
-                $($(Command::$variant { .. } => ($domain, stringify!($variant)),)*)*
+                $($(Command::$variant { .. } => Some(($domain, stringify!($variant))),)*)*
+                #[allow(unreachable_patterns)]
+                _ => None,
             }
         }
 
@@ -468,18 +476,115 @@ fn decisions_match_their_golden() {
     assert!(failures.is_empty(), "{}\n{BLESS}", failures.join("\n"));
 }
 
+/// Names the base revision when `scripts/frozen-decision-oracle.sh` runs
+/// this harness against a candidate's core.
+const FROZEN_BASE: &str = "LANGSPAN_FROZEN_DECISIONS_BASE";
+
+/// Every wire command's `op`, read from the names serde expects in place of
+/// an unknown one. Prepared adapter inputs have no wire form.
+fn wire_ops() -> Vec<String> {
+    let error = serde_json::from_str::<Command>(r#"{"op":""}"#)
+        .expect_err("an empty op is no command")
+        .to_string();
+    let (_, expected) = error
+        .split_once("expected one of ")
+        .unwrap_or_else(|| panic!("serde no longer lists the commands: {error}"));
+    expected
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+fn snake_case(variant: &str) -> String {
+    let mut op = String::new();
+    for c in variant.chars() {
+        if c.is_ascii_uppercase() && !op.is_empty() {
+            op.push('_');
+        }
+        op.push(c.to_ascii_lowercase());
+    }
+    op
+}
+
+/// What a run makes of the commands this harness has no case for. Owner's
+/// decision of 4 December 2026, "freeze old, allow new": the frozen run
+/// names them and leaves them unjudged, and any other run fails, so a new
+/// command lands with its case and golden decision.
+fn unlisted_verdict(unlisted: &[String], frozen_base: Option<&str>) -> Result<String, String> {
+    match frozen_base {
+        Some(base) => Ok(format!(
+            "{} commands not in the decision baseline from {base}, not judged: [{}]",
+            unlisted.len(),
+            unlisted.join(", ")
+        )),
+        None if unlisted.is_empty() => Ok("every command has a case".to_owned()),
+        None => Err(format!(
+            "commands without a case in cases! and a golden decision: {unlisted:?}"
+        )),
+    }
+}
+
+#[test]
+fn serde_lists_the_wire_commands() {
+    let ops = wire_ops();
+    for op in [
+        "workspace_register",
+        "session_register",
+        "admit_tool",
+        "status",
+    ] {
+        assert!(ops.iter().any(|listed| listed == op), "{op} not in {ops:?}");
+    }
+    assert!(!ops.iter().any(|op| op == "brief_prepared"), "{ops:?}");
+}
+
+#[test]
+fn only_the_frozen_run_leaves_a_new_command_unjudged() {
+    let new = ["swarm_start".to_owned()];
+    let error = unlisted_verdict(&new, None).expect_err("a new command without a case");
+    assert!(error.contains("swarm_start"), "{error}");
+    let report = unlisted_verdict(&new, Some("abc123")).expect("the frozen run passes");
+    assert_eq!(
+        report,
+        "1 commands not in the decision baseline from abc123, not judged: [swarm_start]"
+    );
+    assert!(unlisted_verdict(&[], None).is_ok());
+}
+
 /// Every command, prepared inputs included, has at least one step in its
 /// own domain's file, and the directory holds only those domains' files.
+/// In the frozen run, a command added after this harness is reported by
+/// name instead.
 #[test]
 fn every_command_has_a_golden_decision() {
+    let listed: BTreeSet<String> = CASES
+        .iter()
+        .map(|(_, variant)| snake_case(variant))
+        .collect();
+    let mut unlisted: Vec<String> = wire_ops()
+        .into_iter()
+        .filter(|op| !listed.contains(op))
+        .collect();
     let mut covered = BTreeSet::new();
     for domain in DOMAINS {
-        for (_, _, command) in steps(domain) {
-            let (owner, variant) = case(&command);
-            if owner == *domain {
-                covered.insert(variant);
+        for (name, _, command) in steps(domain) {
+            match case(&command) {
+                Some((owner, variant)) if owner == *domain => {
+                    covered.insert(variant);
+                }
+                Some(_) => {}
+                None => unlisted.push(format!("{domain}/{name}")),
             }
         }
+    }
+    let frozen_base = std::env::var(FROZEN_BASE)
+        .ok()
+        .filter(|base| !base.is_empty());
+    match unlisted_verdict(&unlisted, frozen_base.as_deref()) {
+        Ok(report) => println!("{report}"),
+        Err(error) => panic!("{error}"),
     }
     let missing: Vec<_> = CASES
         .iter()
