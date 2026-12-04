@@ -221,6 +221,53 @@ fn a_merge_back_the_gate_fails_on_is_not_pushed() {
     assert!(log.contains("red"), "{log}");
 }
 
+fn gate_counting_runs_and_failing_while_fail_exists() -> Value {
+    json!([
+        "sh",
+        "-c",
+        "d=$(git rev-parse --path-format=absolute --git-common-dir); echo run >> \"$d/gate-runs\"; test ! -e \"$d/fail\""
+    ])
+}
+
+fn gate_runs(w: &World) -> usize {
+    fs::read_to_string(w.base.join("work/.git/gate-runs"))
+        .unwrap_or_default()
+        .lines()
+        .count()
+}
+
+#[test]
+fn a_merge_back_reuses_the_gates_passed_or_failed_record_for_exactly_its_tree_issue_1178() {
+    let w = World::gated(false, gate_counting_runs_and_failing_while_fail_exists());
+    let trunk = w.hub(&["rev-parse", "trunk"]);
+    let (code, said) = w.promote(&[]);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(said["merged_back"]["result"], "merged", "{said}");
+    assert_eq!(gate_runs(&w), 1);
+    let gated = w.hub(&["rev-parse", "trunk^{tree}"]);
+    w.hub(&["update-ref", "refs/heads/trunk", &trunk]);
+    let (code, said) = w.promote(&[]);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(said["merged_back"]["result"], "merged", "{said}");
+    assert_eq!(gate_runs(&w), 1, "the passed record answered");
+    assert_eq!(w.hub(&["rev-parse", "trunk^{tree}"]), gated);
+
+    let w = World::gated(false, gate_counting_runs_and_failing_while_fail_exists());
+    let trunk = w.hub(&["rev-parse", "trunk"]);
+    fs::write(w.base.join("work/.git/fail"), "").unwrap();
+    let mut said = Value::Null;
+    for _ in 0..2 {
+        let code;
+        (code, said) = w.promote(&[]);
+        assert_eq!(code, 0, "{said}");
+        assert_eq!(said["merged_back"]["result"], "gate_failed", "{said}");
+    }
+    assert_eq!(gate_runs(&w), 1, "the failed record answered");
+    assert_eq!(w.hub(&["rev-parse", "trunk"]), trunk, "nothing was pushed");
+    let log = fs::read_to_string(said["merged_back"]["log"].as_str().unwrap()).unwrap();
+    assert!(log.contains("already failed"), "{log}");
+}
+
 /// A merge that leaves trunk's tree as it is, as merging back a snapshot
 /// promotion does, is pushed without running the gate again.
 #[test]

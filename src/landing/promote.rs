@@ -33,6 +33,7 @@
 //! `max_batch` warns the person.
 
 mod diagnostic;
+mod merge_back_gate;
 mod reconcile;
 pub(super) mod repair;
 
@@ -934,24 +935,6 @@ fn landed(
     Ok((total, changes, fixes, oldest))
 }
 
-/// Run `gate` on exactly `commit` in a temporary checkout, its output to
-/// `log`: whether it exited 0 within its timeout.
-fn gate_passes(
-    root: &Path,
-    commit: &str,
-    gate: &super::Check,
-    log: &Path,
-) -> Result<bool, crate::Error> {
-    let limit = std::time::Duration::from_secs(gate.timeout_s);
-    let file = crate::fs::local::private_file(log, true)
-        .and_then(|file| Ok(file.set_len(0).map(|()| file)?))
-        .map_err(|e| e.to_string())?;
-    let (ran, _) = integrate::with_checkout(root, commit, Instant::now() + BUDGET, |dir| {
-        integrate::run_command_logged(dir, &gate.argv, limit, &file, &[]).map_err(|e| e.to_string())
-    })?;
-    Ok(ran == integrate::Ran::Exited(0))
-}
-
 /// Merge the default branch `into` back into the integration branch `onto`
 /// when `onto` lacks it, under the push turn. `None` when it has it.
 fn merge_back(
@@ -1060,8 +1043,16 @@ fn merge_back(
                 deadline,
                 128,
             )?;
+            let inputs = vec![tip.clone(), main.clone()];
             if String::from_utf8_lossy(&tip_tree).trim() != tree
-                && !gate_passes(root, &commit, &gate, &log)?
+                && !merge_back_gate::gate_passes(
+                    state_dir,
+                    root,
+                    &target.workspace_id,
+                    (&commit, &tree, inputs),
+                    &gate,
+                    &log,
+                )?
             {
                 let log = log.display().to_string();
                 return Ok(Some(MergedBack::GateFailed { commit, main, log }));
