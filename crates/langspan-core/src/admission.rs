@@ -1079,9 +1079,14 @@ pub(crate) fn decide_complete(
         "Only the session holding this lease can complete it",
     )?;
     ensure(
-        lease.generation == state.generation && lease.status != LeaseStatus::Invalidated,
+        lease.generation == state.generation,
         "stale_lease",
         "The lease belongs to a previous daemon generation; request a new admission",
+    )?;
+    ensure(
+        lease.status != LeaseStatus::Invalidated,
+        crate::ErrorCode::StaleLease.as_str(),
+        "The lease belongs to a previous session process; request a new admission",
     )?;
     ensure(
         lease.status != LeaseStatus::Expired

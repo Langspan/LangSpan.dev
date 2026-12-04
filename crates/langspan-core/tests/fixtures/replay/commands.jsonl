@@ -171,3 +171,6 @@
 {"at_ms":60404,"command":{"op":"task_update","session_id":"claude-code.swarm1","task_id":"t1","action":"claim"}}
 {"at_ms":60405,"command":{"op":"observe_swarm","swarm_id":"s1","step":{"step":"exited","member":"claude-1"}}}
 {"at_ms":60406,"command":{"op":"swarm_stop","swarm_id":"s1"}}
+{"at_ms":60407,"command":{"op":"observe_session_liveness","session_id":"bob","process":{"pid":4,"start_token":"old"},"status":"alive"}}
+# The daemon verified process exit and PID reuse, evidence unavailable to a wire command.
+{"event":{"type":"session_resumed","exited":{"pid":4,"start_token":"old"},"liveness":{"session_id":"bob","process":{"pid":4,"start_token":"new"},"status":"alive","observed_at_ms":60408,"generation":2}}}

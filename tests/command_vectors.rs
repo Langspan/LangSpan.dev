@@ -36,6 +36,7 @@ vectors! {
         WorkspaceRemove => "workspace-remove-command-v10.json",
         SessionRegister => "session-register-command-v10.json",
         ObserveSessionLiveness => "observe-session-liveness-command-v10.json",
+        SessionResume => "session-resume-command-v10.json",
         SessionSeen => "session-seen-command-v10.json",
         RecordContext => "record-context-command-v10.json",
         ForgetTold => "forget-told-command-v10.json",

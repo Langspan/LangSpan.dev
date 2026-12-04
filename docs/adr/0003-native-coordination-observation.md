@@ -180,7 +180,12 @@ session. There is no new MCP process-binding tool.
 `SessionLivenessObserved` records `alive`, `exited` or `unknown`, with observation
 time and daemon generation. PID reuse is not the same process incarnation. A
 different current-generation binding is rejected rather than silently replacing
-the old one. Restart makes the projected status unknown until re-observed.
+the old one. On a Claude Code `SessionStart` with `source: "resume"`, the
+daemon samples the bound process and the new host. If the former exited and
+the latter is alive, `SessionResumed` replaces the binding and invalidates
+that session's active leases in one transition. A duplicate start for the
+same process only records liveness. Restart makes the projected status
+unknown until re-observed.
 
 The daemon polls up to 64 bindings per one-second maintenance pass, rotating
 through larger sets. Unchanged non-exited results are coalesced for 15 seconds;

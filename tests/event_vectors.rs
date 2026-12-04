@@ -37,6 +37,7 @@ vectors! {
     WorkspaceRemoved => "workspace-removed-event-v10.json",
     SessionRegistered => "session-registered-event-v10.json",
     SessionLivenessObserved => "session-liveness-observed-event-v10.json",
+    SessionResumed => "session-resumed-event-v10.json",
     SessionSeen => "session-seen-event-v10.json",
     IntentSet => "intent-set-event-v10.json",
     IntentEnded => "intent-ended-event-v10.json",

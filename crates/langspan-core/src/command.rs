@@ -130,6 +130,13 @@ pub enum Command {
         process: ProcessIdentity,
         status: LivenessStatus,
     },
+    SessionResume {
+        session_id: String,
+        process: ProcessIdentity,
+        /// Only the daemon can attest that this binding exited and the new one is alive.
+        #[serde(skip)]
+        exited: Option<ProcessIdentity>,
+    },
     /// A hook run of the session reached the daemon. Recorded only when the
     /// last record is `SESSION_SEEN_INTERVAL_MS` old (roadmap J12).
     SessionSeen {

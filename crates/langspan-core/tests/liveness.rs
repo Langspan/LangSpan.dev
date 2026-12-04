@@ -107,6 +107,39 @@ fn same_generation_process_replacement_is_an_explicit_mismatch() {
 }
 
 #[test]
+fn a_delayed_resume_or_probe_cannot_reclaim_a_reused_pid() {
+    let mut state = ready();
+    run(&mut state, "alive", probe("alive", 42, "first"), 20);
+    let old = state.session_liveness()["alice"].process.clone();
+    let mut new = old.clone();
+    new.start_token = "second".into();
+    let resume = Command::SessionResume {
+        session_id: "alice".into(),
+        process: new,
+        exited: Some(old.clone()),
+    };
+    // A wire caller cannot supply the daemon's evidence of exit.
+    let mut forged = serde_json::to_value(&resume).unwrap();
+    forged["exited"] = json!(old);
+    assert!(serde_json::from_value::<Command>(forged).is_err());
+    let transition = decide(&state, &resume, "resume", 21);
+    let [event @ Event::SessionResumed { .. }] = transition.events.as_slice() else {
+        panic!("expected one resume event: {transition:?}");
+    };
+    apply(&mut state, event).unwrap();
+    let resumed = state.clone();
+    assert!(apply(&mut state, event).is_err());
+    assert_eq!(state, resumed);
+    let stale = decide(&state, &probe("exited", 42, "first"), "late-probe", 22);
+    assert!(
+        matches!(stale.outcome, Outcome::Error { ref code, .. } if code == "process_identity_mismatch")
+    );
+    assert!(stale.events.is_empty());
+    assert_eq!(record(&state)["process"]["start_token"], "second");
+    assert_eq!(state.leases()["lease"].status, LeaseStatus::Invalidated);
+}
+
+#[test]
 fn out_of_order_same_generation_probe_cannot_replace_newer_evidence() {
     let mut state = ready();
     run(&mut state, "alive", probe("alive", 42, "boot-start-1"), 20);

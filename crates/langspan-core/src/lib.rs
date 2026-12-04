@@ -826,11 +826,9 @@ fn decide_checked(
             parent,
             headless,
         } => sessions::decide_session_register(state, session_id, workspace_id, parent, headless),
-        Command::ObserveSessionLiveness {
-            session_id,
-            process,
-            status,
-        } => sessions::decide_observe_session_liveness(state, session_id, process, status, now_ms),
+        Command::ObserveSessionLiveness { .. } | Command::SessionResume { .. } => {
+            sessions::process::decide(state, command, now_ms)
+        }
         Command::SessionSeen { session_id } => {
             sessions::decide_session_seen(state, session_id, now_ms)
         }
@@ -1233,8 +1231,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             workspaces::apply_removed(state, workspace_id)?;
         }
         Event::SessionRegistered { session } => sessions::apply_session_registered(state, session)?,
-        Event::SessionLivenessObserved { liveness } => {
-            sessions::apply_session_liveness_observed(state, liveness)?
+        Event::SessionLivenessObserved { liveness } | Event::SessionResumed { liveness, .. } => {
+            sessions::process::apply(state, event, liveness)?
         }
         Event::SessionSeen {
             session_id,

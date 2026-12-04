@@ -138,6 +138,10 @@ pub enum Event {
     SessionLivenessObserved {
         liveness: SessionLiveness,
     },
+    SessionResumed {
+        exited: crate::ProcessIdentity,
+        liveness: SessionLiveness,
+    },
     /// A hook run of the session reached the daemon (roadmap J12). Evidence
     /// that it is working; it grants, renews and releases nothing.
     SessionSeen {

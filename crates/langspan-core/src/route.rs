@@ -91,6 +91,7 @@ impl Command {
             | Command::WorkspaceMoveVerified { .. }
             | Command::SessionRegister { .. }
             | Command::ObserveSessionLiveness { .. }
+            | Command::SessionResume { .. }
             | Command::SessionSeen { .. }
             | Command::RecordContext { .. }
             | Command::ForgetTold { .. }

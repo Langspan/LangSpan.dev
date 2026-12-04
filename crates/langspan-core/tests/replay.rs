@@ -277,6 +277,7 @@ fn covering_line(event: &Event) -> usize {
         Event::WorkspaceRemoved { .. } => 103,
         Event::SessionRegistered { .. } => 8,
         Event::SessionLivenessObserved { .. } => 12,
+        Event::SessionResumed { .. } => 153,
         Event::SessionSeen { .. } => 13,
         Event::IntentSet { .. } => 17,
         Event::IntentEnded { .. } => 94,

@@ -85,6 +85,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("same_task", None),
     ("sender_source", None),
     ("session_limits", None),
+    ("session_resume", None),
     ("standing_decisions", None),
     ("subscriptions", None),
     ("swarms", None),
@@ -569,6 +570,7 @@ fn event_needs(event: &Event) -> Needs {
         E::HandoffOffered { .. } => Needs::Capability("output_receipts"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::SessionLimited { .. } => Needs::Capability("session_limits"),
+        E::SessionResumed { .. } => Needs::Capability("session_resume"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
         E::UsageRecorded { .. } => Needs::Capability("usage"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
@@ -816,6 +818,7 @@ fn without_briefing_outcomes(outcome: &mut Outcome) {
 pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
     match command {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),
+        Command::SessionResume { .. } => granted.has("session_resume"),
         Command::ConfirmMessageOutput { inflight_keys, .. } => {
             granted.has("output_receipts")
                 && (inflight_keys.is_empty() || granted.has("inflight_output"))

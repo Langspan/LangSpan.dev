@@ -414,7 +414,7 @@ cases! {
     "sessions" => [
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
-        SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
+        SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
         SetPresence, SessionStop, SessionEnd, Adopt, RecordUsage,
     ],
     "admission" => [

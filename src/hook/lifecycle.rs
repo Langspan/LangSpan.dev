@@ -97,15 +97,15 @@ pub fn lifecycle_event(
     let event_id = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref())
         .filter(|_| prompted)
         .map(str::to_owned);
+    let start_source = event
+        .source
+        .as_deref()
+        .filter(|_| kind == LifecycleKind::Start);
     let reply = lifecycle(
         source,
         &host_session,
         kind,
-        (
-            &event.hook_event_name,
-            event_id.as_deref(),
-            event.source.as_deref() == Some("startup"),
-        ),
+        (&event.hook_event_name, event_id.as_deref(), start_source),
         &config,
         deadline,
         BRIEFING_LIMIT,
@@ -236,7 +236,7 @@ pub fn lifecycle_resolved(
         source,
         host_session,
         kind,
-        (event_name, event_id, true),
+        (event_name, event_id, Some("startup")),
         config,
         deadline,
         room.min(BRIEFING_LIMIT),
@@ -254,7 +254,7 @@ fn lifecycle(
     source: &str,
     host_session: &str,
     kind: LifecycleKind,
-    (event_name, event_id, fresh): (&str, Option<&str>, bool),
+    (event_name, event_id, start_source): (&str, Option<&str>, Option<&str>),
     config: &Config,
     deadline: Instant,
     room: usize,
@@ -311,12 +311,12 @@ fn lifecycle(
     {
         return failed(failure);
     }
-    session.report_liveness(&ids);
+    session.report_liveness(&ids, start_source);
     let step = |kind: &str, command: Command| {
         session.call(wire_id(kind, &[source, &ids.operation_id]), command)
     };
-    if kind == LifecycleKind::Start {
-        if fresh {
+    if starting {
+        if start_source == Some("startup") {
             crate::setup_connection::hook(&config.state_dir, &config.root, source, &ids.session_id);
         }
         attach_wake(&step, &ids.session_id);

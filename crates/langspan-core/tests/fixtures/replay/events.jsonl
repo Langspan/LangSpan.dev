@@ -149,3 +149,5 @@
 {"type":"task_changed","swarm_id":"s1","task_id":"t1","to":"claimed","owner":"claude-code.swarm1","evidence":null,"reason":null,"by":"claude-code.swarm1","at_ms":60404}
 {"type":"swarm_member_exited","swarm_id":"s1","member":"claude-1"}
 {"type":"swarm_stopped","swarm_id":"s1"}
+{"type":"session_liveness_observed","liveness":{"session_id":"bob","process":{"pid":4,"start_token":"old"},"status":"alive","observed_at_ms":60407,"generation":2}}
+{"type":"session_resumed","exited":{"pid":4,"start_token":"old"},"liveness":{"session_id":"bob","process":{"pid":4,"start_token":"new"},"status":"alive","observed_at_ms":60408,"generation":2}}

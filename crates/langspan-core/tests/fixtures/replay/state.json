@@ -694,6 +694,16 @@
         },
         "session_id": "alice",
         "status": "unknown"
+      },
+      "bob": {
+        "generation": 2,
+        "observed_at_ms": 60408,
+        "process": {
+          "pid": 4,
+          "start_token": "new"
+        },
+        "session_id": "bob",
+        "status": "alive"
       }
     },
     "sessions": {

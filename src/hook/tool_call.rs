@@ -301,7 +301,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         reply.coverage,
         "timeout" | "unavailable" | "unknown" | "unsupported"
     ) {
-        session.report_liveness(&ids);
+        session.report_liveness(&ids, None);
     }
     reply
 }
