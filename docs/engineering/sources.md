@@ -21,6 +21,7 @@ LangSpan result or target.
 | SRC-010 | The Hype Kevin, [You can only keep track of a few agents at once](https://www.tiktok.com/@thehypekevin/video/7704338800524135698) | 4 November 2026 | Transcript supplied by the owner. A secondary review of SRC-009 with its own Claude Code trial. Where the two differ, SRC-009's words win. PAR-003, PAR-009 and PAR-013. |
 | SRC-011 | The Hype Kevin, [It's three forty on a Tuesday, and Sam's Claude Code session just hit its limit](https://www.tiktok.com/@thehypekevin/video/7699538524307049729) | 22 October 2026 | Transcript supplied by the owner, read with its on-screen text. A test-app rebuild of one made-up day; every number is the creator's, with Claude Code and Codex versions shown on screen. It also relays posts and a Cloudflare chart that were not checked against their originals. PAR-015 and PAR-011. |
 | SRC-012 | The Hype Kevin, [Which skills still help?](https://www.tiktok.com/@thehypekevin/video/7712711486535191826) | 27 November 2026 | Transcript supplied by the owner, read with its on-screen text. Relays Uber's with/without test of its skills and claims from Anthropic and Google staff and a Vercel result, none checked against its original. EXE-003 and VER-007; the A/A noise floor and the rules for our own instructions. |
+| SRC-013 | Matt Pocock, [skills](https://github.com/mattpocock/skills) | 4 December 2026 | Primary source, read at commit `e4d08bbd`. Methods adapted into skills, listed under [outside resources](#outside-resources); no principle added. Unverified until measured under the [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156) protocol: with and without, above an A/A noise floor. |
 | REPO-001 | [Pull request #1099](https://github.com/Langspan/LangSpan.dev/pull/1099), the engineering standard and engineering practice | 3 December 2026 | Merged. The twelve named principles, the review practices, the terminal standards and EXE-011. |
 | REPO-002 | Pull requests [#1077](https://github.com/Langspan/LangSpan.dev/pull/1077), [#1081](https://github.com/Langspan/LangSpan.dev/pull/1081) and [#1090](https://github.com/Langspan/LangSpan.dev/pull/1090) | 3 December 2026 | Merged. Live, setup and review. |
 | REPO-003 | Website [pull request #63](https://github.com/Langspan/langspan.github.io/pull/63) | 3 December 2026 | Closed in favor of #64. The terminal recordings. |
@@ -192,6 +193,36 @@ Each resource was read in its actual files, with its license checked, on
 | [karpathy/autoresearch](https://github.com/karpathy/autoresearch) | No license file | Reference | The fixed-budget keep-or-revert experiment loop; no text copied. |
 | [deepseek-ai/dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) | MIT | Reference | The orchestrator and worker prompts, background shell jobs after 5 seconds, and reports that arrive as messages instead of waits. Its workers run commands without approval as the operator's OS user, which LangSpan rejects; no code copied. |
 | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) | Product documentation | Adopt | The `tools`, `disallowedTools` and `background` fields and the `Agent(worker)` allowlist used by `.claude/agents/`, checked 3 December 2026. |
+| [mattpocock/skills](https://github.com/mattpocock/skills/tree/e4d08bbd9e963d9c2ffabefe892a6b2e7f3d1ed1) (SRC-013) | MIT; notice [below](#mit-notice-for-mattpocockskills) | Adapt | From `diagnosing-bugs`, the `defect-diagnosis` skill: a fast failing check before any hypothesis, a shrunk case, three to five refutable hypotheses, tagged temporary logs and a missing test level as a finding. Its human-in-the-loop script and the `pr` skill aren't used. Unverified until measured, as SRC-013 says. |
+
+### MIT notice for mattpocock/skills
+
+The files that adapt SRC-013 carry its text under this notice:
+`.agents/skills/defect-diagnosis/SKILL.md`.
+
+```text
+MIT License
+
+Copyright (c) 2026 Matt Pocock
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Domain engineering resources
 

@@ -24,25 +24,25 @@ behavior case grades what the agent then did.
 | UX-008 | [Information scent](../engineering-standard.md#engineering-and-product-principles) | product-storytelling, terminal-design, usability-research, web-design-engineering | review | T12 | none |
 | SYS-001 | [Liveness](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling, performance-engineering | test: `tests/landing.rs` | T04 | none |
 | SYS-002 | [Deadlock freedom](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling, performance-engineering | test: `tests/landing.rs` | T04, T16 | none |
-| SYS-003 | [Linearizability](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, performance-engineering | test: `tests/messages/output.rs` | none | none |
-| VER-001 | [Vacuous truth](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, engineering-review, invariants-and-concurrency, product-value-research, test-integrity | test: `tests/ci_workflows.rs` | T09 | B02 |
+| SYS-003 | [Linearizability](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, performance-engineering | test: `tests/messages/output.rs` | T24 | none |
+| VER-001 | [Vacuous truth](../engineering-standard.md#engineering-and-product-principles) | defect-diagnosis, delivery-engineering, engineering-review, invariants-and-concurrency, product-value-research, test-integrity | test: `tests/ci_workflows.rs` | T09 | B02 |
 | EXE-001 | [Ambitious objectives](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review | T01 | none |
-| EXE-002 | [Hill climbing](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering | review | T01 | B01 |
-| EXE-003 | [Empirical verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, backlog-refinement, performance-engineering, product-value-research | review | PF02 | B01 |
+| EXE-002 | [Hill climbing](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering | review | T01, T23 | B01 |
+| EXE-003 | [Empirical verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, backlog-refinement, defect-diagnosis, performance-engineering, product-value-research | review | PF02, T21 | B01 |
 | EXE-004 | [Research persistence](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency, performance-engineering | review | none | none |
 | EXE-005 | [Adversarial verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | product-value-research | review | none | none |
 | EXE-006 | [Architectural leverage](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review | T01, T02 | none |
 | EXE-007 | [Constraint preservation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, behavioral-equivalence, performance-engineering, rust-engineering | test: `tests/protocol.rs` | T02, T18, T19 | B06 |
 | EXE-008 | [Historical regression mining](../engineering-standard.md#ambitious-goals-and-empirical-verification) | regression-elimination | review | T03 | none |
-| EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/properties.rs`, `tests/parser_properties.rs` | T04 | none |
+| EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/properties.rs`, `tests/parser_properties.rs` | T04, T24 | none |
 | EXE-010 | [Constructive research assumptions](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | review | none | none |
-| EXE-011 | [First-principles investigation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering, regression-elimination | review | none | none |
-| VER-002 | [Independent test oracle](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, multi-agent-scaling, performance-engineering, product-value-research, rust-engineering, test-integrity | review | T18, T19 | none |
+| EXE-011 | [First-principles investigation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | defect-diagnosis, performance-engineering, regression-elimination | review | T21, T22 | none |
+| VER-002 | [Independent test oracle](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, defect-diagnosis, engineering-review, multi-agent-scaling, performance-engineering, product-value-research, rust-engineering, test-integrity | review | T18, T19 | none |
 | VER-003 | [Characterization testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/replay.rs` | T11 | B06 |
 | VER-004 | [Differential testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/decision_golden.rs` | T11 | none |
 | VER-005 | [Property-based testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination | test: `tests/parser_properties.rs` | T03 | none |
 | VER-006 | [Mutation testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination, test-integrity | review | none | none |
-| VER-007 | [Test integrity](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, delivery-engineering, engineering-review, invariants-and-concurrency, multi-agent-scaling, product-value-research, regression-elimination, test-integrity | review | T09 | B01, B05 |
+| VER-007 | [Test integrity](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, defect-diagnosis, delivery-engineering, engineering-review, invariants-and-concurrency, multi-agent-scaling, product-value-research, regression-elimination, test-integrity | review | T09 | B01, B05 |
 | VER-008 | [Oracle independence](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination, test-integrity | review | none | none |
 | VER-009 | [Continuous regression detection](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, performance-engineering, product-value-research | test: `tests/store_invariants.rs` | T17 | B05 |
 | VER-010 | [Disposable implementations](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review | review | none | none |
@@ -72,7 +72,7 @@ behavior case grades what the agent then did.
 | REV-003 | [Review convergence](../engineering.md#reviewing-agent-changes) | engineering-review | review | none | none |
 | REV-004 | [Incremental review](../engineering.md#reviewing-agent-changes) | engineering-review | review | none | none |
 | REV-005 | [Evidence-bound verification](../engineering.md#reviewing-agent-changes) | backlog-refinement, behavioral-equivalence, delivery-engineering, engineering-review, performance-engineering, product-value-research, test-integrity | review | none | B02 |
-| REV-006 | [Regression capture](../engineering.md#reviewing-agent-changes) | engineering-review, regression-elimination | review | T03 | B05 |
+| REV-006 | [Regression capture](../engineering.md#reviewing-agent-changes) | defect-diagnosis, engineering-review, regression-elimination | review | T03 | B05 |
 | REV-007 | [Independent verification](../engineering.md#reviewing-agent-changes) | behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination | review | none | none |
 | REV-008 | [Human accountability](../engineering.md#reviewing-agent-changes) | behavioral-equivalence, engineering-review | review | none | none |
 | REV-009 | [Outcome-driven engineering](../engineering.md#reviewing-agent-changes) | delivery-engineering, engineering-review, multi-agent-scaling, product-discovery, product-storytelling, product-value-research | review | T05, T15, PF01 | none |
@@ -89,7 +89,7 @@ behavior case grades what the agent then did.
 | PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/dispatch.rs` | none | none |
 | PAR-005 | [Contention-aware coordination](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/landing.rs` | T08, T16 | none |
 | PAR-006 | [Isolation and integration](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/landing.rs` | none | none |
-| PAR-007 | [Partitioned diagnosis](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
+| PAR-007 | [Partitioned diagnosis](../engineering-standard.md#multi-agent-execution) | defect-diagnosis, multi-agent-scaling | review | T22 | none |
 | PAR-008 | [Adaptive decomposition](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 | PAR-009 | [Checker-driven completion](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | B07 |
 | PAR-010 | [Model capability](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
@@ -99,4 +99,4 @@ behavior case grades what the agent then did.
 | PAR-014 | [Deterministic routing](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T20 | none |
 | PAR-015 | [Cache-stable context](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling, performance-engineering | review | none | none |
 
-Of 84 principles, 84 are defined with examples, 84 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 36 are named by a routing case and 15 by a behavior case.
+Of 84 principles, 84 are defined with examples, 84 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 39 are named by a routing case and 15 by a behavior case.

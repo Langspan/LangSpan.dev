@@ -74,6 +74,7 @@ lists where each host looks.
 | Delete half the codebase without breaking anything. | architectural-simplification | behavioral-equivalence, test-integrity |
 | Turn every bug we've ever fixed into a property test. | regression-elimination | test-integrity, invariants-and-concurrency |
 | Find all implicit invariants. Formally prove them or find counterexamples. | invariants-and-concurrency | regression-elimination, test-integrity |
+| This command crashes or prints the wrong result. Find out why. | defect-diagnosis | regression-elimination, invariants-and-concurrency |
 | Make this safe to rewrite. | behavioral-equivalence | architectural-simplification, regression-elimination |
 | All tests pass, ship it. | test-integrity | engineering-review |
 | Review this change. | engineering-review | test-integrity, behavioral-equivalence |
@@ -119,6 +120,7 @@ second column identifies a domain skill or the original playbook from the
 | software-architecture | Domain | Choose owners, interfaces and dependency direction before implementation. |
 | product-discovery | Product | Compare the job, alternatives and evidence to reach an owner decision. |
 | backlog-refinement | Product | Translate a decision into independent issue drafts and verifiers. |
+| defect-diagnosis | Domain | Reproduce a defect with a fast failing check, then refute hypotheses until one cause remains. |
 
 See the [domain intake decisions](domain-intake.md) for the evidence behind these routes.
 
