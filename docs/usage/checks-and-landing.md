@@ -362,7 +362,10 @@ close, so GitHub closes those issues when it merges. A squash merge leaves the
 integration branch's older commits off the default branch. So `promote` leaves
 out the commits of every recent pull request merged into the default branch
 whose head is in the integration branch's history, from whatever branch it
-came. With none yet, it counts from the default branch.
+came. With none yet, it counts from the default branch. When a merged
+promotion's head can't be placed in the integration branch's history, the
+body says the list may repeat changes already promoted, and `--merge` still
+merges: what merges is the pull request's tree either way.
 
 A run opens the pull request, or brings its title and body up to date, or does
 nothing when the default branch already has every change.
@@ -380,7 +383,7 @@ defers this merge until a later run. Local edits stay in the checkout.
 | --- | --- | --- |
 | `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). While a required check still runs, it asks GitHub to auto-merge at that commit once they pass. | 0 when merged or auto-merge was asked; 7 while a check runs and the rules can't be read, or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
 | `--dry-run` | Prints the title and body and changes nothing. | |
-| `--follow` | Runs `--merge` until nothing waits. While GitHub checks or auto-merges the pull request, it waits a minute and runs again. Once it merges, the next run merges the default branch back (under the gate when that makes a new tree) and opens one pull request for what landed meanwhile. It stops when nothing waits, a check failed or a pull request needs review, and after four hours. One follower runs per checkout: a second one tells the first to run once more and exits, so a start that arrives twice still opens one pull request. `--json` gives each run as `runs`. | The last run's exit. |
+| `--follow` | Runs `--merge` until nothing waits. While GitHub checks or auto-merges the pull request, it waits a minute and runs again. Once it merges, the next run merges the default branch back (under the gate when that makes a new tree) and opens one pull request for what landed meanwhile. It stops when nothing waits, a check failed, a repair is pending or a run failed, and after four hours or 240 runs. Its last line, `The follower stopped:` (`--json`: `stopped` and `next`, and `failed` when a run failed), says which and what to do. Every landing starts a follower again. One follower runs per checkout: a second one tells the first to run once more and exits, so a start that arrives twice still opens one pull request. `--json` gives each run as `runs`. | The last run's exit; 1 when a run failed. |
 
 The default branch's own rules, such as reviews or a merge queue, still apply.
 `land.json` can change three promotion settings:
