@@ -155,7 +155,7 @@ impl Repo {
             .arg(root().join("scripts/ci-changes.sh"))
             .current_dir(&self.0)
             .env("EVENT", event)
-            .env("BEFORE", "")
+            .env("BEFORE", base)
             .env("BASE_SHA", base)
             .env("HEAD_SHA", head)
             .env("GITHUB_OUTPUT", &output)
@@ -260,6 +260,20 @@ fn a_pull_request_still_decides_from_head_parent() {
         repo.decide("pull_request", "", &head),
         decided("false", "skip")
     );
+}
+
+#[test]
+fn docs_only_trunk_pushes_and_promotion_snapshots_run_the_full_suite() {
+    let repo = Repo::new();
+    let base = repo.commit("src/lib.rs");
+    let head = repo.commit("docs/a.md");
+    for event in ["push", "promotion"] {
+        assert_eq!(repo.decide(event, &base, &head).0, "true");
+    }
+    let ci = workflow("check.yml");
+    for id in ["linux", "linux-lint", "macos"] {
+        assert!(job(&ci, id).contains("EVENT: ${{ (github.event_name == 'pull_request' && env.LANGSPAN_CHECK_LANE == 'build') && 'promotion' || github.event_name }}"));
+    }
 }
 
 #[test]
@@ -486,7 +500,10 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
             format!("\n    name: {name}\n"),
             format!("\n    needs: [{needs}]\n"),
             // Not `!cancelled()`: a skipped required check counts as passed.
-            "\n    if: always()\n".into(),
+            match id {
+                "macos-result" => "\n    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n".into(),
+                _ => "\n    if: always()\n".into(),
+            },
             format!("          BUILD: ${{{{ needs.{build}.result }}}}\n"),
             format!("          TESTS: ${{{{ needs.{tests}.result }}}}\n"),
             format!("          CODE: ${{{{ needs.{build}.outputs.code }}}}\n"),
@@ -2269,14 +2286,14 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
         "        type: choice\n        options: [\"off\", Linux, macOS]\n        default: \"off\"\n"
     ));
     assert!(on.contains("      main_red_run:\n        description: "));
-    // The old macOS-only report is gone; no other job gained issues: write.
+
     assert!(!text.contains("\n  macos-report:\n"));
-    let writers: Vec<_> = ["flaky-report", "nightly-report", "main-red"]
+    let writers: Vec<_> = ["flaky-report", "nightly-report", "main-red", "trunk-red"]
         .iter()
         .filter(|id| job(&text, id).contains("issues: write"))
         .collect();
-    assert_eq!(writers.len(), 3);
-    assert_eq!(text.matches("issues: write").count(), 3, "{text}");
+    assert_eq!(writers.len(), 4);
+    assert_eq!(text.matches("issues: write").count(), 4, "{text}");
     // Only main-red can start a workflow.
     assert_eq!(
         text.matches("\n      actions: write\n").count(),

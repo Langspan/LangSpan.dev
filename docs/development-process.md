@@ -318,6 +318,9 @@ the event (`LANGSPAN_CHECK_LANE`):
   job of its own in every lane (`Linux lint`; `check.sh`'s `lint` lane)
   that starts beside the build job, which skips it
   (`LANGSPAN_CHECK_LINT=false`), so the test build doesn't wait for clippy.
+- **Each push to `trunk`** runs the full lane on Linux, including docs-only
+  pushes. A failure opens or updates a `trunk-red` issue. Hold promotion
+  until the owner lands the revert and the repaired tip passes.
 - **The full lane: a merge-queue commit, a push to `main`, the nightly run
   and a manual run.** On Linux and macOS side by side: everything in the
   fast lane, every other test (the `ci` profile, which leaves none out),
