@@ -1,5 +1,24 @@
 # Native qualification and matched status repair pilot
 
+## Results
+
+On the historical status repair, eight randomized native Claude Code sessions across two blocks consumed **1,974,123 reported tokens** (including cache reads) and **USD 1.2883** in host-reported cost. Every turn had a terminal usage report. Seven had a clean submission. Six patches passed the independent status oracle. **Zero met the frozen engineering acceptance rule.** With a zero-success baseline the gain ratio is undefined. These are repeated attempts on one task and model, not eight distinct integrations.
+
+| Condition | Clean submissions | Status oracle passed | Accepted | Tokens |
+|---|---:|---:|---:|---:|
+| Ordinary execution | 2/2 | 2/2 | 0/2 | 264,878 |
+| Selected performance skill | 1/2 | 0/2 | 0/2 | 690,672 |
+| Pre-edit status evidence | 2/2 | 2/2 | 0/2 | 547,008 |
+| Risk-triggered checkpoint | 2/2 | 2/2 | 0/2 | 471,565 |
+
+Both checkpoint diagnostics passed on the first submission, so neither exercised a repair turn. Both skill patches returned counts inside the state instead of at the required top level. Test output was visible in the native logs, often behind shell pipelines or alongside other commands; no positive standalone test receipt bound to the final source digest. The last skill turn returned a metered success and then hit the 600-second deadline without an observed clean host exit. Its final inventory included one outstanding Bash task. The trace does not establish why the host stayed open. No delegation was observed in the assigned runs. [Trial ledger](results.jsonl) · [Phase metrics](phases.jsonl) · [Efficiency](efficiency.json)
+
+The missing standalone receipts alone could have made this a measurement artifact. Reconstructing all eight patches and running 29 frozen Rust coordination/liveness tests produced 232 passing cases. The real CLI hook and daemon exposed a different result: six patches failed the existing expiry and restart tests. The other two passed those cases, but their altered test helpers also affirmed invalidation of a lease that never existed. Both original and known-fixed controls rejected that claim. Outcomes remained zero on this broader independent check. A focused core oracle or extra tokens would have hidden these failures. [Controller replay](verification-replay.md) · [Case-by-case review](verification-review.md) · [Consumer-evidence follow-up](consumer-pilot.md)
+
+Keep the ordinary execution path as the default. This task supplied no measured benefit from mandatory skill loading or the small status checkpoint. The independently reproduced failure in the CLI caller justifies testing a narrower diagnostic. The 14 skills and their canonical routing remain intact. [Codex capability and accounting controls](codex-qualification.md)
+
+## Frozen design
+
 Frozen before calls. Base dbce0527, historical status task fb4a60ac. Repeat the public passing status patch and failing terminal patch with the independent cold builder. Require five status histories, ordinary quit success and three observed disconnect failures. Run the actual historical Rust test under the Codex filesystem policy on a dedicated temporary volume and exercise its protected-path and network controls. For the assigned host also run the focused Rust test inside the same Bash wrapper and filesystem as each participant before starting its clock.
 
 Compare the same status ticket, public contract, Rust fixture and native Claude Code Bash tool in fresh sessions. Ordinary execution, the frozen performance playbook, a small diagnostic supplied at the point of diagnosis, and a risk-triggered independent checkpoint use the same model. Shuffle all four arms per block with seed 1135. Maximum two blocks. Each assigned cell gets up to 24 model turns, USD 0.60 in host-configured budget and 600 seconds of model execution. The checkpoint reserves six turns, USD 0.15 and 150 seconds for repair. The diagnostic checks 17 closed records. The protected final grader uses distinct workloads. No developer hints after launch. Keep every assigned cell. Stop further enrollment on unmetered usage, unqualified grading, an unexpected tool or an unexpected child session. Local setup, validation and grader work belong outside participant time.
