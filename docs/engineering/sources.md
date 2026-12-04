@@ -163,7 +163,7 @@ unverified, their units differ, and none is a LangSpan measurement.
   find the noise. Seven kinds won above the noise, with document download
   picked 91% of the time; four landed inside it, including code search at 49%
   and tool discovery at 48%. With the warehouse skill off, tool calls rose
-  13%, tool errors rose to six times and time rose 31%. Moving repeated steps
+  by 13%, the error rate of those calls rose sixfold and time rose 31%. Moving repeated steps
   into a script made one search skill 32% cheaper; handing a trace reader's
   output to a cheaper subagent made it 46% cheaper.
 - SRC-012, relayed claims, not verified here: Anthropic cut over 80% of
