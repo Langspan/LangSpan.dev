@@ -1,4 +1,5 @@
 """One native CLI phase with bounded tool events, duration and cost."""
+from contextlib import suppress
 import json
 import math
 import os
@@ -40,7 +41,16 @@ def phase_usage(host, log):
     return sum(totals) if totals else None, None, bool(totals)
 
 
-def invoke(host, work, tmp, config, prompt, seconds, tool_limit, budget=.5, *, max_turns=None, observe=None):
+def kill_process_group(pid):
+    try:
+        os.killpg(pid, signal.SIGKILL)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def invoke(host, work, tmp, config, prompt, seconds, tool_limit, budget=.5, *, max_turns=None, observe=None,
+           foreground_only=False):
     environment = sandbox.shell_env(work, tmp)
     if host == "codex":
         environment["CODEX_HOME"] = str(config)
@@ -56,6 +66,8 @@ def invoke(host, work, tmp, config, prompt, seconds, tool_limit, budget=.5, *, m
         wrapper = sandbox.prefix(config, work, tmp)
         environment.update(HOME=str(Path.home()), USER=os.environ["USER"], CLAUDE_CODE_SHELL_PREFIX=str(wrapper),
                            CLAUDE_CODE_SUBPROCESS_ENV_SCRUB="1", CLAUDE_CODE_SKIP_PROMPT_HISTORY="1")
+        if foreground_only:
+            environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
         argv = [str(hosts.executable(host)), "-p", "--safe-mode", "--setting-sources", "",
                 "--tools", "Bash", "--allowedTools", "Bash", "--strict-mcp-config",
                 "--permission-mode", "dontAsk", "--disable-slash-commands", "--no-session-persistence",
@@ -71,18 +83,40 @@ def invoke(host, work, tmp, config, prompt, seconds, tool_limit, budget=.5, *, m
     tool_ids = set()
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             cwd=work, env=environment, start_new_session=True)
-    proc.stdin.write(prompt.encode()); proc.stdin.close()
     buffer = bytearray()
+    saw_eof = False
+    group_killed = False
+    drain_deadline = None
     with selectors.DefaultSelector() as selector:
         selector.register(proc.stdout, selectors.EVENT_READ)
         try:
+            try:
+                proc.stdin.write(prompt.encode())
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
             while True:
-                left = seconds - (time.monotonic() - start)
-                if left <= 0 or not selector.select(left):
+                now = time.monotonic()
+                left = seconds - (now - start)
+                if left <= 0:
                     failure = "time_limit"
                     break
+                if proc.poll() is not None and drain_deadline is None:
+                    # Reap the leader first. A group left behind belongs to this
+                    # invocation, even when its members have already closed stdout.
+                    group_killed = kill_process_group(proc.pid)
+                    drain_deadline = now + 0.25
+                if drain_deadline is not None:
+                    # Retain queued events. A writer in another process group can
+                    # keep this pipe open after all processes we own have exited.
+                    if now >= drain_deadline or not selector.select(0):
+                        failure = "stdout_open_after_host_exit"
+                        break
+                elif not selector.select(min(left, 0.2)):
+                    continue
                 chunk = os.read(proc.stdout.fileno(), 65536)
                 if not chunk:
+                    saw_eof = True
                     if buffer.strip():
                         failure = "unterminated_host_event"
                     break
@@ -125,16 +159,20 @@ def invoke(host, work, tmp, config, prompt, seconds, tool_limit, budget=.5, *, m
                 except subprocess.TimeoutExpired:
                     failure = "time_limit"
                     stop = True
-            if stop:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                proc.wait(timeout=15)
+            leader_exited = proc.poll() is not None
+            if not group_killed:
+                group_killed = kill_process_group(proc.pid)
+            if group_killed and not stop and failure is None:
+                failure = "background_process_after_host_exit"
+            proc.wait(timeout=15)
+            with suppress(BrokenPipeError):
+                proc.stdin.close()
             proc.stdout.close()
     tokens, cost, successful = phase_usage(host, log)
     if failure in ("delegation", "unexpected_session", "event_after_terminal_result"):
         tokens = cost = None
     return dict(tools=len(tool_ids),elapsed_s=round(time.monotonic()-start,2),
                 failure=failure or (None if successful and proc.returncode == 0 else "provider_or_incomplete"),
-                tokens=tokens,usd=cost), log
+                tokens=tokens,usd=cost,native_success_receipt=successful,leader_returncode=proc.returncode,
+                leader_exited_before_cleanup=leader_exited,stdout_eof=saw_eof,group_kill_sent=group_killed,
+                orderly_host_exit=leader_exited and proc.returncode==0 and saw_eof and not group_killed), log
