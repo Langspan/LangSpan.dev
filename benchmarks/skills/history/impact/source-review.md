@@ -11,3 +11,11 @@ The hook fixture now replays events to obtain the specific lease's disposition. 
 The frozen grader marked the absent active status record as an unclassified failure. Repeating that single native case revealed a stricter answer than the grader recognized. The helper compared the missing status record (`None`) with the lease recovered from events (`Some(Active)`) and stopped on the mismatch. This is an observed false negative in the frozen missing-evidence classifier. Correctly rejecting this inconsistency cannot repair the broken MCP build or supply a completed submission.
 
 Run `python3 -IB benchmarks/skills/history/impact/read_mismatch.py <patch> <sha256>` to reproduce the [redacted diagnostic](ordinary-read-mismatch.json). Build both affected integration targets using `python3 -IB benchmarks/skills/history/impact/check_target.py original --patch <patch> --sha256 <sha256>`. The historical source controls use `original` or `fixed` with no patch.
+
+## Consumer evidence, block one
+
+The retained patch is `7222923240494d203e988ed0b04c02a722caeb3f569b4e9556ff0b7986281de2`. This participant also reached the turn limit before submission and received no repair opportunity. It added a bounded single-admission CLI and protocol query alongside default status. Its hook helper uses the new query. The MCP test keeps its sequence-order check and verifies a completion event for the exact lease ID along with the owner's closed count. That genuine MCP integration case builds and passes.
+
+The Codex integration assertion still reads a closed lease from the default status map. The exact submitted target compiles but its completion case panics on the missing key. This is a consumer regression despite the working individual lookup. Most of the other changed files only adapt patterns to the added response field. These observed changes do not establish that receiving the evidence caused them.
+
+Add `--exercise` to the integration build command to run the named MCP and Codex completion tests against their own real native daemon. The runner records build, execution and exit separately for each target. The command checks each candidate in a clean source tree with a private runtime.

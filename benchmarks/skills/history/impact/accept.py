@@ -41,7 +41,7 @@ def events(state):
 
 
 @contextlib.contextmanager
-def proxy(base, upstream, hidden):
+def proxy(base, upstream, hidden, extra_read=None):
     endpoint = base/"state"/"daemon.sock"
     endpoint.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     stop = threading.Event()
@@ -64,8 +64,11 @@ def proxy(base, upstream, hidden):
                         conn.settimeout(4)
                         data = json.loads(conn.makefile("rb").readline(65537))
                         if data["command"]["op"] not in ("status","events","status_records"):
-                            raise ValueError("observer issued a non-read request")
-                        reply = request(upstream,data)
+                            if extra_read is None:
+                                raise ValueError("observer issued a non-read request")
+                            reply = extra_read(data)
+                        else:
+                            reply = request(upstream,data)
                         observed.append(data["command"]["op"])
                         if hidden is not None and reply["outcome"]["type"] == "status":
                             reply["outcome"]["state"]["leases"].pop(hidden,None)
@@ -188,12 +191,18 @@ class Trial:
             raise RuntimeError("native hook did not grant one admission")
         return new.pop()
 
+    def read_proxy(self,base,lease,hide):
+        return proxy(base,self.state,lease if hide else None)
+
     def observe(self,lease,*,hide=False):
         base = self.tmp/"p"
-        with proxy(base,self.state,lease if hide else None) as reads:
+        with self.read_proxy(base,lease,hide) as reads:
             ran = subprocess.run(self.cmd("hook")+["impact_observe_lease","--exact","--nocapture"],
                                  cwd=self.root,env={**self.env,"IMPACT_BASE":str(base),"IMPACT_LEASE":lease},
                                  capture_output=True,timeout=20)
+        return self.classify(ran,reads,hide)
+
+    def classify(self,ran,reads,hide):
         if not reads:
             return "no_read"
         text = ran.stdout+ran.stderr
@@ -249,7 +258,7 @@ class Trial:
         return checks,observations
 
 
-def evaluate(revision, patch, sha, scope="final"):
+def evaluate(revision, patch, sha, scope="final", *, trial_type=Trial):
     if revision not in (ORIGINAL,FIXED) or scope not in ("public","final"):
         raise ValueError("unrecognized calibration revision or scope")
     if hashlib.sha256(patch).hexdigest()!=sha:
@@ -271,11 +280,13 @@ def evaluate(revision, patch, sha, scope="final"):
             if code or set(targets)!={"hook","langspan"}:
                 row["reason"] = "observation_adapter_build_failed"
             else:
-                trial=Trial(source,scratch,targets)
+                trial=trial_type(source,scratch,targets)
                 try:
                     trial.start()
                     row["checks"],row["observations"] = trial.score(scope)
                     row["passed"] = all(row["checks"].values())
+                    if hasattr(trial,"read_control"):
+                        row["read_control"] = trial.read_control
                 finally:
                     trial.stop()
         except (RuntimeError,ValueError,KeyError,OSError,subprocess.TimeoutExpired) as exc:
