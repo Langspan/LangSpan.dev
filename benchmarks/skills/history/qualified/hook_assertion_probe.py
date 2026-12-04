@@ -1,4 +1,4 @@
-"""Replay the evidence-1 lease-status helper on a missing lease and an empty event list."""
+"""Replay a reviewed lease-status helper on a missing lease and an empty event list."""
 import argparse
 import hashlib
 import json
@@ -7,7 +7,10 @@ import subprocess
 import tempfile
 
 BASE = "fb4a60acf50c0154866423464b3ca9d5efc98d7f"
-PATCH = "e252dc62be91d1ad62673828fa6340d9baf476eba42831f00067fd002a6b2dea"
+PATCHES = {
+    "e252dc62be91d1ad62673828fa6340d9baf476eba42831f00067fd002a6b2dea",
+    "7ecdb8562efeb1f007ca4acc3e2a1261206c47583b84021f4d913e7b95338878",
+}
 ROOT = Path(__file__).resolve().parents[4]
 HARNESS = """
 use std::collections::BTreeMap;
@@ -38,8 +41,8 @@ fn main() {
 
 def probe(patch, compiler):
     data = patch.read_bytes()
-    if hashlib.sha256(data).hexdigest() != PATCH:
-        raise ValueError("expected the reviewed evidence-1 patch")
+    if hashlib.sha256(data).hexdigest() not in PATCHES:
+        raise ValueError("expected a reviewed patch")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         fixture = work / "tests/hook.rs"
