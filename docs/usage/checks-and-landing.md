@@ -352,6 +352,18 @@ names the session holding the turn (default: the one session running `commit
 landing's result. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md).
 
+Have one queue advance each batch. During coordinator recovery, pause its
+consumer. Resume after the coordinator answers and you have checked the
+remote and queue for the previous outcome. Before starting the next batch,
+copy the gate log to a private file named for this run and its time. A later
+run in the workspace can overwrite the original. [Issue #1250](https://github.com/Langspan/LangSpan.dev/issues/1250)
+
+After fetching, compare local patches with the remote integration branch.
+For example, `git cherry origin/trunk trunk` marks equivalent patches with
+`-` and unmatched patches with `+`. Inspect each candidate before landing.
+A cherry-pick changes commit IDs, so a commit range alone can include work
+already landed.
+
 In this run of langspan 0.16.0, `land.json` named `trunk` and the gate `["sh",
 "-c", "test -f notes.txt"]`, and the commit was the session's own:
 

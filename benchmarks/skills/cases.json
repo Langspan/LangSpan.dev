@@ -495,6 +495,17 @@
    ]
   },
   {
+   "id": "T25",
+   "kind": "trigger",
+   "prompt": "We verified why the second landing lost the first failure. Capture what we learned so we don't learn it again.",
+   "expect": [
+    "compounding"
+   ],
+   "principles": [
+    "EXE-013"
+   ]
+  },
+  {
    "id": "N08",
    "kind": "trigger",
    "prompt": "What does the lease_expired error code mean?",

@@ -230,6 +230,10 @@ through its native hook-trust flow.
 
 ### Codex: start and resume at the resolved path
 
+For a standalone task outside a Git repository, use
+`codex exec --skip-git-repo-check`. For work that needs the checkout's
+project hooks, start in the trusted checkout.
+
 Codex keys its hook trust to the exact path of the project's hooks file. A
 session whose hooks were trusted with Codex started at `/tmp/work` and that is
 later reopened with `codex exec resume` at `/private/tmp/work` (the same

@@ -93,6 +93,7 @@ lists where each host looks.
 | Review an installer write or a new subprocess boundary. | engineering-review | |
 | A competitor shipped a feature. Should LangSpan invest in it? | product-discovery | |
 | Turn an owner decision into dependency-aware issue drafts. | backlog-refinement | |
+| Codify a lesson. Compound what we learned so we don't learn it again. | compounding | |
 
 ## Skills
 
@@ -120,6 +121,7 @@ second column identifies a domain skill or the original playbook from the
 | software-architecture | Domain | Choose owners, interfaces and dependency direction before implementation. |
 | product-discovery | Product | Compare the job, alternatives and evidence to reach an owner decision. |
 | backlog-refinement | Product | Translate a decision into independent issue drafts and verifiers. |
+| compounding | Engineering | Capture verified lessons at the decision or check that can prevent rediscovery. |
 | defect-diagnosis | Domain | Reproduce a defect with a fast failing check, then refute hypotheses until one cause remains. |
 
 See the [domain intake decisions](domain-intake.md) for the evidence behind these routes.
@@ -159,6 +161,7 @@ and name its replacement. The source column refers to the
 | EXE-010 | Constructive research assumptions | [engineering standard](../engineering-standard.md#ambitious-goals-and-empirical-verification) | SRC-002 |
 | EXE-011 | First-principles investigation | [engineering standard](../engineering-standard.md#ambitious-goals-and-empirical-verification) | REPO-001 |
 | EXE-012 | Permanent defense | [engineering standard](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | SRC-017 |
+| EXE-013 | Codify verified lessons | [engineering standard](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | REPO-006 |
 | VER-002 | Independent test oracle | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-003 | Characterization testing | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-004 | Differential testing | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |

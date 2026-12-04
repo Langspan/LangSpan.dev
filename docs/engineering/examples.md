@@ -33,6 +33,7 @@ skill's examples apply these to its task.
 | EXE-010 | Explore as though a proof or a large improvement exists, then challenge it. | Declaring the hypothesis true before verifying it. |
 | EXE-011 | Trace a delivery claim to its check, tree and release, from raw events. | Reasoning from a summary nobody can reconstruct. |
 | EXE-012 | After hook tests timed out under gate load, the shared harness passes the largest budget, so every suite that starts the hook through it inherits that budget. | A line in `AGENTS.md` asking agents to avoid the mistake while the code still allows it. |
+| EXE-013 | A second gate overwrote the first failure log. Record the two-run case on #1250 and show operators where to save the log until that test passes. | Claim that every landing retains its log because an issue asks for it. |
 | VER-002 | A known contract, a reference revision, an independent model or an approved example. | Setting the expected result to whatever the new code returns. |
 | VER-003 | Run the old code and keep its outputs for representative cases. | Rewriting the production code and its tests together with no reference. |
 | VER-004 | Replay identical inputs against both admission implementations. | Comparing different workloads, or ignoring a divergence. |

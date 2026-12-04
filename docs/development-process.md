@@ -161,6 +161,10 @@ Work on `trunk` in the shared checkout. Commit your lines with
 the push turn, checks the combined tree with `sh scripts/land-gate.sh`
 and pushes that tree to `origin/trunk` when the gate passes.
 
+Run `python3 -I -B scripts/ratchets.py --check .` in the shared checkout
+while workers' changes are still uncommitted. Send each failure to the
+worker editing those lines. The landing gate still checks the combined tree.
+
 `langspan promote` opens or updates the one promotion pull request to
 `main`. This repository enables snapshots and starts `langspan promote
 --follow` after landing, so new landings can continue while the queue

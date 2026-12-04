@@ -6,6 +6,8 @@ An earlier session may have left uncommitted work for this issue in this checkou
 
 If the issue's acceptance or evidence asks for a real-host run, do it on the agents' own sign-in, never the owner's, and never auto-approve a prompt by any mechanism. Record it under `docs/evidence/` as other issues did, and run live tests through `tests/live` with both the real-host and the unit tests passing.
 
+Before committing, run `python3 -I -B scripts/ratchets.py --check .` on the uncommitted checkout. Fix failures in your changes and report any in another worker's files to the lead.
+
 Code bar: before you commit, reread your diff as a strict reviewer would. Write the simplest code that does the job, with no abstraction without a second caller, no needless allocation or copying on hot paths, and data and control flow you can follow top to bottom. Every line earns its place. Deleting code is better than adding it.
 
 Commit only your own lines with `langspan commit --mine`, and land them with `langspan land`. The last commit's message ends with "Fixes #{issue}" when it finishes the issue, or "Part of #{issue}" for a partial step; then say in your final message what remains. If the issue turns out to be done already, comment on it with the evidence (the commit or pull request that did it), close it with `gh issue close`, and stop.

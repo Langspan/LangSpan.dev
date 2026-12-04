@@ -11,6 +11,12 @@ the commits with the fetched target, and checks the resulting tree with the
 gate in `.langspan/land.json`. A separate `integrate check` is unnecessary.
 Read the landing result to confirm what reached the remote.
 
+Let one queue advance each batch. Pause new landings during coordinator
+recovery and inspect the queue before resuming. Save the gate log named in
+the result under a unique run name before the next batch can overwrite it.
+After fetching, use `git cherry REMOTE/BRANCH BRANCH` to find candidate
+patches still to land. A minus marks an equivalent patch on the remote.
+
 If isolation required a separate worktree or build folder, its creator
 removes it after all its work has landed and the tree is clean. Keep the
 shared checkout and build cache.

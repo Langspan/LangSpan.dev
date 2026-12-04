@@ -106,3 +106,5 @@ For host configuration, external commands or dependencies, follow the [boundary 
 - Merging on "every required check passed" when none is required: a pull
   request in such a repository merged before CI started.
 - Blocking on style while missing the failure path.
+
+Before closing the review, apply [compounding](../compounding/SKILL.md) to what the checks established.

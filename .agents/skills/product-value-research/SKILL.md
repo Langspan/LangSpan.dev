@@ -19,6 +19,9 @@ Public numbers follow `docs/claims.json`, checked by `scripts/claims.py`.
 ## Protect first
 
 - Define accepted work and quality criteria before measuring.
+- Count each false or repeated notice against the mission hypothesis. File or
+  update its issue as soon as you see it. Keep the notice, the decision it
+  interrupted and the evidence that its requested action was unnecessary.
 - Never count agents, sessions, pull requests or lines as value.
 
 ## Method

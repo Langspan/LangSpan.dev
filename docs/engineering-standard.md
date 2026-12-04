@@ -51,6 +51,7 @@ When a process is known to be producing the wrong outcome, such as a loop retryi
 | Principle | Mandatory agent behavior | Acceptance criterion |
 | --- | --- | --- |
 | Permanent defense | After a failure, name its class and add a defense in the lowest layer above that can hold it. A rules line is not a defense when a check is feasible. When only a higher layer fits now, record why and open an issue for the stronger defense. | Convention: no tool judges whether a defense covers the class. Record the failure, its class, the layer chosen and the issue for anything weaker. The [worked example](../.agents/skills/regression-elimination/references/permanent-defenses.md) shows the form. |
+| Codify verified lessons | Before closing a task, capture what proved useful or failed in the strongest form the evidence supports. Extend an existing defense when it covers the same decision. | Convention: a reviewer judges whether the next person can use the lesson. Give the date, evidence, durable location and related issue, or explicitly say why the lesson adds nothing worth keeping. |
 
 ## Organic engineering
 

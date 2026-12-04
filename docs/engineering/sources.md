@@ -57,6 +57,7 @@ LangSpan result or target.
 | REPO-003 | Website [pull request #63](https://github.com/Langspan/langspan.github.io/pull/63) | 3 December 2026 | Closed in favor of #64. The terminal recordings. |
 | REPO-004 | Website repository, [`docs/motion-playbook.md`](https://github.com/Langspan/langspan.github.io/blob/7b80388983c38a753f5f06a9e7777ea7391865b2/docs/motion-playbook.md), its `langspan-motion` skill and its review workflows | 4 December 2026 | First party, read at commit `7b803889`. The brief in numbers, the clock and `renderAt(t)`, motion QA, phone framing and media delivery, adapted into `web-design-engineering`'s [motion reference](../../.agents/skills/web-design-engineering/references/motion.md), and frames drawn from elapsed time in `terminal-design`. Its video encoding, prompt-style and agent-team advice, and the third-party Hallmark and Taste Skill linters its workflows run as report-only, aren't used. No principle added. Unverified until measured under the [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156) protocol. |
 | REPO-005 | [Issue #1249](https://github.com/Langspan/LangSpan.dev/issues/1249) | 4 December 2026 | The owner's account of worktree and build folder use on one 12-core Mac, and the decision to share a build cache. PAR-016. |
+| REPO-006 | Owner direction and the lead's [swarm run observations](#lessons-from-the-4-december-swarm) | 4 December 2026 | Codifying verified lessons is part of every task's engineering overhead. EXE-013 extends EXE-012 to successful work and makes the decision to keep or discard a lesson explicit. |
 
 SRC-018 to SRC-043 come from the owner's transcripts of The Hype Kevin's
 videos, supplied on 4 December 2026. Each row's claims were checked against
@@ -66,6 +67,29 @@ same day and weren't reread for these rows; their figures stay the authors'.
 [Cursor's `reframe` skill](https://github.com/cursor/plugins/blob/main/pstack/skills/reframe/SKILL.md)
 is a way to find the expert terms for a vague problem. SRC-003 mentions it;
 it isn't the source of the twelve definitions.
+
+## Lessons from the 4 December swarm
+
+The lead recorded these observations in `lessons-2026-12-04.md` during work on
+[epic #1142](https://github.com/Langspan/LangSpan.dev/issues/1142). The timings
+and counts describe that run. Issue links identify where to verify product changes.
+
+| Lesson | Evidence from 4 December 2026 | Durable form |
+| --- | --- | --- |
+| 1. Share the checkout and build cache | 206 worktrees, 15 build folders and three coordinator jams on one Mac. | [Machine budget, PAR-016](../engineering-standard.md#multi-agent-execution) and [#1249](https://github.com/Langspan/LangSpan.dev/issues/1249). |
+| 2. Lower worker CPU priority | At reported load 6, G1's first `slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left` attempt failed after 52.203 s. The launcher used `nice`. Its effect on the failure rate was unmeasured. | [Worker launch command](../usage/dispatch-agents.md#run-it). |
+| 3. Serialize restarts and landings | F's first landing got a refused connection while the coordinator was restarting. | [Queue procedure](../usage/checks-and-landing.md) and [recovery issue #1247](https://github.com/Langspan/LangSpan.dev/issues/1247). |
+| 4. Keep a log per landing | Another run overwrote E's full log before diagnosis. | [Save each run's log](../usage/checks-and-landing.md) pending [#1250](https://github.com/Langspan/LangSpan.dev/issues/1250). |
+| 5. Compare patches when choosing commits | Cherry-picked landings had different local and remote commit IDs. | [Git patch-equivalence check](../usage/checks-and-landing.md). |
+| 6. Capture a jam before restart | The lead reported about 40,000 `peer_refused` warnings. A five-second sample found 13 waiting threads. The blocked component remained unknown. | [Recovery procedure](../usage/retries-and-recovery.md#before-restarting-a-stuck-coordinator) and [#1247](https://github.com/Langspan/LangSpan.dev/issues/1247). |
+| 7. Recover volume access and unfinished work | On this Mac the worker and Terminal both got `EPERM`. The worker ended with uncommitted edits. | [Permission check and adoption](../usage/retries-and-recovery.md#before-restarting-a-stuck-coordinator). |
+| 8. Write multiline inputs with an editor | The push guard refused a compound shell command containing push text in a heredoc. | [Dispatch template instructions](../usage/dispatch-agents.md#before-the-first-run). |
+| 9. Distinguish Git discovery from hook trust | Standalone Codex needed its outside-repository flag. Moving a trusted hooks file to a different path required a new trust decision. | [Codex startup procedure](../usage/connect-a-native-agent.md#codex-start-and-resume-at-the-resolved-path). |
+| 10. Stop a known-wrong loop | The owner intervened when the loop continued after the failure was understood. | [EXE-012](../engineering-standard.md#every-failure-leaves-a-permanent-defense) and [#1231](https://github.com/Langspan/LangSpan.dev/issues/1231). |
+| 11. Check uncommitted work early | The lead reported six ratchet failures found in seconds ahead of a roughly 15-minute gate. | [Existing ratchet command before landing](../development-process.md#integration). |
+| 12. Reserve the lead's budget for delegation | SRC-010 reported 0 of 5 handoffs with the stock lead and 5 of 5 with work tools removed, one trial per design. | [Claude lead tool restriction](../../.claude/agents/lead.md) and [cross-harness issue #1207](https://github.com/Langspan/LangSpan.dev/issues/1207). |
+| 13. Preserve promotion ancestry | A squash promotion revived a removed paragraph on merge-back. The owner chose merge commits. | [Decision and two-promotion acceptance case in #1248](https://github.com/Langspan/LangSpan.dev/issues/1248). |
+| 14. Count false or repeated notices as a cost | After promotion #1157 the lead repeatedly received a notice asking for changes already present. | [Notice regression tests](../../tests/main_moved/equivalent.rs), [product value research](../../.agents/skills/product-value-research/SKILL.md) and [#1208](https://github.com/Langspan/LangSpan.dev/issues/1208). |
 
 ## The knowledge system draft
 
@@ -246,10 +270,11 @@ unverified, their units differ, and none is a LangSpan measurement.
 ## Outside resources
 
 Each resource was read in its actual files, with its license checked, on
-3 December 2026.
+3 December 2026 unless the row gives a later date.
 
 | Resource | License | Verdict | What LangSpan takes |
 | --- | --- | --- | --- |
+| [Every, compound-engineering plugin](https://github.com/EveryInc/compound-engineering-plugin), `ce-compound` 3.35.0, read 4 December 2026 | MIT | Adapt | Capture verified lessons once, extend the defense that already owns the decision and skip redundant entries. LangSpan uses its own catalog, issue tracker and trust hierarchy. |
 | [Agent Skills specification](https://agentskills.io/specification) | Open specification | Adopt | Skill layout and frontmatter rules, checked by `scripts/knowledge-check.py`. |
 | [OpenAI, harness engineering](https://openai.com/index/harness-engineering/) | Article | Reference | `AGENTS.md` as a map, docs as the system of record, mechanical checks with actionable messages. |
 | [anthropics/skills, skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator) | Apache-2.0 | Adapt | The trigger evaluation (should-trigger and near-miss queries, repeated runs, a held-out set) and with- and without-skill comparison, reimplemented in `benchmarks/skills/`. |

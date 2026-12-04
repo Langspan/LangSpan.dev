@@ -31,7 +31,7 @@ The integration suite uses temporary files, real SQLite, Unix sockets and child 
 - One concern per commit and per pull request. Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).
 - Before presenting non-trivial work, review it against this file, STRIDE (if a boundary moved) and the original request. Fix what that finds, then report what was run and what it showed.
 - Done means the full local check passes and the evidence is in the pull request: the commands, their results, and anything skipped and why. A failing test is reported verbatim, never summarised as passing.
-- After a correction from the owner, add the pattern to `docs/lessons.md` so it doesn't repeat.
+- Before finishing, use [compounding](../.agents/skills/compounding/SKILL.md) to capture verified lessons, including owner corrections. Link the dated correction in `docs/lessons.md` to its defense.
 
 ## Design
 The [engineering standard](engineering-standard.md) says what each principle means here, names the check that enforces it, and lists what must not be split.

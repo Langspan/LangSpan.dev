@@ -121,3 +121,5 @@ result.
 - A lead that does the work, or waits on a worker, while people wait on it.
 - A session that loops without progress and looks busy.
 - Claiming speed-up from the agent count.
+
+Before closing the run, apply [compounding](../compounding/SKILL.md) to the lessons in the crew's evidence.
