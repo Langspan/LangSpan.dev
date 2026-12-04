@@ -217,6 +217,7 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 | `max_batch` | Optional; default 20, at most 10000: the number of landings one promotion may carry before `promote` warns. |
 | `promote` | Optional; default `false`. When `true`, the landing that pushes a batch then starts `promote --follow` in the background, and its output and `--json` (`promotion`) give the follower's log. Nobody runs `promote` by hand: landed work reaches the default branch through its required checks. A follower that can't start leaves the landing in place and prints `Not promoted:` with the reason. |
 | `repair_checks` | Optional: a map from a failed check or platform name (such as `"Linux"` or `"Linux build"`) to a focused verification command run on a repaired candidate before retrying full promotion. |
+| `quarantine` | Optional: a file in the repository, such as `".langspan/quarantine.json"`, that lists flaky tests a landing may fail. See [Quarantine a flaky test](#quarantine-a-flaky-test). |
 | Any other key | Refused. |
 
 ```json
@@ -311,6 +312,32 @@ flowchart LR
 This repository's gate names failed tests from nextest's summary
 (`scripts/gate-tests.sh`): a test that passed a later try isn't named, and
 on the base only the named tests run.
+
+### Quarantine a flaky test
+
+A test that fails under load but passes on the base would refuse every
+landing until someone fixes it. A quarantine lets landings continue for up to
+14 days while the fix is tracked. Name the file in `land.json`
+(`"quarantine": ".langspan/quarantine.json"`) and list each test as the gate
+names it, with its open issue and its last day (UTC):
+
+```json
+{"version": 1, "tests": [
+  {"test": "langspan::graph a_flaky_test", "issue": 1134, "expires": "2026-12-18"}
+]}
+```
+
+| Part | Behavior |
+| --- | --- |
+| Where it is read | From the integration branch the landing goes onto, never from the commits being landed. A landing that adds an entry takes effect for the landings after it. |
+| A listed test fails | The gate still runs it. When every failure the gate names is listed or is one the base fails too, the landing lands, and the gate's log names each quarantined failure with its issue and expiry. No base run is needed for a listed test. |
+| Expired, too far ahead, or issue not open | The check fails before the gate runs, and the log says which entry and what to do: fix the test and remove the entry, or set an expiry at most 14 days ahead. A landing that removes the entry lands. |
+| Issue state | Read with `gh issue view N --json state` in the checkout. When `gh` can't say, the test isn't quarantined in that run, and the log says so. |
+| Limits | At most 64 tests; unknown keys are refused. |
+
+Use it for a test with a recorded flake under load, never to admit a new
+failure: a quarantined test that fails on every landing still needs its fix
+before the entry expires.
 
 | Result | Output | Exit |
 | --- | --- | --- |
