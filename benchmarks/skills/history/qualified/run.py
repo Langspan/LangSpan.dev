@@ -136,7 +136,7 @@ def diagnostic(argv):
     return {**value, "passed": value["pass"]}
 
 
-def task_cell(private, arm, block, order):
+def task_cell(private, arm, block, order, *, foreground_only=False):
     key = f"status-claude-{arm}-{block}"
     cell = private / key
     cell.mkdir()
@@ -184,7 +184,7 @@ def task_cell(private, arm, block, order):
         nonlocal tools_used
         obs = Observer(lambda: digest(patch()))
         res, log = native_host.invoke("claude",work,scratch,host,request,seconds,120-tools_used,budget,
-                                      max_turns=turns,observe=obs.event)
+                                      max_turns=turns,observe=obs.event,foreground_only=foreground_only)
         (cell/f"events-{len(phases)}.json").write_text(json.dumps(log))
         evidence = native_evidence.observations("claude",[e for e in log if e.get("session_id") == obs.session and not e.get("parent_tool_use_id")])
         res["known_tokens"] = res["tokens"] if res["tokens"] is not None else evidence["observed_partial_tokens"]
@@ -223,7 +223,7 @@ def task_cell(private, arm, block, order):
     return dict(run_id=key,host="claude",task="performance",arm=arm,order=order,block=block,phases=phases,
                 patch_sha256=sha,changed_paths=changed,intervened=0,violations=violations,submitted=submitted,
                 final_grade=grade["grade"],accepted=grade["grade"] if accepted else False,
-                positive_cases_at_final_patch=final_cases,checkpoint_final=checkpoint_result,
+                foreground_only=foreground_only,positive_cases_at_final_patch=final_cases,checkpoint_final=checkpoint_result,
                 checkpoint_repair=repair,qualified=checks,tool_inventory_verified=all(inventory),
                 independent_observations=grade)
 
@@ -241,7 +241,7 @@ def qualification(receipts):
                for pair in terminal["probe_attempts"])
 
 
-def run(private, receipts):
+def run(private, receipts, *, foreground_only=False):
     if not __debug__:
         raise RuntimeError("qualification requires Python assertions enabled")
     qualification(receipts)
@@ -257,7 +257,7 @@ def run(private, receipts):
         arms = ["baseline","skill","evidence","checkpoint"]
         rng.shuffle(arms)
         for arm in arms:
-            row = task_cell(private, arm, block, len(rows)+1)
+            row = task_cell(private, arm, block, len(rows)+1, foreground_only=foreground_only)
             rows.append(row)
             with (private/"results.jsonl").open("a") as f:
                 f.write(json.dumps(row,sort_keys=True)+"\n")
@@ -273,5 +273,6 @@ if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("new_private_directory",type=Path)
     parser.add_argument("qualification_receipts",type=Path)
+    parser.add_argument("--foreground-only", action="store_true", help="exclude explicit background Bash tasks")
     args = parser.parse_args()
-    run(args.new_private_directory.resolve(), args.qualification_receipts)
+    run(args.new_private_directory.resolve(), args.qualification_receipts, foreground_only=args.foreground_only)
