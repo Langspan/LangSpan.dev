@@ -192,23 +192,43 @@ impl Fixture {
     }
 
     fn bash(&self, session: &str, phase: &str, call: &str, command: &str) -> Run {
-        self.hook(json!({
+        self.bash_as(session, None, phase, call, command)
+    }
+
+    fn bash_as(
+        &self,
+        session: &str,
+        agent: Option<&str>,
+        phase: &str,
+        call: &str,
+        command: &str,
+    ) -> Run {
+        let mut event = json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": phase,
             "tool_name": "Bash", "tool_use_id": call,
             "tool_input": {"command": command, "description": "test command"},
             "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-        }))
+        });
+        if let Some(agent) = agent {
+            event["agent_id"] = json!(agent);
+            event["agent_type"] = json!("general-purpose");
+        }
+        self.hook(event)
     }
 
     /// A whole Bash call that runs `langspan ARGS` in the checkout: the
     /// pre hook, the command, and the post hook.
     fn langspan(&self, session: &str, call: &str, args: &str) -> Output {
+        self.langspan_as(session, None, call, args)
+    }
+
+    fn langspan_as(&self, session: &str, agent: Option<&str>, call: &str, args: &str) -> Output {
         let command = format!(
             "'{}' --state-dir '{}' {args}",
             env!("CARGO_BIN_EXE_langspan"),
             self.state().display()
         );
-        let pre = self.bash(session, "PreToolUse", call, &command);
+        let pre = self.bash_as(session, agent, "PreToolUse", call, &command);
         assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
         let output = Process::new("/bin/sh")
             .args(["-c", &command])
@@ -217,7 +237,7 @@ impl Fixture {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
             .unwrap();
-        self.bash(session, "PostToolUse", call, &command);
+        self.bash_as(session, agent, "PostToolUse", call, &command);
         output
     }
 
@@ -795,4 +815,181 @@ fn adopting_an_adopter_leaves_a_resumed_earlier_sessions_new_lines_with_it() {
         owners(&f.status_mine(ALICE, "alice-3")),
         vec![pair("b.txt", "mine")]
     );
+}
+
+#[test]
+fn resumed_subagent_commits_with_adopt_after_subagent_stop_within_seen_interval() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.lifecycle(ALICE, "SessionEnd", None);
+
+    f.edit_as(
+        BOB,
+        Some("worker-1"),
+        "bob-sub-1",
+        "b.txt",
+        "beta",
+        "beta, by worker",
+    );
+    f.hook(json!({
+        "session_id": BOB, "cwd": f.work(), "hook_event_name": "SubagentStop",
+        "agent_id": "worker-1", "agent_type": "general-purpose",
+        "stop_hook_active": false, "transcript_path": "/dev/null",
+    }));
+
+    let committed = f.langspan_as(
+        BOB,
+        Some("worker-1"),
+        "bob-sub-2",
+        &format!(
+            "commit --mine --adopt {} -m 'adopt after subagent resume' --json",
+            id(ALICE)
+        ),
+    );
+    let text = said(&committed);
+    assert!(committed.status.success(), "{text}");
+    let report: Value = serde_json::from_slice(&committed.stdout).unwrap();
+    assert_eq!(report["adopted"][0]["from"], id(ALICE), "{report}");
+    assert_eq!(report["paths"], json!(["a.txt", "b.txt"]), "{report}");
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn resumed_subagent_commits_with_adopt_after_daemon_restart() {
+    let mut f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.lifecycle(ALICE, "SessionEnd", None);
+
+    f.edit_as(
+        BOB,
+        Some("worker-2"),
+        "bob-sub-1",
+        "b.txt",
+        "beta",
+        "beta, by worker",
+    );
+    f.hook(json!({
+        "session_id": BOB, "cwd": f.work(), "hook_event_name": "SubagentStop",
+        "agent_id": "worker-2", "agent_type": "general-purpose",
+        "stop_hook_active": false, "transcript_path": "/dev/null",
+    }));
+
+    f.restart_daemon();
+
+    let committed = f.langspan_as(
+        BOB,
+        Some("worker-2"),
+        "bob-sub-2",
+        &format!(
+            "commit --mine --adopt {} -m 'adopt after restart' --json",
+            id(ALICE)
+        ),
+    );
+    let text = said(&committed);
+    assert!(committed.status.success(), "{text}");
+    let report: Value = serde_json::from_slice(&committed.stdout).unwrap();
+    assert_eq!(report["adopted"][0]["from"], id(ALICE), "{report}");
+    assert_eq!(report["paths"], json!(["a.txt", "b.txt"]), "{report}");
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn outer_command_quoting_commit_mine_does_not_resolve_as_adopter() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.lifecycle(ALICE, "SessionEnd", None);
+
+    f.lifecycle(CAROL, "SessionStart", None);
+    let outer = format!(
+        "codex exec \"Commit with langspan commit --mine -m msg --adopt {}\"",
+        id(ALICE)
+    );
+    let pre = f.bash(CAROL, "PreToolUse", "carol-launch", &outer);
+    assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
+
+    f.lifecycle(BOB, "SessionStart", None);
+    let committed = f.langspan(
+        BOB,
+        "bob-adopt",
+        &format!(
+            "commit --mine --adopt {} -m 'Bob adopts Alice' --json",
+            id(ALICE)
+        ),
+    );
+    let text = said(&committed);
+    assert!(committed.status.success(), "{text}");
+    let report: Value = serde_json::from_slice(&committed.stdout).unwrap();
+    assert_eq!(report["adopted"][0]["from"], id(ALICE), "{report}");
+    assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn refused_adopt_from_ended_session_names_session_and_stays_ended_until_reregistered() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.lifecycle(ALICE, "SessionEnd", None);
+    f.lifecycle(BOB, "SessionStart", None);
+    f.lifecycle(BOB, "SessionEnd", None);
+
+    let work = f.work();
+    let bob_id = id(BOB);
+    let alice_id = id(ALICE);
+    for attempt in 0..2 {
+        let refused = f.cli(&[
+            "commit",
+            "--mine",
+            "--session",
+            &bob_id,
+            "--adopt",
+            &alice_id,
+            "-m",
+            "should refuse",
+            "--root",
+            work.to_str().unwrap(),
+        ]);
+        let text = said(&refused);
+        assert!(
+            !refused.status.success(),
+            "attempt {attempt} should refuse ended adopter: {text}"
+        );
+        assert!(text.contains("session_ended"), "attempt {attempt}: {text}");
+        assert!(
+            text.contains(&bob_id),
+            "attempt {attempt} refusal should name {bob_id}: {text}"
+        );
+        assert!(
+            text.contains("langspan session start"),
+            "attempt {attempt} refusal should name registration command: {text}"
+        );
+    }
+
+    let reregistered = f.cli(&[
+        "session",
+        "start",
+        &bob_id,
+        "work",
+        "--request-id",
+        "reregister-bob",
+    ]);
+    assert!(reregistered.status.success(), "{}", said(&reregistered));
+
+    let committed = f.cli(&[
+        "commit",
+        "--mine",
+        "--session",
+        &bob_id,
+        "--adopt",
+        &alice_id,
+        "-m",
+        "after reregistering Bob",
+        "--root",
+        work.to_str().unwrap(),
+        "--json",
+    ]);
+    let text = said(&committed);
+    assert!(committed.status.success(), "{text}");
+    let report: Value = serde_json::from_slice(&committed.stdout).unwrap();
+    assert_eq!(report["adopted"][0]["from"], alice_id, "{report}");
+    assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
 }

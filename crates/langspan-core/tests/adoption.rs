@@ -413,3 +413,95 @@ fn retask(state: &mut State, session: &str, summary: &str, n: u64) {
         3 + n,
     );
 }
+
+#[test]
+fn session_ended_refusal_names_the_ended_adopter_and_registration_command() {
+    let mut state = ready();
+    match adopt(&mut state, "alice", "bob") {
+        Outcome::Error { code, message } => {
+            assert_eq!(code, "session_ended");
+            assert!(
+                message.contains("alice"),
+                "expected refusal to name ended adopter alice: {message}"
+            );
+            assert!(
+                message.contains("langspan session start") && message.contains("work"),
+                "expected refusal to name registration command and workspace: {message}"
+            );
+        }
+        other => panic!("expected session_ended refusal, got {other:?}"),
+    }
+
+    run(
+        &mut state,
+        "carol-exited",
+        Command::ObserveSessionLiveness {
+            session_id: "carol".into(),
+            process: ProcessIdentity {
+                pid: 4242,
+                start_token: "boot-1".into(),
+            },
+            status: LivenessStatus::Exited,
+        },
+        5,
+    );
+    match adopt(&mut state, "carol", "alice") {
+        Outcome::Error { code, message } => {
+            assert_eq!(code, "session_ended");
+            assert!(
+                message.contains("carol"),
+                "expected refusal to name exited adopter carol: {message}"
+            );
+            assert!(
+                message.contains("langspan session start") && message.contains("work"),
+                "expected refusal to name registration command and workspace: {message}"
+            );
+        }
+        other => panic!("expected session_ended refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn session_seen_is_due_immediately_after_session_end_within_seen_interval() {
+    let mut state = ready();
+    run(
+        &mut state,
+        "seen-bob-1",
+        Command::SessionSeen {
+            session_id: "bob".into(),
+        },
+        100,
+    );
+    run(&mut state, "end-bob", SessionEnd::default().of("bob"), 105);
+    assert!(
+        langspan_core::session_seen_due(&state, "bob", 110),
+        "an ended session acting within SESSION_SEEN_INTERVAL_MS must record SessionSeen to clear ended"
+    );
+    let decision = decide(
+        &state,
+        &Command::SessionSeen {
+            session_id: "bob".into(),
+        },
+        "seen-bob-2",
+        110,
+    );
+    assert!(
+        decision.events.iter().any(
+            |event| matches!(event, Event::SessionSeen { session_id, .. } if session_id == "bob")
+        ),
+        "expected SessionSeen event to revive ended session: {decision:?}"
+    );
+    for event in &decision.events {
+        apply(&mut state, event).unwrap();
+    }
+    match adopt(&mut state, "bob", "alice") {
+        Outcome::Adopted {
+            adoption, recorded, ..
+        } => {
+            assert!(recorded);
+            assert_eq!(adoption.session_id, "bob");
+            assert_eq!(adoption.from, "alice");
+        }
+        other => panic!("expected revived bob to adopt alice, got {other:?}"),
+    }
+}
