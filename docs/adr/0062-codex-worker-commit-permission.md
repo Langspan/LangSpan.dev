@@ -214,6 +214,13 @@ Before this capability ships or dispatch resumes with unattended Codex commits:
    ships, the real linked-checkout run passes with retained evidence, and the
    owner explicitly turns the permission on for the target workspace and branch.
 
+**Amended 4 December 2026.** The worker-commit evidence identifies the tested
+candidate, linked checkout and revoked-grant run. Record the shipped version and
+the owner's enrollment separately. Verify revocation at publication and replay at
+the typed writer. Revisit if a restarted or revoked worker can publish an
+additional commit.
+[Worker-commit evidence](../evidence/worker-commit-authority/README.md)
+
 ## Alternatives considered
 
 - **Granting direct Git metadata write access in Codex's sandbox profile.**

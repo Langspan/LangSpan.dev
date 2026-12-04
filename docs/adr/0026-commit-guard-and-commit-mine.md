@@ -312,6 +312,13 @@ outside the sandbox or make the Git directory writable (added from issue #4;
 tests `a_read_only_git_directory_is_named_with_gits_own_words_and_the_fix`
 and `a_failed_git_read_in_the_commit_guard_says_what_git_said`).
 
+**Amended 4 December 2026.** The Git-directory recovery above applies to an
+interactive caller. An enrolled Codex worker uses the typed commit operation. On a
+missing grant or refused hunk, name the action available to that worker. Naming a
+file supplies no evidence that the worker owns its hunks. Revisit if a diagnostic
+sends a worker outside its grant or prevents an interactive caller from
+recovering. [ADR 0062](0062-codex-worker-commit-permission.md)
+
 **3. `langspan status --mine` and `langspan_my_changes`** (roadmap B27,
 issue #40, added after launch). Both run `commit::status_mine`: steps 1 and 2
 of `commit --mine` without the merge check, the same `file_owners`
