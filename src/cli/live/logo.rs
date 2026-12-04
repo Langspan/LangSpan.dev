@@ -67,6 +67,61 @@ pub(super) fn lines(t: &Tones, pose: Pose) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// Applies `line.style` onto each span so combining lines keeps the style of
+/// `Line::styled` inputs (the state word, tagline and error lines).
+fn styled_spans(line: &Line<'static>) -> Vec<Span<'static>> {
+    line.spans
+        .iter()
+        .map(|s| Span::styled(s.content.clone(), line.style.patch(s.style)))
+        .collect()
+}
+
+/// Wraps `line` on space boundaries to fit `width` with `left` leading spaces,
+/// keeping each span's style intact.
+fn wrap_line(line: Line<'static>, width: usize, left: usize) -> Vec<Line<'static>> {
+    let spans = styled_spans(&line);
+    if spans.is_empty() || left + line.width() <= width {
+        let mut padded = Vec::with_capacity(spans.len() + usize::from(left > 0));
+        if left > 0 {
+            padded.push(Span::raw(" ".repeat(left)));
+        }
+        padded.extend(spans);
+        return vec![Line::from(padded)];
+    }
+    let avail = width.saturating_sub(left).max(1);
+    let mut out = Vec::new();
+    let mut row: Vec<Span<'static>> = if left > 0 {
+        vec![Span::raw(" ".repeat(left))]
+    } else {
+        Vec::new()
+    };
+    let mut used = 0usize;
+    for span in spans {
+        let style = span.style;
+        for word in span.content.split_whitespace() {
+            let w = Span::raw(word).width();
+            let gap = usize::from(used > 0);
+            if used > 0 && used + gap + w > avail {
+                out.push(Line::from(std::mem::take(&mut row)));
+                if left > 0 {
+                    row.push(Span::raw(" ".repeat(left)));
+                }
+                used = 0;
+            }
+            if used > 0 {
+                row.push(Span::styled(" ", style));
+                used += 1;
+            }
+            row.push(Span::styled(word.to_owned(), style));
+            used += w;
+        }
+    }
+    if used > 0 || out.is_empty() {
+        out.push(Line::from(row));
+    }
+    out
+}
+
 /// The lockup: Ember with the wordmark, version, tagline and the state in
 /// a word beside it, then `below` under the text, all centred in `width`.
 /// Too narrow for Ember and words side by side, it stacks them; under 24
@@ -93,7 +148,7 @@ pub(super) fn lockup(
     let block = words.iter().map(Line::width).max().unwrap_or(0);
     let pad = |line: Line<'static>, left: usize| {
         let mut spans = vec![Span::raw(" ".repeat(left))];
-        spans.extend(line.spans);
+        spans.extend(styled_spans(&line));
         Line::from(spans)
     };
     let width = usize::from(width);
@@ -113,7 +168,7 @@ pub(super) fn lockup(
                 }
                 if let Some(word) = i.checked_sub(top).and_then(|w| words.get(w)) {
                     spans.push(Span::raw("   "));
-                    spans.extend(word.spans.clone());
+                    spans.extend(styled_spans(word));
                 }
                 Line::from(spans)
             })
@@ -124,10 +179,13 @@ pub(super) fn lockup(
             .map(|row| pad(row, width.saturating_sub(mark) / 2))
             .collect();
         out.push(Line::raw(""));
-        out.extend(words.into_iter().map(|w| pad(w, 1)));
+        out.extend(words.into_iter().flat_map(|w| wrap_line(w, width, 1)));
         out
     } else {
         words
+            .into_iter()
+            .map(|w| Line::from(styled_spans(&w)))
+            .collect()
     }
 }
 

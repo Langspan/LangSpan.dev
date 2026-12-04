@@ -165,7 +165,7 @@ pub(crate) const BODY_INDEXED: u8 = 124;
 pub(crate) fn light_rgb(light: Light, on_light: bool) -> [u8; 3] {
     match (light, on_light) {
         (Light::Dim, false) => [110, 110, 118],
-        (Light::Dim, true) => [170, 170, 176],
+        (Light::Dim, true) => [128, 128, 136],
         (Light::Amber, false) => [232, 168, 56],
         (Light::Amber, true) => [184, 120, 16],
         (Light::Teal, false) => [56, 178, 166],
