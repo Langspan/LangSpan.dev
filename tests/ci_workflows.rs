@@ -3181,7 +3181,7 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
 
     let mut exited_starter_of_orphan = start_waiting_on_stdin_naming_target_coordinator(
         &dir,
-        "sh -c 'read line' \"$0\" 0<&0 & echo $!",
+        "exec 3<&0; sh -c 'read line' \"$0\" <&3 3<&- & echo $!",
     );
     let orphan_input_held_open = exited_starter_of_orphan.stdin.take();
     let mut pid = String::new();
@@ -3191,6 +3191,15 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
     )
     .unwrap();
     exited_starter_of_orphan.wait().unwrap();
+    assert!(
+        Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .unwrap()
+            .success(),
+        "the fixture's orphan {} exited before the sweep, so the sweep proves nothing",
+        pid.trim()
+    );
     let (ok, stderr) = leftovers(&dir);
     drop(orphan_input_held_open);
     assert!(!ok, "an orphaned leftover passed: {stderr}");
