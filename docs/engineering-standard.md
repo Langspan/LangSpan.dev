@@ -136,7 +136,7 @@ Use the established name for a vague symptom, then its methods. Agents waiting i
 
 ## Product experience standards
 
-Apply these to changes in setup, Live, the CLI and demonstrations. Review the changed path in a real terminal.
+Apply these to changes in setup, the terminal interface, the CLI and demonstrations. Review the changed path in a real terminal.
 
 - **TUI-first.** Start with the existing terminal flow. Before adding an interface, demonstrate the task the current flow cannot serve and record why extending it would fall short.
 - **Keyboard-first.** Complete the task using the keyboard, including back, cancel and recovery. Check focus, a narrow terminal and the return to the shell.
@@ -153,7 +153,7 @@ Working code is not necessarily a good experience. These principles name why one
 | --- | --- | --- |
 | Codified taste | Turn a subjective judgment into a concrete decision and its reason, such as the response curve or how often the action happens. | Convention: taste needs a person. Write each finding as before, after and why, with a rendered example. |
 | Frequency-based motion | The more often an action happens, the less it animates. Navigation, selection and the command palette are instant. | Convention: no tool counts use. List each animated action with how often it happens, then repeat the common path and compare. |
-| Instant keyboard response | A key that opens or dismisses something takes effect on the next frame. Escape never waits for an exit animation. | Press Escape, then another key, during any effect; both act immediately. Live's input handling is tested in `src/cli/live/tests.rs`. |
+| Instant keyboard response | A key that opens or dismisses something takes effect on the next frame. Escape never waits for an exit animation. | Press Escape, then another key, during any effect; both act immediately. The terminal interface's input handling is tested in `src/cli/live/tests.rs`. |
 | Perceptual responsiveness | When a transition is warranted, show the response early. Use a fast start that settles, not an ease-in that seems to hang. | Convention: inspect the first frames of the transition in a recording. |
 | Duration discipline | Keep motion short. A rare moment, such as finishing setup, may take longer, with a stated reason. | Convention: record each duration with its frequency and reason. |
 | Spatial continuity | Motion goes from where something starts to where it ends. A panel opens from what opened it. | Convention: compare the origin, anchor and exit in a recording. |
