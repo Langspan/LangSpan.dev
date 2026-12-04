@@ -4,7 +4,12 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import native_sandbox as sandbox
+from participant_replay import scoped_launcher
 
 BASE = "fb4a60acf50c0154866423464b3ca9d5efc98d7f"
 PATCHES = {
@@ -43,8 +48,12 @@ def probe(patch, compiler):
     data = patch.read_bytes()
     if hashlib.sha256(data).hexdigest() not in PATCHES:
         raise ValueError("expected a reviewed patch")
-    with tempfile.TemporaryDirectory() as tmp:
-        work = Path(tmp)
+    with tempfile.TemporaryDirectory(dir="/private/tmp") as tmp:
+        area = Path(tmp)
+        work, scratch = area/"src", area/"scratch"
+        work.mkdir()
+        sandbox.environment(scratch)
+        env = sandbox.shell_env(work,scratch)
         fixture = work / "tests/hook.rs"
         fixture.parent.mkdir()
         original = subprocess.check_output(["git","show",f"{BASE}:tests/hook.rs"],cwd=ROOT)
@@ -56,9 +65,11 @@ def probe(patch, compiler):
             filename = work / "probe.rs"
             filename.write_text(HARNESS.replace("HELPER",helper))
             binary = work / "probe"
-            subprocess.run([compiler,"--edition=2024","-Awarnings",filename,"-o",binary],check=True)
+            subprocess.run(["/usr/bin/sandbox-exec","-p",sandbox.profile(work,scratch),compiler,
+                            "--edition=2024","-Awarnings",filename,"-o",binary],cwd=work,env=env,check=True)
+            wrapped = scoped_launcher(binary,work,scratch,area)
             for case in ("present","missing"):
-                status = subprocess.run([binary,case],capture_output=True).returncode
+                status = subprocess.run([wrapped,case],cwd=scratch,env=env,capture_output=True).returncode
                 rows.append(dict(version=version,case=case,assertion_passed=status==0))
         return rows
 

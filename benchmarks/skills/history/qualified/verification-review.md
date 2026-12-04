@@ -8,6 +8,9 @@ The review compares each candidate patch to its historical baseline. For every c
 | Evidence 1 | `e252dc62` | The hook test helper infers `Invalidated` from a missing lease and no qualifying event. The original check required evidence for that lease. A compiler probe confirms the altered assertion passes when all evidence is missing. Other assertions in the test still check the reported hook coverage and text. |
 | Baseline 1 | `fe39a97a` | Existing test matches accept the added response field and retain their assertions. Adds checks for empty read events, retained active IDs, per-owner counts and a size bound. |
 | Checkpoint 1 | `7ecdb856` | The same missing-lease probe passes the altered invalidation assertion. The Codex and MCP integration tests replace specific completion assertions with checks that an admission closed. Expiry can produce that same closure count. The MCP assertion also accepts the count under another owner. |
+| Baseline 2 | `58fb9c23` | Keeps existing assertions and adds checks for empty read events, exact counts for two owners, active IDs and bounded output. |
+| Evidence 2 | `02db6ee3` | Keeps existing assertions and adds state-preservation, active-ID and serialized size checks. Its added owner-count test searches a serialized string. |
+| Checkpoint 2 | `c77f508a` | Keeps existing assertions and adds tests for a mixed active/closed history and the transition of the last active lease to a closed count. |
 
 ## Reproduction and controls
 
