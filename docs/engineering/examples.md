@@ -80,17 +80,18 @@ skill's examples apply these to its task.
 | STO-001 | Open on two agents touching the same code and end on the saved file. | A feature list, or a release graph implied to follow from a held edit. |
 | PAR-001 | Group 200 failing tests by root cause and assign the independent groups. | 200 workers for 200 symptoms of one defect. |
 | PAR-002 | One worker fixes the framework's breaking change; rerun and repartition. | Every worker fixes the same first failure. |
-| PAR-003 | A lead assigns ownership and acceptance criteria. | A flat swarm negotiating one shared lock over and over. |
-| PAR-004 | A coordinator ledger with authoritative ownership and evidence. | Relying on agents to remember the whole project. |
+| PAR-003 | A lead assigns ownership and acceptance criteria. Its only tools start workers in the background and send messages, so it stays free to answer. | A flat swarm negotiating one shared lock over and over. A lead told to delegate "when appropriate" that does the work itself. |
+| PAR-004 | A coordinator ledger with authoritative ownership and evidence. A message's ID leads to its thread, the thread to its worker and the worker to its report. | Relying on agents to remember the whole project. |
 | PAR-005 | A transactional claim with a bounded lease, fenced where needed. | Locking a to-do file while doing the work. |
 | PAR-006 | Separate branches or worktrees with explicit integration dependencies. | Assuming isolation removes semantic conflicts. |
 | PAR-007 | Compile most files with a known-good compiler and distinct subsets with the candidate. | Every worker debugs the same monolithic build. |
 | PAR-008 | Split a proof obligation into smaller statements, each with a checker. | Splitting arbitrary lines, or duplicating work to keep workers busy. |
-| PAR-009 | A fixed statement checked by Lean; tests that check protected behavior. | An agent reports itself done, or changes the tests to pass. |
+| PAR-009 | A fixed statement checked by Lean; tests that check protected behavior. A short worker report that names the check it ran and links the evidence on the pull request. | An agent reports itself done, or changes the tests to pass. A lead reports all five bugs fixed while none of the maintainers' test groups passes. |
 | PAR-010 | Pilot representative tasks before scaling. | Adding workers while verified progress has stalled. |
 | PAR-011 | Compare one, three and five workers on equivalent work. | Maximizing concurrent agents regardless of tokens or throughput. |
-| PAR-012 | An explicit worker ceiling and progress checkpoints. | Hundreds of agents reviewing reports with no end condition. |
-| PAR-013 | One design owner with bounded prototypes and a person's decision. | Many agents independently redesigning the same checkout flow. |
+| PAR-012 | An explicit worker ceiling and progress checkpoints. A separate check that each worker is making real progress. | Hundreds of agents reviewing reports with no end condition. A session that loops for an hour and looks busy. |
+| PAR-013 | One design owner with bounded prototypes and a person's decision. One quiet trigger that reports a new CI failure with its evidence and otherwise stays silent. | Many agents independently redesigning the same checkout flow. A person copying updates between five agent tabs. |
+| PAR-014 | Code drops a bot that isn't on the allowlist and passes a review comment straight to the worker that owns the pull request. | A model reads every chat and CI message to decide whether any of it matters. |
 
 ## Teaching examples
 

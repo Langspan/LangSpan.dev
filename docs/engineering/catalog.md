@@ -215,6 +215,7 @@ and name its replacement. The source column refers to the
 | PAR-011 | Marginal economics | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-008 |
 | PAR-012 | Bounded delegation | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-008 |
 | PAR-013 | Human judgment bottlenecks | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-008 |
+| PAR-014 | Deterministic routing | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-009 |
 
 Three principles keep a name that differs from the draft. The draft's
 names are aliases:

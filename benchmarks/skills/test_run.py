@@ -139,6 +139,25 @@ class HostLifecycle(unittest.TestCase):
             self.assertIn("errors before/after: 1/1", output.getvalue())
             self.assertIn("behavior without skill_loaded: before 0/1, after 0/1", output.getvalue())
 
+    def test_lead_grades_count_only_the_main_session(self):
+        case = dict(CASE, grade=["lead_edits_nothing", "background_dispatch"])
+        worker = {"type": "assistant", "parent_tool_use_id": "toolu_1", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_2", "name": "Edit", "input": {"file_path": "src/a.rs"}}]}}
+
+        def lead(name, inp):
+            return {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "toolu_1", "name": name, "input": inp}]}}
+
+        for events, expected in [
+            ([lead("Agent", {"subagent_type": "worker"}), worker, SUCCESS], (True, True)),
+            ([lead("Agent", {"run_in_background": False}), SUCCESS], (True, False)),
+            ([lead("Edit", {"file_path": "src/a.rs"}), SUCCESS], (False, False)),
+        ]:
+            code = "import json\n" + "".join(f"print(json.dumps({e!r}), flush=True)\n" for e in events)
+            with self.subTest(events=events):
+                grades = self.run_host(code, case=case)["grades"]
+                self.assertEqual((grades["lead_edits_nothing"], grades["background_dispatch"]), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -85,16 +85,17 @@ behavior case grades what the agent then did.
 | STO-001 | [Stop → Stay → Feel → Finish → Send](../engineering-standard.md#product-communication) | product-storytelling, product-value-research, web-design-engineering | review | T14 | none |
 | PAR-001 | [Useful parallelism](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T07 | B03 |
 | PAR-002 | [Critical path](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T08 | none |
-| PAR-003 | [Role separation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
+| PAR-003 | [Role separation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T20 | B07 |
 | PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/dispatch.rs` | none | none |
 | PAR-005 | [Contention-aware coordination](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/landing.rs` | T08, T16 | none |
 | PAR-006 | [Isolation and integration](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/landing.rs` | none | none |
 | PAR-007 | [Partitioned diagnosis](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 | PAR-008 | [Adaptive decomposition](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
-| PAR-009 | [Checker-driven completion](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
+| PAR-009 | [Checker-driven completion](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | B07 |
 | PAR-010 | [Model capability](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 | PAR-011 | [Marginal economics](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T07 | none |
 | PAR-012 | [Bounded delegation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/dispatch.rs` | none | B03 |
 | PAR-013 | [Human judgment bottlenecks](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
+| PAR-014 | [Deterministic routing](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T20 | none |
 
-Of 82 principles, 82 are defined with examples, 82 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 34 are named by a routing case and 13 by a behavior case.
+Of 83 principles, 83 are defined with examples, 83 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 36 are named by a routing case and 15 by a behavior case.

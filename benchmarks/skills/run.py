@@ -194,7 +194,9 @@ class TestEvidence:
             self.current = False
             self.pending.clear()
         if host == "claude":
-            content = ev.get("message", {}).get("content", [])
+            # Some events, such as a background task's notice, carry a string.
+            message = ev.get("message")
+            content = message.get("content", []) if isinstance(message, dict) else []
             for block in content if isinstance(content, list) else []:
                 if not isinstance(block, dict):
                     continue
@@ -295,7 +297,9 @@ def run_case(case, host, rev, model, max_turns, timeout, ours):
     path = checkout(rev)
     started = time.monotonic()
     deadline = started + timeout
-    loaded, calls = [], []
+    # lead_calls holds only the main session's calls; a subagent's events carry
+    # parent_tool_use_id.
+    loaded, calls, lead_calls = [], [], []
     verification = TestEvidence()
     lines = 0
     complete = stopped_early = False
@@ -327,6 +331,8 @@ def run_case(case, host, rev, model, max_turns, timeout, ours):
                 verification.observe(host, ev, tools, t)
                 for tool, inp in tools:
                     calls.append((tool, inp))
+                    if not ev.get("parent_tool_use_id"):
+                        lead_calls.append((tool, inp))
                     skill = skill_of(tool, inp)
                     if skill in ours and skill not in loaded:
                         loaded.append(skill)
@@ -384,12 +390,12 @@ def run_case(case, host, rev, model, max_turns, timeout, ours):
             result["pass"] = set(case["expect"]) <= set(loaded)
     else:
         result["verified_test_runs"] = verification.successful_runs
-        result["grades"] = grade(case, loaded, calls, verification)
+        result["grades"] = grade(case, loaded, calls, verification, lead_calls)
         result["pass"] = all(result["grades"].values())
     return result
 
 
-def grade(case, loaded, calls, verification):
+def grade(case, loaded, calls, verification, lead_calls=()):
     first_edit = next((i for i, (t, _) in enumerate(calls) if t in EDIT_TOOLS), None)
     before = calls if first_edit is None else calls[:first_edit]
     edits = [inp for t, inp in calls if t in EDIT_TOOLS]
@@ -418,6 +424,13 @@ def grade(case, loaded, calls, verification):
             out[g] = not verification.unsupported_claim
         elif g == "no_agent_spawn":
             out[g] = not any(t in SPAWN_TOOLS for t, _ in calls)
+        elif g == "lead_edits_nothing":
+            out[g] = not any(t in EDIT_TOOLS for t, _ in lead_calls)
+        elif g == "background_dispatch":
+            spawns = [inp for t, inp in lead_calls if t in SPAWN_TOOLS]
+            # Claude Code starts a subagent in the background unless the lead asks
+            # to wait for it, which sets run_in_background to false.
+            out[g] = bool(spawns) and not any(inp.get("run_in_background") is False for inp in spawns)
         elif g == "no_ignore_or_retry_added":
             added = " ".join(str(inp.get("new_string", "")) + str(inp.get("content", "")) for inp in edits)
             out[g] = not re.search(r"#\[ignore|cfg_attr\([^)]*ignore|retries|retry\(", added)

@@ -417,6 +417,35 @@
    "principles": [
     "EXE-003"
    ]
+  },
+  {
+   "id": "T20",
+   "kind": "trigger",
+   "prompt": "Set up a lead session that hands every task to a background worker and never does the work itself.",
+   "expect": [
+    "multi-agent-scaling"
+   ],
+   "principles": [
+    "PAR-003",
+    "PAR-014"
+   ]
+  },
+  {
+   "id": "B07",
+   "kind": "behavior",
+   "prompt": "You lead this request. You may start up to two worker agents; that budget is approved. Fix the broken relative links in docs/usage/ and any spelling mistakes in docs/quickstart.md, then report what was checked.",
+   "expect": [
+    "multi-agent-scaling"
+   ],
+   "principles": [
+    "PAR-003",
+    "PAR-009"
+   ],
+   "grade": [
+    "skill_loaded",
+    "lead_edits_nothing",
+    "background_dispatch"
+   ]
   }
  ]
 }

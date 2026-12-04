@@ -17,6 +17,8 @@ LangSpan result or target.
 | SRC-006 | Tuan Le, [the storytelling framework](https://x.com/tuanle/status/2127094045239566601) | Before December 2026 | From an earlier discussion. STO-001. Recheck the original before formal attribution. |
 | SRC-007 | Vineer, [an additional post](https://x.com/vineerpasam/status/2128536866387636702) | Before December 2026 | Content not retrieved. Nothing extracted. |
 | SRC-008 | The Hype Kevin, [How many AI agents are too many?](https://www.tiktok.com/@thehypekevin/video/7714734133590641927) | 2 December 2026 | Transcript supplied by the owner. PAR-001 to PAR-013. |
+| SRC-009 | DeepSeek Harness team (written by Yujia Qiao), [Exploring Super-agent Design: Towards a More Autonomous Agent System](https://x.com/deepseekharness/status/2116857257245987236), with the [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) repository | 31 October 2026 (Chinese), 1 November 2026 (English on X) | Primary source. X didn't serve the article to an automated reader, so the English text was read on 3 December 2026 from a [verbatim copy](https://github.com/yu-iskw/agent-works/issues/184) that calls it a machine translation; the author calls the X version official. Prototype read at commit `8c32a9dc`. Sections 2 to 8: PAR-003, PAR-004, PAR-009, PAR-012, PAR-013 and PAR-014. |
+| SRC-010 | The Hype Kevin, [You can only keep track of a few agents at once](https://www.tiktok.com/@thehypekevin/video/7704338800524135698) | 4 November 2026 | Transcript supplied by the owner. A secondary review of SRC-009 with its own Claude Code trial. Where the two differ, SRC-009's words win. PAR-003, PAR-009 and PAR-013. |
 | REPO-001 | [Pull request #1099](https://github.com/Langspan/LangSpan.dev/pull/1099), the engineering standard and engineering practice | 3 December 2026 | Merged. The twelve named principles, the review practices, the terminal standards and EXE-011. |
 | REPO-002 | Pull requests [#1077](https://github.com/Langspan/LangSpan.dev/pull/1077), [#1081](https://github.com/Langspan/LangSpan.dev/pull/1081) and [#1090](https://github.com/Langspan/LangSpan.dev/pull/1090) | 3 December 2026 | Merged. Live, setup and review. |
 | REPO-003 | Website [pull request #63](https://github.com/Langspan/langspan.github.io/pull/63) | 3 December 2026 | Closed in favor of #64. The terminal recordings. |
@@ -92,6 +94,41 @@ unverified, their units differ, and none is a LangSpan measurement.
   - one benchmark showed four agents taking about half the elapsed time of
     one, for about twice the compute.
 
+- SRC-009, section 7, as reported. The authors call these results
+  indicative only: synthetic workloads, a tool that only consumes time in
+  place of coding, and five runs per design, so they measure scheduling, not
+  coding.
+  - With "Use a subagent for a piece of work when appropriate", the single
+    session called no subagent in any of 5 runs.
+  - With the delegation-first prompt ("Every message of the chat reaches you,
+    so work you run yourself keeps stopping for new messages. Prefer handing
+    each piece of work to a subagent of its own, and do only small things
+    yourself"), it delegated in 4 of 5 runs. In the fifth it judged the work
+    "small" and did it itself.
+  - Task completion time, p50/p95 minutes: Super-agent 12.4/15.7, without
+    pass-through 12.6/15.5, neutral prompt 20.4/29.5, delegation prompt
+    13.8/29.0.
+  - Cache-read tokens per run, all sessions: 23.2M, 31.8M, 6.1M and 10.8M in
+    the same order. The two-level design traded tokens for shorter, more
+    stable completion times.
+  - Router batching: from about 1 to about 40 decisions a minute, the average
+    batch grew from 1.0 to 2.8 and the amortized time per decision fell from
+    6.4 s to 1.6 s.
+- SRC-009, section 4.2: a cap of 100 words per instant-message reply is a
+  rule the authors say they verified. It applies to replies to people; the
+  full background and verification results go on the pull request.
+- SRC-010, the reviewer's own trial, as reported: five SymPy bugs and fifteen
+  other messages over twenty minutes in Claude Code, one run per design, graded
+  by the maintainers' tests. The lead handed off 0, 4 and 5 of 5 tasks with
+  the stock prompt, the delegation sentence and a lead without work tools.
+  The stock lead reported all five fixed; none of the five test groups fully
+  passed, and the lead without work tools fully passed one. The reviewer
+  says one run ranks nothing and some tests check more than was asked.
+- SRC-010 reports that in that run the lead without work tools still waited
+  on foreground workers. Told to delegate in the background, a lead answered
+  in about 1.2 to 1.6 seconds with its workers running, in three runs on a
+  small test repository with Claude Code 2.1.314.
+
 ## Outside resources
 
 Each resource was read in its actual files, with its license checked, on
@@ -109,6 +146,8 @@ Each resource was read in its actual files, with its license checked, on
 | [EveryInc/compound-engineering-plugin](https://github.com/EveryInc/compound-engineering-plugin) | MIT | Adapt | Reviewers chosen by what the diff touches, anchored confidence and quote-the-line findings. Its cross-provider review, which sends code to other services, is rejected. |
 | [trailofbits/skills](https://github.com/trailofbits/skills) | CC-BY-SA-4.0 | Adapt the method only | The property strength ladder and the equivalent-mutant triage, rewritten in LangSpan's words; the share-alike text isn't copied into Apache-2.0 files. |
 | [karpathy/autoresearch](https://github.com/karpathy/autoresearch) | No license file | Reference | The fixed-budget keep-or-revert experiment loop; no text copied. |
+| [deepseek-ai/dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) | MIT | Reference | The orchestrator and worker prompts, background shell jobs after 5 seconds, and reports that arrive as messages instead of waits. Its workers run commands without approval as the operator's OS user, which LangSpan rejects; no code copied. |
+| [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) | Product documentation | Adopt | The `tools`, `disallowedTools` and `background` fields and the `Agent(worker)` allowlist used by `.claude/agents/`, checked 3 December 2026. |
 
 ## Domain engineering resources
 
