@@ -62,7 +62,7 @@ proven.
 | R2 | After verified resume, replaying the old grant cannot authorize a write. | Lease validity on replay | [recovery model](evidence/models/stale-agent-recovery/README.md) |
 | R3 | An ended caller asking to adopt receives `session_ended`. | Adoption refusal | [recovery model](evidence/models/stale-agent-recovery/README.md) |
 | R4 | If the source stays exited, a live caller can adopt its unclaimed work once a fair sweep observes the exit. | Recovery without an end report | [recovery model](evidence/models/stale-agent-recovery/README.md) |
-| L1 | Each successful landing pushes the exact tree that passed its gate. | Landing after the target moves | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
+| L1 | A landing or promotion merge-back pushes the exact tree that passed its gate while holding the integration target's turn. | Landing after the target moves and promotion syncing a squash | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
 | L2 | When promotion places a head, the integration history contains the promoted work. | Listing remaining work | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
 | L3 | When only the pull request's squash commit establishes placement, promotion places the pull request's original head. | A promotion that merged a moving default branch before squash | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
 | L4 | An eligible queued landing gets its turn if holders release and waiters keep polling. | FIFO progress (SYS-001) | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
