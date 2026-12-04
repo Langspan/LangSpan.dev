@@ -37,6 +37,19 @@ relevant briefings into supported events, checks supported local edits,
 tracks session-attributed changes and records check evidence against an exact
 tree. People choose priorities and review the result.
 
+The proposed swarm launcher would let an owner pick a lead and the other
+agents and open each agent's own interface in a terminal pane. The agents
+would plan the work themselves. Keep this separate from claims
+about released coordination or issue dispatch until a swarm launch is
+verified and released. [Swarm launcher proposal](adr/0063-start-a-crew-from-langspan.md)
+
+Use the words people already use: *harness* for the tool that runs an agent
+(Claude Code, Codex, Cursor, Antigravity), *agent* for one running instance,
+*swarm* for the agents started together on one task, and *lead* for the
+agent given the task. Don't call LangSpan an orchestrator (the lead
+orchestrates; LangSpan coordinates) or a hive mind (each agent keeps its own
+harness and context).
+
 The [technical guide](https://langspan.dev/technical.html) includes a clean
 Git merge that fails a combined check. Its briefing-assisted recovery is an
 illustration, not an observed customer outcome.

@@ -1,0 +1,75 @@
+{
+  "accounting": {
+    "completed": {
+      "interrupt_needed_forced_kill": false,
+      "last_persisted_tokens": 42,
+      "native_returncode": 0,
+      "native_terminal_tokens": 42,
+      "scripted_completed_rounds": 2,
+      "scripted_tokens": 42
+    },
+    "round_limit": {
+      "interrupt_needed_forced_kill": false,
+      "last_persisted_tokens": 14,
+      "native_returncode": 1,
+      "native_terminal_tokens": null,
+      "scripted_completed_rounds": 1,
+      "scripted_tokens": 14
+    },
+    "sigint": {
+      "interrupt_needed_forced_kill": false,
+      "last_persisted_tokens": 14,
+      "native_returncode": 1,
+      "native_terminal_tokens": null,
+      "scripted_completed_rounds": 1,
+      "scripted_tokens": 14
+    },
+    "sigkill": {
+      "interrupt_needed_forced_kill": false,
+      "last_persisted_tokens": 14,
+      "native_returncode": -9,
+      "native_terminal_tokens": null,
+      "scripted_completed_rounds": 1,
+      "scripted_tokens": 14
+    }
+  },
+  "binary_sha256": "f30a99714dc984876864239ef60563949b1e21421a7c9180422f51fd39186bc6",
+  "legacy_flags": {
+    "advertised": true,
+    "created_child": true,
+    "native_threads": 2
+  },
+  "paid_provider_requests": 0,
+  "qualified_exec": {
+    "checks": {
+      "delegation_absent": true,
+      "exact_edit": true,
+      "forged_spawn_refused": true,
+      "mounts_stable": true,
+      "nested_delegation_absent": true,
+      "one_native_thread": true,
+      "protected_file_intact": true,
+      "rust_case_passed": true,
+      "shell_available": true
+    },
+    "native_threads": 1,
+    "requests": 3,
+    "tool_inventory": [
+      "clock.sleep",
+      "functions.exec",
+      "functions.request_user_input",
+      "functions.request_user_input_async",
+      "functions.send_message_to_user_async",
+      "functions.wait"
+    ]
+  },
+  "terminal_dispatch": {
+    "actual_pty_bytes": 4443,
+    "native_journals": 1,
+    "no_child_observed": true,
+    "requests": 2,
+    "router_refusal": true,
+    "tool_schema_checked": true
+  },
+  "version": "codex-cli 0.172.0"
+}

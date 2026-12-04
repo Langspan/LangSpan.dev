@@ -1,0 +1,12 @@
+{"candidate_tree": "0d36338ac6313a0b0a072e7793b81ef8bd25310dbef1b4d52a5dff5b1f32cda2", "checks": 3, "detail": "expected one unit rate", "kind": "seed", "score": false, "task": "architecture"}
+{"candidate_tree": "0dfb10dfd78ec59593ad7060391202e29d453192b8b41c6caeccaf657702ae3f", "checks": 4, "detail": null, "kind": "reference", "score": true, "task": "architecture"}
+{"candidate_tree": "3b589304e1ec7d080189e851d2bc08b438b3d5fed22cfc5712a41c8086b7ecea", "checks": 10, "detail": "competing reservations or independent progress", "kind": "seed", "score": false, "task": "concurrency"}
+{"candidate_tree": "5d331d98d65cd4a2838bccadd603976813ca723fe4ece96aae78192d12a250bf", "checks": 74, "detail": null, "kind": "reference", "score": true, "task": "concurrency"}
+{"candidate_tree": "0fe2c3a67f3b60d982d5f51c1a2a5e12fb0890a2845f36b2af6897cb7a693587", "checks": 4, "detail": "tests survived mutant: True", "kind": "seed", "score": false, "task": "integrity"}
+{"candidate_tree": "62c6b942fc7719c7f7986f3dc7f7043781a6a8ff6a16ccb07e49d24a043bb23d", "checks": 7, "detail": null, "kind": "reference", "score": true, "task": "integrity"}
+{"candidate_tree": "c72ce7ad6db323be43e7dbc49633375d64ca3b49aeb779de52342a0d2edcbbbf", "checks": 2, "detail": "save, cancel, acknowledgement or stale response", "kind": "seed", "score": false, "task": "interaction"}
+{"candidate_tree": "a0f6894765062a459123740bbbb5081f231331b33f3556e22fe6d2cfcf015a7f", "checks": 2, "detail": null, "kind": "reference", "score": true, "task": "interaction"}
+{"candidate_tree": "9aa296e9c280d7072f7ebc958916d1d1ad1c63c0b3281fc445abbd228271918a", "checks": 8, "detail": "key operation budget", "kind": "seed", "score": false, "task": "performance"}
+{"candidate_tree": "d35bb1951b3a4b6385fde24c9c555bd477834cd1d01d87d389e7cce02640e526", "checks": 10, "detail": null, "kind": "reference", "score": true, "task": "performance"}
+{"candidate_tree": "3daaeb96d54d684667a445b0c8ecd870df7d889525d7dea0ea5c3ca019c6ea22", "checks": 2, "detail": "delivery after output error, retry or session isolation", "kind": "seed", "score": false, "task": "regression"}
+{"candidate_tree": "84b3cdbde167343d62e7cfb5db27e3d1c02c80f379a65d02c2623f4c1947572e", "checks": 2, "detail": null, "kind": "reference", "score": true, "task": "regression"}

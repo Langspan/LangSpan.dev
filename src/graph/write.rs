@@ -177,7 +177,7 @@ impl Index {
                     callee TEXT NOT NULL, line INTEGER NOT NULL, args INTEGER);
                  CREATE INDEX calls_by_callee ON calls(workspace_id, callee, path, line);
                  CREATE INDEX calls_by_path ON calls(workspace_id, path, line);
-                 PRAGMA user_version = 4;",
+                 PRAGMA user_version = 5;",
             )?;
             tx.commit()?;
         }

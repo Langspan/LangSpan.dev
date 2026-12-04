@@ -1,0 +1,5 @@
+{"case": "T09", "kind": "trigger", "host": "codex", "rev": "691983caeb057b7e634e0867cc78e91edc684eba", "model": null, "loaded": [], "tool_calls": 5, "seconds": 315.3, "stopped_early": true, "pass": false, "run": 1}
+{"case": "T09", "kind": "trigger", "host": "codex", "rev": "c95a45f3", "model": null, "loaded": [], "tool_calls": 8, "seconds": 39.9, "stopped_early": true, "pass": false, "run": 1}
+{"case": "T09", "kind": "trigger", "host": "codex", "rev": "12b7f1d1", "model": null, "loaded": [], "tool_calls": 6, "seconds": 22.1, "stopped_early": false, "pass": false, "run": 1}
+{"case": "T09", "kind": "trigger", "host": "codex", "rev": "691983caeb057b7e634e0867cc78e91edc684eba", "model": null, "loaded": [], "tool_calls": 5, "seconds": 90.3, "stopped_early": false, "exit_code": null, "error": "agent exceeded the time limit", "pass": false, "run": 1}
+{"case": "T09", "kind": "trigger", "host": "codex", "rev": "8c4f3aa7", "model": null, "loaded": [], "tool_calls": 8, "seconds": 53.5, "stopped_early": false, "exit_code": null, "error": "trigger observation limit reached before an outcome", "pass": false, "run": 1}

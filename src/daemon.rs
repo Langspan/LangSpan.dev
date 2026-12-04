@@ -577,10 +577,11 @@ mod unix {
             let check_sender = check_sender.clone();
             let write_counts = write_counts.clone();
             let check_runs = check_runs.clone();
-            let timing = auto_check::Timing {
-                debounce: Duration::from_millis(config.auto_check_debounce_ms),
-                rerun_max: Duration::from_secs(config.flaky_rerun_max_s),
-            };
+            let timing = auto_check::Timing::new(
+                &state_dir,
+                config.auto_check_debounce_ms,
+                config.flaky_rerun_max_s,
+            );
             std::thread::Builder::new()
                 .name("langspan-auto-checks".into())
                 .spawn(move || {

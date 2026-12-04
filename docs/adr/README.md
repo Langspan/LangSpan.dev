@@ -65,3 +65,4 @@ record's new number and isn't listed.
 - [ADR 0060](0060-land-throughput-under-a-fat-gate.md): Land throughput under a fat gate
 - [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Land-gate matches CI's full lane as CI runs it
 - [ADR 0062](0062-codex-worker-commit-permission.md): Workspace permission for unattended Codex worker commits
+- [ADR 0063](0063-start-a-crew-from-langspan.md): Start a swarm of agents from LangSpan

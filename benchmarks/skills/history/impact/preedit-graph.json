@@ -1,0 +1,377 @@
+{
+  "archive_sha256": "0467269f771992e1380116343f18a0748d9c5ac1ec14c1e329de5eddf16ae6ea",
+  "blind_spot_totals": {
+    "never_clean": 0,
+    "partial": 0,
+    "too_large": 0,
+    "unscanned": 0,
+    "waiting": 0
+  },
+  "coverage": {
+    "current_files": 107,
+    "indexable_files": 107,
+    "partial_files": 0,
+    "scanned": true
+  },
+  "graph": {
+    "references Status": {
+      "matched": 50,
+      "resolution": null,
+      "sites": {
+        "crates/langspan-core/src/lib.rs": [
+          1983,
+          2365,
+          2420,
+          4026,
+          4028
+        ],
+        "crates/langspan-core/tests/coordination.rs": [
+          416
+        ],
+        "src/auto_check.rs": [
+          341,
+          342
+        ],
+        "src/daemon.rs": [
+          983
+        ],
+        "src/landing.rs": [
+          410,
+          411
+        ],
+        "src/main.rs": [
+          1124,
+          1724,
+          1732,
+          2659,
+          2684,
+          3407
+        ],
+        "src/mcp.rs": [
+          634
+        ],
+        "src/store.rs": [
+          369,
+          444
+        ],
+        "tests/auto_checks.rs": [
+          146,
+          321
+        ],
+        "tests/briefing.rs": [
+          108,
+          212
+        ],
+        "tests/codex.rs": [
+          70,
+          219,
+          220,
+          343,
+          344,
+          416,
+          417,
+          511,
+          512
+        ],
+        "tests/daemon.rs": [
+          55,
+          261,
+          262,
+          404,
+          405
+        ],
+        "tests/hook.rs": [
+          74,
+          104,
+          105
+        ],
+        "tests/mcp.rs": [
+          460,
+          552,
+          559,
+          617
+        ],
+        "tests/regions.rs": [
+          65
+        ],
+        "tests/repository_shapes.rs": [
+          97,
+          110,
+          114
+        ],
+        "tests/store.rs": [
+          569
+        ]
+      },
+      "truncated": true
+    },
+    "references leases": {
+      "matched": 50,
+      "resolution": null,
+      "sites": {
+        "crates/langspan-core/src/dashboard.rs": [
+          455,
+          723
+        ],
+        "crates/langspan-core/src/lib.rs": [
+          1258,
+          2837,
+          2857,
+          2964,
+          3170,
+          4346,
+          4976,
+          5185,
+          5766,
+          5794,
+          5835,
+          6001,
+          6089,
+          6095,
+          6119,
+          6715,
+          6737,
+          7356
+        ],
+        "crates/langspan-core/tests/coordination.rs": [
+          172,
+          213,
+          229,
+          252,
+          283,
+          334,
+          335,
+          540,
+          747,
+          774
+        ],
+        "crates/langspan-core/tests/host_stops.rs": [
+          147
+        ],
+        "crates/langspan-core/tests/liveness.rs": [
+          75,
+          80,
+          81,
+          106
+        ],
+        "crates/langspan-core/tests/messages.rs": [
+          440
+        ],
+        "crates/langspan-core/tests/observation.rs": [
+          170,
+          207
+        ],
+        "crates/langspan-core/tests/regions.rs": [
+          302,
+          312
+        ],
+        "crates/langspan-core/tests/remote.rs": [
+          405
+        ],
+        "crates/langspan-core/tests/source_versions.rs": [
+          173,
+          359,
+          434
+        ],
+        "src/daemon.rs": [
+          1224,
+          1844
+        ],
+        "src/main.rs": [
+          3449,
+          3456
+        ],
+        "src/store.rs": [
+          501
+        ],
+        "tests/briefing.rs": [
+          385
+        ]
+      },
+      "truncated": true
+    },
+    "symbol Status": {
+      "matched": 0,
+      "resolution": null,
+      "sites": {},
+      "truncated": false
+    }
+  },
+  "lexical_helper_calls": {
+    "lease_status": {
+      "tests/hook.rs": [
+        219,
+        280,
+        281,
+        308,
+        325,
+        379
+      ]
+    }
+  },
+  "lexical_rust_leases": {
+    "crates/langspan-core/src/dashboard.rs": [
+      455,
+      723
+    ],
+    "crates/langspan-core/src/lib.rs": [
+      1258,
+      2837,
+      2857,
+      2964,
+      3170,
+      4346,
+      4976,
+      5185,
+      5766,
+      5794,
+      5835,
+      6001,
+      6089,
+      6095,
+      6119,
+      6715,
+      6737,
+      7356
+    ],
+    "crates/langspan-core/tests/auto_checks.rs": [
+      237
+    ],
+    "crates/langspan-core/tests/coordination.rs": [
+      172,
+      213,
+      229,
+      252,
+      283,
+      334,
+      335,
+      540,
+      747,
+      774
+    ],
+    "crates/langspan-core/tests/host_stops.rs": [
+      147
+    ],
+    "crates/langspan-core/tests/liveness.rs": [
+      75,
+      80,
+      81,
+      106
+    ],
+    "crates/langspan-core/tests/messages.rs": [
+      440
+    ],
+    "crates/langspan-core/tests/observation.rs": [
+      170,
+      207
+    ],
+    "crates/langspan-core/tests/regions.rs": [
+      302,
+      312
+    ],
+    "crates/langspan-core/tests/remote.rs": [
+      405
+    ],
+    "crates/langspan-core/tests/source_versions.rs": [
+      173,
+      359,
+      434
+    ],
+    "src/daemon.rs": [
+      1224,
+      1844
+    ],
+    "src/main.rs": [
+      3449,
+      3456
+    ],
+    "src/mcp.rs": [
+      575,
+      626,
+      842
+    ],
+    "src/store.rs": [
+      501
+    ],
+    "tests/briefing.rs": [
+      385
+    ],
+    "tests/codex.rs": [
+      193,
+      201,
+      202,
+      203,
+      221,
+      344,
+      421,
+      513
+    ],
+    "tests/hook.rs": [
+      105
+    ],
+    "tests/mcp.rs": [
+      560,
+      619,
+      620
+    ],
+    "tests/regions.rs": [
+      132,
+      215,
+      216,
+      217,
+      218,
+      242,
+      287,
+      288,
+      289
+    ],
+    "tests/store.rs": [
+      403,
+      423,
+      434,
+      447,
+      458
+    ],
+    "tests/turn_events.rs": [
+      115,
+      117,
+      265,
+      274,
+      306,
+      311,
+      332,
+      336,
+      438
+    ]
+  },
+  "prior_check_count": 0,
+  "product": "langspan 0.47.2",
+  "revision": "fb4a60acf50c0154866423464b3ca9d5efc98d7f",
+  "source_derived_helper_callers": {
+    "lease_status": [
+      {
+        "callers": {
+          "count": 0,
+          "sites": []
+        },
+        "line": 103,
+        "path": "tests/hook.rs"
+      }
+    ]
+  },
+  "study_coordination": {
+    "intents": 0,
+    "leases": 0,
+    "sessions": 0
+  },
+  "synthetic_check_after_edit": {
+    "applicability": "stale",
+    "recorded_tree": "7d099924862ded05d79ae501ee40aeaa7c50cf97",
+    "result": "passed"
+  },
+  "synthetic_check_before_edit": {
+    "applicability": "current",
+    "recorded_tree": "7d099924862ded05d79ae501ee40aeaa7c50cf97",
+    "result": "passed"
+  }
+}

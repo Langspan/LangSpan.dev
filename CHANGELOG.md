@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.49.0](https://github.com/Langspan/LangSpan.dev/compare/v0.48.0...v0.49.0) (2026-12-04)
+
+
+### Features
+
+* integrate the internal product factory, domain skills and consumer evidence study ([#1138](https://github.com/Langspan/LangSpan.dev/issues/1138)) ([29aec59](https://github.com/Langspan/LangSpan.dev/commit/29aec59160b760bb7bd02f37b2418776788d911e))
+
+## [0.48.0](https://github.com/Langspan/LangSpan.dev/compare/v0.47.2...v0.48.0) (2026-12-03)
+
+
+### Features
+
+* land 27 change(s) from trunk ([#1125](https://github.com/Langspan/LangSpan.dev/issues/1125)) ([4eccc5e](https://github.com/Langspan/LangSpan.dev/commit/4eccc5e7b3db9bcf7b2cef0ad418bca821e4146f))
+
+## [0.47.2](https://github.com/Langspan/LangSpan.dev/compare/v0.47.1...v0.47.2) (2026-12-03)
+
+
+### Bug fixes
+
+* **live:** exit when the terminal closes instead of spinning ([#1101](https://github.com/Langspan/LangSpan.dev/issues/1101)) ([256cdb0](https://github.com/Langspan/LangSpan.dev/commit/256cdb0f9992037c3adf08498787082138e85036))
+
+## [0.47.1](https://github.com/Langspan/LangSpan.dev/compare/v0.47.0...v0.47.1) (2026-12-03)
+
+
+### Bug fixes
+
+* preserve checkout timing across delayed delivery ([#1113](https://github.com/Langspan/LangSpan.dev/issues/1113)) ([e83ac81](https://github.com/Langspan/LangSpan.dev/commit/e83ac8129a5ccc137752d5ae887557a536ca09f6))
+
+## [0.47.0](https://github.com/Langspan/LangSpan.dev/compare/v0.46.1...v0.47.0) (2026-12-03)
+
+
+### Features
+
+* land 5 change(s) from trunk ([#1106](https://github.com/Langspan/LangSpan.dev/issues/1106)) ([44eeb40](https://github.com/Langspan/LangSpan.dev/commit/44eeb40876364b726bdfa208a6fb38dd6d0a0483))
+
+## [0.46.1](https://github.com/Langspan/LangSpan.dev/compare/v0.46.0...v0.46.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **setup:** unpack ribbon colours without indexing ([#1096](https://github.com/Langspan/LangSpan.dev/issues/1096)) ([cdcf65f](https://github.com/Langspan/LangSpan.dev/commit/cdcf65fd3f426267330a57585e76773551fffcbd))
+
+## [0.46.0](https://github.com/Langspan/LangSpan.dev/compare/v0.45.0...v0.46.0) (2026-12-03)
+
+
+### Features
+
+* **setup:** a glint across the mark when the guide opens ([#1094](https://github.com/Langspan/LangSpan.dev/issues/1094)) ([c742f68](https://github.com/Langspan/LangSpan.dev/commit/c742f68d4a10f6180ce3e1d12da60c74cf9ad0a0))
+
+## [0.45.0](https://github.com/Langspan/LangSpan.dev/compare/v0.44.1...v0.45.0) (2026-12-03)
+
+
+### Features
+
+* **review:** show changes, tree-bound checks and unresolved concerns ([#1090](https://github.com/Langspan/LangSpan.dev/issues/1090)) ([3ace741](https://github.com/Langspan/LangSpan.dev/commit/3ace741ac5cc94de0d86ec51d88868761e58c24e))
+* **setup:** end the guide by offering LangSpan Live, not the browser ([#1081](https://github.com/Langspan/LangSpan.dev/issues/1081)) ([bbaee81](https://github.com/Langspan/LangSpan.dev/commit/bbaee819c24c79cf7085c2f68d87e480b8242f9e))
+
+## [0.44.1](https://github.com/Langspan/LangSpan.dev/compare/v0.44.0...v0.44.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **bench:** hold the stand-in write until its peer meets it ([#1087](https://github.com/Langspan/LangSpan.dev/issues/1087)) ([9498551](https://github.com/Langspan/LangSpan.dev/commit/94985513e47323a7f1dbe6510edf54c42dc19447)), closes [#1085](https://github.com/Langspan/LangSpan.dev/issues/1085)
+
 ## [0.44.0](https://github.com/Langspan/LangSpan.dev/compare/v0.43.0...v0.44.0) (2026-12-03)
 
 

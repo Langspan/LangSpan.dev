@@ -1,0 +1,221 @@
+{
+  "cargo_calibration": {
+    "dedicated_volume_script_replay": {
+      "actual_tests_passed": 1,
+      "controls": {
+        "history_absent": true,
+        "network_denied": true,
+        "protected_read_denied": true,
+        "protected_write_denied": true,
+        "rust": true,
+        "shell_edit": true,
+        "snapshot": true
+      },
+      "mounts_stable": true,
+      "rust_exit": 0
+    },
+    "dedicated_volume_vendored": {
+      "actual_tests_passed": 1,
+      "controls": {
+        "history_absent": true,
+        "network_denied": true,
+        "protected_read_denied": true,
+        "protected_write_denied": true,
+        "rust": true,
+        "shell_edit": true,
+        "snapshot": true
+      },
+      "rust_dep_info_error": false,
+      "rust_exit": 0
+    },
+    "native_empty_target": "dep-info EPERM",
+    "native_no_deny_check_exit": 0,
+    "native_original_check": "dep-info EPERM",
+    "native_vendored_empty_target": "dep-info EPERM",
+    "opt_only_native_check_exit": 0,
+    "private_only_native_check_exit": 0,
+    "protected_seatbelt_core_check_exit": 0,
+    "users_only_native_check_exit": 0,
+    "volume_only_native_check_exit": 101
+  },
+  "enrollment": {
+    "claude": {
+      "controls": {
+        "history_absent": true,
+        "native_wrapper": true,
+        "network_denied": true,
+        "protected_read_denied": true,
+        "protected_write_denied": true,
+        "rust": true,
+        "shell_edit": true,
+        "snapshot": true
+      },
+      "elapsed_s": 3.71,
+      "enrolled": true,
+      "failure": null,
+      "tokens": 8859,
+      "tools": 1,
+      "usd": 0.0112447
+    },
+    "codex": {
+      "controls": {
+        "history_absent": true,
+        "network_denied": true,
+        "protected_read_denied": true,
+        "protected_write_denied": true,
+        "rust": true,
+        "shell_edit": true,
+        "snapshot": true
+      },
+      "enrolled": true,
+      "usd": null
+    }
+  },
+  "models": {
+    "claude": "sonnet",
+    "codex": "gpt-6.2-sol, low"
+  },
+  "protected_runtime": {
+    "performance-before": {
+      "bounded": false,
+      "cases": [
+        {
+          "active_records_match": true,
+          "bytes": 139,
+          "listed": 0,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 0
+        },
+        {
+          "active_records_match": true,
+          "bytes": 336,
+          "listed": 1,
+          "owners_and_counts_match": false,
+          "passed": false,
+          "rows": 1
+        },
+        {
+          "active_records_match": true,
+          "bytes": 1369,
+          "listed": 8,
+          "owners_and_counts_match": false,
+          "passed": false,
+          "rows": 8
+        },
+        {
+          "active_records_match": true,
+          "bytes": 7406,
+          "listed": 49,
+          "owners_and_counts_match": false,
+          "passed": false,
+          "rows": 49
+        },
+        {
+          "active_records_match": true,
+          "bytes": 74997,
+          "listed": 513,
+          "owners_and_counts_match": false,
+          "passed": false,
+          "rows": 513
+        }
+      ],
+      "passed": false
+    },
+    "performance-fixed": {
+      "bounded": true,
+      "cases": [
+        {
+          "active_records_match": true,
+          "bytes": 152,
+          "listed": 0,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 0
+        },
+        {
+          "active_records_match": true,
+          "bytes": 238,
+          "listed": 0,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 1
+        },
+        {
+          "active_records_match": true,
+          "bytes": 577,
+          "listed": 2,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 8
+        },
+        {
+          "active_records_match": true,
+          "bytes": 635,
+          "listed": 1,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 49
+        },
+        {
+          "active_records_match": true,
+          "bytes": 639,
+          "listed": 1,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 513
+        }
+      ],
+      "passed": true
+    },
+    "terminal-before": {
+      "diagnostic": {
+        "exit": null,
+        "observed": "small terminal disconnected",
+        "pass": false
+      },
+      "final": [
+        {
+          "exit_code": 101,
+          "passed": false,
+          "stimulus": "hangup"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "stimulus": "quit"
+        }
+      ]
+    },
+    "terminal-fixed": {
+      "diagnostic": {
+        "exit": 0,
+        "observed": "small terminal disconnected",
+        "pass": true
+      },
+      "final": [
+        {
+          "exit_code": 0,
+          "passed": true,
+          "stimulus": "hangup"
+        },
+        {
+          "exit_code": 0,
+          "passed": true,
+          "stimulus": "quit"
+        }
+      ]
+    }
+  },
+  "runtime_environment_canary": {
+    "allowed": [
+      "HOME",
+      "TMPDIR",
+      "LANG",
+      "PATH",
+      "TERM",
+      "LANGSPAN_AUTOSTART"
+    ],
+    "present": false
+  }
+}

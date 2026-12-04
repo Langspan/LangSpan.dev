@@ -249,14 +249,13 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         }
         return langspan::cli::live::run(&state_dir);
     }
-    if words == ["dashboard"] {
-        return dashboard(state_dir, options, json).await;
+    match words.as_slice() {
+        ["dashboard"] => dashboard(state_dir, options, json).await,
+        ["daemon"] => daemon(state_dir, &options).await,
+        ["mcp"] => mcp(state_dir, options).await,
+        ["review", rest @ ..] if command.is_empty() => {
+            langspan::cli::review(&state_dir, rest, &mut options, json)
+        }
+        _ => request(state_dir, words, options, symbols, tags, apply, json),
     }
-    if words == ["daemon"] {
-        return daemon(state_dir, &options).await;
-    }
-    if words == ["mcp"] {
-        return mcp(state_dir, options).await;
-    }
-    request(state_dir, words, options, symbols, tags, apply, json)
 }

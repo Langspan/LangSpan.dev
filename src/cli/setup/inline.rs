@@ -82,6 +82,8 @@ pub(super) fn menu(
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     terminal::enable_raw_mode()?;
     let _raw = RawMode;
+    #[cfg(unix)]
+    crate::cli::allow_partial_terminal_input()?;
     let height = labels.len() as u16 + 4;
     let mut terminal = Terminal::with_options(
         CrosstermBackend::new(io::stdout()),

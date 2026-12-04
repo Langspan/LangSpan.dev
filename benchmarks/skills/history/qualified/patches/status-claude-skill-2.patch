@@ -1,0 +1,136 @@
+diff --git a/crates/langspan-core/src/lib.rs b/crates/langspan-core/src/lib.rs
+index 6c18ed2a..d225e265 100644
+--- a/crates/langspan-core/src/lib.rs
++++ b/crates/langspan-core/src/lib.rs
+@@ -1307,6 +1307,47 @@ pub struct State {
+     /// Automatic check results not yet delivered, per session, newest first.
+     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+     pub check_notices: BTreeMap<String, Vec<CheckNotice>>,
++    /// Present only in a status view: counts of what the view left out.
++    #[serde(default, skip_serializing_if = "StatusSummary::is_empty")]
++    pub summary: StatusSummary,
++}
++
++/// Counts that stand in for records a default status leaves out.
++#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
++#[serde(deny_unknown_fields)]
++pub struct StatusSummary {
++    /// Concluded (completed, expired or invalidated) leases per owning
++    /// session. Owners with none are omitted.
++    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
++    pub closed_admissions: BTreeMap<String, u64>,
++}
++
++impl StatusSummary {
++    pub fn is_empty(&self) -> bool {
++        self.closed_admissions.is_empty()
++    }
++}
++
++impl State {
++    /// The default status view: active leases only, with per-owner counts of
++    /// the concluded ones. A pure read.
++    pub fn status_view(&self) -> State {
++        let mut view = self.clone();
++        view.leases.clear();
++        view.summary = StatusSummary::default();
++        for (id, lease) in &self.leases {
++            if lease.status == LeaseStatus::Active {
++                view.leases.insert(id.clone(), lease.clone());
++            } else {
++                *view
++                    .summary
++                    .closed_admissions
++                    .entry(lease.session_id.clone())
++                    .or_insert(0) += 1;
++            }
++        }
++        view
++    }
+ }
+ 
+ /// Checkout changes kept per workspace.
+@@ -4026,7 +4067,7 @@ fn decide_checked(
+         Command::Status => Ok(Decision {
+             events: Vec::new(),
+             outcome: Outcome::Status {
+-                state: state.clone(),
++                state: state.status_view(),
+             },
+         }),
+         Command::Remember {
+diff --git a/crates/langspan-core/tests/status_summary.rs b/crates/langspan-core/tests/status_summary.rs
+new file mode 100644
+index 00000000..1b74fcd9
+--- /dev/null
++++ b/crates/langspan-core/tests/status_summary.rs
+@@ -0,0 +1,56 @@
++use langspan_core::{Command, Event, Outcome, State, apply, decide};
++
++fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
++    let decision = decide(state, &command, id, now);
++    for event in decision.events {
++        apply(state, &event).unwrap();
++    }
++    decision.outcome
++}
++
++#[test]
++fn default_status_lists_active_leases_and_counts_closed_ones() {
++    let mut state = State::default();
++    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
++    run(
++        &mut state,
++        "w",
++        Command::WorkspaceRegister { workspace_id: "work".into(), root: "/repos/work".into() },
++        0,
++    );
++    run(
++        &mut state,
++        "s",
++        Command::SessionRegister {
++            session_id: "alice".into(),
++            workspace_id: "work".into(),
++            parent: None,
++            headless: false,
++        },
++        0,
++    );
++    for i in 0..5 {
++        let id = format!("done-{i}");
++        run(
++            &mut state,
++            &id,
++            Command::Admit { session_id: "alice".into(), paths: vec![format!("f{i}.rs")], ttl_ms: 1000 },
++            10,
++        );
++        run(&mut state, &format!("c{i}"), Command::Complete { session_id: "alice".into(), lease_id: id.clone() }, 11);
++    }
++    run(
++        &mut state,
++        "live",
++        Command::Admit { session_id: "alice".into(), paths: vec!["live.rs".into()], ttl_ms: 1000 },
++        20,
++    );
++    let before = state.clone();
++    let Outcome::Status { state: view } = decide(&state, &Command::Status, "st", 21).outcome else {
++        panic!("status outcome")
++    };
++    assert_eq!(state, before);
++    assert_eq!(view.leases.keys().collect::<Vec<_>>(), ["live"]);
++    let json = serde_json::to_value(&view).unwrap();
++    assert_eq!(json["summary"]["closed_admissions"]["alice"], 5);
++}
+diff --git a/src/store.rs b/src/store.rs
+index f05b1a48..458c8040 100644
+--- a/src/store.rs
++++ b/src/store.rs
+@@ -442,7 +442,7 @@ impl Store {
+         }
+         let outcome = match original {
+             Command::Status => Outcome::Status {
+-                state: self.state.clone(),
++                state: self.state.status_view(),
+             },
+             // A read: decided by the core, never recorded.
+             Command::RemoteOutbox { .. }

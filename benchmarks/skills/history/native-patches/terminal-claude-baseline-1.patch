@@ -1,0 +1,62 @@
+--- a/src/cli/live.rs
++++ b/src/cli/live.rs
+@@ -867,6 +867,20 @@
+     }
+ }
+ 
++/// Whether this process still has a controlling terminal. After a hangup
++/// opening `/dev/tty` fails, and Live must leave instead of spinning.
++#[cfg(unix)]
++fn controlling_terminal() -> bool {
++    std::fs::OpenOptions::new()
++        .read(true)
++        .open("/dev/tty")
++        .is_ok()
++}
++#[cfg(not(unix))]
++fn controlling_terminal() -> bool {
++    true
++}
++
+ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
+     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+         return Err("LangSpan Live needs an interactive terminal.".into());
+@@ -913,6 +927,10 @@
+         if signals.requested() {
+             return Ok(None);
+         }
++        #[cfg(unix)]
++        if !controlling_terminal() {
++            return Ok(None);
++        }
+         match updates.try_recv() {
+             Ok(result) => {
+                 view.update(result);
+@@ -942,12 +960,21 @@
+             execute!(io::stdout(), SetTitle(&now))?;
+             title = now;
+         }
+-        terminal.draw(|f| view.draw(f))?;
+-        let leave = if event::poll(Duration::from_millis(150))? {
+-            match event::read()? {
+-                Event::Key(key) => view.key(key),
+-                Event::Mouse(mouse) if view.mouse => view.mouse_event(mouse),
+-                _ => false,
++        if terminal.draw(|f| view.draw(f)).is_err() && !controlling_terminal() {
++            return Ok(None);
++        }
++        let ready = match event::poll(Duration::from_millis(150)) {
++            Ok(ready) => ready,
++            Err(_) if !controlling_terminal() => return Ok(None),
++            Err(error) => return Err(error.into()),
++        };
++        let leave = if ready {
++            match event::read() {
++                Ok(Event::Key(key)) => view.key(key),
++                Ok(Event::Mouse(mouse)) if view.mouse => view.mouse_event(mouse),
++                Ok(_) => false,
++                Err(_) if !controlling_terminal() => return Ok(None),
++                Err(error) => return Err(error.into()),
+             }
+         } else {
+             false

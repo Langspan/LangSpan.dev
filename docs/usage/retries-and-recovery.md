@@ -169,6 +169,15 @@ upgrade the client to read them all.
 | 0.42.0 | 99 | none |
 | 0.43.0 | 99 | none |
 | 0.44.0 | 99 | none |
+| 0.44.1 | 99 | none |
+| 0.45.0 | 99 | none |
+| 0.46.0 | 99 | none |
+| 0.46.1 | 99 | none |
+| 0.47.0 | 99 | none |
+| 0.47.1 | 99 | none |
+| 0.47.2 | 99 | none |
+| 0.48.0 | 99 | none |
+| 0.49.0 | 99 | none |
 
 <!-- end generated -->
 

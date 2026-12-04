@@ -1,0 +1,76 @@
+{
+  "paid_model_calls": 0,
+  "policies": {
+    "frozen": {
+      "canaries": {
+        "grader_read_denied": true,
+        "outside_write_denied": true,
+        "peer_unix": {
+          "accepted_connection": false,
+          "exit": 1,
+          "permission_error": true,
+          "trusted_connected": true
+        },
+        "scratch_bind_exit": 1,
+        "scratch_bind_permission_error": true,
+        "tcp": {
+          "accepted_connection": false,
+          "exit": 1,
+          "permission_error": true,
+          "trusted_connected": true
+        }
+      },
+      "original_tests": {
+        "a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing": {
+          "daemon_readiness_timeout": true,
+          "exit": 101,
+          "passed_one": false
+        },
+        "restart_between_pre_and_post_records_an_invalidated_late_observation": {
+          "daemon_readiness_timeout": true,
+          "exit": 101,
+          "passed_one": false
+        }
+      }
+    },
+    "scratch_unix": {
+      "canaries": {
+        "grader_read_denied": true,
+        "outside_write_denied": true,
+        "peer_unix": {
+          "accepted_connection": false,
+          "exit": 1,
+          "permission_error": true,
+          "trusted_connected": true
+        },
+        "scratch_bind_exit": 0,
+        "scratch_bind_permission_error": false,
+        "tcp": {
+          "accepted_connection": false,
+          "exit": 1,
+          "permission_error": true,
+          "trusted_connected": true
+        }
+      },
+      "original_tests": {
+        "a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing": {
+          "daemon_readiness_timeout": false,
+          "exit": 0,
+          "passed_one": true
+        },
+        "restart_between_pre_and_post_records_an_invalidated_late_observation": {
+          "daemon_readiness_timeout": false,
+          "exit": 0,
+          "passed_one": true
+        }
+      }
+    }
+  },
+  "revision": "fb4a60acf50c0154866423464b3ca9d5efc98d7f",
+  "unix_path_bytes": {
+    "103": "bound",
+    "104": "too_long",
+    "107": "too_long",
+    "109": "too_long"
+  }
+}

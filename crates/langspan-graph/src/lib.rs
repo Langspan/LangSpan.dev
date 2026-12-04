@@ -149,6 +149,7 @@ pub enum SymbolKind {
     Type,
     Interface,
     Constant,
+    Variant,
     Module,
 }
 
@@ -160,6 +161,7 @@ impl SymbolKind {
             Self::Type => "type",
             Self::Interface => "interface",
             Self::Constant => "constant",
+            Self::Variant => "variant",
             Self::Module => "module",
         }
     }
@@ -171,6 +173,7 @@ impl SymbolKind {
             Self::Type,
             Self::Interface,
             Self::Constant,
+            Self::Variant,
             Self::Module,
         ]
         .into_iter()
@@ -590,6 +593,7 @@ fn definition_kind(language: Language, kind: &str, in_type: bool) -> Option<Symb
     Some(match (language, kind) {
         (Language::Rust, "function_item" | "function_signature_item") => function,
         (Language::Rust, "struct_item" | "enum_item" | "union_item" | "type_item") => Type,
+        (Language::Rust, "enum_variant") => Variant,
         (Language::Rust, "trait_item") => Interface,
         (Language::Rust, "const_item" | "static_item") => Constant,
         (Language::Rust, "mod_item") => Module,
@@ -825,13 +829,28 @@ fn visit(
         if name_text.is_empty() || name_text.len() > NAME_BYTES {
             return Some(name.id());
         }
+        // Rust variants inherit visibility. Keep the enum name in the
+        // signature so equal spellings under two enums remain distinguishable.
+        let (declaration, public) = if symbol_kind == SymbolKind::Variant {
+            let owner = node.parent()?.parent()?;
+            let enum_name = text(owner.child_by_field_name("name")?, source);
+            (
+                one_line(
+                    &format!("{enum_name}::{}", text(node, source)),
+                    SIGNATURE_BYTES,
+                ),
+                exported(language, owner, enum_name),
+            )
+        } else {
+            (signature(node, source), exported(language, node, name_text))
+        };
         graph.symbols.push(Symbol {
             name: name_text.to_owned(),
             kind: symbol_kind,
             line: line(node),
             end_line: end_line(node),
-            signature: signature(node, source),
-            exported: exported(language, node, name_text),
+            signature: declaration,
+            exported: public,
             bytes: node.start_byte()..node.end_byte(),
             block: matches!(symbol_kind, SymbolKind::Function | SymbolKind::Method)
                 .then(|| node.child_by_field_name("body"))

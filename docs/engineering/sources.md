@@ -1,0 +1,128 @@
+# Engineering knowledge sources
+
+Where each principle in the [catalog](catalog.md) came from, and what LangSpan
+decided about each outside resource. Figures that a source reports are
+quoted as reported; LangSpan hasn't verified them, and none of them is a
+LangSpan result or target.
+
+## Registry
+
+| ID | Source | Date | Status |
+| --- | --- | --- | --- |
+| SRC-001 | The Hype Kevin, [Your agent built the menu. It works, and it still feels cheap](https://www.tiktok.com/@thehypekevin/video/7697499063817604373), and Emil Kowalski's [design engineering skills](https://github.com/emilkowalski/skills) | 17 October 2026 | Transcript supplied by the owner. DES-001 to DES-020 and the motion defaults. |
+| SRC-002 | The Hype Kevin, [Your coding agent can take on bigger goals than the ones you give it](https://www.tiktok.com/@thehypekevin/video/7713729989119675655), with Lauren Tan's examples | 29 November 2026 | Transcript supplied by the owner. EXE-001 to EXE-010 and the four prompts. |
+| SRC-003 | Vineer, [12 words that change how you build software](https://x.com/vineerpasam/status/2128435023389081741), from [Lauren Tan's original list](https://x.com/poteto/status/2128224903812006072) | 2–3 December 2026 | Card descriptions supplied by the owner. UX-001 to UX-008, SYS-001 to SYS-003 and VER-001. |
+| SRC-004 | The Hype Kevin, [Your agent's tests go green, but it can change a test until it passes](https://www.tiktok.com/@thehypekevin/video/7713281586984209672) | 28 November 2026 | Transcript supplied by the owner. VER-002 to VER-011. |
+| SRC-005 | Anthropic, [Solving code review at Anthropic](https://claude.dev/blog/solving-code-review-at-anthropic) | Before December 2026 | Primary article checked 3 December 2026. REV-001 to REV-009. Its internal figures remain author-reported. |
+| SRC-006 | Tuan Le, [the storytelling framework](https://x.com/tuanle/status/2127094045239566601) | Before December 2026 | From an earlier discussion. STO-001. Recheck the original before formal attribution. |
+| SRC-007 | Vineer, [an additional post](https://x.com/vineerpasam/status/2128536866387636702) | Before December 2026 | Content not retrieved. Nothing extracted. |
+| SRC-008 | The Hype Kevin, [How many AI agents are too many?](https://www.tiktok.com/@thehypekevin/video/7714734133590641927) | 2 December 2026 | Transcript supplied by the owner. PAR-001 to PAR-013. |
+| REPO-001 | [Pull request #1099](https://github.com/Langspan/LangSpan.dev/pull/1099), the engineering standard and engineering practice | 3 December 2026 | Merged. The twelve named principles, the review practices, the terminal standards and EXE-011. |
+| REPO-002 | Pull requests [#1077](https://github.com/Langspan/LangSpan.dev/pull/1077), [#1081](https://github.com/Langspan/LangSpan.dev/pull/1081) and [#1090](https://github.com/Langspan/LangSpan.dev/pull/1090) | 3 December 2026 | Merged. Live, setup and review. |
+| REPO-003 | Website [pull request #63](https://github.com/Langspan/langspan.github.io/pull/63) | 3 December 2026 | Closed in favor of #64. The terminal recordings. |
+
+[Cursor's `reframe` skill](https://github.com/cursor/plugins/blob/main/pstack/skills/reframe/SKILL.md)
+is a way to find the expert terms for a vague problem. SRC-003 mentions it;
+it isn't the source of the twelve definitions.
+
+## The knowledge system draft
+
+The owner's "LangSpan Engineering Knowledge System", working draft v0.2 of
+3 December 2026, collected the sources above into a constitution, a
+principle catalog, thirteen playbooks, a tool index, competency evaluations
+and a handoff plan. This repository carries it as follows:
+
+- The constitution is the [priorities and loop](catalog.md#priorities).
+- The principles are in the [engineering standard](../engineering-standard.md)
+  and [engineering practice](../engineering.md), indexed by ID in the catalog.
+- The playbooks are the skills in `.agents/skills/`, one per playbook, plus
+  `test-integrity` for the verification principles.
+- The tool index is in each skill's tools and method.
+- The competency evaluations are the [skill benchmark](../../benchmarks/skills/README.md).
+- The draft's own text stays with the owner; this repository doesn't keep a
+  second copy.
+
+## Where the IDs come from
+
+The condensed draft in the owner's downloads defines UX, SYS, VER and EXE.
+The DES, REV, TUI, STO and PAR IDs come from the living knowledge-system page
+and its sources above; the condensed file names them but doesn't define them.
+
+## Reported figures
+
+These figures come from the sources and illustrate a principle. They are
+unverified, their units differ, and none is a LangSpan measurement.
+
+- SRC-004, Bun's ahead-of-time compiler. The work reportedly kept Claude Code
+  in JavaScript so that the existing tests ran unchanged. Its three-way
+  comparison (the existing JIT, the new compiler, and the new compiler with
+  types stripped) reported same, refused and different results:
+  - test262: 49,473, 1,685 and 0;
+  - WebKit: 8,624, 508 and 8;
+  - Node.js: 2,894, 81 and 0;
+  - Bun: 1,867, 15 and 3;
+  - in total about 65,000 runs: 62,858 the same, 2,289 refused and 11
+    different.
+
+  Refused cases are not passes. It also reports:
+  - 49 million generated programs in five days;
+  - 12 of 31 known defects found with a bundled test runner, against 27 of 31
+    run one at a time;
+  - five compiler attempts, four of them rejected.
+- SRC-004, Bun's compiler attempts: about 1 GB of output, an unsound
+  naming shortcut, an attempt with about 140 agents, and a compile time cut
+  from about 50 seconds to under 20, with about 4× less memory and 2× faster
+  startup, compared hourly against the reference.
+- SRC-004, Ethan Leonard reportedly went from 15 to 160 pull requests a day,
+  after which CI became the bottleneck.
+- SRC-004, a Python-to-Rust port, as reported. Over 100 checks were weakened.
+  About 98% of the Rust tests passed, while only about a quarter of real
+  requests matched.
+- SRC-005, as reported in the original article:
+  - about 59% of the flagged code was already present at the first review pass;
+  - one-round pass rates rose from 65% to 78%;
+  - mean rounds fell from 2.08 to 1.32.
+- SRC-008, as reported:
+  - an approximately 1,000-agent formalization of Fermat's Last Theorem in
+    Lean finished in 29 hours;
+  - a 20-agent flat-lock experiment delivered the throughput of two or three
+    agents;
+  - a Claude Code issue described 708 agents, 68 million tokens and no final
+    report;
+  - one benchmark showed four agents taking about half the elapsed time of
+    one, for about twice the compute.
+
+## Outside resources
+
+Each resource was read in its actual files, with its license checked, on
+3 December 2026.
+
+| Resource | License | Verdict | What LangSpan takes |
+| --- | --- | --- | --- |
+| [Agent Skills specification](https://agentskills.io/specification) | Open specification | Adopt | Skill layout and frontmatter rules, checked by `scripts/knowledge-check.py`. |
+| [OpenAI, harness engineering](https://openai.com/index/harness-engineering/) | Article | Reference | `AGENTS.md` as a map, docs as the system of record, mechanical checks with actionable messages. |
+| [anthropics/skills, skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator) | Apache-2.0 | Adapt | The trigger evaluation (should-trigger and near-miss queries, repeated runs, a held-out set) and with- and without-skill comparison, reimplemented in `benchmarks/skills/`. |
+| [openai/skills](https://github.com/openai/skills) | Mostly Apache-2.0; deprecated | Reference | The pattern of a skill with a deterministic script and a `--json` flag. |
+| [cursor/plugins, pstack](https://github.com/cursor/plugins/tree/main/pstack) | MIT, per plugin | Adapt | The benchmark checklist, the proof ladder for a safety claim, a check shown failing before it is trusted, and the keep-or-revert loop. |
+| [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Adapt | The frequency model, curve, durations and scales for the website, and worst-case data for the terminal interface. |
+| [obra/superpowers](https://github.com/obra/superpowers) | MIT | Adapt | The evidence gate before claiming completion, root cause before a fix, and the skill size limit. Its hook that injects a skill into every session is rejected as too invasive. |
+| [EveryInc/compound-engineering-plugin](https://github.com/EveryInc/compound-engineering-plugin) | MIT | Adapt | Reviewers chosen by what the diff touches, anchored confidence and quote-the-line findings. Its cross-provider review, which sends code to other services, is rejected. |
+| [trailofbits/skills](https://github.com/trailofbits/skills) | CC-BY-SA-4.0 | Adapt the method only | The property strength ladder and the equivalent-mutant triage, rewritten in LangSpan's words; the share-alike text isn't copied into Apache-2.0 files. |
+| [karpathy/autoresearch](https://github.com/karpathy/autoresearch) | No license file | Reference | The fixed-budget keep-or-revert experiment loop; no text copied. |
+
+## Domain engineering resources
+
+The [domain intake](domain-intake.md) ties these sources to observable LangSpan decisions. The [Rust source audit](../../.agents/skills/rust-engineering/references/sources.md) records the inspected revisions, licenses, executable surfaces and decisions for Apollo GraphQL Skills, Actionbook Rust Skills and Microsoft Pragmatic Rust Guidelines. The [architecture source audit](../../.agents/skills/software-architecture/references/sources.md) covers Matt Pocock's skills, eralmansouri's collection, rust-analyzer and Ousterhout. No third-party plugin was installed.
+
+| Supporting reference | Provenance and terms inspected | Decision |
+| --- | --- | --- |
+| [Rust API Guidelines](https://github.com/rust-lang/api-guidelines) | Rust project, MIT or Apache-2.0. Naming, type safety and future-proofing chapters. | Reference when a new type or conversion changes a public boundary. |
+| [Tokio shutdown](https://tokio.rs/tokio/topics/shutdown) | Tokio project website, MIT. The guide separates shutdown signal, propagation and waiting. | Reference. Inspect the locked task API before relying on cancellation. |
+| [SQLite WAL](https://sqlite.org/wal.html) and [query plans](https://sqlite.org/eqp.html) | SQLite project documentation. The project dedicates SQLite source to the public domain. Reference links only. | Reference reader and writer interaction, checkpointing and index selection. |
+| [RustSec advisory database](https://github.com/rustsec/advisory-db/blob/main/LICENSE.txt) | RustSec database under CC0 with explicitly attributed CC-BY-4.0 GHSA entries. | Reference through the existing audit and deny checks. |
+| [Ratatui raw mode](https://ratatui.rs/concepts/backends/raw-mode/) | Ratatui project's MIT-licensed website. Consult the backend's version-specific API for actual cleanup. | Reference for terminal ownership with a real disconnect or interrupted setup. |
+
+These supporting materials were read as documentation. The [workspace examples](../../.agents/skills/rust-engineering/references/boundaries.md) link the locked Tokio, rusqlite, Serde, rmcp, Ratatui and Crossterm APIs. Their existing runtime features and permissions remain governed by the workspace manifest, lockfile and dependency policy.
+## Internal product workflows
+
+The [factory source decisions](../factory/sources.md) record reviewed revisions, rights, execution permissions and adoption decisions. The [website inventory](../factory/release-to-market.md) identifies its canonical production components and advisory resources.

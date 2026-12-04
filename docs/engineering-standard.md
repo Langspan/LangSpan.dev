@@ -4,16 +4,20 @@ The design principles LangSpan's code follows, and the check that enforces
 each one. [Engineering practice](engineering.md) owns the commands and the
 workflow; this page says what each principle means here and how CI holds it.
 
-## The six review groups
+## The review groups
 
 Every principle requires an enforcement mechanism, an acceptance test, or an explanation of the judgment a person must make.
 
 1. **Product experience** uses the [twelve named principles](#engineering-and-product-principles) to review what developers can see, understand and do during coordination.
 2. **Systems correctness** covers safety, liveness, consistency and invariants. State the forbidden outcome, conditions for progress and authoritative transition. Exercise concurrency, ordering, identity, retries and recovery. Retain counterexamples and proof bounds.
 3. **Engineering assurance** uses the [nine review practices](engineering.md#reviewing-agent-changes) to match verification to risk, preserve independent judgment and bind evidence to the candidate.
-4. **Ambitious execution** uses the [seven practices below](#ambitious-goals-and-empirical-verification) to challenge assumed limits and verify measurable gains.
-5. **Interface design** applies the [terminal experience standards](#product-experience-standards), including TUI-first, keyboard-first and attention-first. Verify the task in a real terminal.
+4. **Ambitious execution** uses the [practices below](#ambitious-goals-and-empirical-verification) to challenge assumed limits and verify measurable gains.
+5. **Interface design** applies the [terminal experience standards](#product-experience-standards), including TUI-first, keyboard-first and attention-first, and the [interaction design principles](#interaction-design). Verify the task in a real terminal.
 6. **Product communication** applies [Stop → Stay → Feel → Finish → Send](#product-communication) to demonstrations, field notes and release stories. Give readers evidence they can inspect and share.
+7. **Verification integrity** uses the [verification principles](#verification-integrity) so that the agent that writes a change can't also redefine what passes.
+8. **Multi-agent execution** uses the [multi-agent principles](#multi-agent-execution) to size, coordinate and finish work that several agents share.
+
+The [engineering catalog](engineering/catalog.md) gives every principle a stable ID and routes an objective to the skill that carries it out.
 
 ## Ambitious goals and empirical verification
 
@@ -28,6 +32,10 @@ Pursue ambitious outcomes through the simplest correct implementation. Give a ch
 | Research persistence | Preserve a failed hypothesis and try a fundamentally different method within authorized time and resources. | Convention: a reviewer judges whether the alternative tests a different explanation. Record the failed method, alternative and stopping condition. Respect the budget. |
 | First-principles investigation | Start from source, raw measurements, events or reproducible failures. Trace a delivery claim to its check, tree and release. | Convention: provenance requires review. Retain the reproducer or ledger and demonstrate how another person reconstructs a result. |
 | Constraint preservation | Define correctness, security and required functionality before optimizing. | Run the same applicable contracts, denied operations and recovery cases on both revisions. Use `tests/protocol.rs` for wire contracts. Reject gains obtained by weakening checks or dropping supported behavior. |
+| Architectural leverage | Remove unnecessary work before making the rest faster. Replace twenty redundant calls with one suitable operation. | Profile the whole path before and after with `benchmarks/hot-path/bench.py` or the benchmark for that path. Compare end-to-end time, not one call. |
+| Historical regression mining | Turn past failures from issues, commits, rollbacks, incidents and CI runs into a regression corpus. | Convention: no tool inventories past defects. Declare the range, count covered defects over all reproducible ones, and show each test failing on the defect and passing on the fix. |
+| Invariant discovery | Write down each assumption. Prove what you can and look for counterexamples to the rest. A finite run is not a universal proof. | State the invariant, the argument or model, its bounds and any counterexample. Property suites: `crates/langspan-core/tests/properties.rs` and `tests/parser_properties.rs`. |
+| Constructive research assumptions | Assume a large improvement or a proof exists to drive a hard search, then challenge it. Never report the assumption as a result. | Convention: only an independent check settles it. Record that check, or the failed search and where it stopped. |
 
 ### Lauren’s four engineering prompts
 
@@ -68,6 +76,8 @@ The implementing agent cannot decide alone what counts as correct. Before a rewr
 | Protected acceptance criteria | Version behavioral contracts and their reference evidence. While LangSpan has one maintainer, the owner can authorize an intentional change to either. Record the affected revision and the intended difference. | Convention: the owner judges whether the new behavior is intended. Separate GitHub reviewer approval is a future step once another maintainer is available. |
 
 For a large rewrite, aim to exercise millions of relevant inputs and schedules within the authorized budget. Report actual counts, bounds and coverage. Retain every distinct counterexample and its replay input. Track defects that escape to integration or release alongside the versions and workloads examined. Accept a candidate when it meets the frozen contract and demonstrates the intended improvement.
+
+Fuzzing finds new inputs, differential testing compares outputs, and mutation testing measures whether tests detect defects. Use them together. Report mutations as killed, surviving, equivalent, timed out or inconclusive; an equivalent mutant is not a gap in the tests. For Rust, the candidate tools are `proptest` (already a dependency), cargo-fuzz (used by `fuzz/`), cargo-mutants and Loom. Run fault injection and mutations in a disposable copy, never in the shared checkout. Don't add a dependency only because this page names a technique; follow [dependencies and supply chain](engineering.md#dependencies-and-supply-chain).
 
 ## Standards are enforced in CI
 
@@ -112,6 +122,18 @@ Use these names in designs and reviews. Every principle needs an enforcement mec
 | Linearizability | Define the instant an operation takes effect between invocation and reply. State what a concurrent reader or retry can observe on either side of that instant. | For message delivery, interleave two claimants and lose a confirmation. Check the history against the documented offer and output-confirmation boundaries in `tests/messages/output.rs`. |
 | Vacuous truth | A universal check can pass when it evaluates nothing. Before reporting verification, establish the expected cases and count those that executed. | Select zero tests or omit a required shard. Verify the result is failed or explicitly inconclusive. Check workflow changes against `tests/ci_workflows.rs` and inspect the actual test counts. |
 
+These distinctions keep the principles above from being confused with each other:
+
+- Safety is not liveness. A system that does nothing is safe and useless.
+- Deadlock freedom is not starvation freedom. The system can progress while one participant waits forever.
+- Eventual consistency is acceptable only where the contract allows it. A stale snapshot is not an authoritative read.
+- Retry grace is not lease extension, and graceful degradation is not failing open.
+- Optimistic presentation is not confirmation, and perceived latency is not measured latency.
+- Progressive disclosure must not hide a consequential risk.
+- Running a test is not the same as the test being effective.
+
+Use the established name for a vague symptom, then its methods. Agents waiting indefinitely points to deadlock, starvation, liveness, resource ordering and bounded waits, not to more retries.
+
 ## Product experience standards
 
 Apply these to changes in setup, Live, the CLI and demonstrations. Review the changed path in a real terminal.
@@ -122,6 +144,82 @@ Apply these to changes in setup, Live, the CLI and demonstrations. Review the ch
 - **Causal storytelling.** For one actual refusal or recovery, show what happened, why it mattered, how it resolved and what the user can do next. Label any outcome still unknown.
 - **Purposeful motion.** Name the state transition each animation communicates. Omit decorative motion. Try the next action while motion is playing and again with motion disabled. Input must respond immediately in both modes, and the state change must remain legible without animation.
 - **Authentic demonstrations.** Record the actual product, build and command. Label replayed or simulated inputs where they appear. A reviewer compares the recording with the retained run before publication.
+
+## Interaction design
+
+Working code is not necessarily a good experience. These principles name why one interaction is better than another, so a reviewer can check it. They apply to the terminal interface, setup, the CLI and the website. Knowing a rule doesn't mean it was applied: review the rendered behavior.
+
+| Principle | Meaning and application to LangSpan | Acceptance criterion |
+| --- | --- | --- |
+| Codified taste | Turn a subjective judgment into a concrete decision and its reason, such as the response curve or how often the action happens. | Convention: taste needs a person. Write each finding as before, after and why, with a rendered example. |
+| Frequency-based motion | The more often an action happens, the less it animates. Navigation, selection and the command palette are instant. | Convention: no tool counts use. List each animated action with how often it happens, then repeat the common path and compare. |
+| Instant keyboard response | A key that opens or dismisses something takes effect on the next frame. Escape never waits for an exit animation. | Press Escape, then another key, during any effect; both act immediately. Live's input handling is tested in `src/cli/live/tests.rs`. |
+| Perceptual responsiveness | When a transition is warranted, show the response early. Use a fast start that settles, not an ease-in that seems to hang. | Convention: inspect the first frames of the transition in a recording. |
+| Duration discipline | Keep motion short. A rare moment, such as finishing setup, may take longer, with a stated reason. | Convention: record each duration with its frequency and reason. |
+| Spatial continuity | Motion goes from where something starts to where it ends. A panel opens from what opened it. | Convention: compare the origin, anchor and exit in a recording. |
+| Object permanence | Something that already exists appears near its real size, not grown from nothing. | Convention: inspect the first rendered frame. |
+| Immediate press feedback | Acknowledge input when it happens, not when the action finishes. | Convention: measure the time from input to the first visible change. |
+| Motion accessibility | With motion reduced or off, every state change stays legible and every task completes. `LANGSPAN_NO_ANIMATION` keeps every effect still. | Run the task with `LANGSPAN_NO_ANIMATION` set. Setup's still frames are tested in `tests/setup/guide.rs`. |
+| Targeted transitions | Animate the property that carries meaning, never everything that changes. On the website, name the properties instead of `transition: all`. | Convention: review the stylesheet or the effect; no lint covers it here. |
+| Contextual exceptions | A default has a reason, and a deviation states its own. Don't apply every number blindly or ignore a default without one. | Convention: record the context and compare the rendered alternatives. |
+| Design vocabulary | Turn a vague request into a named technique, such as pop-in, stagger, morph or rubber-banding. | Convention: a design names the effect, its purpose and the interaction it serves. |
+| Comparative prototyping | When judgment matters, build materially different alternatives with the same content and compare them live. Four colors of one design are not alternatives. | Convention: record the alternatives and the decision. |
+| Representative performance | Measure on representative hardware, a slow terminal and a phone, not only on the developer's machine. | Convention: no performance test covers rendering. Record frame time, input latency and CPU with the terminal and machine. |
+| Mobile interaction integrity | On the website, use hover only where the device has it, size inputs so the browser doesn't zoom, and never disable zoom. | Convention: test on a touch device; the website's checks live in its own repository. |
+| Adversarial UI testing | Feed the worst data: empty, one item, a 90-character name, 100 agents, a resize during refresh, a disconnected coordinator. | Exercise the matrix below in `src/cli/live/tests.rs` and in a real terminal. |
+| Independent design review | Judge the rendered behavior, not the code or the presence of a design skill. | Convention: a reviewer who didn't build it performs the task, Escape included, and records what they saw. |
+| Human creative judgment | Agents produce alternatives; a person decides where taste matters. | Convention: record the decision, its rationale and the alternatives. |
+| Before, after and why | Write a design finding as the current behavior, the improvement and the reason. "Feels cheap" is not a finding. | Convention: a finding that lacks one of the three goes back to its author. |
+| Accumulation of details | Consistent timing, origin, focus, wording and feedback add up. No detail is too small to matter. | Convention: review the whole journey in repeated use. |
+
+Motion follows how often an action happens:
+
+- Hundreds of times a day, such as keys and the command palette: no motion.
+- Tens of times a day: short motion or none.
+- Occasionally, such as dialogs and notices: a measured default.
+- Rarely, such as finishing setup: room for a deliberate moment.
+
+In the terminal, keyboard navigation and selection are instant. Feedback for a meaningful event is brief and never blocks input. Don't carry web curves or scaling into the terminal. Input responsiveness and the user's motion setting take precedence over any effect.
+
+On the website, these defaults apply unless a reason overrides them:
+
+- Use the curve `cubic-bezier(0.23, 1, 0.32, 1)` for entry and exit, and avoid ease-in.
+- Tooltips and menus take 150–250 ms, and dialogs and drawers 200–300 ms. Everyday motion stays under 300 ms.
+- A popover starts near scale 0.95 and grows from its trigger. A press can scale to about 0.97.
+
+A faster spinner can make a wait feel shorter. Use that only on a wait that is real, and never in place of reducing it.
+
+Test the terminal interface against this matrix:
+
+- 0, 1, 10 and 100 agents, and many refusals at once.
+- Long paths, Unicode graphemes, names and messages, and singular wording ("1 note", not "1 notes").
+- Narrow terminals, resizing and monochrome.
+- Fast keyboard input during a refresh.
+- A stale, disconnected or reconnected coordinator, and missing GitHub or Value data.
+- Paused and resumed data, a slow renderer and motion off.
+- Interrupted setup, and the shell restored after an error.
+
+## Multi-agent execution
+
+More agents help only while there is ready, independent, checkable work. These principles apply to dispatch, crews and any change that runs several agents on one goal. Use LangSpan's own coordination records and landing gate rather than a second task owner.
+
+| Principle | Meaning and application to LangSpan | Acceptance criterion |
+| --- | --- | --- |
+| Useful parallelism | Size the crew to the ready, independent, checkable tasks, not to the backlog or the agents available. Two hundred failing tests from one cause are one task. | Convention: no tool counts ready work. Record the ready tasks, accepted throughput, idle time and duplicate work for the run. |
+| Critical path | Clear a shared blocker before fanning out, then repartition what is left. | Convention: record the dependency graph and how long the blocker held the rest. |
+| Role separation | One lead plans, assigns and tracks. Workers take bounded pieces with acceptance criteria. | Convention: record who leads and each worker's scope. |
+| Externalized shared state | Keep who owns what, what is blocked and what is done in the coordinator, not in an agent's context. | Restart a worker and check that it rejoins from the coordinator's records. Dispatch counts working agents from those records, tested in `tests/dispatch.rs`. |
+| Contention-aware coordination | Keep claims and updates short, atomic and recoverable. Avoid long-held global locks; LangSpan's admissions and leases expire. | `tests/landing.rs` exercises the push turn, expiry and recovery. |
+| Isolation and integration | Separate independent work where it helps, and always verify the combined tree. Isolation doesn't remove semantic conflicts. | The landing gate checks the exact combined tree; `tests/landing.rs` covers it. |
+| Partitioned diagnosis | Use a trusted reference to narrow a failure to one subset, then verify the whole system. | Convention: record the reference, the subsets and the final full check. |
+| Adaptive decomposition | Split a blocking task only into subtasks that each have their own check. | Convention: record each subtask's check and the integrated result. |
+| Checker-driven completion | Done means an independent check passed against a protected specification. Local success is not integrated success, and an agent's own report is not a check. | Convention: report the check, the specification's identity and the exact tree. |
+| Model capability | Choose a model that can do the task. More workers don't fix a model that can't solve a piece. | Convention: pilot representative tasks before scaling, and record accepted work per model. |
+| Marginal economics | Add a worker only while the time it saves is worth its cost and risk. | Convention: compare one, three and five workers on the same work, and report the cost per accepted task. |
+| Bounded delegation | Limit spawning depth, fan-out, budget and time. A stalled run stops and reports. | Dispatch's `--max` limit is tested in `tests/dispatch.rs`. Record the budget and the final report for other runs. |
+| Human judgment bottlenecks | Keep tightly coupled, subjective decisions with one owner. Parallel alternatives help only when someone chooses between them. | Convention: record the owner and the decision. |
+
+Starting with three to five agents is a heuristic, not a law. The useful width depends on ready work, model capability, the serial critical path, coordination overhead, how fast checks run and cost. Measure accepted, integrated work per hour and per unit of cost, and count waiting, contention, duplicate fixes and rework. A task's check is not necessarily the whole product's check.
 
 ## What must not be split
 

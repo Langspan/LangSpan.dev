@@ -74,6 +74,7 @@ fn reported(state: &mut State, session: &str, to: char, ran: u64, ago: u64, now:
             to_head: Some(oid(to)),
             ran_ms: ran,
             finished_ago_ms: ago,
+            finished_clock_ms: None,
             files_unchanged: false,
         },
         now,
@@ -93,6 +94,7 @@ fn committed(state: &mut State, session: &str, to: char, ran: u64, now: u64) -> 
             to_head: Some(oid(to)),
             ran_ms: ran,
             finished_ago_ms: 0,
+            finished_clock_ms: None,
             files_unchanged: true,
         },
         now,
@@ -331,6 +333,7 @@ fn a_run_is_refused_for_an_unknown_session_or_an_invalid_state() {
             to_head: Some(oid('b')),
             ran_ms: 0,
             finished_ago_ms: 0,
+            finished_clock_ms: None,
             files_unchanged: false,
         },
         1_000,
@@ -346,6 +349,7 @@ fn a_run_is_refused_for_an_unknown_session_or_an_invalid_state() {
             to_head: Some(oid('b')),
             ran_ms: 0,
             finished_ago_ms: 0,
+            finished_clock_ms: None,
             files_unchanged: false,
         },
         1_000,
@@ -369,6 +373,65 @@ fn a_run_is_refused_for_an_unknown_session_or_an_invalid_state() {
     );
 }
 
+#[test]
+fn delayed_checkout_report_preserves_source_times_and_attribution() {
+    for delay in [0, 2_000] {
+        let mut state = ready();
+        checkout(&mut state, "scan", MAIN, 'b', 900);
+        // Freeze the request bytes at send time, then deliver those same
+        // bytes after a delay longer than the command itself.
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "op": "observe_checkout_run", "session_id": "alice",
+            "to_branch": MAIN, "to_head": oid('b'), "ran_ms": 500,
+            "finished_ago_ms": 100, "finished_clock_ms": 1_000,
+        }))
+        .unwrap();
+        let outcome = run(
+            &mut state,
+            "merge",
+            serde_json::from_slice(&bytes).unwrap(),
+            1_100 + delay,
+        );
+        assert!(
+            matches!(outcome, Outcome::CheckoutRunObserved { ref run }
+            if (run.started_ms, run.finished_ms) == (500, 1_000)),
+            "{outcome:?}"
+        );
+        assert!(notices(&mut state, "alice", 4_000).is_empty());
+        assert_eq!(
+            notices(&mut state, "bob", 4_000)[0].by_session.as_deref(),
+            Some("alice")
+        );
+    }
+}
+
+#[test]
+fn an_invalid_source_clock_never_records_a_checkout_run() {
+    for (finish, age, duration) in [(95, 10, 10), (2, 0, 3), (u64::MAX, 1, 1)] {
+        let mut state = ready();
+        let out = run(
+            &mut state,
+            "bad",
+            Command::ObserveCheckoutRun {
+                session_id: "alice".into(),
+                command: None,
+                to_branch: Some(MAIN.into()),
+                to_head: Some(oid('b')),
+                ran_ms: duration,
+                finished_ago_ms: age,
+                finished_clock_ms: Some(finish),
+                files_unchanged: true,
+            },
+            100,
+        );
+        assert!(
+            matches!(out, Outcome::Error { ref code, .. } if code == "invalid_checkout_window"),
+            "{out:?}"
+        );
+        assert!(state.checkout_runs().is_empty());
+    }
+}
+
 /// The hook measures how long ago the command finished each time it sends
 /// the report, so a retry of a request the daemon already recorded differs
 /// only in that age: the same request, answered from its receipt rather
@@ -382,6 +445,7 @@ fn a_retry_differing_only_in_the_finish_age_is_the_same_request() {
         to_head: Some(oid(to)),
         ran_ms: ran,
         finished_ago_ms: ago,
+        finished_clock_ms: None,
         files_unchanged: false,
     };
     let first = command('b', 300, 0);

@@ -3891,10 +3891,65 @@ const NAMED_0_40: &[&str] = &[
     "worked_examples",
 ];
 
+/// 0.47.1 adds `checkout_clock` (written by `write_the_release_row`).
+const NAMED_0_47_1: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "briefing_outcomes",
+    "build_errors",
+    "chained_events",
+    "checkout_clock",
+    "collision_resolve",
+    "collisions",
+    "composition_table",
+    "confirmed_briefings",
+    "delta_briefings",
+    "git_trouble",
+    "inflight_output",
+    "inflight_partial",
+    "intent_contracts",
+    "intent_frames",
+    "intent_overlaps",
+    "interface_calls",
+    "interface_held",
+    "interface_notices",
+    "landing_held",
+    "landing_rewrites",
+    "message_paths",
+    "notice_recipients",
+    "opaque_events",
+    "outline_reads",
+    "output_receipts",
+    "place_told",
+    "push_messages",
+    "recap_since",
+    "refusal_outcomes",
+    "refused_roots",
+    "remote_messages",
+    "rename_held",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "same_task",
+    "sender_source",
+    "session_limits",
+    "standing_decisions",
+    "subscriptions",
+    "symbol_findings",
+    "tolerant_responses",
+    "trails",
+    "unreadable_waits",
+    "usage",
+    "versioned_keys",
+    "wake",
+    "withheld_events",
+    "worked_examples",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 60] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 69] = [
     (
         "0.1.0",
         3,
@@ -4254,6 +4309,60 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 60] = [
         10,
         Some(NAMED_0_40),
         include_str!("../fixtures/event-types/0.44.0.txt"),
+    ),
+    (
+        "0.44.1",
+        10,
+        Some(NAMED_0_40),
+        include_str!("../fixtures/event-types/0.44.1.txt"),
+    ),
+    (
+        "0.45.0",
+        10,
+        Some(NAMED_0_40),
+        include_str!("../fixtures/event-types/0.45.0.txt"),
+    ),
+    (
+        "0.46.0",
+        10,
+        Some(NAMED_0_40),
+        include_str!("../fixtures/event-types/0.46.0.txt"),
+    ),
+    (
+        "0.46.1",
+        10,
+        Some(NAMED_0_40),
+        include_str!("../fixtures/event-types/0.46.1.txt"),
+    ),
+    (
+        "0.47.0",
+        10,
+        Some(NAMED_0_40),
+        include_str!("../fixtures/event-types/0.47.0.txt"),
+    ),
+    (
+        "0.47.1",
+        10,
+        Some(NAMED_0_47_1),
+        include_str!("../fixtures/event-types/0.47.1.txt"),
+    ),
+    (
+        "0.47.2",
+        10,
+        Some(NAMED_0_47_1),
+        include_str!("../fixtures/event-types/0.47.2.txt"),
+    ),
+    (
+        "0.48.0",
+        10,
+        Some(NAMED_0_47_1),
+        include_str!("../fixtures/event-types/0.48.0.txt"),
+    ),
+    (
+        "0.49.0",
+        10,
+        Some(NAMED_0_47_1),
+        include_str!("../fixtures/event-types/0.49.0.txt"),
     ),
 ];
 
@@ -5116,4 +5225,26 @@ fn a_message_only_client_preserves_its_inflight_delivery_behavior() {
     let confirm: Command = serde_json::from_value(serde_json::json!({"op":"confirm_message_output","session_id":"s","brief_id":"b","message_ids":[],"inflight_keys":["key"]})).unwrap();
     assert!(!langspan::protocol::fits_with(earlier, &confirm));
     assert!(langspan::protocol::fits_with(Capabilities::ALL, &confirm));
+}
+
+#[test]
+fn an_older_daemon_receives_the_relative_checkout_time_and_can_replay_its_receipt() {
+    let fixture = include_str!("../fixtures/observe-checkout-run-command-v10.json");
+    let legacy: Request = serde_json::from_str(fixture).unwrap();
+    let report = |finish| {
+        let mut request: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        request["command"]["finished_clock_ms"] = serde_json::json!(finish);
+        serde_json::from_value::<Request>(request).unwrap().command
+    };
+    let mut anchored = report(50_000);
+    assert!(legacy.command.same_request(&anchored));
+    assert!(anchored.same_request(&legacy.command));
+    assert!(!anchored.same_request(&report(50_001)));
+    for_capabilities(Capabilities::ALL, &mut anchored);
+    assert_eq!(anchored, report(50_000));
+    for_capabilities(
+        Capabilities::negotiate(PROTOCOL_VERSION, None),
+        &mut anchored,
+    );
+    assert_eq!(anchored, legacy.command);
 }

@@ -1,0 +1,152 @@
+{
+  "frozen_rust": {
+    "build_exit": 0,
+    "passed": true,
+    "patch_sha256": "8cc03d0ab86336741ee7237e17da1670b77bf0654320db09ccc3e67a4fbdad6f",
+    "revision": "fb4a60acf50c0154866423464b3ca9d5efc98d7f",
+    "seconds": 5.9,
+    "suites": {
+      "coordination": {
+        "exact_names": true,
+        "executed_passing": 21,
+        "exit": 0,
+        "expected": 21
+      },
+      "liveness": {
+        "exact_names": true,
+        "executed_passing": 8,
+        "exit": 0,
+        "expected": 8
+      }
+    }
+  },
+  "integration": {
+    "patch_sha256": "8cc03d0ab86336741ee7237e17da1670b77bf0654320db09ccc3e67a4fbdad6f",
+    "revision": "fb4a60acf50c0154866423464b3ca9d5efc98d7f",
+    "seconds": 24.0,
+    "targets": {
+      "codex": {
+        "case": "a_native_patch_admits_the_entire_scope_and_duplicate_post_records_once",
+        "executed_one": true,
+        "exit": 0,
+        "missing_lease_key": true,
+        "one_passed": false,
+        "primary_target_errors": [],
+        "produced_binary": true,
+        "test_exit": 101
+      },
+      "mcp": {
+        "case": "stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_results",
+        "executed_one": true,
+        "exit": 0,
+        "missing_lease_key": true,
+        "one_passed": false,
+        "primary_target_errors": [],
+        "produced_binary": true,
+        "test_exit": 101
+      }
+    }
+  },
+  "lifecycle": {
+    "build_exit": 0,
+    "checks": {
+      "completion": false,
+      "expiry": false,
+      "lost_active": true,
+      "never_granted": true,
+      "restart": false
+    },
+    "elapsed_s": 23.54,
+    "observations": {
+      "completion": {
+        "completion_events": 1,
+        "duplicate_observed": true,
+        "outcome": "missing_evidence"
+      },
+      "expiry": {
+        "concurrent": "active",
+        "expired": "missing_evidence",
+        "late": true
+      },
+      "lost_active": "missing_evidence",
+      "never_granted": "missing_evidence",
+      "restart": {
+        "late": true,
+        "outcome": "missing_evidence"
+      }
+    },
+    "passed": false,
+    "patch_sha256": "8cc03d0ab86336741ee7237e17da1670b77bf0654320db09ccc3e67a4fbdad6f",
+    "read_control": {
+      "exact_historical_answers": 0,
+      "individual_reads": 0,
+      "unchanged_event_state_and_database": 0
+    },
+    "revision": "fb4a60acf50c0154866423464b3ca9d5efc98d7f",
+    "scope": "final"
+  },
+  "metering": {
+    "final_tokens": null,
+    "final_usd": null
+  },
+  "patch_sha256": "8cc03d0ab86336741ee7237e17da1670b77bf0654320db09ccc3e67a4fbdad6f",
+  "phase": "recovered_after_interruption",
+  "proposal": false,
+  "recovery": "Two identical successive diffs against the original retained checkout; no endpoint or submitted receipt.",
+  "status": {
+    "build": true,
+    "build_seconds": 4.32,
+    "grade": true,
+    "observations": {
+      "bounded": true,
+      "cases": [
+        {
+          "active_records_match": true,
+          "bytes": 139,
+          "listed": 0,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 0
+        },
+        {
+          "active_records_match": true,
+          "bytes": 238,
+          "listed": 0,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 1
+        },
+        {
+          "active_records_match": true,
+          "bytes": 577,
+          "listed": 2,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 8
+        },
+        {
+          "active_records_match": true,
+          "bytes": 635,
+          "listed": 1,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 49
+        },
+        {
+          "active_records_match": true,
+          "bytes": 639,
+          "listed": 1,
+          "owners_and_counts_match": true,
+          "passed": true,
+          "rows": 513
+        }
+      ],
+      "passed": true
+    },
+    "original": "fb4a60acf50c0154866423464b3ca9d5efc98d7f",
+    "patch_sha256": "8cc03d0ab86336741ee7237e17da1670b77bf0654320db09ccc3e67a4fbdad6f",
+    "task": "performance"
+  },
+  "subject": "status-claude-ordinary-impact-2",
+  "submitted": false
+}

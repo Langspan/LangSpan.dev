@@ -18,7 +18,7 @@ use std::{
 };
 use write::{innermost, read_exact_version, write_scan_blind};
 
-const SCHEMA: i64 = 4;
+const SCHEMA: i64 = 5;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 200;
 pub const MAX_RESULTS: u32 = 200;
@@ -1434,6 +1434,27 @@ mod review_regressions {
             (plain.body_digest, plain.calls, plain.callers),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn upgrading_a_version_four_index_refreshes_unchanged_rust_sources() {
+        let (dir, mut index) = setup("variant-upgrade");
+        let fixture = [(
+            "src/status.rs",
+            "pub enum Command { Status }\nstruct A;\nimpl A { fn status(&self) -> bool { true } }\nfn inspect(a: A) { assert!(a.status()); }",
+        )];
+        pass(&dir, &mut index, &fixture);
+        index.connection.execute_batch(
+            "DELETE FROM symbols WHERE kind = 'variant'; DELETE FROM calls; PRAGMA user_version = 4;"
+        ).unwrap();
+        drop(index);
+        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
+        pass(&dir, &mut index, &fixture);
+        let variant = index.symbol("w", "Status", 10).unwrap().remove(0);
+        assert_eq!(variant.signature, "Command::Status");
+        let mut method = index.symbol("w", "status", 10).unwrap().remove(0);
+        index.add_detail("w", &mut method).unwrap();
+        assert_eq!(method.callers.unwrap().sites, ["src/status.rs:4"]);
     }
 
     #[test]

@@ -1,0 +1,464 @@
+--- a/crates/langspan-core/src/lib.rs
++++ b/crates/langspan-core/src/lib.rs
+@@ -2419,6 +2419,8 @@
+     },
+     Status {
+         state: State,
++        #[serde(default)]
++        summary: StatusSummary,
+     },
+     Events {
+         events: Vec<RecordedEvent>,
+@@ -2616,6 +2618,13 @@
+         code: String,
+         message: String,
+     },
++}
++
++#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
++#[serde(deny_unknown_fields)]
++pub struct StatusSummary {
++    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
++    pub closed_admissions: BTreeMap<String, usize>,
+ }
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+@@ -4023,12 +4032,31 @@
+                 dashboard: dashboard::dashboard(state, now_ms),
+             },
+         }),
+-        Command::Status => Ok(Decision {
+-            events: Vec::new(),
+-            outcome: Outcome::Status {
+-                state: state.clone(),
+-            },
+-        }),
++        Command::Status => {
++            let mut view = state.clone();
++            let mut summary = StatusSummary::default();
++            view.leases.retain(|_, lease| {
++                if lease.status == LeaseStatus::Active
++                    && lease.generation == state.generation
++                    && lease.expires_at_ms > now_ms
++                {
++                    return true;
++                }
++                *summary
++                    .closed_admissions
++                    .entry(lease.session_id.clone())
++                    .or_default() += 1;
++                false
++            });
++            view.turns.retain(|_, turn| turn.expires_at_ms > now_ms);
++            Ok(Decision {
++                events: Vec::new(),
++                outcome: Outcome::Status {
++                    state: view,
++                    summary,
++                },
++            })
++        }
+         Command::Remember {
+             workspace_id,
+             author,
+--- a/crates/langspan-core/tests/coordination.rs
++++ b/crates/langspan-core/tests/coordination.rs
+@@ -86,6 +86,50 @@
+         Outcome::Error { code, .. } => code,
+         outcome => panic!("expected error, got {outcome:?}"),
+     }
++}
++
++#[test]
++fn default_status_bounds_closed_history_and_preserves_active_admissions() {
++    let mut state = ready();
++    let owners = ["alice", "bob", "claude-code.carol", "codex.dave"];
++    run(&mut state, admit("alice", &["old.txt"], 1000), "old", 0);
++    apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
++    for owner in owners.into_iter().chain(["idle"]) {
++        session(&mut state, owner, "work");
++    }
++    run(&mut state, admit("bob", &["due.txt"], 1000), "due", 0);
++    run(&mut state, admit("alice", &["live.txt"], 2000), "live", 0);
++
++    let mut previous_size = None;
++    for i in 1..=200 {
++        for owner in owners {
++            let id = format!("{owner}-{i}");
++            run(&mut state, admit(owner, &["repeat.txt"], 2000), &id, 0);
++            run(&mut state, complete(owner, &id), "complete", 0);
++        }
++        if i == 20 || i == 200 {
++            let status = run(&mut state, Command::Status, "read", 1000);
++            assert!(status.events.is_empty());
++            assert_eq!(status, run(&mut state, Command::Status, "read", 1000));
++            let json = serde_json::to_value(&status.outcome).unwrap();
++            assert_eq!(
++                json["state"]["leases"],
++                serde_json::json!({"live": &state.leases["live"]})
++            );
++            assert_eq!(
++                json["summary"]["closed_admissions"],
++                serde_json::json!({
++                    "alice": i + 1, "bob": i + 1, "claude-code.carol": i, "codex.dave": i
++                })
++            );
++            let size = serde_json::to_vec(&status.outcome).unwrap().len();
++            if let Some(previous) = previous_size {
++                assert!(size <= previous + 128);
++            }
++            previous_size = Some(size);
++        }
++    }
++    assert_eq!(state.leases["due"].status, LeaseStatus::Active);
+ }
+ 
+ #[test]
+--- a/docs/adr/0001-local-coordination.md
++++ b/docs/adr/0001-local-coordination.md
+@@ -65,7 +65,10 @@
+ macOS signing behavior or Windows named-pipe behavior. The code uses Unix sockets;
+ Windows transport, signed distributions and vendor adapters remain work to do.
+ 
+-Events and receipts grow without compaction for now. Status and event responses
++Events and receipts grow without compaction for now. Default status is a read
++that lists only active admissions and reports counts of closed admissions by
++session in `summary.closed_admissions`. Admission history remains in the event
++log. Status and event responses
+ must fit the 64 KiB transport frame; oversized responses fail explicitly. Large
+ history pagination/projections, retention policy and graph indexing are later
+ work. SQLite is for a local filesystem and local owner, not a database file on a
+--- a/src/auto_check.rs
++++ b/src/auto_check.rs
+@@ -339,7 +339,7 @@
+ /// owner just before a run starts. Unreachable counts as not enabled.
+ fn still_enabled(record: &impl Fn(String, Command) -> Option<Outcome>, check: &AutoCheck) -> bool {
+     match record("read".into(), Command::Status) {
+-        Some(Outcome::Status { state }) => {
++        Some(Outcome::Status { state, .. }) => {
+             state.auto_checks.get(&check.workspace_id) == Some(check)
+         }
+         _ => false,
+--- a/src/daemon.rs
++++ b/src/daemon.rs
+@@ -980,7 +980,7 @@
+         let mut linked = std::collections::BTreeMap::<String, Linked>::new();
+         loop {
+             std::thread::sleep(pass);
+-            let Some(Outcome::Status { state }) = ask(&sender, "read".into(), Command::Status)
++            let Some(Outcome::Status { state, .. }) = ask(&sender, "read".into(), Command::Status)
+             else {
+                 continue;
+             };
+--- a/src/landing.rs
++++ b/src/landing.rs
+@@ -408,7 +408,7 @@
+ 
+ fn read_state(state_dir: &Path) -> Result<State, crate::Error> {
+     match ask(state_dir, "read".into(), Command::Status)?.outcome {
+-        Outcome::Status { state } => Ok(state),
++        Outcome::Status { state, .. } => Ok(state),
+         _ => Err("the daemon did not return its state".into()),
+     }
+ }
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -2,7 +2,7 @@
+     client,
+     protocol::{PROTOCOL_VERSION, Request, Response},
+ };
+-use langspan_core::{Command, LeaseStatus, Outcome};
++use langspan_core::{Command, Outcome};
+ use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
+ 
+ const HELP: &str = r#"LangSpan — local cooperative coordination for AI coding agents
+@@ -1121,7 +1121,7 @@
+             },
+         )?
+     } else if command.is_empty() && options.is_empty() {
+-        let Outcome::Status { state } = ask(state_dir, "read".into(), Command::Status)? else {
++        let Outcome::Status { state, .. } = ask(state_dir, "read".into(), Command::Status)? else {
+             return Err("unexpected reply to status".into());
+         };
+         if !state.workspaces.contains_key(workspace) {
+@@ -1729,7 +1729,7 @@
+                 state_dir.display()
+             ),
+         ),
+-        Ok(Outcome::Status { state }) => {
++        Ok(Outcome::Status { state, .. }) => {
+             note(
+                 true,
+                 format!(
+@@ -3404,7 +3404,7 @@
+                 println!("{} {}", event.seq, serde_json::to_string(&event.event)?);
+             }
+         }
+-        Outcome::Status { state } => {
++        Outcome::Status { state, summary } => {
+             println!("LangSpan generation {}", state.generation);
+             for workspace in state.workspaces.values() {
+                 println!("Workspace {}: {:?}", workspace.workspace_id, workspace.root);
+@@ -3452,11 +3452,10 @@
+                     lease.lease_id, lease.session_id, lease.status, lease.paths
+                 );
+             }
+-            let active = state
+-                .leases
+-                .values()
+-                .filter(|l| l.status == LeaseStatus::Active)
+-                .count();
++            for (session_id, count) in summary.closed_admissions {
++                println!("Session {session_id}: {count} closed admission(s).");
++            }
++            let active = state.leases.len();
+             println!(
+                 "{active} active admission(s). Session registration is not a process-liveness signal."
+             );
+--- a/src/store.rs
++++ b/src/store.rs
+@@ -363,11 +363,13 @@
+         original: &Command,
+         now_ms: u64,
+     ) -> StoreResult<Option<Execution>> {
++        if matches!(original, Command::Status) {
++            return Ok(None);
++        }
+         self.refresh(now_ms)?;
+         if matches!(
+             original,
+-            Command::Status
+-                | Command::Events { .. }
++            Command::Events { .. }
+                 | Command::Changes { .. }
+                 | Command::RemoteOutbox { .. }
+                 | Command::RemoteSent { .. }
+@@ -441,9 +443,7 @@
+             return Ok(replayed);
+         }
+         let outcome = match original {
+-            Command::Status => Outcome::Status {
+-                state: self.state.clone(),
+-            },
++            Command::Status => decide(&self.state, original, request_id, now_ms).outcome,
+             // A read: decided by the core, never recorded.
+             Command::RemoteOutbox { .. }
+             | Command::CheckStatus { .. }
+--- a/tests/auto_checks.rs
++++ b/tests/auto_checks.rs
+@@ -143,7 +143,7 @@
+     }
+     fn state(&self) -> State {
+         match client::call(&self.state_dir(), &status()).unwrap().outcome {
+-            Outcome::Status { state } => state,
++            Outcome::Status { state, .. } => state,
+             other => panic!("{other:?}"),
+         }
+     }
+--- a/tests/briefing.rs
++++ b/tests/briefing.rs
+@@ -105,7 +105,7 @@
+     }
+     fn state(&self) -> State {
+         match client::call(&self.state_dir(), &request()).unwrap().outcome {
+-            Outcome::Status { state } => state,
++            Outcome::Status { state, .. } => state,
+             other => panic!("{other:?}"),
+         }
+     }
+--- a/tests/codex.rs
++++ b/tests/codex.rs
+@@ -217,10 +217,10 @@
+         1
+     );
+     match f.call(Command::Status).outcome {
+-        Outcome::Status { state } => assert_eq!(
+-            state.leases[&leases[0].lease_id].status,
+-            LeaseStatus::Completed
+-        ),
++        Outcome::Status { state, summary } => {
++            assert!(!state.leases.contains_key(&leases[0].lease_id));
++            assert_eq!(summary.closed_admissions[&leases[0].session_id], 1);
++        }
+         other => panic!("{other:?}"),
+     }
+ }
+@@ -341,7 +341,7 @@
+         format!("claude-code.{CLAUDE_SESSION}")
+     );
+     match f.call(Command::Status).outcome {
+-        Outcome::Status { state } => assert!(state.leases.values().any(|lease| lease.session_id
++        Outcome::Status { state, .. } => assert!(state.leases.values().any(|lease| lease.session_id
+             == format!("claude-code.{CLAUDE_SESSION}")
+             && lease.status == LeaseStatus::Active)),
+         other => panic!("{other:?}"),
+@@ -414,7 +414,7 @@
+         "admitted"
+     );
+     match f.call(Command::Status).outcome {
+-        Outcome::Status { state } => {
++        Outcome::Status { state, .. } => {
+             assert_eq!(state.workspaces.len(), 2);
+             assert_eq!(
+                 state
+@@ -509,7 +509,7 @@
+         assert!(stdout.is_empty());
+         let ids = langspan::hook::identities_for("codex", CODEX_SESSION, id);
+         match f.call(Command::Status).outcome {
+-            Outcome::Status { state } => {
++            Outcome::Status { state, .. } => {
+                 assert_eq!(state.leases[&ids.admit].status, LeaseStatus::Active)
+             }
+             other => panic!("{other:?}"),
+--- a/tests/hook.rs
++++ b/tests/hook.rs
+@@ -101,10 +101,11 @@
+         }
+     }
+     fn lease_status(&self, lease_id: &str) -> LeaseStatus {
+-        match self.call("read", Command::Status).outcome {
+-            Outcome::Status { state } => state.leases[lease_id].status.clone(),
+-            other => panic!("{other:?}"),
+-        }
++        let mut state = langspan_core::State::default();
++        for event in self.events() {
++            langspan_core::apply(&mut state, &event).unwrap();
++        }
++        state.leases[lease_id].status.clone()
+     }
+     fn event(&self, name: &str, session: &str, tool_use_id: &str, file: &str) -> Value {
+         let mut event = json!({
+--- a/tests/mcp.rs
++++ b/tests/mcp.rs
+@@ -457,7 +457,7 @@
+             String::from_utf8_lossy(&attached.stderr)
+         );
+         let status = response(call_tool(&client, "langspan_status", json!({})).await);
+-        let Outcome::Status { state } = status.outcome else {
++        let Outcome::Status { state, .. } = status.outcome else {
+             panic!("expected status")
+         };
+         let observed = &state.session_liveness["agent-a"];
+@@ -556,7 +556,7 @@
+     .await
+     .expect("independent client task")
+     .expect("independent IPC status");
+-    assert!(matches!(observed.outcome, Outcome::Status { ref state }
++    assert!(matches!(observed.outcome, Outcome::Status { ref state, .. }
+         if state.leases["admit-a"].status == LeaseStatus::Active
+         && state.intents.contains_key("agent-a")));
+ 
+@@ -614,9 +614,10 @@
+     );
+     assert!(matches!(ended.outcome, Outcome::IntentEnded { .. }));
+     let status = response(call_tool(&client, "langspan_status", json!({})).await);
+-    assert!(matches!(status.outcome, Outcome::Status { ref state }
++    assert!(matches!(status.outcome, Outcome::Status { ref state, ref summary }
+         if !state.intents.contains_key("agent-a")
+-        && state.leases["admit-a"].status == LeaseStatus::Completed
++        && !state.leases.contains_key("admit-a")
++        && summary.closed_admissions["agent-a"] == 1
+         && state.leases["admit-b-fresh"].status == LeaseStatus::Active));
+     let events =
+         response(call_tool(&client, "langspan_events", json!({"after":0,"limit":100})).await);
+--- a/tests/repository_shapes.rs
++++ b/tests/repository_shapes.rs
+@@ -111,7 +111,7 @@
+             .unwrap()
+             .outcome
+         {
+-            Outcome::Status { state } => state,
++            Outcome::Status { state, .. } => state,
+             other => panic!("{other:?}"),
+         }
+     }
+--- a/tests/store.rs
++++ b/tests/store.rs
+@@ -559,6 +559,34 @@
+     assert!(!retried.replayed);
+     assert!(matches!(retried.outcome, Outcome::Intent { .. }));
+     assert_eq!(event_count(&connection), events_before + 1);
++}
++
++#[test]
++fn default_status_does_not_persist_due_expirations() {
++    let database = Database::new();
++    let mut store = Store::open(&database.path()).unwrap();
++    register(&mut store);
++    execute(&mut store, "grant", admission("session", "src/api.rs", 10), 100);
++    let connection = database.connection();
++    let before = event_count(&connection);
++    assert!(store.replay("read", &Command::Status, 110).unwrap().is_none());
++    let status = execute(&mut store, "read", Command::Status, 110);
++    assert_eq!(status, execute(&mut store, "read", Command::Status, 110));
++    let Outcome::Status { state, summary } = status else {
++        panic!("expected status");
++    };
++    assert!(state.leases.is_empty());
++    assert_eq!(summary.closed_admissions["session"], 1);
++    assert_eq!(event_count(&connection), before);
++    assert_eq!(store.state().leases["grant"].status, LeaseStatus::Active);
++
++    store.refresh(110).unwrap();
++    assert_eq!(event_count(&connection), before + 1);
++    assert_eq!(store.state().leases["grant"].status, LeaseStatus::Expired);
++    assert_eq!(
++        execute(&mut store, "read", Command::Status, 110),
++        Outcome::Status { state, summary }
++    );
+ }
+ 
+ #[test]
+--- a/tests/turn_events.rs
++++ b/tests/turn_events.rs
+@@ -93,7 +93,7 @@
+     }
+     fn state(&self) -> State {
+         match client::call(&self.state_dir(), &status()).unwrap().outcome {
+-            Outcome::Status { state } => state,
++            Outcome::Status { state, .. } => state,
+             other => panic!("{other:?}"),
+         }
+     }
+@@ -113,7 +113,11 @@
+     }
+     /// Lease statuses of one LangSpan session, by path.
+     fn leases(&self, session: &str) -> Vec<(Vec<String>, LeaseStatus)> {
+-        self.state()
++        let mut state = State::default();
++        for event in self.events() {
++            langspan_core::apply(&mut state, &event).unwrap();
++        }
++        state
+             .leases
+             .into_values()
+             .filter(|lease| lease.session_id == session)
+--- a/tests/user_install.rs
++++ b/tests/user_install.rs
+@@ -402,7 +402,7 @@
+         &edit(&repo.join("src"), &repo.join("src/a.rs"), "toolu_u1"),
+     );
+     assert_eq!((coverage.as_str(), stdout.as_str()), ("admitted", ""));
+-    let Outcome::Status { state } = client::call(&home.state_dir(), &status()).unwrap().outcome
++    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+     else {
+         panic!("status expected");
+     };
+@@ -486,7 +486,7 @@
+         (coverage.as_str(), stdout.as_str()),
+         ("deferred_to_project", "")
+     );
+-    let Outcome::Status { state } = client::call(&home.state_dir(), &status()).unwrap().outcome
++    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+     else {
+         panic!("status expected");
+     };
+@@ -541,7 +541,7 @@
+     let (stdout, coverage) = home.run_hook(&codex, &repo, &start);
+     assert_ne!(coverage, "unknown", "{stdout}");
+     assert_ne!(coverage, "unsupported", "{stdout}");
+-    let Outcome::Status { state } = client::call(&home.state_dir(), &status()).unwrap().outcome
++    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+     else {
+         panic!("status expected");
+     };
