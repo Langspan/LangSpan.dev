@@ -44,3 +44,13 @@ fn lease_ownership_names_its_rust_transitions() {
 fn conflicting_edits_names_its_rust_transitions() {
     check_rust_transitions("conflicting-edits");
 }
+
+#[test]
+fn stale_agent_recovery_names_its_rust_transitions() {
+    check_rust_transitions("stale-agent-recovery");
+}
+
+#[test]
+fn concurrent_landing_and_promotion_names_its_rust_transitions() {
+    check_rust_transitions("concurrent-landing-and-promotion");
+}
