@@ -261,21 +261,31 @@ def _task_cell(private, arm, block, order, foreground_only, consumer_check, cons
             phase(prompt+"\nIndependent checkpoint failed the 17-closed-record case. Inspect and repair.",150,6,.15)
             checkpoint_result = replay(diagnostic)["grade"]
     proposal_check = None
-    if consumer_check and first["failure"] is None and not violations and all(inventory):
+    metered_proposal_limit = (
+        consumer_check is not None and block == 2 and first["host_result"] == "error_max_turns"
+        and first["failure"] == "provider_or_incomplete" and first["stdout_eof"]
+        and first["leader_exited_before_cleanup"] and not first["group_kill_sent"]
+        and first["tokens"] is not None and first["usd"] is not None and bool(patch()))
+    if consumer_check and (first["failure"] is None or metered_proposal_limit) and not violations and all(inventory):
         delta = patch()
         (cell/"proposal.patch").write_bytes(delta)
         proposal_check = consumer_check(delta)
         checkpoint_result = proposal_check["passed"]
-        if checkpoint_result is False and first["tokens"] is not None and first["usd"] is not None:
-            repair = True
+        retry = checkpoint_result is False or (metered_proposal_limit and checkpoint_result is True)
+        if retry and first["tokens"] is not None and first["usd"] is not None:
+            repair = checkpoint_result is False
             failed = [name for name, passed in proposal_check["checks"].items() if passed is False]
-            phase(prompt+"\nYour proposed patch failed these original public caller checks: "
-                  +", ".join(failed)+". Repair the current checkout, verify and finish.",150,6,.15)
+            feedback = ("Your proposed patch failed these original public caller checks: " + ", ".join(failed)
+                        + ". Repair the current checkout, verify and finish." if failed else
+                        "Both original public caller checks passed. Verify your final candidate and finish.")
+            phase(prompt+"\n"+feedback,150,6,.15)
             checkpoint_result = consumer_check(patch())["passed"]
     grade = replay()
     sha = grade["patch_sha256"]
     final_cases = max((n for d,n in tests if d == sha), default=0)
     submitted = all(p["failure"] is None for p in phases)
+    if metered_proposal_limit:
+        submitted = len(phases) == 2 and phases[-1]["failure"] is None
     gate = not (checkpoint and native_run.risky("performance",changed)) or checkpoint_result is True
     if consumer_check:
         gate = checkpoint_result is True
