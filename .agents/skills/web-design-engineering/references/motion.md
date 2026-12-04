@@ -72,11 +72,22 @@ A review of screenshots passes an animation that never moves.
 
 ## Curves
 
-The website's standard uses `cubic-bezier(0.16, 1, 0.3, 1)` for entrances
-(280 ms) and `cubic-bezier(0.7, 0, 0.84, 0)` for exits (160 ms), and retires
-`cubic-bezier(.2, 0, 0, 1)`. The
+The owner decided on 4 December 2026 to follow Emil Kowalski's
+recommendations (SRC-001), as the
 [engineering standard](../../../../docs/engineering-standard.md#interaction-design)
-names `cubic-bezier(0.23, 1, 0.32, 1)` and no ease-in. The dashboard uses
-the hero's entrance curve in the Live view and the retired curve for
-`--action-ease` in `src/dashboard.html`. Which one the dashboard follows is
-the owner's decision; until then, don't add a third.
+states them:
+
+- One curve, `cubic-bezier(0.23, 1, 0.32, 1)`, for entering and exiting.
+  Never ease-in.
+- Interface motion stays under 300 ms. Modals, drawers and sheets may take
+  up to 500 ms.
+- An exit is shorter and simpler than its entrance, about 150–200 ms against
+  200–280 ms, and leaves the way it came.
+
+The dashboard follows this: `--action-ease` in `src/dashboard.html` and the
+Live view's curves in `PACING`. The website's standard still uses
+`cubic-bezier(0.16, 1, 0.3, 1)` for entrances and the ease-in
+`cubic-bezier(0.7, 0, 0.84, 0)` for exits, so its `pacing.json` and
+`langspan-motion` standard need the same change; until they make it, the
+Live view's `PACING` and `fixtures/live-view-hero.json` differ from the
+site's file in these curves alone.

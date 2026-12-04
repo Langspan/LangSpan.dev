@@ -154,7 +154,7 @@ Working code is not necessarily a good experience. These principles name why one
 | Codified taste | Turn a subjective judgment into a concrete decision and its reason, such as the response curve or how often the action happens. | Convention: taste needs a person. Write each finding as before, after and why, with a rendered example. |
 | Frequency-based motion | The more often an action happens, the less it animates. Navigation, selection and the command palette are instant. | Convention: no tool counts use. List each animated action with how often it happens, then repeat the common path and compare. |
 | Instant keyboard response | A key that opens or dismisses something takes effect on the next frame. Escape never waits for an exit animation. | Press Escape, then another key, during any effect; both act immediately. The terminal interface's input handling is tested in `src/cli/live/tests.rs`. |
-| Perceptual responsiveness | When a transition is warranted, show the response early. Use a fast start that settles, not an ease-in that seems to hang. | Convention: inspect the first frames of the transition in a recording. |
+| Perceptual responsiveness | When a transition is warranted, show the response early. Enter and exit on the one ease-out curve, `cubic-bezier(0.23, 1, 0.32, 1)`. Never use ease-in on an interface: its slow start seems to hang. | Convention: inspect the first frames of the transition in a recording. |
 | Duration discipline | Keep motion short. A rare moment, such as finishing setup, may take longer, with a stated reason. | Convention: record each duration with its frequency and reason. |
 | Spatial continuity | Motion goes from where something starts to where it ends. A panel opens from what opened it. | Convention: compare the origin, anchor and exit in a recording. |
 | Object permanence | Something that already exists appears near its real size, not grown from nothing. | Convention: inspect the first rendered frame. |
@@ -179,12 +179,14 @@ Motion follows how often an action happens:
 - Occasionally, such as dialogs and notices: a measured default.
 - Rarely, such as finishing setup: room for a deliberate moment.
 
-In the terminal, keyboard navigation and selection are instant. Feedback for a meaningful event is brief and never blocks input. Don't carry web curves or scaling into the terminal. Input responsiveness and the user's motion setting take precedence over any effect.
+In the terminal, keyboard navigation and selection are instant. Feedback for a meaningful event is brief and never blocks input. Don't carry web scaling into the terminal; an effect that eases samples the same curve as the web. Input responsiveness and the user's motion setting take precedence over any effect.
 
-On the website, these defaults apply unless a reason overrides them:
+On the website and the dashboard, these rules apply. The owner decided them on 4 December 2026, following Emil Kowalski's recommendations ([SRC-001](engineering/sources.md#registry)):
 
-- Use the curve `cubic-bezier(0.23, 1, 0.32, 1)` for entry and exit, and avoid ease-in.
-- Tooltips and menus take 150–250 ms, and dialogs and drawers 200–300 ms. Everyday motion stays under 300 ms.
+- One curve, `cubic-bezier(0.23, 1, 0.32, 1)`, for entering and exiting. Never ease-in.
+- Interface motion stays under 300 ms; tooltips and menus take 150–250 ms. Modals, drawers and sheets may take up to 500 ms.
+- An exit is shorter and simpler than its entrance, about 150–200 ms against 200–280 ms, and leaves the way it came.
+- An explanatory replay, such as the hero and the dashboard's Live view, may take longer on the same curve, with a stated reason.
 - A popover starts near scale 0.95 and grows from its trigger. A press can scale to about 0.97.
 
 A faster spinner can make a wait feel shorter. Use that only on a wait that is real, and never in place of reducing it.

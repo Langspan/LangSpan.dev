@@ -51,7 +51,7 @@ var LangSpanLiveView = (function () {
 
   function prepare(T) {
     const P = T.pacing, live = !!T.live, LOOP = T.duration_s;
-    const easeIn = bezier(P.entrance_curve), easeFrame = bezier(P.framing.ease_curve), easeLift = bezier([0.37, 0, 0.63, 1]);
+    const easeIn = bezier(P.entrance_curve), easeFrame = bezier(P.framing.ease_curve);
     const ramp = P.camera.ease_ms / 1000 / 2;
     // Flow time: the clock with each stop taken out. Around a stop the speed
     // ramps linearly to zero over `ramp` seconds and back, so the pan eases
@@ -88,7 +88,7 @@ var LangSpanLiveView = (function () {
         const p = easeIn(clamp01((t - w.at) * 1000 / w.ms));
         if (w.emphasis_at !== undefined) {
           const e = clamp01((t - w.emphasis_at) * 1000 / P.emphasis_ms);
-          cards[w.to][2] = 1 + (P.emphasis_scale - 1) * easeLift(Math.sin(Math.PI * e));
+          cards[w.to][2] = 1 + (P.emphasis_scale - 1) * easeIn(Math.sin(Math.PI * e));
         }
         return p;
       });
