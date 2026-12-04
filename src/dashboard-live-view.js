@@ -51,7 +51,7 @@ var LangSpanLiveView = (function () {
 
   function prepare(T) {
     const P = T.pacing, live = !!T.live, LOOP = T.duration_s;
-    const easeIn = bezier(P.entrance_curve), easeFrame = bezier(P.framing.ease_curve), easeLift = bezier([0.37, 0, 0.63, 1]);
+    const easeIn = bezier(P.entrance_curve), easeFrame = bezier(P.framing.ease_curve);
     const ramp = P.camera.ease_ms / 1000 / 2;
     // Flow time: the clock with each stop taken out. Around a stop the speed
     // ramps linearly to zero over `ramp` seconds and back, so the pan eases
@@ -88,7 +88,7 @@ var LangSpanLiveView = (function () {
         const p = easeIn(clamp01((t - w.at) * 1000 / w.ms));
         if (w.emphasis_at !== undefined) {
           const e = clamp01((t - w.emphasis_at) * 1000 / P.emphasis_ms);
-          cards[w.to][2] = 1 + (P.emphasis_scale - 1) * easeLift(Math.sin(Math.PI * e));
+          cards[w.to][2] = 1 + (P.emphasis_scale - 1) * easeIn(Math.sin(Math.PI * e));
         }
         return p;
       });
@@ -318,7 +318,7 @@ var LangSpanLiveView = (function () {
     const layer = $("[data-cards]"), wireLayer = $("[data-wires]"), labelLayer = $("[data-wire-labels]");
     const countHeld = $("[data-status-held]");
     const pop = $("[data-pop]"), popBody = $("[data-pop-body]");
-    const followBtn = $('[data-cam="follow"]');
+    const followBtn = $('[data-cam="follow"]'), playBtn = $("[data-hero-play]");
     $("[data-static]")?.remove();
     root.classList.add("is-live");
     let V = prepare(initial), P = V.P, L = null, laneY = null;
@@ -593,13 +593,18 @@ var LangSpanLiveView = (function () {
 
     /* The clock. Left alone, a recording loops and live work plays up to the
        newest card and rests there. Any interaction pauses it; it resumes from
-       the current beat after IDLE_MS without interaction, or at once on
-       Follow newest. It holds while a card's details are open. */
+       the current beat after IDLE_MS without interaction, or at once on Play
+       or Follow newest. It holds while a card's details are open. A
+       viewer's Pause stays paused until they press Play (WCAG 2.2.2). */
     const IDLE_MS = 8000;
     // Live work that arrives while the clock is behind plays at most this
     // far back from the newest card.
     const CATCH_UP_S = 3;
-    let elapsed = 0, playing = !isStatic(), visible = !("IntersectionObserver" in window), lastNow = 0, raf = 0, idle = 0;
+    let elapsed = 0, playing = !isStatic(), held = false, visible = !("IntersectionObserver" in window), lastNow = 0, raf = 0, idle = 0;
+    // Pause offers to stop for good, also while an interaction has paused
+    // the view; Play shows once the viewer paused or motion is off.
+    const stilled = () => held || (isStatic() && !playing);
+    const sync = () => { const s = stilled(); playBtn.textContent = s ? "Play" : "Pause"; playBtn.setAttribute("aria-label", s ? "Play the view" : "Pause the view"); };
     function tick(now) {
       raf = 0;
       if (!playing || !visible || document.hidden) return;
@@ -611,23 +616,24 @@ var LangSpanLiveView = (function () {
       raf = requestAnimationFrame(tick);
     }
     function start() { if (!raf && playing && visible && !document.hidden) { lastNow = 0; raf = requestAnimationFrame(tick); } }
-    function stop() { playing = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
-    function resume() { clearTimeout(idle); idle = 0; closePop(); follow(); playing = true; start(); }
+    function stop() { playing = false; if (raf) cancelAnimationFrame(raf); raf = 0; sync(); }
+    function resume() { clearTimeout(idle); idle = 0; held = false; closePop(); follow(); playing = true; sync(); start(); }
     // Resume once the view has been left alone for IDLE_MS with no details open.
-    function idleResume() { idle = setTimeout(() => { if (!pop.hidden) idleResume(); else if (!isStatic()) resume(); }, IDLE_MS); }
+    function idleResume() { idle = setTimeout(() => { if (!pop.hidden) idleResume(); else if (!held && !isStatic()) resume(); }, IDLE_MS); }
     function touched() {
-      if (isStatic()) return;
+      if (isStatic() || held) return;
       if (playing) stop();
       clearTimeout(idle);
       idleResume();
     }
+    playBtn.addEventListener("click", () => { if (stilled()) resume(); else { held = true; clearTimeout(idle); idle = 0; stop(); } });
 
     $("[data-camera]").hidden = false;
     $("[data-camera]").addEventListener("click", (e) => {
       const b = e.target.closest("[data-cam]");
       if (!b) return;
       const kind = b.dataset.cam;
-      if (kind === "follow") { if (cam.mode === "flow") { freeCamera(); touched(); } else { follow(); if (!isStatic()) resume(); } return; }
+      if (kind === "follow") { if (cam.mode === "flow") { freeCamera(); touched(); } else { follow(); if (!held && !isStatic()) resume(); } return; }
       touched();
       if (kind === "in") zoomAt(P.zoom.step);
       else if (kind === "out") zoomAt(1 / P.zoom.step);
@@ -813,13 +819,13 @@ var LangSpanLiveView = (function () {
     layout();
     elapsed = isStatic() || V.live ? V.T.final_s : 0;
     renderAt(elapsed);
-    syncFollow(); start();
+    syncFollow(); sync(); start();
     return {
       element: root, get timing() { return V.T; }, renderAt, frameState: (t) => V.frameState(t),
       layout: () => L, camera: () => ({ ...cam }), relayout, frameFor: (i) => V.frameFor(L, i), update,
       // For films: keep the flow at a given scale (1 is the default view).
       flowScale: (s) => { cam.mode = "flow"; cam.fs = s; syncFollow(); },
-      clock: () => ({ elapsed, playing, visible, running: !!raf, resumeScheduled: !!idle }),
+      clock: () => ({ elapsed, playing, held, visible, running: !!raf, resumeScheduled: !!idle }),
     };
   }
 

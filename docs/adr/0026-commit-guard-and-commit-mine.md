@@ -312,6 +312,13 @@ outside the sandbox or make the Git directory writable (added from issue #4;
 tests `a_read_only_git_directory_is_named_with_gits_own_words_and_the_fix`
 and `a_failed_git_read_in_the_commit_guard_says_what_git_said`).
 
+**Amended 4 December 2026.** The Git-directory recovery above applies to an
+interactive caller. An enrolled Codex worker uses the typed commit operation. On a
+missing grant or refused hunk, name the action available to that worker. Naming a
+file supplies no evidence that the worker owns its hunks. Revisit if a diagnostic
+sends a worker outside its grant or prevents an interactive caller from
+recovering. [ADR 0062](0062-codex-worker-commit-permission.md)
+
 **3. `langspan status --mine` and `langspan_my_changes`** (roadmap B27,
 issue #40, added after launch). Both run `commit::status_mine`: steps 1 and 2
 of `commit --mine` without the merge check, the same `file_owners`
@@ -398,10 +405,13 @@ LangSpan code at all. Tests: `tests/commit_revert.rs`, and on Claude Code
   So is a file a session's own command generated while another session's
   command ran (ADR 0011 cannot tell the two apart). Naming such files,
   `commit --mine -m MSG PATH...` (MCP `paths`), commits only them and takes
-  their lines no session wrote as this session's, listed as `claimed`; a
-  named file in which another session has uncommitted changes is refused,
-  naming that session, and a hunk whose owner is not known is refused as
-  before (issue #685). Naming is the agent's word that the file is its
+  their lines no session wrote as this session's, listed as `claimed`.
+  When another session also edited a named tracked file, the same hunk
+  attribution applies as when the path is omitted if every hunk is known
+  and this session owns at least one (#1177). Otherwise the named file
+  stays uncommitted (#685). For overlaps the refusal names the peer and
+  offers adoption after it ends. A local message reaches the live peer
+  through the existing briefing delivery. Naming is the agent's word that the file is its
   own; it is not checked against what its commands wrote. The alternative,
   crediting a command with every file created while it ran that no other
   live session touched, was not taken: an overlapping command of another

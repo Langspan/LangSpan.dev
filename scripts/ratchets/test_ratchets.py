@@ -6,6 +6,7 @@ import contextlib
 import io
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -811,6 +812,136 @@ class StrIds(unittest.TestCase):
         self.ws.write(ratchets.STR_IDS, "core 3\n")
         with self.assertRaisesRegex(ratchets.RatchetError, "str-ids.tsv:1: expected"):
             self.ws.check()
+
+
+def git(root, *args):
+    subprocess.run(
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+         "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=root, check=True, capture_output=True,
+    )
+
+
+class Comments(unittest.TestCase):
+    """The comment ratchet counts comment lines of tracked source per language."""
+
+    BASE = {
+        "src/a.rs": "//! Crate doc.\n/// Item doc.\nfn a() {}\n// plain\n",
+        "web/app.js": "let a = 1; // trailing\n",
+        "web/app.mjs": "/* one\n   two */\nexport {};\n",
+        "web/app.ts": "// ts\nlet a = 1;\n",
+        "tools/run.py": "#!/usr/bin/env python3\n# py\nx = 1\n",
+        "tools/run.sh": "#!/bin/sh\n# sh\necho hi\n",
+    }
+    CAPS = "rs\t1\nrs-doc\t2\njs\t1\nmjs\t2\nts\t1\npy\t1\nsh\t1\n"
+
+    def setUp(self):
+        self.ws = Workspace(self)
+        for path, text in self.BASE.items():
+            self.ws.write(path, text)
+        self.ws.write(ratchets.COMMENTS, self.CAPS)
+        git(self.ws.root, "init", "-q")
+        git(self.ws.root, "add", "-A")
+        git(self.ws.root, "commit", "-q", "-m", "base")
+
+    def counted(self, path, text):
+        return ratchets.comment_lines(path, text)
+
+    def test_the_base_counts_each_language_and_rust_docs_apart(self):
+        self.assertEqual(ratchets.comment_counts(self.ws.root),
+                         {"rs": 1, "rs-doc": 2, "js": 1, "mjs": 2, "ts": 1, "py": 1, "sh": 1})
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_a_new_plain_comment_fails_naming_its_line_and_the_fix(self):
+        self.ws.write("src/a.rs", self.BASE["src/a.rs"] + "fn b() {\n    // explain b\n}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1)
+        self.assertIn("1 new comment lines in src/a.rs:6", failures[0])
+        self.assertIn("rs: 2 comment lines, cap 1", failures[0])
+        self.assertIn("say it in code instead", failures[0])
+        self.assertIn("a type that makes the wrong state unrepresentable", failures[0])
+        self.assertIn("Allowed: // SAFETY:, // layer: markers, license headers, tool directives with a reason", failures[0])
+
+    def test_a_committed_new_comment_is_named_by_its_file(self):
+        self.ws.write("tools/run.sh", self.BASE["tools/run.sh"] + "# more\n# and more\n")
+        git(self.ws.root, "commit", "-q", "-am", "more")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1)
+        self.assertIn("2 new comment lines; most are in tools/run.sh (3)", failures[0])
+
+    def test_rust_attributes_are_not_comments(self):
+        self.assertEqual(self.counted("a.rs", "#![allow(x)]\n#[derive(Debug)]\nstruct A;\n"), [])
+        self.assertEqual(self.counted("a.rs", "//// four\n/** block\n doc */\n"),
+                         [(1, "rs"), (2, "rs-doc"), (3, "rs-doc")])
+
+    def test_allowed_markers_are_not_counted(self):
+        allowed = {
+            "a.rs": "// SPDX-License-Identifier: MIT\n// layer: application\n// SAFETY: the index is checked\n"
+                    "// above, so this read is in bounds.\nunsafe { x() }\n",
+            "a.js": "// eslint-disable-next-line no-eval -- the input is a constant\neval('1');\n",
+            "a.ts": "/* eslint-disable no-console -- a CLI prints */\nconsole.log(1);\n",
+            "a.py": "#!/usr/bin/env python3\nimport x  # noqa: E402  the path is set above\n"
+                    "y = z  # type: ignore[attr-defined]\n",
+            "a.sh": "#!/bin/sh\n# shellcheck disable=SC2086 # words split on purpose\necho $x\n",
+        }
+        for path, text in allowed.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.counted(path, text), [])
+
+    def test_a_tool_directive_without_a_reason_counts(self):
+        bare = {
+            "a.js": "// eslint-disable-next-line no-eval\n",
+            "a.py": "import x  # noqa: E402\n",
+            "a.sh": "# shellcheck disable=SC2086\n",
+        }
+        for path, text in bare.items():
+            with self.subTest(path=path):
+                self.assertEqual(len(self.counted(path, text)), 1)
+
+    def test_comment_text_inside_a_string_is_not_counted(self):
+        strings = {
+            "a.rs": 'let a = "// not";\nlet b = r#"/* not */"#;\nlet c = \'/\';\n',
+            "a.js": "const a = '// not';\nconst b = `/* ${x} // not */`;\nconst r = /\\/\\//;\n"
+                    "if (/[/]'/.test(s)) f('// not');\nif (/^\\s+\"/.test(s)) f(\"// not\");\n",
+            "a.py": 'a = "# not"\nb = """\n# not\n"""\n',
+            "a.sh": "echo \"# not\" '# not' $# ${#x}\ncat <<EOF\n# not\nEOF\n",
+        }
+        for path, text in strings.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.counted(path, text), [])
+
+    def test_a_division_is_not_a_regex_literal(self):
+        self.assertEqual(self.counted("a.js", "const h = w / 2; // half\nconst q = (a) / b / c;\n"),
+                         [(1, "js")])
+
+    def test_fixture_and_untracked_files_are_not_counted(self):
+        self.ws.write("tests/fixtures/x.rs", "// fixture\n")
+        self.ws.write("docs/evidence/x/capture.sh", "# evidence\n")
+        git(self.ws.root, "add", "-A")
+        self.ws.write("src/untracked.rs", "// untracked\n")
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_removing_a_comment_tightens_the_cap_and_never_raises_it(self):
+        self.ws.write("tools/run.py", "#!/usr/bin/env python3\nx = 1\n")
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1)
+        self.assertIn(f"py: 0 comment lines, cap 1; run `python3 -I -B scripts/ratchets.py "
+                      f"--tighten {ratchets.COMMENTS}`", improvements[0])
+        self.ws.tighten(ratchets.COMMENTS)
+        with open(os.path.join(self.ws.root, ratchets.COMMENTS), encoding="utf-8") as f:
+            self.assertIn("py\t0\n", f.read())
+        self.assertEqual(self.ws.check(), ([], []))
+        self.ws.write("tools/run.py", "# back\nx = 1\n")
+        self.ws.tighten(ratchets.COMMENTS)
+        with open(os.path.join(self.ws.root, ratchets.COMMENTS), encoding="utf-8") as f:
+            self.assertIn("py\t0\n", f.read())
+        self.assertEqual(len(self.ws.check()[0]), 1)
+
+    def test_without_a_caps_file_comments_are_not_measured(self):
+        self.ws.remove(ratchets.COMMENTS)
+        self.ws.write("src/a.rs", "// anything\n" * 5)
+        self.assertEqual(self.ws.check(), ([], []))
 
 
 class Interface(unittest.TestCase):

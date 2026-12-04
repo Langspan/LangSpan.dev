@@ -138,9 +138,7 @@ pub(crate) fn base_fails_all(
         )?;
         let env = [(FAILURES, failures.as_path()), (ONLY, only.as_path())];
         let ran = integrate::with_checkout(root, base, Instant::now() + CHECKOUT_BUDGET, |dir| {
-            integrate::run_command_logged(dir, argv, limit, log, &env)
-                .map(|(ran, _)| ran)
-                .map_err(|e| e.to_string())
+            integrate::run_command_logged(dir, argv, limit, log, &env).map(|(ran, _)| ran)
         })?;
         match ran {
             Ran::Exited(0) => {}
@@ -159,16 +157,17 @@ pub(crate) fn base_fails_all(
     Ok(!known.unnamed && names.is_subset(&known.failing))
 }
 
-/// How many failures a failed gate run named, when its base commit fails
-/// every one of them too (`baseline`): the landing adds none. `None` when it
-/// named none, or one the base passes.
+/// How many named failures the base fails too, and how many its quarantine
+/// lists, when those cover every one: the landing adds none. `None` when it
+/// named none, or one the base passes and the quarantine does not list.
 pub(super) fn excused(
     state_dir: &Path,
     root: &Path,
     merged: &crate::integrate::Merged,
     check: &super::Check,
     failures: &Option<PathBuf>,
-) -> Result<Option<usize>, crate::Error> {
+    quarantine: &super::quarantine::Quarantine,
+) -> Result<Option<(usize, usize)>, crate::Error> {
     let (Some(failures), Some(log), Some(base)) = (failures, &check.log, merged.inputs.first())
     else {
         return Ok(None);
@@ -182,18 +181,44 @@ pub(super) fn excused(
     let log = crate::fs::local::private_file(log, true)?;
     let mut sink = &log;
     sink.seek(SeekFrom::End(0))?;
+    for note in &quarantine.left_out {
+        writeln!(sink, "\nlangspan: {note}")?;
+    }
+    let (listed, rest): (BTreeSet<String>, BTreeSet<String>) = names
+        .into_iter()
+        .partition(|name| quarantine.excused.contains_key(name));
     let limit = Duration::from_secs(check.timeout_s);
-    if !base_fails_all(state_dir, root, base, &check.argv, limit, &log, &names)? {
+    if !rest.is_empty() && !base_fails_all(state_dir, root, base, &check.argv, limit, &log, &rest)?
+    {
         return Ok(None);
     }
-    writeln!(
-        sink,
-        "\nlangspan: the base, {base}, fails each of these too, so this landing adds no failure and lands:"
-    )?;
-    for name in &names {
-        writeln!(sink, "  {name}")?;
+    if !rest.is_empty() {
+        writeln!(
+            sink,
+            "\nlangspan: the base, {base}, fails each of these too, so this landing adds no failure:"
+        )?;
+        for name in &rest {
+            writeln!(sink, "  {name}")?;
+        }
     }
-    Ok(Some(names.len()))
+    if !listed.is_empty() {
+        writeln!(
+            sink,
+            "\nlangspan: these failed and are quarantined, so they do not refuse the landing; each still needs its fix:"
+        )?;
+        for (name, entry) in listed
+            .iter()
+            .filter_map(|name| Some((name, quarantine.excused.get(name)?)))
+        {
+            writeln!(
+                sink,
+                "  {name} (issue #{}, quarantined until {})",
+                entry.issue, entry.expires
+            )?;
+        }
+    }
+    writeln!(sink, "langspan: the landing lands.")?;
+    Ok(Some((rest.len(), listed.len())))
 }
 
 pub(super) fn short(oid: &str) -> &str {

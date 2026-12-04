@@ -1,0 +1,276 @@
+use super::{index_queries, prepare, repository, unix};
+use crate::{
+    graph::Index,
+    protocol::{PROTOCOL_VERSION, Response},
+    store::Store,
+};
+use langspan_core::{Command, ErrorCode, Standings, State};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, mpsc},
+};
+
+pub(super) enum Inputs {
+    None,
+    Workspace(Box<WorkspaceRead>),
+    Standings(Standings),
+    Answer(Box<Response>),
+}
+
+pub(super) struct WorkspaceRead {
+    pub(super) prepared: Result<Command, (ErrorCode, String)>,
+    pub(super) repository: Option<Command>,
+}
+
+impl Inputs {
+    pub(super) fn standings(&self) -> &Standings {
+        static EMPTY: Standings = Standings::new();
+        match self {
+            Self::Standings(standings) => standings,
+            _ => &EMPTY,
+        }
+    }
+}
+
+enum Read {
+    Workspace,
+    WriteCheck,
+    Symbol,
+    Standings(String, Vec<langspan_core::StandingQuestion>),
+}
+
+impl Read {
+    fn for_command(state: &State, command: &Command) -> Option<Self> {
+        let (session_id, questions) = match command {
+            Command::WorkspaceRegister { .. } | Command::WorkspaceMove { .. } => {
+                return Some(Self::Workspace);
+            }
+            Command::CheckWrite { .. } => return Some(Self::WriteCheck),
+            Command::GraphSymbol { detail: true, .. } => return Some(Self::Symbol),
+            Command::CheckCalls {
+                session_id, calls, ..
+            } if !calls.is_empty() => (
+                session_id,
+                langspan_core::standing_questions(state, session_id, calls, unix::now_ms()),
+            ),
+            Command::AdmitTool {
+                session_id, called, ..
+            } if !called.is_empty() => (
+                session_id,
+                langspan_core::standing_questions(
+                    state,
+                    session_id,
+                    &prepare::called_sites(called),
+                    unix::now_ms(),
+                ),
+            ),
+            _ => return None,
+        };
+        questions
+            .ok()
+            .filter(|questions| !questions.is_empty())
+            .map(|questions| Self::Standings(session_id.clone(), questions))
+    }
+
+    fn perform(
+        self,
+        state: &State,
+        directory: &Path,
+        graph: Option<&Index>,
+        request: &crate::protocol::Request,
+    ) -> Inputs {
+        let id = &request.request_id;
+        let command = &request.command;
+        match (self, command) {
+            (Self::Workspace, _) => {
+                if let Command::WorkspaceRegister { workspace_id, root } = command
+                    && workspace_id.starts_with("lsh1-root-")
+                    && let Ok(canonical) = std::fs::canonicalize(root)
+                    && let Some(existing) = state.workspaces().values().find(|existing| {
+                        existing.workspace_id != *workspace_id
+                            && (Path::new(&existing.root) == canonical
+                                || crate::observer::same_root(
+                                    Path::new(&existing.root),
+                                    &canonical,
+                                ))
+                    })
+                {
+                    return Inputs::Answer(Box::new(Response {
+                        version: PROTOCOL_VERSION,
+                        request_id: id.clone(),
+                        replayed: false,
+                        generation: state.generation(),
+                        lease_valid: None,
+                        outcome: langspan_core::Outcome::Workspace {
+                            workspace: existing.clone(),
+                        },
+                    }));
+                }
+                let prepared = match command {
+                    Command::WorkspaceMove {
+                        workspace_id,
+                        root,
+                        switch,
+                    } => prepare::prepare_move(state, workspace_id, root, *switch),
+                    Command::WorkspaceRegister { workspace_id, root } => {
+                        prepare::prepare_register(state, workspace_id, root)
+                            .map_err(|e| (ErrorCode::InvalidPath, e.to_string()))
+                    }
+                    _ => Err((ErrorCode::Internal, "invalid workspace read".into())),
+                };
+                let repository = match &prepared {
+                    Ok(Command::WorkspaceRegisterVerified {
+                        workspace_id, root, ..
+                    }) if !state.workspaces().contains_key(workspace_id) => {
+                        repository::read(workspace_id, root)
+                    }
+                    _ => None,
+                };
+                Inputs::Workspace(Box::new(WorkspaceRead {
+                    prepared,
+                    repository,
+                }))
+            }
+            (
+                Self::WriteCheck,
+                Command::CheckWrite {
+                    session_id,
+                    paths,
+                    symbols,
+                },
+            ) => Inputs::Answer(Box::new(index_queries::check_write(
+                state,
+                graph,
+                directory,
+                id.clone(),
+                (session_id, paths, symbols),
+            ))),
+            (Self::Symbol, _) => Inputs::Answer(Box::new(
+                match index_queries::graph_query(graph, state, command) {
+                    Ok(outcome) => Response {
+                        version: PROTOCOL_VERSION,
+                        request_id: id.clone(),
+                        replayed: false,
+                        generation: state.generation(),
+                        lease_valid: None,
+                        outcome,
+                    },
+                    Err(why) => unix::error(
+                        id.clone(),
+                        state.generation(),
+                        ErrorCode::IndexUnavailable,
+                        why,
+                    ),
+                },
+            )),
+            (Self::Standings(session, questions), _) => {
+                Inputs::Standings(index_queries::standings(state, &session, questions))
+            }
+            _ => Inputs::Answer(Box::new(unix::error(
+                id.clone(),
+                state.generation(),
+                ErrorCode::Internal,
+                "invalid workspace read",
+            ))),
+        }
+    }
+}
+
+pub(super) struct Completed {
+    state: Arc<State>,
+    inputs: Inputs,
+}
+
+pub(super) struct Reader(mpsc::SyncSender<(unix::Job, Arc<State>, Read)>);
+
+impl Reader {
+    pub(super) fn start(
+        directory: PathBuf,
+        owner: mpsc::SyncSender<unix::Job>,
+    ) -> std::io::Result<Self> {
+        let (sender, jobs) = mpsc::sync_channel::<(unix::Job, Arc<State>, Read)>(4);
+        std::thread::Builder::new()
+            .name("langspan-workspace-reader".into())
+            .spawn(move || {
+                let mut graph = None;
+                while let Ok((mut job, state, read)) = jobs.recv() {
+                    if graph.is_none() && matches!(read, Read::WriteCheck | Read::Symbol) {
+                        graph = Index::open_reader(&directory.join("graph.sqlite3")).ok();
+                    }
+                    let inputs = read.perform(&state, &directory, graph.as_ref(), &job.request);
+                    job.completed = Some(Completed { state, inputs });
+                    if let Err(
+                        mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job),
+                    ) = owner.try_send(job)
+                    {
+                        refuse(job, "state owner request queue unavailable");
+                    }
+                }
+            })?;
+        Ok(Self(sender))
+    }
+
+    pub(super) fn dispatch(
+        &self,
+        store: &Store,
+        mut job: unix::Job,
+    ) -> Option<(unix::Job, Inputs)> {
+        let state = store.state();
+        if let Some(done) = job.completed.take() {
+            if done.state.workspaces() == state.workspaces()
+                && done.state.workspace_revisions() == state.workspace_revisions()
+                && done.state.workspace_git() == state.workspace_git()
+            {
+                return Some((job, done.inputs));
+            }
+            if job.reply.is_closed() {
+                return None;
+            }
+        }
+        let read = crate::protocol::answers(job.request.version)
+            .then(|| langspan_core::validate_request_id(&job.request.request_id).ok())
+            .flatten()
+            .and_then(|()| Read::for_command(state, &job.request.command));
+        let Some(read) = read else {
+            return Some((job, Inputs::None));
+        };
+        match self.0.try_send((job, store.state_snapshot(), read)) {
+            Err(mpsc::TrySendError::Full((job, ..))) => refuse(job, "workspace reader busy"),
+            Err(mpsc::TrySendError::Disconnected((job, ..))) => {
+                refuse(job, "workspace reader unavailable")
+            }
+            Ok(()) => (),
+        }
+        None
+    }
+}
+
+fn refuse(job: unix::Job, message: &str) {
+    let _ = job.reply.send(unix::error(
+        job.request.request_id,
+        0,
+        ErrorCode::CoordinationUnavailable,
+        format!("{message}; retry the identical request ID"),
+    ));
+}
+
+#[cfg(test)]
+pub(super) fn read_for_test(
+    state: &State,
+    directory: &Path,
+    request: &crate::protocol::Request,
+) -> Inputs {
+    Read::for_command(state, &request.command).map_or(Inputs::None, |read| {
+        read.perform(state, directory, None, request)
+    })
+}
+
+#[test]
+fn workspace_read_rejects_an_unexpected_command() {
+    let request = crate::protocol::Request::new("mismatch", Command::Status);
+    let inputs = Read::Workspace.perform(&State::default(), Path::new("."), None, &request);
+    assert!(matches!(
+        inputs,
+        Inputs::Workspace(read) if matches!(read.prepared, Err((ErrorCode::Internal, _)))
+    ));
+}

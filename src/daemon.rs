@@ -14,11 +14,13 @@ mod remote_worker;
 mod report_worker;
 mod repository;
 mod request_id;
+mod scan_worker;
 mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
 mod wake_worker;
 mod websocket;
+mod workspace_reader;
 pub use websocket::tokens::{issue_token, revoke_token};
 
 /// The state owner and its workers. (Named before the coordinator ran on
@@ -27,17 +29,18 @@ mod unix {
     use super::Registration;
     use super::connection::{Context, MAX_HELD, accept_socket};
     use super::index_queries::{
-        check_write, checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_map,
-        graph_path, graph_query, observe_elsewhere, outline_read, prepare_brief,
+        checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_map, graph_path,
+        graph_query, observe_elsewhere, outline_read, prepare_brief,
     };
     use super::index_worker::{
         IndexJob, Transfer, forward_transfer, index_worker, is_transfer, open_index,
     };
-    use super::prepare::{prepare, prepare_move};
+    use super::prepare::prepare;
     use super::remote_worker::{host_worker, remote_worker};
     use super::report_worker::{forward_report, is_report, start_report_reader};
-    use super::repository::{first_registration, observe_repository};
+    use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
+    use super::workspace_reader::{Completed, Inputs, Reader};
     use crate::{
         auto_check, local, notify,
         protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
@@ -193,12 +196,18 @@ mod unix {
         /// A worker's report about one registration of a workspace: refused,
         /// unhandled, once the workspace is no longer in it.
         of: Option<Registration>,
+        pub(super) completed: Option<Completed>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
         pub(super) fn new(request: Request, reply: oneshot::Sender<Response>) -> Self {
             let of = None;
-            Self { request, reply, of }
+            Self {
+                request,
+                reply,
+                of,
+                completed: None,
+            }
         }
     }
 
@@ -463,12 +472,6 @@ mod unix {
         eprintln!("{line}");
     }
 
-    /// A scan of the registration the workspace had when it was asked for.
-    struct ScanResult {
-        of: Registration,
-        snapshot: Result<crate::observer::Snapshot, String>,
-    }
-
     /// Opens, or creates, an owner-only file in the state directory for
     /// writing. Refused for its permissions, it names the file and what to
     /// do (issue #339); other refusals, such as a wrong owner, keep their own.
@@ -531,29 +534,12 @@ mod unix {
         let check_runs = auto_check::Runs::default();
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
-        let (scan_sender, scan_receiver) = mpsc::sync_channel::<Registration>(1);
+        let workspace_reader = Reader::start(directory.clone(), sender.clone())?;
+        let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
         std::thread::Builder::new()
             .name("langspan-git-reader".into())
-            .spawn(move || {
-                while let Ok(of) = scan_receiver.recv() {
-                    // Hook reports keep arriving while this thread reads the
-                    // checkout: the core compares them with this time.
-                    let from = now_ms();
-                    let snapshot =
-                        crate::observer::scan(&of.root, Instant::now() + Duration::from_secs(2))
-                            .map(|mut snapshot| {
-                                snapshot.scanned_from_ms = Some(from);
-                                snapshot
-                            });
-                    if scan_result_sender
-                        .send(ScanResult { of, snapshot })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })?;
+            .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
         // After the owner's store, whose tables they read.
         let report_sender = start_report_reader(&directory)?;
         let hub = Hub::start(&directory)?;
@@ -617,7 +603,6 @@ mod unix {
         let handoff_after = Duration::from_millis(config.notify_handoff_after_ms);
         store.tap(notify::relevant);
         let slots = Arc::new(Semaphore::new(config.max_clients));
-        // A write check reads the line journal under the state directory.
         let owner_directory = directory.clone();
         let held = Arc::new(Semaphore::new(MAX_HELD));
         let (owner_slots, owner_held) = (slots.clone(), held.clone());
@@ -667,12 +652,12 @@ mod unix {
                                 forward_transfer(store.state(), &transfer_sender, job);
                             } else if is_report(&job.request.command) {
                                 forward_report(&store, &report_sender, job);
-                            } else {
+                            } else if let Some((job, inputs)) = workspace_reader.dispatch(&store, job) {
                             let touched = touched_workspace(store.state(), &job.request.command);
                             let check_before = auto_check_of(store.state(), &job.request.command);
                             let boundary = boundary_session(&job.request.command);
                             let registration = super::refusals::registration(&job.request.command);
-                            let mut response = handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request);
+                            let mut response = handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request, inputs);
                             super::refusals::note(&mut refusals, registration, store.state(), &mut response, now_ms());
                             let messages = [
                                 auto_check_message(store.state(), graph_reader.as_ref(), check_before, boundary, &response),
@@ -716,8 +701,8 @@ mod unix {
                         // of the workspace's earlier lifetime, is not
                         // recorded for this one.
                         let recorded = if of.is_current(store.state()) {
-                            snapshot.and_then(|snapshot| {
-                                store.record_scan(&workspace_id, &snapshot, now).map_err(|e| e.to_string())?;
+                            snapshot.and_then(|(snapshot, baseline)| {
+                                store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
                                 // Hand the scan to the indexer. If it is busy the
                                 // next scan carries the same information.
                                 let _ = index_sender.try_send(IndexJob {
@@ -729,7 +714,7 @@ mod unix {
                                     &workspace_id,
                                     snapshot.coverage,
                                 ))
-                            })
+                            }).map_err(|e| e.to_string())
                         } else { Err("workspace changed before the observation could be recorded".into()) };
                         // The outcome of every attempt is state, not only a log
                         // line: a failed scan means what LangSpan shows for this
@@ -829,7 +814,8 @@ mod unix {
                         if let Some(of) = workspace {
                             urgent.retain(|id| *id != of.workspace_id);
                             last_scanned.insert(of.workspace_id.clone(), Instant::now());
-                            match scan_sender.try_send(of) {
+                            let previous = store.previous_scan(&of.workspace_id);
+                            match scan_sender.try_send((of, previous)) {
                                 Ok(()) => { scan_pending = true; }
                                 Err(error) => eprintln!("{}", serde_json::json!({"level":"error","event":"git_worker_unavailable","detail":error.to_string()})),
                             }
@@ -898,6 +884,7 @@ mod unix {
                 request: Request::new(request_id, command),
                 reply,
                 of,
+                completed: None,
             })
             .ok()?;
         receive
@@ -1260,12 +1247,11 @@ mod unix {
         graph: Option<&crate::graph::Index>,
         state_dir: &Path,
         request: Request,
+        inputs: Inputs,
     ) -> Response {
         let reads_blind = reads_blind_in_scope(&request.command);
         let acting = langspan_core::acting_session(&request.command).map(str::to_owned);
-        let registered = first_registration(store.state(), &request.command);
-        let mut response = answer(store, graph, state_dir, request);
-        observe_repository(store, registered, now_ms());
+        let mut response = answer(store, graph, state_dir, request, inputs);
         // Refused or retried, the request still shows the session's hook ran.
         if let Some(session_id) = acting {
             record_seen(store, session_id);
@@ -1354,6 +1340,7 @@ mod unix {
         graph: Option<&crate::graph::Index>,
         state_dir: &Path,
         request: Request,
+        inputs: Inputs,
     ) -> Response {
         let version = request.version;
         let granted = protocol::Capabilities::negotiate(version, request.capabilities.as_deref());
@@ -1389,6 +1376,9 @@ mod unix {
                 message,
             );
         }
+        if let Inputs::Answer(response) = inputs {
+            return *response;
+        }
         match command.route() {
             Route::Internal => {
                 return Response {
@@ -1406,19 +1396,12 @@ mod unix {
             Route::Index => 'index: {
                 let answer = match &command {
                     Command::CheckCalls { .. } => {
-                        return checked_calls(store, graph, request_id, &command);
-                    }
-                    Command::CheckWrite {
-                        session_id,
-                        paths,
-                        symbols,
-                    } => {
-                        return check_write(
+                        return checked_calls(
                             store,
                             graph,
-                            state_dir,
                             request_id,
-                            (session_id, paths, symbols),
+                            &command,
+                            inputs.standings(),
                         );
                     }
                     Command::GraphPath {
@@ -1477,30 +1460,6 @@ mod unix {
         if let Command::OutlineRead { .. } = &command {
             return outline_read(store, graph, request_id, command);
         }
-        // A user-level hook names a repository by an ID derived from its
-        // root. If that root is already registered under another ID (a
-        // project install, or a hook from before), answer with the existing
-        // workspace so the hook adopts it. Explicit IDs still conflict.
-        if let Command::WorkspaceRegister { workspace_id, root } = &command
-            && workspace_id.starts_with("lsh1-root-")
-            && let Ok(canonical) = fs::canonicalize(root)
-            && let Some(existing) = store.state().workspaces().values().find(|existing| {
-                existing.workspace_id != *workspace_id
-                    && (Path::new(&existing.root) == canonical
-                        || crate::observer::same_root(Path::new(&existing.root), &canonical))
-            })
-        {
-            return Response {
-                version: PROTOCOL_VERSION,
-                request_id,
-                replayed: false,
-                generation: store.state().generation(),
-                lease_valid: None,
-                outcome: Outcome::Workspace {
-                    workspace: existing.clone(),
-                },
-            };
-        }
         match store.replay(&request_id, &command, now_ms()) {
             Ok(Some(execution)) => return current_response(store, request_id, execution),
             Ok(None) => {}
@@ -1513,13 +1472,10 @@ mod unix {
                 );
             }
         }
-        let prepared = if let Command::WorkspaceMove {
-            workspace_id,
-            root,
-            switch,
-        } = &command
-        {
-            match prepare_move(store.state(), workspace_id, root, *switch) {
+        let mut repository = None;
+        let prepared = if let Inputs::Workspace(read) = inputs {
+            repository = read.repository;
+            match read.prepared {
                 Ok(command) => command,
                 Err((code, message)) => {
                     return error(request_id, store.state().generation(), code, message);
@@ -1537,7 +1493,7 @@ mod unix {
                 }
             }
         } else {
-            match prepare(store.state(), &command) {
+            match prepare(store.state(), &command, inputs.standings()) {
                 Ok(command) => command,
                 Err(e) => {
                     return error(
@@ -1551,6 +1507,12 @@ mod unix {
         };
         match store.execute(&request_id, &command, &prepared, now_ms()) {
             Ok(mut execution) => {
+                if !execution.replayed
+                    && matches!(execution.outcome, Outcome::Workspace { .. })
+                    && let Some(observation) = repository
+                {
+                    super::repository::record(store, observation, now_ms());
+                }
                 // A record given in parts is cut from its JSON in the
                 // client's shape, which the reply's own reshaping cannot
                 // reach (review comment 4712860167).

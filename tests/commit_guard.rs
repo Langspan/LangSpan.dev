@@ -38,6 +38,7 @@ struct Run {
     coverage: String,
     detail: String,
     reason: Option<String>,
+    context: Option<String>,
 }
 
 /// Twenty numbered lines, so that edits near the top and near the bottom
@@ -135,6 +136,11 @@ impl Fixture {
         Run {
             coverage: diagnostic["coverage"].as_str().unwrap().into(),
             detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
+            context: reply.as_ref().and_then(|reply| {
+                reply["hookSpecificOutput"]["additionalContext"]
+                    .as_str()
+                    .map(str::to_owned)
+            }),
             reason: reply.as_ref().and_then(|reply| {
                 reply["hookSpecificOutput"]["permissionDecisionReason"]
                     .as_str()
@@ -1711,6 +1717,90 @@ fn replace_alices_line(f: &Fixture) {
 }
 
 #[test]
+fn each_writer_can_commit_its_own_lines_of_a_named_shared_file() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "shared.txt", "line 2\n", "authored\n");
+    f.reread_and_edit(BOB, "bob-1", "shared.txt", "line 3\n", "reviewed\n");
+    let both = numbered().replace("line 2\nline 3\n", "authored\nreviewed\n");
+    for (session, expected) in [
+        (BOB, numbered().replace("line 3\n", "reviewed\n")),
+        (ALICE, both.clone()),
+    ] {
+        let command = format!("{} shared.txt", f.commit_mine_command("mine"));
+        let (_, ran) = f.bash_call(session, "commit", &command);
+        let output = ran.unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+        assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), expected);
+        assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
+        assert_eq!(f.read("shared.txt"), both);
+    }
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn a_refused_review_fix_reaches_the_other_writer_at_its_next_prompt() {
+    let f = Fixture::new();
+    replace_alices_line(&f);
+    let before = f.snapshot();
+    let output = f.commit_mine(BOB, "review fix");
+    let text = said(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(f.subjects(), "start\n");
+    assert_eq!(f.snapshot(), before);
+    let next = f.hook(json!({
+        "session_id": ALICE, "cwd": f.work(), "hook_event_name": "UserPromptSubmit",
+        "transcript_path": "/dev/null", "prompt": "continue",
+    }));
+    let context = next.context.unwrap_or_default();
+    for (notice, peer) in [(&text, ALICE), (&context, BOB)] {
+        assert!(
+            notice.contains(peer) && notice.contains("shared.txt") && notice.contains("lines 2-3"),
+            "{notice}"
+        );
+        assert!(
+            notice.contains(&format!("langspan adopt -- claude-code.{peer}")),
+            "{notice}"
+        );
+    }
+    f.end(BOB);
+    let command = format!(
+        "'{}' --state-dir '{}' adopt -- claude-code.{BOB}",
+        env!("CARGO_BIN_EXE_langspan"),
+        f.state().display()
+    );
+    let (_, adopted) = f.bash_call(ALICE, "adopt", &command);
+    let adopted = adopted.unwrap();
+    assert!(adopted.status.success(), "{}", said(&adopted));
+    let committed = f.commit_mine(ALICE, "finish review fix");
+    assert!(committed.status.success(), "{}", said(&committed));
+    let expected = numbered().replace("line 2\n", "line 2, Bob\nAlice\n");
+    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), expected);
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn a_failing_git_hook_keeps_the_uncommitted_overlap_in_the_error() {
+    let f = Fixture::new();
+    replace_alices_line(&f);
+    f.edit(BOB, "review-other", "a.txt", "alpha", "reviewed alpha");
+    f.hooks(&[("pre-commit", "exit 1")]);
+    let before = f.snapshot();
+    let output = f.commit_mine(BOB, "review");
+    let text = said(&output);
+    assert!(!output.status.success(), "{text}");
+    for expected in [
+        "pre-commit",
+        "shared.txt (lines 2-3)",
+        "langspan adopt",
+        ALICE,
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert_eq!(f.subjects(), "start\n");
+    assert_eq!(f.snapshot(), before);
+}
+
+#[test]
 fn status_mine_counts_another_sessions_lines_in_an_unknown_hunk() {
     let f = Fixture::new();
     // A hunk of Alice's and Bob's lines that cannot be split: it is not
@@ -2789,6 +2879,7 @@ impl Fixture {
             coverage: diagnostic["coverage"].as_str().unwrap().into(),
             detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
             reason: None,
+            context: None,
         }
     }
 }

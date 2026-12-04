@@ -633,6 +633,7 @@ pub(crate) fn side_wins(
     root: &Path,
     head: &str,
     theirs: &str,
+    base: Option<&str>,
     wins: Wins,
     deadline: Instant,
 ) -> Result<Merge, crate::Error> {
@@ -640,17 +641,17 @@ pub(crate) fn side_wins(
         Wins::Ours => ("ours", head),
         Wins::Theirs => ("theirs", theirs),
     };
-    let (tree, paths, kinds) = match raw_merge_tree(
-        root,
-        &["-X", opt],
-        [head, theirs],
-        SIDE_WINS_LISTING,
-        deadline,
-    )? {
-        Some(TreeMerge::Clean(tree)) => return Ok(Merge::Clean(tree)),
-        Some(TreeMerge::Conflict(t, p, k)) => (t, p, k),
-        None => return Err(format!("Git could not combine {theirs}; nothing was changed").into()),
-    };
+    let base = base.map(|base| format!("--merge-base={base}"));
+    let mut extra = vec!["-X", opt];
+    extra.extend(base.as_deref());
+    let (tree, paths, kinds) =
+        match raw_merge_tree(root, &extra, [head, theirs], SIDE_WINS_LISTING, deadline)? {
+            Some(TreeMerge::Clean(tree)) => return Ok(Merge::Clean(tree)),
+            Some(TreeMerge::Conflict(t, p, k)) => (t, p, k),
+            None => {
+                return Err(format!("Git could not combine {theirs}; nothing was changed").into());
+            }
+        };
     let settled = |path: &String| {
         kinds
             .get(path)
@@ -1341,8 +1342,8 @@ pub(crate) fn with_checkout<T>(
     root: &Path,
     commit: &str,
     deadline: Instant,
-    body: impl FnOnce(&Path) -> Result<T, String>,
-) -> Result<T, String> {
+    body: impl FnOnce(&Path) -> Result<T, crate::Error>,
+) -> Result<T, crate::Error> {
     let dir = temp_path("check");
     let path = dir.to_str().ok_or("temporary directory is not UTF-8")?;
     let status = git::run_network(

@@ -9,6 +9,7 @@ name: TypeScript client
 # node is older than 22.18 (tests/typescript_client.rs); this job pins one
 # that runs them.
 on:
+  workflow_call:
   pull_request:
     paths:
       - "clients/typescript/**"

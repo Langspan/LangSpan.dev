@@ -18,12 +18,26 @@ an edit, and nothing tells LangSpan whether the agent followed it.
 
 | Row | Capability | Decision | Reason |
 | --- | --- | --- | --- |
-| A5 | Hermes agent adapter | Superseded: planned ([ADR 0053](0053-hermes-agent-adapter.md)) | The owner picked it up. The host turned out to run command hooks, so it needs an adapter like the other hooked hosts, not a plugin |
+| A5 | Hermes agent adapter | User-level adapter built after the initial deferral ([ADR 0053](0053-hermes-agent-adapter.md)) | The owner picked it up. The host turned out to run command hooks, so it needs an adapter like the other hooked hosts, not a plugin |
 | A6 | Rules files for Windsurf, Cline, Copilot and `.cursor/rules` | Not now; after launch | Without hooks there is no admission and no briefing, only advice |
 | A7 | Detecting agent tools installed after setup | Superseded: built (see below) | Install is still an explicit owner step ([ADR 0010](0010-user-level-install.md)); LangSpan now tells the owner when a host it would install is present and uncovered |
 | I7 | An AGENTS.md block and rules-file text | Superseded: built (see below) | Built ahead of the rules-file hosts: an agent without trusted hooks had no way to learn that LangSpan coordinates the repository. It changes the owner's repository only when asked, one marked block at a time |
-| I8 | A LangSpan skill that teaches agents how to work with it: a general skill for every host, then task skills | Superseded: planned, part 1 built ([ADR 0034](0034-langspan-skill.md)) | The maintainers asked for it, and running LangSpan on its own development showed every agent needed the same instructions by hand |
+| I8 | A LangSpan skill that teaches agents how to work with it: a general skill for every host, then task skills | General and task skills built for supported hosts ([ADR 0034](0034-langspan-skill.md)) | The maintainers asked for it, and running LangSpan on its own development showed every agent needed the same instructions by hand |
 | I11 | MCP menu trimming: tools hidden from read-only members, and bookkeeping tools hidden once hooks report (added by the second review) | Superseded: hooked-host part built (see below); role-based hiding not now | The cost was measured first ([benchmarks/mcp-tools](../../benchmarks/mcp-tools/README.md)); the list is shortened only on an owner's opt-in and only while the host's hooks are seen reporting. There are still no read-only members to hide tools from ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
+
+**Amended 4 December 2026.** The Hermes user-level adapter has a v0.23.5 host
+capture (A5). Guidance and skills (I7 and I8) tell a host without hooks how to
+request admission. Skipping that call leaves the write uncovered. On a hooked path
+the hook and coordinator enforce admission with the skill absent. Revisit when a
+hookless host gains a mediated write boundary or a capture changes the install or
+event contract. [ADR 0053](0053-hermes-agent-adapter.md)
+[ADR 0034](0034-langspan-skill.md)
+
+In the four-condition trial, Claude Code measured before editing on zero of six
+tasks with the skill alone, five with visible checkpoints and six with enforced
+checkpoints. All 48 agents passed the independent final checks. The measured
+difference was in when the agents checked their work.
+[Trial and results](../../benchmarks/skills/outcomes/README.md)
 
 The Gemini CLI part of row A6 was launch track L10, not this ADR; it was
 dropped with the removal of Gemini CLI support.

@@ -33,8 +33,12 @@
 //! `max_batch` warns the person.
 
 mod diagnostic;
+mod merge_back_gate;
 mod reconcile;
 pub(super) mod repair;
+mod squash_base;
+
+pub use squash_base::integration_branch_sync_base;
 
 use super::gate;
 use crate::{
@@ -61,6 +65,7 @@ const MAX_FIXES: usize = 100;
 /// The most recent pull requests merged into the default branch read for
 /// the heads they took.
 const MERGED_READ: &str = "100";
+const MERGED_FIELDS: &str = "headRefName,headRefOid,isCrossRepository,mergedAt,mergeCommit";
 /// How long merging the default branch back waits for the push turn; the
 /// next run tries again.
 const MERGE_BACK_WAIT_S: u64 = 120;
@@ -266,13 +271,6 @@ pub enum Promoted {
         url: String,
         pull_request_head: String,
     },
-    /// `--merge`: not merged, because a previous promotion's head could
-    /// not be placed in the integration branch's history, so the listing
-    /// may repeat changes already promoted. The pull request is left for
-    /// review.
-    PreviousPromotionUnknown {
-        url: String,
-    },
     /// A known reproducible failure on `failed_head` awaits a verified repair;
     /// no repeat promotion was launched (issue #1044).
     RepairPending {
@@ -288,9 +286,7 @@ impl Promotion {
     pub fn exit_code(&self) -> u8 {
         match self.result {
             Promoted::ChecksFailed { .. } | Promoted::RepairPending { .. } => 1,
-            Promoted::ChecksPending { .. }
-            | Promoted::HeadNotCurrent { .. }
-            | Promoted::PreviousPromotionUnknown { .. } => 7,
+            Promoted::ChecksPending { .. } | Promoted::HeadNotCurrent { .. } => 7,
             _ => 0,
         }
     }
@@ -726,7 +722,7 @@ fn text(
         body.push_str(&format!("Fixes #{issue}\n"));
     }
     if lost {
-        body.push_str("\nA previous promotion's head could not be placed in this history, so the list above may repeat changes already promoted. Review this pull request before merging it.\n");
+        body.push_str("\nA previous promotion's head could not be placed in this history, so the list above may repeat changes already promoted. What merges is this branch's tree either way; only the list and its release notes may repeat.\n");
     }
     body.push_str("\nKept current by `langspan promote`; `promote --merge` merges it only once every check on its head commit has passed.\n");
     if commit_override {
@@ -943,24 +939,6 @@ fn landed(
     Ok((total, changes, fixes, oldest))
 }
 
-/// Run `gate` on exactly `commit` in a temporary checkout, its output to
-/// `log`: whether it exited 0 within its timeout.
-fn gate_passes(
-    root: &Path,
-    commit: &str,
-    gate: &super::Check,
-    log: &Path,
-) -> Result<bool, crate::Error> {
-    let limit = std::time::Duration::from_secs(gate.timeout_s);
-    let file = crate::fs::local::private_file(log, true)
-        .and_then(|file| Ok(file.set_len(0).map(|()| file)?))
-        .map_err(|e| e.to_string())?;
-    let (ran, _) = integrate::with_checkout(root, commit, Instant::now() + BUDGET, |dir| {
-        integrate::run_command_logged(dir, &gate.argv, limit, &file, &[]).map_err(|e| e.to_string())
-    })?;
-    Ok(ran == integrate::Ran::Exited(0))
-}
-
 /// Merge the default branch `into` back into the integration branch `onto`
 /// when `onto` lacks it, under the push turn. `None` when it has it.
 fn merge_back(
@@ -969,6 +947,7 @@ fn merge_back(
     remote: &str,
     onto: &str,
     into: &str,
+    github: (&Path, &str),
 ) -> Option<MergedBack> {
     let not_now = |reason: String| Some(MergedBack::NotNow { reason });
     let deadline = Instant::now() + BUDGET;
@@ -1039,7 +1018,11 @@ fn merge_back(
             if let Some(red) = stopped(&tip, deadline)? {
                 return Ok(not_now(format!("the promotion line is stopped at {red}")));
             }
-            let tree = match integrate::side_wins(root, &tip, &main, Wins::Ours, deadline)? {
+            let base =
+                squash_base::from_github(root, github, (into, onto), (&tip, &main), deadline);
+            let merged =
+                integrate::side_wins(root, &tip, &main, base.as_deref(), Wins::Ours, deadline)?;
+            let tree = match merged {
                 Merge::Clean(tree) => tree,
                 Merge::Conflict { paths, .. } => {
                     return Ok(Some(MergedBack::Conflict { main, paths }));
@@ -1069,8 +1052,16 @@ fn merge_back(
                 deadline,
                 128,
             )?;
+            let inputs = vec![tip.clone(), main.clone()];
             if String::from_utf8_lossy(&tip_tree).trim() != tree
-                && !gate_passes(root, &commit, &gate, &log)?
+                && !merge_back_gate::gate_passes(
+                    state_dir,
+                    root,
+                    &target.workspace_id,
+                    (&commit, &tree, inputs),
+                    &gate,
+                    &log,
+                )?
             {
                 let log = log.display().to_string();
                 return Ok(Some(MergedBack::GateFailed { commit, main, log }));
@@ -1170,7 +1161,7 @@ pub fn promote(
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
     let (into, repository, gh) = destination(root, remote, onto, deadline)?;
     let merged_back = (!dry_run)
-        .then(|| merge_back(state_dir, root, remote, onto, &into))
+        .then(|| merge_back(state_dir, root, remote, onto, &into, (&gh, &repository)))
         .flatten();
     let deadline = Instant::now() + BUDGET;
     let tip = integrate::remote_tip(root, remote, onto, deadline)?;
@@ -1181,7 +1172,7 @@ pub fn promote(
         &into,
         "merged",
         None,
-        "headRefName,headRefOid,isCrossRepository,mergedAt,mergeCommit",
+        MERGED_FIELDS,
         deadline,
     )?;
     let (head, branch, pushed, initial_repair) = match repair::resolve_candidate(
@@ -1292,7 +1283,6 @@ pub fn promote(
         pushed,
         promotion,
         merge,
-        lost,
     )
 }
 
@@ -1305,7 +1295,6 @@ fn open_or_update(
     pushed: bool,
     promotion: Promotion,
     merge: bool,
-    lost: bool,
 ) -> Result<Promotion, crate::Error> {
     let deadline = repair_ctx.deadline;
     let open: Vec<Open> = match pushed {
@@ -1331,18 +1320,14 @@ fn open_or_update(
             pushed,
             deadline,
         )?;
-        let result = if merge && lost {
-            Promoted::PreviousPromotionUnknown { url }
-        } else {
-            opened(
-                pull,
-                url,
-                &head,
-                repair_ctx.config.snapshot,
-                merge,
-                deadline,
-            )?
-        };
+        let result = opened(
+            pull,
+            url,
+            &head,
+            repair_ctx.config.snapshot,
+            merge,
+            deadline,
+        )?;
         return Ok(Promotion {
             result,
             ..promotion
@@ -1358,7 +1343,6 @@ fn open_or_update(
         repair_ctx,
         merge,
         repair_ctx.config.snapshot,
-        lost,
         deadline,
     )
 }
@@ -1403,7 +1387,6 @@ fn update_open(
     repair_ctx: &repair::Context<'_>,
     merge: bool,
     snapshot: bool,
-    lost: bool,
     deadline: Instant,
 ) -> Result<Promotion, crate::Error> {
     let (gh, repository, into) = (pull.gh, pull.repository, pull.into);
@@ -1441,9 +1424,6 @@ fn update_open(
             pull_request_head,
         }));
     }
-    if lost {
-        return Ok(done(Promoted::PreviousPromotionUnknown { url }));
-    }
     let checks = open.status_check_rollup.len();
     if failed {
         return Ok(done(Promoted::ChecksFailed { url, checks: names }));
@@ -1457,8 +1437,15 @@ fn update_open(
         return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
     }
     // The promotion's squash commit, back on the integration branch.
-    let merged_back = merge_back(state_dir, root, remote, &promotion.onto, into)
-        .or_else(|| promotion.merged_back.clone());
+    let merged_back = merge_back(
+        state_dir,
+        root,
+        remote,
+        &promotion.onto,
+        into,
+        (gh, repository),
+    )
+    .or_else(|| promotion.merged_back.clone());
     Ok(Promotion {
         merged_back,
         ..done(Promoted::MergeRequested { url, checks })

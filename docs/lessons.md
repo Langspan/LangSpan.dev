@@ -27,3 +27,10 @@ Patterns from the owner's corrections, recorded so they don't repeat.
 ## 29 November 2026
 
 - **Test what output must do, not its wording.** Golden copies of the CLI's help, option table and outcome transcripts were re-pinned by nearly every feature (30 and 28 times in a week for the two largest), and with many agents landing at once each new command conflicted with the next. Check fields, counts, exit codes, ordering and structure instead, and keep byte-for-byte goldens for wire formats, stored schemas and replies to recorded host events, where the bytes are the contract.
+
+## 4 December 2026
+
+The owner made codifying verified lessons part of finishing every task.
+[EXE-013](engineering-standard.md#every-failure-leaves-a-permanent-defense)
+records the decision. The [swarm run observations](engineering/sources.md#lessons-from-the-4-december-swarm)
+link each lesson to its defense.

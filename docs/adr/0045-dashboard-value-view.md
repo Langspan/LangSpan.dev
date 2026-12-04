@@ -10,6 +10,12 @@ It extends [ADR 0013](0013-dashboard.md) and keeps every boundary that ADR
 sets: loopback by default, a token per run, read-only routes and a page that
 places values as text.
 
+**Amended 4 December 2026.** Value view has shipped. The terminal and browser
+render the same projection, and each source reports its own state. Review both
+surfaces with the same inputs and time. Identify the source of each figure in the
+rendered result. Revisit if the two views disagree or a figure lacks a source.
+[Value view](../feature-map.md#value-view)
+
 ## Context
 
 The dashboard shows what agents are doing now. Nothing in it says whether

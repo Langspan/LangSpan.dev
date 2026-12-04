@@ -12,6 +12,10 @@ anything, and that is deliberate.
 - Give each worker one bounded task: the goal, the files or area it owns,
   the acceptance check and the budget. Start no more workers than there are
   ready, independent tasks.
+- Have workers share one checkout and one build cache. If a task needs an
+  isolated worktree or build folder, its creator removes it once clean and
+  landed. Allow at most about one heavy build per three cores at once. Stop
+  adding workers when load exceeds the core count or the coordinator slows.
 - Ask each worker for a short report: the conclusion, the check it ran with
   its result, where the evidence is (commit, pull request or log) and any
   blocker. The detail goes on the pull request, not in the report.

@@ -323,6 +323,16 @@ pub(super) fn live_at(
     top: &Path,
     deadline: Instant,
 ) -> Result<Option<BTreeSet<String>>, crate::Error> {
+    workspace_at(state_dir, top, deadline)?
+        .map(|workspace| live_in(state_dir, &workspace, deadline))
+        .transpose()
+}
+
+pub(super) fn workspace_at(
+    state_dir: &Path,
+    top: &Path,
+    deadline: Instant,
+) -> Result<Option<String>, crate::Error> {
     let request = Command::StatusLine {
         root: top.to_string_lossy().into_owned(),
         from_ms: 0,
@@ -330,13 +340,9 @@ pub(super) fn live_at(
     let request = crate::protocol::Request::new("read", request);
     let response = crate::client::call_until(state_dir, &request, deadline)
         .map_err(|error| format!("coordinator: {error}"))?;
-    let workspace = match response.outcome {
-        Outcome::StatusLine { line } => line.workspace_id,
-        _ => None,
-    };
-    match workspace {
-        Some(workspace) => Ok(Some(live_in(state_dir, &workspace, deadline)?)),
-        None => Ok(None),
+    match response.outcome {
+        Outcome::StatusLine { line } => Ok(line.workspace_id),
+        _ => Ok(None),
     }
 }
 

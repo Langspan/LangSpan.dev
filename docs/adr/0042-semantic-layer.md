@@ -91,6 +91,16 @@ signatures and shell writes are not held yet.
 tasks, plan and write code. LangSpan owns coordination. LangSpan does not
 assign, sequence or run agent work, and it does not host an agent runtime.
 
+**Amended 4 December 2026.** The restriction on assigning and running work applies
+to the semantic layer. That layer reports overlaps and interface changes. With the
+owner's grant, dispatch starts a worker from the issue queue. Wake and swarm
+launch each have their own grants and limits. The selected host runs the agent.
+Revisit if an index result or model judgment can start work or change a refusal.
+[ADR 0047](0047-coordinating-planned-work.md)
+[ADR 0049](0049-wake-an-agent-for-an-untaken-message.md)
+[ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)
+[ADR 0063](0063-start-a-crew-from-langspan.md)
+
 **Grow from demonstrated failures.** Each semantic capability names the
 coordination failure it addresses and the test or benchmark scenario that
 reproduces it. The first is issue #172's rename-plus-new-caller task family,

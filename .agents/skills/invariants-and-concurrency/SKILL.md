@@ -14,7 +14,8 @@ From the [catalog](../../../docs/engineering/catalog.md): SYS-001 Liveness,
 SYS-002 Deadlock freedom, SYS-003 Linearizability, UX-001 Coyote time, UX-006
 Graceful degradation, EXE-009 Invariant discovery, EXE-010 Constructive research assumptions,
 EXE-004 Research persistence, VER-001 Vacuous truth,
-VER-005 to VER-008 and REV-007 Independent verification. Read the
+VER-005 to VER-008, REV-007 Independent verification, ORG-005 Timers as a
+symptom and ORG-012 Formal models for key flows. Read the
 distinctions under [the engineering and product principles](../../../docs/engineering-standard.md#engineering-and-product-principles),
 and the constraints in `AGENTS.md`: liveness never extends a lease, and
 admission is cooperative.
@@ -46,6 +47,14 @@ admission is cooperative.
    SQLite, as `tests/landing.rs`, `tests/spool.rs` and
    `tests/messages/output.rs` do.
 7. **Keep counterexamples** minimized, as regression tests.
+   - Stop the worker after the effect and before its receipt is saved, then
+     retry with the same request ID and arguments. Count the durable effects
+     and recheck any authority that can expire.
+   - Let a claim lapse, let another holder take the task, then deliver the
+     first holder's result. Only the current claim may complete it.
+   - Show a trace that reaches the intended success, so a safety property
+     can't pass on a model where nothing happens. Remove each guard in turn
+     and keep the counterexample it lets through.
 8. **Report the scope:** what is proved, what is checked to which bounds, and
    what is open.
 
@@ -69,6 +78,8 @@ For an executable proof boundary and counterexample method, use the [worked boun
   wait-for graph.
 - Bad: one green run of a race test, reported as proof of freedom from
   races.
+- Bad: "never charged twice" passes because a typo made payment
+  unreachable.
 
 ## Evidence and acceptance
 

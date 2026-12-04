@@ -251,12 +251,11 @@ fn the_views_are_live_and_value_with_problems_under_the_canvas() {
     assert!(markup.contains("id=\"view-value\""));
     assert!(!markup.contains("The Value view arrives with /api/value"));
     // The owner's design pass (issue #730): no subtitle, no workspace and
-    // branch list, no Pause, no footer and no Coordinator health.
+    // branch list, no footer and no Coordinator health.
     for gone in [
         "id=\"context\"",
         "id=\"live-repo\"",
         "id=\"live-branch\"",
-        "data-hero-play",
         "data-status-agents",
         "<footer",
         "Coordinator health",
@@ -265,6 +264,11 @@ fn the_views_are_live_and_value_with_problems_under_the_canvas() {
         assert!(!markup.contains(gone), "{gone}");
     }
     assert!(markup.contains("<span id=\"live-agents\">0 agents active</span>"));
+    // The owner restored Pause on 4 December 2026 (WCAG 2.2.2): the view
+    // moves on its own, so a visible control stops it.
+    assert!(markup.contains(
+        "<button type=\"button\" class=\"live-pause\" aria-label=\"Pause the view\" data-hero-play>Pause</button>"
+    ));
     assert!(markup.contains(
         "<p class=\"live-status\"><span data-status-held>0 writes</span> held in the last 10 min</p>"
     ));

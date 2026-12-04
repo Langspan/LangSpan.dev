@@ -20,6 +20,7 @@ use support::{Owned, git};
 /// at most 20 s, when that is set; adds a line to `$LAND_COUNT` per run
 /// when that is set.
 const GATE: &str = r#"#!/bin/sh
+if [ -n "$LANGSPAN_TEST_GATE_PATH" ]; then pwd -P > "$LANGSPAN_TEST_GATE_PATH"; fi
 if [ -n "$LAND_HOLD" ]; then
   n=0; while [ ! -e "$LAND_HOLD" ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done
 fi
@@ -89,6 +90,7 @@ impl World {
             .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env_remove("LANGSPAN_TEST_GATE_PATH")
             .arg("--state-dir")
             .arg(self.base.join("state"))
             .args(args)
@@ -184,7 +186,8 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     w.commit("Other", "other.txt", "theirs\n");
     let mine = w.commit("Alice", "mine.txt", "mine\n");
     let before = w.checkout();
-    let landed = w.land_cli(&["land", &mine], &[]);
+    let gate_path = w.base.join("gate-path");
+    let landed = w.land_cli(&["land", &mine], &[("LANGSPAN_TEST_GATE_PATH", &gate_path)]);
     let said = text(&landed);
     assert_eq!(landed.status.code(), Some(0), "{said}");
     assert!(said.contains("LANDED "), "{said}");
@@ -201,7 +204,13 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
         "2",
         "linear"
     );
-    assert_eq!(w.checkout(), before, "the shared checkout is not touched");
+    let path = fs::read_to_string(gate_path).unwrap();
+    let kept = format!(
+        "worktree {}\nHEAD {}\ndetached\n\n",
+        path.trim_end(),
+        w.hub_trunk()
+    );
+    assert_eq!(w.checkout(), format!("{before}{kept}"));
     let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
     assert_eq!(log, "gate ran on base\n");
     // Landing the same commit again finds its change already there.
@@ -430,6 +439,134 @@ fn a_landing_is_refused_only_for_a_failure_the_base_does_not_have() {
     assert!(w.hub_file("y.txt").is_some());
     assert_eq!(w.hub_file("failing.txt").as_deref(), Some("graph a_red\n"));
     assert_eq!(runs().lines().count(), 5, "{}", runs());
+}
+
+fn quarantine_of_issue_7(test: &str, expires_in_days: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let (year, month, day) =
+        langspan::today::civil_from_days(i64::try_from(now / 86_400).unwrap() + expires_in_days);
+    format!(
+        r#"{{"version": 1, "tests": [{{"test": "{test}", "issue": 7, "expires": "{year:04}-{month:02}-{day:02}"}}]}}"#
+    )
+}
+
+#[test]
+fn a_quarantined_failure_lands_named_and_a_stale_entry_fails_until_removed() {
+    let w = World::new();
+    let work = w.work();
+    let config = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "naming-gate.sh"], "quarantine": ".langspan/quarantine.json"}"#;
+    fs::write(work.join(".langspan/land.json"), config).unwrap();
+    fs::write(work.join("naming-gate.sh"), NAMING_GATE).unwrap();
+    fs::write(
+        work.join(".langspan/quarantine.json"),
+        quarantine_of_issue_7("graph flaky", 3),
+    )
+    .unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "quarantine graph flaky"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let bin = w.base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let gh_saying_only_issue_7_is_open = bin.join("gh");
+    fs::write(
+        &gh_saying_only_issue_7_is_open,
+        "#!/bin/sh\nif [ \"$3\" = 7 ]; then echo OPEN; else echo CLOSED; fi\n",
+    )
+    .unwrap();
+    fs::set_permissions(
+        &gh_saying_only_issue_7_is_open,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let path = PathBuf::from(format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    ));
+    let count = w.base.join("count");
+    let runs = || fs::read_to_string(&count).unwrap_or_default();
+    let env = [("LAND_COUNT", count.as_path()), ("PATH", path.as_path())];
+    let log = || fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+    let sync = || {
+        git(&work, &["fetch", "-q", "origin"]);
+        git(&work, &["reset", "-q", "--hard", "origin/trunk"]);
+    };
+
+    let flaky = w.commit("Alice", "failing.txt", "graph flaky\n");
+    let landed = w.land_cli(&["land", &flaky], &env);
+    assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
+    assert_eq!(
+        runs(),
+        "run only=\n",
+        "a listed test needs no run on the base"
+    );
+    assert!(log().contains("FAIL graph flaky"), "{}", log());
+    assert!(
+        log().contains("graph flaky (issue #7, quarantined until "),
+        "{}",
+        log()
+    );
+    sync();
+
+    let tip = w.hub_trunk();
+    fs::write(
+        work.join(".langspan/quarantine.json"),
+        quarantine_of_issue_7("graph b_new", 3),
+    )
+    .unwrap();
+    git(&work, &["add", ".langspan/quarantine.json"]);
+    let widening = w.commit("Bob", "failing.txt", "graph b_new\n");
+    let refused = w.land_cli(&["land", &widening], &env);
+    assert_eq!(
+        refused.status.code(),
+        Some(1),
+        "a landing listing its own failure must be refused, the list being read from the base: {}",
+        text(&refused)
+    );
+    assert_eq!(w.hub_trunk(), tip);
+    sync();
+
+    let expired = w.commit(
+        "Carol",
+        ".langspan/quarantine.json",
+        &quarantine_of_issue_7("graph flaky", -1),
+    );
+    let landed = w.land_cli(&["land", &expired], &env);
+    assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
+    sync();
+    let ran = runs().lines().count();
+    let clean = w.commit("Carol", "x.txt", "x\n");
+    let refused = w.land_cli(&["land", &clean], &env);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    assert!(
+        log().contains("the quarantine of graph flaky expired on")
+            && log().contains("remove its entry"),
+        "{}",
+        log()
+    );
+    assert_eq!(
+        runs().lines().count(),
+        ran,
+        "a stale entry refuses before the gate runs: {}",
+        runs()
+    );
+    sync();
+
+    let removed = w.commit(
+        "Carol",
+        ".langspan/quarantine.json",
+        r#"{"version": 1, "tests": []}"#,
+    );
+    let landed = w.land_cli(&["land", &removed], &env);
+    assert_eq!(
+        landed.status.code(),
+        Some(0),
+        "the landing removing the stale entry lands: {}",
+        text(&landed)
+    );
 }
 
 /// The end of a real nextest run (cargo-nextest 0.9.152, two retries): two
@@ -756,27 +893,37 @@ fn a_killed_landings_turn_passes_to_the_next_landing_at_its_short_deadline() {
     let tmp = w.base.join("tmp");
     fs::create_dir(&tmp).unwrap();
     let ttl = Path::new("2000");
+    let first_path = w.base.join("first-path");
+    let second_path = w.base.join("second-path");
     let mut one = Owned::spawn(&mut w.command(
         &["land", &first, "--session", "s1"],
         &[
             ("LAND_HOLD", hold.as_path()),
+            ("LANGSPAN_TEST_GATE_PATH", first_path.as_path()),
             (TURN_TTL, ttl),
             ("TMPDIR", tmp.as_path()),
         ],
     ));
     support::wait_until(
-        "the first landing to hold the turn",
+        "the first gate to start under its turn",
         Duration::from_secs(20),
-        || !w.queue()["holder"].is_null(),
+        || first_path.exists() && !w.queue()["holder"].is_null(),
     );
     one.stop();
     // Lets the killed landing's gate, in a process group of its own, end.
     fs::write(&hold, "").unwrap();
     let two = w
-        .command(&["land", &second, "--session", "s2", "--wait-s", "60"], &[])
+        .command(
+            &["land", &second, "--session", "s2", "--wait-s", "60"],
+            &[("LANGSPAN_TEST_GATE_PATH", &second_path)],
+        )
         .output()
         .unwrap();
     assert_eq!(two.status.code(), Some(0), "{}", text(&two));
+    assert_ne!(
+        fs::read(first_path).unwrap(),
+        fs::read(second_path).unwrap()
+    );
     assert_eq!(w.hub_file("two.txt").as_deref(), Some("2\n"));
     assert_eq!(w.hub_file("one.txt"), None, "the killed landing pushed");
 }

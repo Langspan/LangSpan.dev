@@ -62,6 +62,36 @@ CLAIMS = [
 ]
 
 
+FEATURES = {
+    "areas": [
+        {
+            "name": "Verified delivery",
+            "summary": "Land only what passed.",
+            "features": [
+                {
+                    "id": "landing",
+                    "name": "Landing",
+                    "status": "released",
+                    "summary": "Push only a checked tree.",
+                    "where": ["`langspan land`"],
+                    "modules": ["src/landing.rs"],
+                    "docs": ["docs/usage/checks-and-landing.md#landing", "README.md"],
+                    "tests": ["tests/landing.rs"],
+                    "verify": "langspan land --help",
+                },
+                {
+                    "id": "limits",
+                    "name": "Run limits",
+                    "status": "proposed",
+                    "issue": 1153,
+                    "summary": "Choose how far a run goes.",
+                },
+            ],
+        }
+    ]
+}
+
+
 class Workspace:
     """A temporary repository root with the two tables' source entries."""
 
@@ -85,6 +115,8 @@ class Workspace:
         self.write(gen_docs.CLAIMS, json.dumps(CLAIMS))
         self.write(gen_docs.RESULT, "Passed {passed}, at {ratio} times the tokens, in {trials} trials.\n")
         self.write(gen_docs.README, f"# LangSpan\n\n{marked}\nAfter.\n")
+        self.write(gen_docs.FEATURE_MAP, json.dumps(FEATURES))
+        self.write(gen_docs.FEATURE_PAGE, f"# Feature map\n\n{marked}\n")
 
     def path(self, relative):
         return os.path.join(self.root, relative)
@@ -276,6 +308,33 @@ class Claims(unittest.TestCase):
         code, report = ws.run("--check")
         self.assertEqual(code, 2)
         self.assertIn("k1: docs/k1/results.md has no ('pd', 2, 'clones')", report)
+
+
+class FeatureMap(unittest.TestCase):
+    def test_renders_the_areas_then_each_feature_with_links_from_docs(self):
+        ws = Workspace(self)
+        self.assertEqual(ws.run()[0], 0)
+        page = ws.read(gen_docs.FEATURE_PAGE)
+        self.assertIn("| [Verified delivery](#verified-delivery) | 2 | 1 | 0 | 1 |\n", page)
+        self.assertIn("### Landing\n\n`landing`: Push only a checked tree.\n\n- **Status:** released\n", page)
+        self.assertIn(
+            "- **Docs:** [docs/usage/checks-and-landing.md#landing](usage/checks-and-landing.md#landing), "
+            "[README.md](../README.md)\n",
+            page,
+        )
+        self.assertIn("- **Verify:** langspan land --help\n", page)
+        self.assertIn(f"- **Status:** proposed ([#1153]({gen_docs.ISSUES}/1153))\n", page)
+        self.assertNotIn("stale", page)
+
+    def test_a_changed_feature_makes_the_page_stale(self):
+        ws = Workspace(self)
+        ws.run()
+        changed = json.loads(json.dumps(FEATURES))
+        changed["areas"][0]["features"][0]["name"] = "Landing turn"
+        ws.write(gen_docs.FEATURE_MAP, json.dumps(changed))
+        code, report = ws.run("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(gen_docs.FEATURE_PAGE, report)
 
 
 class TwoPullRequests(unittest.TestCase):

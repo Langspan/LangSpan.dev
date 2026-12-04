@@ -251,6 +251,10 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                     );
                     break 'reply error(id, 0, ErrorCode::OwnerGrantOff, message);
                 }
+                let status = matches!(
+                    request.command,
+                    Command::Status | Command::StatusRecords { .. }
+                );
                 let transfer = is_transfer(&request.command);
                 let (tx, rx) = oneshot::channel();
                 match sender.try_send(Job::new(request, tx)) {
@@ -266,7 +270,11 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                                 id,
                                 0,
                                 ErrorCode::CoordinationUnavailable,
-                                "request outcome is unknown; retry the identical request ID",
+                                if status {
+                                    "the state owner did not answer the status request before its deadline"
+                                } else {
+                                    "request outcome is unknown; retry the identical request ID"
+                                },
                             ),
                         }
                     }
@@ -274,7 +282,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                         id,
                         0,
                         ErrorCode::CoordinationUnavailable,
-                        "coordinator queue unavailable; retry the identical request ID",
+                        "state owner request queue unavailable; retry the identical request ID",
                     ),
                 }
             }

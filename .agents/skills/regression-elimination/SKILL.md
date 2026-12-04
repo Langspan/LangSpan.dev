@@ -14,9 +14,12 @@ and an intermittent failure gets a root cause, not a retry.
 From the [catalog](../../../docs/engineering/catalog.md): EXE-008 Historical
 regression mining, EXE-011 First-principles investigation, VER-005 Property-based testing, VER-006 Mutation testing,
 VER-007 Test integrity, VER-008 Oracle independence, VER-011 Protected
-acceptance criteria, REV-006 Regression capture and REV-007 Independent
-verification. Load `invariants-and-concurrency` when the defect involves
-ordering, retries or several actors.
+acceptance criteria, REV-006 Regression capture, REV-007 Independent
+verification, EXE-012 Permanent defense, ORG-001 Inverted pyramid,
+ORG-002 Codebase as the prompt, ORG-006 Code over comments, ORG-007
+Actionable diagnostics and ORG-016 Post-release outer ring. Load
+`invariants-and-concurrency` when the defect involves ordering, retries or
+several actors.
 
 ## Protect first
 
@@ -31,7 +34,10 @@ ordering, retries or several actors.
    - `git log --oneline --grep '^fix' RANGE` and the commits it names;
    - `gh issue list --state closed --label bug --limit 500`;
    - reverts (`git log --grep '^Revert'`);
-   - the CI issue "Flaky tests seen on main".
+   - the CI issue "Flaky tests seen on main";
+   - review comments and the owner's corrections;
+   - sessions that succeeded after a repeated search or a workaround: the
+     step that cost work is a finding too.
 2. **Record each defect:** the defective revision, the reproduction, the
    expected behavior, the symptom and the impact. Group defects into classes
    but keep each example.
@@ -55,6 +61,17 @@ ordering, retries or several actors.
    fix it. Never add a retry to hide it.
 8. **Account for every defect** in the range: covered, not reproducible (and
    why) or out of scope.
+9. **Place the defense** in the lowest
+   [layer of trust](../../../docs/engineering-standard.md#every-failure-leaves-a-permanent-defense)
+   that can hold the class: the codebase (an API, a type, a structure),
+   then a static check (a lint, a type check, a test), then runtime or
+   formal verification, then explanatory text. A debugging session ends in
+   a check or an API change, never in a rules line or a code comment.
+   Show the new defense failing on a real mistake from history and passing
+   a valid look-alike.
+   Record why a higher layer was chosen and open an issue for the lower one. The
+   [worked example](references/permanent-defenses.md) applies this to seven
+   failures from one day's work on epic #1142.
 
 ## Tools
 

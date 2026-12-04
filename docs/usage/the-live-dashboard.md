@@ -210,7 +210,8 @@ row within 20 s share a card with a count, such as "3 edits".
 
 | Control | Behavior |
 | --- | --- |
-| **Follow newest** | New work enters from the right while it is on. Any interaction pauses it, and it resumes after 8 seconds, or once a card's details close. |
+| **Pause** | Stops the motion until you press **Play**. Other interactions don't resume it. |
+| **Follow newest** | New work enters from the right while it is on. Any other interaction pauses it, and it resumes after 8 seconds, or once a card's details close. |
 | **+**, **−**, **Fit** | Zoom, and show all the work; dragging or pinching pans and zooms. |
 | Keys, canvas focused | Arrow keys pan, `+` and `-` zoom, `0` fits, `L` follows the newest work. |
 | Lanes | At most 6 show at once (3 on a phone). With more agents, the canvas opens on the lanes with the most work in view at the newest step, and keeps to them as work arrives until you scroll; once it has focus, the wheel scrolls through the lanes, and **Follow newest** scrolls back. Ctrl or Cmd with the wheel zooms. |

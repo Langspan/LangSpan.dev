@@ -37,6 +37,14 @@ The automatic start follows these rules:
 | Log | The start goes to the hook's stderr and to `daemon.log` in the state directory. |
 | Turn it off | Set `LANGSPAN_AUTOSTART=off`. |
 
+While the coordinator waits for a Git read, other sessions can still get
+admission and renew landing turns. If a request returns
+`coordination_unavailable`, retry with the same request ID and arguments.
+
+If requests keep timing out, run `langspan doctor`. When the state owner's
+queue fills or misses its status deadline, doctor names it. Run doctor again
+to see whether the queue has drained. Restarting ends active leases.
+
 ### The environment it keeps
 
 A coordinator started this way keeps only the environment it needs, not a

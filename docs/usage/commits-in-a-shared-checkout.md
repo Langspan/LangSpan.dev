@@ -128,9 +128,14 @@ taken (`claimed` in `--json`).
 
 | Named file | Result |
 | --- | --- |
-| Another session has uncommitted changes in it | Refused, naming that session, so naming a file never takes another session's lines. |
+| You and another session changed separate lines in a tracked file, and LangSpan can attribute each hunk | Each session can name the same path to commit its own hunks. |
+| LangSpan cannot separate your change from another writer's | The refusal names the writer and the affected lines when known. LangSpan queues a notice for the writer's next briefing. If it cannot queue the notice, the refusal says why. |
 | No uncommitted change, or outside the checkout | An error. |
 | A path that begins with `-` | Put `--` before it. |
+
+When writers share a refused hunk, coordinate with the other writer. If you
+continue their work after their session ends, run `langspan adopt SESSION`
+and retry the commit. This also applies when you omit the path.
 
 ### A commit that removes a peer's recent lines
 
@@ -272,6 +277,13 @@ It merges the remote's default branch into the remote's `BRANCH` in memory and
 pushes the merge as a fast-forward, or says the branch already contains it. On
 a conflict it pushes nothing and lists the paths; fix them in the checkout and
 ship a commit instead.
+
+On the integration branch `.langspan/land.json` names, after a squash
+promotion the branch doesn't have yet, it counts the merge from the branch's
+commit that promotion carried, read from GitHub through `gh`, and says so.
+Files the branch changed again since then don't conflict, and what it
+removed stays removed. Without `gh`, or when that commit can't be found, it
+merges as Git would.
 
 ### JSON
 

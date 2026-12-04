@@ -583,7 +583,7 @@ fn commit_mine_refuses_a_named_file_another_session_has_uncommitted_lines_in() {
     assert_eq!(named.status.code(), Some(1), "{text}");
     assert!(
         text.contains(&format!(
-            "a.txt (the lines not this session's): you named it, but another session (claude-code.{BOB}) has uncommitted changes in it"
+            "a.txt (lines 2-3): you named it, but another session (claude-code.{BOB}) has uncommitted changes in it"
         )),
         "{text}"
     );

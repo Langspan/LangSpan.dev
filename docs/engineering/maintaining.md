@@ -100,6 +100,7 @@ ID disappears.
 
 ## Lessons from corrections
 
-When the owner corrects an agent, the pattern goes to `docs/lessons.md`, as
-[engineering practice](../engineering.md#workflow) says. When the pattern is
-a method, also add it to the skill it belongs to, with an evaluation case.
+Use [compounding](../../.agents/skills/compounding/SKILL.md) to choose the
+defense. For an owner correction, link the dated entry in `docs/lessons.md`
+to that defense. If the correction changes a method, add an evaluation case
+for the skill that owns it.

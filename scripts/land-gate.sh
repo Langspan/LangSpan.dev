@@ -1,16 +1,12 @@
 #!/usr/bin/env sh
 # The landing gate: what `langspan land COMMIT...` runs on exactly the result
-# before it pushes (.langspan/land.json, ADR 0054). It runs every check CI
-# runs on a pull request, as CI writes it (tests/land_gate_ci.rs fails when a
-# workflow gains one this lacks), and CI's full lane the way CI runs it
-# (ADR 0061): one build, skip benchmark dry runs, six parallel time shards.
+# before it pushes (.langspan/land.json, ADR 0054). Tier 1 runs bounded
+# presubmit checks. With no argument this runs the full local suite.
 # Each step's output is kept; the last line names the step that failed, after
 # its real error.
 #
 # Build output is shared through the caller's environment (CARGO_TARGET_DIR,
 # RUSTC_WRAPPER), which the gate inherits; it runs from the result's top.
-# Each landing gets a new checkout, so without a target outside it every
-# landing builds the workspace and its dependencies from nothing.
 # LANGSPAN_GATE_TARGET_DIR names a target for the gate alone, apart from the
 # one sessions build in; landings on a branch take turns, so one at a time
 # uses it.
@@ -29,6 +25,11 @@ if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
   CARGO_TARGET_DIR=$LANGSPAN_GATE_TARGET_DIR
   export CARGO_TARGET_DIR
 fi
+case "${1:-}" in
+  tier1) exec python3 -I -B scripts/land-tier1.py ;;
+  '') ;;
+  *) echo "land-gate: unknown mode $1" >&2; exit 2 ;;
+esac
 target=${CARGO_TARGET_DIR:-target}
 # Same shard count as check.yml's full lane (time:K/6).
 shards=${LANGSPAN_GATE_SHARDS:-6}

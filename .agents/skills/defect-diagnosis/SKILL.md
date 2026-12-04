@@ -111,6 +111,10 @@ and REV-006 Regression capture.
 - The regression test's failing and passing runs, or the recorded finding
   that no level can hold one.
 - The search for the prefix, returning nothing.
+- For a diagnosis that will drive a fix, a check of a comparable case the
+  proposed cause should leave unaffected, and a prediction of what recovers
+  once the cause is removed. Have a separate session try to disprove it
+  (EXE-005).
 
 ## Continue, stop or escalate
 

@@ -32,6 +32,8 @@ skill's examples apply these to its task.
 | EXE-009 | Test repeated requests, ordering and concurrent state transitions. | Assuming the happy path, or treating a finite run as universal proof. |
 | EXE-010 | Explore as though a proof or a large improvement exists, then challenge it. | Declaring the hypothesis true before verifying it. |
 | EXE-011 | Trace a delivery claim to its check, tree and release, from raw events. | Reasoning from a summary nobody can reconstruct. |
+| EXE-012 | After hook tests timed out under gate load, the shared harness passes the largest budget, so every suite that starts the hook through it inherits that budget. | A line in `AGENTS.md` asking agents to avoid the mistake while the code still allows it. |
+| EXE-013 | A second gate overwrote the first failure log. Record the two-run case on #1250 and show operators where to save the log until that test passes. | Claim that every landing retains its log because an issue asks for it. |
 | VER-002 | A known contract, a reference revision, an independent model or an approved example. | Setting the expected result to whatever the new code returns. |
 | VER-003 | Run the old code and keep its outputs for representative cases. | Rewriting the production code and its tests together with no reference. |
 | VER-004 | Replay identical inputs against both admission implementations. | Comparing different workloads, or ignoring a divergence. |
@@ -42,6 +44,7 @@ skill's examples apply these to its task.
 | VER-009 | Periodic reports of correctness and performance changes on the same workload. | Comparing only the final version, or discarding bad runs. |
 | VER-010 | Keep the reference and discard a slower or unsound candidate. | Shipping a large flawed rewrite because many agents worked on it. |
 | VER-011 | A protected baseline kept apart from ordinary development tests. | An agent edits protected tests, policy and code, then approves itself. |
+| VER-012 | A 301-test run shortened to the failing test, its error, the summary counts and a path to the full log. | The first and last lines of a long log, with the one failure in the middle cut out. |
 | DES-001 | Explain the response curve and how often the interaction happens. | Asking for generic polish and accepting decorative gradients. |
 | DES-002 | An instant command palette, used hundreds of times a day. | Animating routine navigation over and over. |
 | DES-003 | Escape dismisses the inspector and restores focus on the keypress. | Waiting for a 150 ms exit before returning control. |
@@ -71,6 +74,7 @@ skill's examples apply these to its task.
 | REV-007 | Challenge both the code and the tests' power to detect defects. | Consensus between models called proof. |
 | REV-008 | GitHub or an approved policy enforces approval bound to the revision. | An agent vote replaces a human review, or a stale approval is reused. |
 | REV-009 | Link the accepted change, the tested tree and the release. | Counting agent sessions, tokens or pull requests as delivered value. |
+| REV-010 | A new review filter is run on twenty known bugs and twenty safe look-alikes, and the bugs it dropped are counted. | A reviewer that reports no false alarms, praised without checking how many real bugs it held back. |
 | TUI-001 | Extend the Live inspector from existing coordinator records. | A competing browser interface for the same task, without evidence. |
 | TUI-002 | Escape closes the inspector at once; selection survives refresh. | Motion or a refresh that steals focus or delays input. |
 | TUI-003 | A current block is clearly set apart from an old refusal. | A blocked landing buried among counts. |
@@ -93,6 +97,23 @@ skill's examples apply these to its task.
 | PAR-013 | One design owner with bounded prototypes and a person's decision. One quiet trigger that reports a new CI failure with its evidence and otherwise stays silent. | Many agents independently redesigning the same checkout flow. A person copying updates between five agent tabs. |
 | PAR-014 | Code drops a bot that isn't on the allowlist and passes a review comment straight to the worker that owns the pull request. | A model reads every chat and CI message to decide whether any of it matters. |
 | PAR-015 | Start a worker on the stronger model for a hard bug; append a briefing after the conversation so far; send the same MCP tool list in every request. | `/model` mid-run, a compact out of nerves, a date at the top of the instructions or a tool list that changes when a lease is taken. |
+| PAR-016 | On a 12-core machine, share one build cache and run at most about four heavy builds at once. | Each worker recompiles the same dependencies in its own build folder. |
+| ORG-001 | Make the store's single write path the only way to change state, then add the lint that refuses SQL elsewhere. | Write a skill that asks agents to use the store correctly while any module can still run SQL. |
+| ORG-002 | Remove the deprecated helper and its callers, after a ratchet stops new calls to it. | Mark the helper deprecated in a comment and leave its callers for the next agent to copy. |
+| ORG-003 | Product code starts `git` only through `src/git.rs`, which applies a deadline and bounds the output. | Each module calls `Command::new("git")` with its own timeout, or none. |
+| ORG-004 | A module-dependency rule refuses an import from the adapters into the core. | An `AGENTS.md` line asking agents not to import adapters into the core. |
+| ORG-005 | A test waits on the event that shows the daemon is ready. | `sleep(Duration::from_secs(2))` before the assertion, with a comment saying the daemon needs time. |
+| ORG-006 | Rename `check2` to `check_landing_tree` and delete the comment that explained it. | A comment above a retry loop explaining why the loop is needed. |
+| ORG-007 | "Indexing can panic: use `.get(i)` and handle the missing element", with the file and line. | "Check failed", which leaves the agent to guess, suppress the check or work around it. |
+| ORG-008 | A recording of the changed Live view, its state chart and the test counts, reviewed together. | Reading every line of a large diff to infer what the screen now does. |
+| ORG-009 | Drive the changed TUI flow in tmux and compare the captured screen with the requested behavior. | Calling a change done because it compiles and its unit tests pass. |
+| ORG-010 | A request, its test and its review all say "Refusals view", the name on screen. | One change calls the view "blocked edits", its test "denials" and the docs "holds". |
+| ORG-011 | Turn a verification skill's five manual steps into `scripts/test-integrity.py counts`, with its own test. | Five steps of instructions every agent re-reads and re-types differently. |
+| ORG-012 | A TLA+ model of two landings and a moving `main`, with a configuration that removes a guard and must fail. | Calling the landing queue correct after one green run of a race test. |
+| ORG-013 | A chart of the setup guide's states, reviewed beside a recording, finds a screen with no way back. | Reviewing setup screen by screen with no picture of how they connect. |
+| ORG-014 | A crew plan that sets aside about 70% of its tokens for tests, runtime checks and review artifacts. | Spending nearly every token on implementation and verifying at the end if budget remains. |
+| ORG-015 | Dispatch automates a loop that already lands accepted changes by hand at a known repair rate. | Automating a loop whose changes are often reverted, which produces more reverts faster. |
+| ORG-016 | After a release, an agent installs it, runs the quickstart as a user and opens a pull request for a broken step. | Waiting for users to report what the release broke. |
 
 ## Teaching examples
 

@@ -135,15 +135,23 @@ impl World {
     }
     /// `langspan promote` with `flags`, the fake `gh` first on `PATH`.
     fn run(&self, flags: &[&str]) -> std::process::Output {
+        let state = self.base.join("state");
+        let state = state.to_str().unwrap();
+        self.langspan(&[&["promote", "--state-dir", state], flags].concat())
+    }
+    fn ship_sync(&self) -> Value {
+        let output = self.langspan(&["ship", "trunk", "--sync", "--json"]);
+        serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| json!({"said": format!("{output:?}")}))
+    }
+    fn langspan(&self, args: &[&str]) -> std::process::Output {
         let path = format!(
             "{}:{}",
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
         Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["promote", "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(flags)
+            .args(args)
             .current_dir(self.work())
             .env("PATH", path)
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -275,10 +283,10 @@ fn a_rewritten_promotion_head_is_placed_by_its_tree() {
 }
 
 /// A recorded head known to this repository whose tree no commit in
-/// trunk's history carries: the last promotion cannot be established, so
-/// `--merge` leaves the pull request for review and says why in its body.
+/// trunk's history carries: the body warns, and `--merge` still merges the
+/// green pull request at its head (issue #1179).
 #[test]
-fn an_unplaceable_promotion_head_leaves_the_pull_request_for_review() {
+fn an_unplaceable_promotion_head_still_merges_the_green_pull_request() {
     let (world, old, c) = World::new();
     // A commit this repository knows (it was made here) that trunk's
     // history does not contain and whose tree no trunk commit carries.
@@ -312,16 +320,19 @@ fn an_unplaceable_promotion_head_leaves_the_pull_request_for_review() {
     world.github(
         "open",
         json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
-            "title": plan["title"], "body": "stale", "headRefOid": c, "statusCheckRollup": []}]),
+            "title": plan["title"], "body": "stale", "headRefOid": c,
+            "statusCheckRollup": [{"name": "Linux", "status": "COMPLETED", "conclusion": "SUCCESS"}]}]),
     );
     world.calls();
-    let (code, kept) = world.promote(&["--merge"]);
-    assert_eq!(code, 7, "{kept}");
-    assert_eq!(kept["result"], "previous_promotion_unknown", "{kept}");
-    assert!(
-        world.calls().iter().all(|call| call[1] != "merge"),
-        "nothing was merged"
-    );
+    let (code, merged) = world.promote(&["--merge"]);
+    assert_eq!(code, 0, "{merged}");
+    assert_eq!(merged["result"], "merge_requested", "{merged}");
+    let calls = world.calls();
+    let merge = calls
+        .iter()
+        .find(|call| call[1] == "merge")
+        .unwrap_or_else(|| panic!("nothing was merged: {calls:?}"));
+    assert_eq!(after(merge, "--match-head-commit"), c, "{merge:?}");
 }
 
 #[test]
@@ -647,4 +658,65 @@ fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
     assert!(remote_branch(&newer).starts_with(&d));
     let create = calls.iter().find(|call| call[1] == "create").unwrap();
     assert_eq!(after(create, "--head"), newer);
+}
+
+fn squash_promoted_then_trunk_edited_its_files_and_removed_its_paragraph(edited: usize) -> World {
+    let (world, _, _) = World::new();
+    let work = world.work();
+    git(&work, &["config", "user.name", "Dev"]);
+    git(&work, &["config", "user.email", "dev@example.invalid"]);
+    let write = |path: &str, text: &str| fs::write(work.join(path), text).unwrap();
+    let commit = |message: &str| {
+        git(&work, &["add", "-A"]);
+        git(&work, &["commit", "-q", "-m", message]);
+        git(&work, &["rev-parse", "HEAD"]).trim().to_owned()
+    };
+    git(&work, &["checkout", "-q", "main"]);
+    write("notes.md", "keep\n");
+    commit("docs: notes");
+    git(&work, &["push", "-q", "origin", "main"]);
+    git(&work, &["checkout", "-q", "trunk"]);
+    git(&work, &["merge", "-q", "--no-edit", "main"]);
+    for n in 0..edited {
+        write(&format!("doc{n}.md"), "first\n");
+    }
+    write("notes.md", "keep\nparagraph\n");
+    let promoted = commit("docs: promoted");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    git(&work, &["checkout", "-q", "main"]);
+    git(&work, &["merge", "-q", "--squash", "trunk"]);
+    let squash = commit("docs: land 1 change(s) from trunk (#8)");
+    write("CHANGELOG.md", "## 1.0.0\n");
+    commit("chore(main): release 1.0.0 (#9)");
+    git(&work, &["push", "-q", "origin", "main"]);
+    git(&work, &["checkout", "-q", "trunk"]);
+    for n in 0..edited {
+        write(&format!("doc{n}.md"), "newer\n");
+    }
+    write("notes.md", "keep\n");
+    commit("docs: newer");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    world.github(
+        "merged",
+        json!([{"headRefOid": promoted, "headRefName": format!("promote/{}", &promoted[..12]),
+            "isCrossRepository": false, "mergedAt": "2026-12-04T15:30:26Z",
+            "mergeCommit": {"oid": squash}}]),
+    );
+    world
+}
+
+#[test]
+fn syncing_main_back_after_a_squash_promotion_keeps_what_trunk_changed_since_issue_1192() {
+    for edited in [0, 7] {
+        let world = squash_promoted_then_trunk_edited_its_files_and_removed_its_paragraph(edited);
+        let synced = world.ship_sync();
+        assert_eq!(synced["result"], "pushed", "{edited} file(s): {synced}");
+        let hub = world.base.join("hub.git");
+        let show = |path: &str| git(&hub, &["show", &format!("trunk:{path}")]);
+        for n in 0..edited {
+            assert_eq!(show(&format!("doc{n}.md")), "newer\n");
+        }
+        assert_eq!(show("notes.md"), "keep\n", "{edited} file(s)");
+        assert_eq!(show("CHANGELOG.md"), "## 1.0.0\n");
+    }
 }

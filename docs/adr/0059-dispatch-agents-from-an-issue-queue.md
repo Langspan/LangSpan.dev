@@ -92,6 +92,12 @@ shows what it started.**
   `roadmap`, `bug`), then oldest first. Issues in the queue or in the
   `--parked` file, epics and held issues are left out.
 
+**Amended 4 December 2026.** If another attempt on the same issue, tree and inputs
+cannot succeed, park the issue. Report the failing check, tree and next action.
+Resume when the cause changes. Keep transient retries in the attempt record.
+Revisit if dispatch repeats a known failure or leaves a repaired issue parked.
+[Permanent defense](../engineering-standard.md#every-failure-leaves-a-permanent-defense)
+
 ## Consequences
 
 - The dispatcher's rules are the product's, tested with real Git, a real
@@ -121,6 +127,11 @@ A sandbox preflight probes both Git directories before starting workers so
 `commit --mine` works or fails closed with the issue left pending. The
 historical start records belong to Claude Code. New records name the host used.
 A worker start records the process launched, not task completion.
+
+**Amended 4 December 2026.** The Git-directory preflight above describes the
+earlier profile. An enrolled Codex worker uses ADR 0062's typed operation and
+sandbox boundary. Revisit if the narrow grant permits direct writes to Git
+metadata. [ADR 0062](0062-codex-worker-commit-permission.md)
 
 - Another host can be started headless with a real-host capture.
   Issue #980 adds Cursor: `--host cursor` runs `cursor-agent -p` with

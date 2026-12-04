@@ -24,11 +24,25 @@ sign-in for the selected host.
 4. Commit `.langspan/land.json` (the integration branch, see
    [checks and landing](checks-and-landing.md)) and, for the work mix and
    one agent per area, `.langspan/work-mix.json`.
-5. Write the prompt template, `.langspan/dispatch.md`.
+5. Write the prompt template, `.langspan/dispatch.md`, with an editor.
+   Use a file-writing tool for scripts and multiline issue bodies too.
+   Pass an issue body to `gh` with `--body-file FILE`. Shell heredocs
+   containing push examples can trigger the compound-command push guard.
 6. Turn dispatch on: add `"dispatch": true` to `config.json` in the state
    directory (owner-only, `0600`).
 
 ## Run it
+
+Have agents share one checkout and one build cache (for Rust, the same
+`CARGO_TARGET_DIR`). If a task needs a separate worktree or build folder,
+its creator removes it once the work has landed and the tree is clean.
+Choose `--max` so that at most about one heavy build per three CPU cores
+runs at once. Stop adding agents when load exceeds the core count or the
+coordinator slows.
+
+On a machine shared with a landing gate, start worker processes at lower
+CPU priority, for example `nice -n 10 langspan dispatch run --queue queue.tsv --max 2`.
+The workers inherit the dispatcher's priority. Leave the gate at its usual priority.
 
 Write the queue, one issue a line, with the issues it waits for:
 

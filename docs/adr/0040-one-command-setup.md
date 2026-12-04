@@ -169,3 +169,9 @@ what bare `langspan` opens. In a terminal it opens the terminal interface,
 no longer called Live, once an agent is set up on the computer, and the guide
 first otherwise, ending in the interface. `langspan setup --interactive`
 always opens the guide, and `langspan live` stays as an alias.
+
+**Amended 4 December 2026.** Call the screen after setup the *terminal interface*
+in the feature map and setup guide. `langspan live` remains a command alias. The
+browser dashboard keeps its own entry point. Revisit when a real terminal opens a
+different screen or the supported alias changes.
+[ADR 0063](0063-start-a-crew-from-langspan.md)

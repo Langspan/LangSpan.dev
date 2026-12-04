@@ -1,5 +1,6 @@
 name: Frozen core decisions
 on:
+  workflow_call:
   pull_request:
   merge_group:
 permissions:
@@ -16,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Compare the candidate core with the base revision's decisions
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"

@@ -2,6 +2,9 @@
 //! Recorded and synthetic Codex hook payloads through real child processes.
 //! These tests do not stand in for the separately required live-host acceptance.
 
+#[cfg(target_os = "linux")]
+#[path = "support/fixture_name.rs"]
+mod fixture_name;
 #[allow(dead_code)] // Only `output_once_not_busy` and `wait_until` are used here.
 mod support;
 
@@ -664,7 +667,11 @@ fn advisory_liveness_rejection_does_not_suppress_admission_or_observation() {
     let output = support::output_once_not_busy(|| {
         let mut command = Process::new(&executable);
         command
-            .args(["--ignored", "--exact", "advisory_liveness_process_fixture"])
+            .args(["--ignored", "--exact"])
+            .arg(fixture_name::exact(
+                module_path!(),
+                "advisory_liveness_process_fixture",
+            ))
             .env("LANGSPAN_LIVENESS_PROCESS_FIXTURE", "1");
         command
     });
@@ -672,6 +679,10 @@ fn advisory_liveness_rejection_does_not_suppress_admission_or_observation() {
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),
+        "{output:?}"
     );
 }
 

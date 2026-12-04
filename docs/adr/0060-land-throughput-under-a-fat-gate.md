@@ -1,11 +1,20 @@
-# ADR 0060: Land throughput under a fat gate
+# ADR 0060: Queue ready landings and batch current waiters
 
-**Status:** Accepted process decision for this repository, 1 December 2026.
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the fat-gate batching and handoff standard.
+Accepted process decision for this repository, 1 December 2026.
 Builds on [ADR 0007](0007-check-evidence-integration-and-landing.md) (exact
 tree, push turn) and [ADR 0054](0054-landing-gate-declared-in-the-repository.md)
 (repository gate and promote batch). It does not change the product rule that
 LangSpan does not assign or sequence agent work
 ([ADR 0047](0047-coordinating-planned-work.md)).
+
+**Status, 4 December 2026.** The amendment to the decision below gives a ready
+landing the next free turn. Tier 1 has 60 seconds under the turn. Every
+trunk push starts the full Linux lane. A failed postsubmit holds the line
+for an owner-directed revert. [Measurements and scope](0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit)
+
+ADR 0047 records the limits of issue dispatch and
+swarm task assignment.
 
 ## Context
 
@@ -36,6 +45,20 @@ branch in place of `langspan land`.
 **Keep the exact-tree gate and one push turn. Maximize landings per turn by
 feeding the product's waiter batch, not by skipping the gate.**
 
+**Amended 4 December 2026.** Queue a ready landing as soon as the lander can fetch
+its commits. Start Tier 1 as soon as the turn is free, even for a single commit.
+Batch only landings already waiting, within the existing limits, and bisect a
+failed batch. A producer can hand the SHA and remote to a land session without
+delaying the queue entry.
+
+Release the turn after the push. Run the full Tier 2 suite outside the turn.
+Promote the first eligible tree with a passing full record and the required GitHub
+checks. Measure time from ready to queued separately from time in the turn.
+Revisit if ready work waits for a batch to fill, the turn sits idle with waiters
+or larger batches increase repair time.
+[ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+[ADR 0061](0061-land-gate-matches-ci-full-lane.md)
+
 ### What the product forces (do not weaken)
 
 | Constraint | Why it stays |
@@ -46,7 +69,10 @@ feeding the product's waiter batch, not by skipping the gate.**
 | Stop the line while the integration branch is red | A broken tip must not collect more landings. |
 | No forced push; no GitHub merge of feature tips onto the integration or default branch while `land` owns that path | The gate is the only admission to the integration branch. |
 
-### Operating standard (how agents use those rules)
+### Operating standard of 1 December 2026
+
+Read the packing and promotion instructions below with the 4 December
+amendment. Queue immediately and promote only with the required evidence.
 
 1. **Push the tip to the remote the lander can fetch** (`origin` for this
    repository) as soon as the tip is land-ready. A tip that exists only in a

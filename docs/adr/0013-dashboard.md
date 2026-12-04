@@ -260,6 +260,13 @@ standalone shortcut opens `/` without it. Do not use `--allow-network` with
 `0.0.0.0` or a public or shared network's address: the page is plain HTTP, so
 anyone on the path can read the token and the view.
 
+**Amended 4 December 2026.** Verify changes to the read-only browser dashboard on
+the real page. Capture live data, partial history, an unavailable coordinator and
+recovery. Compare the capture with the states a user can reach. The terminal has
+its own actions and feature entries. Revisit when a transition has no
+corresponding state or the page claims a read the events cannot show.
+[Web dashboard](../feature-map.md#web-dashboard)
+
 ## Consequences
 
 - The owner can see every agent on every machine heard from, held files,

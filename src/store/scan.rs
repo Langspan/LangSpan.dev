@@ -21,6 +21,38 @@ type Branches = BTreeMap<String, (Option<String>, Option<String>)>;
 /// counting as a checkout change (one file is often an edit undone by hand).
 const CHECKOUT_RESTORED_FILES: usize = 2;
 
+pub(crate) struct VerifiedBaseline(Option<Snapshot>);
+
+impl VerifiedBaseline {
+    pub(crate) fn check(
+        registered: &Path,
+        previous: Option<Snapshot>,
+        snapshot: &Snapshot,
+    ) -> StoreResult<Self> {
+        let root = Path::new(&snapshot.root);
+        if registered.as_os_str() != root.as_os_str() && !same_root(registered, root) {
+            return Err("scan root differs from the registered physical workspace".into());
+        }
+        let Some(mut old) = previous else {
+            return Ok(Self(None));
+        };
+        if old.root != snapshot.root || old.common_dir != snapshot.common_dir {
+            if !same_root(Path::new(&old.root), root)
+                || !same_root(Path::new(&old.common_dir), Path::new(&snapshot.common_dir))
+                || !old.head.as_deref().is_some_and(|head| {
+                    holds_commit(root, head, Instant::now() + Duration::from_millis(500))
+                        .unwrap_or(false)
+                })
+            {
+                return Err(IDENTITY_CHANGED.into());
+            }
+            old.root.clone_from(&snapshot.root);
+            old.common_dir.clone_from(&snapshot.common_dir);
+        }
+        Ok(Self(Some(old)))
+    }
+}
+
 impl Store {
     /// Persist a complete read-only Git scan and its derived facts atomically.
     pub fn record_scan(
@@ -29,8 +61,27 @@ impl Store {
         snapshot: &Snapshot,
         now_ms: u64,
     ) -> StoreResult<usize> {
+        let workspace = self
+            .state
+            .workspaces()
+            .get(workspace_id)
+            .ok_or("cannot store a scan for an unregistered workspace")?;
+        let previous = VerifiedBaseline::check(
+            Path::new(&workspace.root),
+            self.previous_scan(workspace_id)?,
+            snapshot,
+        )?;
+        self.record_verified_scan(workspace_id, snapshot, previous, now_ms)
+    }
+
+    pub(crate) fn record_verified_scan(
+        &mut self,
+        workspace_id: &str,
+        snapshot: &Snapshot,
+        VerifiedBaseline(previous): VerifiedBaseline,
+        now_ms: u64,
+    ) -> StoreResult<usize> {
         let (branches, snapshot_json) = self.validate_scan(workspace_id, snapshot, now_ms)?;
-        let previous = self.load_previous_snapshot(workspace_id, snapshot)?;
         let changes = diff(&previous, snapshot);
         // Use the sequence counter (not newest row) so retention never reuses a scan ID.
         let sequence: i64 = self.connection.query_row(
@@ -164,16 +215,6 @@ impl Store {
         snapshot: &Snapshot,
         now_ms: u64,
     ) -> StoreResult<(Branches, String)> {
-        let workspace = self
-            .state
-            .workspaces()
-            .get(workspace_id)
-            .ok_or("cannot store a scan for an unregistered workspace")?;
-        if workspace.root != snapshot.root
-            && !same_root(Path::new(&workspace.root), Path::new(&snapshot.root))
-        {
-            return Err("scan root differs from the registered physical workspace".into());
-        }
         let limits = Limits::default();
         if snapshot.files.len() > limits.max_files || snapshot.branches.len() > limits.max_branches
         {
@@ -206,11 +247,7 @@ impl Store {
         Ok((branches, snapshot_json))
     }
 
-    fn load_previous_snapshot(
-        &self,
-        workspace_id: &str,
-        snapshot: &Snapshot,
-    ) -> StoreResult<Option<Snapshot>> {
+    pub(crate) fn previous_scan(&self, workspace_id: &str) -> StoreResult<Option<Snapshot>> {
         let Some(json): Option<String> = self
             .connection
             .query_row(
@@ -222,28 +259,7 @@ impl Store {
         else {
             return Ok(None);
         };
-        let mut old: Snapshot = serde_json::from_str(&json)?;
-        if old.root != snapshot.root || old.common_dir != snapshot.common_dir {
-            // When reached through a moved/symlinked path, require the same
-            // directories and that the checkout still holds the previous HEAD.
-            let same = |a: &str, b: &str| same_root(Path::new(a), Path::new(b));
-            let same_checkout = same(&old.root, &snapshot.root)
-                && same(&old.common_dir, &snapshot.common_dir)
-                && old.head.as_deref().is_some_and(|head| {
-                    holds_commit(
-                        Path::new(&snapshot.root),
-                        head,
-                        Instant::now() + Duration::from_millis(500),
-                    )
-                    .unwrap_or(false)
-                });
-            if !same_checkout {
-                return Err(IDENTITY_CHANGED.into());
-            }
-            old.root.clone_from(&snapshot.root);
-            old.common_dir.clone_from(&snapshot.common_dir);
-        }
-        Ok(Some(old))
+        Ok(Some(serde_json::from_str(&json)?))
     }
 
     fn version_known_by_session(&self, workspace_id: &str, path: &str, after: &FileState) -> bool {

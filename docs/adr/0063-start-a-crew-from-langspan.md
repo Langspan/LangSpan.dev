@@ -16,6 +16,14 @@ agents through fixed host command lines),
 interface). The swarm launcher, its autonomy modes and its run view are
 planned, in the slices below; slice 1 is issue #1144.
 
+**Amended 4 December 2026.** The launcher and task ledger are on `trunk`. Use
+*terminal interface* for the screen and keep `langspan live` as its alias.
+Additional hosts, lifecycle actions and run limits retain proposed status until
+each has its own evidence. The lead's brief explains the limits. Launch and ledger
+operations must enforce the readiness, ownership and concurrency limits they can
+observe. [Start a swarm](../feature-map.md#start-a-swarm)
+[Task ledger](../feature-map.md#task-ledger)
+
 ## Context
 
 This is how the owner works with several agents today:
@@ -123,6 +131,13 @@ the only one: agents started by hand are coordinated exactly as before.**
    evidence. Sessions update it through the same application operations as
    every other interface. The run view shows progress from the ledger, and
    a restarted session rejoins from it.
+
+   **Open owner question, 4 December 2026.** If a worker submits completion
+   evidence after its task claim lapses, may the ledger accept it? Should the
+   answer differ if the task is still open or someone else has claimed it?
+   [Issue #1197](https://github.com/Langspan/LangSpan.dev/issues/1197)
+   proposes refusing the stale result. The owner has not chosen the rule.
+
 10. **The control pane shows when the owner is needed.** When any pane
     waits on the owner (a permission prompt, a question, or idle at its
     input), the control pane and the terminal's window title name it, and
@@ -155,6 +170,16 @@ the only one: agents started by hand are coordinated exactly as before.**
     tests or check configuration, it stops at an open pull request for
     review, whatever was chosen in item 13. The merge gate runs the checks
     from the base revision, not the versions the swarm edited.
+
+    **Amended 4 December 2026.** For production runs in this repository, Tier 1 gates
+    the combined tree on `trunk`. Opening or merging the promotion requires a Tier 2
+    pass on its exact tree. Merging also requires the reviews and GitHub checks for
+    that head. A run that changes protected checks stops at an open pull request for
+    independent review under the base's rules. Revisit if run consent alone permits a
+    merge, an edited check approves its own run or concurrent launches exceed a run
+    limit. [ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+    [Run limits](https://github.com/Langspan/LangSpan.dev/issues/1153)
+
 15. **Two autonomy modes, chosen in onboarding and changeable per run:**
     - *Your settings* (the default): each session runs on the owner's own
       harness settings and allowlists, never bypass. A command those

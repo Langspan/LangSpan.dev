@@ -93,6 +93,7 @@ lists where each host looks.
 | Review an installer write or a new subprocess boundary. | engineering-review | |
 | A competitor shipped a feature. Should LangSpan invest in it? | product-discovery | |
 | Turn an owner decision into dependency-aware issue drafts. | backlog-refinement | |
+| Codify a lesson. Compound what we learned so we don't learn it again. | compounding | |
 
 ## Skills
 
@@ -120,6 +121,7 @@ second column identifies a domain skill or the original playbook from the
 | software-architecture | Domain | Choose owners, interfaces and dependency direction before implementation. |
 | product-discovery | Product | Compare the job, alternatives and evidence to reach an owner decision. |
 | backlog-refinement | Product | Translate a decision into independent issue drafts and verifiers. |
+| compounding | Engineering | Capture verified lessons at the decision or check that can prevent rediscovery. |
 | defect-diagnosis | Domain | Reproduce a defect with a fast failing check, then refute hypotheses until one cause remains. |
 
 See the [domain intake decisions](domain-intake.md) for the evidence behind these routes.
@@ -158,6 +160,8 @@ and name its replacement. The source column refers to the
 | EXE-009 | Invariant discovery | [engineering standard](../engineering-standard.md#ambitious-goals-and-empirical-verification) | SRC-002 |
 | EXE-010 | Constructive research assumptions | [engineering standard](../engineering-standard.md#ambitious-goals-and-empirical-verification) | SRC-002 |
 | EXE-011 | First-principles investigation | [engineering standard](../engineering-standard.md#ambitious-goals-and-empirical-verification) | REPO-001 |
+| EXE-012 | Permanent defense | [engineering standard](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | SRC-017 |
+| EXE-013 | Codify verified lessons | [engineering standard](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | REPO-006 |
 | VER-002 | Independent test oracle | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-003 | Characterization testing | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-004 | Differential testing | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
@@ -168,6 +172,7 @@ and name its replacement. The source column refers to the
 | VER-009 | Continuous regression detection | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-010 | Disposable implementations | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-011 | Protected acceptance criteria | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
+| VER-012 | Lossless failure summary | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-027 |
 | DES-001 | Codified taste | [engineering standard](../engineering-standard.md#interaction-design) | SRC-001 |
 | DES-002 | Frequency-based motion | [engineering standard](../engineering-standard.md#interaction-design) | SRC-001 |
 | DES-003 | Instant keyboard response | [engineering standard](../engineering-standard.md#interaction-design) | SRC-001 |
@@ -197,6 +202,7 @@ and name its replacement. The source column refers to the
 | REV-007 | Independent verification | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-005 |
 | REV-008 | Human accountability | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-005 |
 | REV-009 | Outcome-driven engineering | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-005 |
+| REV-010 | Review noise accounting | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-042 |
 | TUI-001 | TUI-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
 | TUI-002 | Keyboard-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
 | TUI-003 | Attention-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
@@ -219,6 +225,23 @@ and name its replacement. The source column refers to the
 | PAR-013 | Human judgment bottlenecks | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-008 |
 | PAR-014 | Deterministic routing | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-009 |
 | PAR-015 | Cache-stable context | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-011 |
+| PAR-016 | Machine budget | [engineering standard](../engineering-standard.md#multi-agent-execution), [EXE-012](../engineering-standard.md#every-failure-leaves-a-permanent-defense). Enforcement pending in [#1249](https://github.com/Langspan/LangSpan.dev/issues/1249). | REPO-005 |
+| ORG-001 | Inverted pyramid | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-002 | Codebase as the prompt | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-003 | Restricted APIs | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-004 | Structural boundaries | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-005 | Timers as a symptom | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-006 | Code over comments | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-007 | Actionable diagnostics | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-008 | Review by evidence | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-009 | Runtime verification | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-010 | Feature map | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-011 | Executable knowledge | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-012 | Formal models for key flows | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-013 | User-facing state charts | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-014 | Verification-weighted budget | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-015 | Foundation before automation | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-016 | Post-release outer ring | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
 
 Three principles keep a name that differs from the draft. The draft's
 names are aliases:
@@ -229,3 +252,7 @@ names are aliases:
 
 EXE-011 and STO-001 have no ID in the draft. They come from the earlier
 standard and the storytelling framework.
+
+ORG-001 to ORG-016 are Lauren Tan's organic engineering recommendations
+([SRC-017](sources.md#registry)). Her talk also supports EXE-012, VER-005,
+DES-016, REV-005 and EXE-009, which already said the same thing.

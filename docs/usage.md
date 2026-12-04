@@ -10,6 +10,8 @@ If you installed a release binary on your PATH, replace
 
 Each topic has its own page under [usage/](usage/). The headings below link
 to those pages and keep the anchors this guide had as a single page.
+The [feature map](feature-map.md) lists every feature by the name people and
+agents share, with where you meet it and a check that shows it working.
 
 ## [Set up in one command](usage/set-up-in-one-command.md)
 

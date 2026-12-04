@@ -8,6 +8,16 @@ intents ([ADR 0004](0004-automatic-peer-briefing.md)), reserved numbers
 [ADR 0042](0042-semantic-layer.md) that LangSpan does not assign, sequence or
 run agent work.
 
+**Amended 4 December 2026.** A session's intent remains advisory. The project
+chooses priorities and review policy. With the owner's opt-in, dispatch selects
+eligible issues and starts workers within its limits. The swarm ledger records
+task ownership and evidence. A review handoff carries evidence and unresolved
+concerns. Promotion follows its own gate. Revisit if an intent alone starts a
+worker or a handoff changes merge authority.
+[ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)
+[ADR 0063](0063-start-a-crew-from-langspan.md)
+[ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+
 ## Context
 
 From 26 to 28 November 2026 the maintainers built LangSpan with many coding

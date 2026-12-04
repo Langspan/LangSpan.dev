@@ -31,7 +31,7 @@ The integration suite uses temporary files, real SQLite, Unix sockets and child 
 - One concern per commit and per pull request. Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).
 - Before presenting non-trivial work, review it against this file, STRIDE (if a boundary moved) and the original request. Fix what that finds, then report what was run and what it showed.
 - Done means the full local check passes and the evidence is in the pull request: the commands, their results, and anything skipped and why. A failing test is reported verbatim, never summarised as passing.
-- After a correction from the owner, add the pattern to `docs/lessons.md` so it doesn't repeat.
+- Before finishing, use [compounding](../.agents/skills/compounding/SKILL.md) to capture verified lessons, including owner corrections. Link the dated correction in `docs/lessons.md` to its defense.
 
 ## Design
 The [engineering standard](engineering-standard.md) says what each principle means here, names the check that enforces it, and lists what must not be split.
@@ -125,9 +125,10 @@ Use the named principles and acceptance criteria in the [engineering standard](e
 - **Fresh-context review.** For a nontrivial change, give an independent reviewer the requirement, candidate diff and evidence. Have them record their first concern and a counterexample before reading the implementer's rationale.
 - **Review convergence.** Follow the [review policy](development-process.md#review) for P2 findings after two rounds. Three automatic review-and-fix cycles are the ceiling for other findings. Stop automatic fixes at that point. Reassess the design, the remaining findings and the tests before anyone starts another cycle.
 - **Incremental review.** On later passes, review the delta from the last reviewed commit and carry unresolved findings forward. Reopen an earlier area when the delta changes its assumptions.
-- **Evidence-bound verification.** Record the candidate tree, command, environment and observed result, including the number of executed, failed and skipped cases. Recheck the affected behavior when the candidate changes.
+- **Evidence-bound verification.** Record the candidate tree, command, environment and observed result, including the number of executed, failed and skipped cases. Recheck the affected behavior when the candidate changes. Judge from the tool results and the diff, not from the author's account of them.
 - **Regression capture.** Turn each reproducible defect into a regression test. Demonstrate failure on the affected revision and success on the fix. Use a property test when the same failure spans a class of inputs or schedules.
-- **Independent verification.** Use an executable test with an independent expected result. Inject a fault to exercise recovery, introduce a mutation to check that a test detects it, or use bounded model checking for concurrency. State the bounds and remaining gaps. Agreement between agents supplies no proof.
+- **Independent verification.** Use an executable test with an independent expected result. Inject a fault to exercise recovery, introduce a mutation to check that a test detects it, or use bounded model checking for concurrency. State the bounds and remaining gaps. Agreement between agents supplies no proof. For an authorization finding, write down who may perform the operation, then run one allowed and one denied case through the public entry point.
+- **Review noise accounting.** Judge a review method by what it misses and what it wrongly flags, not only by what it catches. When review guidance, a reviewer or a filter changes, run old and new on the same known defects and clean changes. Count caught and missed defects, false alarms, findings a filter dropped, and reviews that stopped early.
 - **Human accountability.** Record the accountable person and obtain any required human judgment or authorization on the candidate being landed. Agent approval cannot grant a workspace permission or replace a required human review.
 - **Outcome-driven engineering.** Measure work accepted against its requirements and verified for release. Retain abandoned attempts, repairs, elapsed team time and costs. Link the accepted change to the tested tree and release when claiming it shipped.
 

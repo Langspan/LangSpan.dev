@@ -2,6 +2,13 @@
 
 **Status:** Implemented. **Not verified against a real Cursor run.** The adapter was built from Cursor's documentation and from the bundled source of the installed CLI. No event in its fixtures came from a Cursor run; the steps to capture one are below. Until a capture is taken and the fixtures are replaced, every statement in this ADR about what Cursor sends or does with a reply is a reading of documentation or code, not an observation.
 
+**Amended 4 December 2026.** The Cursor CLI capture records `Read`, `Write`,
+`Shell` running `ls`, session start and session end. The print run supplied no
+`beforeSubmitPrompt` event. `Delete` and the editor hooks still need native
+captures. Revisit when the editor has a capture or a new CLI version changes the
+event contract.
+[Captured CLI 2026.12.01-2cce722](../../fixtures/cursor-cli-2026.12.01-2cce722)
+
 ## Context
 
 Cursor runs hooks for its agent, both in the editor and in the `cursor-agent` CLI. LangSpan already has two adapters with the same structure: Claude Code ([ADR 0002](0002-claude-code-adapter.md)) and Codex ([ADR 0003](0003-native-coordination-observation.md)). A Cursor adapter lets a Cursor session hold and be refused files, have its reads and writes recorded, and receive peer briefings, on the same terms as the other two hosts.

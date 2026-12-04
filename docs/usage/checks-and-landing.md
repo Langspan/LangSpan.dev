@@ -203,8 +203,24 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 `.langspan/land.json`:
 
 ```json
-{"version": 1, "onto": "trunk", "gate": ["sh", "scripts/land-gate.sh"]}
+{"version": 1, "onto": "trunk", "gate": ["sh", "scripts/land-gate.sh", "tier1"], "timeout_s": 60}
 ```
+
+In this repository, Tier 1 checks content, generated docs, engineering
+knowledge, fixed sleeps and ratchets. Workflow changes also run actionlint.
+Rust changes run format and `cargo check` for the changed packages.
+Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
+Point `LANGSPAN_GATE_TARGET_DIR` at a persistent build directory outside
+the checkout to keep the build warm.
+
+Every push to `trunk` starts the full Linux lane on GitHub. A failed run
+opens or updates one issue labelled `trunk-red` with the commit, run and
+reported test failures. Hold landings and promotion while that issue is
+open. The owner decides the revert, lands it through Tier 1 and closes the
+issue after Tier 2 passes on the repaired tip. Check any outstanding
+auto-merge request during the hold. The CLI guard is tracked in
+[#1269](https://github.com/Langspan/LangSpan.dev/issues/1269).
+Promotion pull requests still run the full suite before merge.
 
 | Key | Meaning |
 | --- | --- |
@@ -217,6 +233,7 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 | `max_batch` | Optional; default 20, at most 10000: the number of landings one promotion may carry before `promote` warns. |
 | `promote` | Optional; default `false`. When `true`, the landing that pushes a batch then starts `promote --follow` in the background, and its output and `--json` (`promotion`) give the follower's log. Nobody runs `promote` by hand: landed work reaches the default branch through its required checks. A follower that can't start leaves the landing in place and prints `Not promoted:` with the reason. |
 | `repair_checks` | Optional: a map from a failed check or platform name (such as `"Linux"` or `"Linux build"`) to a focused verification command run on a repaired candidate before retrying full promotion. |
+| `quarantine` | Optional: a file in the repository, such as `".langspan/quarantine.json"`, that lists flaky tests a landing may fail. See [Quarantine a flaky test](#quarantine-a-flaky-test). |
 | Any other key | Refused. |
 
 ```json
@@ -229,7 +246,7 @@ the landing stands either way.
 ```mermaid
 flowchart LR
     Commits["commit --mine commits<br/>(or the session's own)"] -->|"cherry-pick in memory"| Onto["Integration branch<br/>as fetched"]
-    Onto -->|"push turn, then fetch"| Gate["Gate in a temporary<br/>checkout of the result"]
+    Onto -->|"push turn, then fetch"| Gate["Gate in its own<br/>checkout of the result"]
     Gate -->|"passes"| Push["Push without force"]
     Gate -->|"fails"| Fail["Last 40 lines, exit 1"]
     Push -->|"branch moved"| Onto
@@ -249,8 +266,12 @@ branch as fetched, so a commit can't change the gate it lands under. It
 cherry-picks the named commits in memory onto that branch, leaving out any
 whose change is already there. Then it lands them as `land --rebase
 --check-again` does: it waits for the push turn (`--wait-s`, default 240),
-fetches, runs the gate in a temporary checkout of exactly the result, and
+fetches, runs the gate in a detached checkout of exactly the result, and
 pushes without force, combining again when the branch moved.
+
+Landings to the same target in a workspace reuse the gate checkout. LangSpan
+discards tracked edits and removes untracked and ignored files there before
+the gate runs. Keep reusable build output outside that checkout.
 
 Your checkout, index and branches are not changed, so other sessions'
 uncommitted work in a shared checkout stays as it is.
@@ -312,6 +333,32 @@ This repository's gate names failed tests from nextest's summary
 (`scripts/gate-tests.sh`): a test that passed a later try isn't named, and
 on the base only the named tests run.
 
+### Quarantine a flaky test
+
+A test that fails under load but passes on the base would refuse every
+landing until someone fixes it. A quarantine lets landings continue for up to
+14 days while the fix is tracked. Name the file in `land.json`
+(`"quarantine": ".langspan/quarantine.json"`) and list each test as the gate
+names it, with its open issue and its last day (UTC):
+
+```json
+{"version": 1, "tests": [
+  {"test": "langspan::graph a_flaky_test", "issue": 1134, "expires": "2026-12-18"}
+]}
+```
+
+| Part | Behavior |
+| --- | --- |
+| Where it is read | From the integration branch the landing goes onto, never from the commits being landed. A landing that adds an entry takes effect for the landings after it. |
+| A listed test fails | The gate still runs it. When every failure the gate names is listed or is one the base fails too, the landing lands, and the gate's log names each quarantined failure with its issue and expiry. No base run is needed for a listed test. |
+| Expired, too far ahead, or issue not open | The check fails before the gate runs, and the log says which entry and what to do: fix the test and remove the entry, or set an expiry at most 14 days ahead. A landing that removes the entry lands. |
+| Issue state | Read with `gh issue view N --json state` in the checkout. When `gh` can't say, the test isn't quarantined in that run, and the log says so. |
+| Limits | At most 64 tests; unknown keys are refused. |
+
+Use it for a test with a recorded flake under load, never to admit a new
+failure: a quarantined test that fails on every landing still needs its fix
+before the entry expires.
+
 | Result | Output | Exit |
 | --- | --- | --- |
 | The gate fails | Its last 40 lines first, then the outcome; nothing is pushed. | 1 |
@@ -324,6 +371,18 @@ names the session holding the turn (default: the one session running `commit
 --mine` here), and `--json` prints the configuration, the log's path and the
 landing's result. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md).
+
+Have one queue advance each batch. During coordinator recovery, pause its
+consumer. Resume after the coordinator answers and you have checked the
+remote and queue for the previous outcome. Before starting the next batch,
+copy the gate log to a private file named for this run and its time. A later
+run in the workspace can overwrite the original. [Issue #1250](https://github.com/Langspan/LangSpan.dev/issues/1250)
+
+After fetching, compare local patches with the remote integration branch.
+For example, `git cherry origin/trunk trunk` marks equivalent patches with
+`-` and unmatched patches with `+`. Inspect each candidate before landing.
+A cherry-pick changes commit IDs, so a commit range alone can include work
+already landed.
 
 In this run of langspan 0.16.0, `land.json` named `trunk` and the gate `["sh",
 "-c", "test -f notes.txt"]`, and the commit was the session's own:
@@ -362,7 +421,10 @@ close, so GitHub closes those issues when it merges. A squash merge leaves the
 integration branch's older commits off the default branch. So `promote` leaves
 out the commits of every recent pull request merged into the default branch
 whose head is in the integration branch's history, from whatever branch it
-came. With none yet, it counts from the default branch.
+came. With none yet, it counts from the default branch. When a merged
+promotion's head can't be placed in the integration branch's history, the
+body says the list may repeat changes already promoted, and `--merge` still
+merges: what merges is the pull request's tree either way.
 
 A run opens the pull request, or brings its title and body up to date, or does
 nothing when the default branch already has every change.
@@ -370,7 +432,10 @@ nothing when the default branch already has every change.
 Before opening a pull request and after a successful merge, `promote` checks
 whether the integration branch contains the current default branch. If it
 doesn't, it takes the push turn and merges the two committed heads. This brings
-release changes such as the changelog back to the integration branch. In a
+release changes such as the changelog back to the integration branch. When the
+default branch has a squash promotion the integration branch lacks, the merge
+counts from the integration branch's commit that promotion carried, so content
+the integration branch removed since isn't brought back. In a
 content or change-versus-delete conflict, the integration branch's version
 wins. A rename conflict that Git cannot settle leaves both branches alone.
 The command reports the paths for review. A busy turn or a red promotion line
@@ -380,7 +445,7 @@ defers this merge until a later run. Local edits stay in the checkout.
 | --- | --- | --- |
 | `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). While a required check still runs, it asks GitHub to auto-merge at that commit once they pass. | 0 when merged or auto-merge was asked; 7 while a check runs and the rules can't be read, or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
 | `--dry-run` | Prints the title and body and changes nothing. | |
-| `--follow` | Runs `--merge` until nothing waits. While GitHub checks or auto-merges the pull request, it waits a minute and runs again. Once it merges, the next run merges the default branch back (under the gate when that makes a new tree) and opens one pull request for what landed meanwhile. It stops when nothing waits, a check failed or a pull request needs review, and after four hours. One follower runs per checkout: a second one tells the first to run once more and exits, so a start that arrives twice still opens one pull request. `--json` gives each run as `runs`. | The last run's exit. |
+| `--follow` | Runs `--merge` until nothing waits. While GitHub checks or auto-merges the pull request, it waits a minute and runs again. Once it merges, the next run merges the default branch back (under the gate when that makes a new tree) and opens one pull request for what landed meanwhile. It stops when nothing waits, a check failed, a repair is pending or a run failed, and after four hours or 240 runs. Its last line, `The follower stopped:` (`--json`: `stopped` and `next`, and `failed` when a run failed), says which and what to do. Every landing starts a follower again. One follower runs per checkout: a second one tells the first to run once more and exits, so a start that arrives twice still opens one pull request. `--json` gives each run as `runs`. | The last run's exit; 1 when a run failed. |
 
 The default branch's own rules, such as reviews or a merge queue, still apply.
 `land.json` can change three promotion settings:

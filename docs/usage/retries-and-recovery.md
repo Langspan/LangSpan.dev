@@ -235,8 +235,25 @@ FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp
 A version difference, or an executable that records no version (a build from
 before this check, or not LangSpan), needs attention and makes `doctor` exit 1.
 Without a login service the fix names `kill PID` and `langspan daemon`;
-`doctor` restarts nothing itself. A coordinator that does not answer the
-`version` request runs a build older than the one asking.
+`doctor` restarts nothing itself.
+
+## Before restarting a stuck coordinator
+
+If the socket accepts connections but requests time out, pause new landings.
+Save the daemon log tail and a stack sample while the process is still stuck.
+On macOS, use `sample PID 5 -file sample.txt` with the coordinator's PID.
+Copy the last few hundred lines of `daemon.log` from the configured state
+directory. Keep both files in a private evidence directory outside it. Record
+the time, load and outstanding operations. Restarting ends every session's
+leases and loses the blocked stacks. [Incident #1247](https://github.com/Langspan/LangSpan.dev/issues/1247)
+
+If every checkout read gives `EPERM` on macOS, try reading the same path
+from Terminal. If that fails too, check Privacy & Security for the affected
+app's Files and Folders permission, including Removable Volumes. Review
+Full Disk Access if the app needs it. After restoring the required access,
+restart affected processes and verify a read at the same path. If a worker
+ended with uncommitted work, inspect its diff and adopt its lines when
+continuing its task. [Adopting an ended session](commits-in-a-shared-checkout.md)
 
 ## After a daemon restart
 

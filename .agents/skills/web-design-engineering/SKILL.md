@@ -37,7 +37,9 @@ website repository's own instructions and checks.
    fine)`, inputs at 16 px or more, numbers in `tabular-nums` where they
    change.
 5. **Break it** with long text, empty and single items, a narrow phone,
-   reduced motion and input during an animation.
+   reduced motion and input during an animation. For a draggable sheet, try
+   a slow drag, a quick flick and a grab while it closes, on a real phone
+   (DES-015).
 6. **Compare prototypes** for a real design question, and record the choice.
 7. **Review the rendered page** as before, after and why, on a phone and a
    desktop.
@@ -48,6 +50,9 @@ website repository's own instructions and checks.
 - A browser's device emulation and a real phone; the browser's performance
   panel for frame and input timing.
 - The reduced-motion setting of the operating system.
+- The [feature map](../../../docs/feature-map.md): each feature's shared name,
+  where a user meets it, and the command or browser check that shows it
+  working.
 
 For a live comparison, use the [worked interaction review](references/comparing-interactions.md).
 For anything that plays on its own, write the brief, the clock and the

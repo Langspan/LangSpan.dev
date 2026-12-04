@@ -4,6 +4,8 @@
 //! second worktree on `main`, since what is verified is what Git says about
 //! the branches and what the line journal kept of the session's writes.
 
+#[path = "main_moved/equivalent.rs"]
+mod equivalent;
 mod support;
 use serde_json::{Value, json};
 use std::{

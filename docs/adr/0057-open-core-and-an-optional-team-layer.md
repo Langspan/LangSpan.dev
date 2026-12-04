@@ -59,6 +59,14 @@ license agreement work in [issue #539](https://github.com/Langspan/LangSpan.dev/
 This record doesn't decide it. A change of license for the core would need its
 own ADR.
 
+**Amended 4 December 2026.** Name the public protocol operation each proposed team
+feature uses. Exercise the released local core without an account and preserve
+shipped operations in the release fixtures. The owner decides where a new
+capability belongs. Reopen this decision with a replacement ADR if a team feature
+needs a private operation or removes a shipped local capability.
+[ADR 0043](0043-coordination-protocol.md)
+[ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
+
 ## Consequences
 
 - A new capability is judged against these rules when it is proposed: does one

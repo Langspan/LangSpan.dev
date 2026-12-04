@@ -10,6 +10,7 @@ use langspan_core::{
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The scan failure recorded when a workspace's root or Git directory now
@@ -61,7 +62,7 @@ pub(crate) use event_reader::{Committed, EventReader};
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub use report_reader::ReportReader;
-pub(crate) use scan::bound_scan_coverage;
+pub(crate) use scan::{VerifiedBaseline, bound_scan_coverage};
 use sql::{
     COUNT_INDEXES, FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, INTENT_EVENT_INDEX,
     MOVES_INDEX, RETRACTED_INDEX,
@@ -137,7 +138,7 @@ pub struct Execution {
 
 pub struct Store {
     connection: Connection,
-    state: State,
+    state: Arc<State>,
     /// The newest snapshot's sequence: events at or below it are not
     /// replayed at start. Zero when there is none.
     snapshot_seq: u64,
@@ -358,7 +359,7 @@ impl Store {
             .ok_or("authority generation exhausted; refusing to reuse a generation")?;
         let mut store = Self {
             connection,
-            state,
+            state: Arc::new(state),
             snapshot_seq,
             wall_ms,
             compaction_pause: None,
@@ -378,6 +379,10 @@ impl Store {
         };
         store.commit(&boot_events(generation, anchor)?, None)?;
         Ok(store)
+    }
+
+    pub(crate) fn state_snapshot(&self) -> Arc<State> {
+        Arc::clone(&self.state)
     }
 
     pub fn state(&self) -> &State {
@@ -687,7 +692,7 @@ impl Store {
         snapshot: Option<(&str, &str, &str)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
-        let mut next_state = self.state.clone();
+        let mut next_state = (*self.state).clone();
         for event in events {
             apply(&mut next_state, event)?;
         }
@@ -738,7 +743,7 @@ impl Store {
             )?;
         }
         transaction.commit()?;
-        self.state = next_state;
+        self.state = Arc::new(next_state);
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);
         }

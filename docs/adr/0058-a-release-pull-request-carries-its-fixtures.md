@@ -1,6 +1,7 @@
 # ADR 0058: A release pull request carries its own fixtures
 
-**Status:** Implementation decision, 29 November 2026. Changes how
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the release PR merge criteria.
+Implementation decision, 29 November 2026. Changes how
 [issue #566](https://github.com/Langspan/LangSpan.dev/issues/566) delivers a
 release's golden stores ([ADR 0015](0015-version-tolerance.md)) and frozen
 lists; what the tests ask of each release is unchanged, and now includes the
@@ -59,6 +60,15 @@ including the current version for them.**
   merged behind `main` and its fixtures came from an older commit. A tag
   with no stores (a release pull request merged red) still gets them built
   from the tag, and `release-fixtures-pr` opens the pull request as before.
+
+**Amended 4 December 2026.** Keep the release app's version and fixtures on the
+release pull request. Its required `Linux` check must pass before merge. D4 keeps
+`Linux` required on promotion pull requests too. The after-merge comparison in
+#1188 concerns promotions only. Under the adopted landing policy, a merge-back
+that changes the `trunk` tree passes Tier 1 before push and receives Tier 2
+afterward. Revisit if release branch protection changes or a tag fails its fixture
+check after its pull request passed.
+[ADR 0054](0054-landing-gate-declared-in-the-repository.md)
 
 ## Consequences
 

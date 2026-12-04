@@ -1,4 +1,6 @@
 #![cfg(unix)]
+#[path = "support/fixture_name.rs"]
+mod fixture_name;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -110,7 +112,8 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
     ));
     let path = std::env::join_paths(paths).unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "promisor_object_child"])
+        .args(["--ignored", "--exact"])
+        .arg(fixture_name::exact(module_path!(), "promisor_object_child"))
         .env("PATH", path)
         .env("LANGSPAN_PROMISOR_TEST_ROOT", &root)
         .env("LANGSPAN_REMOTE_HELPER_MARKER", &marker)
@@ -137,6 +140,10 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
     }
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),
+        "{output:?}"
+    );
 }
 
 #[test]

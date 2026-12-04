@@ -18,6 +18,14 @@ without a command the owner ran for that purpose
 ([engineering practice](../engineering.md)); and LangSpan does not open or
 edit pull requests at all.
 
+**Amended 4 December 2026.** Keep user-authored work free of unsolicited badges
+and promotional footers. When the owner requests or enables promotion,
+`langspan promote` writes the title and body for its own pull request. The release
+workflow owns its release pull request. Revisit if another command proposes to
+append text to someone else's work.
+[ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+[ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
+
 ## Consequences
 
 Row F9 stays unbuilt in the [roadmap](../roadmap.md), with this record as the reason.

@@ -12,7 +12,8 @@ state.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): TUI-001 to TUI-006,
-UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
+ORG-009 Runtime verification, ORG-013 User-facing state charts, VER-005
+Property-based testing, UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
 DES-020, and the
 [interaction design](../../../docs/engineering-standard.md#interaction-design)
 frequency model and test matrix. Load `performance-engineering` for
@@ -59,6 +60,9 @@ in.
 - `LANGSPAN_NO_ANIMATION=1` for the still version.
 - `src/cli/live/tests.rs` and `tests/live_terminal.rs` for automated checks.
 - `ps -o %cpu` on the running process for idle CPU.
+- The [feature map](../../../docs/feature-map.md): each feature's shared name,
+  where a user meets it, and the command or browser check that shows it
+  working.
 
 For a live comparison, use the [worked interaction review](../web-design-engineering/references/comparing-interactions.md).
 
@@ -73,6 +77,10 @@ For a live comparison, use the [worked interaction review](../web-design-enginee
 ## Evidence and acceptance
 
 - Before and after captures from a real terminal, with the terminal size.
+- Before capturing a recording, wait for specific text on the screen, not
+  for a fixed time.
+- Watch a recording before attaching it. One that stops before the intended
+  frame proves nothing.
 - Keyboard-only completion of the task, Escape included, with motion on and
   off.
 - The worst-case matrix exercised, in `src/cli/live/tests.rs` where it can be

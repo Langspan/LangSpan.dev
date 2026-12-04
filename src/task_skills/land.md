@@ -11,6 +11,34 @@ the commits with the fetched target, and checks the resulting tree with the
 gate in `.langspan/land.json`. A separate `integrate check` is unnecessary.
 Read the landing result to confirm what reached the remote.
 
+In the LangSpan project, Tier 1 has 60 seconds to check the combined tree.
+GitHub runs the full Linux suite after each push to `trunk`. If a
+`trunk-red` issue opens, pause landings and promotion. Read the failing run,
+take the owner's revert through the gate, and close the issue after a green
+postsubmit on the repaired tip. Check for an outstanding promotion with
+auto-merge enabled while the line is held.
+
+Let one queue advance each batch. Pause new landings during coordinator
+recovery and inspect the queue before resuming. Save the gate log named in
+the result under a unique run name before the next batch can overwrite it.
+After fetching, use `git cherry REMOTE/BRANCH BRANCH` to find candidate
+patches still to land. A minus marks an equivalent patch on the remote.
+
+LangSpan cleans its detached gate checkout before each run, including
+ignored files. Keep reusable build output outside that checkout.
+
+If isolation required a separate worktree or build folder, its creator
+removes it after all its work has landed and the tree is clean. Keep the
+shared checkout and build cache.
+
+With `"promote": true` in `land.json`, the landing starts a background
+follower and prints its log path. The log ends with the follower's JSON,
+whose `stopped` gives the reason it stopped and `next` the next step. Your next
+landing starts the follower again. The follower merges the default branch
+back after each promotion. To do that by hand, run
+`langspan ship BRANCH --sync`; never merge it into the integration branch
+with plain Git, which can bring back content the branch removed.
+
 ## Land named branches on an explicit target
 
 1. Check the branches combined, outside your checkout: `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`

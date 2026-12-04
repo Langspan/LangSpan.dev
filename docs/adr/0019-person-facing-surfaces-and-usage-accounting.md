@@ -42,6 +42,13 @@ end of a turn, which releases that reply's open admissions as Stop does, and
 only its `error` type is kept. Detecting quota or usage from it is J11 and
 stays Not now.
 
+**Amended 4 December 2026.** Use the [feature map](../feature-map.md) for the name
+and entry point of each released view. For swarm runs, record the planned
+verification share separately from what the host measured. Keep missing usage and
+unknown purpose visible. Session totals alone cannot attribute tokens to
+verification. Revisit when a host reports usage by task or phase.
+[Engineering standard](../engineering-standard.md#organic-engineering)
+
 **Token accounting (J10), 29 November 2026.** The condition for revisiting
 J10, an accepted STRIDE review of reading transcripts, is met: the threat
 model's "Usage from a host transcript" section is that review. Decided:

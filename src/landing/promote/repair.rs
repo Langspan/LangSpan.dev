@@ -959,7 +959,7 @@ fn run_focused_check(
         ("LANGSPAN_REPAIR_PATHS", paths_val.as_path()),
     ];
     let (ran, _) = integrate::with_checkout(ctx.root, tip, Instant::now() + BUDGET, |checkout| {
-        integrate::run_command_logged(checkout, argv, limit, &file, &env).map_err(|e| e.to_string())
+        integrate::run_command_logged(checkout, argv, limit, &file, &env)
     })?;
     let passed = ran == integrate::Ran::Exited(0);
     let (diagnostic, location) = if passed {

@@ -84,6 +84,10 @@ After a yes, setup applies the install and starts the login service. The
 coordinator then runs at every login and restarts after a failure. Setup
 ends by running `langspan doctor`.
 
+The installed skill asks agents to capture verified lessons before finishing
+a task. Use your project's existing checks, tests, types and issue tracker.
+Record dated evidence for a new lesson or say why the existing defense suffices.
+
 The service runs `langspan daemon --state-dir DIR` and appends its output to
 `daemon.log` in the state directory. On Linux without a user manager, setup
 installs no service, says so, and starts the coordinator in the background

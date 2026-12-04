@@ -7,7 +7,7 @@ description: Choose Rust types, borrows, ownership and error boundaries for Lang
 
 ## Load
 
-Use [the catalog](../../../docs/engineering/catalog.md) for EXE-007 (preserve behavior) and VER-002 (independent oracle). For a particular crate or adapter, open only the relevant section of the [implementation examples](references/boundaries.md).
+Use [the catalog](../../../docs/engineering/catalog.md) for EXE-007 (preserve behavior), VER-002 (independent oracle), ORG-003 (restricted APIs) and ORG-006 (code over comments: put the fact in a name, a type or a test). For a particular crate or adapter, open only the relevant section of the [implementation examples](references/boundaries.md).
 
 ## Protect first
 

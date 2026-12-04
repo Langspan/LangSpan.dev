@@ -414,6 +414,14 @@ else a local `main`. A merged pull request reaches it once a fetch updates
 that ref. The hook reads this from Git and the line journal; the coordinator
 isn't involved.
 
+After a squash promotion or cherry-pick, the commit IDs can differ even
+when the files match. The hook skips a change if the affected paths match
+the target in your branch's `HEAD` or on the fetched integration branch
+named in `.langspan/land.json`. If your clone has no remote-tracking ref
+for that branch, the hook uses the copy LangSpan last fetched for landing.
+For a move, both paths must match on the same branch. If you land directly
+on the target, only `HEAD` counts.
+
 ### Which code counts as the session's
 
 The session's files are the ones the journal records it writing, and the ones

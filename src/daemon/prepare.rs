@@ -264,7 +264,7 @@ fn registered_binding(
     })
 }
 
-fn prepare_register(
+pub(super) fn prepare_register(
     state: &State,
     workspace_id: &str,
     root: &str,
@@ -299,8 +299,8 @@ fn prepare_register(
 /// uncommitted change, holds no write, as it alerts to none (issue #217).
 /// Only names are compared, so each call is a placeholder. Every name is
 /// kept when the rule cannot be applied, and the write is held as before.
-fn prepare_called(state: &State, session_id: &str, called: &[String]) -> Vec<String> {
-    let calls: Vec<langspan_core::CallSite> = called
+pub(super) fn called_sites(called: &[String]) -> Vec<langspan_core::CallSite> {
+    called
         .iter()
         .map(|name| langspan_core::CallSite {
             path: "called".into(),
@@ -309,12 +309,18 @@ fn prepare_called(state: &State, session_id: &str, called: &[String]) -> Vec<Str
             args: 0,
             member: false,
         })
-        .collect();
+        .collect()
+}
+
+fn prepare_called(
+    state: &State,
+    session_id: &str,
+    called: &[String],
+    standings: &langspan_core::Standings,
+) -> Vec<String> {
+    let calls = called_sites(called);
     let now = now_ms();
-    let candidates =
-        super::index_queries::standings(state, session_id, &calls, now).and_then(|standings| {
-            langspan_core::call_candidates(state, session_id, &calls, &standings, now)
-        });
+    let candidates = langspan_core::call_candidates(state, session_id, &calls, standings, now);
     match candidates {
         Ok(candidates) => called
             .iter()
@@ -325,7 +331,11 @@ fn prepare_called(state: &State, session_id: &str, called: &[String]) -> Vec<Str
     }
 }
 
-pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate::Error> {
+pub(super) fn prepare(
+    state: &State,
+    command: &Command,
+    standings: &langspan_core::Standings,
+) -> Result<Command, crate::Error> {
     match command {
         Command::SessionResume {
             session_id,
@@ -333,9 +343,6 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             ..
         } => {
             return prepare_resume(state, session_id, process);
-        }
-        Command::WorkspaceRegister { workspace_id, root } => {
-            return prepare_register(state, workspace_id, root);
         }
         Command::StatusLine { root, from_ms } => {
             return Ok(crate::status_line::resolved(root, *from_ms));
@@ -396,7 +403,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
                 "supply at most 64 versioned keys",
                 |w| prepare_key(state, session_id, &mut w.key),
             )?;
-            *called = prepare_called(state, session_id, called);
+            *called = prepare_called(state, session_id, called, standings);
         }
         Command::ReportKeys { session_id, keys } => prepare_reports(state, session_id, keys)?,
         Command::Holders {
@@ -468,6 +475,7 @@ fn prepare_resume(
                 process: process.clone(),
                 status: Alive,
             },
+            &Default::default(),
         );
     };
     let pair = [prior.process.clone(), process.clone()];

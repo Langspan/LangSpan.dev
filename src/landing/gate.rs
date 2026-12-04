@@ -18,21 +18,18 @@
 //! Its output goes to a log in the state directory, not to the caller.
 
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
+use crate::git::landing_policy::{CONFIG_LIMIT, CONFIG_PATH, File};
 use crate::integrate::{
     self, Shape,
     pick::{self, Picked},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-/// Where the repository declares its landing gate.
-const CONFIG_PATH: &str = ".langspan/land.json";
-/// The largest configuration file read.
-const CONFIG_LIMIT: usize = 64 * 1024;
 const DEFAULT_TIMEOUT_S: u64 = 1800;
 /// The landings one promotion may carry before `promote` warns (issue #740),
 /// and the most a repository may allow.
@@ -56,22 +53,6 @@ const MAX_ISSUES: usize = 16;
 const CLOSE_LIMIT: Duration = Duration::from_secs(60);
 /// The largest reflog or `git cherry` listing read for the unlanded commits.
 const UNLANDED_LIMIT: usize = 4 * 1024 * 1024;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct File {
-    version: u32,
-    onto: String,
-    remote: Option<String>,
-    gate: Vec<String>,
-    timeout_s: Option<u64>,
-    close_issue: Option<Vec<String>>,
-    max_batch: Option<usize>,
-    snapshot: Option<bool>,
-    commit_override: Option<bool>,
-    promote: Option<bool>,
-    repair_checks: Option<BTreeMap<String, Vec<String>>>,
-}
 
 /// A repository's landing gate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -105,6 +86,10 @@ pub struct Config {
     /// before retrying full promotion (issue #1044).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub repair_checks: BTreeMap<String, Vec<String>>,
+    /// The repository file, read from the integration branch, that lists
+    /// the flaky tests a landing may fail (`quarantine`, issue #1134).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<String>,
 }
 
 /// Whether `words` is a command within the bounds the configuration allows.
@@ -145,17 +130,12 @@ pub(crate) fn fixed_issues(message: &str, issues: &mut std::collections::BTreeSe
 /// Parse and bound `.langspan/land.json`. Anything unknown is refused, so a
 /// misspelt key cannot leave a gate out unnoticed.
 pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
+    config(File::parse(bytes)?)
+}
+
+fn config(file: File) -> Result<Config, crate::Error> {
     let bad = |why: String| format!("{CONFIG_PATH} {why}");
-    let file: File =
-        serde_json::from_slice(bytes).map_err(|e| bad(format!("is not valid: {e}")))?;
-    if file.version != 1 {
-        return Err(bad(format!(
-            "has version {}; this LangSpan reads version 1",
-            file.version
-        ))
-        .into());
-    }
-    let remote = file.remote.unwrap_or_else(|| "origin".into());
+    let remote = file.remote().to_owned();
     integrate::revision(&file.onto).map_err(|e| bad(format!("names onto {e}")))?;
     integrate::revision(&remote).map_err(|e| bad(format!("names remote {e}")))?;
     if file.gate.first().is_none_or(String::is_empty) {
@@ -209,6 +189,20 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
             .into());
         }
     }
+    if let Some(path) = &file.quarantine
+        && (path.is_empty()
+            || path.len() > MAX_WORD_BYTES
+            || path.starts_with('/')
+            || path.chars().any(char::is_control)
+            || path
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == ".."))
+    {
+        return Err(bad(format!(
+            "has quarantine {path:?}; give a path in the repository, such as \".langspan/quarantine.json\""
+        ))
+        .into());
+    }
     Ok(Config {
         onto: file.onto,
         remote,
@@ -220,6 +214,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
         commit_override: file.commit_override.unwrap_or(false),
         promote: file.promote.unwrap_or(false),
         repair_checks,
+        quarantine: file.quarantine,
     })
 }
 
@@ -322,21 +317,7 @@ fn close_issues(
 
 /// The configuration as committed at `revision`.
 pub(crate) fn read(root: &Path, revision: &str, deadline: Instant) -> Result<Config, crate::Error> {
-    let spec = format!("{revision}:{CONFIG_PATH}");
-    let (status, bytes) = crate::git::run_with_env(
-        root,
-        &["cat-file", "blob", &spec],
-        &[],
-        deadline,
-        CONFIG_LIMIT,
-    )?;
-    if !status.success() {
-        return Err(format!(
-            "{revision} has no {CONFIG_PATH}, which names the integration branch and its gate (ADR 0054); nothing was landed"
-        )
-        .into());
-    }
-    parse(&bytes)
+    config(File::read(root, revision, deadline)?)
 }
 
 /// A gated landing's result, with what it ran.
@@ -761,6 +742,7 @@ mod tests {
                 commit_override: false,
                 promote: false,
                 repair_checks: BTreeMap::new(),
+                quarantine: None,
             }
         );
         let config = parse(
@@ -878,6 +860,32 @@ mod tests {
             r#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"Linux\n": ["make"]}}"#,
         ] {
             assert!(error(bad).contains("repair_checks"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_quarantine_names_a_path_inside_the_repository() {
+        let config = parse(
+            br#"{"version": 1, "onto": "trunk", "gate": ["make"], "quarantine": ".langspan/quarantine.json"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config.quarantine.as_deref(),
+            Some(".langspan/quarantine.json")
+        );
+        for bad in [
+            "",
+            "/etc/q.json",
+            "../q.json",
+            "a//q.json",
+            "a/./q.json",
+            "q\n.json",
+        ] {
+            let text = format!(
+                r#"{{"version": 1, "onto": "trunk", "gate": ["make"], "quarantine": {}}}"#,
+                serde_json::to_string(bad).unwrap()
+            );
+            assert!(error(&text).contains("has quarantine"), "{bad:?}");
         }
     }
 }

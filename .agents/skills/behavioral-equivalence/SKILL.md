@@ -32,13 +32,19 @@ Independent verification and REV-008 Human accountability.
    schedules.
 3. **Compare** externally meaningful behavior: output, exit codes, errors,
    side effects, stored data and refusals. Normalize only fields the contract
-   allows to vary, such as timestamps.
+   allows to vary, such as timestamps. Compare the reference with itself
+   first: what differs there is noise, and each ignored field needs a reason.
+   A shadow path must not repeat an external effect, such as a charge or a
+   push.
 4. **Classify every divergence:** a defect in the candidate, an intended
    change, unsupported input or unknown. Keep refused cases; they are not
    passes.
 5. **Guard against shared faults.** Name the code the reference and the
    candidate share, and add an independent specification, an invariant or a
-   third implementation.
+   third implementation. Keep one case whose expected value comes from the
+   source record, and swap two valid IDs to check the comparison fails:
+   well-formed data that two consumers agree on can still describe the wrong
+   record.
 6. **Fuzz** where the input space is large (`fuzz/README.md`), and keep
    minimized counterexamples.
 7. **Mutate** meaningful parts of the candidate and inspect surviving

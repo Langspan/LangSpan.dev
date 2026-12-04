@@ -161,6 +161,10 @@ Work on `trunk` in the shared checkout. Commit your lines with
 the push turn, checks the combined tree with `sh scripts/land-gate.sh`
 and pushes that tree to `origin/trunk` when the gate passes.
 
+Run `python3 -I -B scripts/ratchets.py --check .` in the shared checkout
+while workers' changes are still uncommitted. Send each failure to the
+worker editing those lines. The landing gate still checks the combined tree.
+
 `langspan promote` opens or updates the one promotion pull request to
 `main`. This repository enables snapshots and starts `langspan promote
 --follow` after landing, so new landings can continue while the queue
@@ -314,6 +318,9 @@ the event (`LANGSPAN_CHECK_LANE`):
   job of its own in every lane (`Linux lint`; `check.sh`'s `lint` lane)
   that starts beside the build job, which skips it
   (`LANGSPAN_CHECK_LINT=false`), so the test build doesn't wait for clippy.
+- **Each push to `trunk`** runs the full lane on Linux, including docs-only
+  pushes. A failure opens or updates a `trunk-red` issue. Hold promotion
+  until the owner lands the revert and the repaired tip passes.
 - **The full lane: a merge-queue commit, a push to `main`, the nightly run
   and a manual run.** On Linux and macOS side by side: everything in the
   fast lane, every other test (the `ci` profile, which leaves none out),
@@ -565,6 +572,19 @@ request. Return a typed error instead, as `client::ClientError` and
 production `fn` signatures with a `workspace_id: &str` or `session_id: &str`
 parameter. Only a crate with a row is measured; today that is
 `langspan-core`. Take `&WorkspaceId` or `&SessionId` instead (issue #370).
+
+`scripts/ratchets/comments.tsv` caps comment lines in every tracked Rust,
+JavaScript, TypeScript, Python and shell file, tests included, with one row
+per kind: `rs`, `rs-doc` (`///`, `//!` and their block forms), `js`, `mjs`,
+`ts`, `py` and `sh` ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)).
+Fixtures, fuzz corpora, vendored code and `docs/evidence/` don't count, and
+neither do `// SAFETY:` comments, shebangs, SPDX lines or tool directives
+that give a reason, such as `# shellcheck disable=SC2086 # reason`,
+`// eslint-disable-next-line RULE -- reason`, `# noqa: E402  reason` and
+`# type: ignore[code]`. Text in a string literal isn't a comment. A failure
+names the new lines, uncommitted ones first, and says how to put the
+comment's content into code. When a count falls, run
+`python3 -I -B scripts/ratchets.py --tighten scripts/ratchets/comments.tsv`.
 
 The test files have one number of their own, checked by the same test in
 Rust rather than by the script: how many files under `tests/`, outside

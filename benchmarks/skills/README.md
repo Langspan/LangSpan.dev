@@ -49,6 +49,11 @@ code with your privileges, so evaluate only revisions you trust.
 
 ## Results
 
+On 4 December 2026, Claude Code 2.1.337 ran trigger case T25 once per
+revision. On `origin/main` (`9927ef9d`) it loaded regression-elimination.
+On `30b1d358` it loaded compounding, at which point the runner stopped.
+This pair measures discovery only. [T25 run records](results/2026-12-04/compounding.jsonl)
+
 The December 3 study records 48 trigger attempts and six behavior attempts per revision.
 Both revisions satisfied all conduct checks other than skill loading in 3 of 6 behavior
 attempts. The older runner did not record host exit status or require a successful terminal

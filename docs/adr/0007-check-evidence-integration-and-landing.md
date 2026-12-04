@@ -1,6 +1,7 @@
 # ADR 0007: Check evidence, combined checks and landing
 
-**Status:** Implementation decision for the owner-directed coordination work,
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the disposable gate checkout and overflow/restart behavior.
+Implementation decision for the owner-directed coordination work,
 24 November 2026; push turn, retries and MCP tools added the same day; the
 landing queue, conflict hunks, followed renames and the merge-versus-rebase and
 attempt-count decisions added 24 November 2026; identifier renames, opt-in
@@ -376,6 +377,14 @@ rounds of review on PR #576), and Git already has the answer:
   that look alike there. A push naming no remote, to a URL another remote
   shares once logins are left out, is refused and says to name the remote, as
   is a named URL that two remotes match.
+
+**Amended 4 December 2026.** The routing example below describes the general
+product. In this repository, feature commits land on `trunk`. Tier 1 checks the
+exact combined tree under the push turn. Tier 2 runs the full suite on that tree
+before promotion to `main`. Bind each result to the tree, verifier, platform and
+policy used. Revisit if either stage accepts a result from another tree or policy.
+[ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+[Fast landing plan](../plans/fast-landing-gate.md)
 
 A routed push is refused, on every attempt, with the exact command:
 `langspan --state-dir DIR land WORKSPACE --onto MAIN --name CHECK BRANCH --apply --rebase --check-again -- TEST_COMMAND`.

@@ -618,7 +618,7 @@ impl McpAdapter {
                 let report = crate::commit::commit_mine(
                     &state_dir,
                     &root,
-                    &args.session_id,
+                    (&args.session_id, "mcp"),
                     &args.message,
                     &args.paths,
                 )?;

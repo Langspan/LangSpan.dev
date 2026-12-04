@@ -96,17 +96,17 @@ fn section(
         "diff",
         "--no-ext-diff",
         "--no-renames",
+        "--ignore-submodules=none",
         "--name-only",
         "-z",
         &base,
         "HEAD",
-    ])
-    .unwrap_or_default();
+    ]);
     let journaled = entries.iter().filter(|e| is_own(session_id, &e.session_id));
     let mut own: Vec<&str> = Vec::new();
     for path in journaled
         .map(|e| e.path.as_str())
-        .chain(committed.split('\0'))
+        .chain(committed.as_deref().unwrap_or_default().split('\0'))
     {
         if !path.is_empty() && !own.contains(&path) && own.len() < MAX_FILES {
             own.push(path);
@@ -139,7 +139,7 @@ fn section(
             })
     };
     let told = read_told(state_dir);
-    let mut found: Vec<(String, String)> = Vec::new();
+    let mut pending = Vec::new();
     for path in own {
         let Some((old, to, added)) = changes.iter().find(|(old, _, _)| old == path) else {
             continue;
@@ -169,7 +169,22 @@ fn section(
                 })
             }
         };
-        let range = format!("{base}..{tip}");
+        if !items.is_empty() {
+            pending.push((old.as_str(), items));
+        }
+    }
+    if committed.as_deref() != Some("") {
+        retain_differences(&mut pending, &git, "HEAD", &tip);
+    }
+    if !pending.is_empty()
+        && let Ok(policy) = crate::git::landing_policy::File::read(root, "HEAD", deadline)
+        && let Some(integration) = integration_ref(&git, &policy, &name)
+    {
+        retain_differences(&mut pending, &git, &integration, &tip);
+    }
+    let mut found = Vec::new();
+    let range = format!("{base}..{tip}");
+    for (old, items) in pending {
         let commit = git(&["log", "-1", "--format=%h", &range, "--", old]).unwrap_or_default();
         for item in items {
             let key = digest(format!("{session_id}\0{old}\0{item:?}").as_bytes());
@@ -184,6 +199,75 @@ fn section(
         return None;
     }
     render(&clean(&name, NAME_LIMIT), found, room)
+}
+
+fn integration_ref(
+    git: &impl Fn(&[&str]) -> Option<String>,
+    policy: &crate::git::landing_policy::File,
+    target: &str,
+) -> Option<String> {
+    let branch = format!("{}/{}", policy.remote(), policy.onto);
+    if branch == target || (policy.remote() == "origin" && policy.onto == target) {
+        return None;
+    }
+    let tracking = format!("refs/remotes/{branch}");
+    git(&["check-ref-format", &tracking])?;
+    match git(&["rev-parse", "--verify", "--abbrev-ref", &tracking]) {
+        Some(name) => (name != target).then_some(tracking),
+        None => Some(format!("refs/langspan/land/{branch}")),
+    }
+}
+
+impl Item {
+    fn destination(&self) -> Option<&str> {
+        match self {
+            Self::FileMoved(path, _) | Self::MovedTo(_, path, _) => Some(path),
+            _ => None,
+        }
+    }
+}
+
+fn retain_differences(
+    pending: &mut Vec<(&str, Vec<Item>)>,
+    git: &impl Fn(&[&str]) -> Option<String>,
+    branch: &str,
+    tip: &str,
+) {
+    if pending.is_empty() {
+        return;
+    }
+    let paths: std::collections::BTreeSet<_> = pending
+        .iter()
+        .flat_map(|(path, items)| {
+            std::iter::once(*path).chain(items.iter().filter_map(Item::destination))
+        })
+        .collect();
+    let mut args = vec![
+        "--literal-pathspecs",
+        "diff",
+        "--no-ext-diff",
+        "--no-renames",
+        "--ignore-submodules=none",
+        "--name-status",
+        "-z",
+        branch,
+        tip,
+        "--",
+    ];
+    args.extend(paths);
+    let Some(diff) = git(&args) else { return };
+    let changed = name_status(&diff);
+    let differs = |path: &str| {
+        changed
+            .iter()
+            .any(|(name, _, _)| Path::new(name).starts_with(path))
+    };
+    pending.retain_mut(|(path, items)| {
+        if !differs(path) {
+            items.retain(|item| item.destination().is_some_and(differs));
+        }
+        !items.is_empty()
+    });
 }
 
 /// The preferred target and its merge base when upstream has work HEAD lacks.

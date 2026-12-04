@@ -1,6 +1,7 @@
 # ADR 0046: The shared checkout is the default mode
 
-**Status:** Owner decision, 28 November 2026
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the default-branch landing recipe here.
+Owner decision, 28 November 2026
 ([epic #682](https://github.com/Langspan/LangSpan.dev/issues/682)). Builds on
 [ADR 0026](0026-commit-guard-and-commit-mine.md) (`commit --mine` and the
 commit guard) and [ADR 0007](0007-check-evidence-integration-and-landing.md)
@@ -71,6 +72,23 @@ changed signature. This doesn't meet the condition for revisiting below.
 The [run at 10 agents](../evidence/k1-shared-checkout-n10/README.md) (5 seeds)
 failed one of 15 `shared` combined builds and none of 15 with LangSpan; it is
 also below 16 agents.
+
+**Amended 4 December 2026.** Use a shared checkout by default on verified host
+paths. The hook can hold a recognized formatter. List the commands and hosts
+covered, and warn about branch and index operations a hook cannot mediate. Before
+claiming protection for an operation that can discard live peer changes, require a
+hook check and a regression case. A stale refusal asks for a reread. A retry can
+proceed without an observed read. The first whole-file replacement of an existing
+file can get one refusal even without a recorded base.
+[ADR 0011](0011-shell-writes.md)
+[ADR 0022](0022-a-conflicted-file-is-refused-once.md)
+
+Use Ship and catch up for a pull request branch. Use a worktree when the required
+host path lacks verified coverage. Cursor CLI has evidence for specific events.
+Revisit if a warned command loses peer work, a host gains coverage, or measured
+repair cost changes the checkout choice.
+[Ship and catch up](../feature-map.md#ship-and-catch-up)
+[ADR 0032](0032-cursor-adapter.md)
 
 ## Decision
 

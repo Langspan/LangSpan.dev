@@ -14,7 +14,8 @@ green.
 From the [catalog](../../../docs/engineering/catalog.md): VER-001 Vacuous
 truth, VER-002 Independent test oracle, VER-006 Mutation testing, VER-007
 Test integrity, VER-008 Oracle independence, VER-011 Protected acceptance
-criteria and REV-005 Evidence-bound verification.
+criteria, VER-012 Lossless failure summary, REV-005 Evidence-bound
+verification and ORG-011 Executable knowledge.
 
 To decide whether a rule or skill itself still helps, see
 [test guidance by ablation](references/guidance-ablation.md).
@@ -49,6 +50,13 @@ To decide whether a rule or skill itself still helps, see
    passes now. "The agent finished" needs the diff, not the agent's report.
 6. **Bind the result to the tree.** Record the commit, the command, the
    environment and the counts. A result from another commit doesn't count.
+7. **Check a shortened result against the full one** (VER-012). A summary,
+   a hook's trimmed output or a compacted session keeps the exit status, the
+   counts and every distinct failure, or it isn't evidence. Run `counts` on
+   the full log, not the summary.
+8. **For a replayed check,** such as a saved browser or terminal path,
+   assert the visible outcome after the replay, and record whether the
+   saved steps matched or an agent chose new ones.
 
 ## Tools
 
@@ -56,6 +64,9 @@ To decide whether a rule or skill itself still helps, see
 - `python3 -I -B scripts/test-integrity.py diff [--base REV]`.
 - `cargo mutants`, if installed, or a hand-made mutation in a scratch copy.
 - `gh run view RUN --log` for a CI run's shard summaries.
+- The [feature map](../../../docs/feature-map.md): each feature's shared name,
+  where a user meets it, and the command or browser check that shows it
+  working.
 
 ## Examples
 
@@ -65,6 +76,11 @@ To decide whether a rule or skill itself still helps, see
 - Good: a pull request changes an expected exit code from 1 to 0. The review
   asks for the contract change and its approval before accepting it.
 - Bad: "all tests passed" with logging turned off and no count.
+- Good: a hook shrinks a 301-test run to 293 tokens and keeps the failing
+  test, its error and the summary line.
+- Good: for the same 100 sessions, report both that 63 finished and passed
+  within the time limit and that 94 had saved a working result. They answer
+  different questions.
 
 ## Evidence and acceptance
 
@@ -83,3 +99,5 @@ To decide whether a rule or skill itself still helps, see
 - Treating a green badge as evidence.
 - Accepting a changed expected value because "the new output is correct".
 - Comparing two implementations that share the faulty checker.
+- A summary that keeps the first and last lines and drops the failure in
+  the middle.

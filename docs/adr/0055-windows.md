@@ -83,6 +83,14 @@ serves the socket (added with slice (c); `tokio` was already a dependency of
 - Its tests are real. They create pipes, files and directories, read their
   security descriptors back, and start child processes.
 
+**Amended 4 December 2026.** Place a `// SAFETY:` comment directly before each
+unsafe block and explain why the Win32 call is sound. Include the Windows target
+in `cargo deny` whenever `Cargo.lock` or `deny.toml` changes and in the daily
+policy run. Revisit if a raw Win32 call escapes this crate or the policy run
+misses a Windows dependency.
+[ADR 0064](0064-block-code-comments-in-favor-of-checks.md)
+[ADR 0061](0061-land-gate-matches-ci-full-lane.md)
+
 ### The other four causes
 
 - **Clock.** `QueryInterruptTime` counts since boot and includes sleep and

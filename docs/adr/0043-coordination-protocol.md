@@ -13,6 +13,14 @@ is built. It builds on the wire protocol of
 on row J9 of [ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md)
 (see [the audit log](#the-audit-log)).
 
+**Amended 4 December 2026.** Parts of protocol 1 have shipped. The released slices
+include the envelope, scenario vectors, conformance command, opt-in loopback
+WebSocket, chain verification and event replay. Each remaining migration needs
+evidence of its own. Revisit when a conforming client and coordinator disagree on
+a vector or a new transport changes the trust boundary.
+[Protocol and conformance](../feature-map.md#protocol-and-conformance)
+[Event log](../feature-map.md#event-log)
+
 ## Context
 
 LangSpan already speaks a protocol. It is the reference implementation's

@@ -45,40 +45,49 @@ fn every_command_the_skill_names_is_in_the_help() {
     commands.extend(langspan::task_skills::commands());
     assert!(commands.len() >= 4, "{commands:?}");
     for command in commands {
-        let words: Vec<&str> = command.split_whitespace().skip(1).collect();
-        let name: Vec<&str> = words
-            .iter()
-            .take_while(|word| word.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
-            .copied()
-            .collect();
-        assert!(!name.is_empty(), "{command}");
-        let usage = format!("  {}", name.join(" "));
-        // The usage entry: its first line and the indented lines after it,
-        // up to the next command.
-        let entry: String = help
-            .lines()
-            .skip_while(|line| {
-                !(line.starts_with(&usage) && line[usage.len()..].starts_with([' ', '\n'])
-                    || *line == usage)
-            })
-            .enumerate()
-            .take_while(|(index, line)| *index == 0 || line.starts_with("    "))
-            .map(|(_, line)| format!("{line}\n"))
-            .collect();
         assert!(
-            !entry.is_empty(),
-            "the skill names `{command}`, not in the help"
+            help_has_command(&help, command),
+            "no help entry documents the skill command `{command}` with all its options"
         );
-        for option in words
-            .iter()
-            .filter(|word| word.starts_with('-') && **word != "--")
-        {
-            assert!(
-                entry.contains(option),
-                "the skill gives `{command}` the option {option}, not in its usage:\n{entry}"
-            );
-        }
     }
+}
+
+fn help_has_command(help: &str, command: &str) -> bool {
+    let words = command.split_whitespace().skip(1);
+    let name: Vec<&str> = words
+        .clone()
+        .take_while(|word| word.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
+        .collect();
+    assert!(!name.is_empty(), "{command}");
+    let usage = format!("  {}", name.join(" "));
+    let options = words.filter(|word| word.starts_with('-') && *word != "--");
+    let lines: Vec<_> = help.lines().collect();
+    lines
+        .chunk_by(|_, line| line.starts_with("    "))
+        .any(|entry| {
+            let matches_command = entry[0]
+                .strip_prefix(&usage)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
+            let tokens = entry.iter().flat_map(|line| {
+                line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            });
+            matches_command
+                && options
+                    .clone()
+                    .all(|option| tokens.clone().any(|token| token == option))
+        })
+}
+
+#[test]
+fn all_skill_options_must_appear_in_one_help_entry() {
+    let help = "  ship BRANCH --first\n  ship BRANCH\n       [--sync]\n  ship-log --verbose";
+    assert!(help_has_command(help, "langspan ship BRANCH --sync"));
+    assert!(!help_has_command(
+        help,
+        "langspan ship BRANCH --first --sync"
+    ));
+    assert!(!help_has_command(help, "langspan ship BRANCH --syn"));
+    assert!(!help_has_command(help, "langspan ship BRANCH --verbose"));
 }
 
 #[test]

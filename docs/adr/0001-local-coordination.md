@@ -66,6 +66,13 @@ in this slice.
 No installed security control is changed to fail open. A later vendor adapter
 must document its host's failure and permission behavior before claiming coverage.
 
+**Amended 4 December 2026.** Pair the core decision tests with a bounded model of
+lease expiry, duplicate requests and restart. A replayed grant records an earlier
+decision. A new write still needs a valid lease. Publish the bounds and a broken
+expiry rule that produces a counterexample. Revisit if replay or expiry can
+authorize a new operation.
+[Existing receipt model](../evidence/hot-path/model/HookReceipts.tla)
+
 ## Consequences and limits
 
 This slice can be run and tested on Linux with two logical sessions and through

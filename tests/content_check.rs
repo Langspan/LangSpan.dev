@@ -6,6 +6,8 @@
 //! The script runs with python3 on a real temporary tree, since what it
 //! reads is the file system's own links.
 
+mod support;
+
 use std::{
     fs,
     os::unix::fs::symlink,
@@ -73,4 +75,27 @@ fn links_to_absolute_paths_fail_whether_file_or_directory() {
         hits.iter().any(|l| l.starts_with("file-link: ")),
         "{stdout}"
     );
+}
+
+#[test]
+fn the_landing_checks_committed_files_while_cargo_builds_beside_them() {
+    let t = tree("landing");
+    support::git(&t.0, &["init", "-q"]);
+    support::git(&t.0, &["add", "LICENSE", "docs", "relative"]);
+    support::git(&t.0, &["commit", "-qm", "candidate"]);
+    symlink(t.0.join("docs"), t.0.join("build-output")).unwrap();
+    let committed = || {
+        Command::new("python3")
+            .args(["-I", "-B", "scripts/content-check.py", "--committed"])
+            .arg(&t.0)
+            .output()
+            .unwrap()
+    };
+    assert!(!check(&t.0).status.success());
+    assert!(committed().status.success());
+    support::git(&t.0, &["add", "build-output"]);
+    support::git(&t.0, &["commit", "-qm", "track the absolute link"]);
+    let output = committed();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("build-output: symbolic link"));
 }

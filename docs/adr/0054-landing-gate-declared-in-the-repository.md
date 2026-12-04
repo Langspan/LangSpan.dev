@@ -1,11 +1,22 @@
 # ADR 0054: The landing gate is declared in the repository
 
-**Status:** Implementation decision, 28 November 2026
+**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the gate, log retention, red hold, promotion and merge-back clauses here.
+Implementation decision, 28 November 2026
 ([issue #725](https://github.com/Langspan/LangSpan.dev/issues/725), part of
 [issue #682](https://github.com/Langspan/LangSpan.dev/issues/682)). Builds on
 [ADR 0007](0007-check-evidence-integration-and-landing.md) (checks bound to
 exact trees, the push turn) and
 [ADR 0046](0046-shared-checkout-by-default.md) (the shared checkout).
+
+**Amendment (4 December 2026, owner P0,
+[issue #1184](https://github.com/Langspan/LangSpan.dev/issues/1184)).**
+The repository declares a 60-second Tier 1 on the exact combined tree.
+This supersedes the requirement below to run every CI check and the full
+suite under the push turn. A failed Tier 1 step or timeout refuses the
+push. Every trunk push runs Tier 2 on GitHub. A red issue holds the line
+for an owner-directed revert through the same gate. Promotion pull
+requests require the full suite. The budget and measurements are in
+[ADR 0061](0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit).
 
 ## Context
 
@@ -53,6 +64,16 @@ under the gate the repository declares in `.langspan/land.json`.**
 - **Strict.** Only a passing gate lands. A test that fails on the branch
   already fails the landing too; nothing compares against the branch's own
   result.
+
+**Amended 4 December 2026.** Under D1 and #1153, read the gate script itself,
+selection rules, quarantine list and full verifier command from the fetched
+integration base. Run that policy against the candidate. A policy change first
+governs the next landing. A selected failure holds the push even if the base also
+fails. The cached full result for the exact base helps diagnose it (#1180). Under
+D5 a named flaky test can stop blocking Tier 1 only while its issue is open, for
+at most 14 days. Keep the failure visible and run and report the test in Tier 2.
+[ADR 0061](0061-land-gate-matches-ci-full-lane.md)
+
 - **Fail closed.** Without the coordinator there is no push turn and no
   landing. A checkout that is not a registered workspace is refused.
 - **The real error first.** The gate's output goes to
@@ -73,6 +94,10 @@ under the gate the repository declares in `.langspan/land.json`.**
 
 ## Consequences
 
+The script-origin and full-lane bullets below describe the November gate.
+The 4 December decision moves script selection to the fetched base and full
+verification to the promotion boundary.
+
 - The commands agents run to land are the ones the repository reviewed.
   A commit can still change the script the gate runs, as it can change any
   code CI runs: the gate guards against mistakes, not against a hostile
@@ -80,19 +105,15 @@ under the gate the repository declares in `.langspan/land.json`.**
 - The first `.langspan/land.json` of a repository reaches its integration
   branch by another route (a pull request or `ship`), because landing reads
   the gate from that branch.
-- A fresh checkout per gate run rebuilds what the gate builds. A repository
-  shares build output through its own settings, such as `CARGO_TARGET_DIR`
-  in the caller's environment, which the gate inherits.
-- This repository's gate, `scripts/land-gate.sh`, runs every check its CI
-  runs on a pull request as the workflow writes it, or lists why not, and
-  `tests/land_gate_ci.rs` fails when a workflow gains one it lacks. It runs
-  CI's full lane the way CI runs it
-  ([ADR 0061](0061-land-gate-matches-ci-full-lane.md)): `LANGSPAN_CHECK_LANE=build`
-  once, then parallel `shard` jobs with `time:K/6` and
-  `LANGSPAN_BENCH_DRY_RUNS=skip`, with a failed test tried twice more as
-  CI's full lane does. It is not only the fast lane a pull request gets: on
-  28 and 29 November 2026 tests only the full lane runs got past a
-  fast-lane gate and blocked every merge into `main`.
+- Landings reuse a detached checkout for the same workspace and target.
+  Git restores the candidate and removes untracked and ignored files before
+  the gate runs. Unchanged sources keep their modification times. A
+  repository can keep build output outside this checkout through its own
+  settings, such as `CARGO_TARGET_DIR` in the caller's environment.
+  [Issue #1181](https://github.com/Langspan/LangSpan.dev/issues/1181)
+- The 1 December gate ran the full CI build and six shards locally after
+  full-only failures escaped in November. The 4 December amendment moves
+  that coverage to trunk postsubmit and promotion.
 - **Closing what landed.** An integration branch is often not the default
   branch, where a host closes an issue on `Fixes #N`. An optional
   `close_issue` command, read and bounded like the gate and required to
@@ -160,6 +181,18 @@ repository asks for snapshots (below).**
   which waits on the same required checks, decides when; a run then exits 0
   and nobody has to run it again (1 December 2026). When the rules can't be
   read, a running check exits 7 and nothing is asked.
+
+**Amended 4 December 2026.** For this repository, opening or merging a promotion
+requires a full Tier 2 pass for the recorded `trunk` or snapshot tree. Verify the
+head again at merge, including for automatic promotion. A skipped, neutral,
+partial or wrong-tree result cannot supply that pass. Keep required reviews and
+GitHub checks on the matched head. D4 keeps `Linux` required before merge. For
+each otherwise eligible promotion, record when it could have merged without
+`Linux` and whether the later Linux result disagreed. Revisit only if the observed
+wait is material and Linux-only failures fit an owner-set budget for a narrow,
+reversible class of change.
+[Owner decision on #1188](https://github.com/Langspan/LangSpan.dev/issues/1188#issuecomment-7416155362)
+
 - **Through the owner's `gh`.** As for the Value view and `close_issue`,
   LangSpan keeps no GitHub credential. `--dry-run` prints the title and body
   and changes nothing.
@@ -194,6 +227,15 @@ part of #738).
 **While the integration branch is red, `langspan land` holds every commit
 that doesn't declare it fixes the failure. The hold lifts when a promotion
 passes.**
+
+**Amended 4 December 2026.** Under D1, a failed Tier 2 run stops ordinary landings
+even before a promotion exists. Recheck the hold after acquiring the turn. Bisect
+from the last full green with selection off. Push a new commit reverting the
+breaking landing through the turn and Tier 1. Require a passing full result on the
+repaired tree to clear that failure. An older green promotion, interrupted
+verifier or fix trailer cannot clear it. Revisit if a red tree admits ordinary
+work, an omitted test reaches `main`, or a landing can narrow its own checks.
+[Tiered verifier](https://github.com/Langspan/LangSpan.dev/issues/1184)
 
 - **Red and green.** When `promote` reads the pull request at the
   integration branch's fetched head and a check on it failed, or every one
@@ -287,6 +329,11 @@ when it fails, nothing is pushed and `promote` reports `gate_failed` with the
 gate's log. A merge that keeps the integration branch's tree, as merging back
 a snapshot promotion does, already passed that gate and is pushed without it.
 
+**Amended 4 December 2026.** A merge-back that changes the tree takes the push
+turn and passes Tier 1 before push. Run Tier 2 afterward. An identical tree can
+reuse its applicable tree-bound evidence. Recheck evidence that depends on
+history, platform or policy when those inputs change.
+
 ### Pull requests to main and merge-back reporting
 
 3 December 2026. Feature pull requests went straight to `main`, bypassing
@@ -304,3 +351,10 @@ releases. Giving CI a writer for `trunk` and access to the landing push
 turn and gate requires a separate owner decision. The promotion follower
 continues to merge back under the push turn. The manual sync command is
 `langspan ship trunk --sync`.
+
+**Amended 4 December 2026.** Keep the owner's decision against a CI rule on the
+source branch of every pull request. Check the recorded `trunk` or snapshot tree
+when promoting. On a push to `main`, report a feature change that bypassed
+`trunk`, identify its tree and link the remedy. Exclude the authorized release
+workflow. This report detects an out-of-band merge after it happens. Reopen the
+branch-protection choice with the owner if a feature bypass recurs.

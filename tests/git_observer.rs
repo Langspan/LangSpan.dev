@@ -11,6 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "support/fixture_name.rs"]
+mod fixture_name;
 mod support;
 
 use support::git;
@@ -787,7 +789,8 @@ fn a_stalled_git_process_uses_the_callers_deadline() {
     fs::write(&fake_git, "#!/bin/sh\nexec /bin/sleep 10\n").unwrap();
     fs::set_permissions(&fake_git, fs::Permissions::from_mode(0o700)).unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "stalled_git_child"])
+        .args(["--ignored", "--exact"])
+        .arg(fixture_name::exact(module_path!(), "stalled_git_child"))
         .env("LANGSPAN_OBSERVER_TEST_ROOT", &repo.root)
         .env("PATH", &bin)
         .stdin(Stdio::null())
@@ -809,6 +812,10 @@ fn a_stalled_git_process_uses_the_callers_deadline() {
     }
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),
+        "{output:?}"
+    );
 }
 
 #[test]

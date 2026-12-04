@@ -29,7 +29,7 @@
   --muted: #66655e; --line: #dcdad2; --white: #fffefa;
   --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
   --sans: Inter, "Helvetica Neue", Arial, sans-serif;
-  --action-ease: cubic-bezier(.2, 0, 0, 1);
+  --action-ease: cubic-bezier(0.23, 1, 0.32, 1);
   --surface: var(--paper); --raised: var(--white); --sunken: #eae8e1; --panel: #f8f7f3;
   --text: var(--ink); --text-muted: var(--muted); --rule: var(--line); --rule-strong: #cfcdc5;
   --accent-text: var(--coral-ink); --accent-tint: #f6eee6; --hover: #efede7;
@@ -78,7 +78,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhe
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 36px; padding: 6px 14px; font-size: 13px; line-height: 1.4; font-weight: 650;
   border-radius: 7px; border: 1px solid var(--rule-strong); background: transparent;
-  transition: background-color 150ms ease-out, border-color 150ms ease-out; white-space: nowrap; }
+  transition: background-color 150ms var(--action-ease), border-color 150ms var(--action-ease); white-space: nowrap; }
 .button:hover { background: var(--raised); border-color: var(--rule-hover); }
 .button:active { background: var(--pressed); }
 .button[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
@@ -218,7 +218,7 @@ input.control { min-width: 0; width: 190px; }
 .mark-recent { color: var(--text-muted); font-weight: 500; }
 .mark-extra { font-size: 11px; color: var(--text-muted); font-weight: 600; margin-left: 2px; }
 /* A mark that the coordinator newly reports rings once; nothing else moves. */
-.is-new { animation: ls-arrive 600ms var(--action-ease); }
+.is-new { animation: ls-arrive 280ms var(--action-ease); }
 @keyframes ls-arrive { from { box-shadow: 0 0 0 3px var(--coral); } to { box-shadow: 0 0 0 0 transparent; } }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 16px; border-top: 1px solid var(--rule); }
 .legend .mark { font-weight: 500; }
@@ -403,7 +403,7 @@ details.counts { margin-top: 18px; }
         <span class="live-agents"><i aria-hidden="true"></i><span id="live-agents">0 agents active</span></span>
       </div>
       <div class="live-tools" role="group" aria-label="Camera" data-camera hidden>
-        <button type="button" aria-label="Zoom in" data-cam="in"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button><button type="button" aria-label="Zoom out" data-cam="out"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9"/></svg></button><button type="button" aria-label="Fit all work" data-cam="fit">Fit</button><button type="button" aria-label="Follow the newest work" aria-pressed="true" data-cam="follow">Follow newest</button>
+        <button type="button" class="live-pause" aria-label="Pause the view" data-hero-play>Pause</button><button type="button" aria-label="Zoom in" data-cam="in"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button><button type="button" aria-label="Zoom out" data-cam="out"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9"/></svg></button><button type="button" aria-label="Fit all work" data-cam="fit">Fit</button><button type="button" aria-label="Follow the newest work" aria-pressed="true" data-cam="follow">Follow newest</button>
       </div>
       <div class="live-main">
         <div class="live-canvas" data-canvas tabindex="0" role="group" aria-label="Agent activity. Arrow keys pan, plus and minus zoom, 0 fits all work, L follows the newest work. With the canvas focused, the wheel scrolls the lanes.">

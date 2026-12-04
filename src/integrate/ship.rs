@@ -170,8 +170,13 @@ pub fn ship(
     push(root, remote, branch, tip, onto, (!exists, count), deadline)
 }
 
-/// Merge the remote's default branch into its `branch` and push the merge.
-pub fn sync(root: &Path, remote: &str, branch: &str) -> Result<Shipped, crate::Error> {
+/// Merge the remote's default branch into `branch`, from `base` if given; push.
+pub fn sync(
+    root: &Path,
+    remote: &str,
+    branch: &str,
+    base: Option<&str>,
+) -> Result<Shipped, crate::Error> {
     let deadline = Instant::now() + BUDGET;
     let main = target(root, remote, branch, deadline)?;
     if super::remote_branch_tip(root, remote, branch, deadline)?.is_none() {
@@ -189,7 +194,7 @@ pub fn sync(root: &Path, remote: &str, branch: &str) -> Result<Shipped, crate::E
             onto,
         });
     }
-    let tree = match merge_tree(root, &head, &theirs, None, deadline)? {
+    let tree = match merge_tree(root, &head, &theirs, base, deadline)? {
         Merge::Clean(tree) => tree,
         Merge::Conflict { paths, .. } => {
             return Ok(Shipped::Conflict {

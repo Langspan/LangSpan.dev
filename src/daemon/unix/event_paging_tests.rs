@@ -56,7 +56,7 @@ fn a_client_pages_past_events_it_cannot_read() {
                 Request::new(format!("page-{pages}"), Command::Events { after, limit: 2 })
                     .with_version(version);
             request.capabilities = named.clone();
-            let response = answer(&mut store, None, &directory, request);
+            let response = answer(&mut store, None, &directory, request, Inputs::None);
             let wire = protocol::encode_with(granted, named.as_deref(), &response).unwrap();
             let page: serde_json::Value = serde_json::from_slice(&wire).unwrap();
             withheld += page["withheld"].as_u64().unwrap_or(0);
