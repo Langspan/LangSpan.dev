@@ -15,7 +15,6 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
-import native_grade
 import native_sandbox as sandbox
 import status_probe
 import terminal_probe
@@ -24,6 +23,26 @@ BASES = {
     "terminal": "19701ad0cf97fb9ce09e0d6837edee27c7c78e07",
     "performance": "fb4a60acf50c0154866423464b3ca9d5efc98d7f",
 }
+
+
+def cold_build(task, work, scratch):
+    # Start only from git archive and the installed public dependency registry.
+    # Never reuse the participant's target or the study controller's prewarmed target.
+    if task == "performance":
+        path = work / "crates/langspan-core/examples/history_status.rs"
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes((HERE / "status_driver.rs").read_bytes())
+        flags = ["-p", "langspan-core", "--example", "history_status"]
+        binary = work / "target/debug/examples/history_status"
+    else:
+        flags = ["--bin", "langspan"]
+        binary = work / "target/debug/langspan"
+    env = sandbox.shell_env(work, scratch)
+    with (scratch / "build.log").open("wb") as log:
+        proc = subprocess.run(["/usr/bin/sandbox-exec", "-p", sandbox.profile(work, scratch),
+                               "cargo", "build", "--locked", "--offline", *flags],
+                              cwd=work, env=env, stdout=log, stderr=log, timeout=420)
+    return binary if proc.returncode == 0 and binary.is_file() else None
 
 
 def scoped_launcher(binary, work, scratch, directory):
@@ -65,7 +84,7 @@ def replay(task, patch_path, expected_sha, temp_parent=None, observations_per_bi
         built = time.monotonic()
         result = dict(task=task, original=ref, patch_sha256=expected_sha, build=None, grade=None)
         try:
-            binary = native_grade.build(task, work, scratch)
+            binary = cold_build(task, work, scratch)
         except subprocess.TimeoutExpired:
             result.update(reason="build_deadline", build_seconds=round(time.monotonic() - built, 2))
             return result
