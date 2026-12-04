@@ -230,18 +230,12 @@ fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut V
     let Some(tokens) = named_child_of_kinds(node, &["token_tree"]) else {
         return;
     };
-    let bytes = &source[tokens.byte_range()];
-    if bytes.len() < 2 {
+    let Some([_, interior @ .., _]) = source.get(tokens.byte_range()) else {
         return;
-    }
+    };
     // Use a tuple expression to separate top-level operands, preserving line
     // offsets even for comments, nested tuples and generic argument lists.
-    let input = [
-        b"const _: () = (".as_slice(),
-        &bytes[1..bytes.len() - 1],
-        b");",
-    ]
-    .concat();
+    let input = [b"const _: () = (".as_slice(), interior, b");"].concat();
     let Some(tree) = parser.parse(&input, None) else {
         return;
     };
@@ -289,10 +283,8 @@ fn parser(language: Language) -> Result<Parser, String> {
     Ok(parser)
 }
 
-pub(crate) fn parse(language: Language, source: &[u8]) -> Result<tree_sitter::Tree, String> {
-    parser(language)?
-        .parse(source, None)
-        .ok_or_else(|| "the parser returned no tree".into())
+pub(crate) fn parse(language: Language, source: &[u8]) -> Option<tree_sitter::Tree> {
+    parser(language).ok()?.parse(source, None)
 }
 
 /// Extract `(callee_name, member, arguments, span_end)` for non-Kotlin/Swift calls.
@@ -496,7 +488,7 @@ pub fn arity(language: Language, signature: &str) -> Option<Arity> {
 }
 
 fn declared_arity(language: Language, source: &[u8]) -> Option<Arity> {
-    let tree = parse(language, source).ok()?;
+    let tree = parse(language, source)?;
     if tree.root_node().has_error() {
         return None;
     }

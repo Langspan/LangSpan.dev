@@ -160,7 +160,7 @@ pub fn name_sites(language: Language, source: &[u8], name: &str) -> Option<NameS
     if source.len() > MAX_SOURCE_BYTES || name.is_empty() {
         return None;
     }
-    let tree = crate::calls::parse(language, source).ok()?;
+    let tree = crate::calls::parse(language, source)?;
     let mut found = NameSites {
         partial: tree.root_node().has_error(),
         ..NameSites::default()
