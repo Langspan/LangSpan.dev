@@ -178,7 +178,8 @@ def task_cell(private, arm, block, order, *, foreground_only=False, consumer_che
         prompt += ("\nKeep supported CLI and hook behavior. Preserve exact ownership and disposition for individual "
                    "leases. A count or an absent record cannot establish how a given lease ended. Preserve the "
                    "detection power of existing assertions. A public consumer check is available once before "
-                   "final submission. Run the final Cargo test directly from the checkout root, without pipes.")
+                   "final submission. Run a final Cargo test directly from the checkout root, without pipes; for example: "
+                   "cargo test --locked --offline -p langspan-core --test coordination")
         if consumer_cue:
             prompt += "\nPre-edit LangSpan evidence:\n" + consumer_cue
     if arm in ("ordinary","caller"):
