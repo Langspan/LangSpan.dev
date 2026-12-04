@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import threading
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from codex_session import prepared
 from native_cargo_control import TEST
 

@@ -14,7 +14,7 @@ The autonomous host exposed its regular JavaScript dispatcher and shell. A scrip
 
 ## What the usage meter covers
 
-The local fixture supplied known synthetic usage, with zero paid requests. The cap in the following table was enforced by the controller at admission of the second request. The installed `codex exec` interface exposes no native per-session maximum-turn, token or dollar limit. The normal positive control received completed envelopes reporting 14 and 28 tokens.
+The local fixture supplied known synthetic usage, with zero paid requests. The cap in the following table was enforced by the controller at admission of the second request. The installed `codex exec` interface exposes no native per-session maximum-turn, token or dollar limit. Its argument parser rejected `--max-turns`, `--max-tokens` and `--max-budget-usd` in offline help probes. The normal positive control received completed envelopes reporting 14 and 28 tokens.
 
 | Stop condition | Completed synthetic usage | Final `turn.completed` usage | Last persisted usage | CLI exit |
 |---|---:|---:|---:|---:|

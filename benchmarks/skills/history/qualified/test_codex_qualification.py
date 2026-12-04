@@ -1,6 +1,9 @@
 """Offline unit controls for native inventory admission."""
+from pathlib import Path
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from codex_qualification import EXPECTED, check_inventory, inventory
 
 
