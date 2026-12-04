@@ -43,6 +43,42 @@ fn job(text: &str, id: &str) -> String {
 }
 
 #[test]
+fn main_source_accepts_only_local_promotion_and_release_branches() {
+    let rule = job(&workflow("content.yml"), "main-source");
+    assert!(rule.contains("if: github.event_name == 'pull_request' && github.base_ref == 'main'"));
+    assert!(rule.contains("HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}"));
+    assert!(rule.contains("HEAD_BRANCH: ${{ github.head_ref }}"));
+    let (_, script) = rule.split_once("run: |\n").unwrap();
+    for head in [
+        "trunk",
+        "promote/012345abcdef",
+        "release-please--branches--main--components--langspan",
+        "research/topic",
+        "promote/abc",
+        "promote/012345abcdef0",
+        "promote/012345abcdeg",
+        "release-please--other",
+    ] {
+        for repo in ["upstream/project", "fork/project"] {
+            let result = Command::new("bash")
+                .args(["-ec", script])
+                .env("GITHUB_REPOSITORY", "upstream/project")
+                .env("HEAD_REPO", repo)
+                .env("HEAD_BRANCH", head)
+                .output()
+                .unwrap();
+            let accepted = matches!(
+                head,
+                "trunk"
+                    | "promote/012345abcdef"
+                    | "release-please--branches--main--components--langspan"
+            ) && repo == "upstream/project";
+            assert_eq!(result.status.success(), accepted, "{repo}:{head}");
+        }
+    }
+}
+
+#[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
     for name in ["check.yml", "content.yml"] {
         let text = workflow(name);

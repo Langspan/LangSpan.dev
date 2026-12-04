@@ -156,13 +156,32 @@ refresh hides the regression the snapshot exists to catch.
 
 ## Integration
 
-Pull requests merge through GitHub's merge queue. Exactly these gate a
-merge, as the ruleset for `main` requires them
-([`.github/desired-settings.json`](../.github/desired-settings.json)):
+Work on `trunk` in the shared checkout. Commit your lines with
+`langspan commit --mine -m MESSAGE`, then run `langspan land`. It takes
+the push turn, checks the combined tree with `sh scripts/land-gate.sh`
+and pushes that tree to `origin/trunk` when the gate passes.
 
-1. **To join the queue**, the pull request's own `Linux` (the fast lane),
-   `Workflows` (zizmor) and `Content` checks pass. Its `macOS` check passes
-   at once on a pull request and gates nothing.
+`langspan promote` opens or updates the one promotion pull request to
+`main`. This repository enables snapshots and starts `langspan promote
+--follow` after landing, so new landings can continue while the queue
+checks the snapshot. The only other pull request to `main` is the
+release-please pull request. Its merge tags and publishes the release.
+See [the landing configuration](../.langspan/land.json) and [Releases](#releases).
+
+The `Main PR source` check accepts only this repository's `trunk`,
+`promote/COMMIT` (12 lowercase hex digits), or
+`release-please--branches--main--components--langspan`. We recommend
+requiring this check on `main` once the owner has reviewed its runs.
+The release workflow's fallback for missing fixtures still opens a
+`release-fixtures/TAG` pull request to `main`. The check flags that
+branch too. Land its fixture commit on `trunk` and promote the fix.
+The current ruleset requires three checks in GitHub's merge queue.
+See [desired settings](../.github/desired-settings.json).
+
+1. **To join the queue**, the pull request's own `Linux` (the full lane
+   for a promotion snapshot),
+   `Workflows` (zizmor) and `Content` checks must pass. The queue does
+   not require `macOS`.
 2. **To merge**, the same three checks pass again on the queue's commit:
    the pull request on top of `main` and every pull request queued ahead
    of it, with `Linux` in the full lane. A pull request whose checks fail
@@ -170,6 +189,14 @@ merge, as the ruleset for `main` requires them
    it. The Content check on a queued commit checks the tree only; the
    pull request's title and body passed it before the pull request was
    queued.
+
+When `main` moves, bring its squash commit or release back into `trunk`.
+The promotion follower performs the merge-back. For a manual sync, run
+`langspan ship trunk --sync`. A push to `main` checks whether `trunk`
+contains it and opens or updates the sync issue with any conflicting
+paths. Resolve those paths in a merge of `main` into `trunk`. After the
+remote branches are in sync, `langspan catch-up` brings the shared
+checkout up to date.
 
 `Linux` and `macOS` are the jobs that collect each platform's build and
 test shards ([which tests run when](#which-tests-run-when)), so a ruleset
@@ -657,10 +684,11 @@ After publishing, `release-fixtures` runs
 if the frozen lists differ from the ones the tag's code gives (the release
 pull request merged behind main); correct them in a pull request that says
 why. A tag without its stores gets them built from the tag, and
-`release-fixtures-pr` opens a pull request with them; main fails until it
-merges. release-please doesn't regenerate its pull request for that `test:`
-commit, so the merge starts `release-pr-refresh`, which updates the open
-release pull request's branch with main as the release app.
+`release-fixtures-pr` opens a pull request with them. Main fails until
+it receives the fixtures. Land the fixture commit and promote it as
+described under [Integration](#integration). If a fallback pull request
+merges directly, `release-pr-refresh` updates the open release pull
+request's branch with main as the release app.
 
 `every_release_has_a_golden_store_directory` fails for a release up to and
 including the current version with no `tests/fixtures/store-VERSION/`, whether or not

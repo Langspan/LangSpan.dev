@@ -718,6 +718,16 @@ the CLI and, through `langspan_integrate_check` and `langspan_land`, from an
 agent over MCP. Both interfaces run the same operations in `src/landing.rs`, in
 the calling process.
 
+For this repository, the `Main PR source` check reads the head repository
+and branch as data and needs no token permissions. A fork can choose the
+same branch name, so both fields must match. A writer in the repository
+can create a matching name. The check establishes branch origin only.
+On pushes to `main`, the trunk sync report runs code from the pushed
+commit with `contents: read` and `issues: write`. Git computes conflicts
+in the object database. The reporter quotes path bytes for display in an
+indented code block and caps the issue body. The release app credential
+stays in the release workflow.
+
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Spoofing | A check record is whatever a client of the owner-only socket submits. A same-user process can record a pass it never ran, and `land` would accept it. The record is evidence for an honest owner, not a control against a hostile local process. The push turn's holder (`session_id`) is a cooperative label, as for every session ID: any local process can take a turn under any name, or release one whose turn ID it has read from `status`. The same holds for the line of landings waiting for a turn: a waiting landing's ticket is its request ID, visible in `status`, `land-queue` and the dashboard, and any local client can cancel it (`land-cancel`, `langspan_land_cancel`) or join the line under any session name. A canceled landing pushes nothing; it is not a way to push. |

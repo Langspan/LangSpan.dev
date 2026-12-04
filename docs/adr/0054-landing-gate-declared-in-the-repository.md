@@ -286,3 +286,19 @@ the gate in `land.json` now runs on exactly that merge before it is pushed;
 when it fails, nothing is pushed and `promote` reports `gate_failed` with the
 gate's log. A merge that keeps the integration branch's tree, as merging back
 a snapshot promotion does, already passed that gate and is pushed without it.
+
+### Pull requests to main and merge-back reporting
+
+3 December 2026. Feature pull requests went straight to `main`, bypassing
+the landing gate, and landed work on `trunk` fell behind releases. All
+work in this repository lands on `trunk`. CI checks that a pull request
+to `main` comes from the repository's integration branch, a promotion
+snapshot or the release-please branch. The owner decides whether to
+require the check in the ruleset.
+
+On each push to `main`, CI reports outstanding merge-back work in an
+issue, including conflicting paths. The release app has authority for
+releases. Giving CI a writer for `trunk` and access to the landing push
+turn and gate requires a separate owner decision. The promotion follower
+continues to merge back under the push turn. The manual sync command is
+`langspan ship trunk --sync`.
