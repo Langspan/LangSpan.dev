@@ -424,6 +424,34 @@ pub enum Event {
     AutoCheckDisabled {
         workspace_id: String,
     },
+    SwarmStarted {
+        swarm_id: String,
+        workspace_id: String,
+        members: Vec<crate::SwarmReservation>,
+        at: crate::Stamp,
+    },
+    SwarmMemberStarted {
+        swarm_id: String,
+        member: String,
+        pane: crate::SwarmPane,
+    },
+    SwarmMemberJoined {
+        swarm_id: String,
+        session_id: String,
+    },
+    SwarmMemberExited {
+        swarm_id: String,
+        member: String,
+    },
+    SwarmStopped {
+        swarm_id: String,
+    },
+    SessionWaitingObserved {
+        swarm_id: String,
+        session_id: String,
+        waiting: Option<crate::WaitKind>,
+        at: crate::Stamp,
+    },
     /// The owner turned wake on, or changed it, for the workspace (ADR 0049).
     WakeEnabled {
         workspace_id: String,

@@ -1,0 +1,1 @@
+{"version":10,"request_id":"observe-swarm-1","command":{"op":"observe_swarm","swarm_id":"s1","step":{"step":"started","member":"claude-1","pane_id":"%1","pid":123}},"capabilities":["swarms"]}

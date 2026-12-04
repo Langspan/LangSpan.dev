@@ -280,6 +280,9 @@ pub(crate) fn decide_remove(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     registered(state, workspace_id)?;
+    if crate::swarm::live_in(state, workspace_id).is_some() {
+        return Err(crate::swarm::workspace_busy());
+    }
     refuse_while_in_use(state, workspace_id, now_ms)?;
     let sessions: Vec<&str> = current_sessions(state, workspace_id).collect();
     let ending = WorkspaceEnding {
@@ -324,6 +327,7 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         .map(|s| s.session_id.clone())
         .collect();
     state.workspaces.remove(id);
+    state.swarms.retain(|_, swarm| swarm.workspace_id != id);
     for session in &sessions {
         state.sessions.remove(session);
         state.intents.remove(session);

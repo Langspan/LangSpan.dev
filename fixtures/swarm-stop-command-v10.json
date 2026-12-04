@@ -1,0 +1,1 @@
+{"version":10,"request_id":"swarm-stop-1","command":{"op":"swarm_stop","swarm_id":"s1"},"capabilities":["swarms"]}

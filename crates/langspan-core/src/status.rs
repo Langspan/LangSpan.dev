@@ -88,6 +88,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkout_runs,
         uncoordinated,
         auto_checks,
+        swarms: _, // Live swarms are shown in the dashboard.
         wakes,
         check_notices,
         test_learning,

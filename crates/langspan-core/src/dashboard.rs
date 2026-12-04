@@ -313,6 +313,10 @@ pub struct WorkspaceRow {
 /// The whole view. Every list is bounded, with the number left out.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Dashboard {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swarms: Vec<crate::SwarmView>,
+    #[serde(default, skip_serializing_if = "crate::is_zero")]
+    pub more_swarms: u32,
     pub generation: u64,
     /// Filled by the daemon.
     pub uptime_ms: Option<u64>,
@@ -473,7 +477,10 @@ fn clip_paths<S: AsRef<str>>(
     (kept, count(omitted))
 }
 
-fn section<T>(rows: impl IntoIterator<Item = T>, cost: impl Fn(&T) -> usize) -> (Vec<T>, u32) {
+pub(crate) fn section<T>(
+    rows: impl IntoIterator<Item = T>,
+    cost: impl Fn(&T) -> usize,
+) -> (Vec<T>, u32) {
     bounded(rows, DASHBOARD_ITEMS, SECTION_BYTES, cost)
 }
 
@@ -1122,7 +1129,10 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         }
     }
 
+    let (swarms, more_swarms) = crate::swarm::views(state, now_ms);
     Dashboard {
+        swarms,
+        more_swarms,
         generation: state.generation,
         uptime_ms: None,
         active_agents,

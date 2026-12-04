@@ -38,6 +38,11 @@ pub fn authority(command: &Command) -> Authority {
         // coordinator's own wake worker saw (ADR 0049).
         Command::WakeEnable { .. } | Command::ObserveWake { .. } => Authority::OwnerGrant,
         Command::WakeDisable { .. }
+        | Command::SwarmStart { .. }
+        | Command::ObserveSwarm { .. }
+        | Command::SwarmAttach { .. }
+        | Command::SwarmStop { .. }
+        | Command::ObserveSessionWaiting { .. }
         | Command::WakeAttach { .. }
         | Command::WakeAnswer { .. }
         | Command::WorkspaceRegister { .. }

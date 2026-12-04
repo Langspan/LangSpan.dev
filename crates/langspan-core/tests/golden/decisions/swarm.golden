@@ -1,0 +1,297 @@
+## workspace_register
+{
+  "events": [
+    {
+      "type": "workspace_registered",
+      "workspace": {
+        "workspace_id": "app",
+        "root": "/work/app"
+      }
+    }
+  ],
+  "outcome": {
+    "type": "workspace",
+    "workspace": {
+      "workspace_id": "app",
+      "root": "/work/app"
+    }
+  }
+}
+## swarm_start
+{
+  "events": [
+    {
+      "type": "swarm_started",
+      "swarm_id": "s1",
+      "workspace_id": "app",
+      "members": [
+        {
+          "name": "claude-1",
+          "host": "claude-code",
+          "session_id": "claude-code.swarm1",
+          "lead": true
+        }
+      ],
+      "at": {
+        "at_ms": 2,
+        "generation": 1
+      }
+    }
+  ],
+  "outcome": {
+    "type": "swarm",
+    "swarm": {
+      "swarm_id": "s1",
+      "workspace_id": "app",
+      "members": [
+        {
+          "name": "claude-1",
+          "host": "claude-code",
+          "session_id": "claude-code.swarm1",
+          "lead": true,
+          "state": "reserved"
+        }
+      ],
+      "started": {
+        "at_ms": 2,
+        "generation": 1
+      },
+      "stopped": false
+    }
+  }
+}
+## observe_swarm
+{
+  "events": [
+    {
+      "type": "swarm_member_started",
+      "swarm_id": "s1",
+      "member": "claude-1",
+      "pane": {
+        "pane_id": "%1",
+        "pid": 123,
+        "started": {
+          "at_ms": 3,
+          "generation": 1
+        }
+      }
+    }
+  ],
+  "outcome": {
+    "type": "swarm",
+    "swarm": {
+      "swarm_id": "s1",
+      "workspace_id": "app",
+      "members": [
+        {
+          "name": "claude-1",
+          "host": "claude-code",
+          "session_id": "claude-code.swarm1",
+          "lead": true,
+          "state": "started",
+          "pane": {
+            "pane_id": "%1",
+            "pid": 123,
+            "started": {
+              "at_ms": 3,
+              "generation": 1
+            }
+          }
+        }
+      ],
+      "started": {
+        "at_ms": 2,
+        "generation": 1
+      },
+      "stopped": false
+    }
+  }
+}
+## session_register
+{
+  "events": [
+    {
+      "type": "session_registered",
+      "session": {
+        "session_id": "claude-code.swarm1",
+        "workspace_id": "app",
+        "generation": 1
+      }
+    }
+  ],
+  "outcome": {
+    "type": "session",
+    "session": {
+      "session_id": "claude-code.swarm1",
+      "workspace_id": "app",
+      "generation": 1
+    }
+  }
+}
+## swarm_attach
+{
+  "events": [
+    {
+      "type": "swarm_member_joined",
+      "swarm_id": "s1",
+      "session_id": "claude-code.swarm1"
+    }
+  ],
+  "outcome": {
+    "type": "swarm",
+    "swarm": {
+      "swarm_id": "s1",
+      "workspace_id": "app",
+      "members": [
+        {
+          "name": "claude-1",
+          "host": "claude-code",
+          "session_id": "claude-code.swarm1",
+          "lead": true,
+          "state": "joined",
+          "pane": {
+            "pane_id": "%1",
+            "pid": 123,
+            "started": {
+              "at_ms": 3,
+              "generation": 1
+            }
+          }
+        }
+      ],
+      "started": {
+        "at_ms": 2,
+        "generation": 1
+      },
+      "stopped": false
+    }
+  }
+}
+## observe_session_waiting
+{
+  "events": [
+    {
+      "type": "session_waiting_observed",
+      "swarm_id": "s1",
+      "session_id": "claude-code.swarm1",
+      "waiting": "permission",
+      "at": {
+        "at_ms": 6,
+        "generation": 1
+      }
+    }
+  ],
+  "outcome": {
+    "type": "swarm",
+    "swarm": {
+      "swarm_id": "s1",
+      "workspace_id": "app",
+      "members": [
+        {
+          "name": "claude-1",
+          "host": "claude-code",
+          "session_id": "claude-code.swarm1",
+          "lead": true,
+          "state": "joined",
+          "pane": {
+            "pane_id": "%1",
+            "pid": 123,
+            "started": {
+              "at_ms": 3,
+              "generation": 1
+            }
+          },
+          "waiting": {
+            "kind": "permission",
+            "since": {
+              "at_ms": 6,
+              "generation": 1
+            }
+          }
+        }
+      ],
+      "started": {
+        "at_ms": 2,
+        "generation": 1
+      },
+      "stopped": false
+    }
+  }
+}
+## member-exits
+{
+  "events": [
+    {
+      "type": "swarm_member_exited",
+      "swarm_id": "s1",
+      "member": "claude-1"
+    }
+  ],
+  "outcome": {
+    "type": "swarm",
+    "swarm": {
+      "swarm_id": "s1",
+      "workspace_id": "app",
+      "members": [
+        {
+          "name": "claude-1",
+          "host": "claude-code",
+          "session_id": "claude-code.swarm1",
+          "lead": true,
+          "state": "exited",
+          "pane": {
+            "pane_id": "%1",
+            "pid": 123,
+            "started": {
+              "at_ms": 3,
+              "generation": 1
+            }
+          }
+        }
+      ],
+      "started": {
+        "at_ms": 2,
+        "generation": 1
+      },
+      "stopped": false
+    }
+  }
+}
+## swarm_stop
+{
+  "events": [
+    {
+      "type": "swarm_stopped",
+      "swarm_id": "s1"
+    }
+  ],
+  "outcome": {
+    "type": "swarm",
+    "swarm": {
+      "swarm_id": "s1",
+      "workspace_id": "app",
+      "members": [
+        {
+          "name": "claude-1",
+          "host": "claude-code",
+          "session_id": "claude-code.swarm1",
+          "lead": true,
+          "state": "exited",
+          "pane": {
+            "pane_id": "%1",
+            "pid": 123,
+            "started": {
+              "at_ms": 3,
+              "generation": 1
+            }
+          }
+        }
+      ],
+      "started": {
+        "at_ms": 2,
+        "generation": 1
+      },
+      "stopped": true
+    }
+  }
+}

@@ -36,6 +36,7 @@ pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
 
 pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
     Briefing {
+        swarm: None,
         session_id: "claude-code.me".into(),
         changed: true,
         peers,

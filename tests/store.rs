@@ -84,6 +84,72 @@ fn register(store: &mut Store) {
 }
 
 #[test]
+fn swarm_start_receipt_survives_restart_and_old_clients_keep_their_dashboard() {
+    use langspan::protocol::{
+        Capabilities, PROTOCOL_VERSION, Request, Response, encode_with, fits_with,
+    };
+    let request: Request =
+        serde_json::from_slice(include_bytes!("../fixtures/swarm-start-command-v10.json")).unwrap();
+    let command = request.command;
+    let earlier = Capabilities::negotiate(PROTOCOL_VERSION, None);
+    assert!(!fits_with(earlier, &command));
+    assert!(fits_with(Capabilities::ALL, &command));
+    let db = Database::new();
+    let mut store = Store::open(&db.path()).unwrap();
+    execute(
+        &mut store,
+        "register-app",
+        Command::WorkspaceRegister {
+            workspace_id: "app".into(),
+            root: "/work/app".into(),
+        },
+        0,
+    );
+    let started = store.execute("start", &command, &command, 1).unwrap();
+    assert!(matches!(started.outcome, Outcome::Swarm { .. }) && !started.replayed);
+    drop(store);
+    let mut store = Store::open(&db.path()).unwrap();
+    let replay = store.execute("start", &command, &command, 2).unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.outcome, started.outcome);
+    let page = execute(
+        &mut store,
+        "events",
+        Command::Events {
+            after: 0,
+            limit: 100,
+        },
+        3,
+    );
+    let Outcome::Events { events } = page else {
+        panic!("expected an event page")
+    };
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e.event, langspan_core::Event::SwarmStarted { .. }))
+            .count(),
+        1
+    );
+
+    let dashboard = Response {
+        version: PROTOCOL_VERSION,
+        request_id: "dashboard".into(),
+        replayed: false,
+        generation: store.state().generation(),
+        lease_valid: None,
+        outcome: execute(&mut store, "dashboard", Command::Dashboard, 4),
+    };
+    let field = |caps| {
+        let wire = encode_with(caps, None, &dashboard).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&wire).unwrap();
+        value.pointer("/outcome/dashboard/swarms").cloned()
+    };
+    assert!(field(earlier).is_none());
+    assert_eq!(field(Capabilities::ALL).unwrap()[0]["swarm_id"], "s1");
+}
+
+#[test]
 fn semantic_tool_input_is_part_of_durable_retry_identity() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();

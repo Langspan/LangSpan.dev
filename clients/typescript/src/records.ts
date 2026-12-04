@@ -192,6 +192,7 @@ export interface TokenCounts {
 export type TrailView = Fields;
 export type Turn = Fields;
 export type UsageTotals = Fields;
+export type Swarm = Fields;
 /** Wake (ADR 0049); capability `wake`. */
 export type WakeSetting = Fields;
 export type WakeStep = Fields;

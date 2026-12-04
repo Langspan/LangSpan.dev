@@ -162,3 +162,10 @@
 {"event":{"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}}
 {"id":"handoff-output","at_ms":60301,"command":{"op":"handoff","session_id":"woken","text":"Review the hook output","paths":[]}}
 {"event":{"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}}
+{"at_ms":60400,"command":{"op":"swarm_start","swarm_id":"s1","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm1","lead":true}]}}
+{"at_ms":60401,"command":{"op":"observe_swarm","swarm_id":"s1","step":{"step":"started","member":"claude-1","pane_id":"%1","pid":123}}}
+{"at_ms":60402,"command":{"op":"session_register","session_id":"claude-code.swarm1","workspace_id":"work"}}
+{"at_ms":60403,"command":{"op":"swarm_attach","session_id":"claude-code.swarm1","swarm_id":"s1"}}
+{"at_ms":60404,"command":{"op":"observe_session_waiting","session_id":"claude-code.swarm1","waiting":"permission"}}
+{"at_ms":60405,"command":{"op":"observe_swarm","swarm_id":"s1","step":{"step":"exited","member":"claude-1"}}}
+{"at_ms":60406,"command":{"op":"swarm_stop","swarm_id":"s1"}}

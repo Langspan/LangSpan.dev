@@ -263,6 +263,7 @@ MAX_REWRITTEN
 MAX_STANDING_QUESTIONS
 MAX_STOPPED_PROMPTS
 MAX_SUBSCRIPTION_DEPTH
+MAX_SWARM
 MAX_SYMBOL_CALLS
 MAX_SYMBOL_FINDINGS
 MAX_SYMBOL_FINDINGS_NOTE
@@ -436,6 +437,7 @@ SINCE_EVENTS
 SINCE_ITEMS
 STATUS_RECENT_MS
 STATUS_RECIPIENTS
+SWARM_HOSTS
 SYMBOL_BYTES
 ScanCoverage
 ScanFailure
@@ -475,6 +477,16 @@ StatusRecord
 StatusResume
 StatusSummary
 Subscription
+Swarm
+SwarmBrief
+SwarmMember
+SwarmMemberState
+SwarmPane
+SwarmReservation
+SwarmStep
+SwarmView
+SwarmWait
+SwarmWaitingMember
 SymbolFinding
 SymbolFindingKind
 SymbolFindings
@@ -541,6 +553,7 @@ WRITE_CHECK_LABEL
 WRITE_CHECK_PATHS
 WRITE_CHECK_SYMBOLS
 WRITE_CHECK_WRITERS
+WaitKind
 WaitResult
 WakeEnded
 WakeFailure

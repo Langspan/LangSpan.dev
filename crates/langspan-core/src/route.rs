@@ -115,6 +115,11 @@ impl Command {
             | Command::ShowExample { .. }
             | Command::AutoCheckEnable { .. }
             | Command::AutoCheckDisable { .. }
+            | Command::SwarmStart { .. }
+            | Command::ObserveSwarm { .. }
+            | Command::SwarmAttach { .. }
+            | Command::SwarmStop { .. }
+            | Command::ObserveSessionWaiting { .. }
             | Command::WakeEnable { .. }
             | Command::WakeDisable { .. }
             | Command::ObserveWake { .. }

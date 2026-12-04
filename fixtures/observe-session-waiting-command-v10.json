@@ -1,0 +1,1 @@
+{"version":10,"request_id":"observe-session-waiting-1","command":{"op":"observe_session_waiting","session_id":"claude-code.swarm1","waiting":"permission"},"capabilities":["swarms"]}

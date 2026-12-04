@@ -5,7 +5,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::UsageTotals;
-use crate::WakeWorkspace;
 use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
@@ -19,6 +18,7 @@ use crate::{
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
     WrittenLines, is_false, is_zero,
 };
+use crate::{Swarm, WakeWorkspace};
 
 use crate::Collision;
 use crate::CollisionList;
@@ -228,6 +228,10 @@ pub enum Outcome {
     },
     AutoCheckDisabled {
         workspace_id: String,
+    },
+    /// The bounded roster after a swarm command, including observed panes for stop.
+    Swarm {
+        swarm: Box<Swarm>,
     },
     /// Wake in the workspace after `wake enable`, `wake disable` or a step
     /// the wake worker reported (ADR 0049).

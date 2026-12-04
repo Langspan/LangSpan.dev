@@ -66,6 +66,7 @@ export const CAPABILITIES = [
   "session_limits",
   "standing_decisions",
   "subscriptions",
+  "swarms",
   "symbol_findings",
   "tolerant_responses",
   "trails",

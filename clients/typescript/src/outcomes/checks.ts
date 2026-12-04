@@ -11,6 +11,7 @@ import type {
   ListedExample,
   QueuedLanding,
   Turn,
+  Swarm,
   WakeWorkspace,
 } from "../records.ts";
 
@@ -22,6 +23,11 @@ export interface AutoCheckOutcome {
 export interface AutoCheckDisabledOutcome {
   type: "auto_check_disabled";
   workspace_id: string;
+}
+
+export interface SwarmOutcome {
+  type: "swarm";
+  swarm: Swarm;
 }
 
 /** Wake in the workspace after a wake command (ADR 0049). */

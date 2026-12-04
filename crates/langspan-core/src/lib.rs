@@ -58,6 +58,7 @@ mod state;
 mod status;
 mod status_line;
 mod subscription;
+mod swarm;
 mod today;
 mod trail;
 mod typed_parts;
@@ -185,6 +186,7 @@ pub use status_line::{
     StatusLine, status_line,
 };
 pub use subscription::{KeyPattern, MAX_SUBSCRIPTION_DEPTH, Subscription};
+pub use swarm::*;
 pub use today::{
     OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
     TODAY_OPEN, TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery,
@@ -526,6 +528,11 @@ fn decide_checked(
         Command::AutoCheckDisable { workspace_id } => {
             checks::decide_auto_check_disable(state, workspace_id)
         }
+        Command::SwarmStart { .. }
+        | Command::ObserveSwarm { .. }
+        | Command::SwarmAttach { .. }
+        | Command::SwarmStop { .. }
+        | Command::ObserveSessionWaiting { .. } => swarm::decide_swarm(state, command, now_ms),
         Command::WakeEnable { .. }
         | Command::WakeDisable { .. }
         | Command::ObserveWake { .. }
@@ -1066,6 +1073,12 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::AutoCheckDisabled { workspace_id } => {
             checks::apply_auto_check_disabled(state, workspace_id)?
         }
+        Event::SwarmStarted { .. }
+        | Event::SwarmMemberStarted { .. }
+        | Event::SwarmMemberJoined { .. }
+        | Event::SwarmMemberExited { .. }
+        | Event::SwarmStopped { .. }
+        | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
         Event::WakeEnabled { .. }
         | Event::WakeDisabled { .. }
         | Event::WakeStarted { .. }

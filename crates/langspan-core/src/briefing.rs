@@ -161,6 +161,8 @@ pub fn briefing_concern(
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Briefing {
     pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swarm: Option<crate::SwarmBrief>,
     /// False when the same peers and paths were already delivered.
     pub changed: bool,
     pub peers: Vec<PeerWork>,
@@ -881,6 +883,7 @@ fn brief(
     }
     Ok((
         Briefing {
+            swarm: crate::swarm::brief(state, me),
             session_id: session_id.into(),
             changed: false,
             omitted_peers: u32::try_from(total - peers.len()).unwrap_or(u32::MAX),

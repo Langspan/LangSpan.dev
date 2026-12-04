@@ -17,6 +17,7 @@ use crate::{
     WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
 use crate::{GitTroubleKind, GitVerb};
+use crate::{SwarmReservation, SwarmStep, WaitKind};
 use crate::{WakeSetting, WakeStep};
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -401,6 +402,26 @@ pub enum Command {
     },
     AutoCheckDisable {
         workspace_id: String,
+    },
+    SwarmStart {
+        swarm_id: String,
+        workspace_id: String,
+        members: Vec<SwarmReservation>,
+    },
+    ObserveSwarm {
+        swarm_id: String,
+        step: SwarmStep,
+    },
+    SwarmAttach {
+        session_id: String,
+        swarm_id: String,
+    },
+    SwarmStop {
+        swarm_id: String,
+    },
+    ObserveSessionWaiting {
+        session_id: String,
+        waiting: Option<WaitKind>,
     },
     /// Start the host headless for an owner message nobody took (ADR 0049).
     /// An owner grant, from the CLI only. Replaces any earlier setting.

@@ -87,6 +87,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("session_limits", None),
     ("standing_decisions", None),
     ("subscriptions", None),
+    ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
@@ -291,6 +292,16 @@ pub(crate) fn encode_chained(
         && let Outcome::Briefing { briefing } = &mut earlier.outcome
     {
         briefing.reserved.clear();
+    }
+    if !granted.has("swarms") {
+        match &mut earlier.outcome {
+            Outcome::Briefing { briefing } => briefing.swarm = None,
+            Outcome::Dashboard { dashboard } => {
+                dashboard.swarms.clear();
+                dashboard.more_swarms = 0;
+            }
+            _ => {}
+        }
     }
     let mut value = serde_json::to_value(&earlier)?;
     if !granted.has("wake")
@@ -561,6 +572,12 @@ fn event_needs(event: &Event) -> Needs {
         E::UsageRecorded { .. } => Needs::Capability("usage"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
+        E::SwarmStarted { .. }
+        | E::SwarmMemberStarted { .. }
+        | E::SwarmMemberJoined { .. }
+        | E::SwarmMemberExited { .. }
+        | E::SwarmStopped { .. }
+        | E::SessionWaitingObserved { .. } => Needs::Capability("swarms"),
         E::WakeEnabled { .. }
         | E::WakeDisabled { .. }
         | E::WakeStarted { .. }
@@ -828,6 +845,11 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::Decide { .. } | Command::Decisions { .. } => granted.has("standing_decisions"),
         Command::Collisions { .. } => granted.has("collisions"),
         Command::CollisionResolve { .. } => granted.has("collision_resolve"),
+        Command::SwarmStart { .. }
+        | Command::ObserveSwarm { .. }
+        | Command::SwarmAttach { .. }
+        | Command::SwarmStop { .. }
+        | Command::ObserveSessionWaiting { .. } => granted.has("swarms"),
         Command::WakeEnable { .. }
         | Command::WakeDisable { .. }
         | Command::ObserveWake { .. }

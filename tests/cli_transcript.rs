@@ -242,6 +242,7 @@ cases! {
     ToolBatchObserved => "observe tool batch",
     AutoCheck => "auto check enable",
     AutoCheckDisabled => "auto check disable",
+    Swarm => "swarm",
     Wake => "wake",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
@@ -859,6 +860,12 @@ fn transcript_of_the_remaining_outcomes() {
         "auto check disable",
         "r-k4",
         json!({"op": "auto_check_disable", "workspace_id": "w"}),
+    );
+    t.request(
+        "swarm",
+        "r-swarm",
+        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
+            {"name":"claude-1","host":"claude-code","session_id":"claude-code.crew1","lead":true}]}),
     );
     t.request(
         "wake",
