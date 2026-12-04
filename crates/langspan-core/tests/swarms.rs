@@ -221,6 +221,36 @@ fn ending_the_registered_session_retires_its_wait_and_pane_membership() {
 }
 
 #[test]
+fn a_roster_pane_or_report_that_breaks_the_reservation_is_refused() {
+    let mut r = Run::default();
+    r.workspace("w");
+    let mut two_leads = start("s1", "w", 2);
+    two_leads["members"][1]["lead"] = json!(true);
+    r.refuse(two_leads);
+    let mut no_lead = start("s1", "w", 1);
+    no_lead["members"][0]["lead"] = json!(false);
+    r.refuse(no_lead);
+    let mut other_host = start("s1", "w", 1);
+    other_host["members"][0]["session_id"] = json!("codex.agent1");
+    r.refuse(other_host);
+    r.register(3, "w");
+    r.refuse(start("s1", "w", 3));
+    r.ok(start("s1", "w", 2), 1, 1);
+    r.ok(started(1), 2, 1);
+    let mut moved = started(1);
+    moved["step"]["pane_id"] = json!("%9");
+    r.refuse(moved);
+    r.register(1, "w");
+    r.refuse(wait(1, Some("idle")));
+    r.ok(
+        json!({"op":"session_register","workspace_id":"w","session_id":id(2),"headless":true}),
+        3,
+        1,
+    );
+    r.refuse(attach(2));
+}
+
+#[test]
 fn a_restart_preserves_the_time_a_started_pane_has_waited_to_join() {
     use langspan_core::ClockAnchor;
     let mut r = Run::default();
