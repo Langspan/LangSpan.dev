@@ -1,0 +1,153 @@
+{
+  "baseline": {
+    "binary_sha256": "fd93e45a0c90115c37f0f6efe494f65a824584daaf45cd56e720dfa93a62e416",
+    "coverage": {
+      "current_files": 107,
+      "indexable_files": 107,
+      "partial_files": 0,
+      "scanned": true
+    },
+    "index_ready_ms": 999.3,
+    "queries": {
+      "Status": {
+        "cli_elapsed_ms": [
+          3.318,
+          2.933,
+          2.741,
+          2.827,
+          2.801,
+          2.643,
+          2.753,
+          2.776,
+          2.697,
+          2.818,
+          2.766
+        ],
+        "definitions": [],
+        "median_cli_ms": 2.776,
+        "reply_bytes": 248,
+        "truncated": false
+      },
+      "lease_status": {
+        "cli_elapsed_ms": [
+          4.004,
+          2.853,
+          3.313,
+          2.904,
+          3.144,
+          2.881,
+          2.979,
+          3.323,
+          2.84,
+          2.862,
+          2.706
+        ],
+        "definitions": [
+          {
+            "callers": {
+              "count": 0,
+              "sites": []
+            },
+            "kind": "method",
+            "line": 103,
+            "path": "tests/hook.rs",
+            "signature": "fn lease_status(&self, lease_id: &str) -> LeaseStatus"
+          }
+        ],
+        "median_cli_ms": 2.904,
+        "reply_bytes": 727,
+        "truncated": false
+      }
+    },
+    "version": "langspan 0.48.0"
+  },
+  "candidate": {
+    "binary_sha256": "aaa7f8e72e50d387eea7c161b949dc43c43b486f21e7762b86919d8c20d3e32c",
+    "coverage": {
+      "current_files": 107,
+      "indexable_files": 107,
+      "partial_files": 0,
+      "scanned": true
+    },
+    "index_ready_ms": 1036.7,
+    "queries": {
+      "Status": {
+        "cli_elapsed_ms": [
+          3.077,
+          2.883,
+          2.597,
+          2.689,
+          2.543,
+          2.551,
+          2.692,
+          2.736,
+          2.489,
+          2.661,
+          2.57
+        ],
+        "definitions": [
+          {
+            "kind": "variant",
+            "line": 1983,
+            "path": "crates/langspan-core/src/lib.rs",
+            "signature": "Command::Status"
+          },
+          {
+            "kind": "variant",
+            "line": 2365,
+            "path": "crates/langspan-core/src/lib.rs",
+            "signature": "CommandWire::Status {}"
+          },
+          {
+            "kind": "variant",
+            "line": 2420,
+            "path": "crates/langspan-core/src/lib.rs",
+            "signature": "Outcome::Status { state: State, }"
+          }
+        ],
+        "median_cli_ms": 2.661,
+        "reply_bytes": 951,
+        "truncated": false
+      },
+      "lease_status": {
+        "cli_elapsed_ms": [
+          2.728,
+          2.699,
+          2.56,
+          2.591,
+          2.816,
+          2.831,
+          2.615,
+          2.588,
+          2.478,
+          3.04,
+          2.523
+        ],
+        "definitions": [
+          {
+            "callers": {
+              "count": 6,
+              "sites": [
+                "tests/hook.rs:219",
+                "tests/hook.rs:280",
+                "tests/hook.rs:281",
+                "tests/hook.rs:308",
+                "tests/hook.rs:325",
+                "tests/hook.rs:379"
+              ]
+            },
+            "kind": "method",
+            "line": 103,
+            "path": "tests/hook.rs",
+            "signature": "fn lease_status(&self, lease_id: &str) -> LeaseStatus"
+          }
+        ],
+        "median_cli_ms": 2.615,
+        "reply_bytes": 846,
+        "truncated": false
+      }
+    },
+    "version": "langspan 0.48.0"
+  },
+  "source": "fb4a60acf50c0154866423464b3ca9d5efc98d7f"
+}
