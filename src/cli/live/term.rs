@@ -15,7 +15,7 @@ pub(super) const RESTORE_TITLE: &str = "\x1b[23;0t";
 /// The window title: the product and what needs attention, so it shows in a
 /// tab or task switcher while the window is behind others.
 pub(super) fn title(working: usize, held: usize, problems: usize) -> String {
-    let mut title = String::from("LangSpan Live");
+    let mut title = String::from("LangSpan");
     if problems > 0 {
         title.push_str(&format!(" · ⚠ {problems}"));
     }
@@ -67,6 +67,6 @@ mod tests {
             assert_eq!(base64(plain.as_bytes()), encoded);
         }
         assert_eq!(copy("hi"), "\x1b]52;c;aGk=\x07");
-        assert_eq!(title(2, 1, 0), "LangSpan Live · ▲ 1 held · 2 working");
+        assert_eq!(title(2, 1, 0), "LangSpan · ▲ 1 held · 2 working");
     }
 }

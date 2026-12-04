@@ -63,7 +63,7 @@ fn setup_command(
                     .into(),
             );
         }
-        return langspan::cli::setup::guide::interactive(home.as_ref());
+        return langspan::cli::setup::guide::interactive(home.as_ref(), false);
     }
     setup(options, json)
 }
@@ -74,8 +74,8 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
     {
-        // The inline guide falls back to the plain one in a small terminal.
-        return langspan::cli::setup::guide::interactive(input.get(1)).map(Some);
+        // The front door: the interface, or the setup guide first.
+        return langspan::cli::setup::guide::front_door(input.get(1)).map(Some);
     }
     if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {
         print!("{HELP}");
@@ -244,7 +244,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         no_unused_options(&options)?;
         if json || !symbols.is_empty() || !tags.is_empty() {
             return Err(
-                "Use langspan live in a terminal or langspan status --json for a snapshot.".into(),
+                "Use langspan in a terminal or langspan status --json for a snapshot.".into(),
             );
         }
         return langspan::cli::live::run(&state_dir);

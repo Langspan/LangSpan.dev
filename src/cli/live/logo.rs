@@ -47,7 +47,6 @@ pub(super) fn lockup(t: &Tones, width: u16, below: Vec<Line<'static>>) -> Vec<Li
     let mut words = vec![
         Line::from(vec![
             Span::styled("LangSpan", Style::new().bold()),
-            Span::styled(" Live", t.accent.bold()),
             Span::styled(format!("  {}", env!("CARGO_PKG_VERSION")), t.muted),
         ]),
         Line::styled("The shipping layer for AI coding agents", t.muted),
@@ -162,7 +161,7 @@ mod tests {
         let text = |lines: Vec<Line>| lines.iter().map(Line::to_string).collect::<Vec<_>>();
         let wide = text(lockup(&t, 100, vec![Line::raw("Waiting")]));
         assert_eq!(wide.len(), usize::from(HEIGHT));
-        assert!(wide[3].contains("LangSpan Live"));
+        assert!(wide[3].contains("LangSpan  "), "{}", wide[3]);
         assert!(wide[6].trim_end().ends_with("Waiting"));
         let narrow = text(lockup(&t, 40, vec![]));
         assert!(narrow.len() > usize::from(HEIGHT));

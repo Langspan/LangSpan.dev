@@ -28,7 +28,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
   setup --interactive              Open the keyboard-driven setup guide
-  live                             Watch agent activity in this terminal
+  live                             Watch agent activity in this terminal; the same
+                                 as langspan with no command once an agent is set up
   dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
             [--allow-host HOST]... [--token-file FILE]
             [--root DIR] [--onto BRANCH] [--replay DIR]

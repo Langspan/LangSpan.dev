@@ -191,7 +191,8 @@ fn a_long_unavailable_reason_leaves_the_title_in_the_header() {
     let header: String = (0..80)
         .map(|x| terminal.backend().buffer()[(x, 0)].symbol().to_owned())
         .collect();
-    assert!(header.contains("LangSpan Live"), "{header}");
+    assert!(header.contains("LangSpan"), "{header}");
+    assert!(!header.contains("LangSpan Live"), "{header}");
     assert!(header.contains("✗ coordinator unavailable"), "{header}");
     assert!(header.trim_end().ends_with('…'), "{header}");
 }
@@ -381,7 +382,7 @@ fn a_quiet_overview_is_a_home_screen_with_the_lockup_and_first_steps() {
     view.update(Ok(data.clone()));
     assert!(view.rows().is_empty());
     let home = screen(&mut view, 120, 34);
-    for part in ["LangSpan Live", "Nothing needs you", "langspan demo", "▄"] {
+    for part in ["LangSpan", "Nothing needs you", "langspan demo", "▄"] {
         assert!(home.contains(part), "missing {part:?}");
     }
     assert!(!home.contains("Booted"));

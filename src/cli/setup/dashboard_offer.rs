@@ -15,15 +15,15 @@ fn confirm(question: &str) -> Result<bool, crate::Error> {
         && matches!(choice.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
 }
 
-/// The typed guide's last step: LangSpan Live, in the terminal setup ran in.
+/// The typed guide's last step: the terminal interface, in the terminal setup ran in.
 pub(super) fn offer_live(state: &Path) -> Result<(), crate::Error> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Ok(());
     }
     brand::heading("Watch your agents");
-    println!("LangSpan Live shows each agent's work, and what LangSpan held, in this terminal.");
-    println!("Press q in Live to come back to the shell.");
-    if confirm("Open LangSpan Live now? [y/N] ")? {
+    println!("LangSpan shows each agent's work, and what it held, in this terminal.");
+    println!("Press q to come back to the shell. Run langspan to open it again.");
+    if confirm("Open LangSpan now? [y/N] ")? {
         crate::cli::live::run(state)?;
     }
     Ok(())

@@ -6,11 +6,31 @@ use super::{
 use crate::cli::setup::{Guide, PlanResult, hermes_guide, inline, offer_dashboard};
 use std::path::{Path, PathBuf};
 
-pub fn interactive(home_option: Option<&String>) -> Result<u8, crate::Error> {
-    run(home_option).map_err(|error| brand::literal(error).into())
+/// The setup guide. With `land`, a finished setup opens the terminal
+/// interface instead of asking what to do next.
+pub fn interactive(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
+    run(home_option, land).map_err(|error| brand::literal(error).into())
 }
 
-fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
+/// What a bare `langspan` opens: the terminal interface on a machine where an
+/// agent is set up (by `langspan setup` or the Claude Code plugin), otherwise
+/// the setup guide, which ends there.
+pub fn front_door(home_option: Option<&String>) -> Result<u8, crate::Error> {
+    let home = UserHome::new(home_option.map(PathBuf::from))?;
+    let state = std::path::absolute(home.state_dir(None))?;
+    let plugin = ClaudeSetup::inspect(&home).is_ok_and(|claude| claude.plugin);
+    let set_up = Vendor::ALL
+        .into_iter()
+        .any(|host| super::connected(host, &detect::inspect(host, &home, &state), plugin));
+    if set_up {
+        return crate::cli::live::run(&state);
+    }
+    interactive(home_option, true)
+}
+
+fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
+    // A terminal too small for the inline guide is too small for the
+    // interface too: the plain guide offers it instead.
     if !inline::supported() {
         return super::run(home_option);
     }
@@ -125,6 +145,9 @@ fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     if selected.get(reports.len()) == Some(&true) {
         hermes_guide::run(&home, &state)?;
     }
+    if land {
+        return crate::cli::live::run(&state);
+    }
     finish(&home, root, &state)
 }
 
@@ -163,7 +186,7 @@ fn resume(
             );
         }
         let action = if pending.is_empty() {
-            "Open LangSpan Live".to_owned()
+            "Open LangSpan".to_owned()
         } else {
             format!("Continue connecting {}", display_name(pending[0]))
         };
@@ -229,7 +252,7 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
 
 fn finish(home: &UserHome, root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
     inline::no_step();
-    match inline::choice("Setup", &["Open LangSpan Live", "More actions", "Done"])? {
+    match inline::choice("Setup", &["Open LangSpan", "More actions", "Done"])? {
         Some(0) => crate::cli::live::run(state),
         Some(1) => more(home, root, state),
         _ => Ok(0),

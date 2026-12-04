@@ -3,10 +3,23 @@ use super::{Base, Process, fs, support, text};
 // A canonical terminal lets the test send an actual end-of-input (Ctrl-D)
 // after a complete line. Keep stdout on the terminal too, as in a user session.
 pub(super) fn guide(base: &Base, answers: &str, explicit_home: bool) -> String {
-    terminal_output(base, answers, explicit_home, false)
+    terminal_output(
+        base,
+        &["setup", "--interactive"],
+        answers,
+        explicit_home,
+        false,
+    )
 }
 
-fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool) -> String {
+/// `langspan ARGS` on a terminal with no size, too small for the inline guide.
+fn terminal_output(
+    base: &Base,
+    args: &[&str],
+    answers: &str,
+    explicit_home: bool,
+    color: bool,
+) -> String {
     let mut command = Process::new("python3");
     support::in_home(&mut command, &base.home());
     command
@@ -15,7 +28,8 @@ fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool)
         .env("LC_ALL", "C.UTF-8")
         .args(["-I", "-B", "-c", include_str!("terminal.py")])
         .arg(answers)
-        .arg(env!("CARGO_BIN_EXE_langspan"));
+        .arg(env!("CARGO_BIN_EXE_langspan"))
+        .args(args);
     if color {
         command
             .env_remove("NO_COLOR")
@@ -36,7 +50,7 @@ fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool)
 fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
     let base = Base::new();
     let before = base.snapshot();
-    let shown = terminal_output(&base, "q\n", true, true);
+    let shown = terminal_output(&base, &["setup", "--interactive"], "q\n", true, true);
     let (intro, _) = shown.split_once("Connected agents").expect(&shown);
     assert!(intro.contains("\x1b[38;2;216;120;89m"), "{shown}");
     assert_eq!(
@@ -179,7 +193,7 @@ fn antigravity_is_recommended_from_native_settings_then_recognized_as_configured
     fs::create_dir_all(base.home().join(".gemini/antigravity-cli")).unwrap();
     let shown = guide(&base, "\ny\nn\n", true);
     assert!(shown.contains("Set up Antigravity"), "{shown}");
-    assert!(shown.contains("Open LangSpan Live now?"), "{shown}");
+    assert!(shown.contains("Open LangSpan now?"), "{shown}");
     assert!(base.home().join(".gemini/config/hooks.json").is_file());
     assert!(base.home().join(".gemini/config/mcp_config.json").is_file());
     let shown = guide(&base, "q\n", true);
@@ -283,8 +297,22 @@ fn native_guide_in(
     cwd: &std::path::Path,
     steps: &[(&str, &str)],
 ) -> String {
+    inline_run(home, cwd, &["setup", "--interactive"], steps)
+}
+
+/// Run `langspan ARGS --home HOME` on a sized pseudo-terminal, answering each step.
+fn inline_run(
+    home: &std::path::Path,
+    cwd: &std::path::Path,
+    args: &[&str],
+    steps: &[(&str, &str)],
+) -> String {
     let mut command = Process::new("python3");
     support::in_home(&mut command, home);
+    if args.is_empty() {
+        // The interface reads the coordinator; a test leaves none running.
+        command.env("LANGSPAN_AUTOSTART", "off");
+    }
     let output = command
         .current_dir(cwd)
         .env("TERM", "xterm-256color")
@@ -292,12 +320,9 @@ fn native_guide_in(
         .env("LC_ALL", "C.UTF-8")
         .args(["-I", "-B", "-c", include_str!("inline.py")])
         .arg(serde_json::to_string(steps).unwrap())
-        .args([
-            env!("CARGO_BIN_EXE_langspan"),
-            "setup",
-            "--interactive",
-            "--home",
-        ])
+        .arg(env!("CARGO_BIN_EXE_langspan"))
+        .args(args)
+        .arg("--home")
         .arg(home)
         .output()
         .unwrap();
@@ -331,7 +356,7 @@ fn inline_picker_can_toggle_agents_and_inspect_the_plan_before_cancelling() {
 }
 
 #[test]
-fn inline_approval_saves_config_and_offers_live_without_opening_it() {
+fn inline_approval_saves_config_and_offers_the_interface_without_opening_it() {
     let base = Base::new();
     let shown = native_guide(
         &base,
@@ -342,8 +367,148 @@ fn inline_approval_saves_config_and_offers_live_without_opening_it() {
         "{shown}"
     );
     assert!(shown.contains("Unchecked"), "{shown}");
-    assert!(shown.contains("Live"), "{shown}");
+    assert!(shown.contains("Open LangSpan"), "{shown}");
     assert!(!shown.contains("\x1b[?1049h"), "{shown}");
+}
+
+/// The terminal interface takes the screen over in the alternate buffer.
+const INTERFACE: &str = "\x1b[?1049h";
+
+#[test]
+fn bare_langspan_lands_in_the_interface_after_the_guide() {
+    let base = Base::new();
+    let shown = inline_run(
+        &base.home(),
+        &base.0,
+        &[],
+        &[("review", "\r"), ("continue", "\r"), (INTERFACE, "q")],
+    );
+    assert!(
+        base.home().join(".claude/settings.json").is_file(),
+        "{shown}"
+    );
+    let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
+    assert!(!guide.contains("More actions"), "{shown}");
+    assert!(interface.contains("LangSpan"), "{shown}");
+}
+
+#[test]
+fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
+    let base = Base::new();
+    native_guide(
+        &base,
+        &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
+    );
+    // The interface keeps its own log; nothing else may change.
+    let setup = || {
+        let mut files = base.snapshot_of_setup();
+        files.retain(|(path, _)| !path.ends_with("live.log"));
+        files
+    };
+    let before = setup();
+    let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, "q")]);
+    let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
+    assert!(!guide.contains("Choose agents"), "{shown}");
+    assert!(!guide.contains("Review changes"), "{shown}");
+    assert_eq!(setup(), before);
+    // `langspan setup` still reaches the guide on a machine that is set up.
+    let setup = native_guide(&base, &[("Choose agents", "q")]);
+    assert!(!setup.contains(INTERFACE), "{setup}");
+}
+
+#[test]
+fn bare_langspan_opens_the_interface_when_the_claude_plugin_is_enabled() {
+    let base = Base::new();
+    fs::write(
+        base.home().join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, "q")]);
+    let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
+    assert!(!guide.contains("Choose agents"), "{shown}");
+    assert_eq!(
+        fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#
+    );
+}
+
+#[test]
+fn bare_langspan_runs_the_guide_when_the_claude_plugin_is_turned_off() {
+    let base = Base::new();
+    fs::write(
+        base.home().join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":false}}"#,
+    )
+    .unwrap();
+    let shown = inline_run(&base.home(), &base.0, &[], &[("Choose agents", "q")]);
+    assert!(!shown.contains(INTERFACE), "{shown}");
+}
+
+#[test]
+fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan() {
+    let base = Base::new();
+    native_guide(
+        &base,
+        &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
+    );
+    // As after an upgrade that moved the binary the settings name.
+    let exe = fs::canonicalize(env!("CARGO_BIN_EXE_langspan")).unwrap();
+    let exe = exe.to_str().unwrap();
+    let mut moved = 0;
+    for file in [".claude/settings.json", ".claude.json"] {
+        let path = base.home().join(file);
+        let text = fs::read_to_string(&path).unwrap();
+        moved += text.matches(exe).count();
+        fs::write(&path, text.replace(exe, "/nonexistent/langspan")).unwrap();
+    }
+    assert!(moved > 0, "the settings do not name {exe}");
+    // The menu places each word on its own, so wait for the label's last: "Needs update".
+    let shown = inline_run(&base.home(), &base.0, &[], &[("update", "q")]);
+    assert!(shown.contains("Choose agents"), "{shown}");
+    assert!(!shown.contains(INTERFACE), "{shown}");
+}
+
+#[test]
+fn bare_langspan_runs_the_guide_when_the_settings_are_another_coordinators() {
+    let base = Base::new();
+    let other = base.0.join("other");
+    let installed = base.run(
+        &[
+            "--state-dir",
+            other.to_str().unwrap(),
+            "install",
+            "--hosts",
+            "claude-code",
+            "--apply",
+            "--home",
+            base.home().to_str().unwrap(),
+        ],
+        None,
+    );
+    assert!(installed.status.success(), "{}", text(&installed));
+    let shown = inline_run(
+        &base.home(),
+        &base.0,
+        &[],
+        // The last word of "Uses another coordinator".
+        &[("coordinator", "q")],
+    );
+    assert!(shown.contains("Choose agents"), "{shown}");
+    assert!(!shown.contains(INTERFACE), "{shown}");
+}
+
+#[test]
+fn bare_langspan_in_a_small_terminal_runs_the_plain_guide_which_asks_first() {
+    let base = Base::new();
+    let shown = terminal_output(&base, &[], "\ny\nn\n", true, false);
+    assert!(shown.contains("Choose agents"), "{shown}");
+    assert!(shown.contains("Open LangSpan now? [y/N]"), "{shown}");
+    assert!(!shown.contains(INTERFACE), "{shown}");
+    assert!(
+        base.home().join(".claude/settings.json").is_file(),
+        "{shown}"
+    );
 }
 
 #[test]

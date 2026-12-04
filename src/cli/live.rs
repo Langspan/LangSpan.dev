@@ -336,7 +336,7 @@ impl View {
                         .unwrap_or_default();
                     format!("Stale · last updated {}s ago{reason}", elapsed.as_secs())
                 } else {
-                    "Live".into()
+                    "Up to date".into()
                 }
             }
         }
@@ -776,7 +776,7 @@ impl View {
     /// The window title for what is shown now.
     fn title(&self) -> String {
         self.data.as_ref().map_or_else(
-            || "LangSpan Live".into(),
+            || "LangSpan".into(),
             |d| term::title(d.working, d.held_recent, d.attention.len()),
         )
     }
@@ -893,8 +893,11 @@ pub fn run(state: &Path) -> Result<u8, crate::Error> {
 
 fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Err("LangSpan Live needs an interactive terminal.".into());
+        return Err("LangSpan's terminal interface needs an interactive terminal.".into());
     }
+    // Where no coordinator has run yet, the state directory is still
+    // missing; create it before the screen changes, so a refusal reads plainly.
+    crate::autostart::prepare_state_dir(state)?;
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     enable_raw_mode()?;
@@ -946,7 +949,9 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
                 view.update(result);
                 next = Some(Instant::now() + REFRESH);
             }
-            Err(mpsc::TryRecvError::Disconnected) => return Err("Live reader stopped.".into()),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Err("LangSpan stopped reading the coordinator.".into());
+            }
             Err(mpsc::TryRecvError::Empty) => {}
         }
         if let Ok(answer) = values.1.try_recv() {

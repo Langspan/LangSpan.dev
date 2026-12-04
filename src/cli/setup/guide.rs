@@ -3,7 +3,7 @@
 use super::{UserHome, brand, setup_plan};
 #[path = "native.rs"]
 mod native;
-pub use native::interactive;
+pub use native::{front_door, interactive};
 #[path = "repository.rs"]
 mod repository;
 use crate::install::{Vendor, detect};
@@ -41,10 +41,18 @@ pub(super) fn display_name(host: Vendor) -> &'static str {
     }
 }
 
+/// Whether LangSpan is set up for this agent on this computer: through the
+/// Claude Code plugin, or through user settings for this coordinator. Saved
+/// settings count before the connection is verified.
+fn connected(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> bool {
+    host == Vendor::ClaudeCode && claude_plugin
+        || report.user_install == detect::UserInstall::Current
+}
+
 fn host_status(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> &'static str {
     match report.user_install {
         _ if host == Vendor::ClaudeCode && claude_plugin => "Plugin installed",
-        detect::UserInstall::Current => "Configured",
+        _ if connected(host, report, claude_plugin) => "Configured",
         detect::UserInstall::Outdated => "Needs update",
         detect::UserInstall::OtherStateDir => "Uses another coordinator",
         detect::UserInstall::Unknown => "Could not read settings",
@@ -141,7 +149,7 @@ fn connection_changes(host: Vendor, before: (bool, bool), hook: bool, mcp: bool)
     }
     if hook && mcp {
         println!(
-            "\n  {} is connected. Run langspan live to watch this checkout.\n",
+            "\n  {} is connected. Run langspan to watch this checkout.\n",
             display_name(host)
         );
     }
@@ -156,7 +164,7 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
     );
     if mcp {
         println!(
-            "\n  {} is connected. Run langspan live to watch this checkout.",
+            "\n  {} is connected. Run langspan to watch this checkout.",
             display_name(host)
         );
         println!();

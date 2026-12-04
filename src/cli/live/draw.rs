@@ -88,7 +88,7 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
         ],
     ),
     (
-        "Live",
+        "Adjust",
         &[
             ("p  Space", "Pause updates to read; again to catch up"),
             ("+ -", "Lanes: show more or less time"),
@@ -190,7 +190,7 @@ impl View {
         self.hits.clear();
         let area = frame.area();
         if area.width < 18 || area.height < 5 {
-            frame.render_widget(Paragraph::new("LangSpan Live\nResize · q quits"), area);
+            frame.render_widget(Paragraph::new("LangSpan\nResize · q quits"), area);
             return;
         }
         let t = self.tones.clone();
@@ -332,16 +332,13 @@ impl View {
 
     fn draw_header(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
         frame.render_widget(
-            Line::from(vec![
-                Span::styled(" LangSpan", Style::new().bold()),
-                Span::styled(" Live", t.accent.bold()),
-            ]),
+            Line::from(vec![Span::styled(" LangSpan", Style::new().bold())]),
             area,
         );
         let status = self.status(Instant::now());
         let (mark, tone) = if self.paused {
             ("⏸", t.warn)
-        } else if status == "Live" {
+        } else if status == "Up to date" {
             ("●", t.good)
         } else if self.updated.is_none() && self.error.is_some() {
             ("✗", t.bad)
@@ -901,7 +898,7 @@ impl View {
             && self
                 .updated
                 .is_some_and(|at| at.elapsed() < Duration::from_millis(750));
-        let stale = !self.paused && self.status(Instant::now()) != "Live";
+        let stale = !self.paused && self.status(Instant::now()) != "Up to date";
         let now_ms = self.data.as_ref().map_or(0, |d| d.now_ms);
         let width = usize::from(inside.width).saturating_sub(2);
         let mut items = Vec::new();
