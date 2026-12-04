@@ -1226,17 +1226,15 @@ fn standing_budget() -> Duration {
 pub(super) fn standings(
     state: &State,
     session_id: &str,
-    calls: &[langspan_core::CallSite],
-    now: u64,
-) -> Result<langspan_core::Standings, langspan_core::CoreError> {
-    let questions = langspan_core::standing_questions(state, session_id, calls, now)?;
+    questions: Vec<langspan_core::StandingQuestion>,
+) -> langspan_core::Standings {
     let mut standings = langspan_core::Standings::new();
     let base = state
         .sessions()
         .get(session_id)
         .and_then(|session| state.workspaces().get(&session.workspace_id));
     let (Some(base), false) = (base, questions.is_empty()) else {
-        return Ok(standings);
+        return standings;
     };
     let deadline = Instant::now() + standing_budget();
     for question in questions {
@@ -1258,7 +1256,7 @@ pub(super) fn standings(
             ),
         }
     }
-    Ok(standings)
+    standings
 }
 
 /// The write-time break check (ADR 0029). The calls are used for this
@@ -1305,6 +1303,7 @@ fn check_calls(
     session_id: &str,
     calls: &[langspan_core::CallSite],
     callers: Vec<langspan_core::PeerCallers>,
+    standings: &langspan_core::Standings,
 ) -> Response {
     let now = now_ms();
     let generation = store.state().generation();
@@ -1316,12 +1315,8 @@ fn check_calls(
         lease_valid: None,
         outcome,
     };
-    let standings = match standings(store.state(), session_id, calls, now) {
-        Ok(standings) => standings,
-        Err(e) => return relayed(request_id, generation, e.code, e.message),
-    };
     let candidates =
-        match langspan_core::call_candidates(store.state(), session_id, calls, &standings, now) {
+        match langspan_core::call_candidates(store.state(), session_id, calls, standings, now) {
             Ok(candidates) => candidates,
             Err(e) => return relayed(request_id, generation, e.code, e.message),
         };
@@ -1421,7 +1416,7 @@ fn check_calls(
         store.state(),
         session_id,
         calls,
-        &standings,
+        standings,
         &current,
         now,
     ) {
@@ -1449,14 +1444,6 @@ fn check_calls(
 /// which carries it twice, fits one frame.
 const WRITE_CHECK_BYTES: usize = 24 * 1024;
 
-/// A write check (roadmap B26), answered and never recorded: no event,
-/// no receipt, no sighting of the session. Reads the asked paths and the
-/// files of the definitions found, each at most 512 KiB and at most
-/// twice `WRITE_CHECK_PATHS` files in all, their line-journal entries,
-/// and one snapshot of the index, on the owner thread. Latency budget
-/// (**Target**, not measured): under 100 ms, as `check_calls` plus
-/// those bounded reads. Failure mode: an index error is a tool error;
-/// no complete scan answers for the paths only.
 /// At most this many definitions in an outline (roadmap A11): the
 /// largest, when a file has more. The hook's text holds fewer.
 const OUTLINE_ENTRIES: u32 = 200;
@@ -1575,7 +1562,7 @@ pub(super) fn outline_read(
 }
 
 pub(super) fn check_write(
-    store: &Store,
+    state: &State,
     graph: Option<&crate::graph::Index>,
     state_dir: &Path,
     request_id: String,
@@ -1586,7 +1573,6 @@ pub(super) fn check_write(
         WRITE_CHECK_PATHS,
     };
     let now = now_ms();
-    let state = store.state();
     let generation = state.generation();
     let request = match langspan_core::write_check_request(state, session_id, paths, symbols) {
         Ok(request) => request,

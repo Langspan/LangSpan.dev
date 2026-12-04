@@ -13,6 +13,9 @@ use std::{
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+#[path = "daemon/slow_reads.rs"]
+mod slow_reads;
+
 struct Fixture {
     root: PathBuf,
     child: Option<Child>,

@@ -46,6 +46,26 @@ pub fn restore(
     stale_copy::restore(state_dir, root, paths, apply, json)
 }
 
+fn status_failure(
+    state_dir: &std::path::Path,
+    home: &UserHome,
+    error: crate::client::ClientError,
+) -> String {
+    let directory = state_dir.display();
+    match error {
+        crate::client::ClientError::Refused(detail) if detail.contains("state owner") => format!(
+            "Coordinator at {directory} reports {detail}. Run `langspan doctor` again to check whether the queue has drained. A restart ends active leases."
+        ),
+        error if accepts_connections(state_dir) => format!(
+            "Coordinator at {directory} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
+            restart_hint(home, state_dir, None)
+        ),
+        error => format!(
+            "Coordinator not reachable at {directory}: {error}. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. Until then a hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off or a login service is installed for it."
+        ),
+    }
+}
+
 /// What `doctor` found, each as whether it is fine and what it says. Reads
 /// only; `langspan_doctor` returns it over MCP (ADR 0025).
 pub(crate) fn findings(
@@ -73,28 +93,16 @@ pub(crate) fn findings(
     // Each executable an installed hook or MCP entry for this state
     // directory names, with what names it, in the order found.
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
-    let coordinator_state = match crate::client::status_from(state_dir, REQUIRED_STATUS_PARTS) {
-        // A socket that accepts is a coordinator that runs but is stuck
-        // (issue #329): starting another would find it holding the lock.
-        Err(error) if accepts_connections(state_dir) => {
-            note(
-                false,
-                format!(
-                    "Coordinator at {} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
-                    state_dir.display(),
-                    restart_hint(home, state_dir, None)
-                ),
-            );
-            None
-        }
+    let coordinator_state = match crate::client::status_with(
+        |command| {
+            let request = crate::protocol::Request::new("read", command);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+            crate::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
+        },
+        REQUIRED_STATUS_PARTS,
+    ) {
         Err(error) => {
-            note(
-                false,
-                format!(
-                    "Coordinator not reachable at {}: {error}. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. Until then a hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off or a login service is installed for it.",
-                    state_dir.display()
-                ),
-            );
+            note(false, status_failure(state_dir, home, error));
             None
         }
         Ok((state, _)) => {

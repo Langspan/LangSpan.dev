@@ -30,6 +30,7 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
             request: Request::new("report", Command::Status),
             reply,
             of: Some(of.clone()),
+            completed: None,
         }
     };
     let refused = |store: &Store, of: &Registration| {
@@ -157,7 +158,9 @@ fn a_worktree_joins_its_repository_as_it_registers() {
     let mut call = |store: &mut Store, command: Command| {
         step += 1;
         let request = Request::new(format!("fixture-{step}"), command);
-        let outcome = handle(store, None, &directory, request).outcome;
+        let inputs =
+            super::super::workspace_reader::read_for_test(store.state(), &directory, &request);
+        let outcome = handle(store, None, &directory, request, inputs).outcome;
         assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         outcome
     };

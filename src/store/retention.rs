@@ -375,7 +375,7 @@ impl Store {
             Some(json) => json,
             None => restored(&mut state)?,
         };
-        if state == self.state {
+        if state == *self.state {
             Ok(Ok(json))
         } else {
             Ok(Err(differences(&state, &self.state)))

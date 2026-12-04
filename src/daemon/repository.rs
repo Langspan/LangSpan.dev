@@ -5,63 +5,28 @@
 //! workspace only after the session there has taken its first turns.
 
 use crate::store::{Execution, Store};
-use langspan_core::{Command, Outcome, State};
+use langspan_core::{Command, Outcome};
 use std::{
-    fs,
     path::Path,
     time::{Duration, Instant},
 };
 
-/// The most a first registration waits on Git, on the writer's thread. Past
-/// it the scan records the repository on its own schedule, as before.
 const BUDGET: Duration = Duration::from_millis(500);
 
-/// The workspace `command` registers for the first time, if it does. A
-/// workspace already registered is not read again, so a directory outside
-/// Git costs its Git calls once, not at every hook run.
-pub(super) fn first_registration(state: &State, command: &Command) -> Option<String> {
-    match command {
-        Command::WorkspaceRegister { workspace_id, .. }
-            if !state.workspaces().contains_key(workspace_id) =>
-        {
-            Some(workspace_id.clone())
-        }
-        _ => None,
-    }
-}
-
-/// Record the repository and branch of `registered`, a workspace
-/// `first_registration` named, as the scan would, unless one is already
-/// recorded. Only for a root that is the top of its checkout, the scan's
-/// own rule. Outside Git, or past `BUDGET`, nothing is recorded, and the
-/// scan's result stands; a failure is logged, and the registration's own
-/// answer stands either way.
-pub(super) fn observe_repository(store: &mut Store, registered: Option<String>, now_ms: u64) {
-    let Some(workspace_id) = registered.as_deref() else {
-        return;
-    };
-    let state = store.state();
-    let Some(root) = state.workspaces().get(workspace_id).map(|w| w.root.clone()) else {
-        return;
-    };
-    if state.workspace_git().contains_key(workspace_id) {
-        return;
-    }
+pub(super) fn read(workspace_id: &str, root: &str) -> Option<Command> {
     let deadline = Instant::now() + BUDGET;
-    let identity = match crate::git::identity(Path::new(&root), deadline) {
+    let identity = match crate::git::identity(Path::new(root), deadline) {
         Ok(identity) => identity,
-        // Git ran and refused: not a checkout, so nothing to group.
-        Err(crate::git::GitError::Failed(_)) => return,
-        Err(error) => return unrecorded(workspace_id, &error.to_string()),
+        Err(crate::git::GitError::Failed(_)) => return None,
+        Err(error) => {
+            unrecorded(workspace_id, &error.to_string());
+            return None;
+        }
     };
-    let (Ok(registered), Some(common_dir)) =
-        (fs::canonicalize(&root), identity.common_dir.to_str())
-    else {
-        return;
-    };
-    if registered != identity.root {
-        return;
+    if identity.root != Path::new(root) {
+        return None;
     }
+    let common_dir = identity.common_dir.to_str()?;
     let branch_ref = crate::git::output(
         &identity.root,
         &["branch", "--show-current"],
@@ -73,12 +38,18 @@ pub(super) fn observe_repository(store: &mut Store, registered: Option<String>, 
     .map(|name| name.trim().to_owned())
     .filter(|name| !name.is_empty())
     .map(|name| format!("refs/heads/{name}"));
-    let command = Command::ObserveWorkspaceGit {
+    Some(Command::ObserveWorkspaceGit {
         workspace_id: workspace_id.into(),
         repository_id: crate::observer::repository_id(common_dir),
         branch_ref,
+    })
+}
+
+pub(super) fn record(store: &mut Store, command: Command, now_ms: u64) {
+    let Command::ObserveWorkspaceGit { workspace_id, .. } = &command else {
+        return;
     };
-    let id = super::internal_request_id("register-git", state.generation(), now_ms);
+    let id = super::internal_request_id("register-git", store.state().generation(), now_ms);
     let failure = match store.execute(&id, &command, &command, now_ms) {
         Ok(Execution {
             outcome: Outcome::Error { code, message },

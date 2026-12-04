@@ -18,6 +18,7 @@ pub(in crate::daemon) fn checked_calls(
     graph: Option<&crate::graph::Index>,
     request_id: String,
     command: &Command,
+    standings: &langspan_core::Standings,
 ) -> Response {
     let generation = store.state().generation();
     let Command::CheckCalls {
@@ -54,7 +55,9 @@ pub(in crate::daemon) fn checked_calls(
         }
     };
     if !calls.is_empty() || renamed.is_empty() {
-        return check_calls(store, graph, request_id, session_id, calls, callers);
+        return check_calls(
+            store, graph, request_id, session_id, calls, callers, standings,
+        );
     }
     Response {
         version: PROTOCOL_VERSION,
@@ -384,7 +387,14 @@ mod tests {
                 calls: calls.to_vec(),
                 renamed: renamed.iter().map(|name| (*name).to_owned()).collect(),
             };
-            checked_calls(store, Some(&index), "r".into(), &command).outcome
+            checked_calls(
+                store,
+                Some(&index),
+                "r".into(),
+                &command,
+                &Default::default(),
+            )
+            .outcome
         };
         let Outcome::CallBreaks {
             breaks,
