@@ -54,3 +54,27 @@ executable. Both listed 49 cases. The line-tables run took 786.8 s,
 including a Cargo build-lock wait, with one-minute load averages of 9.15
 at the start and 7.82 at the end. This trial does not establish a build
 time improvement.
+
+## Single-harness trial
+
+An opt-in target named `it` included each of the root package's 185 test
+targets as a module under its Cargo target name, including the directory
+target `properties`. On macOS, nextest listed 1,799 cases in the resulting
+executable. Removing the added module prefix matched every original binary,
+test name and ignored flag. Both layouts listed 37 ignored root cases.
+The first executable occupied 180,669,024 bytes. The build and list took
+646.1 s including the shared build-lock wait. The one-minute load went
+from 5.68 to 8.68.
+
+Two standalone tests that launch their own executable passed before the
+move. In the prototype the coordinator supervisor failed because its
+child never started. The promisor-object parent passed even though its
+exact child selector ran zero tests. Qualifying the fixture names and
+checking the successful children's pass counts made three focused macOS
+cases pass in both layouts. The Linux process-identity fixture also uses
+this selection and still needs a Linux run.
+
+The full executed counts and five paired one-line build timings remain
+open. Switching all workers to the new target also requires migrating
+CI's fast filter, shard weights, benchmark and Windows commands, and the
+release fixture commands that select a binary or an exact test name.

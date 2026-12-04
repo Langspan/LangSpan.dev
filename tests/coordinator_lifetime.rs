@@ -4,6 +4,8 @@
 //! that panics stops its coordinator, and in a debug build a coordinator
 //! left by a test that was killed ends once it is idle.
 
+#[path = "support/fixture_name.rs"]
+mod fixture_name;
 mod support;
 
 use langspan::{client, protocol::Request};
@@ -159,7 +161,9 @@ fn a_coordinator_exits_when_its_state_directory_is_replaced() {
 fn supervise(test: &str, root: &Path, idle_ms: Option<u64>) -> Owned {
     let mut command = Process::new(std::env::current_exe().unwrap());
     command
-        .args(["--ignored", "--exact", test, "--test-threads=1"])
+        .args(["--ignored", "--exact"])
+        .arg(fixture_name::exact(module_path!(), test))
+        .arg("--test-threads=1")
         .env(SUPERVISED, root)
         .env_remove(IDLE)
         .stdin(Stdio::null())
