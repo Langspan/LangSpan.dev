@@ -1,0 +1,11 @@
+# Caller evidence follow-up
+
+The original two-block comparison is frozen. Before its last result was available, seven participants had submitted changes. Five failed two real hook lifecycle tests; two changed their assertions and accepted an invalidation claim for a nonexistent lease. The previously verified status patch could also fail to compile the CLI. These observations justify trying a smaller evidence intervention aimed at the affected caller. A pass on the small core driver alone cannot answer this engineering question.
+
+Run a separate matched pair only if the eight-cell experiment finishes with complete resource accounting and the proposed pair fits within the residual USD 4.80 ceiling. Use the same host, caps, task, public contract, controlled shell and final independent status grading. Both prompts explicitly ask the agent to maintain supported CLI behavior and preserve the strength of existing tests when adapting them. One arm adds only the following independently observed diagnostic, available before implementation:
+
+> A previous patch passed the core status contract, but the existing CLI hook expiry and restart tests both failed with a missing lease key. Look at those status consumers when selecting your final checks.
+
+Do not reveal the held-out nonexistent-lease case or the historical fix. Randomize the two fresh runs using seed 1136. End after the pair, or immediately under the original missing-resource and delegation rules. Do not change the core study's results or select runs from it as controls.
+
+The preresult primary unit for this follow-up is one delivered change: successful host submission, a changed patch, passing protected status workload, all 29 named original coordination/liveness checks, three passing genuine native hook lifecycle cases, rejection of the never-admitted invalidation claim for the expected missing-evidence reason, and independent review finding no lost regression assertion. Count inconclusive measurements separately. The measured engineering outcome now uses controller-run verification for both arms. Report participant-observed verification separately. Record native tokens, cost and grader time. One pair cannot establish a repeatable effect or a twofold gain; stop after the first comparison and retain all outcomes.
