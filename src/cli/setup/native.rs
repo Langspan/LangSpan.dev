@@ -6,26 +6,23 @@ use super::{
 use crate::cli::setup::{Guide, PlanResult, hermes_guide, inline, offer_dashboard};
 use std::path::{Path, PathBuf};
 
-/// The setup guide. With `land`, a finished setup opens the terminal
-/// interface instead of asking what to do next.
-pub fn interactive(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
-    run(home_option, land).map_err(|error| brand::literal(error).into())
-}
-
-/// What a bare `langspan` opens: the terminal interface on a machine where an
-/// agent is set up (by `langspan setup` or the Claude Code plugin), otherwise
-/// the setup guide, which ends there.
-pub fn front_door(home_option: Option<&String>) -> Result<u8, crate::Error> {
-    let home = UserHome::new(home_option.map(PathBuf::from))?;
-    let state = std::path::absolute(home.state_dir(None))?;
-    let plugin = ClaudeSetup::inspect(&home).is_ok_and(|claude| claude.plugin);
-    let set_up = Vendor::ALL
-        .into_iter()
-        .any(|host| super::connected(host, &detect::inspect(host, &home, &state), plugin));
-    if set_up {
-        return crate::cli::live::run(&state);
+/// The setup guide. With `front_door`, what a bare `langspan` opens: the
+/// terminal interface on a machine where an agent is set up (by `langspan
+/// setup` or the Claude Code plugin), otherwise the setup guide, whose
+/// finished setup opens the interface instead of asking what to do next.
+pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8, crate::Error> {
+    if front_door {
+        let home = UserHome::new(home_option.map(PathBuf::from))?;
+        let state = std::path::absolute(home.state_dir(None))?;
+        let plugin = ClaudeSetup::inspect(&home).is_ok_and(|claude| claude.plugin);
+        let set_up = Vendor::ALL
+            .into_iter()
+            .any(|host| super::connected(host, &detect::inspect(host, &home, &state), plugin));
+        if set_up {
+            return crate::cli::live::run(&state);
+        }
     }
-    interactive(home_option, true)
+    run(home_option, front_door).map_err(|error| brand::literal(error).into())
 }
 
 fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {

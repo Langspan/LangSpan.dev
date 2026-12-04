@@ -3,7 +3,7 @@
 use super::{UserHome, brand, setup_plan};
 #[path = "native.rs"]
 mod native;
-pub use native::{front_door, interactive};
+pub use native::interactive;
 #[path = "repository.rs"]
 mod repository;
 use crate::install::{Vendor, detect};
