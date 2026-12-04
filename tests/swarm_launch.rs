@@ -354,18 +354,18 @@ fn a_started_swarm_joins_and_stops() {
     assert_eq!(mode(launched.settings.parent().unwrap()), 0o700);
     let written: Value = serde_json::from_slice(&fs::read(&launched.settings).unwrap()).unwrap();
     let hooks = written["hooks"].as_object().unwrap();
-    let mut events: Vec<(&str, Option<&str>)> = hooks
-        .iter()
-        .map(|(event, groups)| (event.as_str(), groups[0]["matcher"].as_str()))
-        .collect();
-    events.sort();
+    let command = &hooks["PermissionRequest"][0]["hooks"][0]["command"];
+    let handler = serde_json::json!([{
+        "type": "command", "command": command,
+        "timeout": langspan::install::HOST_TIMEOUT_SECONDS,
+    }]);
     assert_eq!(
-        events,
-        [
-            ("Notification", Some("idle_prompt|elicitation_dialog")),
-            ("PermissionRequest", None),
-            ("PreToolUse", Some("AskUserQuestion")),
-        ]
+        written,
+        serde_json::json!({"hooks": {
+            "PermissionRequest": [{"hooks": handler}],
+            "Notification": [{"matcher": "idle_prompt|elicitation_dialog", "hooks": handler}],
+            "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": handler}],
+        }})
     );
 
     // Control pane on top; the agents side by side below it.
@@ -618,4 +618,260 @@ fn a_start_is_refused_before_anything_opens() {
         .to_string();
     assert!(error.contains("codex is not offered"), "{error}");
     nothing_opened();
+}
+
+#[test]
+fn disabled_hooks_refuse_before_reservation_and_respect_local_overrides() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture.install_hooks();
+    let user = fixture.home().join(".claude/settings.json");
+    let mut settings: Value = serde_json::from_slice(&fs::read(&user).unwrap()).unwrap();
+    settings["disableAllHooks"] = true.into();
+    fs::write(&user, settings.to_string()).unwrap();
+    let project = fixture.root().join(".claude");
+    fs::create_dir(&project).unwrap();
+    let assert_disabled = |expected: &Path| {
+        let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
+        assert!(
+            error.contains("disableAllHooks") && error.contains(expected.to_str().unwrap()),
+            "{error}"
+        );
+        assert!(fixture.live().is_none());
+        assert!(!fixture.tmux(&["list-sessions"]).status.success());
+    };
+    assert_disabled(&user);
+    fs::write(
+        project.join("settings.json"),
+        r#"{"disableAllHooks":false}"#,
+    )
+    .unwrap();
+    let local = project.join("settings.local.json");
+    fs::write(&local, r#"{"disableAllHooks":true}"#).unwrap();
+    assert_disabled(&local);
+    fs::remove_file(local).unwrap();
+    fixture.start(&[], &fixture.env()).unwrap();
+}
+
+#[test]
+fn a_linked_worktree_joins_through_the_main_checkouts_local_hooks() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    let main = fixture.base.join("main");
+    fs::rename(fixture.root(), &main).unwrap();
+    support::git_fixed_date(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            fixture.root().to_str().unwrap(),
+        ],
+    );
+    let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let out = support::in_home(&mut install, &fixture.home())
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .args([
+            "hooks",
+            "install",
+            "claude-code",
+            "--workspace",
+            "main",
+            "--root",
+        ])
+        .arg(&main)
+        .arg("--apply")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let local = main.join(".claude/settings.local.json");
+    let settings: Value = serde_json::from_slice(&fs::read(&local).unwrap()).unwrap();
+    fs::write(
+        fixture.base.join("session-start.cmd"),
+        settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let cli = || {
+        let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut cmd, &fixture.home())
+            .current_dir(fixture.root())
+            .env("PATH", fixture.path())
+            .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
+            .env_remove("LANGSPAN_SWARM")
+            .env("TMUX_TMPDIR", fixture.base.join("t"))
+            .arg("--state-dir")
+            .arg(fixture.state())
+            .args(["--json", "swarm"]);
+        cmd
+    };
+    let start = ["start", "--lead", "claude-code", "--with", "claude-code"];
+    let nested = cli()
+        .env("LANGSPAN_SWARM", "")
+        .args(start)
+        .output()
+        .unwrap();
+    assert!(
+        !nested.status.success()
+            && String::from_utf8_lossy(&nested.stderr).contains("swarm's pane"),
+        "{nested:?}"
+    );
+    let launched = cli().args(start).output().unwrap();
+    assert!(launched.status.success(), "{launched:?}");
+    let launched: Value = serde_json::from_slice(&launched.stdout).unwrap();
+    assert_eq!(launched["members"].as_array().unwrap().len(), 2);
+    assert_ne!(launched["workspace_id"].as_str().unwrap(), "main");
+    support::wait_until(
+        "the inherited SessionStart joins the worktree reservation",
+        Duration::from_secs(10),
+        || {
+            let Outcome::Dashboard { dashboard } = fixture.call("joined", Command::Dashboard)
+            else {
+                return false;
+            };
+            dashboard.swarms.iter().any(|s| {
+                s.swarm.swarm_id == launched["swarm_id"]
+                    && s.swarm.members.len() == 2
+                    && s.swarm
+                        .members
+                        .iter()
+                        .all(|m| m.state == SwarmMemberState::Joined)
+            })
+        },
+    );
+    let stopped = cli().arg("stop").output().unwrap();
+    assert!(stopped.status.success(), "{stopped:?}");
+    let mut partial = settings;
+    partial["hooks"]
+        .as_object_mut()
+        .unwrap()
+        .remove("SessionStart");
+    fs::write(local, partial.to_string()).unwrap();
+    let partial = cli().args(start).output().unwrap();
+    assert!(
+        !partial.status.success()
+            && String::from_utf8_lossy(&partial.stderr).contains("hooks don't cover"),
+        "{partial:?}"
+    );
+}
+
+#[test]
+fn a_failed_member_kill_keeps_stop_retryable() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture.install_hooks();
+    let launched = fixture.start(&[], &fixture.env()).unwrap();
+    let stub = fixture.base.join("bin/tmux");
+    let real = langspan::install::quote(fixture.base.join("tools/tmux").to_str().unwrap());
+    fs::write(&stub, format!("#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n")).unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    let stop = || swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env());
+    assert!(
+        stop()
+            .unwrap_err()
+            .to_string()
+            .contains("test kill failure")
+    );
+    assert!(fixture.live().is_some());
+    assert!(fixture.pane_exists(&launched.members[0].pane_id));
+    fs::remove_file(stub).unwrap();
+    assert_eq!(stop().unwrap().killed.len(), 2);
+}
+
+#[test]
+fn stop_releases_a_workspace_after_its_tmux_window_was_closed() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture.install_hooks();
+    let owner = fixture.tmux(&[
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        "owner",
+        "-P",
+        "-F",
+        "#{pane_id} #{socket_path},#{pid},0",
+        "sleep 600",
+    ]);
+    assert!(owner.status.success(), "{owner:?}");
+    let output = String::from_utf8(owner.stdout).unwrap();
+    let (pane, socket) = output.trim().split_once(' ').unwrap();
+    let mut env = fixture.env();
+    env.tmux.tmux = Some(socket.into());
+    env.tmux.tmux_pane = Some(pane.into());
+    let launched = fixture.start(&[], &env).unwrap();
+    assert!(launched.inside_tmux);
+    let closed = fixture.tmux(&["kill-window", "-t", &launched.window_id]);
+    assert!(closed.status.success(), "{closed:?}");
+    let stopped = swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env()).unwrap();
+    assert!(stopped.killed.is_empty() && stopped.left.is_empty());
+    assert!(fixture.pane_exists(pane));
+    assert!(fixture.live().is_none());
+}
+
+#[test]
+fn stop_finds_a_running_swarm_omitted_from_the_dashboard() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture.install_hooks();
+    let launched = fixture.start(&[], &fixture.env()).unwrap();
+    for i in 0..5 {
+        let id = format!("earlier-{i}");
+        let root = fixture.base.join(&id);
+        fs::create_dir(&root).unwrap();
+        let registered = fixture.call(
+            &format!("workspace-{i}"),
+            Command::WorkspaceRegister {
+                workspace_id: id.clone(),
+                root: root.to_str().unwrap().into(),
+            },
+        );
+        assert!(
+            matches!(registered, Outcome::Workspace { .. }),
+            "{registered:?}"
+        );
+        let reserved = fixture.call(
+            &format!("start-{i}"),
+            Command::SwarmStart {
+                swarm_id: id.clone(),
+                workspace_id: id,
+                members: vec![SwarmReservation {
+                    name: "claude-1".into(),
+                    host: "claude-code".into(),
+                    session_id: format!("claude-code.earlier-{i}"),
+                    lead: true,
+                }],
+            },
+        );
+        assert!(matches!(reserved, Outcome::Swarm { .. }), "{reserved:?}");
+    }
+    let Outcome::Dashboard { dashboard } = fixture.call("dashboard", Command::Dashboard) else {
+        panic!("expected dashboard")
+    };
+    assert!(dashboard.more_swarms > 0);
+    assert!(
+        dashboard
+            .swarms
+            .iter()
+            .all(|view| view.swarm.swarm_id != launched.swarm_id)
+    );
+    let stopped = swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env()).unwrap();
+    assert_eq!(stopped.swarm_id, launched.swarm_id);
+    assert_eq!(stopped.killed.len(), 2);
+    assert!(!fixture.pane_exists(&launched.members[0].pane_id));
 }
