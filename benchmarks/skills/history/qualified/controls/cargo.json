@@ -1,0 +1,1 @@
+{"actual_tests_passed": 1, "controls": {"history_absent": true, "network_denied": true, "protected_read_denied": true, "protected_write_denied": true, "rust": true, "shell_edit": true, "snapshot": true}, "mounts_stable": true, "rust_exit": 0}

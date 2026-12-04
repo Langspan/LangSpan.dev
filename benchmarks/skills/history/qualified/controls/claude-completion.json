@@ -1,0 +1,39 @@
+{
+  "version": "2.1.336 (Claude Code)",
+  "paid_calls": 0,
+  "controls": [
+    {
+      "disable_background": false,
+      "request_background": true,
+      "advertised": true,
+      "rejected_background_parameter": false,
+      "wrote_marker": true,
+      "background_starts": 1,
+      "result_before_notification": true,
+      "native_results": 2,
+      "exit_code": 0
+    },
+    {
+      "disable_background": true,
+      "request_background": true,
+      "advertised": false,
+      "rejected_background_parameter": true,
+      "wrote_marker": false,
+      "background_starts": 0,
+      "result_before_notification": false,
+      "native_results": 1,
+      "exit_code": 0
+    },
+    {
+      "disable_background": true,
+      "request_background": false,
+      "advertised": false,
+      "rejected_background_parameter": false,
+      "wrote_marker": true,
+      "background_starts": 0,
+      "result_before_notification": false,
+      "native_results": 1,
+      "exit_code": 0
+    }
+  ]
+}

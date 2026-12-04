@@ -58,7 +58,7 @@ def scoped_launcher(binary, work, scratch, directory):
     return wrapper
 
 
-def replay(task, patch_path, expected_sha, temp_parent=None, observations_per_binary=1):
+def replay(task, patch_path, expected_sha, temp_parent=None, observations_per_binary=1, status_observer=status_probe.observe):
     if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
         raise RuntimeError("this native pilot requires macOS with sandbox-exec")
     patch = patch_path.read_bytes()
@@ -113,7 +113,7 @@ def replay(task, patch_path, expected_sha, temp_parent=None, observations_per_bi
                     result["grade"] = all(r["passed"] for r in observations)
             else:
                 try:
-                    observations = status_probe.observe([str(wrapper)])
+                    observations = status_observer([str(wrapper)])
                 except (RuntimeError, ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired):
                     result["reason"] = "missing_status_observation"
                     return result

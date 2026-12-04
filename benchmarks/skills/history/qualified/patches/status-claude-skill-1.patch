@@ -1,0 +1,121 @@
+diff --git a/crates/langspan-core/src/lib.rs b/crates/langspan-core/src/lib.rs
+index 6c18ed2a..7d06854a 100644
+--- a/crates/langspan-core/src/lib.rs
++++ b/crates/langspan-core/src/lib.rs
+@@ -1248,6 +1248,40 @@ pub struct Briefing {
+     pub checks: Vec<CheckNotice>,
+ }
+ 
++/// Counts that stand in for records a default status leaves out.
++#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
++#[serde(deny_unknown_fields)]
++pub struct StatusSummary {
++    /// Completed, expired and invalidated leases, by owning session.
++    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
++    pub closed_admissions: BTreeMap<String, u64>,
++}
++
++impl StatusSummary {
++    pub fn is_empty(&self) -> bool {
++        self.closed_admissions.is_empty()
++    }
++}
++
++impl State {
++    /// The default status view: active leases only, with per-owner counts of
++    /// the closed ones. A pure read.
++    pub fn status_view(&self) -> State {
++        let mut view = self.clone();
++        view.summary = StatusSummary::default();
++        let mut closed: BTreeMap<String, u64> = BTreeMap::new();
++        view.leases.retain(|_, lease| {
++            let active = lease.status == LeaseStatus::Active;
++            if !active {
++                *closed.entry(lease.session_id.clone()).or_insert(0) += 1;
++            }
++            active
++        });
++        view.summary.closed_admissions = closed;
++        view
++    }
++}
++
+ #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+ #[serde(deny_unknown_fields)]
+ pub struct State {
+@@ -1256,6 +1290,9 @@ pub struct State {
+     pub sessions: BTreeMap<String, Session>,
+     pub intents: BTreeMap<String, Intent>,
+     pub leases: BTreeMap<String, Lease>,
++    /// Present only in a status view: counts of the records left out of it.
++    #[serde(default, skip_serializing_if = "StatusSummary::is_empty")]
++    pub summary: StatusSummary,
+     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+     pub session_liveness: BTreeMap<String, SessionLiveness>,
+     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+@@ -4026,7 +4063,7 @@ fn decide_checked(
+         Command::Status => Ok(Decision {
+             events: Vec::new(),
+             outcome: Outcome::Status {
+-                state: state.clone(),
++                state: state.status_view(),
+             },
+         }),
+         Command::Remember {
+diff --git a/crates/langspan-core/tests/status_summary.rs b/crates/langspan-core/tests/status_summary.rs
+new file mode 100644
+index 00000000..31b9cf29
+--- /dev/null
++++ b/crates/langspan-core/tests/status_summary.rs
+@@ -0,0 +1,38 @@
++use langspan_core::{Lease, LeaseStatus, State};
++
++fn lease(id: &str, owner: &str, status: LeaseStatus) -> Lease {
++    Lease {
++        lease_id: id.into(),
++        session_id: owner.into(),
++        workspace_id: "w".into(),
++        paths: vec!["a".into()],
++        generation: 1,
++        expires_at_ms: 10,
++        status,
++        operation: None,
++        base_unknown: vec![],
++        regions: vec![],
++    }
++}
++
++#[test]
++fn status_view_lists_active_and_counts_closed_per_owner() {
++    let mut state = State::default();
++    for (id, owner, status) in [
++        ("l1", "s1", LeaseStatus::Active),
++        ("l2", "s1", LeaseStatus::Completed),
++        ("l3", "s1", LeaseStatus::Expired),
++        ("l4", "s2", LeaseStatus::Invalidated),
++        ("l5", "s3", LeaseStatus::Active),
++    ] {
++        state.leases.insert(id.into(), lease(id, owner, status));
++    }
++    let view = state.status_view();
++    assert_eq!(view.leases.keys().collect::<Vec<_>>(), ["l1", "l5"]);
++    assert_eq!(view.summary.closed_admissions["s1"], 2);
++    assert_eq!(view.summary.closed_admissions["s2"], 1);
++    assert!(!view.summary.closed_admissions.contains_key("s3"));
++    assert_eq!(state.leases.len(), 5);
++    let json = serde_json::to_string(&State::default().status_view()).unwrap();
++    assert!(!json.contains("summary"));
++}
+diff --git a/src/store.rs b/src/store.rs
+index f05b1a48..458c8040 100644
+--- a/src/store.rs
++++ b/src/store.rs
+@@ -442,7 +442,7 @@ impl Store {
+         }
+         let outcome = match original {
+             Command::Status => Outcome::Status {
+-                state: self.state.clone(),
++                state: self.state.status_view(),
+             },
+             // A read: decided by the core, never recorded.
+             Command::RemoteOutbox { .. }

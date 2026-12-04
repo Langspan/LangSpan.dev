@@ -1,5 +1,7 @@
 # Native engineering work on LangSpan history
 
+The [qualified native comparison](qualified/README.md) follows this pilot with repeated historical controls, matched agent sessions and independent verification of submitted repairs.
+
 [PR #1133's small contracts](../outcomes/README.md) all passed, including instructions-only. This corpus asks whether a worker can repair an actual defective Rust checkout under a bounded native session. Six families have retained historical controls. A red parent and green repair make an evaluation possible; they do not imply that a competent worker will struggle.
 
 - [Historical task selection, provenance and controls](corpus.md), including the [architectural mutation and flaky rename schedule](calendar-and-renames.md).
