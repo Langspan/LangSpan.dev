@@ -875,10 +875,11 @@ UNCOUNTED_PREFIXES = ("docs/evidence/",)
 COMMENT_FIX = (
     "LangSpan blocks comments (ADR 0064): say it in code instead: a clearer name, a type that "
     "makes the wrong state unrepresentable, a test that pins the behavior, or a check whose "
-    "failure says what to do. Allowed: // SAFETY:, license headers, tool directives with a reason."
+    "failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers, tool directives with a reason."
 )
 _ALLOWED_COMMENT = re.compile(
     r"(?://|#|/\*)\s*(?:SPDX-License-Identifier:"
+    r"|layer:\s*\S+\s*$"
     r"|eslint-disable(?:-next-line|-line)?\s.*?\s--\s*\S"
     r"|shellcheck\s+disable=\S+\s+#?\s*\S"
     r"|noqa:\s*[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*\s+\S"

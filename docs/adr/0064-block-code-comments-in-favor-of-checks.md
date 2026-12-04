@@ -71,8 +71,7 @@ ratchets' do. The diagnostic names each new comment's file and line and
 tells the agent to say it in code instead: a clearer name, a type, a test
 or a check whose failure says what to do. The
 [development process](../development-process.md) describes the caps and how
-to lower them. The ratchet doesn't yet exclude markers such as `// layer:`
-(item 5), so they count within the cap until it does.
+to lower them. It excludes the `// layer:` markers of item 5.
 
 ### Cleanup
 

@@ -860,7 +860,7 @@ class Comments(unittest.TestCase):
         self.assertIn("rs: 2 comment lines, cap 1", failures[0])
         self.assertIn("say it in code instead", failures[0])
         self.assertIn("a type that makes the wrong state unrepresentable", failures[0])
-        self.assertIn("Allowed: // SAFETY:, license headers, tool directives with a reason", failures[0])
+        self.assertIn("Allowed: // SAFETY:, // layer: markers, license headers, tool directives with a reason", failures[0])
 
     def test_a_committed_new_comment_is_named_by_its_file(self):
         self.ws.write("tools/run.sh", self.BASE["tools/run.sh"] + "# more\n# and more\n")
@@ -876,7 +876,7 @@ class Comments(unittest.TestCase):
 
     def test_allowed_markers_are_not_counted(self):
         allowed = {
-            "a.rs": "// SPDX-License-Identifier: MIT\n// SAFETY: the index is checked\n"
+            "a.rs": "// SPDX-License-Identifier: MIT\n// layer: application\n// SAFETY: the index is checked\n"
                     "// above, so this read is in bounds.\nunsafe { x() }\n",
             "a.js": "// eslint-disable-next-line no-eval -- the input is a constant\neval('1');\n",
             "a.ts": "/* eslint-disable no-console -- a CLI prints */\nconsole.log(1);\n",
