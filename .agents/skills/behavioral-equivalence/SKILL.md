@@ -48,6 +48,8 @@ Independent verification and REV-008 Human accountability.
 
 ## Tools
 
+Changing a shared response or an admission lifecycle? Map what each consumer can prove with the [lease contract example](references/lease-consumers.md).
+
 - `tests/outcome_vectors.rs`, `tests/command_vectors.rs` and
   `tests/event_vectors.rs` pin wire bytes; `tests/protocol.rs` checks each
   protocol version's shape; `tests/cli_golden.rs` pins help and usage text.

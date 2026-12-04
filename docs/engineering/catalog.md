@@ -85,11 +85,16 @@ lists where each host looks.
 | Prove LangSpan delivers value. | product-value-research | test-integrity, product-storytelling |
 | Agents are stuck waiting. | invariants-and-concurrency | delivery-engineering, performance-engineering |
 | Maximize the useful throughput of our coding agents. | multi-agent-scaling | invariants-and-concurrency, product-value-research |
+| Choose ownership and fallible APIs for a Rust adapter. | rust-engineering | |
+| Decide where a new domain rule, durable write and host interface belong. | software-architecture | |
+| Narrow a shared response while keeping individual consumers working. | behavioral-equivalence | rust-engineering |
+| Diagnose a slow event-store read under concurrent writes. | performance-engineering | |
+| Review an installer write or a new subprocess boundary. | engineering-review | |
 
 ## Skills
 
 Each skill carries one methodology from the improvement loop. The ID in the
-second column is the playbook's stable ID from the
+second column identifies a domain skill or the original playbook from the
 [knowledge system draft](sources.md#the-knowledge-system-draft).
 
 | Skill | Playbook | Methodology |
@@ -108,6 +113,10 @@ second column is the playbook's stable ID from the
 | product-storytelling | PB-STORY | Tell a true product story from recorded evidence. |
 | product-value-research | PB-VALUE | Measure accepted work and its cost, and report unfavorable results too. |
 | multi-agent-scaling | PB-SCALE | Size and run several agents on ready, checkable work, within a budget. |
+| rust-engineering | Domain | Implement Rust APIs, ownership and resource lifetimes within the workspace contracts. |
+| software-architecture | Domain | Choose owners, interfaces and dependency direction before implementation. |
+
+See the [domain intake decisions](domain-intake.md) for the evidence behind these routes.
 
 ## Principles
 

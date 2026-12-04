@@ -74,6 +74,8 @@ Answer each question with evidence, or the number isn't ready:
 
 ## Tools
 
+For a storage change, trace the transaction owner and the cost of the read with the [SQLite store example](references/sqlite-store.md).
+
 - `benchmarks/hot-path/bench.py` and the other benchmarks in `benchmarks/`.
 - `cargo nextest run --workspace --locked`, whose timings show slow tests.
 - A platform profiler (`perf`, Instruments, `cargo flamegraph`) if it is

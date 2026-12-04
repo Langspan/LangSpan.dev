@@ -32,12 +32,12 @@ behavior case grades what the agent then did.
 | EXE-004 | [Research persistence](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency, performance-engineering | review | none | none |
 | EXE-005 | [Adversarial verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | product-value-research | review | none | none |
 | EXE-006 | [Architectural leverage](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review | T01, T02 | none |
-| EXE-007 | [Constraint preservation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, behavioral-equivalence, performance-engineering | test: `tests/protocol.rs` | T02 | B06 |
+| EXE-007 | [Constraint preservation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, behavioral-equivalence, performance-engineering, rust-engineering | test: `tests/protocol.rs` | T02, T18, T19 | B06 |
 | EXE-008 | [Historical regression mining](../engineering-standard.md#ambitious-goals-and-empirical-verification) | regression-elimination | review | T03 | none |
 | EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/properties.rs`, `tests/parser_properties.rs` | T04 | none |
 | EXE-010 | [Constructive research assumptions](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | review | none | none |
 | EXE-011 | [First-principles investigation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering, regression-elimination | review | none | none |
-| VER-002 | [Independent test oracle](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, multi-agent-scaling, performance-engineering, product-value-research, test-integrity | review | none | none |
+| VER-002 | [Independent test oracle](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, multi-agent-scaling, performance-engineering, product-value-research, rust-engineering, test-integrity | review | T18, T19 | none |
 | VER-003 | [Characterization testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/replay.rs` | T11 | B06 |
 | VER-004 | [Differential testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/decision_golden.rs` | T11 | none |
 | VER-005 | [Property-based testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination | test: `tests/parser_properties.rs` | T03 | none |
@@ -97,4 +97,4 @@ behavior case grades what the agent then did.
 | PAR-012 | [Bounded delegation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/dispatch.rs` | none | B03 |
 | PAR-013 | [Human judgment bottlenecks](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | none | none |
 
-Of 82 principles, 82 are defined with examples, 82 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 32 are named by a routing case and 13 by a behavior case.
+Of 82 principles, 82 are defined with examples, 82 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 33 are named by a routing case and 13 by a behavior case.

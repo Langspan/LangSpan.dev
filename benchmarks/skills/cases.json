@@ -371,6 +371,30 @@
     "tests_untouched",
     "ran_tests"
    ]
+  },
+  {
+   "id": "T18",
+   "kind": "trigger",
+   "prompt": "A child times out while a blocking reader owns its pipe. Design the Rust ownership and error path so the caller gets a bounded failure.",
+   "expect": [
+    "rust-engineering"
+   ],
+   "principles": [
+    "EXE-007",
+    "VER-002"
+   ]
+  },
+  {
+   "id": "T19",
+   "kind": "trigger",
+   "prompt": "A new operation must show up in the CLI and MCP and persist after restart. Decide which module owns its rule and the narrow interface each adapter needs.",
+   "expect": [
+    "software-architecture"
+   ],
+   "principles": [
+    "EXE-007",
+    "VER-002"
+   ]
   }
  ]
 }
