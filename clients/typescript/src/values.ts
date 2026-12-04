@@ -12,6 +12,31 @@
  */
 export type U64 = number | bigint;
 
+export type TaskAction = "claim" | "block" | "verify" | "done" | "release" | "reopen";
+export type TaskState = "open" | "claimed" | "blocked" | "verified" | "done";
+
+export interface LedgerTask {
+  task_id: string;
+  title: string;
+  state: TaskState;
+  owner: string | null;
+  evidence: string | null;
+  reason: string | null;
+}
+
+export interface SwarmReservation {
+  name: string;
+  host: string;
+  session_id: string;
+  lead: boolean;
+}
+
+export type SwarmStep =
+  | { step: "started"; member: string; pane_id: string; pid: number }
+  | { step: "exited"; member: string };
+
+export type WaitKind = "permission" | "question" | "not_joined" | "idle";
+
 /** A process as the hooks identify it (`sessions.rs`). */
 export interface ProcessIdentity {
   pid: number;

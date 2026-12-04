@@ -85,9 +85,12 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("same_task", None),
     ("sender_source", None),
     ("session_limits", None),
+    ("session_resume", None),
     ("standing_decisions", None),
     ("subscriptions", None),
+    ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
+    ("task_ledger", None),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
     ("unreadable_waits", None),
@@ -291,6 +294,22 @@ pub(crate) fn encode_chained(
         && let Outcome::Briefing { briefing } = &mut earlier.outcome
     {
         briefing.reserved.clear();
+    }
+    if !granted.has("swarms") {
+        match &mut earlier.outcome {
+            Outcome::Briefing { briefing } => briefing.swarm = None,
+            Outcome::Dashboard { dashboard } => {
+                dashboard.swarms.clear();
+                dashboard.more_swarms = 0;
+            }
+            _ => {}
+        }
+    }
+    if !granted.has("task_ledger")
+        && let Outcome::Briefing { briefing } = &mut earlier.outcome
+    {
+        briefing.tasks.clear();
+        briefing.omitted_tasks = 0;
     }
     let mut value = serde_json::to_value(&earlier)?;
     if !granted.has("wake")
@@ -557,10 +576,18 @@ fn event_needs(event: &Event) -> Needs {
         E::HandoffOffered { .. } => Needs::Capability("output_receipts"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::SessionLimited { .. } => Needs::Capability("session_limits"),
+        E::SessionResumed { .. } => Needs::Capability("session_resume"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
         E::UsageRecorded { .. } => Needs::Capability("usage"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
+        E::TaskAdded { .. } | E::TaskChanged { .. } => Needs::Capability("task_ledger"),
+        E::SwarmStarted { .. }
+        | E::SwarmMemberStarted { .. }
+        | E::SwarmMemberJoined { .. }
+        | E::SwarmMemberExited { .. }
+        | E::SwarmStopped { .. }
+        | E::SessionWaitingObserved { .. } => Needs::Capability("swarms"),
         E::WakeEnabled { .. }
         | E::WakeDisabled { .. }
         | E::WakeStarted { .. }
@@ -797,6 +824,7 @@ fn without_briefing_outcomes(outcome: &mut Outcome) {
 pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
     match command {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),
+        Command::SessionResume { .. } => granted.has("session_resume"),
         Command::ConfirmMessageOutput { inflight_keys, .. } => {
             granted.has("output_receipts")
                 && (inflight_keys.is_empty() || granted.has("inflight_output"))
@@ -828,6 +856,15 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::Decide { .. } | Command::Decisions { .. } => granted.has("standing_decisions"),
         Command::Collisions { .. } => granted.has("collisions"),
         Command::CollisionResolve { .. } => granted.has("collision_resolve"),
+        Command::TaskAdd { .. } | Command::TaskUpdate { .. } | Command::TaskList { .. } => {
+            granted.has("task_ledger")
+        }
+        Command::SwarmStart { .. }
+        | Command::SwarmGet { .. }
+        | Command::ObserveSwarm { .. }
+        | Command::SwarmAttach { .. }
+        | Command::SwarmStop { .. }
+        | Command::ObserveSessionWaiting { .. } => granted.has("swarms"),
         Command::WakeEnable { .. }
         | Command::WakeDisable { .. }
         | Command::ObserveWake { .. }

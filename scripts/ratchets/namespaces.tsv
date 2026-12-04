@@ -40,6 +40,7 @@ namespace	store	infrastructure
 namespace	graph	infrastructure
 namespace	index_file	infrastructure
 namespace	shell	infrastructure
+namespace	tmux	infrastructure
 namespace	install	infrastructure
 namespace	user_install	infrastructure
 namespace	guidance	infrastructure
@@ -56,6 +57,7 @@ allow	autostart	process
 allow	shell	fs
 allow	shell	git
 allow	shell	process
+allow	tmux	process
 allow	store	observer
 allow	graph	git
 allow	graph	index_file
@@ -104,6 +106,7 @@ namespace	spool	application
 namespace	wait	application
 namespace	refactor	application
 namespace	dispatch	application
+namespace	swarm	application
 allow	auto_check	integrate
 allow	auto_check	landing
 allow	auto_check	test_output

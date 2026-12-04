@@ -99,6 +99,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ## [Dispatch agents from an issue queue](usage/dispatch-agents.md)
 
+## [Start a swarm (planned)](usage/start-a-swarm.md)
+
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 
 ### [Check before a write on a host without hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
@@ -168,6 +170,7 @@ time:
 | `different_repository` | No | The new root is a checkout of another repository. |
 | `different_task` | No | An adoption of the same task only, but that session's task line is not this session's. |
 | `event_too_large` | No | The resulting event exceeds the event-page transport budget; send a smaller request. |
+| `host_not_offered` | No | The swarm requested a harness that is not offered. |
 | `index_export_failed` | No | The index export file could not be created or written. |
 | `index_import_refused` | No | The index file could not be imported, or the workspace has no complete scan yet. |
 | `index_unavailable` | Same ID | The source index is busy or not available. |
@@ -232,9 +235,11 @@ time:
 | `invalid_session` | No | A session names itself as its parent. |
 | `invalid_subscription` | No | A `subscribe` request lacks the `subscriptions` capability, names no key or more than 64, a bad symbol key, `dependents` past 2, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
 | `invalid_summary` | No | A summary is too long or not one line. |
+| `invalid_swarm` | No | The reservation is invalid, or the swarm or member cannot take the requested step. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
 | `invalid_symbols` | No | A write check names too many symbols. |
 | `invalid_tag` | No | A tag or tag list is invalid. |
+| `invalid_task` | No | The task ID, text, count or requested change is invalid. |
 | `invalid_test_name` | No | A test name is invalid. |
 | `invalid_test_results` | No | Test results do not match their run. |
 | `invalid_told` | No | A delivery tells too few or too many notices. |
@@ -255,6 +260,7 @@ time:
 | `not_holder` | No | Only the session holding the lease can do that. |
 | `not_queued` | No | The landing is no longer waiting for the push turn. |
 | `not_sender` | No | Only the sender, or the owner, can withdraw a message. |
+| `not_swarm_member` | New ID | Join a running swarm before using its task ledger. |
 | `old_root_exists` | No | A move without `--switch` names an old root that still exists. |
 | `old_root_missing` | No | A move with `--switch` names an old root that no longer exists. |
 | `other_workspace` | No | That session worked in another workspace. |
@@ -309,7 +315,7 @@ time:
 | `unknown_workspace` | No | The workspace is not registered. |
 | `unsupported_version` | No | The request's protocol version is not served; restart the daemon after upgrading. |
 | `wake_not_due` | No | No wake is due for that message now, or that wake has started already. |
-| `workspace_busy` | New ID | Another session's admission or landing holds the workspace. |
+| `workspace_busy` | New ID | A running swarm, admission or landing holds the workspace. |
 | `workspace_changed` | No | The workspace moved, switched or was removed after the report was observed; observe the current registration again. |
 | `workspace_conflict` | No | The ID or root is bound to another workspace, or overlaps one. |
 | `workspace_in_use` | New ID | A current admission in an overlapping workspace covers this root. |

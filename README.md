@@ -41,10 +41,10 @@ Without Homebrew or npm, use the install script. It checks the download against 
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-The install script opens setup in an interactive terminal. To open the guide again, run this from the checkout you want your agents to use.
+The install script opens setup in an interactive terminal. Once an agent is set up, `langspan` opens the terminal interface instead. To open the guide again, run this from the checkout you want your agents to use.
 
 ```shell
-langspan
+langspan setup --interactive
 ```
 
 To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).

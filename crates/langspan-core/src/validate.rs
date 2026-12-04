@@ -591,6 +591,7 @@ pub(crate) fn validate_session_registration(
 pub(crate) fn validate_session_liveness(
     state: &State,
     liveness: &SessionLiveness,
+    exited: Option<&crate::ProcessIdentity>,
 ) -> Result<(), CoreError> {
     known_session(state, &liveness.session_id)?;
     ensure(
@@ -604,11 +605,23 @@ pub(crate) fn validate_session_liveness(
         "invalid_event",
         "Liveness observations must use the current daemon generation",
     )?;
-    if let Some(current) = state.session_liveness.get(&liveness.session_id)
-        && current.generation == state.generation
-    {
+    let current = state
+        .session_liveness
+        .get(&liveness.session_id)
+        .filter(|current| current.generation == state.generation);
+    if let Some(exited) = exited {
+        current_session(state, &liveness.session_id)?;
         ensure(
-            current.process == liveness.process,
+            current.is_some()
+                && *exited != liveness.process
+                && liveness.status == crate::LivenessStatus::Alive,
+            crate::ErrorCode::InvalidEvent.as_str(),
+            "A resume must replace a bound process with a different live process",
+        )?;
+    }
+    if let Some(current) = current {
+        ensure(
+            &current.process == exited.unwrap_or(&liveness.process),
             "process_identity_mismatch",
             "This session already names a different process incarnation in this generation; do not reuse its process identity",
         )?;

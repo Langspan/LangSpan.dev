@@ -1,6 +1,7 @@
 //! Briefing text: the core's `Briefing` and source-index answers rendered
 //! as the words a hook places in the model's context, within byte budgets.
 mod messages;
+mod tasks;
 use super::BRIEFING_LIMIT;
 pub(crate) use crate::text::session_label;
 use crate::text::{age, clean, kept_bytes, quoted, truncate};
@@ -84,6 +85,67 @@ pub(crate) const PEER_LINE_LIMIT: usize = 700;
 /// `BRIEFING_LIMIT`: a peer that does not fit is counted, not cut.
 pub fn render_briefing(briefing: &langspan_core::Briefing) -> String {
     render_briefing_within(briefing, BRIEFING_LIMIT)
+}
+
+/// The room a start briefing keeps for a swarm member's brief: a lead's
+/// brief for four members with UUID session IDs and a 64-byte workspace ID
+/// fits it. Longer IDs are still shown whole.
+pub(crate) const SWARM_BRIEF_ROOM: usize = 1100;
+
+/// The brief every swarm member gets at its start
+/// ([ADR 0063](../../docs/adr/0063-start-a-crew-from-langspan.md) item 6):
+/// fixed text around the roster's IDs, `own` (the reader's session) and the
+/// workspace ID. Nothing a peer, an agent or the repository wrote is in it.
+pub fn render_swarm_brief(brief: &langspan_core::SwarmBrief, own: &str, workspace: &str) -> String {
+    let name = |id: &str| {
+        brief
+            .members
+            .iter()
+            .find(|m| m.session_id == id)
+            .map_or_else(|| clean(id, 128), |m| clean(&m.name, 128))
+    };
+    let me = name(own);
+    let mut text = if brief.is_lead {
+        format!(
+            "LangSpan swarm {}. You are {me} and you lead it.\n",
+            clean(&brief.swarm_id, 128)
+        )
+    } else {
+        format!(
+            "LangSpan swarm {}. You are {me}, a member; {} leads.\n",
+            clean(&brief.swarm_id, 128),
+            name(&brief.lead)
+        )
+    };
+    for member in &brief.members {
+        let role = match (member.lead, member.session_id == own) {
+            (true, true) => " (lead, you)",
+            (true, false) => " (lead)",
+            (false, true) => " (you)",
+            (false, false) => "",
+        };
+        text.push_str(&format!(
+            "- {}{role}: {}\n",
+            clean(&member.name, 128),
+            clean(&member.session_id, 128)
+        ));
+    }
+    text.push_str(&format!(
+        "Message a member with `langspan message {} \"TEXT\" --to SESSION`; without `--to` it goes to every session here. `langspan handoff {} \"TEXT\"` leaves a line for the next session that starts here.\n",
+        clean(workspace, 128),
+        clean(own, 128),
+    ));
+    text.push_str("Use `langspan task list --session SESSION` to see the ledger. Its other commands are add, claim, block, verify, done and reopen.\n");
+    text.push_str(&format!(
+        "Take the work until its checks pass. The swarm has at most {} agents, the lead included.\n",
+        brief.max_members
+    ));
+    text.push_str(if brief.is_lead {
+        "The owner gives you the task in your pane. Clear shared blockers before starting more agents. Add an agent only for ready, independent work. The swarm size is a maximum, not a target. Only you ask the owner a question for the swarm."
+    } else {
+        "When you are stuck or have a question, ask the lead. Only the lead asks the owner."
+    });
+    text
 }
 
 /// The share of the briefing cap an automatic check's results may take.
@@ -292,40 +354,6 @@ fn mentioning_line(cause: &langspan_core::InterfaceCause) -> String {
     format!(
         "files that mention it: {}{more} (a name lookup, not resolved uses{blind}).",
         files.join(", ")
-    )
-}
-
-/// The line telling a session to disregard a message it received and that
-/// was since withdrawn. The quoted text is the message's first bytes.
-fn retracted_line(retracted: &langspan_core::RetractedMessage) -> String {
-    let text = clean(&retracted.text, langspan_core::RETRACTED_TEXT_BYTES);
-    let line = match &retracted.from {
-        Some(session) => format!(
-            "- Session {} withdrew its message {:?}",
-            clean(session, 128),
-            if retracted.cut {
-                format!("{text}...")
-            } else {
-                text
-            }
-        ),
-        None => format!(
-            "- The owner withdrew the message {:?}",
-            if retracted.cut {
-                format!("{text}...")
-            } else {
-                text
-            }
-        ),
-    };
-    let first = if retracted.cut {
-        format!(" (first {} bytes)", langspan_core::RETRACTED_TEXT_BYTES)
-    } else {
-        String::new()
-    };
-    truncate(
-        &format!("{line}{first}: disregard it."),
-        langspan_core::MESSAGE_LINE_LIMIT,
     )
 }
 
@@ -767,6 +795,7 @@ fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::Briefing {
     placed.peers.clear();
     placed.remote.clear();
     placed.reserved.clear();
+    placed.tasks.clear();
     placed
 }
 
@@ -856,6 +885,7 @@ pub(crate) fn render_peers_placed(
             text.push('\n');
         }
     }
+    skipped += tasks::place(briefing, &mut placed, &mut text, footer.len() + 96, limit);
     // What changed recently (roadmap C3), at a session's start only: its
     // room is set aside here, after the messages, and it is placed after
     // the peer lines. What does not fit is counted. 160 bytes stay free for
@@ -868,11 +898,7 @@ pub(crate) fn render_peers_placed(
         None => (String::new(), 0),
     };
     skipped += recent_unshown;
-    let limit = limit.saturating_sub(if recent.is_empty() {
-        0
-    } else {
-        recent.len() + 1
-    });
+    let limit = limit.saturating_sub(recent.len() + usize::from(!recent.is_empty()));
     // In-flight signatures next: grouped by worktree into one line per
     // delivery (issue #952), each told once within their own share.
     let mut inflight_bytes = 0;
@@ -1698,5 +1724,6 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
             .is_some_and(|recent| !recent.is_empty())
         || !briefing.uncoordinated.is_empty()
         || !briefing.left_work.is_empty()
+        || !briefing.tasks.is_empty()
         || briefing.trail.is_some()
 }

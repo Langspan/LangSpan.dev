@@ -15,6 +15,22 @@ use langspan::{
 use langspan_core::{Command, Outcome};
 use std::{collections::BTreeMap, path::PathBuf};
 
+#[path = "task.rs"]
+mod task;
+
+fn request_id(
+    options: &mut BTreeMap<String, String>,
+    optional: bool,
+) -> Result<String, langspan::Error> {
+    match options.remove("--request-id") {
+        Some(id) => Ok(id),
+        None if optional => Ok("read".into()),
+        None => {
+            Err("mutation requires --request-id ID; reuse it only for an identical retry".into())
+        }
+    }
+}
+
 /// One coordinator request from the command's words and options, sent, its
 /// reply printed, and the exit code it maps to.
 pub(crate) fn request(
@@ -43,6 +59,7 @@ pub(crate) fn request(
             None
         };
         let command = match words.as_slice() {
+            ["task", rest @ ..] => task::command(rest, &mut options)?,
             ["workspace", "add", id, root] => Command::WorkspaceRegister {
                 workspace_id: (*id).into(),
                 root: (*root).into(),
@@ -423,7 +440,7 @@ pub(crate) fn request(
             },
             _ => return Err("unknown or incomplete command; run `langspan --help`".into()),
         };
-        let request_id = if matches!(
+        let optional_id = matches!(
             command,
             Command::Status
                 | Command::StatusRecords { .. }
@@ -456,18 +473,10 @@ pub(crate) fn request(
                 | Command::History { .. }
                 | Command::Policy { .. }
                 | Command::WorkspaceList { .. }
+                | Command::TaskList { .. }
                 | Command::WorkspaceRemove { apply: false, .. }
-        ) {
-            // Compaction is never recorded or replayed: running it again
-            // finds what is left to remove.
-            options
-                .remove("--request-id")
-                .unwrap_or_else(|| "read".into())
-        } else {
-            options
-                .remove("--request-id")
-                .ok_or("mutation requires --request-id ID; reuse it only for an identical retry")?
-        };
+        );
+        let request_id = request_id(&mut options, optional_id)?;
         no_unused_options(&options)?;
         Request::new(request_id, command)
     };

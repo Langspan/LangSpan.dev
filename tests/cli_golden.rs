@@ -129,6 +129,12 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
 /// coordinator anything.
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
+    &["swarm", "start"],
+    &["swarm", "view", "--json"],
+    &["task", "add", "title", "--session", "s1"],
+    &["task", "list"],
+    &["task", "block", "t1", "--session", "s1"],
+    &["task", "verify", "t1", "--session", "s1"],
     &["admit"],
     &["adopt"],
     &["--version", "extra"],
@@ -339,6 +345,11 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
 
 /// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
+    "swarm start --lead claude-code",
+    "swarm stop",
+    "swarm view",
+    "task add title --session s1 --request-id r1",
+    "task list --session s1",
     "setup",
     "demo",
     "daemon",
@@ -387,26 +398,31 @@ fn result_of(form: &str, option: Option<(&str, Option<&str>)>, dir: &Path) -> op
 fn the_binary_reaches_each_driver_and_keeps_the_table_rules() {
     let scratch = Scratch::new("families");
     std::thread::scope(|scope| {
-        for (index, form) in FAMILIES.iter().enumerate() {
-            let dir = scratch.0.join(index.to_string());
+        // Bound concurrent process launches as command families are added.
+        const WORKERS: usize = 4;
+        for worker in 0..WORKERS {
+            let scratch = &scratch.0;
             scope.spawn(move || {
-                assert!(COMMANDS.contains(form), "{form} is not in the table");
-                let alone = result_of(form, None, &dir.join("alone"));
-                if let Some(why) = option_table::broken(form, None, &alone) {
-                    panic!("langspan {form}: {why}");
+                for (index, form) in FAMILIES.iter().enumerate().skip(worker).step_by(WORKERS) {
+                    let dir = scratch.join(index.to_string());
+                    assert!(COMMANDS.contains(form), "{form} is not in the table");
+                    let alone = result_of(form, None, &dir.join("alone"));
+                    if let Some(why) = option_table::broken(form, None, &alone) {
+                        panic!("langspan {form}: {why}");
+                    }
+                    assert!(
+                        !alone.stderr.contains("unknown or incomplete command"),
+                        "langspan {form} did not reach its driver: {}",
+                        alone.stderr
+                    );
+                    let help = result_of(form, Some(("--help", None)), &dir.join("help"));
+                    if let Some(why) = option_table::broken(form, Some("--help"), &help) {
+                        panic!("langspan {form} --help: {why}");
+                    }
+                    let bogus = result_of(form, Some(("--bogus", None)), &dir.join("bogus"));
+                    let refused = bogus.code == 1 && bogus.stderr.contains("--bogus");
+                    assert!(refused, "{form} --bogus: {}", bogus.stderr);
                 }
-                assert!(
-                    !alone.stderr.contains("unknown or incomplete command"),
-                    "langspan {form} did not reach its driver: {}",
-                    alone.stderr
-                );
-                let help = result_of(form, Some(("--help", None)), &dir.join("help"));
-                if let Some(why) = option_table::broken(form, Some("--help"), &help) {
-                    panic!("langspan {form} --help: {why}");
-                }
-                let bogus = result_of(form, Some(("--bogus", None)), &dir.join("bogus"));
-                let refused = bogus.code == 1 && bogus.stderr.contains("--bogus");
-                assert!(refused, "{form} --bogus: {}", bogus.stderr);
             });
         }
     });

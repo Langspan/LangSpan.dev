@@ -14,6 +14,8 @@ To install LangSpan and choose which agents to connect:
 npm install -g langspan && langspan
 ```
 
+On a computer with no agent set up, `langspan` opens the setup guide and then the terminal interface; once one is, it opens the interface. `langspan setup --interactive` opens the guide again.
+
 ## What the package does
 
 The package holds a launcher, an install script and the SHA-256 of each release archive. It has no dependencies.

@@ -31,7 +31,7 @@ Give the owner a proposed decision, the best contrary evidence, alternatives, mi
 
 ## Continue, stop or escalate
 
-Draft independently. Seek owner authority for a strategic commitment, customer contact, spend, collection of new product data or an irreversible migration.
+Draft independently. Look facts up yourself in issues, ADRs, code and evidence; put only decisions to the owner. Ask one round at a time: the decisions whose prerequisites are settled, numbered, each with your recommended answer and worded so that "yes" accepts it. A decision that depends on an open answer waits for the next round. Seek owner authority for a strategic commitment, customer contact, spend, collection of new product data or an irreversible migration.
 
 ## Failure modes
 

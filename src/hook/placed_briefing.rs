@@ -36,6 +36,7 @@ pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
 
 pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
     Briefing {
+        swarm: None,
         session_id: "claude-code.me".into(),
         changed: true,
         peers,
@@ -60,6 +61,8 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         recent: None,
         trail: None,
         reserved: Vec::new(),
+        tasks: Vec::new(),
+        omitted_tasks: 0,
     }
 }
 

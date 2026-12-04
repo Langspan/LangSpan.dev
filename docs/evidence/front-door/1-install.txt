@@ -1,0 +1,3 @@
+Wrote /tmp/ls-front-door.5HuTNa/set-up/.claude/settings.json.
+Wrote /tmp/ls-front-door.5HuTNa/set-up/.claude.json.
+Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.

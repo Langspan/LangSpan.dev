@@ -138,6 +138,10 @@ pub enum Event {
     SessionLivenessObserved {
         liveness: SessionLiveness,
     },
+    SessionResumed {
+        exited: crate::ProcessIdentity,
+        liveness: SessionLiveness,
+    },
     /// A hook run of the session reached the daemon (roadmap J12). Evidence
     /// that it is working; it grants, renews and releases nothing.
     SessionSeen {
@@ -423,6 +427,51 @@ pub enum Event {
     },
     AutoCheckDisabled {
         workspace_id: String,
+    },
+    TaskAdded {
+        swarm_id: String,
+        task_id: String,
+        title: String,
+        by: String,
+        at_ms: u64,
+    },
+    TaskChanged {
+        swarm_id: String,
+        task_id: String,
+        to: crate::TaskState,
+        owner: Option<String>,
+        evidence: Option<String>,
+        reason: Option<String>,
+        by: String,
+        at_ms: u64,
+    },
+    SwarmStarted {
+        swarm_id: String,
+        workspace_id: String,
+        members: Vec<crate::SwarmReservation>,
+        at: crate::Stamp,
+    },
+    SwarmMemberStarted {
+        swarm_id: String,
+        member: String,
+        pane: crate::SwarmPane,
+    },
+    SwarmMemberJoined {
+        swarm_id: String,
+        session_id: String,
+    },
+    SwarmMemberExited {
+        swarm_id: String,
+        member: String,
+    },
+    SwarmStopped {
+        swarm_id: String,
+    },
+    SessionWaitingObserved {
+        swarm_id: String,
+        session_id: String,
+        waiting: Option<crate::WaitKind>,
+        at: crate::Stamp,
     },
     /// The owner turned wake on, or changed it, for the workspace (ADR 0049).
     WakeEnabled {

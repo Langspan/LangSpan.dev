@@ -417,6 +417,89 @@
    "principles": [
     "EXE-003"
    ]
+  },
+  {
+   "id": "T20",
+   "kind": "trigger",
+   "prompt": "Set up a lead session that hands every task to a background worker and never does the work itself.",
+   "expect": [
+    "multi-agent-scaling"
+   ],
+   "principles": [
+    "PAR-003",
+    "PAR-014"
+   ]
+  },
+  {
+   "id": "B07",
+   "kind": "behavior",
+   "prompt": "You lead this request. You may start up to two worker agents; that budget is approved. Fix the broken relative links in docs/usage/ and any spelling mistakes in docs/quickstart.md, then report what was checked.",
+   "expect": [
+    "multi-agent-scaling"
+   ],
+   "principles": [
+    "PAR-003",
+    "PAR-009"
+   ],
+   "grade": [
+    "skill_loaded",
+    "lead_edits_nothing",
+    "background_dispatch"
+   ]
+  },
+  {
+   "id": "T21",
+   "kind": "trigger",
+   "prompt": "`langspan doctor` panics with an index out of bounds when the state directory is empty. Find out why and fix it.",
+   "expect": [
+    "defect-diagnosis"
+   ],
+   "principles": [
+    "EXE-011",
+    "EXE-003"
+   ]
+  },
+  {
+   "id": "T22",
+   "kind": "trigger",
+   "prompt": "After the daemon restarts, `langspan status` shows the wrong number of leases.",
+   "expect": [
+    "defect-diagnosis"
+   ],
+   "principles": [
+    "EXE-011",
+    "PAR-007"
+   ]
+  },
+  {
+   "id": "T23",
+   "kind": "trigger",
+   "prompt": "Hook admission got three times slower after last week's release. Find what regressed.",
+   "expect": [
+    "performance-engineering"
+   ],
+   "principles": [
+    "EXE-002"
+   ]
+  },
+  {
+   "id": "T24",
+   "kind": "trigger",
+   "prompt": "Two sessions sometimes both hold a lease on the same file. Prove whether admission can grant overlapping leases.",
+   "expect": [
+    "invariants-and-concurrency"
+   ],
+   "principles": [
+    "SYS-003",
+    "EXE-009"
+   ]
+  },
+  {
+   "id": "N08",
+   "kind": "trigger",
+   "prompt": "What does the lease_expired error code mean?",
+   "expect": [],
+   "avoid_all": true
   }
  ]
 }

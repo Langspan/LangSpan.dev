@@ -15,6 +15,7 @@
 {"name":"session-bad-id","now_ms":2300,"command":{"op":"session_register","session_id":"Not An Id","workspace_id":"app"}}
 {"name":"liveness-alice","now_ms":3000,"command":{"op":"observe_session_liveness","session_id":"claude-code.alice","process":{"pid":41,"start_token":"boot-41"},"status":"alive"}}
 {"name":"liveness-unknown-session","now_ms":3100,"command":{"op":"observe_session_liveness","session_id":"codex.nobody","process":{"pid":42,"start_token":"boot-42"},"status":"alive"}}
+{"name":"resume-without-verified-exit","now_ms":3110,"command":{"op":"session_resume","session_id":"claude-code.alice","process":{"pid":42,"start_token":"boot-42"}}}
 {"name":"seen-alice","now_ms":3200,"command":{"op":"session_seen","session_id":"claude-code.alice"}}
 {"name":"seen-unknown-session","now_ms":3300,"command":{"op":"session_seen","session_id":"codex.nobody"}}
 {"name":"context-alice","now_ms":3400,"command":{"op":"record_context","session_id":"claude-code.alice","bytes":2048}}

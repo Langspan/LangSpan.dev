@@ -1,6 +1,6 @@
 ---
 name: multi-agent-scaling
-description: Decide how many agents to run on a goal, split the work and coordinate them economically. Use when asked to parallelize work, run a swarm or crew, clear a backlog with several agents, maximize agent throughput, make parallel execution more efficient, or decide whether more agents would help.
+description: Decide how many agents to run on a goal, split the work and coordinate them economically. Use when asked to parallelize work, run a swarm or crew, clear a backlog with several agents, lead a request with worker agents, set up a lead that hands work to workers, maximize agent throughput, make parallel execution more efficient, or decide whether more agents would help.
 ---
 
 # Multi-agent scaling
@@ -11,7 +11,7 @@ and stop when the next agent costs more than it saves.
 
 ## Load
 
-From the [catalog](../../../docs/engineering/catalog.md): PAR-001 to PAR-013,
+From the [catalog](../../../docs/engineering/catalog.md): PAR-001 to PAR-015,
 SYS-001 Liveness, SYS-002 Deadlock freedom, VER-002, VER-007, VER-011 and
 REV-009. Load `invariants-and-concurrency` for contention and waits,
 `test-integrity` for the checker and `product-value-research` to measure the
@@ -42,11 +42,16 @@ result.
    budget before adding a worker.
 6. **Assign one lead** and bounded scopes with acceptance criteria. Record
    a worker ceiling, time/cost limit, parent owner and stop condition before
-   permitting any further delegation.
+   permitting any further delegation. The lead doesn't do tasks: it sends
+   each one to a worker in the background, never waits for one, and talks
+   to the person only for a decision or a sign-off. Remove its work tools
+   rather than asking it to delegate; see [lead and workers](references/lead-and-workers.md).
 7. **Keep claims short and recoverable,** and give every wait a bound.
 8. **Partition a monolithic failure** against a trusted reference to find
    which part breaks.
-9. **Verify each task and the combined tree,** then measure accepted work per
+9. **Verify each task and the combined tree.** A worker's report is a short
+   conclusion with the check it ran and where the evidence is. Neither that
+   report nor the lead's summary of it is acceptance. Then measure accepted work per
    hour and per unit of cost, with waits, duplicate work and rework.
 10. **Shrink or stop** when progress stalls or the marginal gain falls, and
     always end with a report.
@@ -57,6 +62,8 @@ result.
   started from the issue queue.
 - `langspan status` and Live for who holds what and who waits.
 - `langspan message` and `langspan handoff` for the lead and workers.
+- In Claude Code, `claude --agent lead` starts a lead limited to starting
+  `worker` agents and sending messages (`.claude/agents/`).
 - `python3 -I -B scripts/experiment-ledger.py` to compare crew sizes.
 
 ## Examples
@@ -65,9 +72,14 @@ result.
   change, 150 go green, the remaining 50 fall into 4 causes, and 4 agents fix
   them.
 - Compare the [worked critical path and marginal cost example](references/worker-economics.md) before expanding a crew.
+- Compare the [prompt-cache rules](../performance-engineering/references/prompt-cache.md) before switching a running session's model, compacting a lead or connecting an MCP server mid-run (PAR-015).
 - Bad: 200 agents, one per failing test, all fixing the same first failure.
 - Bad: 700 agents reviewing each other's findings with no end condition and
   no final report.
+- Bad: a lead told to use a subagent "when appropriate" that does every task
+  itself while new messages keep interrupting it.
+- Bad: a lead that reports all five bugs fixed when none of the maintainers'
+  test groups passes.
 
 ## Evidence and acceptance
 
@@ -88,4 +100,6 @@ result.
 - Sizing by backlog length.
 - A flat swarm negotiating one lock.
 - An agent's own report taken as done.
+- A lead that does the work, or waits on a worker, while people wait on it.
+- A session that loops without progress and looks busy.
 - Claiming speed-up from the agent count.

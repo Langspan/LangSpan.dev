@@ -59,6 +59,10 @@ pub mod index_file;
 // shell
 pub mod shell;
 
+// tmux
+#[cfg(unix)]
+pub mod tmux;
+
 // install
 mod binary_version;
 pub mod guidance;
@@ -117,6 +121,9 @@ mod wait;
 
 // refactor
 pub mod refactor;
+
+// swarm
+pub mod swarm;
 
 // Interface layer.
 

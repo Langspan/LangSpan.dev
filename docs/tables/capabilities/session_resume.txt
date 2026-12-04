@@ -1,0 +1,1 @@
+the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness

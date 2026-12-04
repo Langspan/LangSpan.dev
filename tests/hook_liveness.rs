@@ -1,7 +1,6 @@
 #![cfg(unix)]
-//! Liveness from recent hook runs (roadmap J12), with a real daemon, hook
-//! runs as real child processes with constructed host events, and a real
-//! process standing in for a host.
+//! Liveness from recent hook runs (roadmap J12). Child processes run the hook
+//! against a real daemon with constructed events and a captured resume.
 
 #[path = "../crates/langspan-core/tests/support/records.rs"]
 mod records;
@@ -111,13 +110,19 @@ impl Fixture {
     }
     /// One Claude Code hook run, as the host would start it.
     fn hook(&self, event: &Value) -> String {
+        self.hook_with_pid(event, "")
+    }
+    fn hook_with_pid(&self, event: &Value, pid: &str) -> String {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
+            .env("LANGSPAN_TEST_HOST_PID", pid)
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", "claude-code", "--state-dir"])
             .arg(self.state_dir())
             .args(["--workspace", "work", "--root"])
             .arg(self.root())
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -265,6 +270,78 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
 }
 
 #[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
+    let f = Fixture::new();
+    // Captured from claude -p --resume on 2.1.336, with paths anonymized.
+    let mut resume: Value =
+        serde_json::from_str(include_str!("../fixtures/claude-code-2.1.336-resume.json")).unwrap();
+    resume["cwd"] = json!(f.root());
+    let host_session = resume["session_id"].as_str().unwrap();
+    let lead = format!("claude-code.{host_session}");
+    let mut startup = resume.clone();
+    startup["source"] = json!("startup");
+    let mut old = Process::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+    let new_pid = std::process::id().to_string();
+    f.hook_with_pid(&startup, &old.id().to_string());
+    f.prompt(host_session, "Trace the upload failure");
+    f.prompt(BOB, "Review the lead's changes");
+    assert!(lists(&f.bobs_briefing(), &lead));
+    let admit = |id: &str, owner: &str, path: &str| {
+        let result = f.call(
+            id,
+            Command::Admit {
+                session_id: owner.into(),
+                paths: vec![path.into()],
+                ttl_ms: 60_000,
+            },
+        );
+        assert!(
+            matches!(result.outcome, Outcome::Admitted { .. }),
+            "{result:?}"
+        );
+        result
+    };
+    admit("old-lease", &lead, "a.txt");
+    admit("peer-lease", &format!("claude-code.{BOB}"), "b.txt");
+    f.hook_with_pid(&resume, &new_pid);
+    assert_eq!(f.status().0.session_liveness()[&lead].process.pid, old.id());
+    old.kill().unwrap();
+    old.wait().unwrap();
+    f.hook_with_pid(&startup, &new_pid);
+    let before = f.status().0;
+    assert_eq!(before.session_liveness()[&lead].process.pid, old.id());
+    assert_eq!(
+        before.leases()["old-lease"].status,
+        langspan_core::LeaseStatus::Active
+    );
+
+    f.hook_with_pid(&resume, &new_pid);
+    // The bounded status view only includes open leases.
+    let after = client::full_state(&f.state_dir()).unwrap();
+    let binding = &after.session_liveness()[&lead];
+    assert_eq!(
+        binding.process.pid,
+        std::process::id(),
+        "resume kept the old process"
+    );
+    assert_eq!(binding.status, LivenessStatus::Alive);
+    assert_eq!(
+        after.leases()["old-lease"].status,
+        langspan_core::LeaseStatus::Invalidated
+    );
+    assert_eq!(after.leases()["peer-lease"], before.leases()["peer-lease"]);
+    let retry = admit("old-lease", &lead, "a.txt");
+    assert!(retry.replayed);
+    assert_eq!(retry.lease_valid, Some(false));
+    assert!(lists(&f.bobs_briefing(), &lead));
+    admit("new-lease", &lead, "a.txt");
+    let renewed = f.status().0;
+    f.hook_with_pid(&resume, &new_pid);
+    assert_eq!(f.status().0.leases(), renewed.leases());
+}
+
+#[test]
 fn a_probe_of_another_users_process_is_recorded_as_unknown() {
     if rustix::process::geteuid().is_root() {
         return;
@@ -299,6 +376,21 @@ fn a_probe_of_another_users_process_is_recorded_as_unknown() {
     // Unknown is not exited: the session is still in a peer's briefing.
     f.prompt(BOB, "Fix the upload handler");
     assert!(lists(&f.bobs_briefing(), &alice));
+    // A resume that replaces no binding is the same observation (ADR 0003).
+    let resumed = f.call(
+        "theirs-resumed",
+        Command::SessionResume {
+            session_id: alice.clone(),
+            process: state.session_liveness()[&alice].process.clone(),
+            exited: None,
+        },
+    );
+    assert!(
+        matches!(&resumed.outcome, Outcome::SessionLiveness { liveness }
+            if liveness.status == LivenessStatus::Unknown),
+        "{:?}",
+        resumed.outcome
+    );
 }
 
 #[test]

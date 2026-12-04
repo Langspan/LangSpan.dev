@@ -694,6 +694,16 @@
         },
         "session_id": "alice",
         "status": "unknown"
+      },
+      "bob": {
+        "generation": 2,
+        "observed_at_ms": 60408,
+        "process": {
+          "pid": 4,
+          "start_token": "new"
+        },
+        "session_id": "bob",
+        "status": "alive"
       }
     },
     "sessions": {
@@ -705,6 +715,11 @@
       "bob": {
         "generation": 2,
         "session_id": "bob",
+        "workspace_id": "work"
+      },
+      "claude-code.swarm1": {
+        "generation": 2,
+        "session_id": "claude-code.swarm1",
         "workspace_id": "work"
       },
       "codex.0198c0de-0000-7000-8000-000000000001": {
@@ -726,6 +741,45 @@
         "generation": 2,
         "headless": true,
         "session_id": "woken",
+        "workspace_id": "work"
+      }
+    },
+    "swarms": {
+      "s1": {
+        "ledger": [
+          {
+            "evidence": null,
+            "owner": "claude-code.swarm1",
+            "reason": null,
+            "state": "claimed",
+            "task_id": "t1",
+            "title": "Check the parser"
+          }
+        ],
+        "members": [
+          {
+            "host": "claude-code",
+            "lead": true,
+            "name": "claude-1",
+            "pane": {
+              "pane_id": "%1",
+              "pid": 123,
+              "started": {
+                "at_ms": 60401,
+                "generation": 2
+              },
+              "started_wall_ms": 1795000160401
+            },
+            "session_id": "claude-code.swarm1",
+            "state": "exited"
+          }
+        ],
+        "started": {
+          "at_ms": 60400,
+          "generation": 2
+        },
+        "stopped": true,
+        "swarm_id": "s1",
         "workspace_id": "work"
       }
     },

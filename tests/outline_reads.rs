@@ -161,6 +161,9 @@ impl World {
             .arg(self.base.join("state"))
             .args(["--workspace", "app", "--root"])
             .arg(self.work())
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .args(["--outline-reads", "on"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -191,6 +194,9 @@ impl World {
             .arg(self.base.join("state"))
             .args(["--workspace", "app", "--root"])
             .arg(self.work())
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .args(extra)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

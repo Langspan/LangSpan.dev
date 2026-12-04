@@ -77,9 +77,12 @@ order. The table below is generated: each row's fields are
 | `same_task` | a briefing peer's `same_task` (issue #537) | none |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) | none |
 | `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) | none |
+| `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness | none |
 | `standing_decisions` | the `decide` and `decisions` commands, their `decided` and `decisions` outcomes and the `decided` and `decision_forgotten` events: a recorded decision that a write should not reverse, kept until forgotten (issue #30) | none |
 | `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection on the socket or the opt-in loopback WebSocket ([ADR 0043](0043-coordination-protocol.md#transport), issues #628 and #653) | none |
+| `swarms` | the `swarm_start`, `swarm_get`, `observe_swarm`, `swarm_attach`, `swarm_stop` and `observe_session_waiting` commands, the `swarm` outcome, the `swarm_started`, `swarm_member_started`, `swarm_member_joined`, `swarm_member_exited`, `swarm_stopped` and `session_waiting_observed` events, the briefing’s `swarm` and the dashboard’s `swarms` and `more_swarms` ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) | 6 |
+| `task_ledger` | the `task_add`, `task_update` and `task_list` commands, the `task_ledger` outcome and the `task_added` and `task_changed` events ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) | none |
 | `trails` | a briefing's `trail` and a recap's `trails` (roadmap C9) | 4 |
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) | none |

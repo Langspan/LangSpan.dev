@@ -36,6 +36,7 @@ vectors! {
         WorkspaceRemove => "workspace-remove-command-v10.json",
         SessionRegister => "session-register-command-v10.json",
         ObserveSessionLiveness => "observe-session-liveness-command-v10.json",
+        SessionResume => "session-resume-command-v10.json",
         SessionSeen => "session-seen-command-v10.json",
         RecordContext => "record-context-command-v10.json",
         ForgetTold => "forget-told-command-v10.json",
@@ -65,6 +66,15 @@ vectors! {
         ShowExample => "show-example-command-v10.json",
         AutoCheckEnable => "auto-check-enable-command-v10.json",
         AutoCheckDisable => "auto-check-disable-command-v10.json",
+        TaskAdd => "task-add-command-v10.json",
+        TaskList => "task-list-command-v10.json",
+        TaskUpdate => "task-update-command-v10.json",
+        SwarmStart => "swarm-start-command-v10.json",
+        SwarmGet => "swarm-get-command-v10.json",
+        ObserveSwarm => "observe-swarm-command-v10.json",
+        SwarmAttach => "swarm-attach-command-v10.json",
+        SwarmStop => "swarm-stop-command-v10.json",
+        ObserveSessionWaiting => "observe-session-waiting-command-v10.json",
         WakeEnable => "wake-enable-command-v10.json",
         WakeDisable => "wake-disable-command-v10.json",
         ObserveWake => "observe-wake-command-v10.json",
@@ -290,7 +300,9 @@ fn recorded_route(op: &str) -> Route {
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "remote_outbox" | "check_status"
         | "flaky_tests" | "landing_readiness" | "turn_queue" | "workspace_list" | "recap"
-        | "trails" | "policy" | "holders" | "recall" | "decisions" => Route::Read,
+        | "trails" | "policy" | "holders" | "recall" | "decisions" | "task_list" | "swarm_get" => {
+            Route::Read
+        }
         // A dry run without `apply`, as its vector sends it.
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,

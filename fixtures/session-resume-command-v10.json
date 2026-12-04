@@ -1,0 +1,1 @@
+{"version":10,"request_id":"resume-1","command":{"op":"session_resume","session_id":"claude-code.alice","process":{"pid":42,"start_token":"new"}}}

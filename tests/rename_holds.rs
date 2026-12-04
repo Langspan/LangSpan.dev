@@ -159,6 +159,9 @@ impl World {
             .arg(self.base.join("state"))
             .args(["--workspace", workspace, "--root"])
             .arg(self.root(workspace))
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

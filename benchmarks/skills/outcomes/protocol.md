@@ -27,6 +27,19 @@ The unit is a task–condition–host cell. Keep all 48 assignments in the table
 - Count repairs, writes, calls, human interventions and whether the baseline preceded editing. A changed file count or extra model call alone cannot be classified as rework. Report repair attempts as counted by the runner; distinguish agent rework from human intervention. Record whether a zero came from observed activity or whether the measurement is unavailable.
 - Report elapsed seconds, total tokens, reported USD and context bytes, including resources spent on rejected or inconclusive cells. Calculate tokens and reported USD per independently passing task only when every assigned cell for that host/condition has a known measurement and independent score, and at least one task passed independently. Include the fully measured cell subtotal and count even when the ratio is unavailable. If some calls report usage in a partially measured cell, report those observed call-level subtotals separately. Elapsed seconds cover the cell clock. They do not measure developer effort.
 
+## Noise floor
+
+This applies to runs that test whether guidance helps, from the next study on; it doesn't change the pilot's frozen assignments. One execution per arm can't tell guidance from noise, so add an A/A control.
+
+- Run identical pairs, the same arm twice with the same fixture and settings, in the same host and the same number as the with/without pairs for a task. Score them with the same grader.
+- The floor is the share of A/A pairs that differ, or for a win rate, how far it moves from 50% across A/A pairs; state which. Fix the statistic before the first run.
+- Count guidance as helping only when its with/without result beats that floor. A result inside the floor is reported as not distinguished from noise, never as no effect.
+- Where a judge rather than a test picks the better answer, hide which arm had the guidance, and shuffle the order of the two answers.
+- Report the floor next to every result, with the A/A sample size. A table without it isn't a result.
+- Keep every pair, failed and unfinished ones included, and the judge's inputs.
+
+[Test guidance by ablation](../../../.agents/skills/test-integrity/references/guidance-ablation.md) says how to apply this to our own instructions.
+
 ## Interpretation fixed before collection
 
 Show the six paired task outcomes for each host. Compare adjacent conditions in their listed order. For independently scored pairs, count improved, worsened, and unchanged outcomes; report missing pairs separately. For correctness, the necessary observation is a held-out pass. A change in skill use, completed check counts, or self-reported readiness alone cannot establish improved software.

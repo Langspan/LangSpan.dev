@@ -1,0 +1,13 @@
+ LangSpan                                         ⚠ 3 not coordinated  ● up to date  ·  3 agents  ·  0 held  ·  queue 0
+                        ╭ Swarm s2c541287 ─────────────────────────────────────────────────────────────────────────────╮
+  0 Overview        3   │ ⚑ claude-3 is waiting on you: permission prompt  w goes there                                │
+                        │ › claude-1  lead   ● working                                              █████              │
+  Needs attention       │   claude-2  agent  ● working                                              ▀▀█▀▀    █     █   │
+  1 Refusals            │   claude-3  agent  ⚑ waiting: permission prompt                             █       ▀▄ ▄▀    │
+  2 Queue               │ Tasks · none yet; the lead adds them with langspan task add              ▄█████▄▄█████▀█▄    │
+  3 Active holds        │                                                                          ▀█████▀▀█████▄█▀    │
+                        │                                                                           ▀ ▀ ▀   ▀ ▀ ▀      │
+  Work                  │                                                                          Waiting on you      │
+  4 Agents          3   │                                                                                              │
+  5 Lanes               ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+ w go to who's waiting  ·  enter go to pane  ·  M message  ·  X stop  ·  : find  ·  p pause  ·  ? keys  ·  q quit

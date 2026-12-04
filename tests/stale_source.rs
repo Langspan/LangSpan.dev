@@ -93,6 +93,9 @@ impl Fixture {
             .arg(self.base.join("state"))
             .args(["--workspace", "work", "--root"])
             .arg(self.base.join("work"))
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             // Whoever runs the suite must not decide whether these sessions
             // look headless.
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")

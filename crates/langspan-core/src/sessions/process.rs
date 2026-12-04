@@ -1,0 +1,83 @@
+//! A process observation keeps its binding. Only an explicit, verified
+//! resume starts a new incarnation and retires that session's leases.
+use crate::{
+    Command, CoreError, Decision, ErrorCode, Event, LeaseStatus, LivenessStatus, Outcome,
+    SessionLiveness, State, error, validate_session_liveness,
+};
+
+pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<Decision, CoreError> {
+    let (session_id, process, status, exited) = match command {
+        Command::ObserveSessionLiveness {
+            session_id,
+            process,
+            status,
+        } => (session_id, process, *status, None),
+        Command::SessionResume {
+            session_id,
+            process,
+            exited,
+        } => {
+            let exited = exited.as_ref().ok_or_else(|| error(
+                ErrorCode::ProcessIdentityMismatch.as_str(),
+                "Resume requires the previous process to have exited and the new process to be alive",
+            ))?;
+            (session_id, process, LivenessStatus::Alive, Some(exited))
+        }
+        _ => {
+            return Err(error(
+                ErrorCode::InvalidEvent.as_str(),
+                "Expected a session process command",
+            ));
+        }
+    };
+    let liveness = SessionLiveness {
+        session_id: session_id.clone(),
+        process: process.clone(),
+        status,
+        observed_at_ms: now_ms,
+        generation: state.generation,
+    };
+    validate_session_liveness(state, &liveness, exited)?;
+    let events = if let Some(exited) = exited {
+        vec![Event::SessionResumed {
+            exited: exited.clone(),
+            liveness: liveness.clone(),
+        }]
+    } else if state.session_liveness.get(session_id) == Some(&liveness) {
+        Vec::new()
+    } else {
+        vec![Event::SessionLivenessObserved {
+            liveness: liveness.clone(),
+        }]
+    };
+    Ok(Decision {
+        events,
+        outcome: Outcome::SessionLiveness { liveness },
+    })
+}
+
+pub(crate) fn apply(
+    state: &mut State,
+    event: &Event,
+    liveness: &SessionLiveness,
+) -> Result<(), CoreError> {
+    let exited = match event {
+        Event::SessionResumed { exited, .. } => Some(exited),
+        _ => None,
+    };
+    validate_session_liveness(state, liveness, exited)?;
+    if exited.is_some() {
+        for lease in state.leases.values_mut() {
+            if lease.session_id == liveness.session_id && lease.status == LeaseStatus::Active {
+                lease.status = LeaseStatus::Invalidated;
+            }
+        }
+        if let Some(activity) = state.activity.get_mut(&liveness.session_id) {
+            activity.ended = false;
+        }
+    }
+    state
+        .session_liveness
+        .insert(liveness.session_id.clone(), liveness.clone());
+    Ok(())
+}

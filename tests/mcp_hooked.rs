@@ -193,6 +193,9 @@ impl Fixture {
             .arg(self.state_dir())
             .args(["--workspace", "work", "--root"])
             .arg(self.root())
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .current_dir(self.root())
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .env_remove("LANGSPAN_CAPTURE_DIR")

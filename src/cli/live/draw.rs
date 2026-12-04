@@ -3,7 +3,7 @@
 
 use super::theme::{Tones, focused, overlay, sheet};
 use super::{
-    Hit, LANES, Mode, SECTIONS, TABS, Tone, VALUE, View, group, lanes, logo, palette, value,
+    Hit, LANES, Mode, SECTIONS, SWARM, TABS, Tone, VALUE, View, group, lanes, logo, palette, value,
 };
 use crate::dashboard::terminal::ago;
 use crossterm::event::KeyCode;
@@ -33,7 +33,7 @@ const HEADINGS: [&str; 9] = [
     "Recent activity",
     "",
 ];
-const EMPTY: [&str; 9] = [
+const EMPTY: [&str; 10] = [
     "Nothing needs you",
     "No recent write refusals",
     "Landing queue is empty",
@@ -43,6 +43,7 @@ const EMPTY: [&str; 9] = [
     "No workspaces",
     "No recent activity",
     "",
+    "No agents in this swarm view",
 ];
 /// One line under each empty section: what would appear there, and when.
 const TEACH: [&str; 9] = [
@@ -63,7 +64,7 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
         "Move",
         &[
             ("Tab  ← →", "Next or previous section"),
-            ("0 – 8", "Go to a section (5 Lanes, 8 Value)"),
+            ("0 – 9", "Go to a section (5 Lanes, 8 Value, 9 Swarm)"),
             ("↑ ↓  j k", "Select a row; PgUp, PgDn, g and G jump"),
             (":  Ctrl-P", "Find any section, row, lane or action by name"),
             (
@@ -88,10 +89,18 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
         ],
     ),
     (
-        "Live",
+        "Adjust",
         &[
             ("p  Space", "Pause updates to read; again to catch up"),
             ("+ -", "Lanes: show more or less time"),
+            (
+                "w  Enter",
+                "Swarm: go to the agent waiting on you, or the selected one",
+            ),
+            (
+                "M  X",
+                "Swarm: message one agent or all; stop, after asking",
+            ),
             (
                 "[ ]  t  r",
                 "Value: previous or next part, tables, read again",
@@ -190,7 +199,7 @@ impl View {
         self.hits.clear();
         let area = frame.area();
         if area.width < 18 || area.height < 5 {
-            frame.render_widget(Paragraph::new("LangSpan Live\nResize · q quits"), area);
+            frame.render_widget(Paragraph::new("LangSpan\nResize · q quits"), area);
             return;
         }
         let t = self.tones.clone();
@@ -217,10 +226,12 @@ impl View {
             Mode::Details(..) => {}
             _ if self.section == VALUE => self.draw_value(frame, body, &t),
             _ if self.section == LANES => self.draw_lanes(frame, body, &t),
+            _ if self.section == SWARM => self.draw_swarm(frame, body, &t),
             _ => self.draw_section(frame, body, &t),
         }
         let hints = self.hints(area.width);
         self.draw_footer(frame, footer, &hints, &t);
+        self.draw_swarm_prompt(frame, footer, &t);
         match &self.mode {
             Mode::Details(text, _) => {
                 let text = text.clone();
@@ -270,6 +281,13 @@ impl View {
                     ("r", "read again".into(), KeyCode::Char('r')),
                 ]
             }
+            Mode::Message(..) | Mode::Stop => vec![("esc", "cancel".into(), KeyCode::Esc)],
+            Mode::Browse if self.section == SWARM => vec![
+                ("w", "go to who's waiting".into(), KeyCode::Char('w')),
+                ("enter", "go to pane".into(), KeyCode::Enter),
+                ("M", "message".into(), KeyCode::Char('M')),
+                ("X", "stop".into(), KeyCode::Char('X')),
+            ],
             Mode::Browse if self.section == LANES => vec![
                 ("↑↓", "lane".into(), KeyCode::Null),
                 ("enter", "its steps".into(), KeyCode::Enter),
@@ -332,16 +350,13 @@ impl View {
 
     fn draw_header(&self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
         frame.render_widget(
-            Line::from(vec![
-                Span::styled(" LangSpan", Style::new().bold()),
-                Span::styled(" Live", t.accent.bold()),
-            ]),
+            Line::from(vec![Span::styled(" LangSpan", Style::new().bold())]),
             area,
         );
         let status = self.status(Instant::now());
         let (mark, tone) = if self.paused {
             ("⏸", t.warn)
-        } else if status == "Live" {
+        } else if status == "Up to date" {
             ("●", t.good)
         } else if self.updated.is_none() && self.error.is_some() {
             ("✗", t.bad)
@@ -402,6 +417,7 @@ impl View {
         match section {
             VALUE => None,
             LANES => Some(data.lanes.len()),
+            SWARM => Some(data.swarms.iter().map(|s| s.members.len()).sum()),
             0 => Some(
                 data.attention.len()
                     + data.blocked_writes.len()
@@ -464,7 +480,7 @@ impl View {
 
     fn draw_tabs(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
         let mut labels = Vec::new();
-        if area.width < 70 {
+        if area.width < 78 {
             let name = SECTIONS.get(self.section).copied().unwrap_or_default();
             labels.push(Span::styled(
                 format!(" ‹ {} {name} ›", self.section),
@@ -485,23 +501,29 @@ impl View {
             for (index, name) in TABS.iter().enumerate() {
                 let mut label = match self.count(index).filter(|n| *n > 0 && index > 0) {
                     Some(n) if area.width >= 104 => format!("{index} {name} {n}"),
-                    _ if area.width >= 98 => format!("{index} {name}"),
+                    _ if area.width >= 104 => format!("{index} {name}"),
                     _ => (*name).to_owned(),
                 };
                 if self.unread.contains(&index) {
                     label.push('•');
                 }
                 let width = u16::try_from(label.chars().count()).unwrap_or(0);
+                // At 80 columns keep Overview separate and fit every section on the row.
+                let gap = if area.width < 85 && index > 0 {
+                    " "
+                } else {
+                    "  "
+                };
                 self.hits
                     .push((Rect::new(x, area.y, width, 1), Hit::Section(index)));
-                x = x.saturating_add(width + 2);
+                x = x.saturating_add(width + gap.len() as u16);
                 let style = if index == self.section {
                     t.accent.bold().underlined()
                 } else {
                     t.muted
                 };
                 labels.push(Span::styled(label, style));
-                labels.push(Span::raw("  "));
+                labels.push(Span::raw(gap));
             }
         }
         frame.render_widget(Line::from(labels), area);
@@ -848,7 +870,10 @@ impl View {
                     ]),
                 ],
             };
-            let mut lines = logo::lockup(t, inner.width, below);
+            // The home shows only when nothing is happening, so Ember rests.
+            let pose =
+                crate::cli::ember::pose(crate::cli::ember::Mood::Resting, now_ms, self.animate);
+            let mut lines = logo::lockup(t, inner.width, pose, below);
             let top = usize::from(inner.height).saturating_sub(lines.len()) / 3;
             let mut padded = vec![Line::raw(""); top];
             padded.append(&mut lines);
@@ -901,7 +926,7 @@ impl View {
             && self
                 .updated
                 .is_some_and(|at| at.elapsed() < Duration::from_millis(750));
-        let stale = !self.paused && self.status(Instant::now()) != "Live";
+        let stale = !self.paused && self.status(Instant::now()) != "Up to date";
         let now_ms = self.data.as_ref().map_or(0, |d| d.now_ms);
         let width = usize::from(inside.width).saturating_sub(2);
         let mut items = Vec::new();

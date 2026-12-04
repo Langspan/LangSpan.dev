@@ -417,6 +417,12 @@ jobs:
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
           go version
+      # tmux for tests/tmux.rs; LANGSPAN_REQUIRE_TOOLS fails the test without
+      # tmux 3.2 or later.
+      - name: Install tmux for the real tmux adapter tests
+        run: |
+          command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
+          tmux -V
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard
@@ -638,6 +644,10 @@ jobs:
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
           go version
+      - name: Install tmux for the real tmux adapter tests
+        run: |
+          command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
+          tmux -V
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard

@@ -217,7 +217,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 )
             },
         };
-        Ok(write_reply(&reply, &config.state_dir, deadline))
+        Ok(write_reply(reply, &config.state_dir, deadline))
     })();
     match result {
         Ok(code) => ExitCode::from(code),
@@ -244,7 +244,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
 }
 
 fn write_reply(
-    reply: &langspan::hook::Reply,
+    reply: langspan::hook::Reply,
     state_dir: &std::path::Path,
     deadline: std::time::Instant,
 ) -> u8 {
@@ -255,13 +255,20 @@ fn write_reply(
         );
         return 1;
     }
-    for (command, _lock) in &reply.message_output {
+    for (command, lock) in reply.message_output {
+        if let langspan_core::Command::ObserveSessionWaiting { session_id, .. } = &command {
+            drop(lock);
+            let id = crate::check::unique("waiting", &[session_id]);
+            let request = langspan::protocol::Request::new(id, command);
+            let _ = langspan::client::call_until(state_dir, &request, deadline);
+            continue;
+        }
         let langspan_core::Command::ConfirmMessageOutput {
             session_id,
             brief_id,
             message_ids,
             inflight_keys,
-        } = command
+        } = &command
         else {
             continue;
         };

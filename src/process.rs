@@ -1,6 +1,7 @@
 //! Process-incarnation observations; no credentials or process arguments are read.
 use langspan_core::{LivenessStatus, ProcessIdentity};
 
+pub(crate) mod bounded;
 pub(crate) mod group;
 
 #[cfg(target_os = "linux")]

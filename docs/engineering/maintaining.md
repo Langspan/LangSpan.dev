@@ -41,6 +41,12 @@ proof that a host loads the skill: [the skill benchmark](../../benchmarks/skills
 measures it. Cursor and Copilot also read `.claude/skills/` and may list a
 skill twice; that is untested.
 
+Give the description one trigger for each distinct case the skill handles.
+Synonyms for one case cost context on every turn and add no reach. In the
+description and the body, state the behavior you want instead of a ban: a
+prohibition names the unwanted behavior and keeps it in view. Keep a ban
+only for a guardrail with no positive form, next to the behavior you want.
+
 ## Add a source
 
 1. Add a row to the [registry](sources.md#registry) with a new ID, the link,

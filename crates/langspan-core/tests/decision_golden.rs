@@ -414,7 +414,7 @@ cases! {
     "sessions" => [
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
-        SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
+        SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
         SetPresence, SessionStop, SessionEnd, Adopt, RecordUsage,
     ],
     "admission" => [
@@ -450,6 +450,7 @@ cases! {
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold, Trails],
     "hosts" => [ObserveHosts],
+    "swarm" => [SwarmStart, SwarmGet, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
     "wake" => [WakeEnable, WakeDisable, ObserveWake, WakeAttach, WakeAnswer],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,

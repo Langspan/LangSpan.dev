@@ -100,11 +100,11 @@ fn the_readme_stays_within_its_word_budget() {
 fn the_readme_reaches_setup_within_its_first_words() {
     let readme = read("README.md");
     let position = readme
-        .find("\nlangspan\n")
+        .find("\nlangspan setup --interactive\n")
         .map(|at| rendered_words(&readme[..at]).len());
     assert!(
         position.is_some_and(|at| at <= QUICKSTART_WITHIN_WORDS),
-        "`langspan` is at word {position:?} of README.md; the quickstart \
+        "`langspan setup --interactive` is at word {position:?} of README.md; the quickstart \
          belongs within the first {QUICKSTART_WITHIN_WORDS} words."
     );
 }
@@ -219,7 +219,7 @@ fn the_quickstart_runs_top_to_bottom_without_gh() {
         "cd \"${archive%.tar.gz}\"",
         "install -m 0755 langspan \"$HOME/.local/bin/langspan\"",
         ">> \"$HOME/.",
-        "\nlangspan &&",
+        "\nlangspan setup --interactive &&",
         "langspan doctor",
     ];
     let mut from = 0;
@@ -683,7 +683,7 @@ fn the_quickstart_installs_and_sets_up_an_intact_download() {
         assert_eq!(quickstart.paste(&quickstart.block()), Ok(()), "{checker}");
         assert_eq!(
             quickstart.home_file(RAN).as_deref(),
-            Some("new \nnew doctor\n"),
+            Some("new setup --interactive\nnew doctor\n"),
             "{checker}: the downloaded binary runs setup, then doctor"
         );
         assert!(

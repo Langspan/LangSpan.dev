@@ -59,6 +59,10 @@ impl Row {
 pub(crate) struct Live {
     pub(crate) active_agents: u32,
     pub(crate) agents: Vec<Row>,
+    /// The swarms shown: the one asked for, or every running one.
+    pub(crate) swarms: Vec<SwarmLive>,
+    /// Running swarms the snapshot left out.
+    pub(crate) more_swarms: u32,
     pub(crate) workspaces: Vec<Row>,
     pub(crate) held_writes: Vec<Row>,
     pub(crate) blocked_writes: Vec<Row>,
@@ -77,6 +81,50 @@ pub(crate) struct Live {
     pub(crate) held_recent: usize,
 }
 
+/// A running swarm as its control pane shows it (ADR 0063 item 10).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SwarmLive {
+    pub(crate) swarm_id: String,
+    pub(crate) workspace_id: String,
+    /// Lead first, then in the order they were reserved.
+    pub(crate) members: Vec<SwarmLane>,
+    /// The member the flag and the jump key name: the coordinator's ranking.
+    pub(crate) waiting: Option<usize>,
+    /// The task ledger's progress; `None` until a member's list is read.
+    pub(crate) tasks: Option<Tasks>,
+    /// Sessions working in the workspace that are not members (item 12).
+    pub(crate) outside: Vec<Outside>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SwarmLane {
+    pub(crate) name: String,
+    pub(crate) session_id: String,
+    pub(crate) lead: bool,
+    pub(crate) state: langspan_core::SwarmMemberState,
+    pub(crate) pane_id: Option<String>,
+    pub(crate) wait: Option<langspan_core::WaitKind>,
+    /// The session's task or intent and the file it is editing, when known.
+    pub(crate) work: Option<String>,
+}
+
+/// A session outside the swarm: coordinated and messageable, with no pane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Outside {
+    pub(crate) session_id: String,
+    pub(crate) label: String,
+}
+
+/// How many of the swarm's tasks are in each state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Tasks {
+    pub(crate) total: usize,
+    pub(crate) done: usize,
+    pub(crate) verified: usize,
+    pub(crate) claimed: usize,
+    pub(crate) blocked: usize,
+}
+
 /// One reader per coordinator connection. Keep its cursor between refreshes.
 #[derive(Default)]
 pub(crate) struct Reader {
@@ -91,6 +139,7 @@ impl Reader {
         &mut self,
         state_dir: &Path,
         edits: fn(&str) -> bool,
+        swarm_id: Option<&str>,
     ) -> Result<Live, crate::Error> {
         let snapshot = read_snapshot(state_dir)?;
         if self.generation != Some(snapshot.generation) {
@@ -156,13 +205,18 @@ impl Reader {
             .drain(..self.events.len().saturating_sub(ROWS as usize));
         self.after = cursor;
 
-        Ok(project(
+        let mut live = project(
             &snapshot,
             &self.events,
             state_dir,
             edits,
             crate::store::wall_now_ms(),
-        ))
+            swarm_id,
+        );
+        for swarm in &mut live.swarms {
+            swarm.tasks = tasks(state_dir, swarm);
+        }
+        Ok(live)
     }
 }
 
@@ -560,6 +614,7 @@ fn project(
     state_dir: &Path,
     edits: fn(&str) -> bool,
     now_ms: u64,
+    swarm_id: Option<&str>,
 ) -> Live {
     let wall = clock(snapshot, events);
     let workspaces = snapshot
@@ -654,6 +709,8 @@ fn project(
         .filter(|c| c.step == Step::Held && recent(c.first_ms))
         .count();
     Live {
+        swarms: swarms(snapshot, swarm_id),
+        more_swarms: snapshot.more_swarms,
         active_agents: snapshot.active_agents,
         agents: agent_rows(snapshot, now_ms),
         workspaces,
@@ -667,6 +724,112 @@ fn project(
         working,
         held_recent,
     }
+}
+
+/// The swarms to show, each member's lane with its wait and current work.
+pub(crate) fn swarms(snapshot: &langspan_core::Dashboard, id: Option<&str>) -> Vec<SwarmLive> {
+    use langspan_core::AgentState;
+    let agent =
+        |session: &str| (snapshot.agents.iter()).find(|a| a.session_id.as_deref() == Some(session));
+    let mut shown = Vec::new();
+    for view in &snapshot.swarms {
+        let swarm = &view.swarm;
+        if id.is_some_and(|id| id != swarm.swarm_id) {
+            continue;
+        }
+        let mut members: Vec<SwarmLane> = (swarm.members.iter())
+            .map(|m| SwarmLane {
+                name: clean(&m.reservation.name, 120),
+                session_id: m.reservation.session_id.clone(),
+                lead: m.reservation.lead,
+                state: m.state,
+                pane_id: m.pane.as_ref().map(|p| p.pane_id.clone()),
+                wait: m.waiting.map(|w| w.kind),
+                work: agent(&m.reservation.session_id).and_then(|a| {
+                    let said: Vec<&str> =
+                        [a.task.as_ref().or(a.intent.as_ref()), a.editing.first()]
+                            .into_iter()
+                            .flatten()
+                            .map(String::as_str)
+                            .collect();
+                    (!said.is_empty()).then(|| clean(&said.join(" · "), 240))
+                }),
+            })
+            .collect();
+        // A stable sort: the lead first, the rest as reserved.
+        members.sort_by_key(|m| !m.lead);
+        let waiting = (view.waiting.as_ref())
+            .and_then(|w| members.iter().position(|m| m.session_id == w.session_id));
+        let outside = (snapshot.agents.iter())
+            .filter(|a| {
+                a.workspace_id == swarm.workspace_id
+                    && !matches!(
+                        a.state,
+                        AgentState::Ended | AgentState::Exited | AgentState::EarlierRun
+                    )
+            })
+            .filter_map(|a| {
+                let session = a.session_id.as_ref()?;
+                if members.iter().any(|m| &m.session_id == session) {
+                    return None;
+                }
+                let mut label = format!("{} {}", a.host, a.session);
+                if let Some(task) = a.task.as_ref().or(a.intent.as_ref()) {
+                    label.push_str(" · ");
+                    label.push_str(task);
+                }
+                Some(Outside {
+                    session_id: session.clone(),
+                    label: clean(&label, 240),
+                })
+            })
+            .collect();
+        shown.push(SwarmLive {
+            swarm_id: swarm.swarm_id.clone(),
+            workspace_id: swarm.workspace_id.clone(),
+            members,
+            waiting,
+            tasks: None,
+            outside,
+        });
+    }
+    shown
+}
+
+/// The ledger's progress, read the way `langspan task list --session`
+/// reads it: as a joined member, the lead first. `None` when no member can
+/// read it, such as before any has joined.
+fn tasks(state_dir: &Path, swarm: &SwarmLive) -> Option<Tasks> {
+    use langspan_core::{Command, Outcome, SwarmMemberState, TaskState};
+    let reader = (swarm.members.iter()).find(|m| m.state == SwarmMemberState::Joined)?;
+    let mut counts = Tasks::default();
+    let mut after = None;
+    // The ledger holds at most 64 tasks, 16 to a page.
+    for _ in 0..8 {
+        let command = Command::TaskList {
+            session_id: reader.session_id.clone(),
+            after: after.take(),
+        };
+        let Ok(Outcome::TaskLedger { tasks, next }) = super::ask_coordinator(state_dir, command)
+        else {
+            return None;
+        };
+        for task in &tasks {
+            counts.total += 1;
+            match task.state {
+                TaskState::Done => counts.done += 1,
+                TaskState::Verified => counts.verified += 1,
+                TaskState::Claimed => counts.claimed += 1,
+                TaskState::Blocked => counts.blocked += 1,
+                TaskState::Open => {}
+            }
+        }
+        after = next;
+        if after.is_none() {
+            return Some(counts);
+        }
+    }
+    Some(counts)
 }
 
 #[cfg(test)]
@@ -705,7 +868,14 @@ mod tests {
         );
         refusal.refusal = Some(langspan_core::RefusalKind::Conflict);
         refusal.peer_session_id = Some("codex.owner".into());
-        let waiting = project(&dashboard, &[refusal], Path::new("/state"), |_| false, 0);
+        let waiting = project(
+            &dashboard,
+            &[refusal],
+            Path::new("/state"),
+            |_| false,
+            0,
+            None,
+        );
         assert_eq!(waiting.blocked_writes[0].key, waiting.activity[0].key);
         assert!(
             waiting.blocked_writes[0]
@@ -718,7 +888,7 @@ mod tests {
         target.waiting.clear();
         target.holder = Some("ticket".into());
         target.holder_session = Some("codex.owner".into());
-        let holding = project(&dashboard, &[], Path::new("/state"), |_| false, 0);
+        let holding = project(&dashboard, &[], Path::new("/state"), |_| false, 0, None);
         assert_eq!(waiting.landing_queue[0].key, holding.landing_queue[0].key);
         assert_ne!(
             waiting.landing_queue[0].label,

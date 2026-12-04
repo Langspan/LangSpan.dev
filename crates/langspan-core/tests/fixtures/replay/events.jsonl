@@ -140,3 +140,14 @@
 {"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}
 {"type":"message_sent","message":{"message_id":"handoff-output","workspace_id":"work","from":"woken","to":{"kind":"next_session"},"text":"Review the hook output","paths":[]},"at_ms":60301,"generation":2}
 {"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}
+{"type":"swarm_started","swarm_id":"s1","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm1","lead":true}],"at":{"at_ms":60400,"generation":2}}
+{"type":"swarm_member_started","swarm_id":"s1","member":"claude-1","pane":{"pane_id":"%1","pid":123,"started":{"at_ms":60401,"generation":2},"started_wall_ms":1795000160401}}
+{"type":"session_registered","session":{"session_id":"claude-code.swarm1","workspace_id":"work","generation":2}}
+{"type":"swarm_member_joined","swarm_id":"s1","session_id":"claude-code.swarm1"}
+{"type":"session_waiting_observed","swarm_id":"s1","session_id":"claude-code.swarm1","waiting":"permission","at":{"at_ms":60404,"generation":2}}
+{"type":"task_added","swarm_id":"s1","task_id":"t1","title":"Check the parser","by":"claude-code.swarm1","at_ms":60404}
+{"type":"task_changed","swarm_id":"s1","task_id":"t1","to":"claimed","owner":"claude-code.swarm1","evidence":null,"reason":null,"by":"claude-code.swarm1","at_ms":60404}
+{"type":"swarm_member_exited","swarm_id":"s1","member":"claude-1"}
+{"type":"swarm_stopped","swarm_id":"s1"}
+{"type":"session_liveness_observed","liveness":{"session_id":"bob","process":{"pid":4,"start_token":"old"},"status":"alive","observed_at_ms":60407,"generation":2}}
+{"type":"session_resumed","exited":{"pid":4,"start_token":"old"},"liveness":{"session_id":"bob","process":{"pid":4,"start_token":"new"},"status":"alive","observed_at_ms":60408,"generation":2}}

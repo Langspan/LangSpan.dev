@@ -4,6 +4,7 @@ mod draw;
 mod lanes;
 mod logo;
 mod palette;
+mod swarm;
 mod term;
 mod theme;
 mod value;
@@ -41,7 +42,7 @@ const STALE: Duration = Duration::from_secs(6);
 const VALUE_REFRESH: Duration = Duration::from_secs(60);
 /// How long a notice stays on screen.
 const NOTICE: Duration = Duration::from_secs(6);
-const SECTIONS: [&str; 9] = [
+const SECTIONS: [&str; 10] = [
     "Overview",
     "Refusals",
     "Queue",
@@ -51,13 +52,15 @@ const SECTIONS: [&str; 9] = [
     "Workspaces",
     "Activity",
     "Value",
+    "Swarm",
 ];
 /// Each session's recent work on a line of time.
 const LANES: usize = 5;
 /// The section of delivery figures, drawn as text instead of a list.
 const VALUE: usize = 8;
+const SWARM: usize = 9;
 /// Section names short enough for one row of tabs at 80 columns.
-const TABS: [&str; 9] = [
+const TABS: [&str; 10] = [
     "Overview",
     "Refusals",
     "Queue",
@@ -67,10 +70,11 @@ const TABS: [&str; 9] = [
     "Workspaces",
     "Activity",
     "Value",
+    "Swarm",
 ];
 /// The Overview's groups, in order, and how many rows each shows there. An
 /// 80×24 overview holds five groups with these limits, with their headings.
-const OVERVIEW: [(usize, usize); 7] = [
+const OVERVIEW: [(usize, usize); 8] = [
     (0, usize::MAX),
     (1, 2),
     (2, 2),
@@ -78,6 +82,7 @@ const OVERVIEW: [(usize, usize); 7] = [
     (4, 3),
     (6, 1),
     (7, 3),
+    (SWARM, 0),
 ];
 
 /// The rows of a list section, or of an Overview group. Group 0 is what
@@ -110,6 +115,11 @@ enum Mode {
     Help,
     /// The command palette: what was typed, and the highlighted entry.
     Palette(String, usize),
+    /// A message being written to the selected swarm member, or with
+    /// `true` to every joined member.
+    Message(String, bool),
+    /// Asking before Stop ends the swarm's panes.
+    Stop,
 }
 
 /// Something only the terminal loop can do, asked for by a key.
@@ -117,6 +127,8 @@ enum Mode {
 enum Effect {
     Copy(String),
     Mouse(bool),
+    /// Focus a pane, message, or stop: the swarm's work, off the input thread.
+    Pane(swarm::Job),
 }
 
 /// What a click on the screen lands on, as last drawn.
@@ -182,6 +194,11 @@ struct View {
     window: Option<usize>,
     /// When the selected row was last clicked, to open it on a second click.
     clicked: Option<(usize, Instant)>,
+    /// When a swarm task was last seen done, for Ember's hop.
+    shipped: Option<Instant>,
+    /// Swarm tasks done at the last update, once one has been read.
+    done: usize,
+    done_seen: bool,
 }
 
 impl View {
@@ -263,8 +280,16 @@ impl View {
                     .rows()
                     .get(self.selection)
                     .map(|(group, row)| (*group, row.key.clone()));
+                let member = self.picked_session();
                 self.data = Some(data);
-                self.selection = {
+                self.count_shipped();
+                self.selection = if self.section == SWARM {
+                    let found = member.and_then(|member| {
+                        (0..self.picks().len())
+                            .find(|i| self.pick_session(*i).as_ref() == Some(&member))
+                    });
+                    found.unwrap_or_else(|| self.selection.min(self.last()))
+                } else {
                     let rows = self.rows();
                     selected
                         .as_ref()
@@ -336,7 +361,7 @@ impl View {
                         .unwrap_or_default();
                     format!("Stale · last updated {}s ago{reason}", elapsed.as_secs())
                 } else {
-                    "Live".into()
+                    "Up to date".into()
                 }
             }
         }
@@ -355,6 +380,9 @@ impl View {
 
     /// The index of the last selectable row or lane.
     fn last(&self) -> usize {
+        if self.section == SWARM {
+            return self.picks().len().saturating_sub(1);
+        }
         if self.section == LANES {
             return self
                 .data
@@ -418,6 +446,14 @@ impl View {
                 return false;
             }
             Mode::Palette(..) => return self.palette_key(key),
+            Mode::Message(..) => {
+                self.message_key(key);
+                return false;
+            }
+            Mode::Stop => {
+                self.stop_key(key);
+                return false;
+            }
             _ => {}
         }
         if key.code == KeyCode::Char('q') {
@@ -475,6 +511,9 @@ impl View {
             }
             return false;
         }
+        if self.section == SWARM && matches!(self.mode, Mode::Browse) && self.swarm_key(key) {
+            return false;
+        }
         self.browse(key)
     }
 
@@ -502,7 +541,7 @@ impl View {
             KeyCode::BackTab | KeyCode::Left => {
                 self.switch((self.section + SECTIONS.len() - 1) % SECTIONS.len())
             }
-            KeyCode::Char(c @ '0'..='8') => self.switch((c as u8 - b'0') as usize),
+            KeyCode::Char(c @ '0'..='9') => self.switch((c as u8 - b'0') as usize),
             KeyCode::Up | KeyCode::Char('k') => self.selection = self.selection.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 self.selection = self.selection.saturating_add(1).min(last)
@@ -520,6 +559,7 @@ impl View {
                 self.window = Some(self.window().saturating_sub(1))
             }
             KeyCode::Char('/') if self.section != LANES => self.mode = Mode::Filter,
+            KeyCode::Char('w') => self.jump(),
             KeyCode::Char(':') => self.mode = Mode::Palette(String::new(), 0),
             KeyCode::Char('p' | ' ') => self.toggle_pause(),
             KeyCode::Char('m') => {
@@ -573,6 +613,9 @@ impl View {
     /// The inspector's text for the selection, and what `y` copies from it.
     fn inspect(&self) -> Option<(String, Option<String>)> {
         let data = self.data.as_ref()?;
+        if self.section == SWARM {
+            return self.inspect_swarm();
+        }
         if self.section == LANES {
             let lane = data.lanes.get(self.selection)?;
             let text = lanes::record(lane, &data.lanes, data.now_ms);
@@ -626,6 +669,7 @@ impl View {
         };
         for (label, hint, code) in [
             (pause, "p", KeyCode::Char('p')),
+            ("Go to the agent waiting on you", "w", KeyCode::Char('w')),
             (
                 "Copy the selected row's path, session or fix",
                 "y",
@@ -648,12 +692,21 @@ impl View {
         let Some(data) = &self.data else {
             return entries;
         };
-        for section in [0, 1, 2, 3, 4, 6, 7] {
+        for section in [0, 1, 2, 3, 4, 6, 7, SWARM] {
             for row in group(data, section) {
                 entries.push(Entry {
                     label: row.label.chars().take(120).collect(),
                     hint: TABS.get(section).copied().unwrap_or_default().to_owned(),
                     action: Action::Row(section, row.key.clone()),
+                });
+            }
+        }
+        for swarm in &data.swarms {
+            for lane in &swarm.members {
+                entries.push(Entry {
+                    label: format!("{} · {}", lane.name, swarm.swarm_id),
+                    hint: "Swarm".into(),
+                    action: Action::Row(SWARM, lane.session_id.clone()),
                 });
             }
         }
@@ -706,7 +759,11 @@ impl View {
             Action::Row(section, key) => {
                 self.switch(section);
                 self.filter.clear();
-                self.selection = if section == LANES {
+                self.selection = if section == SWARM {
+                    let found = (0..self.picks().len())
+                        .find(|i| self.pick_session(*i).as_ref() == Some(&key));
+                    found.unwrap_or(0)
+                } else if section == LANES {
                     let lanes = self.data.as_ref().map(|d| d.lanes.as_slice());
                     let at = lanes.and_then(|l| l.iter().position(|l| l.session == key));
                     at.unwrap_or(0)
@@ -776,8 +833,11 @@ impl View {
     /// The window title for what is shown now.
     fn title(&self) -> String {
         self.data.as_ref().map_or_else(
-            || "LangSpan Live".into(),
-            |d| term::title(d.working, d.held_recent, d.attention.len()),
+            || "LangSpan".into(),
+            |d| {
+                let waiting = self.waiting_title();
+                term::title(d.working, d.held_recent, d.attention.len(), waiting)
+            },
         )
     }
 }
@@ -851,9 +911,17 @@ impl Drop for Screen {
 }
 
 pub fn run(state: &Path) -> Result<u8, crate::Error> {
+    run_section(state, 0, None)
+}
+
+pub fn swarm(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
+    run_section(state, SWARM, id)
+}
+
+fn run_section(state: &Path, section: usize, swarm_id: Option<&str>) -> Result<u8, crate::Error> {
     #[cfg(unix)]
     let had_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
-    let destination = match interactive(state) {
+    let destination = match interactive(state, section, swarm_id) {
         Ok(Some(destination)) => destination,
         Ok(None) => return Ok(0),
         // The terminal can vanish between the hangup check and a frame write.
@@ -891,10 +959,17 @@ pub fn run(state: &Path) -> Result<u8, crate::Error> {
     }
 }
 
-fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
+fn interactive(
+    state: &Path,
+    section: usize,
+    swarm_id: Option<&str>,
+) -> Result<Option<Destination>, crate::Error> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Err("LangSpan Live needs an interactive terminal.".into());
+        return Err("LangSpan's terminal interface needs an interactive terminal.".into());
     }
+    // Where no coordinator has run yet, the state directory is still
+    // missing; create it before the screen changes, so a refusal reads plainly.
+    crate::autostart::prepare_state_dir(state)?;
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     enable_raw_mode()?;
@@ -915,14 +990,20 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
 
     let state = state.to_owned();
     let values = value_reader(&state)?;
+    let (jobs, done) = swarm::worker(state.clone())?;
+    let control = swarm_id.map(str::to_owned);
     let (refresh, requests) = mpsc::channel();
     let (send, updates) = mpsc::channel();
+    let swarm_id = swarm_id.map(str::to_owned);
     thread::Builder::new()
         .name("langspan-live-reader".into())
         .spawn(move || {
             let mut reader = Reader::default();
             while requests.recv().is_ok() {
-                if send.send(reader.read(&state, edits)).is_err() {
+                if send
+                    .send(reader.read(&state, edits, swarm_id.as_deref()))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -933,6 +1014,7 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
     let mut tones = Tones::new(depth, light);
     tones.blend &= animate;
     let mut view = View::new(tones, animate);
+    view.switch(section);
     refresh.send(())?;
     let mut next = None;
     let mut title = String::new();
@@ -946,11 +1028,16 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
                 view.update(result);
                 next = Some(Instant::now() + REFRESH);
             }
-            Err(mpsc::TryRecvError::Disconnected) => return Err("Live reader stopped.".into()),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Err("LangSpan stopped reading the coordinator.".into());
+            }
             Err(mpsc::TryRecvError::Empty) => {}
         }
         if let Ok(answer) = values.1.try_recv() {
             view.value = Some(answer);
+        }
+        while let Ok((said, tone)) = done.try_recv() {
+            view.notice(&said, tone);
         }
         if view.section == VALUE
             && view
@@ -968,6 +1055,16 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
         let now = view.title();
         if now != title {
             execute!(io::stdout(), SetTitle(&now))?;
+            // A control pane also names its window and, on LangSpan's own
+            // tmux server, the outer terminal's title.
+            if let Some(swarm_id) = &control {
+                let waiting = view.waiting_title().map(|(name, _)| name);
+                jobs.send(swarm::Job::Flag {
+                    swarm_id: swarm_id.clone(),
+                    name: term::window_name(waiting),
+                    title: now.clone(),
+                })?;
+            }
             title = now;
         }
         // A closed window or dropped SSH session ends Live, before a frame
@@ -997,6 +1094,7 @@ fn interactive(state: &Path) -> Result<Option<Destination>, crate::Error> {
                 Effect::Copy(text) => write!(out, "{}", term::copy(&text))?,
                 Effect::Mouse(true) => execute!(out, EnableMouseCapture)?,
                 Effect::Mouse(false) => execute!(out, DisableMouseCapture)?,
+                Effect::Pane(job) => jobs.send(job)?,
             }
             out.flush()?;
         }

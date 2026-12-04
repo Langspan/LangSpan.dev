@@ -1,0 +1,1 @@
+{"type":"swarm_started","swarm_id":"s1","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm1","lead":true}],"at":{"at_ms":60400,"generation":2}}

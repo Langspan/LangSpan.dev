@@ -11,8 +11,10 @@ import type {
   ListedExample,
   QueuedLanding,
   Turn,
+  Swarm,
   WakeWorkspace,
 } from "../records.ts";
+import type { LedgerTask } from "../values.ts";
 
 export interface AutoCheckOutcome {
   type: "auto_check";
@@ -22,6 +24,17 @@ export interface AutoCheckOutcome {
 export interface AutoCheckDisabledOutcome {
   type: "auto_check_disabled";
   workspace_id: string;
+}
+
+export interface TaskLedgerOutcome {
+  type: "task_ledger";
+  tasks: LedgerTask[];
+  next?: string;
+}
+
+export interface SwarmOutcome {
+  type: "swarm";
+  swarm: Swarm;
 }
 
 /** Wake in the workspace after a wake command (ADR 0049). */

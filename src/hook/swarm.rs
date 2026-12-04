@@ -1,0 +1,183 @@
+//! A swarm member's hooks ([ADR 0063](../../docs/adr/0063-start-a-crew-from-langspan.md)):
+//! joining the swarm at its start, and telling the coordinator when the
+//! session waits on the owner. The launcher sets `LANGSPAN_SWARM` in each
+//! pane; a session started by hand has no such variable, and nothing here
+//! makes a call for it.
+//!
+//! Waiting reports are bookkeeping for the run view. A report that fails
+//! leaves the flag stale; it never changes the host's reply.
+use super::*;
+use langspan_core::WaitKind;
+
+/// The variable the launcher sets in each pane: the swarm's ID.
+pub(crate) const SWARM_ENV: &str = "LANGSPAN_SWARM";
+
+/// This process's swarm ID, when it is a well-formed one. Anything else is
+/// ignored, as if the variable were unset.
+pub(crate) fn swarm_id() -> Option<String> {
+    std::env::var(SWARM_ENV).ok().filter(|id| {
+        (1..=128).contains(&id.len())
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    })
+}
+
+/// The waiting state a host event sets, by event name and its detail
+/// (`notification_type` for a Notification, `tool_name` for the tool
+/// events). `Some(None)` clears it; `None` leaves it as it is.
+///
+/// Claude Code 2.1.336 (`fixtures/claude-code-2.1.336-swarm`) shows an
+/// AskUserQuestion dialog with PreToolUse, then PermissionRequest naming
+/// that tool, then about 6 s later a `permission_prompt` Notification.
+pub(crate) fn change(event: &str, detail: Option<&str>) -> Option<Option<WaitKind>> {
+    Some(match (event, detail) {
+        ("Notification", Some("permission_prompt")) => Some(WaitKind::Permission),
+        ("Notification", Some("elicitation_dialog")) => Some(WaitKind::Question),
+        ("Notification", Some("idle_prompt")) => Some(WaitKind::Idle),
+        ("PreToolUse" | "PermissionRequest", Some("AskUserQuestion")) => Some(WaitKind::Question),
+        ("PermissionRequest", Some(_)) => Some(WaitKind::Permission),
+        // Not StopFailure: a failed reply is not the session waiting.
+        ("Stop", _) => Some(WaitKind::Idle),
+        ("UserPromptSubmit" | "PostToolBatch", _) => None,
+        _ => return None,
+    })
+}
+
+/// Report what `event` says of the session's waiting, for a swarm member
+/// of a host swarms are offered for. A subagent's events are its parent's
+/// session, which does not wait on them. Every outcome is ignored.
+pub(crate) fn observe(
+    state_dir: &Path,
+    source: &str,
+    host_session: &str,
+    subagent: bool,
+    (event, detail): (&str, Option<&str>),
+    deadline: Instant,
+    after_output: Option<&mut Vec<OutputConfirmation>>,
+) {
+    if swarm_id().is_none()
+        || subagent
+        || !langspan_core::SWARM_HOSTS.contains(&source)
+        || !valid_host_id(host_session)
+        || Instant::now() >= deadline
+    {
+        return;
+    }
+    let Some(waiting) = change(event, detail) else {
+        return;
+    };
+    let session_id = format!("{source}.{host_session}");
+    let command = Command::ObserveSessionWaiting {
+        session_id: session_id.clone(),
+        waiting,
+    };
+    // A slow report can consume the entire deadline. If the reply carries
+    // a message, let the host write and acknowledge it first.
+    if let Some(output) = after_output
+        && let Some((_, lock)) = output.last()
+    {
+        output.push((command, lock.clone()));
+        return;
+    }
+    // Each report is its own request: the core records only a change.
+    let nonce = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let request = Request::new(wire_id("waiting", &[&session_id, event, &nonce]), command);
+    let _stale_flag_at_worst = client::call_until(state_dir, &request, deadline);
+}
+
+/// At a session's start in a swarm pane, join the swarm the launcher
+/// reserved this session in. True when the coordinator accepted it, so the
+/// start briefing makes room for the brief, which comes first; the rest
+/// shares what is left. A session the swarm did not reserve, or a swarm that
+/// stopped, is refused and starts as any other.
+pub(crate) fn attach<T, E>(
+    step: &impl Fn(&str, Command) -> Result<T, E>,
+    starting: bool,
+    source: &str,
+    session_id: &str,
+) -> (bool, usize) {
+    let joined = starting
+        && swarm_id()
+            .filter(|_| langspan_core::SWARM_HOSTS.contains(&source))
+            .is_some_and(|swarm_id| {
+                let join = Command::SwarmAttach {
+                    swarm_id,
+                    session_id: session_id.to_owned(),
+                };
+                step("swarm-attach", join).is_ok()
+            });
+    (joined, if joined { render::SWARM_BRIEF_ROOM } else { 0 })
+}
+
+/// The start context: the session's own ID line, then a joined member's
+/// brief, then `context`. Also whether `context` or the brief had anything
+/// (the ID line alone is not a briefing) and whether the brief was placed.
+/// The brief is fixed text around the roster's IDs: nothing a peer or the
+/// repository wrote is in it (ADR 0063 item 6).
+pub(crate) fn open(
+    own_id: Option<String>,
+    context: Option<String>,
+    in_swarm: bool,
+    roster: impl FnOnce() -> Option<langspan_core::SwarmBrief>,
+    ids: &Identities,
+    config: &Config,
+) -> (Option<String>, bool, bool) {
+    let brief = in_swarm
+        .then(roster)
+        .flatten()
+        .map(|swarm| render::render_swarm_brief(&swarm, &ids.session_id, &config.workspace_id));
+    let told = brief.is_some();
+    let context = super::lifecycle::joined(brief, context);
+    let briefed = context.is_some();
+    (super::lifecycle::joined(own_id, context), briefed, told)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table of the plan for slice 2 (section 2.3), plus PermissionRequest.
+    #[test]
+    fn each_host_event_sets_the_waiting_state_the_table_gives() {
+        use WaitKind::*;
+        let cases: [(_, _, Option<Option<WaitKind>>); 14] = [
+            (
+                "Notification",
+                Some("permission_prompt"),
+                Some(Some(Permission)),
+            ),
+            (
+                "Notification",
+                Some("elicitation_dialog"),
+                Some(Some(Question)),
+            ),
+            ("Notification", Some("idle_prompt"), Some(Some(Idle))),
+            ("Notification", Some("auth_success"), None),
+            ("Notification", None, None),
+            ("PreToolUse", Some("AskUserQuestion"), Some(Some(Question))),
+            ("PreToolUse", Some("Bash"), None),
+            (
+                "PermissionRequest",
+                Some("AskUserQuestion"),
+                Some(Some(Question)),
+            ),
+            ("PermissionRequest", Some("Bash"), Some(Some(Permission))),
+            ("Stop", None, Some(Some(Idle))),
+            ("StopFailure", None, None),
+            ("UserPromptSubmit", None, Some(None)),
+            ("PostToolBatch", None, Some(None)),
+            ("SessionEnd", None, None),
+        ];
+        for (event, detail, expected) in cases {
+            assert_eq!(change(event, detail), expected, "{event} {detail:?}");
+        }
+    }
+}

@@ -29,6 +29,7 @@ mod rename_hold;
 mod search_context;
 mod shell_hooks;
 mod shell_overwrite;
+pub(crate) mod swarm;
 mod tool_call;
 mod usage;
 mod wip_limit;
@@ -62,7 +63,10 @@ pub(crate) use push_route::PUSH_ROUTED;
 pub use reads::*;
 #[cfg(test)]
 use render::interface_change_text;
-pub use render::{BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing};
+pub use render::{
+    BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing,
+    render_swarm_brief,
+};
 #[cfg(test)]
 use render::{
     CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
@@ -263,11 +267,20 @@ impl Session<'_> {
         Ok(count)
     }
 
-    fn report_liveness(&self, ids: &Identities) {
+    fn report_liveness(&self, ids: &Identities, start_source: Option<&str>) {
         if Instant::now() >= self.deadline {
             return;
         }
         let reported = match crate::process::host_parent(self.source) {
+            Some(process) if self.source == "claude-code" && start_source == Some("resume") => self
+                .call(
+                    wire_id("resume", &[self.source, &ids.operation_id]),
+                    Command::SessionResume {
+                        session_id: ids.session_id.clone(),
+                        process,
+                        exited: None,
+                    },
+                ),
             Some(process) => self.call(
                 wire_id("liveness", &[self.source, &ids.operation_id]),
                 Command::ObserveSessionLiveness {

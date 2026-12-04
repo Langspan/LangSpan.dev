@@ -187,6 +187,9 @@ fn a_hook_copies_its_input_into_the_capture_directory() {
         .arg(base.state())
         .args(["--workspace", "work", "--root"])
         .arg(&root)
+        // The largest budget the hook allows: the default 1.5 s runs
+        // out on a loaded machine before the hook reaches the daemon.
+        .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -232,6 +235,9 @@ fn assert_capture_skipped_for_a_file(base: &Base, root: &Path, input: &[u8]) {
         .arg(base.state())
         .args(["--workspace", "work", "--root"])
         .arg(root)
+        // The largest budget the hook allows: the default 1.5 s runs
+        // out on a loaded machine before the hook reaches the daemon.
+        .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

@@ -93,22 +93,35 @@ pub fn lifecycle_event(
         Err(reply) => return Some(reply),
     };
     let (host_session, _) = enter_session(&config, source, host_session, None, deadline);
+    let prompted = matches!(kind, LifecycleKind::Prompt { .. });
     let event_id = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref())
-        .filter(|_| matches!(kind, LifecycleKind::Prompt { .. }))
+        .filter(|_| prompted)
         .map(str::to_owned);
-    Some(lifecycle(
+    let start_source = event
+        .source
+        .as_deref()
+        .filter(|_| kind == LifecycleKind::Start);
+    let mut reply = lifecycle(
         source,
         &host_session,
         kind,
-        (
-            &event.hook_event_name,
-            event_id.as_deref(),
-            event.source.as_deref() == Some("startup"),
-        ),
+        (&event.hook_event_name, event_id.as_deref(), start_source),
         &config,
         deadline,
         BRIEFING_LIMIT,
-    ))
+    );
+    if prompted {
+        super::swarm::observe(
+            &config.state_dir,
+            source,
+            &host_session,
+            false,
+            (&event.hook_event_name, None),
+            deadline,
+            Some(&mut reply.message_output),
+        );
+    }
+    Some(reply)
 }
 
 /// What a submitted prompt contributes, within the settings of the workspace
@@ -224,7 +237,7 @@ pub fn lifecycle_resolved(
         source,
         host_session,
         kind,
-        (event_name, event_id, true),
+        (event_name, event_id, Some("startup")),
         config,
         deadline,
         room.min(BRIEFING_LIMIT),
@@ -242,7 +255,7 @@ fn lifecycle(
     source: &str,
     host_session: &str,
     kind: LifecycleKind,
-    (event_name, event_id, fresh): (&str, Option<&str>, bool),
+    (event_name, event_id, start_source): (&str, Option<&str>, Option<&str>),
     config: &Config,
     deadline: Instant,
     room: usize,
@@ -299,16 +312,17 @@ fn lifecycle(
     {
         return failed(failure);
     }
-    session.report_liveness(&ids);
+    session.report_liveness(&ids, start_source);
     let step = |kind: &str, command: Command| {
         session.call(wire_id(kind, &[source, &ids.operation_id]), command)
     };
-    if kind == LifecycleKind::Start {
-        if fresh {
+    if starting {
+        if start_source == Some("startup") {
             crate::setup_connection::hook(&config.state_dir, &config.root, source, &ids.session_id);
         }
         attach_wake(&step, &ids.session_id);
     }
+    let (in_swarm, swarm_room) = super::swarm::attach(&step, starting, source, &ids.session_id);
     let mut prompt_text = None;
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
@@ -349,13 +363,10 @@ fn lifecycle(
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
     session.count_turn(&ids);
-    // At a start after the workspace was away (roadmap C10): what happened
-    // since its last interactive session, first, within the same room. A
-    // reply joining several workspaces may leave this one too little room
-    // for it: it is cut to fit, or left out.
+    // Reserve the session ID and fixed roster before sizing the other sections.
     let mut away_note = String::new();
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
-    let room = room.saturating_sub(id_room);
+    let room = room.saturating_sub(id_room + swarm_room);
     let since_section = starting
         .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
         .flatten();
@@ -440,13 +451,10 @@ fn lifecycle(
         )),
         Err(failure) => Err(failure_reply(failure)),
     };
-    // Delivering a briefing acknowledges its messages and check results, so
-    // with less than the whole limit left (a reply joining several
-    // workspaces) it is first looked at without delivery, and delivered
-    // only if it fits the room, every in-flight line included. Otherwise it
-    // waits for the next event. A delivered briefing that has grown since its preview is shown whole.
+    // Delivery acknowledges messages and checks. Preview a reduced budget first.
+    // If the briefing grows after preview, show everything already delivered.
     let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
-    let preview = if room.saturating_add(id_room) >= BRIEFING_LIMIT {
+    let preview = if room.saturating_add(id_room + swarm_room) >= BRIEFING_LIMIT {
         None
     } else {
         match brief("brief-preview", false) {
@@ -504,8 +512,13 @@ fn lifecycle(
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = joined(since_section, context);
-    let briefed = context.is_some();
-    let context = joined(own_id, context);
+    // A deferred peer briefing can still supply the roster without acknowledging messages.
+    let roster = || match &delivered {
+        Some(briefing) => briefing.swarm.clone(),
+        None => brief("swarm-roster", false).ok()?.swarm,
+    };
+    let (context, briefed, told_swarm) =
+        super::swarm::open(own_id, context, in_swarm, roster, &ids, config);
     if let Some(delivered) = &delivered {
         session.forget_unplaced(
             wire_id("forget", &[source, &ids.operation_id]),
@@ -542,7 +555,7 @@ fn lifecycle(
     Reply {
         stdout,
         message_output: output.map_or_else(Vec::new, |guard| guard.placed(placed.as_ref())),
-        coverage: if deliver || told_since {
+        coverage: if deliver || told_since || told_swarm {
             "briefed"
         } else {
             "code_briefed"
@@ -569,7 +582,7 @@ fn own_id_line(starting: bool, session_id: &str) -> (Option<String>, usize) {
 }
 
 /// `first`, a blank line and `rest`, of those that are there.
-fn joined(first: Option<String>, rest: Option<String>) -> Option<String> {
+pub(super) fn joined(first: Option<String>, rest: Option<String>) -> Option<String> {
     match (first, rest) {
         (Some(first), Some(rest)) => Some(format!("{first}\n\n{rest}")),
         (first, rest) => first.or(rest),
@@ -851,6 +864,15 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
         let recorded = session.record_usage(&own, transcript.as_deref());
         reply.detail.push_str(&recorded);
     }
+    super::swarm::observe(
+        &config.state_dir,
+        source,
+        &own,
+        event.agent_id.is_some(),
+        (&event.hook_event_name, None),
+        deadline,
+        Some(&mut reply.message_output),
+    );
     reply
 }
 

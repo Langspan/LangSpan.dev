@@ -242,6 +242,8 @@ cases! {
     ToolBatchObserved => "observe tool batch",
     AutoCheck => "auto check enable",
     AutoCheckDisabled => "auto check disable",
+    Swarm => "swarm",
+    TaskLedger => "task ledger",
     Wake => "wake",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
@@ -861,6 +863,114 @@ fn transcript_of_the_remaining_outcomes() {
         json!({"op": "auto_check_disable", "workspace_id": "w"}),
     );
     t.request(
+        "swarm",
+        "r-swarm",
+        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
+            {"name":"claude-1","host":"claude-code","session_id":"claude-code.crew1","lead":true}]}),
+    );
+    t.request(
+        "register swarm lead",
+        "r-ledger-register",
+        json!({"op":"session_register","session_id":"claude-code.crew1","workspace_id":"w"}),
+    );
+    t.request(
+        "join swarm",
+        "r-ledger-join",
+        json!({"op":"swarm_attach","session_id":"claude-code.crew1","swarm_id":"s1"}),
+    );
+    let mut python = Command::new("python3");
+    let pane = support::in_home(&mut python, &t.base.join("home"))
+        .current_dir(t.work())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            include_str!("live_terminal/hangup.py"),
+            "swarm",
+        ])
+        .arg(env!("CARGO_BIN_EXE_langspan"))
+        .arg("--state-dir")
+        .arg(t.base.join("state"))
+        .args(["swarm", "view", "s1"])
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .output()
+        .unwrap();
+    assert!(
+        pane.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pane.stderr)
+    );
+    t.case(
+        "task ledger",
+        &[
+            "task",
+            "add",
+            "Check the parser",
+            "--session",
+            "claude-code.crew1",
+            "--request-id",
+            "r-ledger",
+        ],
+    );
+    let lead = "claude-code.crew1";
+    let list = ["task", "list", "--session", lead];
+    let (code, listed, _) = t.run(&list);
+    assert_eq!(code, Some(0));
+    for word in ["t1", "open", "Check the parser"] {
+        assert!(listed.contains(word), "{listed}");
+    }
+    let ledger = t.case("list swarm tasks", &list);
+    assert_eq!(ledger["tasks"].as_array().unwrap().len(), 1, "retried add");
+    let after = t.case(
+        "list after last task",
+        &["task", "list", "--session", lead, "--after", "t1"],
+    );
+    assert_eq!(after["tasks"], json!([]));
+    let outsider = t.case("refuse nonmember", &["task", "list", "--session", "s2"]);
+    assert_eq!(outsider["code"], "not_swarm_member");
+    let refused = t.case(
+        "refuse unverified task",
+        &[
+            "task",
+            "done",
+            "t1",
+            "--session",
+            lead,
+            "--request-id",
+            "r-early",
+        ],
+    );
+    assert_eq!(refused["code"], "invalid_task");
+    for (id, args, expected) in [
+        ("r-claim", vec!["claim", "t1"], "claimed"),
+        (
+            "r-block",
+            vec!["block", "t1", "--reason", "Needs a fixture"],
+            "blocked",
+        ),
+        ("r-resume", vec!["claim", "t1"], "claimed"),
+        (
+            "r-verify",
+            vec!["verify", "t1", "--evidence", "Parser test passed"],
+            "verified",
+        ),
+        ("r-done", vec!["done", "t1"], "done"),
+        ("r-reopen", vec!["reopen", "t1"], "open"),
+    ] {
+        let mut words = vec!["task"];
+        words.extend(args);
+        words.extend(["--session", lead, "--request-id", id]);
+        let outcome = t.case("change swarm task", &words);
+        assert_eq!(outcome["tasks"][0]["state"], expected);
+        let (_, listed, _) = t.run(&list);
+        for field in ["owner", "reason", "evidence"] {
+            if let Some(value) = outcome["tasks"][0][field].as_str() {
+                assert!(listed.contains(value), "{field}: {listed}");
+            }
+        }
+    }
+    t.request(
         "wake",
         "r-wk1",
         json!({"op": "wake_disable", "workspace_id": "w"}),
@@ -1121,4 +1231,74 @@ fn transcript_of_the_remaining_outcomes() {
             "tokens": {"input": 12, "output": 340, "cache_write": 5000, "cache_read": 90000}}),
     );
     t.request("usage", "read", json!({"op": "usage", "workspace_id": "w"}));
+}
+
+/// `task release` gives a claimed task back to the pool. Another member who
+/// is not the lead gets the ledger's refusal.
+// Unix only, like the other transcripts: they share one daemon harness.
+#[cfg(unix)]
+#[test]
+fn task_release_returns_an_owned_task_to_the_pool() {
+    let mut t = Transcript::new("release");
+    let work = t.work().display().to_string();
+    t.run(&["workspace", "add", "w", &work, "--request-id", "r-ws"]);
+    let (lead, owner, peer) = ("claude-code.lead", "claude-code.owner", "claude-code.peer");
+    t.request(
+        "swarm",
+        "r-swarm",
+        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
+            {"name":"lead","host":"claude-code","session_id":lead,"lead":true},
+            {"name":"owner","host":"claude-code","session_id":owner,"lead":false},
+            {"name":"peer","host":"claude-code","session_id":peer,"lead":false}]}),
+    );
+    for (i, id) in [lead, owner, peer].into_iter().enumerate() {
+        t.request(
+            "register swarm lead",
+            &format!("r-reg{i}"),
+            json!({"op":"session_register","session_id":id,"workspace_id":"w"}),
+        );
+        t.request(
+            "join swarm",
+            &format!("r-join{i}"),
+            json!({"op":"swarm_attach","session_id":id,"swarm_id":"s1"}),
+        );
+    }
+    t.case(
+        "task ledger",
+        &[
+            "task",
+            "add",
+            "Check",
+            "--session",
+            lead,
+            "--request-id",
+            "r-add",
+        ],
+    );
+    let state = |t: &mut Transcript, id: &str, session: &str, rid: &str, action: &str| {
+        t.case(
+            "change swarm task",
+            &[
+                "task",
+                action,
+                id,
+                "--session",
+                session,
+                "--request-id",
+                rid,
+            ],
+        )
+    };
+    assert_eq!(
+        state(&mut t, "t1", owner, "r-claim", "claim")["tasks"][0]["state"],
+        "claimed"
+    );
+    let refused = state(&mut t, "t1", peer, "r-peer", "release");
+    assert_eq!(refused["code"], "invalid_task", "{refused}");
+    let released = state(&mut t, "t1", owner, "r-release", "release");
+    assert_eq!(released["tasks"][0]["state"], "open", "{released}");
+    assert!(released["tasks"][0]["owner"].is_null(), "{released}");
+    let (code, _, stderr) = t.run(&["task", "release", "t1", "--session", owner]);
+    assert_eq!(code, Some(1), "release needs --request-id");
+    assert!(stderr.contains("--request-id"), "{stderr}");
 }

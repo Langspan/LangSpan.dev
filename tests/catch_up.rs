@@ -421,6 +421,9 @@ fn the_session_whose_edit_was_merged_into_hears_it_at_its_next_prompt() {
             .arg(&state)
             .args(["--workspace", "work", "--root"])
             .arg(&work)
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

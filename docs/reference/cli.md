@@ -21,7 +21,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
-| `--request-id ID` | Required by every command that changes state. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
+| `--request-id ID` | Required by every command that changes state, except `swarm start` and `swarm stop`, which supply their own. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
 | Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall`, `land` and `refactor`, show the change and write it only with `--apply`. |
 
 ## Environment variables
@@ -55,6 +55,27 @@ stdout carries the result, or JSON with `--json`. Logs go to stderr.
 
 The [error codes](../usage.md#error-codes) name each refusal a command can
 return.
+
+## Swarms and their tasks
+
+Run swarm commands from the workspace. Each task command takes the joined
+agent's `--session SESSION`. Task changes also take `--request-id ID`.
+A successful task command exits 0. A refused change exits 1 and gives the reason.
+See the [swarm guide](../usage/start-a-swarm.md) for the release status.
+
+| Command | What it does |
+| --- | --- |
+| `langspan swarm start --lead HOST [--with HOST,...]` | Starts a lead and up to three other agents in tmux. Use `claude-code` for each harness. With `--json`, prints the pane details and leaves the swarm running. |
+| `langspan swarm stop` | Stops this workspace's swarm and reports panes left open. |
+| `langspan swarm view [SWARM]` | Opens the terminal interface on Swarm. Give a swarm ID to see its members. |
+| `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
+| `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
+| `langspan task block TASK --reason TEXT` | Records what blocks a claimed task. |
+| `langspan task verify TASK --evidence TEXT` | Records the evidence for a claimed task. |
+| `langspan task release TASK` | Gives a claimed or blocked task back to the pool and clears its owner. The owner or the lead can do this. |
+| `langspan task done TASK` | Marks a verified task done. Only the lead can do this. |
+| `langspan task reopen TASK` | Returns the task to open and clears its owner. Only the lead can do this. |
+| `langspan task list [--after TASK]` | Lists up to 16 tasks with their owners, reasons and evidence. Use the returned cursor for the next page. |
 
 ## Set up and connect
 
@@ -169,7 +190,7 @@ return.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan live` | Shows local agents, coordination activity and the landing queue in the terminal. | [Terminal dashboard](../usage/the-live-dashboard.md#watch-from-a-terminal) |
+| `langspan` (or `langspan live`) | Shows local agents, coordination activity and the landing queue in the terminal. With no agent set up, `langspan` runs the setup guide first. | [Terminal dashboard](../usage/the-live-dashboard.md#watch-from-a-terminal) |
 | `langspan dashboard` | Serves the live, read-only page on loopback; `--open` opens it. | [The live dashboard](../usage/the-live-dashboard.md) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |

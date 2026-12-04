@@ -1,7 +1,8 @@
 # ADR 0063: Start a swarm of agents from LangSpan
 
-**Status:** Proposed, 3 December 2026, from the owner's design review of
-the terminal interface. Revised 3 December 2026: swarm sessions run
+**Status:** Accepted, 3 December 2026: the owner gave the go-ahead to
+build it, slice by slice. Proposed the same day, from the owner's design
+review of the terminal interface. Revised 3 December 2026: swarm sessions run
 interactively in terminal panes instead of headless, four gaps from
 the engineering-knowledge review are added, "crew" becomes "swarm", and
 Ember replaces Inchy. Builds on
@@ -13,7 +14,7 @@ agents through fixed host command lines),
 [ADR 0054](0054-landing-gate-declared-in-the-repository.md) (landing) and
 [ADR 0040](0040-one-command-setup.md#terminal-setup-and-live) (the terminal
 interface). The swarm launcher, its autonomy modes and its run view are
-proposed.
+planned, in the slices below; slice 1 is issue #1144.
 
 ## Context
 

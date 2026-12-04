@@ -8,6 +8,7 @@
 #![allow(clippy::ptr_arg)]
 
 mod adoptable;
+pub(crate) mod process;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,9 +20,8 @@ use crate::{
     activity_mut, current_session, error, is_false, is_zero_u64, known_session, look,
     normalized_workspace_links, presence_paths, presence_setting, prompt_target_paths, trail,
     validate_canonical_paths, validate_failure, validate_id, validate_presence_setting,
-    validate_prompt_summary, validate_request_id, validate_session_liveness,
-    validate_session_registration, validate_summary, validate_workspace,
-    validate_workspace_link_targets, workspaces, wrote_since_boundary,
+    validate_prompt_summary, validate_request_id, validate_session_registration, validate_summary,
+    validate_workspace, validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
 use crate::{IntentPart, SessionId, WorkspaceId};
 
@@ -395,6 +395,7 @@ pub fn acting_session(command: &Command) -> Option<&str> {
     match command {
         Command::SessionRegister { session_id, .. }
         | Command::ObserveSessionLiveness { session_id, .. }
+        | Command::SessionResume { session_id, .. }
         | Command::IntentSet { session_id, .. }
         | Command::IntentPlan { session_id, .. }
         | Command::IntentEnd { session_id }
@@ -916,34 +917,6 @@ pub(crate) fn decide_session_register(
     })
 }
 
-pub(crate) fn decide_observe_session_liveness(
-    state: &State,
-    session_id: &String,
-    process: &ProcessIdentity,
-    status: &LivenessStatus,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    let liveness = SessionLiveness {
-        session_id: session_id.clone(),
-        process: process.clone(),
-        status: *status,
-        observed_at_ms: now_ms,
-        generation: state.generation,
-    };
-    validate_session_liveness(state, &liveness)?;
-    let events = if state.session_liveness.get(session_id) == Some(&liveness) {
-        Vec::new()
-    } else {
-        vec![Event::SessionLivenessObserved {
-            liveness: liveness.clone(),
-        }]
-    };
-    Ok(Decision {
-        events,
-        outcome: Outcome::SessionLiveness { liveness },
-    })
-}
-
 pub(crate) fn decide_session_seen(
     state: &State,
     session_id: &String,
@@ -1252,6 +1225,7 @@ pub(crate) fn decide_session_end(
     } else {
         Vec::new()
     };
+    events.extend(crate::swarm::session_exit(state, session));
     // A trail is built once per end, from the state before it.
     if ending && let Some(trail) = trail::build(state, session, trail.as_ref(), now_ms) {
         events.push(Event::TrailRecorded { trail });
@@ -1355,17 +1329,6 @@ pub(crate) fn apply_session_registered(
     state
         .sessions
         .insert(session.session_id.clone().into(), session.clone());
-    Ok(())
-}
-
-pub(crate) fn apply_session_liveness_observed(
-    state: &mut State,
-    liveness: &SessionLiveness,
-) -> Result<(), CoreError> {
-    validate_session_liveness(state, liveness)?;
-    state
-        .session_liveness
-        .insert(liveness.session_id.clone(), liveness.clone());
     Ok(())
 }
 

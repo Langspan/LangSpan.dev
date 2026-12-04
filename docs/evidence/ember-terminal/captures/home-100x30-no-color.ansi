@@ -1,0 +1,30 @@
+[1m LangSpan[0m          ✗ coordinator unavailable · coordination unavailable: no such file or directory…
+                        ╭[1m Overview [0m────────────────────────────────────────────────────────────────╮
+ ▌0 [1mOverview         [0m   │                                                                          │
+                        │                                                                          │
+  Needs attention       │                                                                          │
+  1 Refusals     [1m [0m      │                                                                          │
+  2 Queue        [1m [0m      │                                                                          │
+  3 Active holds [1m [0m      │                                                                          │
+                        │           █     █    [1mLangSpan[0m  0.49.0                                    │
+  Work                  │            ▀▄ ▄▀     The shipping layer for AI coding agents             │
+  4 Agents       [1m [0m      │ ▄█████▄▄█████▀█▄     Resting                                             │
+  5 Lanes        [1m [0m      │ ▀█████▀▀█████▄█▀                                                         │
+  6 Workspaces   [1m [0m      │  ▀ ▀ ▀   ▀ ▀ ▀       ✗ The coordinator is not reachable                  │
+  7 Activity     [1m [0m      │                      coordination unavailable: No such file or directory │
+                        │                                                                          │
+  Outcomes              │                      [1mlangspan daemon[0m  start it                           │
+  8 Value        [1m [0m      │                      [1mlangspan doctor[0m  find out why                       │
+  9 Swarm        [1m [0m      │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        │                                                                          │
+                        ╰──────────────────────────────────────────────────────────────────────────╯
+ [1m↑↓[0m select  ·  [1menter[0m inspect  ·  [1my[0m copy  ·  [1m/[0m filter  ·  [1m:[0m find  ·  [1mp[0m pause  ·  [1mq[0m quit

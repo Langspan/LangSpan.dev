@@ -3,12 +3,22 @@
 // checks each one, field by field, against that enum.
 
 import type {
+  TaskAddCommand,
+  TaskUpdateCommand,
+  TaskListCommand,
+  SwarmStartCommand,
+  SwarmGetCommand,
+  ObserveSwarmCommand,
+  SwarmAttachCommand,
+  SwarmStopCommand,
+  ObserveSessionWaitingCommand,
   WorkspaceRegisterCommand,
   WorkspaceListCommand,
   WorkspaceMoveCommand,
   WorkspaceRemoveCommand,
   SessionRegisterCommand,
   ObserveSessionLivenessCommand,
+  SessionResumeCommand,
   SessionSeenCommand,
   RecordContextCommand,
   ForgetToldCommand,
@@ -225,7 +235,9 @@ export const OPS = [
   "observe_remote",
   "observe_scan",
   "observe_session_liveness",
+  "observe_session_waiting",
   "observe_source",
+  "observe_swarm",
   "observe_tool",
   "observe_tool_batch",
   "observe_uncoordinated",
@@ -260,6 +272,7 @@ export const OPS = [
   "session_end",
   "session_prompt",
   "session_register",
+  "session_resume",
   "session_seen",
   "session_stop",
   "set_policy",
@@ -270,7 +283,14 @@ export const OPS = [
   "status",
   "status_line",
   "status_records",
+  "swarm_attach",
+  "swarm_get",
+  "swarm_start",
+  "swarm_stop",
   "take_turn",
+  "task_add",
+  "task_list",
+  "task_update",
   "today",
   "trails",
   "turn_queue",
@@ -290,12 +310,22 @@ export type Op = (typeof OPS)[number];
 
 /** A command of this coordinator, told apart by `op`. */
 export type Command =
+  | TaskAddCommand
+  | TaskUpdateCommand
+  | TaskListCommand
+  | SwarmStartCommand
+  | SwarmGetCommand
+  | ObserveSwarmCommand
+  | SwarmAttachCommand
+  | SwarmStopCommand
+  | ObserveSessionWaitingCommand
   | WorkspaceRegisterCommand
   | WorkspaceListCommand
   | WorkspaceMoveCommand
   | WorkspaceRemoveCommand
   | SessionRegisterCommand
   | ObserveSessionLivenessCommand
+  | SessionResumeCommand
   | SessionSeenCommand
   | RecordContextCommand
   | ForgetToldCommand

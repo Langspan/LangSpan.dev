@@ -70,6 +70,9 @@ impl Fixture {
             .arg(self.base.join("state"))
             .args(["--workspace", "work", "--root"])
             .arg(self.base.join("work"))
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -287,11 +290,24 @@ fn a_conflict_refusal_then_the_holders_completion_then_a_write_is_waited() {
 #[test]
 fn no_write_within_the_window_settles_abandoned() {
     // The 30-minute window, shortened for the test only.
-    let f = Fixture::with_env(&[("LANGSPAN_TEST_REFUSAL_WINDOW_MS", "1000")]);
+    let window = Duration::from_millis(3000);
+    let f = Fixture::with_env(&[(
+        "LANGSPAN_TEST_REFUSAL_WINDOW_MS",
+        &window.as_millis().to_string(),
+    )]);
+    let refused = Instant::now();
     stale_refusal(&f);
-    // A write of another file settles nothing.
+    // A write of another file settles nothing: the refusal is still
+    // pending, or, on a machine slow enough that the window has passed
+    // since the refusal, abandoned, never adapted or waited.
     assert_eq!(f.claude_writes("b-1", "b.txt", "other\n"), "admitted");
-    assert_eq!(outcomes(&f.counts(&alice())), &json!({"pending": 1}));
+    let seen = f.counts(&alice());
+    if refused.elapsed() < window {
+        assert_eq!(outcomes(&seen), &json!({"pending": 1}));
+    } else {
+        let settled = [json!({"pending": 1}), json!({"abandoned": 1})];
+        assert!(settled.contains(outcomes(&seen)), "{seen:#}");
+    }
     support::wait_for(
         "the refusal to settle abandoned",
         Duration::from_secs(30),

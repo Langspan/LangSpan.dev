@@ -102,6 +102,10 @@ const STRICT: &[&str] = &[
     "status-outcome-v10.json /outcome/state/sessions/claude-code.alice",
     "status-outcome-v10.json /outcome/state/workspaces/app",
     "status-records-outcome-v10.json /outcome/records/N/workspace",
+    // These pane observations and stamps are also persisted in swarm events and snapshots.
+    "swarm-outcome-v10.json /outcome/swarm/members/N/pane",
+    "swarm-outcome-v10.json /outcome/swarm/members/N/pane/started",
+    "swarm-outcome-v10.json /outcome/swarm/started",
     "trails-outcome-v10.json /outcome/trails/N/trail",
     "trails-response-v4.json /outcome/trails/N/trail",
     "trails-response-v4.json /outcome/trails/N/trail/checks/N",

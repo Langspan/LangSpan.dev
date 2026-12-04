@@ -1,0 +1,275 @@
+//! Runs a process group to a deadline, draining both pipes concurrently.
+
+use std::{
+    io::{self, Read},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{Arc, Mutex, mpsc},
+    time::{Duration, Instant},
+};
+
+#[derive(Debug)]
+pub(crate) enum BoundedOutput {
+    Exited {
+        status: ExitStatus,
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+    },
+    TimedOut {
+        stderr: Vec<u8>,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Capture {
+    Prefix(usize),
+    Tail(usize),
+    Complete(usize),
+}
+
+impl Capture {
+    fn stdio(self) -> Stdio {
+        match self {
+            Self::Prefix(0) => Stdio::null(),
+            _ => Stdio::piped(),
+        }
+    }
+
+    fn append(self, kept: &mut Vec<u8>, chunk: &[u8]) -> Result<(), RunError> {
+        match self {
+            Self::Prefix(limit) => kept.extend_from_slice(
+                chunk
+                    .split_at(chunk.len().min(limit.saturating_sub(kept.len())))
+                    .0,
+            ),
+            Self::Tail(limit) => {
+                kept.extend_from_slice(chunk);
+                kept.drain(..kept.len().saturating_sub(limit));
+            }
+            Self::Complete(limit) => {
+                if chunk.len() > limit.saturating_sub(kept.len()) {
+                    return Err(RunError::Overflow);
+                }
+                kept.extend_from_slice(chunk);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum RunError {
+    Spawn(io::Error),
+    Read(io::Error),
+    Wait(io::Error),
+    Overflow,
+}
+
+impl From<RunError> for io::Error {
+    fn from(error: RunError) -> Self {
+        match error {
+            RunError::Spawn(e) | RunError::Read(e) | RunError::Wait(e) => e,
+            RunError::Overflow => io::Error::other("command output exceeded its size bound"),
+        }
+    }
+}
+
+fn buffer(bytes: &Mutex<Vec<u8>>) -> Result<std::sync::MutexGuard<'_, Vec<u8>>, RunError> {
+    bytes
+        .lock()
+        .map_err(|_| RunError::Read(io::Error::other("output reader failed")))
+}
+
+/// Keeps the bytes read so far available to the caller at its deadline.
+fn read_pipe(
+    pipe: Option<impl Read + Send + 'static>,
+    limit: Capture,
+    first_read_only: bool,
+    done: mpsc::Sender<Result<(), RunError>>,
+) -> Arc<Mutex<Vec<u8>>> {
+    let bytes = Arc::new(Mutex::new(Vec::new()));
+    if let Some(mut pipe) = pipe {
+        let kept = Arc::clone(&bytes);
+        std::thread::spawn(move || {
+            let mut buf = [0; 8192];
+            let result = loop {
+                match pipe.read(&mut buf) {
+                    Ok(0) => break Ok(()),
+                    Ok(n) => {
+                        let chunk = buf.split_at(n).0;
+                        if let Err(e) =
+                            buffer(&kept).and_then(|mut bytes| limit.append(&mut bytes, chunk))
+                        {
+                            break Err(e);
+                        }
+                        if first_read_only || Arc::strong_count(&kept) == 1 {
+                            break Ok(());
+                        }
+                    }
+                    // Dispatch historically treats an unreadable prefix as empty.
+                    Err(_) if first_read_only => break Ok(()),
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => break Err(RunError::Read(e)),
+                }
+            };
+            let _ = done.send(result);
+        });
+    }
+    bytes
+}
+
+fn wait_until(child: &mut Child, deadline: Instant) -> Result<Option<ExitStatus>, RunError> {
+    loop {
+        if let Some(status) = child.try_wait().map_err(RunError::Wait)? {
+            return Ok(Some(status));
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Drains both pipes concurrently, keeping the caller's prefix, tail or complete output.
+pub(crate) fn run(
+    command: &mut Command,
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+) -> Result<BoundedOutput, RunError> {
+    execute(command, deadline, stdout, stderr, false)
+}
+
+/// Dispatch reads one prefix per selected pipe after the host exits. A helper
+/// may still hold the pipe open after the host has answered.
+pub(crate) fn probe(
+    command: &mut Command,
+    deadline: Instant,
+    stdout: usize,
+    stderr: usize,
+) -> io::Result<BoundedOutput> {
+    execute(
+        command,
+        deadline,
+        Capture::Prefix(stdout),
+        Capture::Prefix(stderr),
+        true,
+    )
+    .map_err(io::Error::from)
+}
+
+fn execute(
+    command: &mut Command,
+    deadline: Instant,
+    stdout_limit: Capture,
+    stderr_limit: Capture,
+    after_exit: bool,
+) -> Result<BoundedOutput, RunError> {
+    if Instant::now() >= deadline {
+        return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(stdout_limit.stdio())
+        .stderr(stderr_limit.stdio());
+    let (mut child, group) = super::group::spawn(command).map_err(RunError::Spawn)?;
+    let result = (|| {
+        let mut status = None;
+        if after_exit {
+            status = wait_until(&mut child, deadline)?;
+            if status.is_none() {
+                return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
+            }
+        }
+        let pipes = usize::from(child.stdout.is_some()) + usize::from(child.stderr.is_some());
+        let (tx, rx) = mpsc::channel();
+        let stdout = read_pipe(child.stdout.take(), stdout_limit, after_exit, tx.clone());
+        let stderr = read_pipe(child.stderr.take(), stderr_limit, after_exit, tx);
+        for _ in 0..pipes {
+            match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(read) => read?,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return Ok(BoundedOutput::TimedOut {
+                        stderr: std::mem::take(&mut *buffer(&stderr)?),
+                    });
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(RunError::Read(io::Error::other(
+                        "output reader stopped before its pipe closed",
+                    )));
+                }
+            }
+        }
+        let stderr = std::mem::take(&mut *buffer(&stderr)?);
+        let status = match status {
+            Some(status) => Some(status),
+            None => wait_until(&mut child, deadline)?,
+        };
+        Ok(match status {
+            Some(status) => BoundedOutput::Exited {
+                status,
+                stdout: std::mem::take(&mut *buffer(&stdout)?),
+                stderr,
+            },
+            None => BoundedOutput::TimedOut { stderr },
+        })
+    })();
+
+    // Successful helpers (a private tmux server or Git credential cache) may outlive the client.
+    if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
+        let _ = group.kill();
+        let _ = child.kill();
+        child.wait().map_err(RunError::Wait)?;
+    }
+    result
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captures_bounded_stdout_and_stderr_without_deadlocking() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args([
+            "-c",
+            "head -c 200000 /dev/zero | tr '\\0' 'a'; head -c 200000 /dev/zero | tr '\\0' 'b' >&2",
+        ]);
+        let result = run(
+            &mut cmd,
+            Instant::now() + Duration::from_secs(5),
+            Capture::Prefix(4096),
+            Capture::Prefix(4096),
+        )
+        .unwrap();
+        match result {
+            BoundedOutput::Exited {
+                status,
+                stdout,
+                stderr,
+            } => {
+                assert!(status.success(), "{status:?}");
+                assert_eq!(stdout.len(), 4096);
+                assert!(stdout.iter().all(|b| *b == b'a'));
+                assert_eq!(stderr.len(), 4096);
+                assert!(stderr.iter().all(|b| *b == b'b'));
+            }
+            BoundedOutput::TimedOut { .. } => panic!("unexpected timeout"),
+        }
+    }
+
+    #[test]
+    fn timeout_kills_process_group_and_returns_timed_out() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 30 & wait"]);
+        let started = Instant::now();
+        let result = run(
+            &mut cmd,
+            Instant::now() + Duration::from_millis(200),
+            Capture::Prefix(4096),
+            Capture::Prefix(4096),
+        )
+        .unwrap();
+        assert!(matches!(result, BoundedOutput::TimedOut { .. }));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+}

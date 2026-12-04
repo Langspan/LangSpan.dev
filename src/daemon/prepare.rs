@@ -327,6 +327,13 @@ fn prepare_called(state: &State, session_id: &str, called: &[String]) -> Vec<Str
 
 pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate::Error> {
     match command {
+        Command::SessionResume {
+            session_id,
+            process,
+            ..
+        } => {
+            return prepare_resume(state, session_id, process);
+        }
         Command::WorkspaceRegister { workspace_id, root } => {
             return prepare_register(state, workspace_id, root);
         }
@@ -438,6 +445,38 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
         _ => {}
     }
     Ok(prepared)
+}
+
+/// Sample both incarnations on the writer. A resume can arrive before the
+/// periodic probe notices the exit, or while the old host is still alive.
+/// A resume that replaces no binding is prepared as a plain observation.
+fn prepare_resume(
+    state: &State,
+    session_id: &str,
+    process: &langspan_core::ProcessIdentity,
+) -> Result<Command, crate::Error> {
+    use langspan_core::LivenessStatus::{Alive, Exited};
+    let prior = state
+        .session_liveness()
+        .get(session_id)
+        .filter(|prior| prior.generation == state.generation() && prior.process != *process);
+    let Some(prior) = prior else {
+        return prepare(
+            state,
+            &Command::ObserveSessionLiveness {
+                session_id: session_id.into(),
+                process: process.clone(),
+                status: Alive,
+            },
+        );
+    };
+    let pair = [prior.process.clone(), process.clone()];
+    Ok(Command::SessionResume {
+        session_id: session_id.into(),
+        process: process.clone(),
+        exited: (crate::process::probe_all(&pair).as_slice() == [Exited, Alive])
+            .then(|| prior.process.clone()),
+    })
 }
 
 fn prepare_bounded<T>(

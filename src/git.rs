@@ -3,8 +3,8 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    time::{Duration, Instant},
+    process::Command,
+    time::Instant,
 };
 
 /// Why a Git operation failed, in the classes a caller acts on. Its text is
@@ -498,7 +498,7 @@ fn run(
     deadline: Instant,
     limit: usize,
 ) -> Result<Ran, GitError> {
-    let io = |e: &dyn std::fmt::Display| GitError::Io(e.to_string());
+    use crate::process::bounded::{self, BoundedOutput, Capture, RunError};
     if Instant::now() >= deadline {
         return Err(GitError::TimedOut);
     }
@@ -510,108 +510,27 @@ fn run(
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
-        .envs(env.iter().map(|(key, value)| (key, plain(value))))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // Its own process group (a job on Windows), so a credential helper, SSH
-    // or remote helper it started is stopped with it.
-    let (mut child, group) = crate::process::group::spawn(&mut command)
-        .map_err(|e| GitError::Unavailable(format!("cannot start read-only Git operation: {e}")))?;
-    let result = (|| {
-        let mut stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io(&"Git stdout pipe missing"))?;
-        let mut stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| io(&"Git stderr pipe missing"))?;
-        // One blocking reader per pipe, on every platform, so neither pipe
-        // fills while the other is read and the deadline is kept here. A
-        // reader ends when the group is killed and its pipe closes.
-        let (sender, received) = std::sync::mpsc::channel();
-        let errors_sender = sender.clone();
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let read = drain(&mut stdout, &mut bytes, limit).map(|()| bytes);
-            let _ = sender.send((true, read));
-        });
-        std::thread::spawn(move || {
-            let mut errors = Vec::new();
-            let read = drain_tail(&mut stderr, &mut errors, 8192).map(|()| errors);
-            let _ = errors_sender.send((false, read));
-        });
-        let (mut bytes, mut errors) = (Vec::new(), Vec::new());
-        for _ in 0..2 {
-            match received.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok((true, read)) => bytes = read?,
-                Ok((false, read)) => errors = read?,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    return Err(GitError::TimedOut);
-                }
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(io(&"a Git output reader stopped before its pipe closed"));
-                }
-            }
-        }
-        loop {
-            if let Some(status) = child.try_wait().map_err(|e| io(&e))? {
-                return Ok((status, bytes, errors));
-            }
-            if Instant::now() >= deadline {
-                return Err(GitError::TimedOut);
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    })();
-    // Only on failure: after a normal exit the group may hold a helper meant
-    // to outlive it, such as `git credential-cache--daemon`. (A Windows job
-    // ends its processes when `group` is dropped below; Git for Windows has
-    // no credential cache daemon.)
-    if result.is_err() {
-        let _ = group.kill();
-        let _ = child.kill();
-    }
-    let _ = child.wait();
-    result
-}
-
-/// As `drain`, keeping only the last `limit` bytes instead of failing.
-fn drain_tail(reader: &mut impl Read, bytes: &mut Vec<u8>, limit: usize) -> Result<(), GitError> {
-    let mut buffer = [0_u8; 8192];
-    loop {
-        match reader.read(&mut buffer) {
-            Ok(0) => return Ok(()),
-            Ok(n) => {
-                bytes.extend_from_slice(&buffer[..n]);
-                if bytes.len() > limit {
-                    bytes.drain(..bytes.len() - limit);
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(GitError::Io(format!("cannot read Git output: {e}"))),
-        }
-    }
-}
-
-/// Reads `reader` to its end, failing once it gives more than `limit` bytes.
-fn drain(reader: &mut impl Read, bytes: &mut Vec<u8>, limit: usize) -> Result<(), GitError> {
-    let mut buffer = [0_u8; 8192];
-    loop {
-        match reader.read(&mut buffer) {
-            Ok(0) => return Ok(()),
-            Ok(n) => {
-                if bytes.len() + n > limit {
-                    return Err(corrupt(
-                        "Git output exceeded its size bound; observation is incomplete",
-                    ));
-                }
-                bytes.extend_from_slice(&buffer[..n]);
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(GitError::Io(format!("cannot read Git output: {e}"))),
-        }
+        .envs(env.iter().map(|(key, value)| (key, plain(value))));
+    match bounded::run(
+        &mut command,
+        deadline,
+        Capture::Complete(limit),
+        Capture::Tail(8192),
+    ) {
+        Ok(BoundedOutput::Exited {
+            status,
+            stdout,
+            stderr,
+        }) => Ok((status, stdout, stderr)),
+        Ok(BoundedOutput::TimedOut { .. }) => Err(GitError::TimedOut),
+        Err(RunError::Spawn(e)) => Err(GitError::Unavailable(format!(
+            "cannot start read-only Git operation: {e}"
+        ))),
+        Err(RunError::Overflow) => Err(corrupt(
+            "Git output exceeded its size bound; observation is incomplete",
+        )),
+        Err(RunError::Read(e)) => Err(GitError::Io(format!("cannot read Git output: {e}"))),
+        Err(RunError::Wait(e)) => Err(GitError::Io(e.to_string())),
     }
 }
 

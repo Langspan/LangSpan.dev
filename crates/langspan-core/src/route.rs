@@ -69,7 +69,9 @@ impl Command {
             // Without `apply`, a dry run that says what would end.
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
-            Command::Status
+            Command::TaskList { .. }
+            | Command::SwarmGet { .. }
+            | Command::Status
             | Command::Dashboard
             | Command::StatusLine { .. }
             | Command::RemoteOutbox { .. }
@@ -90,6 +92,7 @@ impl Command {
             | Command::WorkspaceMoveVerified { .. }
             | Command::SessionRegister { .. }
             | Command::ObserveSessionLiveness { .. }
+            | Command::SessionResume { .. }
             | Command::SessionSeen { .. }
             | Command::RecordContext { .. }
             | Command::ForgetTold { .. }
@@ -115,6 +118,13 @@ impl Command {
             | Command::ShowExample { .. }
             | Command::AutoCheckEnable { .. }
             | Command::AutoCheckDisable { .. }
+            | Command::TaskAdd { .. }
+            | Command::TaskUpdate { .. }
+            | Command::SwarmStart { .. }
+            | Command::ObserveSwarm { .. }
+            | Command::SwarmAttach { .. }
+            | Command::SwarmStop { .. }
+            | Command::ObserveSessionWaiting { .. }
             | Command::WakeEnable { .. }
             | Command::WakeDisable { .. }
             | Command::ObserveWake { .. }

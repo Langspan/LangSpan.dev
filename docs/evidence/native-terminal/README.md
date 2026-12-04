@@ -18,7 +18,9 @@ saved settings from a received hook and a verified MCP briefing. Keep private
 session details out of the results.
 
 Bare `langspan` opens this flow by the owner's decision of 2 December 2026
-([ADR 0040](../../adr/0040-one-command-setup.md#terminal-setup-and-live)). The
+([ADR 0040](../../adr/0040-one-command-setup.md#terminal-setup-and-live)); since
+[ADR 0063](../../adr/0063-start-a-crew-from-langspan.md), only on a computer
+where no agent is set up yet. The
 uncoached trial with five developers unfamiliar with the flow still decides
 whether it stays: at least four must complete each task, and all five must
 distinguish the three connection states. The trial is pending.

@@ -1,0 +1,1 @@
+{"version":10,"request_id":"task-list-1","command":{"op":"task_list","session_id":"claude-code.swarm1"},"capabilities":["task_ledger"]}

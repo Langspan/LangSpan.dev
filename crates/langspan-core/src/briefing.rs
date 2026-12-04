@@ -13,13 +13,14 @@ mod delivery;
 mod same_task;
 mod typed;
 
+pub(crate) use delivery::apply_briefing_delivered;
 pub use typed::{PredictedConflict, TypedMentions};
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::briefing_stats::{MAX_BRIEFED_PATHS, briefed_paths};
+use crate::briefing_stats::briefed_paths;
 use crate::inflight_budget::select_inflight;
 use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
@@ -28,11 +29,11 @@ use crate::{
     MAX_TRAILS, MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS,
     PresencePath, REMOTE_HORIZON_MS, RecentChanges, Recipient, RemoteMessageView, RemotePeerWork,
     Reservation, RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
-    TRAIL_BYTES, Trail, TrailView, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, activity_mut,
-    anchors, concerned_paths, current_session, error, fingerprint, fingerprint_u64,
-    in_flight_delivered, inflight_key, inflight_notice, inflight_told, interface_impacts, is_false,
-    is_zero, known_session, known_versions, last_peer_edit, left_work, message_cost, owed_to,
-    own_paths, presence_setting, reaches, recent, related_workspace, reservations, retracted_cost,
+    TRAIL_BYTES, Trail, TrailView, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
+    concerned_paths, current_session, error, fingerprint, fingerprint_u64, in_flight_delivered,
+    inflight_key, inflight_notice, inflight_told, interface_impacts, is_false, is_zero,
+    known_session, known_versions, last_peer_edit, left_work, message_cost, owed_to, own_paths,
+    presence_setting, reaches, recent, related_workspace, reservations, retracted_cost,
     takes_handoff, told_notices, trail, uncoordinated_owed, validate_known_workspace, work_paths,
 };
 
@@ -161,6 +162,8 @@ pub fn briefing_concern(
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Briefing {
     pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swarm: Option<crate::SwarmBrief>,
     /// False when the same peers and paths were already delivered.
     pub changed: bool,
     pub peers: Vec<PeerWork>,
@@ -255,6 +258,13 @@ pub struct Briefing {
     /// 0044), newest first, at most `BRIEF_RESERVATIONS`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reserved: Vec<Reservation>,
+    /// Tasks in this member's running swarm: owned unfinished tasks, plus open
+    /// tasks when starting or rejoining (ADR 0063 item 9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<crate::LedgerTask>,
+    /// Swarm tasks left out by the per-briefing cap.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub omitted_tasks: u32,
 }
 
 // Ties go to the lexically smallest session, so the result is deterministic.
@@ -841,6 +851,7 @@ fn brief(
             claim.key, claim.number, claim.session_id
         ));
     }
+    let (tasks, omitted_tasks) = crate::ledger::brief_tasks_signed(state, me, &mut signature);
     // A peer listed only for where it looked is presence, not work.
     for peer in peers.iter().filter(|peer| !presence_only(peer)) {
         signature.push_str(&peer.session_id);
@@ -881,6 +892,7 @@ fn brief(
     }
     Ok((
         Briefing {
+            swarm: crate::swarm::brief(state, me),
             session_id: session_id.into(),
             changed: false,
             omitted_peers: u32::try_from(total - peers.len()).unwrap_or(u32::MAX),
@@ -906,9 +918,6 @@ fn brief(
             // Filled in by the request that names the sessions (`Brief::left`).
             left_work: Vec::new(),
             trail,
-            // One result per briefing, the newest: it always fits the
-            // rendered text, and each delivered one is removed, so the rest
-            // follow at the next briefings.
             checks: state
                 .check_notices
                 .get(session_id)
@@ -918,6 +927,8 @@ fn brief(
                 .collect(),
             recent: None,
             reserved,
+            tasks,
+            omitted_tasks,
         },
         signature,
         inflight_keys,
@@ -941,7 +952,7 @@ fn seal(text: &str, peers: &[PeerWork]) -> String {
 
 /// The key of one briefing item: what it says, without ages, so that the
 /// same item told again has the same key (issue #222).
-fn item_key(parts: &[&str]) -> u64 {
+pub(crate) fn item_key(parts: &[&str]) -> u64 {
     let mut text = String::new();
     for part in parts {
         text.push_str(part);
@@ -1124,6 +1135,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     }
     keys.extend(briefing.remote.iter().map(remote_work_key));
     keys.extend(briefing.reserved.iter().map(reserved_key));
+    keys.extend(briefing.tasks.iter().map(crate::ledger::task_key));
     keys
 }
 
@@ -1245,8 +1257,15 @@ fn keep_changes(
     briefing
         .reserved
         .retain(|claim| keep(reserved_key(claim), false));
+    briefing
+        .tasks
+        .retain(|task| keep(crate::ledger::task_key(task), false));
+    if briefing.tasks.is_empty() {
+        briefing.omitted_tasks = 0;
+    }
     let other_news = work_news
         || !briefing.reserved.is_empty()
+        || !briefing.tasks.is_empty()
         || once
         || !briefing.stale_reads.is_empty()
         || !briefing.checkout_changes.is_empty()
@@ -1286,6 +1305,7 @@ fn shown_anything(briefing: &Briefing) -> bool {
         || !briefing.notes.is_empty()
         || !briefing.checkout_changes.is_empty()
         || !briefing.reserved.is_empty()
+        || !briefing.tasks.is_empty()
 }
 
 /// Bytes in the presence part of a briefing signature: with the work
@@ -1452,8 +1472,7 @@ pub(crate) fn decide_brief(
     // Not part of the signature: a prompt's briefing never carries
     // it, so it must not make the next one look new.
     if *recent {
-        let me = current_session(state, session_id)?;
-        briefing.recent = Some(recent::recent(state, me, window, now_ms));
+        delivery::fill_start(state, &mut briefing, window, now_ms)?;
     }
     let previous = state
         .activity
@@ -1527,7 +1546,7 @@ pub(crate) fn decide_brief(
         (next, briefing.changed)
     } else {
         // The whole view: once delivered, every item in it is told.
-        briefing.changed = differs || once;
+        briefing.changed = differs || once || (*recent && !briefing.tasks.is_empty());
         (keys.into_iter().take(MAX_TOLD).collect(), true)
     };
     // A hook's briefing tells what it shows only once the hook confirms it
@@ -1660,39 +1679,6 @@ pub(crate) fn apply_trail_taken(
         && trail.taken_by.is_none()
     {
         trail.taken_by = Some(session_id.clone());
-    }
-    Ok(())
-}
-
-pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Result<(), CoreError> {
-    let Event::BriefingDelivered {
-        session_id,
-        signature,
-        told,
-        told_at_ms,
-        paths,
-    } = event
-    else {
-        return Ok(());
-    };
-    current_session(state, session_id)?;
-    if signature.len() > 64 || told.len() > MAX_TOLD {
-        return Err(error(
-            "invalid_event",
-            "A briefing signature is at most 64 bytes, and a delivery names at most 256 item keys",
-        ));
-    }
-    if paths.len() > MAX_BRIEFED_PATHS {
-        return Err(error(
-            "invalid_event",
-            "A delivery names at most 64 briefed paths",
-        ));
-    }
-    let activity = activity_mut(state, session_id);
-    activity.briefed = Some(signature.clone());
-    activity.told = told.clone();
-    if let Some(at_ms) = told_at_ms {
-        activity.told_at_ms = *at_ms;
     }
     Ok(())
 }

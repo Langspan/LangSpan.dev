@@ -309,6 +309,15 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
+## resume-without-verified-exit
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "process_identity_mismatch",
+    "message": "Resume requires the previous process to have exited and the new process to be alive"
+  }
+}
 ## seen-alice
 {
   "events": [

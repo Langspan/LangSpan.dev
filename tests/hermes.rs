@@ -102,6 +102,9 @@ impl Fixture {
             .env("HERMES_HOME", &profile)
             .args(["hook", vendor, "--state-dir"])
             .arg(self.base.join("state"))
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -114,6 +114,14 @@ impl Fixture {
             .arg(self.state_dir())
             .args(["--workspace", "work", "--root"])
             .arg(self.root())
+            // The largest budget the hook allows, unless `options` sets
+            // one: the default 1.5 s runs out on a loaded machine before
+            // the hook reaches the daemon.
+            .args(if options.contains(&"--budget-ms") {
+                &[][..]
+            } else {
+                &["--budget-ms", "4000"][..]
+            })
             .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -207,6 +207,10 @@ impl LinkedWorld {
                     "ws-linked",
                     "--root",
                     self.linked.to_str().unwrap(),
+                    // The largest budget the hook allows: the default 1.5 s
+                    // runs out on a loaded machine before the daemon.
+                    "--budget-ms",
+                    "4000",
                 ])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

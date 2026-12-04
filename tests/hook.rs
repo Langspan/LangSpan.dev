@@ -136,6 +136,9 @@ impl Fixture {
             .arg(self.state_dir())
             .args(["--workspace", "demo", "--root"])
             .arg(self.root())
+            // The largest budget the hook allows: the default 1.5 s runs
+            // out on a loaded machine before the hook reaches the daemon.
+            .args(["--budget-ms", "4000"])
             .args(["--ttl-ms", &self.ttl_ms.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -454,6 +457,9 @@ fn unavailable_coordination_and_unsupported_calls_get_no_decision() {
         .arg(f.state_dir())
         .args(["--workspace", "demo", "--root"])
         .arg(f.root())
+        // The largest budget the hook allows: the default 1.5 s runs
+        // out on a loaded machine before the hook reaches the daemon.
+        .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -39,6 +39,7 @@ mod plan;
 mod policy;
 mod push;
 pub use push::{Delivery, PushReason};
+mod ledger;
 mod rank;
 mod recall;
 mod recent;
@@ -58,6 +59,7 @@ mod state;
 mod status;
 mod status_line;
 mod subscription;
+mod swarm;
 mod today;
 mod trail;
 mod typed_parts;
@@ -130,6 +132,7 @@ pub use keys::{
     ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
     MAX_RECORDED_KEYS, MISSING, Rebased, RecordedKey, StaleKey, UnitKey,
 };
+pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub use message_symbol::ToSymbol;
 pub use messages::*;
 pub use notices::*;
@@ -185,6 +188,7 @@ pub use status_line::{
     StatusLine, status_line,
 };
 pub use subscription::{KeyPattern, MAX_SUBSCRIPTION_DEPTH, Subscription};
+pub use swarm::*;
 pub use today::{
     OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
     TODAY_OPEN, TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery,
@@ -526,6 +530,15 @@ fn decide_checked(
         Command::AutoCheckDisable { workspace_id } => {
             checks::decide_auto_check_disable(state, workspace_id)
         }
+        Command::TaskAdd { .. } | Command::TaskList { .. } | Command::TaskUpdate { .. } => {
+            ledger::decide_task(state, command, now_ms)
+        }
+        Command::SwarmStart { .. }
+        | Command::SwarmGet { .. }
+        | Command::ObserveSwarm { .. }
+        | Command::SwarmAttach { .. }
+        | Command::SwarmStop { .. }
+        | Command::ObserveSessionWaiting { .. } => swarm::decide_swarm(state, command, now_ms),
         Command::WakeEnable { .. }
         | Command::WakeDisable { .. }
         | Command::ObserveWake { .. }
@@ -814,11 +827,9 @@ fn decide_checked(
             parent,
             headless,
         } => sessions::decide_session_register(state, session_id, workspace_id, parent, headless),
-        Command::ObserveSessionLiveness {
-            session_id,
-            process,
-            status,
-        } => sessions::decide_observe_session_liveness(state, session_id, process, status, now_ms),
+        Command::ObserveSessionLiveness { .. } | Command::SessionResume { .. } => {
+            sessions::process::decide(state, command, now_ms)
+        }
         Command::SessionSeen { session_id } => {
             sessions::decide_session_seen(state, session_id, now_ms)
         }
@@ -1066,6 +1077,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::AutoCheckDisabled { workspace_id } => {
             checks::apply_auto_check_disabled(state, workspace_id)?
         }
+        Event::TaskAdded { .. } | Event::TaskChanged { .. } => ledger::apply_task(state, event)?,
+        Event::SwarmStarted { .. }
+        | Event::SwarmMemberStarted { .. }
+        | Event::SwarmMemberJoined { .. }
+        | Event::SwarmMemberExited { .. }
+        | Event::SwarmStopped { .. }
+        | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
         Event::WakeEnabled { .. }
         | Event::WakeDisabled { .. }
         | Event::WakeStarted { .. }
@@ -1214,8 +1232,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             workspaces::apply_removed(state, workspace_id)?;
         }
         Event::SessionRegistered { session } => sessions::apply_session_registered(state, session)?,
-        Event::SessionLivenessObserved { liveness } => {
-            sessions::apply_session_liveness_observed(state, liveness)?
+        Event::SessionLivenessObserved { liveness } | Event::SessionResumed { liveness, .. } => {
+            sessions::process::apply(state, event, liveness)?
         }
         Event::SessionSeen {
             session_id,

@@ -17,6 +17,7 @@ use crate::{
     WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
 use crate::{GitTroubleKind, GitVerb};
+use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 use crate::{WakeSetting, WakeStep};
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -128,6 +129,13 @@ pub enum Command {
         session_id: String,
         process: ProcessIdentity,
         status: LivenessStatus,
+    },
+    SessionResume {
+        session_id: String,
+        process: ProcessIdentity,
+        /// Only the daemon can attest that this binding exited and the new one is alive.
+        #[serde(skip)]
+        exited: Option<ProcessIdentity>,
     },
     /// A hook run of the session reached the daemon. Recorded only when the
     /// last record is `SESSION_SEEN_INTERVAL_MS` old (roadmap J12).
@@ -401,6 +409,48 @@ pub enum Command {
     },
     AutoCheckDisable {
         workspace_id: String,
+    },
+    TaskAdd {
+        session_id: String,
+        title: String,
+    },
+    TaskUpdate {
+        session_id: String,
+        task_id: String,
+        action: TaskAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        evidence: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    TaskList {
+        session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+    },
+    SwarmStart {
+        swarm_id: String,
+        workspace_id: String,
+        members: Vec<SwarmReservation>,
+    },
+    /// The live roster in one workspace, even when its dashboard row was omitted.
+    SwarmGet {
+        workspace_id: String,
+    },
+    ObserveSwarm {
+        swarm_id: String,
+        step: SwarmStep,
+    },
+    SwarmAttach {
+        session_id: String,
+        swarm_id: String,
+    },
+    SwarmStop {
+        swarm_id: String,
+    },
+    ObserveSessionWaiting {
+        session_id: String,
+        waiting: Option<WaitKind>,
     },
     /// Start the host headless for an owner message nobody took (ADR 0049).
     /// An owner grant, from the CLI only. Replaces any earlier setting.

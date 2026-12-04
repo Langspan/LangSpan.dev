@@ -1,24 +1,52 @@
-//! The LangSpan mark in Live, drawn from the shared pixel mark.
+//! Ember, LangSpan's mark, in the terminal interface's tones.
 
-use super::theme::Tones;
-use crate::cli::mark::{self, Ink};
+use super::theme::{Depth, Tones};
+use crate::cli::ember::{self, Ink, Light, Pose};
 use ratatui::{
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 
-use mark::WIDTH;
+use ember::WIDTH;
 
-/// The mark's lines, with coral and slate in Live's tones.
-pub(super) fn lines(t: &Tones) -> Vec<Line<'static>> {
+/// Ember's deep red at the terminal's depth; none without colour.
+fn body(t: &Tones) -> Option<Color> {
+    let [r, g, b] = ember::BODY_RGB;
+    match t.depth {
+        Depth::None => None,
+        Depth::Sixteen => Some(Color::Red),
+        Depth::Indexed => Some(Color::Indexed(ember::BODY_INDEXED)),
+        Depth::True => Some(Color::Rgb(r, g, b)),
+    }
+}
+
+/// The style of a light: the antenna tips, the sign and the state word.
+pub(super) fn light(t: &Tones, light: Light) -> Style {
+    let [r, g, b] = ember::light_rgb(light, t.on_light);
+    let colour = match (t.depth, light) {
+        (Depth::None, _) => return Style::new(),
+        (Depth::Sixteen, Light::Dim) => return Style::new().add_modifier(Modifier::DIM),
+        (Depth::Sixteen, Light::Amber) => Color::Yellow,
+        (Depth::Sixteen, Light::Teal) => Color::Cyan,
+        (Depth::Indexed, light) => Color::Indexed(ember::light_indexed(light)),
+        (Depth::True, _) => Color::Rgb(r, g, b),
+    };
+    Style::new().fg(colour)
+}
+
+/// Ember's lines in `pose`.
+pub(super) fn lines(t: &Tones, pose: Pose) -> Vec<Line<'static>> {
+    let tip = light(t, pose.mood.light());
     let colour = |ink: Option<Ink>| -> Option<Color> {
         match ink? {
             Ink::Text => None,
-            Ink::Coral => t.accent.fg,
-            Ink::Slate => t.muted.fg,
+            Ink::Body => body(t),
+            // Sixteen colours dim the tips with a modifier, which a
+            // background can't take: dark grey stands in.
+            Ink::Tip => tip.fg.or(Some(Color::DarkGray)),
         }
     };
-    mark::cells(t.colors)
+    ember::cells(pose, t.colors)
         .into_iter()
         .map(|row| {
             let spans: Vec<Span> = row
@@ -39,37 +67,97 @@ pub(super) fn lines(t: &Tones) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// The lockup: the mark with the wordmark, version and tagline beside it,
-/// then `below` under the text, all centred in `width`. Too narrow for the
-/// mark and words side by side, it stacks them; under 24 columns it is the
-/// words alone.
-pub(super) fn lockup(t: &Tones, width: u16, below: Vec<Line<'static>>) -> Vec<Line<'static>> {
+/// Applies `line.style` onto each span so combining lines keeps the style of
+/// `Line::styled` inputs (the state word, tagline and error lines).
+fn styled_spans(line: &Line<'static>) -> Vec<Span<'static>> {
+    line.spans
+        .iter()
+        .map(|s| Span::styled(s.content.clone(), line.style.patch(s.style)))
+        .collect()
+}
+
+/// Wraps `line` on space boundaries to fit `width` with `left` leading spaces,
+/// keeping each span's style intact.
+fn wrap_line(line: Line<'static>, width: usize, left: usize) -> Vec<Line<'static>> {
+    let spans = styled_spans(&line);
+    if spans.is_empty() || left + line.width() <= width {
+        let mut padded = Vec::with_capacity(spans.len() + usize::from(left > 0));
+        if left > 0 {
+            padded.push(Span::raw(" ".repeat(left)));
+        }
+        padded.extend(spans);
+        return vec![Line::from(padded)];
+    }
+    let avail = width.saturating_sub(left).max(1);
+    let mut out = Vec::new();
+    let mut row: Vec<Span<'static>> = if left > 0 {
+        vec![Span::raw(" ".repeat(left))]
+    } else {
+        Vec::new()
+    };
+    let mut used = 0usize;
+    for span in spans {
+        let style = span.style;
+        for word in span.content.split_whitespace() {
+            let w = Span::raw(word).width();
+            let gap = usize::from(used > 0);
+            if used > 0 && used + gap + w > avail {
+                out.push(Line::from(std::mem::take(&mut row)));
+                if left > 0 {
+                    row.push(Span::raw(" ".repeat(left)));
+                }
+                used = 0;
+            }
+            if used > 0 {
+                row.push(Span::styled(" ", style));
+                used += 1;
+            }
+            row.push(Span::styled(word.to_owned(), style));
+            used += w;
+        }
+    }
+    if used > 0 || out.is_empty() {
+        out.push(Line::from(row));
+    }
+    out
+}
+
+/// The lockup: Ember with the wordmark, version, tagline and the state in
+/// a word beside it, then `below` under the text, all centred in `width`.
+/// Too narrow for Ember and words side by side, it stacks them; under 24
+/// columns it is the words alone.
+pub(super) fn lockup(
+    t: &Tones,
+    width: u16,
+    pose: Pose,
+    below: Vec<Line<'static>>,
+) -> Vec<Line<'static>> {
     let mut words = vec![
         Line::from(vec![
             Span::styled("LangSpan", Style::new().bold()),
-            Span::styled(" Live", t.accent.bold()),
             Span::styled(format!("  {}", env!("CARGO_PKG_VERSION")), t.muted),
         ]),
         Line::styled("The shipping layer for AI coding agents", t.muted),
+        Line::styled(pose.mood.word(), light(t, pose.mood.light())),
         Line::raw(""),
     ];
-    // The mark sits beside the wordmark and tagline; longer lines below may
-    // run on past them.
+    // Ember sits beside the wordmark, tagline and state; longer lines below
+    // may run on past them.
     let text = words.iter().map(Line::width).max().unwrap_or(0);
     words.extend(below);
     let block = words.iter().map(Line::width).max().unwrap_or(0);
     let pad = |line: Line<'static>, left: usize| {
         let mut spans = vec![Span::raw(" ".repeat(left))];
-        spans.extend(line.spans);
+        spans.extend(styled_spans(&line));
         Line::from(spans)
     };
     let width = usize::from(width);
     let mark = usize::from(WIDTH);
     if width >= mark + 3 + text {
         let left = width.saturating_sub(mark + 3 + block) / 2;
-        let rows = lines(t);
-        // The words start level with the mark's third row.
-        let top = 3;
+        let rows = lines(t, pose);
+        // The words start level with Ember's antennae.
+        let top = 1;
         let height = rows.len().max(top + words.len());
         (0..height)
             .map(|i| {
@@ -80,21 +168,24 @@ pub(super) fn lockup(t: &Tones, width: u16, below: Vec<Line<'static>>) -> Vec<Li
                 }
                 if let Some(word) = i.checked_sub(top).and_then(|w| words.get(w)) {
                     spans.push(Span::raw("   "));
-                    spans.extend(word.spans.clone());
+                    spans.extend(styled_spans(word));
                 }
                 Line::from(spans)
             })
             .collect()
     } else if width >= 24 {
-        let mut out: Vec<Line<'static>> = lines(t)
+        let mut out: Vec<Line<'static>> = lines(t, pose)
             .into_iter()
             .map(|row| pad(row, width.saturating_sub(mark) / 2))
             .collect();
         out.push(Line::raw(""));
-        out.extend(words.into_iter().map(|w| pad(w, 1)));
+        out.extend(words.into_iter().flat_map(|w| wrap_line(w, width, 1)));
         out
     } else {
         words
+            .into_iter()
+            .map(|w| Line::from(styled_spans(&w)))
+            .collect()
     }
 }
 
@@ -132,49 +223,29 @@ pub(super) fn sweep(text: &str, from: [u8; 3], to: [u8; 3], now_ms: u64) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cli::live::theme::Depth;
-    use crate::cli::mark::HEIGHT;
+    use crate::cli::ember::{HEIGHT, Mood};
+
+    const RESTING: Pose = Pose {
+        mood: Mood::Resting,
+        blink: false,
+        hop: false,
+    };
 
     #[test]
-    fn live_paints_the_mark_in_its_tones() {
-        let plain = lines(&Tones::default());
-        assert_eq!(plain.len(), usize::from(HEIGHT));
-        assert!(plain.iter().all(|l| l.width() == usize::from(WIDTH)));
-        assert!(
-            plain
-                .iter()
-                .flat_map(|l| &l.spans)
-                .all(|s| s.style == Style::new())
-        );
-        let coloured = lines(&Tones::new(Depth::True, false));
-        let coral = Some(Color::Rgb(216, 120, 89));
-        assert!(
-            coloured
-                .iter()
-                .flat_map(|l| &l.spans)
-                .any(|s| s.style.fg == coral)
-        );
-    }
-
-    #[test]
-    fn the_lockup_sets_the_words_beside_the_mark_and_stacks_when_narrow() {
+    fn the_lockup_sets_the_words_beside_ember_and_stacks_when_narrow() {
         let t = Tones::default();
         let text = |lines: Vec<Line>| lines.iter().map(Line::to_string).collect::<Vec<_>>();
-        let wide = text(lockup(&t, 100, vec![Line::raw("Waiting")]));
-        assert_eq!(wide.len(), usize::from(HEIGHT));
-        assert!(wide[3].contains("LangSpan Live"));
-        assert!(wide[6].trim_end().ends_with("Waiting"));
-        let narrow = text(lockup(&t, 40, vec![]));
+        let wide = text(lockup(&t, 100, RESTING, vec![Line::raw("Waiting")]));
+        assert_eq!(wide.len(), 6);
+        assert!(wide[1].contains("LangSpan  "), "{}", wide[1]);
+        assert!(wide[3].trim_end().ends_with("Resting"), "{}", wide[3]);
+        assert!(wide[5].trim_end().ends_with("Waiting"));
+        let narrow = text(lockup(&t, 40, RESTING, vec![]));
         assert!(narrow.len() > usize::from(HEIGHT));
-        assert_eq!(text(lockup(&t, 20, vec![])).len(), 3);
+        assert_eq!(text(lockup(&t, 20, RESTING, vec![])).len(), 4);
         let still = shimmer("Waiting", &t, true, 500);
         assert_eq!(still.spans.len(), 1);
-        let moving = shimmer(
-            "Waiting",
-            &Tones::new(crate::cli::live::theme::Depth::True, false),
-            true,
-            500,
-        );
+        let moving = shimmer("Waiting", &Tones::new(Depth::True, false), true, 500);
         assert_eq!(moving.spans.len(), 7);
     }
 }

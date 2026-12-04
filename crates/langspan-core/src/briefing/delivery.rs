@@ -36,3 +36,48 @@ pub(super) fn record_items(
         check_id: notice.check_id.clone(),
     }));
 }
+
+pub(super) fn fill_start(
+    state: &State,
+    briefing: &mut Briefing,
+    window: u64,
+    now_ms: u64,
+) -> Result<(), CoreError> {
+    let me = current_session(state, &briefing.session_id)?;
+    briefing.recent = Some(recent::recent(state, me, window, now_ms));
+    crate::ledger::fill_rejoin_tasks(state, me, briefing);
+    Ok(())
+}
+
+pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Result<(), CoreError> {
+    let Event::BriefingDelivered {
+        session_id,
+        signature,
+        told,
+        told_at_ms,
+        paths,
+    } = event
+    else {
+        return Ok(());
+    };
+    current_session(state, session_id)?;
+    if signature.len() > 64 || told.len() > MAX_TOLD {
+        return Err(error(
+            "invalid_event",
+            "A briefing signature is at most 64 bytes, and a delivery names at most 256 item keys",
+        ));
+    }
+    if paths.len() > crate::briefing_stats::MAX_BRIEFED_PATHS {
+        return Err(error(
+            "invalid_event",
+            "A delivery names at most 64 briefed paths",
+        ));
+    }
+    let activity = activity_mut(state, session_id);
+    activity.briefed = Some(signature.clone());
+    activity.told = told.clone();
+    if let Some(at_ms) = told_at_ms {
+        activity.told_at_ms = *at_ms;
+    }
+    Ok(())
+}

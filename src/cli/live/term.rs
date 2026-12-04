@@ -13,9 +13,18 @@ pub(super) const SAVE_TITLE: &str = "\x1b[22;0t";
 pub(super) const RESTORE_TITLE: &str = "\x1b[23;0t";
 
 /// The window title: the product and what needs attention, so it shows in a
-/// tab or task switcher while the window is behind others.
-pub(super) fn title(working: usize, held: usize, problems: usize) -> String {
-    let mut title = String::from("LangSpan Live");
+/// tab or task switcher while the window is behind others. A swarm member
+/// waiting on the owner comes first, named, with why.
+pub(super) fn title(
+    working: usize,
+    held: usize,
+    problems: usize,
+    waiting: Option<(&str, &str)>,
+) -> String {
+    let mut title = String::from("LangSpan");
+    if let Some((member, why)) = waiting {
+        title.push_str(&format!(" · ⚑ {member} waiting: {why}"));
+    }
     if problems > 0 {
         title.push_str(&format!(" · ⚠ {problems}"));
     }
@@ -25,6 +34,16 @@ pub(super) fn title(working: usize, held: usize, problems: usize) -> String {
     title.push_str(&format!(" · {working} working"));
     // A title is one line, without control characters.
     title.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// The swarm window's name in a tmux window list: short, with the member
+/// waiting on the owner.
+pub(super) fn window_name(waiting: Option<&str>) -> String {
+    let name = waiting.map_or_else(
+        || "LangSpan".into(),
+        |member| format!("LangSpan ⚑ {member}"),
+    );
+    name.chars().filter(|c| !c.is_control()).take(40).collect()
 }
 
 /// Standard base64 with padding, for the clipboard sequence.
@@ -67,6 +86,12 @@ mod tests {
             assert_eq!(base64(plain.as_bytes()), encoded);
         }
         assert_eq!(copy("hi"), "\x1b]52;c;aGk=\x07");
-        assert_eq!(title(2, 1, 0), "LangSpan Live · ▲ 1 held · 2 working");
+        assert_eq!(title(2, 1, 0, None), "LangSpan · ▲ 1 held · 2 working");
+        assert_eq!(
+            title(1, 0, 0, Some(("claude-2", "permission prompt"))),
+            "LangSpan · ⚑ claude-2 waiting: permission prompt · 1 working"
+        );
+        assert_eq!(window_name(Some("claude-2")), "LangSpan ⚑ claude-2");
+        assert_eq!(window_name(None), "LangSpan");
     }
 }

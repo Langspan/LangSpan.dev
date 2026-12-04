@@ -1,0 +1,6 @@
+window title (#{@langspan_title}): LangSpan · ⚑ claude-3 waiting: permission prompt · ⚠ 3 · 0 working
+window name (#{window_name}): LangSpan ⚑ claude-3
+panes: control %0, claude-1 %1, claude-2 %2, claude-3 %3
+active pane before w: %0
+active pane after selecting the control pane: %0
+active pane after w: %3

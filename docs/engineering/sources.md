@@ -17,9 +17,17 @@ LangSpan result or target.
 | SRC-006 | Tuan Le, [the storytelling framework](https://x.com/tuanle/status/2127094045239566601) | Before December 2026 | From an earlier discussion. STO-001. Recheck the original before formal attribution. |
 | SRC-007 | Vineer, [an additional post](https://x.com/vineerpasam/status/2128536866387636702) | Before December 2026 | Content not retrieved. Nothing extracted. |
 | SRC-008 | The Hype Kevin, [How many AI agents are too many?](https://www.tiktok.com/@thehypekevin/video/7714734133590641927) | 2 December 2026 | Transcript supplied by the owner. PAR-001 to PAR-013. |
+| SRC-009 | DeepSeek Harness team (written by Yujia Qiao), [Exploring Super-agent Design: Towards a More Autonomous Agent System](https://x.com/deepseekharness/status/2116857257245987236), with the [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) repository | 31 October 2026 (Chinese), 1 November 2026 (English on X) | Primary source. X didn't serve the article to an automated reader, so the English text was read on 3 December 2026 from a [verbatim copy](https://github.com/yu-iskw/agent-works/issues/184) that calls it a machine translation; the author calls the X version official. Prototype read at commit `8c32a9dc`. Sections 2 to 8: PAR-003, PAR-004, PAR-009, PAR-012, PAR-013 and PAR-014. |
+| SRC-010 | The Hype Kevin, [You can only keep track of a few agents at once](https://www.tiktok.com/@thehypekevin/video/7704338800524135698) | 4 November 2026 | Transcript supplied by the owner. A secondary review of SRC-009 with its own Claude Code trial. Where the two differ, SRC-009's words win. PAR-003, PAR-009 and PAR-013. |
+| SRC-011 | The Hype Kevin, [It's three forty on a Tuesday, and Sam's Claude Code session just hit its limit](https://www.tiktok.com/@thehypekevin/video/7699538524307049729) | 22 October 2026 | Transcript supplied by the owner, read with its on-screen text. A test-app rebuild of one made-up day; every number is the creator's, with Claude Code and Codex versions shown on screen. It also relays posts and a Cloudflare chart that were not checked against their originals. PAR-015 and PAR-011. |
+| SRC-012 | The Hype Kevin, [Which skills still help?](https://www.tiktok.com/@thehypekevin/video/7712711486535191826) | 27 November 2026 | Transcript supplied by the owner, read with its on-screen text. Relays Uber's with/without test of its skills and claims from Anthropic and Google staff and a Vercel result, none checked against its original. EXE-003 and VER-007; the A/A noise floor and the rules for our own instructions. |
+| SRC-013 | Matt Pocock, [skills](https://github.com/mattpocock/skills) | 4 December 2026 | Primary source, read at commit `e4d08bbd`. Methods adapted into skills, listed under [outside resources](#outside-resources); no principle added. Unverified until measured under the [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156) protocol: with and without, above an A/A noise floor. |
+| SRC-014 | Leonardo Maldonado, [rust-skills](https://github.com/leonardomso/rust-skills) | 4 December 2026 | Primary source, read at commit `0e94a9e5`. Two rules adapted into `rust-engineering`: cancel safety of `tokio::select!` branches and struct drop order. Unverified until measured under the [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156) protocol: with and without, above an A/A noise floor. |
+| SRC-015 | Morgan Linton, [BeautifulRust](https://github.com/morganlinton/BeautifulRust) | 4 December 2026 | Primary source, read at commit `b9718436`. One idea adapted into `behavioral-equivalence`: keep a port proportionate. Its benchmark ran one arm of each comparison with no noise floor, so its figures aren't used. Unverified until measured under the [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156) protocol: with and without, above an A/A noise floor. |
 | REPO-001 | [Pull request #1099](https://github.com/Langspan/LangSpan.dev/pull/1099), the engineering standard and engineering practice | 3 December 2026 | Merged. The twelve named principles, the review practices, the terminal standards and EXE-011. |
 | REPO-002 | Pull requests [#1077](https://github.com/Langspan/LangSpan.dev/pull/1077), [#1081](https://github.com/Langspan/LangSpan.dev/pull/1081) and [#1090](https://github.com/Langspan/LangSpan.dev/pull/1090) | 3 December 2026 | Merged. Live, setup and review. |
 | REPO-003 | Website [pull request #63](https://github.com/Langspan/langspan.github.io/pull/63) | 3 December 2026 | Closed in favor of #64. The terminal recordings. |
+| REPO-004 | Website repository, [`docs/motion-playbook.md`](https://github.com/Langspan/langspan.github.io/blob/7b80388983c38a753f5f06a9e7777ea7391865b2/docs/motion-playbook.md), its `langspan-motion` skill and its review workflows | 4 December 2026 | First party, read at commit `7b803889`. The brief in numbers, the clock and `renderAt(t)`, motion QA, phone framing and media delivery, adapted into `web-design-engineering`'s [motion reference](../../.agents/skills/web-design-engineering/references/motion.md), and frames drawn from elapsed time in `terminal-design`. Its video encoding, prompt-style and agent-team advice, and the third-party Hallmark and Taste Skill linters its workflows run as report-only, aren't used. No principle added. Unverified until measured under the [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156) protocol. |
 
 [Cursor's `reframe` skill](https://github.com/cursor/plugins/blob/main/pstack/skills/reframe/SKILL.md)
 is a way to find the expert terms for a vague problem. SRC-003 mentions it;
@@ -92,6 +100,83 @@ unverified, their units differ, and none is a LangSpan measurement.
   - one benchmark showed four agents taking about half the elapsed time of
     one, for about twice the compute.
 
+- SRC-009, section 7, as reported. The authors call these results
+  indicative only: synthetic workloads, a tool that only consumes time in
+  place of coding, and five runs per design, so they measure scheduling, not
+  coding.
+  - With "Use a subagent for a piece of work when appropriate", the single
+    session called no subagent in any of 5 runs.
+  - With the delegation-first prompt ("Every message of the chat reaches you,
+    so work you run yourself keeps stopping for new messages. Prefer handing
+    each piece of work to a subagent of its own, and do only small things
+    yourself"), it delegated in 4 of 5 runs. In the fifth it judged the work
+    "small" and did it itself.
+  - Task completion time, p50/p95 minutes: Super-agent 12.4/15.7, without
+    pass-through 12.6/15.5, neutral prompt 20.4/29.5, delegation prompt
+    13.8/29.0.
+  - Cache-read tokens per run, all sessions: 23.2M, 31.8M, 6.1M and 10.8M in
+    the same order. The two-level design traded tokens for shorter, more
+    stable completion times.
+  - Router batching: from about 1 to about 40 decisions a minute, the average
+    batch grew from 1.0 to 2.8 and the amortized time per decision fell from
+    6.4 s to 1.6 s.
+- SRC-009, section 4.2: a cap of 100 words per instant-message reply is a
+  rule the authors say they verified. It applies to replies to people; the
+  full background and verification results go on the pull request.
+- SRC-010, the reviewer's own trial, as reported: five SymPy bugs and fifteen
+  other messages over twenty minutes in Claude Code, one run per design, graded
+  by the maintainers' tests. The lead handed off 0, 4 and 5 of 5 tasks with
+  the stock prompt, the delegation sentence and a lead without work tools.
+  The stock lead reported all five fixed; none of the five test groups fully
+  passed, and the lead without work tools fully passed one. The reviewer
+  says one run ranks nothing and some tests check more than was asked.
+- SRC-010 reports that in that run the lead without work tools still waited
+  on foreground workers. Told to delegate in the background, a lead answered
+  in about 1.2 to 1.6 seconds with its workers running, in three runs on a
+  small test repository with Claude Code 2.1.314.
+- SRC-011, as reported, from the creator's test app (one run of a made-up
+  day, not a rate): turns matched about 96% from cache. After a model switch
+  the next turn read 0% from cache in Claude Code and Codex, cost 9.5 times
+  the turn before in Codex, and about 5 times in Claude Code when switching to
+  a model half the price; switching back recovered 79% (Claude Code) and 67%
+  (Codex). After `/compact`, 41% was read from cache (97% before) and the
+  turn cost about 9 times the one before. Rewriting a line of the
+  instructions every turn left the cache at 96.8%. A seventy-five-minute
+  lunch outlasted a one-hour lifetime.
+- SRC-011, relayed claims, not verified here: Claude Code asks for a
+  one-hour lifetime for the main conversation on subscriptions and five
+  minutes for subagents; a large idle conversation is compacted before the
+  hour ends; Codex keeps the cache indefinitely for logged-in users, per a
+  Codex team member's post; a one-hour cache write costs twice a five-minute
+  one, and a Claude Code team member wrote that giving subagents one hour
+  saves "nowhere near 12x". The price key shows input 1x, cache read 1/20 and
+  cache write 1.25x.
+- SRC-011, Cloudflare's AI code reviewer, as charted: first-request cache hits
+  rose from 14.0% to 90.7% (coordinator), 23.4% to 99.1% (compliance), 25.9%
+  to 99.5% (code quality), 17.7% to 98.3% (security) and 20.2% to 98.8%
+  (performance), over 14,806 to 23,648 new sessions per agent, after moving
+  changing lines behind the shared instructions. With other fixes a review
+  went from $2.43 to $0.77.
+- SRC-012, Uber's skill test, as reported: more than 5,300 skills, over a
+  million runs in a month; eleven kinds of skill run with and without, a judge
+  blind to the arm picking the better answer, and identical pairs run to
+  find the noise. Seven kinds won above the noise, with document download
+  picked 91% of the time; four landed inside it, including code search at 49%
+  and tool discovery at 48%. With the warehouse skill off, tool calls rose
+  by 13%, the error rate of those calls rose sixfold and time rose 31%. Moving repeated steps
+  into a script made one search skill 32% cheaper; handing a trace reader's
+  output to a cheaper subagent made it 46% cheaper.
+- SRC-012, relayed claims, not verified here: Anthropic cut over 80% of
+  Claude Code's system prompt for its newest models with no measurable loss
+  on its coding evaluations; a Claude Code team member says `NEVER` and
+  `IMPORTANT` lines now add tool calls and worsen results; one author's small
+  test of 20 runs on one model cost $2.77 with a three-line `CLAUDE.md`
+  (19 passed), $4.60 with a file of about 1,500 words (18) and $6.28 with a
+  legacy file and skills (19); a Vercel test reported that an agent never
+  used a Next.js skill in 56% of runs while a docs index in `AGENTS.md`
+  passed every test. The video says its author's test is small and the
+  setups differ.
+
 ## Outside resources
 
 Each resource was read in its actual files, with its license checked, on
@@ -109,6 +194,46 @@ Each resource was read in its actual files, with its license checked, on
 | [EveryInc/compound-engineering-plugin](https://github.com/EveryInc/compound-engineering-plugin) | MIT | Adapt | Reviewers chosen by what the diff touches, anchored confidence and quote-the-line findings. Its cross-provider review, which sends code to other services, is rejected. |
 | [trailofbits/skills](https://github.com/trailofbits/skills) | CC-BY-SA-4.0 | Adapt the method only | The property strength ladder and the equivalent-mutant triage, rewritten in LangSpan's words; the share-alike text isn't copied into Apache-2.0 files. |
 | [karpathy/autoresearch](https://github.com/karpathy/autoresearch) | No license file | Reference | The fixed-budget keep-or-revert experiment loop; no text copied. |
+| [deepseek-ai/dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) | MIT | Reference | The orchestrator and worker prompts, background shell jobs after 5 seconds, and reports that arrive as messages instead of waits. Its workers run commands without approval as the operator's OS user, which LangSpan rejects; no code copied. |
+| [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) | Product documentation | Adopt | The `tools`, `disallowedTools` and `background` fields and the `Agent(worker)` allowlist used by `.claude/agents/`, checked 3 December 2026. |
+| [mattpocock/skills](https://github.com/mattpocock/skills/tree/e4d08bbd9e963d9c2ffabefe892a6b2e7f3d1ed1) (SRC-013) | MIT; notice [below](#mit-notice-for-mattpocockskills) | Adapt | From `diagnosing-bugs`, the `defect-diagnosis` skill: a fast failing check before any hypothesis, a shrunk case, three to five refutable hypotheses, tagged temporary logs and a missing test level as a finding. From `to-tickets`, expand–contract sequencing for a codebase-wide refactor, in `backlog-refinement`. From `code-review`, spec and standards findings reported as separate lists, in `engineering-review`. From `writing-for-agents`, one trigger for each case in a description and the wanted behavior instead of a ban, in [maintaining the knowledge](maintaining.md#how-hosts-find-the-skills). From `grilling`, facts looked up and only decisions put to the owner, one round at a time with a recommended answer, in `product-discovery`. Its human-in-the-loop script and the `pr` skill aren't used. Unverified until measured, as SRC-013 says. |
+| [leonardomso/rust-skills](https://github.com/leonardomso/rust-skills/tree/0e94a9e517cb2539bfd30694f5d785f610c27374) (SRC-014) | MIT, Copyright (c) 2025 Leonardo Maldonado | Adapt | From `async-cancel-safety` and `mem-drop-order`, one line each in `rust-engineering`, in our words. Most of the rest is skipped: clippy, with `unwrap`, `expect` and `panic` denied in `scripts/check.sh`, `unsafe_code` forbidden and `await_holding_lock`, already covers it, or it is generic Rust. Unverified until measured, as SRC-014 says. |
+| [morganlinton/BeautifulRust](https://github.com/morganlinton/BeautifulRust/tree/b9718436d77ee7bcf17cdcb6aa27628feb95d97a) (SRC-015) | MIT, Copyright (c) 2026 Morgan Linton; its `references/effective-rust.md` is CC BY-NC-ND and wasn't used | Adapt | From its rust-port guidance, section 4: keep a port proportionate, in `behavioral-equivalence`. Most of the rest is skipped as covered by clippy or generic Rust. Its benchmark ran one arm each with no noise floor. Unverified until measured, as SRC-015 says. |
+
+### MIT notice for mattpocock/skills
+
+The files that adapt SRC-013 carry its text under this notice:
+
+- `.agents/skills/defect-diagnosis/SKILL.md`
+- `.agents/skills/backlog-refinement/SKILL.md`
+- `.agents/skills/engineering-review/SKILL.md`
+- `.agents/skills/product-discovery/SKILL.md`
+- `.agents/skills/test-integrity/references/guidance-ablation.md`
+- `docs/engineering/maintaining.md`
+
+```text
+MIT License
+
+Copyright (c) 2026 Matt Pocock
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Domain engineering resources
 

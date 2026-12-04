@@ -180,13 +180,23 @@ session. There is no new MCP process-binding tool.
 `SessionLivenessObserved` records `alive`, `exited` or `unknown`, with observation
 time and daemon generation. PID reuse is not the same process incarnation. A
 different current-generation binding is rejected rather than silently replacing
-the old one. Restart makes the projected status unknown until re-observed.
+the old one. On a Claude Code `SessionStart` with `source: "resume"`, the
+daemon samples the bound process and the new host. If the former exited and
+the latter is alive, `SessionResumed` replaces the binding and invalidates
+that session's active leases in one transition. A duplicate start for the
+same process only records liveness. Restart makes the projected status
+unknown until re-observed.
 
 The daemon polls up to 64 bindings per one-second maintenance pass, rotating
 through larger sets. Unchanged non-exited results are coalesced for 15 seconds;
 an unchanged exited incarnation needs no repeated event. This is scheduling
 behavior, not a freshness SLA. Liveness never re-registers a session, renews,
-releases or grants a lease. Linux reads `/proc`; macOS reads the kernel's
+releases or grants a lease. The one exception is the verified resume above:
+the daemon, not the client's claim, establishes that the old process exited,
+and only then do that session's own old leases end. Other sessions' leases
+are untouched. A client built with this command talking to an older daemon
+records no liveness on a resume ([ADR 0037](0037-protocol-capabilities.md),
+`session_resume`). Linux reads `/proc`; macOS reads the kernel's
 process table through `/bin/ps` ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md),
 row J12); other platforms report unknown or unsupported. A recent hook run
 also keeps a session current where no process is bound (row J12).

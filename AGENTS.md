@@ -2,7 +2,9 @@
 
 LangSpan gives teams and their coding agents a shared view of work in progress. The hypothesis: relevant information delivered before the next affected decision reduces avoidable rework and manual relay, while preserving useful parallel work and human review. [The mission](docs/mission.md) owns the direction and the evidence needed to establish that benefit.
 
-Product: **LangSpan**. CLI: **`langspan`**.
+## Branches
+
+Work on `trunk` in the shared checkout. Commit your lines with `langspan commit --mine` and land with `langspan land`. Only `langspan promote` and the release pull request target `main`. When `main` moves, run `langspan ship trunk --sync`.
 
 ## Before any change
 
@@ -13,7 +15,7 @@ Product: **LangSpan**. CLI: **`langspan`**.
 
 Every capability still to build is a GitHub issue labeled `roadmap` ([the list](https://github.com/Langspan/LangSpan.dev/issues?q=label%3Aroadmap)); the issue is the full specification and names the ADR that decides it. [docs/roadmap.md](docs/roadmap.md) indexes them by area.
 
-- Pick an issue whose ADR says it is planned, or whose condition for revisiting has been met. Read the issue and that ADR.
+- Read the issue and ADR. Pick planned work or a decision whose revisit condition holds.
 - Propose any change of decision as an ADR change in the same pull request, and update the issue.
 - A pull request that finishes a capability says "Fixes #N"; the index is [generated](docs/development-process.md#generated-files), not edited.
 
@@ -29,7 +31,7 @@ Every capability still to build is a GitHub issue labeled `roadmap` ([the list](
 
 ## Evidence
 
-- Retain actual native-host evidence. Parser fixtures and manually issued CLI calls establish narrower results.
+- Retain native-host evidence. Parser fixtures and manual CLI calls establish narrower results.
 - A delivered message or a successful status query shows receipt, not an observable change in approach. The [mission](docs/mission.md#what-success-means) defines the measures.
 
 ## Priorities and skills
@@ -52,12 +54,12 @@ Lauren’s four prompts:
 
 ## How to work
 
-**Think before coding.** State assumptions and plausible readings. Ask when uncertain.
+State assumptions and plausible readings. Ask when uncertain.
 
-**Simplicity first.** Use the least code that solves the problem. Avoid speculative options and single-use abstractions.
+Use the least code that solves the problem. Avoid speculative options and single-use abstractions.
 
-**Surgical changes.** Trace every changed line to the task. Keep unrelated refactors and formatting out. Keep an extraction to moves.
+Trace every changed line to the task. Keep an extraction to moves.
 
-**Goal-driven execution.** Define success and loop until it's verified. For a multi-step task, state a plan with a check per step.
+Define success and verify it. For multi-step work, plan a check per step.
 
 **No session links in public text.** Don't put a link to an agent session (a `Claude-Session:` trailer or any `claude.ai/code/session` URL) in commits, pull requests, issues or comments. A `Co-Authored-By:` trailer and a "Generated with Claude Code" line are fine.
