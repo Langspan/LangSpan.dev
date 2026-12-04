@@ -36,6 +36,7 @@ It does not judge prose and does not replace secret scanning.
 import hashlib
 import os
 import re
+import subprocess
 import sys
 
 SALT = b"langspan-content-check-1:"
@@ -194,8 +195,19 @@ def broken_links(root, rel, text):
                 yield n, t
 
 
-def check_tree(checker, root):
-    for path, link in tree_files(root):
+def committed_files(root):
+    entries = subprocess.check_output(["git", "-C", root, "ls-tree", "-rz", "HEAD"])
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        header, name = entry.split(b"\t", 1)
+        if header.split()[1] == b"blob":
+            path = os.path.join(root, os.fsdecode(name))
+            yield path, os.path.islink(path)
+
+
+def check_tree(checker, root, files=tree_files):
+    for path, link in files(root):
         rel = os.path.relpath(path, root)
         if link:
             if os.path.isabs(os.readlink(path)):
@@ -229,6 +241,9 @@ def main(argv):
     if len(args) == 2 and args[0] == "--entry":
         print(entry(args[1]))
         return 0
+    committed = args[:1] == ["--committed"]
+    if committed:
+        args = args[1:]
     envs = []
     blocklist = BLOCKLIST
     while len(args) >= 2 and args[0] in ("--text-env", "--blocklist"):
@@ -238,7 +253,7 @@ def main(argv):
             blocklist = args[1]
         args = args[2:]
     if len(args) != 1 or not os.path.isdir(args[0]):
-        print("usage: content-check.py [--blocklist FILE] [--text-env NAME]... TREE | --entry PHRASE", file=sys.stderr)
+        print("usage: content-check.py [--committed] [--blocklist FILE] [--text-env NAME]... TREE | --entry PHRASE", file=sys.stderr)
         return 2
     try:
         checker = Checker(*load_blocklist(blocklist))
@@ -246,7 +261,7 @@ def main(argv):
         # A check that cannot load its list fails rather than passing.
         print(f"content-check: cannot read the blocklist: {e}", file=sys.stderr)
         return 2
-    check_tree(checker, args[0])
+    check_tree(checker, args[0], committed_files if committed else tree_files)
     for name in envs:
         if name not in os.environ:
             print(f"content-check: environment variable {name} is not set", file=sys.stderr)
