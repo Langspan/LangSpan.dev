@@ -10,7 +10,8 @@ stable ID, the page that defines it and its source. This script checks that:
 - each principle has a good and a bad example in docs/engineering/examples.md;
 - each source ID is in the source registry (docs/engineering/sources.md);
 - every skill in .agents/skills/ is in the catalog, and the reverse;
-- each skill's frontmatter meets the Agent Skills specification, its body
+- each skill's frontmatter meets the Agent Skills specification, with a
+  description that YAML reads as written, its body
   has the required sections and stays within the size limits, and Claude
   Code's link to it resolves;
 - every ID a skill or an evaluation case names is in the catalog, every skill
@@ -246,6 +247,11 @@ def run(root, write):
         desc = fields.get("description", "")
         if not 1 <= len(desc) <= 1024 or "<" in desc or ">" in desc:
             errors.append(f"{rel}: description must be 1-1024 characters with no angle brackets")
+        # A plain YAML scalar ends at ": " (a mapping) or " #" (a comment),
+        # and this reader takes one line, so a host's YAML parser would read
+        # another description, or none (e2e-inc/e2e's skill test guards this).
+        if ": " in desc or " #" in desc or desc.endswith(":") or desc[:1] in tuple("!&*-?{}[],#|>@`\"'%"):
+            errors.append(f"{rel}: description must be a plain YAML scalar on one line, without \": \" or \" #\"")
         if "Use when" not in desc:
             errors.append(f"{rel}: description must say when to use the skill (\"Use when ...\")")
         for section in SECTIONS:

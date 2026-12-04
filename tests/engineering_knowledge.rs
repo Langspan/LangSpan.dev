@@ -45,9 +45,9 @@ fn the_catalog_skills_principles_and_coverage_agree() {
     assert!(ok, "{report}");
 }
 
-#[test]
-fn the_knowledge_check_fails_when_a_principle_disappears() {
-    let root = support::scratch_path("knowledge");
+/// A scratch copy of everything the knowledge check reads.
+fn knowledge_copy(name: &str) -> std::path::PathBuf {
+    let root = support::scratch_path(name);
     let copy = |rel: &str| {
         let to = root.join(rel);
         fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -76,6 +76,12 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
             .unwrap();
     }
     assert!(skills.is_dir());
+    root
+}
+
+#[test]
+fn the_knowledge_check_fails_when_a_principle_disappears() {
+    let root = knowledge_copy("knowledge");
     let catalog = root.join("docs/engineering/catalog.md");
     let text = fs::read_to_string(&catalog).unwrap();
     let without: String = text
@@ -94,6 +100,37 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
     // The skills that name VER-007 also complain; this line comes only from
     // the list of principles that must never disappear.
     assert!(report.contains("principle VER-007 disappeared"), "{report}");
+}
+
+// A plain YAML scalar ends at ": " (a mapping) or " #" (a comment), so a
+// host with a real YAML parser reads a different description or none, as
+// e2e-inc/e2e's skill test guards (packages/e2e/tests/unit/skill.test.ts).
+#[test]
+fn the_knowledge_check_fails_a_description_yaml_would_misread() {
+    for (case, text) in [
+        ("colon", "Use when asked: review a diff."),
+        ("comment", "Use when asked to review #1 first."),
+    ] {
+        let root = knowledge_copy(&format!("knowledge-yaml-{case}"));
+        let skill = root.join(".agents/skills/test-integrity/SKILL.md");
+        let original = fs::read_to_string(&skill).unwrap();
+        let line = original
+            .lines()
+            .find(|line| line.starts_with("description: "))
+            .unwrap();
+        fs::write(&skill, original.replace(line, &format!("description: {text}"))).unwrap();
+        let (ok, report) = python(&[
+            "scripts/knowledge-check.py",
+            "--check",
+            root.to_str().unwrap(),
+        ]);
+        let _ = fs::remove_dir_all(&root);
+        assert!(!ok, "{case}: a description YAML misreads passed the check");
+        assert!(
+            report.contains("test-integrity/SKILL.md: description must be a plain YAML scalar"),
+            "{case}: {report}"
+        );
+    }
 }
 
 #[test]

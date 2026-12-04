@@ -73,6 +73,10 @@ For a live comparison, use the [worked interaction review](../web-design-enginee
 ## Evidence and acceptance
 
 - Before and after captures from a real terminal, with the terminal size.
+- Before capturing a recording, wait for specific text on the screen, not
+  for a fixed time.
+- Watch a recording before attaching it. One that stops before the intended
+  frame proves nothing.
 - Keyboard-only completion of the task, Escape included, with motion on and
   off.
 - The worst-case matrix exercised, in `src/cli/live/tests.rs` where it can be
