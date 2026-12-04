@@ -456,7 +456,24 @@ pub fn hook_call(
     extra: &[&str],
     event: &serde_json::Value,
 ) -> std::process::Output {
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+    hook_output(
+        &mut hook_command(state_dir, vendor, workspace, root, extra),
+        event,
+    )
+}
+
+/// The command [`hook_call`] runs, for a test that changes its environment
+/// before [`hook_output`] runs it.
+#[allow(dead_code)]
+pub fn hook_command(
+    state_dir: &std::path::Path,
+    vendor: &str,
+    workspace: &str,
+    root: &std::path::Path,
+    extra: &[&str],
+) -> std::process::Command {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
@@ -472,7 +489,18 @@ pub fn hook_call(
             &[][..]
         } else {
             &["--budget-ms", "4000"][..]
-        })
+        });
+    command
+}
+
+/// Runs a hook `command` with `event` as JSON on stdin and returns its exit
+/// status, stdout and stderr.
+#[allow(dead_code)]
+pub fn hook_output(
+    command: &mut std::process::Command,
+    event: &serde_json::Value,
+) -> std::process::Output {
+    let mut child = command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

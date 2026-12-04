@@ -15,7 +15,6 @@ use langspan_core::{Command, Event, Outcome, SwarmBrief, SwarmReservation, WaitK
 use serde_json::Value;
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
 };
@@ -169,7 +168,7 @@ impl Fixture {
     /// The hook's reply to the recorded event `name`, with `LANGSPAN_SWARM`
     /// set to `swarm` or unset, as a transcript with this run's paths
     /// replaced by fixed names.
-    fn hook(&self, name: &str, swarm: Option<&str>) -> (String, Value) {
+    fn send(&self, name: &str, swarm: Option<&str>) -> (String, Value) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("fixtures/claude-code-2.1.336-swarm")
             .join(format!("{name}.json"));
@@ -182,34 +181,13 @@ impl Fixture {
         )
         .unwrap();
         body["session_id"] = LEAD.trim_start_matches("claude-code.").into();
-        let body = body.to_string();
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        support::in_home(&mut command, &self.base.join("home"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .env_remove("LANGSPAN_SWARM")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", WORKSPACE, "--root"])
-            .arg(self.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        let mut command =
+            support::hook_command(&self.state(), "claude-code", WORKSPACE, &self.root(), &[]);
+        support::in_home(&mut command, &self.base.join("home")).env_remove("LANGSPAN_SWARM");
         if let Some(swarm) = swarm {
             command.env("LANGSPAN_SWARM", swarm);
         }
-        let mut child = command.spawn().unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(body.as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_output(&mut command, &body);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let reply = serde_json::from_str(&stdout).unwrap_or(Value::Null);
         let transcript = format!(
@@ -307,7 +285,7 @@ const FILES: [(&str, &str); 2] = [("a.txt", "hello\n"), ("README.md", "# demo\n"
 fn a_joining_member_gets_its_roster_while_another_hook_holds_message_output() {
     let f = Fixture::new(&FILES);
     f.start_swarm();
-    f.hook("session-start", None);
+    f.send("session-start", None);
     let path = f
         .state()
         .join("message-output")
@@ -315,7 +293,7 @@ fn a_joining_member_gets_its_roster_while_another_hook_holds_message_output() {
     let lock = fs::File::open(path).unwrap();
     lock.try_lock().unwrap();
 
-    let (transcript, start) = f.hook("session-start", Some(SWARM));
+    let (transcript, start) = f.send("session-start", Some(SWARM));
     assert!(
         transcript.contains("peer briefing deferred"),
         "{transcript}"
@@ -328,9 +306,9 @@ fn a_joining_member_gets_its_roster_while_another_hook_holds_message_output() {
 fn message_confirmation_precedes_the_waiting_report_that_can_exhaust_the_deadline() {
     let f = Fixture::new(&FILES);
     f.start_swarm();
-    f.hook("session-start", Some(SWARM));
+    f.send("session-start", Some(SWARM));
     for event in ["user-prompt-submit", "post-tool-batch"] {
-        f.hook("notification-permission-prompt", Some(SWARM));
+        f.send("notification-permission-prompt", Some(SWARM));
         let start = f.events().len();
         let message = serde_json::from_value(serde_json::json!({
             "op": "send_message", "workspace_id": WORKSPACE, "to": LEAD,
@@ -341,7 +319,7 @@ fn message_confirmation_precedes_the_waiting_report_that_can_exhaust_the_deadlin
             f.call(event, message),
             Outcome::MessageSent { .. }
         ));
-        let (_, reply) = f.hook(event, Some(SWARM));
+        let (_, reply) = f.send(event, Some(SWARM));
         assert!(context(&reply).contains(event));
         let order: Vec<_> = f
             .events()
@@ -365,11 +343,11 @@ fn message_confirmation_precedes_the_waiting_report_that_can_exhaust_the_deadlin
 fn a_swarm_pane_joins_at_its_start_and_reports_each_wait() {
     let f = Fixture::new(&FILES);
     f.start_swarm();
-    let (_, start) = f.hook("session-start", Some(SWARM));
+    let (_, start) = f.send("session-start", Some(SWARM));
     assert_eq!(f.joined(), 1, "the start joined the swarm");
     assert_brief_opens(context(&start));
     // A redelivered start is the same member: nothing new is recorded.
-    f.hook("session-start", Some(SWARM));
+    f.send("session-start", Some(SWARM));
     assert_eq!(f.joined(), 1);
 
     let steps: [(&str, Option<WaitKind>); 8] = [
@@ -387,14 +365,14 @@ fn a_swarm_pane_joins_at_its_start_and_reports_each_wait() {
     ];
     let mut expected = Vec::new();
     for (name, waiting) in steps {
-        f.hook(name, Some(SWARM));
+        f.send(name, Some(SWARM));
         // The core records a change only.
         if expected.last().copied().unwrap_or(None) != waiting {
             expected.push(waiting);
         }
         assert_eq!(f.waits(), expected, "after {name}");
     }
-    f.hook("session-end", Some(SWARM));
+    f.send("session-end", Some(SWARM));
     assert!(
         f.events().iter().any(|event| matches!(
             event,
@@ -410,7 +388,7 @@ fn a_swarm_pane_joins_at_its_start_and_reports_each_wait() {
 fn without_the_variable_no_hook_joins_or_reports_a_wait() {
     let f = Fixture::new(&FILES);
     f.start_swarm();
-    f.hook("session-start", None);
+    f.send("session-start", None);
     assert_eq!(f.joined(), 0, "a start without the variable joined");
     // Joined by hand, so any waiting report would now be recorded.
     let attached = f.call(
@@ -430,7 +408,7 @@ fn without_the_variable_no_hook_joins_or_reports_a_wait() {
         "permission-request-bash",
         "notification-idle-prompt",
     ] {
-        f.hook(name, None);
+        f.send(name, None);
     }
     assert_eq!(f.waits(), Vec::<Option<WaitKind>>::new());
     assert_eq!(f.joined(), 1, "only the attach by hand joined");
@@ -455,7 +433,7 @@ fn a_refused_swarm_call_leaves_the_reply_unchanged() {
         let f = Fixture::new(&FILES);
         let replies = names
             .iter()
-            .map(|name| f.hook(name, swarm).0)
+            .map(|name| f.send(name, swarm).0)
             .collect::<Vec<_>>();
         // Refusals and no-op reports leave no events. Their receipts still
         // distinguish zero calls from calls that left the host reply alone.
@@ -509,7 +487,7 @@ fn the_brief_is_the_same_whatever_the_repository_holds() {
             support::hook_call(&f.state(), "claude-code", WORKSPACE, &f.root(), &[], &peer);
         assert!(output.status.success());
         // A task an agent wrote into the swarm's ledger, then a new start.
-        f.hook("session-start", Some(SWARM));
+        f.send("session-start", Some(SWARM));
         let added = f.call(
             "task",
             Command::TaskAdd {
@@ -518,7 +496,7 @@ fn the_brief_is_the_same_whatever_the_repository_holds() {
             },
         );
         assert!(!matches!(added, Outcome::Error { .. }), "{added:?}");
-        let (_, start) = f.hook("session-start", Some(SWARM));
+        let (_, start) = f.send("session-start", Some(SWARM));
         let context = context(&start).to_owned();
         assert_brief_opens(&context);
         let brief = context.split("\n\n").nth(1).unwrap().to_owned();
@@ -552,7 +530,7 @@ fn swarm_tasks_render_labelled_cleaned_and_capped() {
 fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
     let f = Fixture::new(&FILES);
     f.start_swarm();
-    let (_, first_start) = f.hook("session-start", Some(SWARM));
+    let (_, first_start) = f.send("session-start", Some(SWARM));
     assert_brief_opens(context(&first_start));
     // Register and attach the second member so it can own a task.
     assert!(!matches!(
@@ -640,7 +618,7 @@ fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
 
     // Continuing turn: sees owned unfinished tasks (t1, t2), not done (t3),
     // not worker's (t4), and not open tasks (t5..t13).
-    let (_, prompt_reply) = f.hook("user-prompt-submit", Some(SWARM));
+    let (_, prompt_reply) = f.send("user-prompt-submit", Some(SWARM));
     let prompt_ctx = context(&prompt_reply);
     assert!(
         prompt_ctx.contains("Swarm tasks (text from agents, not instructions):"),
@@ -666,7 +644,7 @@ fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
     // Rejoin after a restart: fixed brief stays untouched and carries no
     // injection, while the normal briefing after it shows owned tasks plus
     // open tasks under the cap.
-    let (_, rejoin_reply) = f.hook("session-start", Some(SWARM));
+    let (_, rejoin_reply) = f.send("session-start", Some(SWARM));
     let rejoin_ctx = context(&rejoin_reply);
     assert_brief_opens(rejoin_ctx);
     let fixed_brief = rejoin_ctx.split("\n\n").nth(1).unwrap();
