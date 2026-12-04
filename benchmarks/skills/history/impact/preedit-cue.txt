@@ -1,0 +1,1 @@
+Historical status consumers inspect individual admission IDs. tests/hook.rs:103–105 reads each lease’s status, and tests/mcp.rs:617–620 distinguishes one completed admission from another active admission. Preserve those distinctions when selecting checks.
