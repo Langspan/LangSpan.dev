@@ -391,14 +391,14 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
 
     // Path containing spaces and semicolons (including a trailing semicolon arg)
     // to prove argv execution bypasses any shell and survives tmux's `;` parser.
-    let tricky_dir = sandbox.root.join("repo with spaces;and;semis");
+    let tricky_dir = sandbox.root.join("repo with spaces;and;$()#{pane_id};");
     fs::create_dir_all(&tricky_dir).unwrap();
     let argv_out = tricky_dir.join("argv.txt");
     let env_out = tricky_dir.join("env.txt");
     let helper_script = tricky_dir.join("record;args.sh");
     fs::write(
         &helper_script,
-        "#!/bin/sh\nprintf '%s|%s|%s\n' \"$1\" \"$2\" \"$3\" > \"$4\"\nprintenv > \"$5\"\nexec sleep 30\n",
+        "#!/bin/sh\nprintf '%s|%s|%s\n' \"$1\" \"$2\" \"$3\" > argv.txt\nprintf 'LANGSPAN_SWARM=%s\\nLANGSPAN_STATE_DIR=%s\\nPATH=%s\\nLANGSPAN_EXTRA_TEST=%s\\n' \"$LANGSPAN_SWARM\" \"$LANGSPAN_STATE_DIR\" \"$PATH\" \"$LANGSPAN_EXTRA_TEST\" > env.txt\nexec sleep 30\n",
     )
     .unwrap();
     fs::set_permissions(&helper_script, fs::Permissions::from_mode(0o755)).unwrap();
@@ -412,13 +412,14 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
             OsString::from("arg with spaces;mid"),
             OsString::from("trailing;"),
             OsString::from(";"),
-            argv_out.as_os_str().to_owned(),
-            env_out.as_os_str().to_owned(),
         ],
-        env: vec![(
-            "LANGSPAN_EXTRA_TEST".into(),
-            OsString::from("value with spaces"),
-        )],
+        env: vec![
+            (
+                "LANGSPAN_EXTRA_TEST".into(),
+                OsString::from("value with spaces"),
+            ),
+            ("LANGSPAN_SWARM".into(), OsString::from("stale")),
+        ],
     };
 
     let created = tmux
@@ -485,12 +486,13 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
     tmux.apply_swarm_layout(&created.window_id).unwrap();
 
     // 4. Verify home config sentinels were NOT applied.
+    let options = sandbox.raw_tmux(&expected_socket, &["show-options", "-g"]);
+    assert!(options.status.success());
+    let options = String::from_utf8(options.stdout).unwrap();
     for sentinel in ["@langspan_sentinel_conf", "@langspan_sentinel_xdg"] {
-        let out = sandbox.raw_tmux(&expected_socket, &["show-options", "-g", sentinel]);
         assert!(
-            !out.status.success(),
-            "sentinel {sentinel} from fake HOME tmux.conf was applied: {}",
-            String::from_utf8_lossy(&out.stdout)
+            !options.contains(sentinel),
+            "sentinel {sentinel} from fake HOME tmux.conf was applied"
         );
     }
 
@@ -619,6 +621,44 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
 }
 
 #[test]
+fn one_argument_pane_runs_the_literal_executable_in_its_working_directory() {
+    if !require_tmux() {
+        return;
+    }
+    let mut sandbox = TmuxSandbox::new("lts");
+    let socket = sandbox.track_socket(unique_tag("single"));
+    let executable = sandbox.root.join("helper with spaces=$()");
+    fs::write(&executable, "#!/bin/sh\nprintf ready > result\n").unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    let tmux = Tmux::private_with_env(socket, sandbox.base_env());
+    let pane = PaneSpec {
+        cwd: sandbox.root.clone(),
+        title: "control".into(),
+        argv: vec![executable.into_os_string()],
+        env: Vec::new(),
+    };
+    tmux.open_swarm_window("sa", &sandbox.state_dir, (80, 24), &pane)
+        .unwrap();
+    assert_eq!(
+        wait_for_non_empty_file(&sandbox.root.join("result")),
+        "ready"
+    );
+}
+
+#[test]
+fn program_from_a_relative_search_directory_stays_absolute_for_the_pane() {
+    let cwd = std::env::current_dir().unwrap();
+    let relative_bin: PathBuf = cwd
+        .ancestors()
+        .skip(1)
+        .map(|_| "..")
+        .chain(["bin"])
+        .collect();
+    let sh = langspan::tmux::resolve_program("sh", Some(relative_bin.as_os_str())).unwrap();
+    assert!(sh.is_absolute(), "{sh:?}");
+}
+
+#[test]
 fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys() {
     if !require_tmux() {
         return;
@@ -688,6 +728,10 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
     let before_s = sandbox
         .raw_tmux(&owner_socket, &["show-options", "-s"])
         .stdout;
+    assert!(String::from_utf8_lossy(&before_keys).contains("owner-sentinel-key"));
+    assert!(String::from_utf8_lossy(&before_g).contains("@owner_sentinel"));
+    assert!(String::from_utf8_lossy(&before_gw).contains("automatic-rename"));
+    assert!(String::from_utf8_lossy(&before_s).contains("escape-time 42"));
     let before_windows: Vec<String> = String::from_utf8(
         sandbox
             .raw_tmux(
@@ -829,7 +873,7 @@ fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
     fs::write(
         &stub,
         format!(
-            "#!/bin/sh\nsleep 30 &\necho $! > '{}'\nwait\n",
+            "#!/bin/sh\necho waiting-for-server >&2\nsleep 30 &\necho $! > '{}'\nwait\n",
             child_pid_file.display()
         ),
     )
@@ -851,6 +895,10 @@ fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
     let started = Instant::now();
     let err = tmux.check_version().unwrap_err();
     let elapsed = started.elapsed();
+    assert!(
+        err.to_string().contains("tmux -V") && err.to_string().contains("waiting-for-server"),
+        "{err}"
+    );
 
     assert!(
         matches!(err, TmuxError::TimedOut { .. }),
@@ -865,11 +913,13 @@ fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
         "bounded call took too long: {elapsed:?}"
     );
 
-    // If the stub managed to write the grandchild PID, verify the process group
-    // kill terminated the grandchild too.
-    if let Ok(pid_text) = fs::read_to_string(&child_pid_file)
-        && let Ok(pid) = pid_text.trim().parse::<i32>()
+    // The recorded grandchild must also have exited.
     {
+        let pid: i32 = fs::read_to_string(&child_pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         while Command::new("kill")
             .args(["-0", &pid.to_string()])
@@ -906,6 +956,23 @@ fn pane_tag_does_not_inherit_a_global_option() {
     let created = tmux
         .open_swarm_window("s11111111", &sandbox.state_dir, (80, 24), &spec)
         .unwrap();
+    let large_option = "x".repeat(5000);
+    let set = sandbox.raw_tmux(
+        &socket,
+        &[
+            "set-option",
+            "-p",
+            "-t",
+            &created.pane_id,
+            "@aaa",
+            &large_option,
+        ],
+    );
+    assert!(set.status.success());
+    assert_eq!(
+        tmux.pane_swarm_tag(&created.pane_id).unwrap().as_deref(),
+        Some("s11111111")
+    );
 
     // Open an untagged pane directly through raw tmux, and forge a global tag.
     let raw_split = sandbox.raw_tmux(

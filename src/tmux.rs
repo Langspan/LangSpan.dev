@@ -6,7 +6,7 @@
 //! repository's bounded process runner (`crate::process::bounded::run`), and
 //! caps captured stdout and stderr at [`OUTPUT_LIMIT`] bytes.
 
-use crate::process::bounded::{self, BoundedOutput};
+use crate::process::bounded::{self, BoundedOutput, Capture};
 use std::{
     ffi::{OsStr, OsString},
     fmt, fs,
@@ -14,7 +14,7 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Default wall-clock limit for each tmux invocation.
@@ -222,7 +222,11 @@ pub enum TmuxError {
         install_command: &'static str,
     },
     /// A tmux command exceeded its bounded call timeout.
-    TimedOut { command: String, timeout: Duration },
+    TimedOut {
+        command: String,
+        timeout: Duration,
+        stderr: String,
+    },
     /// `tmux` exited with a non-zero status.
     CommandFailed {
         command: String,
@@ -258,12 +262,20 @@ impl fmt::Display for TmuxError {
                     MIN_VERSION.0, MIN_VERSION.1
                 )
             }
-            Self::TimedOut { command, timeout } => {
+            Self::TimedOut {
+                command,
+                timeout,
+                stderr,
+            } => {
                 write!(
                     f,
                     "tmux {command} timed out after {} ms",
                     timeout.as_millis()
-                )
+                )?;
+                if !stderr.is_empty() {
+                    write!(f, ": {stderr}")?;
+                }
+                Ok(())
             }
             Self::CommandFailed {
                 command,
@@ -445,9 +457,7 @@ impl Tmux {
                     &size.1.max(1).to_string(),
                 ]);
                 push_pane_env_args(&mut command, &env_pairs);
-                command.arg("-c").arg(&control.cwd);
-                command.args(["-P", "-F", "#{window_id} #{pane_id} #{pane_pid}", "--"]);
-                push_escaped_argv(&mut command, &control.argv);
+                push_pane_command(&mut command, control);
                 let out = run_tmux(&mut command, "new-session", self.timeout)?;
                 parse_created_pane("new-session", &out)?
             }
@@ -456,9 +466,7 @@ impl Tmux {
                 let target_session = format!("{session_id}:");
                 command.args(["new-window", "-d", "-t", &target_session, "-n", "LangSpan"]);
                 push_pane_env_args(&mut command, &env_pairs);
-                command.arg("-c").arg(&control.cwd);
-                command.args(["-P", "-F", "#{window_id} #{pane_id} #{pane_pid}", "--"]);
-                push_escaped_argv(&mut command, &control.argv);
+                push_pane_command(&mut command, control);
                 let out = run_tmux(&mut command, "new-window", self.timeout)?;
                 parse_created_pane("new-window", &out)?
             }
@@ -484,9 +492,7 @@ impl Tmux {
         let mut command = self.base_command();
         command.args(["split-window", "-d", "-t", target_pane]);
         push_pane_env_args(&mut command, &env_pairs);
-        command.arg("-c").arg(&spec.cwd);
-        command.args(["-P", "-F", "#{window_id} #{pane_id} #{pane_pid}", "--"]);
-        push_escaped_argv(&mut command, &spec.argv);
+        push_pane_command(&mut command, spec);
         let out = run_tmux(&mut command, "split-window", self.timeout)?;
         let created = parse_created_pane("split-window", &out)?;
         self.configure_pane(&created.pane_id, swarm_id, &spec.title)?;
@@ -522,23 +528,32 @@ impl Tmux {
     /// when the pane does not exist or tmux fails.
     pub fn pane_swarm_tag(&self, pane_id: &str) -> Result<Option<String>, TmuxError> {
         let mut command = self.base_command();
-        command.args(["show-options", "-p", "-t", pane_id]);
+        command.args([
+            "display-message",
+            "-p",
+            "-t",
+            pane_id,
+            "#{pane_id}",
+            ";",
+            "show-options",
+            "-pqv",
+            "-t",
+            pane_id,
+            SWARM_PANE_OPTION,
+        ]);
         let output = run_tmux(&mut command, "show-options", self.timeout)?;
-        let prefix = format!("{SWARM_PANE_OPTION} ");
-        let Some(raw) = output
-            .lines()
-            .find_map(|line| line.strip_prefix(prefix.as_str()))
-        else {
-            return Ok(None);
-        };
-        if !raw.starts_with('"') && !raw.starts_with('\'') {
-            return Ok(Some(raw.to_owned()));
+        // -q hides missing targets as well as absent options.
+        if let Some((found, value)) = output.split_once('\n')
+            && found == pane_id
+            && found.starts_with('%')
+            && output.len() < OUTPUT_LIMIT
+        {
+            return Ok(value.strip_suffix('\n').map(str::to_owned));
         }
-        // Quoted values are re-read raw with `-v` so escape sequences are decoded by tmux.
-        let mut exact = self.base_command();
-        exact.args(["show-options", "-p", "-v", "-t", pane_id, SWARM_PANE_OPTION]);
-        let value = run_tmux(&mut exact, "show-options", self.timeout)?;
-        Ok(Some(value.trim_end_matches('\n').to_owned()))
+        Err(TmuxError::InvalidOutput {
+            command: "show-options".into(),
+            output,
+        })
     }
 
     /// Kills `pane_id` only after re-reading its pane-local `@langspan-swarm`
@@ -760,13 +775,15 @@ pub fn resolve_program(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
     }
     let candidate = Path::new(name);
     if candidate.components().count() > 1 {
-        return is_executable_file(candidate).then(|| candidate.to_path_buf());
+        return is_executable_file(candidate)
+            .then(|| std::path::absolute(candidate).ok())
+            .flatten();
     }
     let search = path?;
     for dir in std::env::split_paths(search) {
         let full = dir.join(name);
         if is_executable_file(&full) {
-            return Some(full);
+            return std::path::absolute(full).ok();
         }
     }
     None
@@ -879,7 +896,16 @@ fn pane_env_pairs(
         command: "state-dir".into(),
         message: error.to_string(),
     })?;
-    let mut pairs = Vec::with_capacity(3 + extra.len());
+    let mut pairs: Vec<_> = extra
+        .iter()
+        .filter(|(key, _)| {
+            !matches!(
+                key.as_str(),
+                "LANGSPAN_SWARM" | "LANGSPAN_STATE_DIR" | "PATH"
+            )
+        })
+        .cloned()
+        .collect();
     pairs.push(("LANGSPAN_SWARM".into(), OsString::from(swarm_id)));
     pairs.push((
         "LANGSPAN_STATE_DIR".into(),
@@ -888,9 +914,6 @@ fn pane_env_pairs(
     let path_val = env.path.clone().or_else(|| std::env::var_os("PATH"));
     if let Some(path) = path_val {
         pairs.push(("PATH".into(), path));
-    }
-    for (key, value) in extra {
-        pairs.push((key.clone(), value.clone()));
     }
     Ok(pairs)
 }
@@ -921,8 +944,25 @@ fn escape_tmux_arg(arg: &OsStr) -> OsString {
     arg.to_owned()
 }
 
-fn push_escaped_argv(command: &mut Command, argv: &[OsString]) {
-    for arg in argv {
+fn push_pane_command(command: &mut Command, pane: &PaneSpec) {
+    // tmux expands -c as a format string, where ## means a literal #.
+    let mut cwd = Vec::new();
+    for &byte in pane.cwd.as_os_str().as_bytes() {
+        cwd.push(byte);
+        if byte == b'#' {
+            cwd.push(byte);
+        }
+    }
+    command
+        .arg("-c")
+        .arg(escape_tmux_arg(OsStr::from_bytes(&cwd)));
+    command.args(["-P", "-F", "#{window_id} #{pane_id} #{pane_pid}", "--"]);
+    // tmux passes a lone argument to the default shell. A zero niceness
+    // adjustment execs the literal program without changing its arguments.
+    if pane.argv.len() == 1 {
+        command.args(["/usr/bin/nice", "-n", "0", "--"]);
+    }
+    for arg in &pane.argv {
         command.arg(escape_tmux_arg(arg));
     }
 }
@@ -949,7 +989,8 @@ fn parse_created_pane(cmd_name: &str, output: &str) -> Result<CreatedPane, TmuxE
 }
 
 fn run_tmux(command: &mut Command, name: &str, timeout: Duration) -> Result<String, TmuxError> {
-    match bounded::run(command, timeout, OUTPUT_LIMIT, OUTPUT_LIMIT) {
+    let limit = Capture::Prefix(OUTPUT_LIMIT);
+    match bounded::run(command, Instant::now() + timeout, limit, limit).map_err(io::Error::from) {
         Ok(BoundedOutput::Exited {
             status,
             stdout,
@@ -965,9 +1006,10 @@ fn run_tmux(command: &mut Command, name: &str, timeout: Duration) -> Result<Stri
                 })
             }
         }
-        Ok(BoundedOutput::TimedOut) => Err(TmuxError::TimedOut {
+        Ok(BoundedOutput::TimedOut { stderr }) => Err(TmuxError::TimedOut {
             command: name.into(),
             timeout,
+            stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
         }),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Err(TmuxError::Io {
             command: name.into(),

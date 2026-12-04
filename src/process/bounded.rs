@@ -1,141 +1,226 @@
-//! Runs a child command in its own process group with a wall-clock timeout and
-//! bounded standard output and standard error capture.
+//! Runs a process group to a deadline, draining both pipes concurrently.
 
 use std::{
     io::{self, Read},
-    process::{Command, ExitStatus, Stdio},
-    sync::mpsc,
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 
-/// Result of one bounded command execution.
 #[derive(Debug)]
 pub(crate) enum BoundedOutput {
-    /// The child exited before the timeout; `stdout` and `stderr` hold at most
-    /// the caller's byte limits.
     Exited {
         status: ExitStatus,
         stdout: Vec<u8>,
         stderr: Vec<u8>,
     },
-    /// The timeout elapsed; the process group was killed and the child reaped.
-    TimedOut,
+    TimedOut {
+        stderr: Vec<u8>,
+    },
 }
 
-/// Runs `command` in its own process group with `stdin` closed, capturing at
-/// most `stdout_limit` bytes from stdout and `stderr_limit` bytes from stderr.
-///
-/// Both streams are drained concurrently while the child runs so a noisy child
-/// cannot deadlock on a full pipe buffer. On timeout, the entire process group
-/// is killed and the child is reaped before returning [`BoundedOutput::TimedOut`].
-/// On normal exit, the process group is left alone so daemonized helpers (such
-/// as a newly started `tmux` server) continue running.
+#[derive(Clone, Copy)]
+pub(crate) enum Capture {
+    Prefix(usize),
+    Tail(usize),
+    Complete(usize),
+}
+
+impl Capture {
+    fn stdio(self) -> Stdio {
+        match self {
+            Self::Prefix(0) => Stdio::null(),
+            _ => Stdio::piped(),
+        }
+    }
+
+    fn append(self, kept: &mut Vec<u8>, chunk: &[u8]) -> Result<(), RunError> {
+        match self {
+            Self::Prefix(limit) => kept.extend_from_slice(
+                chunk
+                    .split_at(chunk.len().min(limit.saturating_sub(kept.len())))
+                    .0,
+            ),
+            Self::Tail(limit) => {
+                kept.extend_from_slice(chunk);
+                kept.drain(..kept.len().saturating_sub(limit));
+            }
+            Self::Complete(limit) => {
+                if chunk.len() > limit.saturating_sub(kept.len()) {
+                    return Err(RunError::Overflow);
+                }
+                kept.extend_from_slice(chunk);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum RunError {
+    Spawn(io::Error),
+    Read(io::Error),
+    Wait(io::Error),
+    Overflow,
+}
+
+impl From<RunError> for io::Error {
+    fn from(error: RunError) -> Self {
+        match error {
+            RunError::Spawn(e) | RunError::Read(e) | RunError::Wait(e) => e,
+            RunError::Overflow => io::Error::other("command output exceeded its size bound"),
+        }
+    }
+}
+
+fn buffer(bytes: &Mutex<Vec<u8>>) -> Result<std::sync::MutexGuard<'_, Vec<u8>>, RunError> {
+    bytes
+        .lock()
+        .map_err(|_| RunError::Read(io::Error::other("output reader failed")))
+}
+
+/// Keeps the bytes read so far available to the caller at its deadline.
+fn read_pipe(
+    pipe: Option<impl Read + Send + 'static>,
+    limit: Capture,
+    first_read_only: bool,
+    done: mpsc::Sender<Result<(), RunError>>,
+) -> Arc<Mutex<Vec<u8>>> {
+    let bytes = Arc::new(Mutex::new(Vec::new()));
+    if let Some(mut pipe) = pipe {
+        let kept = Arc::clone(&bytes);
+        std::thread::spawn(move || {
+            let mut buf = [0; 8192];
+            let result = loop {
+                match pipe.read(&mut buf) {
+                    Ok(0) => break Ok(()),
+                    Ok(n) => {
+                        let chunk = buf.split_at(n).0;
+                        if let Err(e) =
+                            buffer(&kept).and_then(|mut bytes| limit.append(&mut bytes, chunk))
+                        {
+                            break Err(e);
+                        }
+                        if first_read_only || Arc::strong_count(&kept) == 1 {
+                            break Ok(());
+                        }
+                    }
+                    // Dispatch historically treats an unreadable prefix as empty.
+                    Err(_) if first_read_only => break Ok(()),
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => break Err(RunError::Read(e)),
+                }
+            };
+            let _ = done.send(result);
+        });
+    }
+    bytes
+}
+
+fn wait_until(child: &mut Child, deadline: Instant) -> Result<Option<ExitStatus>, RunError> {
+    loop {
+        if let Some(status) = child.try_wait().map_err(RunError::Wait)? {
+            return Ok(Some(status));
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Drains both pipes concurrently, keeping the caller's prefix, tail or complete output.
 pub(crate) fn run(
     command: &mut Command,
-    timeout: Duration,
-    stdout_limit: usize,
-    stderr_limit: usize,
-) -> io::Result<BoundedOutput> {
-    command
-        .stdin(Stdio::null())
-        .stdout(if stdout_limit > 0 {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stderr(if stderr_limit > 0 {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
-
-    let deadline = Instant::now() + timeout;
-    let (mut child, group) = super::group::spawn(command)?;
-
-    let outcome = (|| -> io::Result<BoundedOutput> {
-        let (sender, receiver) = mpsc::channel();
-        let mut readers = 0usize;
-
-        if stdout_limit > 0
-            && let Some(stdout) = child.stdout.take()
-        {
-            let tx = sender.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send((true, drain_capped(stdout, stdout_limit)));
-            });
-            readers += 1;
-        }
-        if stderr_limit > 0
-            && let Some(stderr) = child.stderr.take()
-        {
-            let tx = sender.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send((false, drain_capped(stderr, stderr_limit)));
-            });
-            readers += 1;
-        }
-        drop(sender);
-
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        for _ in 0..readers {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match receiver.recv_timeout(remaining) {
-                Ok((true, read)) => stdout = read?,
-                Ok((false, read)) => stderr = read?,
-                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(BoundedOutput::TimedOut),
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(io::Error::other(
-                        "output reader stopped before its pipe closed",
-                    ));
-                }
-            }
-        }
-
-        loop {
-            if let Some(status) = child.try_wait()? {
-                return Ok(BoundedOutput::Exited {
-                    status,
-                    stdout,
-                    stderr,
-                });
-            }
-            if Instant::now() >= deadline {
-                return Ok(BoundedOutput::TimedOut);
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    })();
-
-    if !matches!(outcome, Ok(BoundedOutput::Exited { .. })) {
-        let _ = group.kill();
-        let _ = child.kill();
-    }
-    let _ = child.wait();
-    outcome
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+) -> Result<BoundedOutput, RunError> {
+    execute(command, deadline, stdout, stderr, false)
 }
 
-/// Reads `reader` to EOF, keeping at most `limit` leading bytes and discarding
-/// any remainder so the child never blocks on a full pipe.
-fn drain_capped(mut reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {
-    let mut kept = Vec::new();
-    let mut buf = [0_u8; 4096];
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) => return Ok(kept),
-            Ok(n) => {
-                let room = limit.saturating_sub(kept.len());
-                let take = n.min(room);
-                if take > 0
-                    && let Some(slice) = buf.get(..take)
-                {
-                    kept.extend_from_slice(slice);
+/// Dispatch reads one prefix per selected pipe after the host exits. A helper
+/// may still hold the pipe open after the host has answered.
+pub(crate) fn probe(
+    command: &mut Command,
+    deadline: Instant,
+    stdout: usize,
+    stderr: usize,
+) -> io::Result<BoundedOutput> {
+    execute(
+        command,
+        deadline,
+        Capture::Prefix(stdout),
+        Capture::Prefix(stderr),
+        true,
+    )
+    .map_err(io::Error::from)
+}
+
+fn execute(
+    command: &mut Command,
+    deadline: Instant,
+    stdout_limit: Capture,
+    stderr_limit: Capture,
+    after_exit: bool,
+) -> Result<BoundedOutput, RunError> {
+    if Instant::now() >= deadline {
+        return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(stdout_limit.stdio())
+        .stderr(stderr_limit.stdio());
+    let (mut child, group) = super::group::spawn(command).map_err(RunError::Spawn)?;
+    let result = (|| {
+        let mut status = None;
+        if after_exit {
+            status = wait_until(&mut child, deadline)?;
+            if status.is_none() {
+                return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
+            }
+        }
+        let pipes = usize::from(child.stdout.is_some()) + usize::from(child.stderr.is_some());
+        let (tx, rx) = mpsc::channel();
+        let stdout = read_pipe(child.stdout.take(), stdout_limit, after_exit, tx.clone());
+        let stderr = read_pipe(child.stderr.take(), stderr_limit, after_exit, tx);
+        for _ in 0..pipes {
+            match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(read) => read?,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return Ok(BoundedOutput::TimedOut {
+                        stderr: std::mem::take(&mut *buffer(&stderr)?),
+                    });
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(RunError::Read(io::Error::other(
+                        "output reader stopped before its pipe closed",
+                    )));
                 }
             }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
         }
+        let stderr = std::mem::take(&mut *buffer(&stderr)?);
+        let status = match status {
+            Some(status) => Some(status),
+            None => wait_until(&mut child, deadline)?,
+        };
+        Ok(match status {
+            Some(status) => BoundedOutput::Exited {
+                status,
+                stdout: std::mem::take(&mut *buffer(&stdout)?),
+                stderr,
+            },
+            None => BoundedOutput::TimedOut { stderr },
+        })
+    })();
+
+    // Successful helpers (a private tmux server or Git credential cache) may outlive the client.
+    if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
+        let _ = group.kill();
+        let _ = child.kill();
+        child.wait().map_err(RunError::Wait)?;
     }
+    result
 }
 
 #[cfg(all(test, unix))]
@@ -149,7 +234,13 @@ mod tests {
             "-c",
             "head -c 200000 /dev/zero | tr '\\0' 'a'; head -c 200000 /dev/zero | tr '\\0' 'b' >&2",
         ]);
-        let result = run(&mut cmd, Duration::from_secs(5), 4096, 4096).unwrap();
+        let result = run(
+            &mut cmd,
+            Instant::now() + Duration::from_secs(5),
+            Capture::Prefix(4096),
+            Capture::Prefix(4096),
+        )
+        .unwrap();
         match result {
             BoundedOutput::Exited {
                 status,
@@ -162,7 +253,7 @@ mod tests {
                 assert_eq!(stderr.len(), 4096);
                 assert!(stderr.iter().all(|b| *b == b'b'));
             }
-            BoundedOutput::TimedOut => panic!("unexpected timeout"),
+            BoundedOutput::TimedOut { .. } => panic!("unexpected timeout"),
         }
     }
 
@@ -171,8 +262,14 @@ mod tests {
         let mut cmd = Command::new("/bin/sh");
         cmd.args(["-c", "sleep 30 & wait"]);
         let started = Instant::now();
-        let result = run(&mut cmd, Duration::from_millis(200), 4096, 4096).unwrap();
-        assert!(matches!(result, BoundedOutput::TimedOut));
+        let result = run(
+            &mut cmd,
+            Instant::now() + Duration::from_millis(200),
+            Capture::Prefix(4096),
+            Capture::Prefix(4096),
+        )
+        .unwrap();
+        assert!(matches!(result, BoundedOutput::TimedOut { .. }));
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 }

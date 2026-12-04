@@ -9,9 +9,9 @@ use crate::{Error, local};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{self, Read, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
@@ -253,38 +253,8 @@ fn cursor_signed_in(setup: &Setup) -> Result<bool, Error> {
     let mut command = Command::new(&setup.host);
     command.arg("status");
     cursor_env(&mut command, setup)?;
-    command
-        .current_dir(&setup.root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let (mut child, group) = crate::process::group::spawn(&mut command)?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        if child.try_wait()?.is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            group.kill()?;
-            child.wait()?;
-            return Ok(false);
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    let mut text = String::new();
-    if let Some(pipe) = child.stdout.take() {
-        text.push_str(&prefix(pipe));
-    }
-    if let Some(pipe) = child.stderr.take() {
-        text.push_str(&prefix(pipe));
-    }
+    let (_, text) = run_probe(&mut command, setup, 512, 512)?;
     Ok(!text.contains("Not logged in") && text.contains("Logged in"))
-}
-
-fn prefix(mut pipe: impl Read) -> String {
-    let mut bytes = [0u8; 512];
-    let n = pipe.read(&mut bytes).unwrap_or(0);
-    String::from_utf8_lossy(&bytes[..n]).into_owned()
 }
 
 fn cursor_env(command: &mut Command, setup: &Setup) -> Result<(), Error> {
@@ -469,28 +439,7 @@ fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Err
 /// The host can contact its sign-in service or stop responding. Bound both
 /// preflights and discard their output, including any account details.
 fn succeeds(command: &mut Command, setup: &Setup) -> Result<bool, Error> {
-    let root = setup
-        .root
-        .canonicalize()
-        .unwrap_or_else(|_| setup.root.clone());
-    command
-        .current_dir(&root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let (mut child, group) = crate::process::group::spawn(command)?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(status.success());
-        }
-        if Instant::now() >= deadline {
-            group.kill()?;
-            child.wait()?;
-            return Ok(false);
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
+    Ok(run_probe(command, setup, 0, 0)?.0)
 }
 
 /// Removes temporary boundary-probe files when the probe exits or fails.
@@ -778,19 +727,31 @@ fn codex_policy_boundary_probe(
     Ok(probe)
 }
 
-/// Runs `command` under a 15-second deadline and returns `(success, stdout_prefix)`.
-fn run_bounded_stdout(command: &mut Command, setup: &Setup) -> Result<(bool, String), Error> {
+/// Runs one host preflight, retaining only the requested prefixes in stdout/stderr order.
+fn run_probe(
+    command: &mut Command,
+    setup: &Setup,
+    stdout_limit: usize,
+    stderr_limit: usize,
+) -> Result<(bool, String), Error> {
+    use crate::process::bounded::{self, BoundedOutput};
     let root = setup
         .root
         .canonicalize()
         .unwrap_or_else(|_| setup.root.clone());
-    command.current_dir(&root);
-    match crate::process::bounded::run(command, Duration::from_secs(15), 512, 0)? {
-        crate::process::bounded::BoundedOutput::Exited { status, stdout, .. } => Ok((
-            status.success(),
-            String::from_utf8_lossy(&stdout).into_owned(),
-        )),
-        crate::process::bounded::BoundedOutput::TimedOut => Ok((false, String::new())),
+    command.current_dir(root);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    match bounded::probe(command, deadline, stdout_limit, stderr_limit)? {
+        BoundedOutput::Exited {
+            status,
+            stdout,
+            stderr,
+        } => {
+            let mut text = String::from_utf8_lossy(&stdout).into_owned();
+            text.push_str(&String::from_utf8_lossy(&stderr));
+            Ok((status.success(), text))
+        }
+        BoundedOutput::TimedOut { .. } => Ok((false, String::new())),
     }
 }
 
@@ -818,7 +779,7 @@ fn probe_codex_policy_boundary(setup: &Setup) -> Result<(), Error> {
     drop(file);
 
     let mut command = codex_policy_boundary_probe(setup, &create_target, &probe_file, &nonce)?;
-    let (ok, stdout) = run_bounded_stdout(&mut command, setup)?;
+    let (ok, stdout) = run_probe(&mut command, setup, 512, 0)?;
     let expected = format!("langspan-policy-denied:{nonce}");
     let confirmed = ok && stdout.lines().any(|line| line.trim() == expected);
     let created_absent = matches!(
@@ -886,6 +847,23 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn completed_dispatch_probe_can_leave_a_helper_holding_stdout() {
+        let dir = std::env::temp_dir();
+        let setup = setup_for(
+            dir.clone(),
+            dir,
+            Host::Codex.models(Some("test".into()), None).unwrap(),
+        );
+        let mut probe = Command::new("/bin/sh");
+        probe.args(["-c", "sleep 30 & echo $!"]);
+        let (success, output) = run_probe(&mut probe, &setup, 512, 0).unwrap();
+        assert!(success, "the probe exited zero and wrote its reply");
+        let pid = rustix::process::Pid::from_raw(output.trim().parse().unwrap()).unwrap();
+        rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
     }
 
     #[cfg(unix)]
