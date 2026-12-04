@@ -14,7 +14,10 @@ Read the landing result to confirm what reached the remote.
 With `"promote": true` in `land.json`, the landing starts a background
 follower and prints its log path. The log ends with the follower's JSON,
 whose `stopped` gives the reason it stopped and `next` the next step. Your next
-landing starts the follower again.
+landing starts the follower again. The follower merges the default branch
+back after each promotion. To do that by hand, run
+`langspan ship BRANCH --sync`; never merge it into the integration branch
+with plain Git, which can bring back content the branch removed.
 
 ## Land named branches on an explicit target
 

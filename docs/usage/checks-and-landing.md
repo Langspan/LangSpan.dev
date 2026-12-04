@@ -400,7 +400,10 @@ nothing when the default branch already has every change.
 Before opening a pull request and after a successful merge, `promote` checks
 whether the integration branch contains the current default branch. If it
 doesn't, it takes the push turn and merges the two committed heads. This brings
-release changes such as the changelog back to the integration branch. In a
+release changes such as the changelog back to the integration branch. When the
+default branch has a squash promotion the integration branch lacks, the merge
+counts from the integration branch's commit that promotion carried, so content
+the integration branch removed since isn't brought back. In a
 content or change-versus-delete conflict, the integration branch's version
 wins. A rename conflict that Git cannot settle leaves both branches alone.
 The command reports the paths for review. A busy turn or a red promotion line

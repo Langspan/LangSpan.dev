@@ -220,7 +220,7 @@ pub fn catch_up(
         tree_of(root, &theirs, deadline)?
     } else {
         let merged = if prefer.upstream {
-            super::side_wins(root, &head, &theirs, super::Wins::Theirs, deadline)?
+            super::side_wins(root, &head, &theirs, None, super::Wins::Theirs, deadline)?
         } else {
             merge_tree(root, &head, &theirs, None, deadline)?
         };

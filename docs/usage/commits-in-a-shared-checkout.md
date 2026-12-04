@@ -273,6 +273,13 @@ pushes the merge as a fast-forward, or says the branch already contains it. On
 a conflict it pushes nothing and lists the paths; fix them in the checkout and
 ship a commit instead.
 
+On the integration branch `.langspan/land.json` names, after a squash
+promotion the branch doesn't have yet, it counts the merge from the branch's
+commit that promotion carried, read from GitHub through `gh`, and says so.
+Files the branch changed again since then don't conflict, and what it
+removed stays removed. Without `gh`, or when that commit can't be found, it
+merges as Git would.
+
 ### JSON
 
 | Field | Holds |

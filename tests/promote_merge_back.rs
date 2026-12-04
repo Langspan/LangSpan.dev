@@ -354,3 +354,39 @@ fn a_conflicting_snapshot_is_replaced_after_main_is_merged_back() {
         tip
     );
 }
+
+#[test]
+fn a_merge_back_after_a_squash_promotion_does_not_bring_back_what_trunk_removed_issue_1192() {
+    let w = World::new(false);
+    let work = w.base.join("work");
+    let commit = |message: &str| {
+        git(&work, &["add", "-A"]);
+        git(&work, &["commit", "-q", "-m", message]);
+        git(&work, &["rev-parse", "HEAD"]).trim().to_owned()
+    };
+    git(&work, &["checkout", "-q", "main"]);
+    fs::write(work.join("notes.md"), "keep\n").unwrap();
+    commit("docs: notes");
+    git(&work, &["push", "-q", "origin", "main"]);
+    let (code, said) = w.promote(&[]);
+    assert_eq!(said["merged_back"]["result"], "merged", "{code} {said}");
+    git(&work, &["fetch", "-q", "origin"]);
+    git(&work, &["checkout", "-q", "-B", "trunk", "origin/trunk"]);
+    fs::write(work.join("notes.md"), "keep\nparagraph\n").unwrap();
+    let promoted = commit("docs: promoted");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    git(&work, &["checkout", "-q", "-B", "main", "origin/main"]);
+    git(&work, &["merge", "-q", "--squash", "origin/trunk"]);
+    let squash = commit("docs: land 1 change(s) from trunk (#7)");
+    git(&work, &["push", "-q", "origin", "main"]);
+    git(&work, &["checkout", "-q", "trunk"]);
+    fs::write(work.join("notes.md"), "keep\n").unwrap();
+    commit("docs: drop the paragraph");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let merged = json!([{"headRefOid": promoted, "headRefName": "trunk", "isCrossRepository": false,
+        "mergedAt": "2026-12-04T15:30:26Z", "mergeCommit": {"oid": squash}}]);
+    fs::write(w.base.join("bin/merged.json"), merged.to_string()).unwrap();
+    let (code, said) = w.promote(&[]);
+    assert_eq!(said["merged_back"]["result"], "merged", "{code} {said}");
+    assert_eq!(w.hub(&["show", "trunk:notes.md"]), "keep");
+}

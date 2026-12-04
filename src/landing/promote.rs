@@ -36,6 +36,9 @@ mod diagnostic;
 mod merge_back_gate;
 mod reconcile;
 pub(super) mod repair;
+mod squash_base;
+
+pub use squash_base::integration_branch_sync_base;
 
 use super::gate;
 use crate::{
@@ -62,6 +65,7 @@ const MAX_FIXES: usize = 100;
 /// The most recent pull requests merged into the default branch read for
 /// the heads they took.
 const MERGED_READ: &str = "100";
+const MERGED_FIELDS: &str = "headRefName,headRefOid,isCrossRepository,mergedAt,mergeCommit";
 /// How long merging the default branch back waits for the push turn; the
 /// next run tries again.
 const MERGE_BACK_WAIT_S: u64 = 120;
@@ -943,6 +947,7 @@ fn merge_back(
     remote: &str,
     onto: &str,
     into: &str,
+    github: (&Path, &str),
 ) -> Option<MergedBack> {
     let not_now = |reason: String| Some(MergedBack::NotNow { reason });
     let deadline = Instant::now() + BUDGET;
@@ -1013,7 +1018,11 @@ fn merge_back(
             if let Some(red) = stopped(&tip, deadline)? {
                 return Ok(not_now(format!("the promotion line is stopped at {red}")));
             }
-            let tree = match integrate::side_wins(root, &tip, &main, Wins::Ours, deadline)? {
+            let base =
+                squash_base::from_github(root, github, (into, onto), (&tip, &main), deadline);
+            let merged =
+                integrate::side_wins(root, &tip, &main, base.as_deref(), Wins::Ours, deadline)?;
+            let tree = match merged {
                 Merge::Clean(tree) => tree,
                 Merge::Conflict { paths, .. } => {
                     return Ok(Some(MergedBack::Conflict { main, paths }));
@@ -1152,7 +1161,7 @@ pub fn promote(
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
     let (into, repository, gh) = destination(root, remote, onto, deadline)?;
     let merged_back = (!dry_run)
-        .then(|| merge_back(state_dir, root, remote, onto, &into))
+        .then(|| merge_back(state_dir, root, remote, onto, &into, (&gh, &repository)))
         .flatten();
     let deadline = Instant::now() + BUDGET;
     let tip = integrate::remote_tip(root, remote, onto, deadline)?;
@@ -1163,7 +1172,7 @@ pub fn promote(
         &into,
         "merged",
         None,
-        "headRefName,headRefOid,isCrossRepository,mergedAt,mergeCommit",
+        MERGED_FIELDS,
         deadline,
     )?;
     let (head, branch, pushed, initial_repair) = match repair::resolve_candidate(
@@ -1428,8 +1437,15 @@ fn update_open(
         return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
     }
     // The promotion's squash commit, back on the integration branch.
-    let merged_back = merge_back(state_dir, root, remote, &promotion.onto, into)
-        .or_else(|| promotion.merged_back.clone());
+    let merged_back = merge_back(
+        state_dir,
+        root,
+        remote,
+        &promotion.onto,
+        into,
+        (gh, repository),
+    )
+    .or_else(|| promotion.merged_back.clone());
     Ok(Promotion {
         merged_back,
         ..done(Promoted::MergeRequested { url, checks })

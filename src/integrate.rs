@@ -633,6 +633,7 @@ pub(crate) fn side_wins(
     root: &Path,
     head: &str,
     theirs: &str,
+    base: Option<&str>,
     wins: Wins,
     deadline: Instant,
 ) -> Result<Merge, crate::Error> {
@@ -640,17 +641,17 @@ pub(crate) fn side_wins(
         Wins::Ours => ("ours", head),
         Wins::Theirs => ("theirs", theirs),
     };
-    let (tree, paths, kinds) = match raw_merge_tree(
-        root,
-        &["-X", opt],
-        [head, theirs],
-        SIDE_WINS_LISTING,
-        deadline,
-    )? {
-        Some(TreeMerge::Clean(tree)) => return Ok(Merge::Clean(tree)),
-        Some(TreeMerge::Conflict(t, p, k)) => (t, p, k),
-        None => return Err(format!("Git could not combine {theirs}; nothing was changed").into()),
-    };
+    let base = base.map(|base| format!("--merge-base={base}"));
+    let mut extra = vec!["-X", opt];
+    extra.extend(base.as_deref());
+    let (tree, paths, kinds) =
+        match raw_merge_tree(root, &extra, [head, theirs], SIDE_WINS_LISTING, deadline)? {
+            Some(TreeMerge::Clean(tree)) => return Ok(Merge::Clean(tree)),
+            Some(TreeMerge::Conflict(t, p, k)) => (t, p, k),
+            None => {
+                return Err(format!("Git could not combine {theirs}; nothing was changed").into());
+            }
+        };
     let settled = |path: &String| {
         kinds
             .get(path)

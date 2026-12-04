@@ -185,7 +185,7 @@ pub(crate) fn follow_with(
 
 /// Start a follower for the checkout at `root` in the background, its output
 /// in the returned log. It outlives the landing that started it.
-pub fn start(state_dir: &Path, root: &Path) -> Result<PathBuf, crate::Error> {
+pub(crate) fn start(state_dir: &Path, root: &Path) -> Result<PathBuf, crate::Error> {
     let dir = directory(state_dir, root);
     local::private_directory(&dir)?;
     let log = dir.join("follow.log");
