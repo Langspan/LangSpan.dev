@@ -196,6 +196,15 @@ on unchanged code; the check still failed.` when that is so, and lists at most
 480 bytes of names, counting the rest. A flaky failure never counts as a pass,
 and `land` never accepts a failed record because its failures are flaky.
 
+**Amended 4 December 2026.** A flip explains a failed record. Keep its first
+result. Under D5 only a named, base-owned quarantine can make a selected failure
+advisory in Tier 1. It expires when the issue closes or after 14 days, whichever
+comes first. Tier 2 runs the test and reports its result. The source index can
+trigger a wider local check. The landing selector uses changed paths. Revisit if a
+flip label alone changes the landing verdict.
+[ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+[ADR 0061](0061-land-gate-matches-ci-full-lane.md)
+
 **Reading and forgetting.** `langspan check flaky WORKSPACE [--name NAME]
 [--json]` and the read-only MCP tool `langspan_flaky_tests` list the tests
 known to flip, newest flip first, at most 100: test, check name, runs, flips

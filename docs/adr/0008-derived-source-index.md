@@ -881,6 +881,13 @@ checkout, `graph import --apply`, retried until the first scan was in,
 finished 0.9 s after registration in each run, with 4,050 of 4,050 files
 current: 3,850 loaded, and 200 kept that the first pass had already parsed.
 
+**Amended 4 December 2026.** Use the source index to explain affected names and
+the dependencies it can miss. Under the adopted landing policy, paths and runtime
+file reads determine which tests run. A test can read documentation or start the
+binary without a symbol edge. Keep those tests covered through the read rules or
+the full fallback. Revisit graph-based selection when it demonstrates coverage of
+those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
+
 ## Consequences and limits
 
 - **Dependencies.** Tree-sitter and four grammars are compiled C, linked into

@@ -7,6 +7,11 @@ Take the next free number for a new record (`langspan reserve SESSION adr`,
 is listed below. A file whose title starts `# Moved:` only points to a
 record's new number and isn't listed.
 
+**Amended 4 December 2026.** Entries 0060 and 0061 name the current landing
+decisions. Keep earlier links and moved records when a decision changes. A
+dated amendment records what changed and when to revisit it. Update the index
+when a later decision supersedes an entry or a moved link breaks.
+
 - [ADR 0001](0001-local-coordination.md): First local coordination implementation
 - [ADR 0002](0002-claude-code-adapter.md): Claude Code hook adapter
 - [ADR 0003](0003-native-coordination-observation.md): Native coordination and local observations
@@ -62,8 +67,8 @@ record's new number and isn't listed.
 - [ADR 0057](0057-open-core-and-an-optional-team-layer.md): The open core, and room for an optional team layer
 - [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md): A release pull request carries its own fixtures
 - [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md): Dispatch agents from an issue queue
-- [ADR 0060](0060-land-throughput-under-a-fat-gate.md): Land throughput under a fat gate
-- [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Land-gate matches CI's full lane as CI runs it
+- [ADR 0060](0060-land-throughput-under-a-fat-gate.md): Queue ready landings and batch current waiters
+- [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Selected tests before `trunk` and the full suite before promotion
 - [ADR 0062](0062-codex-worker-commit-permission.md): Workspace permission for unattended Codex worker commits
 - [ADR 0063](0063-start-a-crew-from-langspan.md): Start a swarm of agents from LangSpan
 - [ADR 0064](0064-block-code-comments-in-favor-of-checks.md): Block code comments in favor of checks

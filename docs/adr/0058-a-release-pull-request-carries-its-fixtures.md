@@ -60,6 +60,15 @@ including the current version for them.**
   with no stores (a release pull request merged red) still gets them built
   from the tag, and `release-fixtures-pr` opens the pull request as before.
 
+**Amended 4 December 2026.** Keep the release app's version and fixtures on the
+release pull request. Its required `Linux` check must pass before merge. D4 keeps
+`Linux` required on promotion pull requests too. The after-merge comparison in
+#1188 concerns promotions only. Under the adopted landing policy, a merge-back
+that changes the `trunk` tree passes Tier 1 before push and receives Tier 2
+afterward. Revisit if release branch protection changes or a tag fails its fixture
+check after its pull request passed.
+[ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+
 ## Consequences
 
 - A release pull request is red from each time release-please rewrites it

@@ -8,15 +8,14 @@ Refs [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md),
 [#886](https://github.com/Langspan/LangSpan.dev/issues/886),
 [#887](https://github.com/Langspan/LangSpan.dev/issues/887) and
 [#1153](https://github.com/Langspan/LangSpan.dev/issues/1153). This plan
-describes planned work; nothing in it is built. Every number comes from this
+records the adopted design. Each implementation slice needs its own evidence. Every number comes from this
 repository's landings on the night of 3 to 4 December 2026 on the owner's
 machine, or from measurement builds made that morning. Section 9 says how to
 reproduce them.
 
 The owner asked how to get land, gate and push under a minute, then raised
 the goal to a 100-fold improvement in landing and delivery. This plan answers
-both. It keeps every guarantee it can and names each one that needs the
-owner's decision (D1, D2, D4 and D5, section 6).
+both. Section 6 records the owner's decisions of 4 December 2026.
 
 ## 1. The target
 
@@ -24,7 +23,7 @@ Each measure is per accepted change, from the commit's author time.
 
 | Measure | Tonight | 100× | This plan |
 | --- | --- | --- | --- |
-| Commit to `origin/trunk` | median 2.1 h, 90th percentile 6.6 h (65 commits, 3 landings) | 76 s | under 60 s for a landing that leaves `src/` alone; about 2 min for one that changes it (needs D1). Median about 1.5 min, about 85× |
+| Commit to `origin/trunk` | median 2.1 h, 90th percentile 6.6 h (65 commits, 3 landings) | 76 s | under 60 s for a landing that leaves `src/` alone; about 2 min for one that changes it (D1). Median about 1.5 min, about 85× |
 | Commit to `main` | 6.5 h for the 2 changes promoted; the other 63 still waited at 08:50 | about 4 min | about 20 to 30 min, about 15×. 4 min is not reachable on this machine with this suite (section 1.1) |
 | One gate run, good path | 17.4 min (landing B4, 47 commits) | 10 s | Tier 1 under 60 s or about 2 min, as above; the full run behind it about 8 to 10 min |
 | Gate runs per landing | 4.7 (14 runs for 3 landings) | 1 | about 1.2 (slices 1 to 3) |
@@ -52,7 +51,7 @@ promotion (D1). `main` still receives only a tree whose full suite passed.
   `Linux` check (15.5 min on #1149). Removing the 5 h 55 min merge wait and
   overlapping the two gives about 20 to 30 min. Getting under 5 min needs
   the suite's slow tests cut (539 tests of 5 s or more hold 78% of its
-  time), the full run spread over more machines, and D4.
+  time), the full run spread over more machines, and a change to D4.
 
 ## 2. Baseline
 
@@ -281,14 +280,14 @@ Runs on exactly the combined tree, under the push turn, before the push.
      run selects the `ci-fast` profile's tests (every unit test, both pure
      crates, wire formats, stored data, the CLI's golden output; 1,103 tests
      in 15 s per `.config/nextest.toml`) plus each binary named after a
-     changed module. Tier 2 runs the rest. This rule is the substance of D1.
+     changed module. Tier 2 runs the full suite. This rule is the substance of D1.
    - Anything else selects every test.
 4. **The per-file checks run on changed files only** where the check is per
    file: content check on changed Markdown and site files, fixed sleeps on
    changed tests, ratchets on changed sources. Format, clippy and doc stay
    whole-workspace but incremental.
 5. **What moves out of Tier 1:** `cargo audit` and `cargo deny` run when
-   `Cargo.lock` or `deny.toml` changes, and on a schedule for new advisories
+   `Cargo.lock` or `deny.toml` changes, and daily for new advisories
    (D2). The two-developer demonstration runs in Tier 2.
 
 ### 4.2 Tier 2: full verification, behind the push
@@ -360,8 +359,8 @@ bisection stay as they are.
 - Do not repeat on GitHub what the gate proved on this tree: the required
   `Linux` check is a different platform and stays; the `macOS` full lane on
   the promotion pull request repeats Tier 2's macOS run on the same tree and
-  is not required today. D4 asks whether a promotion may merge on Tier 2's
-  recorded result plus `Linux`, without waiting for anything else.
+  is not required today. D4 keeps `Linux` before merge. Record the wait and
+  the later Linux verdict for the observe-mode comparison in #1188.
 - A merge-back whose only differences from the verified `trunk` tree are the
   release commit's files runs Tier 1 with those paths, and Tier 2 behind it,
   instead of a full gate under the push turn.
@@ -374,7 +373,7 @@ bisection stay as they are.
 | `line-tables-only` debug information | measure (slice 3) | CI already uses it; not measured locally |
 | Fewer test binaries | do (slice 3) | 185 test crates rebuilt and relinked for a one-line `src/` change: 69% of the 232 s build |
 | Split the `langspan` library | measure (slice 8) | its incremental rebuild alone took 70 s for one line; under 60 s for a `src/` landing needs this |
-| Changed-path selection with Tier 2 behind | do (slice 6, D1) | the full suite cannot fit 60 s on this machine; Tier 1 runs a subset and Tier 2 the rest |
+| Changed-path selection with Tier 2 behind | do (slice 6, D1) | the full suite cannot fit 60 s on this machine; Tier 1 runs a subset and Tier 2 runs the full suite |
 | Symbol-level selection from LangSpan's graph | reject | tests drive the binary as a process; reachability through it is not in the graph, so the selection cannot be proven sound |
 | sccache | reject | it caches whole crates; the workspace crates change on every landing and incremental compilation cannot use it |
 | Reuse a nextest archive | reject | the gate already runs from build metadata in place; packing cost 20 min (ADR 0061) |
@@ -390,7 +389,7 @@ bisection stay as they are.
 | Turn, fetch, combine, update the stable worktree | 7 s | 4 s | reuse one worktree |
 | Content, fixed sleeps, ratchets on changed files | 3 s + overlapped | 2 s | changed files |
 | Frozen core decisions | 12 to 29 s | 3 s | shared target directory |
-| Format, policy, clippy (two passes), doc | about 100 s | 12 s | incremental on a stable path; policy on `Cargo.lock` changes (D2) |
+| Format, policy, clippy (two passes), doc | about 100 s | 12 s | incremental on a stable path; policy on either input change and daily (D2) |
 | Test build | 2.5 to 7 min | 10 s outside `src/`; about 90 s for a `src/` change | stable path, fewer binaries; library split for less |
 | Selected tests | 5 to 8.5 min | 15 s | selection; slow tests run in Tier 2 |
 | Push, close issues | under 15 s | 4 s | |
@@ -412,26 +411,31 @@ needs about 2 min until the library's own 70 s incremental rebuild shrinks
 - The gate is read from the integration branch, as #1153 decides; the
   selection rules and the quarantine file are read from the base, never from
   the commits being landed.
-- Strict failures: a failing selected test refuses the landing.
+- Strict failures: a selected failure outside the D5 quarantine refuses the landing.
 
-**Owner decisions:**
+**Owner decisions, 4 December 2026**
+
 - **D1. The full suite moves from before the push to `trunk` to before
   promotion to `main`.** `trunk` may briefly hold a tree whose full suite
   fails; Tier 2 finds it, stops the line and reverts the landing through the
-  gate. This changes ADR 0054's "Strict" rule and ADR 0061's "the gate runs
-  CI's full lane". Without D1, slices 1 to 4 bring a landing to about 5 to
-  8 min, not under one.
+  gate. Tier 1 checks the exact combined tree. Require full evidence for the
+  exact tree before opening or merging a promotion (#1184).
 - **D2. Advisories and dependency policy run on `Cargo.lock` or `deny.toml`
-  changes and on a schedule**, not on every landing. A new advisory then
-  shows within the schedule's period instead of at the next landing.
-- **D4. GitHub's required checks on a promotion.** Whether a promotion may
-  merge on Tier 2's recorded result for exactly its tree plus the `Linux`
-  check, without the second macOS run, or, for the 100× path, with `Linux`
-  moved after the merge (`main-red` reports it). That changes branch
-  protection, which only the owner changes.
+  changes and daily** (#1183). The daily run also covers days without a landing.
+- **D4. Keep GitHub's `Linux` check required before a promotion merges.**
+  Observe the after-merge alternative. For each eligible promotion record when
+  it could have merged without `Linux` and whether Linux later disagreed.
+  Revisit when the wait is material and Linux-only failures fit a budget the
+  owner sets for a narrow, reversible class of change. Two merge-group commits,
+  `4749e46` and `e391b19`, passed the macOS build and shards but failed Linux.
+  [Owner decision on #1188](https://github.com/Langspan/LangSpan.dev/issues/1188#issuecomment-7416155362)
 - **D5. Quarantine.** A test that is flaky under load stops blocking Tier 1
   for at most 14 days while its issue is open; Tier 2 still runs and reports
-  it.
+  it (#1184). An inherited failure outside quarantine still holds the push.
+  Use the exact base's full record for diagnosis (#1180).
+- **Base policy (#1153).** Read the gate script, delegated selection rules,
+  quarantine list and full verifier command from the fetched base. Apply them
+  to the combined tree. A new policy first governs the next landing.
 
 D3 in earlier drafts (automatic promotion) is not needed: the owner chose it
 already (`"promote": true`, `promote --follow` merges when checks pass).
