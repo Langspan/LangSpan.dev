@@ -321,7 +321,7 @@ fn lifecycle(
         }
         attach_wake(&step, &ids.session_id);
     }
-    let in_swarm = starting && super::swarm::attach(&step, source, &ids.session_id);
+    let (in_swarm, swarm_room) = super::swarm::attach(&step, starting, source, &ids.session_id);
     let mut prompt_text = None;
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
@@ -368,12 +368,6 @@ fn lifecycle(
     // for it: it is cut to fit, or left out.
     let mut away_note = String::new();
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
-    // A swarm member's brief comes first; the rest shares what is left.
-    let swarm_room = if in_swarm {
-        render::SWARM_BRIEF_ROOM
-    } else {
-        0
-    };
     let room = room.saturating_sub(id_room + swarm_room);
     let since_section = starting
         .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
@@ -523,16 +517,8 @@ fn lifecycle(
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = joined(since_section, context);
-    // The brief is fixed text around the roster's IDs: nothing a peer or
-    // the repository wrote is in it (ADR 0063 item 6).
-    let swarm_brief = (delivered.as_ref())
-        .and_then(|briefing| briefing.swarm.as_ref())
-        .filter(|_| in_swarm)
-        .map(|swarm| render::render_swarm_brief(swarm, &ids.session_id, &config.workspace_id));
-    let told_swarm = swarm_brief.is_some();
-    let context = joined(swarm_brief, context);
-    let briefed = context.is_some();
-    let context = joined(own_id, context);
+    let (context, briefed, told_swarm) =
+        super::swarm::open(own_id, context, in_swarm, &delivered, &ids, config);
     if let Some(delivered) = &delivered {
         session.forget_unplaced(
             wire_id("forget", &[source, &ids.operation_id]),
@@ -596,7 +582,7 @@ fn own_id_line(starting: bool, session_id: &str) -> (Option<String>, usize) {
 }
 
 /// `first`, a blank line and `rest`, of those that are there.
-fn joined(first: Option<String>, rest: Option<String>) -> Option<String> {
+pub(super) fn joined(first: Option<String>, rest: Option<String>) -> Option<String> {
     match (first, rest) {
         (Some(first), Some(rest)) => Some(format!("{first}\n\n{rest}")),
         (first, rest) => first.or(rest),

@@ -88,24 +88,49 @@ pub(crate) fn observe(
 
 /// At a session's start in a swarm pane, join the swarm the launcher
 /// reserved this session in. True when the coordinator accepted it, so the
-/// start briefing makes room for the brief. A session the swarm did not
-/// reserve, or a swarm that stopped, is refused and starts as any other.
+/// start briefing makes room for the brief, which comes first; the rest
+/// shares what is left. A session the swarm did not reserve, or a swarm that
+/// stopped, is refused and starts as any other.
 pub(crate) fn attach<T, E>(
     step: &impl Fn(&str, Command) -> Result<T, E>,
+    starting: bool,
     source: &str,
     session_id: &str,
-) -> bool {
-    let Some(swarm_id) = swarm_id().filter(|_| langspan_core::SWARM_HOSTS.contains(&source)) else {
-        return false;
-    };
-    step(
-        "swarm-attach",
-        Command::SwarmAttach {
-            swarm_id,
-            session_id: session_id.to_owned(),
-        },
-    )
-    .is_ok()
+) -> (bool, usize) {
+    let joined = starting
+        && swarm_id()
+            .filter(|_| langspan_core::SWARM_HOSTS.contains(&source))
+            .is_some_and(|swarm_id| {
+                let join = Command::SwarmAttach {
+                    swarm_id,
+                    session_id: session_id.to_owned(),
+                };
+                step("swarm-attach", join).is_ok()
+            });
+    (joined, if joined { render::SWARM_BRIEF_ROOM } else { 0 })
+}
+
+/// The start context: the session's own ID line, then a joined member's
+/// brief, then `context`. Also whether `context` or the brief had anything
+/// (the ID line alone is not a briefing) and whether the brief was placed.
+/// The brief is fixed text around the roster's IDs: nothing a peer or the
+/// repository wrote is in it (ADR 0063 item 6).
+pub(crate) fn open(
+    own_id: Option<String>,
+    context: Option<String>,
+    in_swarm: bool,
+    delivered: &Option<langspan_core::Briefing>,
+    ids: &Identities,
+    config: &Config,
+) -> (Option<String>, bool, bool) {
+    let brief = (delivered.as_ref())
+        .and_then(|briefing| briefing.swarm.as_ref())
+        .filter(|_| in_swarm)
+        .map(|swarm| render::render_swarm_brief(swarm, &ids.session_id, &config.workspace_id));
+    let told = brief.is_some();
+    let context = super::lifecycle::joined(brief, context);
+    let briefed = context.is_some();
+    (super::lifecycle::joined(own_id, context), briefed, told)
 }
 
 #[cfg(test)]
