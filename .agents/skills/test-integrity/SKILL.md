@@ -14,7 +14,8 @@ green.
 From the [catalog](../../../docs/engineering/catalog.md): VER-001 Vacuous
 truth, VER-002 Independent test oracle, VER-006 Mutation testing, VER-007
 Test integrity, VER-008 Oracle independence, VER-011 Protected acceptance
-criteria and REV-005 Evidence-bound verification.
+criteria, REV-005 Evidence-bound verification and ORG-011 Executable
+knowledge.
 
 To decide whether a rule or skill itself still helps, see
 [test guidance by ablation](references/guidance-ablation.md).
@@ -56,6 +57,9 @@ To decide whether a rule or skill itself still helps, see
 - `python3 -I -B scripts/test-integrity.py diff [--base REV]`.
 - `cargo mutants`, if installed, or a hand-made mutation in a scratch copy.
 - `gh run view RUN --log` for a CI run's shard summaries.
+- The [feature map](../../../docs/feature-map.md): each feature's shared name,
+  where a user meets it, and the command or browser check that shows it
+  working.
 
 ## Examples
 

@@ -310,6 +310,191 @@ fn the_command_reference_names_every_command() {
     );
 }
 
+/// The strings of `const NAME: [&str; N] = [ ... ];` in `source`, as
+/// `SECTIONS` in `src/cli/live.rs` declares the terminal Live sections.
+fn string_array(source: &str, name: &str) -> Vec<String> {
+    let start = source
+        .find(&format!("const {name}:"))
+        .unwrap_or_else(|| panic!("no `const {name}` array"));
+    let body = &source[start..];
+    let end = body.find("\n];").expect("the array ends with `];`");
+    body[..end]
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.trim().strip_prefix('"')?.split('"').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The names of the dashboard's view buttons, `id="view-..."` in
+/// `src/dashboard.html`.
+fn dashboard_views(page: &str) -> Vec<String> {
+    page.lines()
+        .filter(|line| line.contains("<button") && line.contains("id=\"view-"))
+        .filter_map(|line| {
+            let label = line.split('>').nth(1)?;
+            Some(label.split('<').next()?.trim().to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn the_feature_map_readers_find_sections_and_views() {
+    let source = "const SECTIONS: [&str; 2] = [\n    \"Overview\",\n    \"Active holds\",\n];";
+    assert_eq!(string_array(source, "SECTIONS"), ["Overview", "Active holds"]);
+    let page = "<div class=\"views\">\n    <button class=\"button\" type=\"button\" id=\"view-live\" aria-pressed=\"true\">Live</button>\n    <button type=\"button\" id=\"token-save\">Connect</button>\n    <button class=\"button\" type=\"button\" id=\"view-replay\" hidden>Replay</button>\n</div>";
+    assert_eq!(dashboard_views(page), ["Live", "Replay"]);
+}
+
+const FEATURE_MAP: &str = "docs/feature-map.json";
+const STATUSES: &[&str] = &["released", "on trunk", "proposed"];
+
+fn feature_map() -> serde_json::Value {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let text = fs::read_to_string(root.join(FEATURE_MAP))
+        .unwrap_or_else(|error| panic!("{FEATURE_MAP}: {error}; the feature map is required"));
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{FEATURE_MAP}: {error}"))
+}
+
+/// Each feature of the map, with the name of its area.
+fn features(map: &serde_json::Value) -> Vec<(String, serde_json::Value)> {
+    let areas = map["areas"].as_array().expect("the map has an `areas` list");
+    areas
+        .iter()
+        .flat_map(|area| {
+            let name = area["name"].as_str().expect("each area has a `name`");
+            let list = area["features"].as_array().expect("each area has `features`");
+            list.iter().map(move |feature| (name.to_owned(), feature.clone()))
+        })
+        .collect()
+}
+
+fn strings(feature: &serde_json::Value, field: &str) -> Vec<String> {
+    feature[field]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .map(|item| item.as_str().expect("a list of strings").to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What `field` names across the map, against what the product has: the
+/// names missing from the map and the names the product doesn't have.
+fn held_to(
+    map: &serde_json::Value,
+    field: &str,
+    product: &BTreeSet<String>,
+) -> (Vec<String>, Vec<String>) {
+    let named: BTreeSet<String> = features(map)
+        .iter()
+        .flat_map(|(_, feature)| strings(feature, field))
+        .collect();
+    (
+        product.difference(&named).cloned().collect(),
+        named.difference(product).cloned().collect(),
+    )
+}
+
+#[test]
+fn the_feature_map_names_every_command_and_view() {
+    // The feature map is the shared vocabulary of what a user can do: a
+    // command or a screen it leaves out has no name an agent and a person
+    // agree on, so a new one fails here until it has a place.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let map = feature_map();
+    let table = fs::read_to_string(root.join("src/cli/run/option_table.rs")).unwrap();
+    let commands: BTreeSet<String> = command_forms(&table)
+        .iter()
+        .filter_map(|form| form.split_whitespace().next().map(str::to_owned))
+        .collect();
+    let live = fs::read_to_string(root.join("src/cli/live.rs")).unwrap();
+    let sections: BTreeSet<String> = string_array(&live, "SECTIONS").into_iter().collect();
+    let page = fs::read_to_string(root.join("src/dashboard.html")).unwrap();
+    let views: BTreeSet<String> = dashboard_views(&page).into_iter().collect();
+    assert!(commands.len() > 50, "read only {} commands", commands.len());
+    assert!(sections.len() >= 9, "read only {} Live sections", sections.len());
+    assert!(views.len() >= 4, "read only {} dashboard views", views.len());
+
+    let mut problems = Vec::new();
+    for (field, what, product, source) in [
+        ("commands", "command", &commands, "src/cli/run/option_table.rs"),
+        ("live_sections", "terminal Live section", &sections, "src/cli/live.rs SECTIONS"),
+        ("dashboard_views", "dashboard view", &views, "src/dashboard.html"),
+    ] {
+        let (missing, unknown) = held_to(&map, field, product);
+        for name in missing {
+            problems.push(format!(
+                "the {what} {name:?} has no feature: add it to the \"{field}\" of the \
+                 feature in {FEATURE_MAP} a user would look for it under, then run \
+                 `python3 scripts/gen-docs.py`"
+            ));
+        }
+        for name in unknown {
+            problems.push(format!(
+                "{FEATURE_MAP} names the {what} {name:?}, which {source} doesn't have: \
+                 remove it or correct its name"
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn every_feature_names_a_status_and_paths_that_exist() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let map = feature_map();
+    let all = features(&map);
+    assert!(all.len() > 20, "read only {} features", all.len());
+    let mut problems = Vec::new();
+    let mut ids = BTreeSet::new();
+    for (area, feature) in &all {
+        let id = feature["id"].as_str().unwrap_or("").to_owned();
+        let at = format!("{FEATURE_MAP}: {area} › {id:?}");
+        if id.is_empty() || !ids.insert(id.clone()) {
+            problems.push(format!("{at}: give each feature a unique, non-empty \"id\""));
+        }
+        for field in ["name", "summary"] {
+            if feature[field].as_str().is_none_or(str::is_empty) {
+                problems.push(format!("{at}: add its \"{field}\""));
+            }
+        }
+        let status = feature["status"].as_str().unwrap_or("");
+        if !STATUSES.contains(&status) {
+            problems.push(format!("{at}: \"status\" is {status:?}; use one of {STATUSES:?}"));
+        }
+        if status == "proposed" {
+            if feature["issue"].as_u64().is_none() {
+                problems.push(format!("{at}: a proposed feature names its roadmap \"issue\" number"));
+            }
+        } else {
+            for field in ["where", "modules", "docs", "tests"] {
+                if strings(feature, field).is_empty() {
+                    problems.push(format!("{at}: a built feature lists its \"{field}\""));
+                }
+            }
+            if feature["verify"].as_str().is_none_or(str::is_empty) {
+                problems.push(format!(
+                    "{at}: add \"verify\", the command or browser check that shows it working"
+                ));
+            }
+        }
+        for field in ["modules", "docs", "tests"] {
+            for path in strings(feature, field) {
+                let file = path.split('#').next().unwrap_or(&path);
+                if !root.join(file).exists() {
+                    problems.push(format!(
+                        "{at}: \"{field}\" names {path}, which doesn't exist; correct the path \
+                         or remove it"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
         // -I: ignore the environment and the user's site packages; -B: write

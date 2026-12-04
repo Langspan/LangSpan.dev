@@ -48,6 +48,9 @@ website repository's own instructions and checks.
 - A browser's device emulation and a real phone; the browser's performance
   panel for frame and input timing.
 - The reduced-motion setting of the operating system.
+- The [feature map](../../../docs/feature-map.md): each feature's shared name,
+  where a user meets it, and the command or browser check that shows it
+  working.
 
 For a live comparison, use the [worked interaction review](references/comparing-interactions.md).
 For anything that plays on its own, write the brief, the clock and the
