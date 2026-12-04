@@ -38,6 +38,15 @@ in this repository, tests included. Fixtures, fuzz corpora, vendored code
 and `docs/evidence/` are outside it. A string that a program prints, such as
 a script's usage text, is output, not a comment.
 
+**Amended 4 December 2026.** We considered the transcript suggestion to keep
+line-specific knowledge in a comment beside the code. The owner rejected that
+exception. An ordinary comment can go stale while the build stays green, and
+the next agent can copy the workaround it describes. Express the fact in a name or
+type, or add a test or a diagnostic that fails when the assumption breaks. If
+cleanup loses information these forms cannot carry, record the case for the
+existing revisit criteria.
+[Transcript source](https://www.tiktok.com/@thehypekevin/video/7705087504239627528)
+
 ### The allowlist
 
 A check can recognize each of these from the text alone:

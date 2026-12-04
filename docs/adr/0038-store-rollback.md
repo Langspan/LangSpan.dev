@@ -80,6 +80,13 @@ What a build promises to builds before and after it.
   version, an event kind or a stored field, or the schema marker says so in
   its notes, since each limits which earlier build can read what it writes.
 
+**Amended 4 December 2026.** Compare release fixtures with the preceding release.
+When the stored schema, wire version or fields, event kinds or capabilities
+change, name the compatibility impact in the release notes. A reviewer checks what
+the change means for older builds. Revisit if an earlier binary refuses a store
+for a reason the notes omitted.
+[ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
+
 ## Consequences
 
 - Rolling back is safe to try: the earlier build either opens the store or

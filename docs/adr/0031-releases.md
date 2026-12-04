@@ -4,6 +4,14 @@
 repository; it takes effect only in the public repository
 `Langspan/LangSpan.dev`. No release has been made yet.
 
+**Amended 4 December 2026.** The first release has shipped. After publishing,
+verify the downloaded archives and run the demonstration. Track failures on
+released user journeys separately, with the release, observed failure and repair
+pull request. Revisit if a verified artifact fails a mapped journey or the project
+publishes a crate. [Releases](../feature-map.md#releases)
+[Install a release](../feature-map.md#install-a-release)
+[Post-release checks](../engineering-standard.md#organic-engineering)
+
 ## Context
 
 LangSpan has been a source build. Publishing binaries makes three things
