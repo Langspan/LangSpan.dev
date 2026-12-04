@@ -1,0 +1,303 @@
+#![cfg(unix)]
+//! The swarm's control pane in real tmux (ADR 0063 item 10, slice 2 P8):
+//! `langspan swarm view` runs in the control pane of a swarm started with a
+//! real coordinator and a fake `claude`. A member waiting on a permission
+//! prompt is named in the window's title and name, the jump key moves
+//! focus to its pane, and Enter moves focus to the selected member's pane.
+//!
+//! tmux runs with `TMUX_TMPDIR` in the test's own directory and `TMUX`
+//! unset; dropping the fixture kills the private server.
+
+mod support;
+
+use langspan::{
+    protocol::Request,
+    swarm::{self, Env, StartRequest},
+    tmux::{TmuxEnv, parse_version, private_socket_name},
+};
+use langspan_core::{Command, Outcome, SwarmMemberState, WaitKind};
+use serde_json::Value;
+use std::{
+    ffi::OsString,
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command as Process, Stdio},
+    time::Duration,
+};
+
+/// tmux 3.2 or later; skipped without it unless `LANGSPAN_REQUIRE_TOOLS=1`.
+fn require_tmux() -> bool {
+    let found = Process::new("tmux")
+        .arg("-V")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| parse_version(&String::from_utf8_lossy(&out.stdout)).ok())
+        .is_some_and(|v| v.is_supported());
+    if !found {
+        assert!(
+            std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none_or(|v| v != "1"),
+            "LANGSPAN_REQUIRE_TOOLS=1 needs tmux 3.2 or later"
+        );
+        eprintln!("skipped: tmux 3.2 or later is not available");
+    }
+    found
+}
+
+struct Fixture {
+    base: PathBuf,
+    daemon: Option<support::Owned>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        // macOS limits a socket path to 104 bytes; tmux's lives under TMUX_TMPDIR.
+        let tmp = if cfg!(target_os = "macos") {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        };
+        let base = fs::canonicalize(tmp)
+            .unwrap()
+            .join(format!("lsc-{}", std::process::id()));
+        support::private_dir(&base);
+        for dir in ["home", "bin", "tools", "t"] {
+            fs::create_dir(base.join(dir)).unwrap();
+        }
+        let tmux =
+            langspan::tmux::resolve_program("tmux", std::env::var_os("PATH").as_deref()).unwrap();
+        std::os::unix::fs::symlink(tmux, base.join("tools/tmux")).unwrap();
+        let mut fixture = Self { base, daemon: None };
+        let root = fixture.root();
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("README.md"), "demo\n").unwrap();
+        support::git_fixed_date(&root, &["init", "--quiet", "-b", "main"]);
+        support::git_fixed_date(&root, &["add", "."]);
+        support::git_fixed_date(&root, &["commit", "--quiet", "-m", "init"]);
+        let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut daemon, &fixture.home())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["daemon", "--state-dir"])
+            .arg(fixture.state())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut daemon = support::Owned::spawn(&mut daemon);
+        support::daemon_started(&fixture.state(), &mut daemon);
+        fixture.daemon = Some(daemon);
+        fixture
+    }
+    fn root(&self) -> PathBuf {
+        self.base.join("work")
+    }
+    fn state(&self) -> PathBuf {
+        self.base.join("state")
+    }
+    fn home(&self) -> PathBuf {
+        self.base.join("home")
+    }
+    fn path(&self) -> OsString {
+        let mut dirs = vec![self.base.join("bin"), self.base.join("tools")];
+        dirs.extend(std::env::split_paths(&support::path_without_agents()));
+        std::env::join_paths(dirs).unwrap()
+    }
+    fn env(&self) -> Env {
+        Env {
+            tmux: TmuxEnv {
+                tmux: None,
+                tmux_pane: None,
+                tmux_tmpdir: Some(self.base.join("t")),
+                home: Some(self.home()),
+                path: Some(self.path()),
+            },
+            swarm: None,
+            home: Some(self.home()),
+        }
+    }
+
+    /// Claude Code's user-level hooks for this state directory, and a fake
+    /// `claude` that sends the recorded SessionStart through them, then the
+    /// recorded PermissionRequest through the swarm's settings file on a
+    /// `permission` line.
+    fn install(&self) {
+        fs::write(self.home().join(".claude.json"), "{}").unwrap();
+        let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let output = support::in_home(&mut install, &self.home())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(self.state())
+            .args(["install", "--hosts", "claude-code", "--apply", "--home"])
+            .arg(self.home())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let settings: Value =
+            serde_json::from_slice(&fs::read(self.home().join(".claude/settings.json")).unwrap())
+                .unwrap();
+        let start = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        fs::write(self.base.join("session-start.cmd"), start).unwrap();
+        for (name, recorded) in [
+            ("session-start", "session-start"),
+            ("permission", "permission-request-bash"),
+        ] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("fixtures/claude-code-2.1.336-swarm")
+                .join(format!("{recorded}.json"));
+            let mut body: Value = serde_json::from_str(
+                &fs::read_to_string(path)
+                    .unwrap()
+                    .replace("/work/demo", self.root().to_str().unwrap()),
+            )
+            .unwrap();
+            body["session_id"] = "@SESSION@".into();
+            fs::write(self.base.join(format!("{name}.json")), body.to_string()).unwrap();
+        }
+        let base = self.base.to_str().unwrap();
+        let script = format!(
+            r#"#!/bin/sh
+session=""
+settings=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --session-id) session="$2"; shift ;;
+    --settings) settings="$2"; shift ;;
+  esac
+  shift
+done
+send() {{
+  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= sh -c "$2" >> "{base}/hooks.log" 2>&1
+}}
+send session-start "$(cat "{base}/session-start.cmd")"
+while read -r line; do
+  case "$line" in
+    permission) send permission "$(cat "{base}/permission.cmd")" ;;
+  esac
+done
+"#
+        );
+        let path = self.base.join("bin/claude");
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn tmux(&self, args: &[&str]) -> String {
+        let out = Process::new("tmux")
+            .args(["-L", &private_socket_name(&self.state())])
+            .args(args)
+            .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
+            .env("TMUX_TMPDIR", self.base.join("t"))
+            .env("HOME", self.home())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "tmux {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
+    }
+
+    fn swarm(&self) -> Option<langspan_core::Swarm> {
+        let request = Request::new("dashboard", Command::Dashboard);
+        match langspan::client::call(&self.state(), &request)
+            .unwrap()
+            .outcome
+        {
+            Outcome::Dashboard { dashboard } => {
+                dashboard.swarms.into_iter().next().map(|v| v.swarm)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = Process::new("tmux")
+            .args(["-L", &private_socket_name(&self.state()), "kill-server"])
+            .env("TMUX_TMPDIR", self.base.join("t"))
+            .env_remove("TMUX")
+            .output();
+        if let Some(mut daemon) = self.daemon.take() {
+            daemon.stop();
+        }
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+#[test]
+fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture.install();
+    let workspace = langspan::hook::user_workspace_id(&fixture.root());
+    let launched = swarm::start_with(
+        &StartRequest {
+            state_dir: &fixture.state(),
+            workspace_id: &workspace,
+            root: &fixture.root(),
+            exe: Path::new(env!("CARGO_BIN_EXE_langspan")),
+            lead: "claude-code",
+            with: &["claude-code".into()],
+            size: (160, 48),
+        },
+        &fixture.env(),
+    )
+    .unwrap();
+    support::wait_until("both members join", Duration::from_secs(10), || {
+        fixture.swarm().is_some_and(|s| {
+            s.members
+                .iter()
+                .all(|m| m.state == SwarmMemberState::Joined)
+        })
+    });
+    // The command the swarm's settings file runs for a permission dialog.
+    let settings: Value = serde_json::from_slice(&fs::read(&launched.settings).unwrap()).unwrap();
+    fs::write(
+        fixture.base.join("permission.cmd"),
+        settings["hooks"]["PermissionRequest"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let window = &launched.window_id;
+    let active = || fixture.tmux(&["display-message", "-p", "-t", window, "#{pane_id}"]);
+    let title = || fixture.tmux(&["display-message", "-p", "-t", window, "#{@langspan_title}"]);
+    let name = || fixture.tmux(&["display-message", "-p", "-t", window, "#{window_name}"]);
+
+    // The second member asks for a permission.
+    let worker = &launched.members[1];
+    fixture.tmux(&["send-keys", "-t", &worker.pane_id, "permission", "Enter"]);
+    support::wait_until("the worker waits", Duration::from_secs(10), || {
+        fixture.swarm().is_some_and(|s| {
+            s.members[1]
+                .waiting
+                .is_some_and(|w| w.kind == WaitKind::Permission)
+        })
+    });
+    support::wait_until("the title names it", Duration::from_secs(10), || {
+        title().contains("⚑ claude-2 waiting: permission prompt")
+    });
+    assert_eq!(name(), "LangSpan ⚑ claude-2");
+
+    // From the control pane, the jump key reaches the waiting pane.
+    fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
+    assert_eq!(active(), launched.control_pane);
+    fixture.tmux(&["send-keys", "-t", &launched.control_pane, "w"]);
+    support::wait_until(
+        "w focuses the waiting pane",
+        Duration::from_secs(10),
+        || active() == worker.pane_id,
+    );
+
+    // Back in the control pane, Enter focuses the selected lane: the lead.
+    fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
+    fixture.tmux(&["send-keys", "-t", &launched.control_pane, "Enter"]);
+    support::wait_until("Enter focuses the lead", Duration::from_secs(10), || {
+        active() == launched.members[0].pane_id
+    });
+    let screen = fixture.tmux(&["capture-pane", "-p", "-t", &launched.control_pane]);
+    assert!(screen.contains("claude-1"), "{screen}");
+}

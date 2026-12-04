@@ -643,3 +643,373 @@ mod ember_poses {
         }
     }
 }
+
+/// The Swarm section as a control pane (ADR 0063 item 10), from swarms the
+/// real core decided: its ranking, keys, title and worst-case data.
+mod control_pane {
+    use super::*;
+    use crate::dashboard::terminal::{SwarmLane, SwarmLive, swarms};
+    use langspan_core::{Command, Outcome, State, SwarmMemberState, WaitKind, apply, decide};
+    use serde_json::{Value, json};
+    use swarm::Job;
+
+    /// A core state from wire commands, as the coordinator would decide them.
+    struct Core(State);
+
+    impl Core {
+        fn send(&mut self, command: Value, now: u64) -> Outcome {
+            let command: Command = serde_json::from_value(command).unwrap();
+            let decision = decide(&self.0, &command, "req", now);
+            for event in &decision.events {
+                apply(&mut self.0, event).unwrap();
+            }
+            decision.outcome
+        }
+
+        /// A swarm of `count` members in workspace `w`; the first `joined` join.
+        fn swarm(count: usize, joined: usize) -> Self {
+            let mut core = Self(State::default());
+            core.send(
+                json!({"op":"workspace_register","workspace_id":"w","root":"/work/w"}),
+                0,
+            );
+            let members: Vec<_> = (1..=count)
+                .map(|n| {
+                    json!({"name":format!("claude-{n}"),"host":"claude-code",
+                    "session_id":format!("claude-code.agent{n}"),"lead":n==1})
+                })
+                .collect();
+            core.send(
+                json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":members}),
+                1,
+            );
+            for n in 1..=count {
+                core.send(
+                    json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"started",
+                    "member":format!("claude-{n}"),"pane_id":format!("%{n}"),"pid":n}}),
+                    2,
+                );
+                if n <= joined {
+                    core.send(
+                        json!({"op":"session_register","workspace_id":"w",
+                        "session_id":format!("claude-code.agent{n}")}),
+                        3,
+                    );
+                    core.send(
+                        json!({"op":"swarm_attach","swarm_id":"s1",
+                        "session_id":format!("claude-code.agent{n}")}),
+                        4,
+                    );
+                }
+            }
+            core
+        }
+
+        fn wait(&mut self, n: usize, kind: &str, now: u64) {
+            self.send(
+                json!({"op":"observe_session_waiting",
+                "session_id":format!("claude-code.agent{n}"),"waiting":kind}),
+                now,
+            );
+        }
+
+        fn live(&mut self, now: u64) -> Live {
+            let Outcome::Dashboard { dashboard } = self.send(json!({"op":"dashboard"}), now) else {
+                panic!("expected a dashboard");
+            };
+            Live {
+                swarms: swarms(&dashboard, Some("s1")),
+                now_ms: now,
+                ..Live::default()
+            }
+        }
+    }
+
+    fn control(live: Live) -> View {
+        let mut view = View::default();
+        view.update(Ok(live));
+        view.switch(SWARM);
+        view
+    }
+
+    fn jobs(view: &mut View) -> Vec<Job> {
+        std::mem::take(&mut view.effects)
+            .into_iter()
+            .filter_map(|e| match e {
+                Effect::Pane(job) => Some(job),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn typed(view: &mut View, text: &str) {
+        for c in text.chars() {
+            press(view, KeyCode::Char(c));
+        }
+    }
+
+    #[test]
+    fn a_permission_prompt_outranks_an_idle_worker_and_the_jump_key_reaches_it() {
+        let mut core = Core::swarm(3, 3);
+        core.wait(2, "idle", 10);
+        core.wait(3, "permission", 20);
+        let mut view = control(core.live(30));
+        let text = screen(&mut view, 100, 16);
+        assert!(
+            text.contains("⚑ claude-3 is waiting on you: permission prompt"),
+            "{text}"
+        );
+        // Lead first, then as reserved; each lane's state in words.
+        let at = |name| text.find(name).unwrap();
+        assert!(at("claude-1  lead") < at("claude-2  agent"), "{text}");
+        assert!(text.contains("◇ idle at its input"), "{text}");
+        assert!(text.contains("⚑ waiting: permission prompt"), "{text}");
+        assert_eq!(
+            view.title(),
+            "LangSpan · ⚑ claude-3 waiting: permission prompt · 0 working"
+        );
+        press(&mut view, KeyCode::Char('w'));
+        assert_eq!(
+            jobs(&mut view),
+            [Job::Focus {
+                swarm_id: "s1".into(),
+                pane_id: "%3".into(),
+                name: "claude-3".into()
+            }]
+        );
+        // Enter focuses the selected member's pane: the lead.
+        press(&mut view, KeyCode::Enter);
+        assert!(matches!(&jobs(&mut view)[..], [Job::Focus { pane_id, .. }] if pane_id == "%1"));
+        // The permission answered, the idle worker is next.
+        core.send(json!({"op":"observe_session_waiting","session_id":"claude-code.agent3","waiting":null}), 40);
+        view.update(Ok(core.live(41)));
+        assert_eq!(
+            view.waiting_title(),
+            Some(("claude-2", "idle at its input"))
+        );
+    }
+
+    #[test]
+    fn a_member_that_has_not_joined_after_twenty_seconds_is_flagged_with_why() {
+        let mut core = Core::swarm(2, 1);
+        let mut view = control(core.live(10_000));
+        assert!(view.waiting().is_none());
+        assert!(screen(&mut view, 120, 16).contains("◌ starting"));
+        view.update(Ok(core.live(20_003)));
+        let text = screen(&mut view, 140, 16);
+        assert!(
+            text.contains(
+                "claude-2 hasn't joined; it may be asking you to trust this folder or to sign in."
+            ),
+            "{text}"
+        );
+        assert!(text.contains("⚑ hasn't joined"), "{text}");
+        assert_eq!(view.waiting_title(), Some(("claude-2", "not joined")));
+    }
+
+    #[test]
+    fn m_messages_one_member_or_all_and_x_stops_only_after_asking() {
+        let mut core = Core::swarm(3, 2);
+        let mut view = control(core.live(5));
+        press(&mut view, KeyCode::Down);
+        press(&mut view, KeyCode::Char('M'));
+        typed(&mut view, "use the new handler, q included");
+        assert!(
+            matches!(view.mode, Mode::Message(..)),
+            "q must type, not quit"
+        );
+        assert!(screen(&mut view, 100, 16).contains("To claude-2:"));
+        press(&mut view, KeyCode::Enter);
+        assert_eq!(
+            jobs(&mut view),
+            [Job::Message {
+                workspace_id: "w".into(),
+                to: vec![("claude-code.agent2".into(), "claude-2".into())],
+                text: "use the new handler, q included".into(),
+            }]
+        );
+        // Tab: every joined member; the one still starting is left out.
+        press(&mut view, KeyCode::Char('M'));
+        press(&mut view, KeyCode::Tab);
+        typed(&mut view, "rebase now");
+        press(&mut view, KeyCode::Enter);
+        let [Job::Message { to, .. }] = &jobs(&mut view)[..] else {
+            panic!("expected one message job");
+        };
+        assert_eq!(to.len(), 2);
+        // Esc cancels at once and sends nothing.
+        press(&mut view, KeyCode::Char('M'));
+        typed(&mut view, "never mind");
+        press(&mut view, KeyCode::Esc);
+        assert!(matches!(view.mode, Mode::Browse) && jobs(&mut view).is_empty());
+
+        press(&mut view, KeyCode::Char('X'));
+        assert!(screen(&mut view, 100, 16).contains("Stop the swarm and close its 3 agent panes?"));
+        press(&mut view, KeyCode::Esc);
+        assert!(jobs(&mut view).is_empty());
+        press(&mut view, KeyCode::Char('X'));
+        press(&mut view, KeyCode::Char('y'));
+        assert_eq!(
+            jobs(&mut view),
+            [Job::Stop {
+                workspace_id: "w".into(),
+                swarm_id: "s1".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn escape_during_a_notice_acts_at_once() {
+        let mut core = Core::swarm(1, 1);
+        let mut view = control(core.live(5));
+        press(&mut view, KeyCode::Char('w'));
+        assert!(!view.notices.is_empty());
+        press(&mut view, KeyCode::Char('M'));
+        press(&mut view, KeyCode::Esc);
+        assert!(matches!(view.mode, Mode::Browse));
+        press(&mut view, KeyCode::Esc);
+        assert!(view.notices.is_empty());
+    }
+
+    #[test]
+    fn without_animation_every_frame_is_still_and_waiting_stops_ember() {
+        let mut core = Core::swarm(2, 2);
+        let mut view = control(core.live(5));
+        view.animate = false;
+        let first = screen(&mut view, 120, 16);
+        assert!(first.contains("Working"), "{first}");
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_millis(60));
+            assert_eq!(screen(&mut view, 120, 16), first);
+        }
+        core.wait(2, "question", 6);
+        view.update(Ok(core.live(7)));
+        view.animate = true;
+        let waiting = screen(&mut view, 120, 16);
+        assert!(waiting.contains("Waiting on you"), "{waiting}");
+        assert_eq!(screen(&mut view, 120, 16), waiting);
+    }
+
+    fn lane(n: usize, name: String, wait: Option<WaitKind>) -> SwarmLane {
+        SwarmLane {
+            name,
+            session_id: format!("claude-code.agent{n}"),
+            lead: n == 1,
+            state: SwarmMemberState::Joined,
+            pane_id: Some(format!("%{n}")),
+            wait,
+            work: Some("Editing src/auth/session.ts".into()),
+        }
+    }
+
+    #[test]
+    fn the_worst_cases_stay_legible_in_words_and_ember_never_covers_a_lane() {
+        let long = "c".repeat(90);
+        let cases: Vec<(&str, Vec<SwarmLive>)> = vec![
+            ("no swarm", vec![]),
+            (
+                "no members",
+                vec![SwarmLive {
+                    swarm_id: "s1".into(),
+                    ..SwarmLive::default()
+                }],
+            ),
+            (
+                "one",
+                vec![SwarmLive {
+                    swarm_id: "s1".into(),
+                    members: vec![lane(1, "claude-1".into(), None)],
+                    ..SwarmLive::default()
+                }],
+            ),
+            (
+                "four, one long",
+                vec![SwarmLive {
+                    swarm_id: "s1".into(),
+                    members: (1..=4)
+                        .map(|n| {
+                            let name = if n == 4 {
+                                long.clone()
+                            } else {
+                                format!("claude-{n}")
+                            };
+                            lane(n, name, (n == 4).then_some(WaitKind::Permission))
+                        })
+                        .collect(),
+                    waiting: Some(3),
+                    ..SwarmLive::default()
+                }],
+            ),
+        ];
+        for (case, swarms) in cases {
+            for depth in [theme::Depth::None, theme::Depth::True] {
+                let mut view = View::new(Tones::new(depth, false), false);
+                view.update(Ok(Live {
+                    swarms: swarms.clone(),
+                    ..Live::default()
+                }));
+                view.switch(SWARM);
+                for (width, height) in [(40, 12), (80, 10), (140, 16)] {
+                    let text = screen(&mut view, width, height);
+                    let rows: Vec<String> = text
+                        .chars()
+                        .collect::<Vec<_>>()
+                        .chunks(usize::from(width))
+                        .map(|r| r.iter().collect())
+                        .collect();
+                    let said = format!("{case} {depth:?} {width}x{height}:\n{}", rows.join("\n"));
+                    match case {
+                        "no swarm" => assert!(text.contains("No swarm is running"), "{said}"),
+                        "no members" => assert!(text.contains("No members yet"), "{said}"),
+                        _ => assert!(text.contains("claude-1"), "{said}"),
+                    }
+                    if case == "four, one long" {
+                        // The flag and the state carry words, colour or not.
+                        assert!(text.contains("⚑ cccc"), "{said}");
+                        // Ten rows hold the flag and three lanes; the flag names
+                        // the fourth, and the selection keeps its place.
+                        if height > 10 {
+                            let word = if width >= 80 {
+                                "⚑ waiting: permission prompt"
+                            } else {
+                                "⚑ permission"
+                            };
+                            assert!(text.contains(word), "{said}");
+                            assert_eq!(text.matches("● working").count(), 3, "{said}");
+                        }
+                    }
+                    // Ember's pixels start right of every lane's words.
+                    for row in rows
+                        .iter()
+                        .filter(|r| r.contains("claude-") || r.contains("cccc"))
+                    {
+                        let words = row.rfind(|c: char| c.is_alphanumeric()).unwrap_or(0);
+                        let ember = row.find(['█', '▀', '▄']).unwrap_or(usize::MAX);
+                        assert!(words < ember, "{said}");
+                    }
+                }
+            }
+        }
+        // A coordinator that stops answering: the last lanes stay, marked stale.
+        let mut view = View::default();
+        view.update(Ok(Live {
+            swarms: vec![SwarmLive {
+                swarm_id: "s1".into(),
+                members: vec![lane(1, "claude-1".into(), None)],
+                ..SwarmLive::default()
+            }],
+            ..Live::default()
+        }));
+        view.switch(SWARM);
+        view.update(Err("coordination unavailable".into()));
+        let text = screen(&mut view, 140, 12);
+        assert!(
+            text.contains("claude-1") && text.contains("stale"),
+            "{text}"
+        );
+        let mut never = View::default();
+        never.update(Err("coordination unavailable".into()));
+        never.switch(SWARM);
+        assert!(screen(&mut never, 40, 12).contains("not reachable"));
+    }
+}

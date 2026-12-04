@@ -3,7 +3,7 @@
 
 use super::theme::{Tones, focused, overlay, sheet};
 use super::{
-    Hit, LANES, Mode, SECTIONS, TABS, Tone, VALUE, View, group, lanes, logo, palette, value,
+    Hit, LANES, Mode, SECTIONS, SWARM, TABS, Tone, VALUE, View, group, lanes, logo, palette, value,
 };
 use crate::dashboard::terminal::ago;
 use crossterm::event::KeyCode;
@@ -93,6 +93,14 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
         &[
             ("p  Space", "Pause updates to read; again to catch up"),
             ("+ -", "Lanes: show more or less time"),
+            (
+                "w  Enter",
+                "Swarm: go to the agent waiting on you, or the selected one",
+            ),
+            (
+                "M  X",
+                "Swarm: message one agent or all; stop, after asking",
+            ),
             (
                 "[ ]  t  r",
                 "Value: previous or next part, tables, read again",
@@ -218,10 +226,12 @@ impl View {
             Mode::Details(..) => {}
             _ if self.section == VALUE => self.draw_value(frame, body, &t),
             _ if self.section == LANES => self.draw_lanes(frame, body, &t),
+            _ if self.section == SWARM => self.draw_swarm(frame, body, &t),
             _ => self.draw_section(frame, body, &t),
         }
         let hints = self.hints(area.width);
         self.draw_footer(frame, footer, &hints, &t);
+        self.draw_swarm_prompt(frame, footer, &t);
         match &self.mode {
             Mode::Details(text, _) => {
                 let text = text.clone();
@@ -271,6 +281,13 @@ impl View {
                     ("r", "read again".into(), KeyCode::Char('r')),
                 ]
             }
+            Mode::Message(..) | Mode::Stop => vec![("esc", "cancel".into(), KeyCode::Esc)],
+            Mode::Browse if self.section == SWARM => vec![
+                ("w", "go to who's waiting".into(), KeyCode::Char('w')),
+                ("enter", "go to pane".into(), KeyCode::Enter),
+                ("M", "message".into(), KeyCode::Char('M')),
+                ("X", "stop".into(), KeyCode::Char('X')),
+            ],
             Mode::Browse if self.section == LANES => vec![
                 ("↑↓", "lane".into(), KeyCode::Null),
                 ("enter", "its steps".into(), KeyCode::Enter),
@@ -400,6 +417,7 @@ impl View {
         match section {
             VALUE => None,
             LANES => Some(data.lanes.len()),
+            SWARM => Some(data.swarms.iter().map(|s| s.members.len()).sum()),
             0 => Some(
                 data.attention.len()
                     + data.blocked_writes.len()

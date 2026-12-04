@@ -186,6 +186,11 @@ fn dashboard_ranks_waits_and_derives_not_joined_after_twenty_seconds() {
     r.ok(wait(1, Some("idle")), 5, 1);
     assert_eq!(r.first(20_002)["session_id"], id(1));
     assert_eq!(r.first(20_003)["kind"], "not_joined");
+    // Each member carries its own wait, the derived one included.
+    let members = &r.dashboard(20_003)["swarms"][0]["members"];
+    assert_eq!(members[3]["waiting"]["kind"], "not_joined");
+    assert_eq!(members[1]["waiting"]["kind"], "idle");
+    assert!(members[2]["waiting"].is_null());
     r.ok(wait(2, Some("question")), 21_000, 1);
     r.ok(wait(3, Some("permission")), 22_000, 1);
     r.ok(wait(1, Some("permission")), 23_000, 1);
