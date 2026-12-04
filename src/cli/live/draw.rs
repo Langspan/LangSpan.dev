@@ -845,7 +845,10 @@ impl View {
                     ]),
                 ],
             };
-            let mut lines = logo::lockup(t, inner.width, below);
+            // The home shows only when nothing is happening, so Ember rests.
+            let pose =
+                crate::cli::ember::pose(crate::cli::ember::Mood::Resting, now_ms, self.animate);
+            let mut lines = logo::lockup(t, inner.width, pose, below);
             let top = usize::from(inner.height).saturating_sub(lines.len()) / 3;
             let mut padded = vec![Line::raw(""); top];
             padded.append(&mut lines);
