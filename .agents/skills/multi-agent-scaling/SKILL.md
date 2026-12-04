@@ -12,6 +12,7 @@ and stop when the next agent costs more than it saves.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): PAR-001 to PAR-015,
+ORG-014 Verification-weighted budget, ORG-015 Foundation before automation,
 SYS-001 Liveness, SYS-002 Deadlock freedom, VER-002, VER-007, VER-011 and
 REV-009. Load `invariants-and-concurrency` for contention and waits,
 `test-integrity` for the checker and `product-value-research` to measure the

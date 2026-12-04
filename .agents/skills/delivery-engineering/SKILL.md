@@ -14,7 +14,8 @@ stay intact.
 From the [catalog](../../../docs/engineering/catalog.md): REV-005
 Evidence-bound verification, REV-009 Outcome-driven engineering, VER-001
 Vacuous truth, VER-007 Test integrity, VER-011 Protected acceptance criteria,
-SYS-001 Liveness and SYS-002 Deadlock freedom. Load
+SYS-001 Liveness, SYS-002 Deadlock freedom, ORG-015 Foundation before
+automation and ORG-016 Post-release outer ring. Load
 `performance-engineering` for the measurement loop and
 `invariants-and-concurrency` for queue changes. The CI/CD
 [stretch target](../../../docs/engineering.md#stretch-targets) defines the

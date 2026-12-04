@@ -14,7 +14,8 @@ green.
 From the [catalog](../../../docs/engineering/catalog.md): VER-001 Vacuous
 truth, VER-002 Independent test oracle, VER-006 Mutation testing, VER-007
 Test integrity, VER-008 Oracle independence, VER-011 Protected acceptance
-criteria and REV-005 Evidence-bound verification.
+criteria, REV-005 Evidence-bound verification and ORG-011 Executable
+knowledge.
 
 To decide whether a rule or skill itself still helps, see
 [test guidance by ablation](references/guidance-ablation.md).

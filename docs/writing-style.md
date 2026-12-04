@@ -80,10 +80,15 @@ another spelling. Existing text is converted separately in
 
 ### Code comments and docstrings
 
-- Say why the code is the way it is, or what it guarantees. Don't restate the
-  next line.
-- Start a doc comment with what the item does, in the present tense: "Returns
-  the open holds for a path."
+[ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md) blocks code
+comments, doc comments included, outside a short allowlist. Put the
+information in a name, a type, a test or a check's diagnostic instead.
+
+- Write an allowed comment, such as `// SAFETY:` or a tool directive's
+  reason, as one short sentence that says why the operation is sound or why
+  the check doesn't apply.
+- Start a doc comment on a published crate's public API with what the item
+  does, in the present tense: "Returns the open holds for a path."
 
 ### CLI output and error messages
 

@@ -16,6 +16,7 @@ Every principle requires an enforcement mechanism, an acceptance test, or an exp
 6. **Product communication** applies [Stop → Stay → Feel → Finish → Send](#product-communication) to demonstrations, field notes and release stories. Give readers evidence they can inspect and share.
 7. **Verification integrity** uses the [verification principles](#verification-integrity) so that the agent that writes a change can't also redefine what passes.
 8. **Multi-agent execution** uses the [multi-agent principles](#multi-agent-execution) to size, coordinate and finish work that several agents share.
+9. **Organic engineering** applies [Lauren Tan's recommendations](#organic-engineering): invest in the codebase and static checks first, and turn every agent mistake into a check instead of a rule.
 
 The [engineering catalog](engineering/catalog.md) gives every principle a stable ID and routes an objective to the skill that carries it out.
 
@@ -27,20 +28,76 @@ The owner set this as LangSpan's core engineering principle on 4 December 2026, 
 - Every completed task leaves evidence that someone else can check, as [evidence-bound verification](engineering.md#reviewing-agent-changes) and [checker-driven completion](#multi-agent-execution) say.
 - Every added agent raises accepted throughput without lowering trust, as [useful parallelism and marginal economics](#multi-agent-execution) measure it.
 
-Put each defense as high in this order as the failure allows. The order is the owner's, strongest first:
+Put each defense in the lowest layer that can hold it. The layers are Lauren Tan's order of agent trust, which the owner adopted on 4 December 2026. Invest in them in this order. The first two are mandatory: together they make the right change the default one.
 
-1. **Impossible by construction.** A type, a single owner or a removed API leaves no way to make the mistake.
-2. **An enforced check.** A type check, lint, ratchet or gate rule blocks every later change of that class.
-3. **A test or retained evidence.** A regression or property test, a runtime check or a formal model covers the reproduced case, or a recorded counterexample shows it.
-4. **Written guidance.** A doc, skill or `AGENTS.md` line is the weakest defense. Agents copy what the code shows, including a workaround a comment justifies.
+1. **The codebase.** API design, architecture and folder structure. A type, a single owner, a restricted API or a removed pattern leaves no way to make the mistake. The codebase is the largest prompt an agent reads, and agents copy what it shows.
+2. **Static checks.** Lint rules, type checks and tests. A lint, ratchet, type check, regression test or property test blocks every later change of that class, with a diagnostic that tells the agent how to fix the root cause.
+3. **Verification.** Runtime verification with the tools people use to debug, and formal verification such as TLA+ models and Lean proofs. It shows the change works and that the agent understood the intent.
+4. **Explanatory text.** Rules, skills and `AGENTS.md`, only for what needs human judgment. It is the weakest layer: agents copy what the code shows, including a workaround that a comment justifies.
 
-Documentation never substitutes for an enforceable constraint. When a check is feasible, add the check. Remove a deprecated pattern instead of documenting it. This is not a ban on comments: safety invariants, API contracts and non-obvious rationale stay documented beside the code they explain.
+Documentation never substitutes for an enforceable constraint. Every agent debugging session ends in a check, or in a change to an API or to the engineering system, never in a new line of rules. Remove a deprecated pattern instead of documenting it. Code comments are blocked except for a short allowlist that a check recognizes ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)): the defense against a mistake is code, a type, a check with an actionable diagnostic, or a test, never a comment.
+
+Her talk pairs each kind of agent mistake with its defense:
+
+- A boundary violation gets an enforced dependency rule, not an `AGENTS.md` line.
+- A race gets a concurrency model that a model checker explores.
+- Use of a deprecated API gets the API removed.
+- A performance regression gets a performance budget that a check enforces.
+- A reintroduced bug gets a regression test or a property test.
+- An invalid state gets a type that can't represent it.
 
 When a process is known to be producing the wrong outcome, such as a loop retrying a known failure, a follower that can't succeed or a redundant gate run, stop it at once and report it instead of waiting it out. Stopping it is the first response; the permanent defense is the second.
 
 | Principle | Mandatory agent behavior | Acceptance criterion |
 | --- | --- | --- |
-| Permanent defense | After a failure, name its class and add the strongest defense the order above allows. A note is not a defense when a check is feasible. When only a weaker defense fits now, record why and open an issue for the stronger one. | Convention: no tool judges whether a defense covers the class. Record the failure, its class, the layer chosen and the issue for anything weaker. The [worked example](../.agents/skills/regression-elimination/references/permanent-defenses.md) shows the form. |
+| Permanent defense | After a failure, name its class and add a defense in the lowest layer above that can hold it. A rules line is not a defense when a check is feasible. When only a higher layer fits now, record why and open an issue for the stronger defense. | Convention: no tool judges whether a defense covers the class. Record the failure, its class, the layer chosen and the issue for anything weaker. The [worked example](../.agents/skills/regression-elimination/references/permanent-defenses.md) shows the form. |
+
+## Organic engineering
+
+Lauren Tan's talk ([SRC-017](engineering/sources.md#registry)) describes an environment in which agents reliably produce high-quality code. The owner adopted all of her recommendations on 4 December 2026. She reports these results for her team: 3,000 pull requests a month by her and 11,000 by the team, 227 contributors in October, about 0.5% of pull requests reverted, a stable release every day and a faster app.
+
+Four of her recommendations match principles LangSpan already had:
+
+- Inevitable checks, where every agent debugging session becomes a check or an API or engineering change, never a rules line: EXE-012, [permanent defense](#every-failure-leaves-a-permanent-defense).
+- Property-based UI testing: VER-005, [property-based testing](#verification-integrity), applied to the terminal interface and the dashboard with DES-016, [adversarial UI testing](#interaction-design).
+- Verification as review, bound to the exact candidate: REV-005, [evidence-bound verification](engineering.md#reviewing-agent-changes), which ORG-008 extends.
+- Formal and bounded checks of invariants: EXE-009, [invariant discovery](#ambitious-goals-and-empirical-verification), which ORG-012 extends with TLA+ and Lean.
+
+The rest are these:
+
+| Principle | Meaning and application to LangSpan | Acceptance criterion |
+| --- | --- | --- |
+| Inverted pyramid | Invest in the [four layers](#every-failure-leaves-a-permanent-defense) widest first: the codebase, static checks, verification, then explanatory text. Every capability needs the first two. Spend on orchestration and on text only once the layers below them hold. | Convention: no tool assigns a defense to a layer. A change that adds a rule to a skill, a doc or `AGENTS.md` names the defense it considered in the codebase, a static check or verification, and why that layer can't hold the rule. A reviewer rejects it otherwise. |
+| Codebase as the prompt | Agents copy the patterns they find, debt included. Remove a deprecated pattern instead of documenting it. For a bad pattern, first add a check that blocks new instances, then clean up the old ones while the count only falls. | The ratchets hold counts that only shrink: `scripts/ratchets.py`, run by `tests/ratchets.rs`, and `scripts/fixed-sleeps.py` in CI. A pattern removed to zero keeps its check. |
+| Restricted APIs | Block a precision-sensitive API in product code. Allow it only inside one controlled abstraction that handles its hazards, such as a deadline, bounded output or the store's single write path. [The list below](#restricted-apis-in-langspan) gives LangSpan's. | Checks hold four of the [listed APIs](#restricted-apis-in-langspan): `scripts/check.sh`, `scripts/ratchets.py`, `scripts/fixed-sleeps.py` and `tests/ratchets.rs`. The other four are held by review until their lint lands. |
+| Structural boundaries | Give agents context through structure. The folder structure states who owns what, and dependency rules state which layer may use which. A boundary violation gets a dependency rule. | `crates/langspan-core/tests/architecture.rs` keeps the core free of effect adapters; the module-dependency ratchet in `scripts/ratchets.py` refuses a new cycle or outward edge. |
+| Timers as a symptom | A sleep, timer or retry delay added to make something work hides an architectural conflict, usually an ordering two components don't share. Find the event both can observe and wait on it, or fix who owns the step. | `scripts/fixed-sleeps.py` refuses a new fixed sleep of 200 ms or more in tests; `tests/support/mod.rs` provides the waits on a condition. Product code has no check yet. |
+| Code over comments | Block ordinary code comments ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). Put the information in a name, a type, a test or a check's diagnostic. Markdown and comments are an escape hatch: an agent justifies a workaround in one, and the next agent copies it. | The comment ratchet in `scripts/ratchets.py`, run by `tests/ratchets.rs`, caps comment lines per kind of file in `scripts/ratchets/comments.tsv`, and the caps only fall. Its failure names each new comment and how to say it in code. |
+| Actionable diagnostics | A check's failure says what broke, where, and how to fix the root cause. The agent's next action is then the fix, not a suppression or a workaround. | Convention: no tool judges a message. A reviewer runs each new check against a violation and reads its output. The index ratchet's message in `scripts/ratchets.py`, "Use `.get(i)` and handle the missing element", is the model. |
+| Review by evidence | Reduce review to verification artifacts: a recording or screenshots of the changed path, a state chart, a diagram, a model checker's result, and test counts. When the artifacts show the behavior, nothing is left to review by hand. | Convention: no check reads an artifact. A pull request that changes visible behavior attaches its artifacts. A reviewer judges from them and records anything they didn't show. |
+| Runtime verification | Verify a change by running it with the tools a person uses to debug: the real terminal through tmux, the dashboard in a browser, logs, `langspan doctor` and a debugger. Check that the result matches the intent, not only that it runs. | `tests/tmux.rs` drives a real tmux server, and `scripts/dashboard-browser-check.mjs` loads the dashboard in a browser. Record the command and the observed result for the changed path. |
+| Feature map | Keep a map of the product from the user's perspective: each feature, the commands and screens that reach it, and the name people and agents use for it. The map is the shared vocabulary for a request, a test and a review. | The map is [docs/feature-map.md](feature-map.md), generated by `scripts/gen-docs.py` from `docs/feature-map.json`; `tests/tool_count_in_docs.rs` fails when a top-level command, a Live section or a dashboard view has no feature in it. A reviewer checks that a change names a feature as the map names it. |
+| Executable knowledge | When a verification skill repeats a procedure, turn it into a command-line tool that the skill runs. A tool is reusable and testable, and it costs fewer tokens than instructions. | `scripts/test-integrity.py`, `scripts/knowledge-check.py` and `scripts/ratchets.py` are the models; `tests/engineering_knowledge.rs` runs the knowledge check. |
+| Formal models for key flows | Model a key flow across processes in TLA+, such as admission, leases and landing. Prove a key algorithm in Lean. Each model states its bounds and has a configuration that must fail. | Convention: no check runs a model in CI. The existing model is `docs/evidence/hot-path/model/HookReceipts.tla`; its README records the bounds, and its `Wait.cfg` found a progress failure that tests had missed. |
+| User-facing state charts | Draw the states a user can see and the transitions between them. Review the chart beside recordings and screenshots of the same flow. A state with no way out, or a transition the chart lacks, is a finding. | Convention: no skill or check exists yet. Record the chart, the recording and each finding in the pull request. |
+| Verification-weighted budget | Spend most of a crew's tokens on verification. She and an engineer she cites put about 70% of their daily tokens there. Plan about 70% of a crew's token budget for tests, runtime checks, review artifacts and models. | Convention: LangSpan doesn't yet measure tokens by purpose. Report the planned and the observed share for each crew run. |
+| Foundation before automation | Automate a loop only after it produces accepted work by hand. Automating a poor loop produces more poor work and spends more tokens. Build the factory last. | Convention: a reviewer checks that a change automating a workflow cites the accepted-change rate and the repair rate of the loop it automates. |
+| Post-release outer ring | After each release, an agent uses the released app as a user would and opens a pull request for each bug it finds. The pull request merges when the foundation's checks allow it. | Convention: not built yet. Record each post-release bug found by hand with the release and the pull request that fixed it. |
+
+### Restricted APIs in LangSpan
+
+Each item names a precision-sensitive API, the abstraction that may use it and what holds the rule today. Counts are of product files on 4 December 2026, tests excluded.
+
+- **`unwrap`, `expect` and `panic!`.** No abstraction: product code returns an error that says what failed and what to do. The clippy lints in `scripts/check.sh` deny them outside tests.
+- **Indexing and slicing, `v[i]` and `v[a..b]`.** Use `.get(i)` and `.get(a..b)` and handle the missing case. The index and slice ratchets in `scripts/ratchets.py` hold it, run by `tests/ratchets.rs`.
+- **A fixed sleep of 200 ms or more in a test.** Use `wait_until` and `wait_for` in `tests/support/mod.rs`. `scripts/fixed-sleeps.py` holds it, and its allowlist only shrinks.
+- **A test file's own `git` or hook helper.** Use `git` and `hook_call` in `tests/support/mod.rs`. The count ratchet in `tests/ratchets.rs` holds it.
+- **Starting `git`.** Use `src/git.rs`, with bounded output and a deadline the caller owns. No check yet: twelve product files start `git` with `Command::new`, `src/git.rs` included.
+- **Starting any other process.** Use `src/process/bounded.rs`, which runs a process group to a deadline. No check yet: 36 product files call `Command::new`.
+- **SQL.** Only the store (`src/store.rs` and its modules, with one write path, `commit_with_snapshot`) and the source index (`src/graph.rs` and its modules). No check yet: SQL also appears in `src/daemon/` and in `src/hermes/state.rs`, which reads the Hermes host's own database.
+- **Sleeps and timers in product code.** Wait on an observed event, or on a deadline the caller owns. No check yet: 39 product files call a sleep.
+
+Until a lint holds an API, a reviewer refuses a new use outside its abstraction.
 
 ## Ambitious goals and empirical verification
 

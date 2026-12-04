@@ -7,7 +7,7 @@ description: Design the ownership and interface of a LangSpan capability before 
 
 ## Load
 
-Start with the relevant [ADR](../../../docs/architecture.md), the existing entry point and one real caller. Load [architectural simplification](../architectural-simplification/SKILL.md) when the objective is to remove existing complexity. [Design decisions](references/design-decisions.md) works through a read-only report and a change to lease status.
+Start with the relevant [ADR](../../../docs/architecture.md), the existing entry point and one real caller. From the [catalog](../../../docs/engineering/catalog.md): ORG-001 to ORG-004 and ORG-006. Make the wrong use impossible through structure, a restricted API or a dependency rule before writing any guidance. Load [architectural simplification](../architectural-simplification/SKILL.md) when the objective is to remove existing complexity. [Design decisions](references/design-decisions.md) works through a read-only report and a change to lease status.
 
 ## Protect first
 

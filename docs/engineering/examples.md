@@ -94,6 +94,22 @@ skill's examples apply these to its task.
 | PAR-013 | One design owner with bounded prototypes and a person's decision. One quiet trigger that reports a new CI failure with its evidence and otherwise stays silent. | Many agents independently redesigning the same checkout flow. A person copying updates between five agent tabs. |
 | PAR-014 | Code drops a bot that isn't on the allowlist and passes a review comment straight to the worker that owns the pull request. | A model reads every chat and CI message to decide whether any of it matters. |
 | PAR-015 | Start a worker on the stronger model for a hard bug; append a briefing after the conversation so far; send the same MCP tool list in every request. | `/model` mid-run, a compact out of nerves, a date at the top of the instructions or a tool list that changes when a lease is taken. |
+| ORG-001 | Make the store's single write path the only way to change state, then add the lint that refuses SQL elsewhere. | Write a skill that asks agents to use the store correctly while any module can still run SQL. |
+| ORG-002 | Remove the deprecated helper and its callers, after a ratchet stops new calls to it. | Mark the helper deprecated in a comment and leave its callers for the next agent to copy. |
+| ORG-003 | Product code starts `git` only through `src/git.rs`, which applies a deadline and bounds the output. | Each module calls `Command::new("git")` with its own timeout, or none. |
+| ORG-004 | A module-dependency rule refuses an import from the adapters into the core. | An `AGENTS.md` line asking agents not to import adapters into the core. |
+| ORG-005 | A test waits on the event that shows the daemon is ready. | `sleep(Duration::from_secs(2))` before the assertion, with a comment saying the daemon needs time. |
+| ORG-006 | Rename `check2` to `check_landing_tree` and delete the comment that explained it. | A comment above a retry loop explaining why the loop is needed. |
+| ORG-007 | "Indexing can panic: use `.get(i)` and handle the missing element", with the file and line. | "Check failed", which leaves the agent to guess, suppress the check or work around it. |
+| ORG-008 | A recording of the changed Live view, its state chart and the test counts, reviewed together. | Reading every line of a large diff to infer what the screen now does. |
+| ORG-009 | Drive the changed TUI flow in tmux and compare the captured screen with the requested behavior. | Calling a change done because it compiles and its unit tests pass. |
+| ORG-010 | A request, its test and its review all say "Refusals view", the name on screen. | One change calls the view "blocked edits", its test "denials" and the docs "holds". |
+| ORG-011 | Turn a verification skill's five manual steps into `scripts/test-integrity.py counts`, with its own test. | Five steps of instructions every agent re-reads and re-types differently. |
+| ORG-012 | A TLA+ model of two landings and a moving `main`, with a configuration that removes a guard and must fail. | Calling the landing queue correct after one green run of a race test. |
+| ORG-013 | A chart of the setup guide's states, reviewed beside a recording, finds a screen with no way back. | Reviewing setup screen by screen with no picture of how they connect. |
+| ORG-014 | A crew plan that sets aside about 70% of its tokens for tests, runtime checks and review artifacts. | Spending nearly every token on implementation and verifying at the end if budget remains. |
+| ORG-015 | Dispatch automates a loop that already lands accepted changes by hand at a known repair rate. | Automating a loop whose changes are often reverted, which produces more reverts faster. |
+| ORG-016 | After a release, an agent installs it, runs the quickstart as a user and opens a pull request for a broken step. | Waiting for users to report what the release broke. |
 
 ## Teaching examples
 

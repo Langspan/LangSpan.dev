@@ -14,7 +14,8 @@ verification stale.
 
 From the [catalog](../../../docs/engineering/catalog.md): EXE-001 Ambitious
 objectives, EXE-003 Empirical verification, EXE-006 Architectural leverage,
-EXE-007 Constraint preservation, VER-002 to VER-011, and the design rules in
+EXE-007 Constraint preservation, VER-002 to VER-011, ORG-002 Codebase as the
+prompt, and the design rules in
 [engineering practice](../../../docs/engineering.md#design) (DRY, KISS, YAGNI,
 ports and adapters, one contract). Load `behavioral-equivalence` for the
 comparison itself.

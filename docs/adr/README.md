@@ -66,3 +66,4 @@ record's new number and isn't listed.
 - [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Land-gate matches CI's full lane as CI runs it
 - [ADR 0062](0062-codex-worker-commit-permission.md): Workspace permission for unattended Codex worker commits
 - [ADR 0063](0063-start-a-crew-from-langspan.md): Start a swarm of agents from LangSpan
+- [ADR 0064](0064-block-code-comments-in-favor-of-checks.md): Block code comments in favor of checks

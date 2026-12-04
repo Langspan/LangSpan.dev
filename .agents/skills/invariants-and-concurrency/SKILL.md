@@ -14,7 +14,8 @@ From the [catalog](../../../docs/engineering/catalog.md): SYS-001 Liveness,
 SYS-002 Deadlock freedom, SYS-003 Linearizability, UX-001 Coyote time, UX-006
 Graceful degradation, EXE-009 Invariant discovery, EXE-010 Constructive research assumptions,
 EXE-004 Research persistence, VER-001 Vacuous truth,
-VER-005 to VER-008 and REV-007 Independent verification. Read the
+VER-005 to VER-008, REV-007 Independent verification, ORG-005 Timers as a
+symptom and ORG-012 Formal models for key flows. Read the
 distinctions under [the engineering and product principles](../../../docs/engineering-standard.md#engineering-and-product-principles),
 and the constraints in `AGENTS.md`: liveness never extends a lease, and
 admission is cooperative.

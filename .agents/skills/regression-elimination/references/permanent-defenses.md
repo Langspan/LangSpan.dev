@@ -1,13 +1,15 @@
 # Permanent defenses: a worked example
 
 [EXE-012](../../../../docs/engineering-standard.md#every-failure-leaves-a-permanent-defense)
-asks that each failure leave a defense against its class, placed as high as
-the failure allows:
+asks that each failure leave a defense against its class, in the lowest of
+Lauren Tan's four layers of trust that can hold it:
 
-1. impossible by construction;
-2. an enforced check;
-3. a test or retained evidence;
-4. written guidance.
+1. the codebase: an API, a type or a structure that makes the mistake
+   impossible;
+2. static checks: a lint, a ratchet, a type check or a test;
+3. verification: runtime or formal;
+4. explanatory text, only for what needs human judgment. A code comment is
+   never the defense ([ADR 0064](../../../../docs/adr/0064-block-code-comments-in-favor-of-checks.md)).
 
 These are seven failures from the work on epic
 [#1142](https://github.com/Langspan/LangSpan.dev/issues/1142) on

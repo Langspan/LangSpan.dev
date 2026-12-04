@@ -11,7 +11,7 @@ A finding quotes its evidence; an approval names what was checked.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): REV-001 to REV-009,
-VER-001 to VER-011, and the principles of the area the change touches. Read
+VER-001 to VER-011, ORG-006 to ORG-009, ORG-013, and the principles of the area the change touches. Read
 the [review practices](../../../docs/engineering.md#reviewing-agent-changes)
 and the [review policy](../../../docs/development-process.md#review). Load
 `test-integrity` for any change to tests, golden files or CI.

@@ -220,6 +220,22 @@ and name its replacement. The source column refers to the
 | PAR-013 | Human judgment bottlenecks | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-008 |
 | PAR-014 | Deterministic routing | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-009 |
 | PAR-015 | Cache-stable context | [engineering standard](../engineering-standard.md#multi-agent-execution) | SRC-011 |
+| ORG-001 | Inverted pyramid | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-002 | Codebase as the prompt | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-003 | Restricted APIs | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-004 | Structural boundaries | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-005 | Timers as a symptom | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-006 | Code over comments | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-007 | Actionable diagnostics | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-008 | Review by evidence | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-009 | Runtime verification | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-010 | Feature map | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-011 | Executable knowledge | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-012 | Formal models for key flows | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-013 | User-facing state charts | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-014 | Verification-weighted budget | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-015 | Foundation before automation | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
+| ORG-016 | Post-release outer ring | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
 
 Three principles keep a name that differs from the draft. The draft's
 names are aliases:
@@ -230,3 +246,7 @@ names are aliases:
 
 EXE-011 and STO-001 have no ID in the draft. They come from the earlier
 standard and the storytelling framework.
+
+ORG-001 to ORG-016 are Lauren Tan's organic engineering recommendations
+([SRC-017](sources.md#registry)). Her talk also supports EXE-012, VER-005,
+DES-016, REV-005 and EXE-009, which already said the same thing.

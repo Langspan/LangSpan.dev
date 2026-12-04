@@ -12,7 +12,8 @@ state.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): TUI-001 to TUI-006,
-UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
+ORG-009 Runtime verification, ORG-013 User-facing state charts, VER-005
+Property-based testing, UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
 DES-020, and the
 [interaction design](../../../docs/engineering-standard.md#interaction-design)
 frequency model and test matrix. Load `performance-engineering` for
