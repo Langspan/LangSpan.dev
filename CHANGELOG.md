@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/Langspan/LangSpan.dev/compare/v0.48.0...v0.49.0) (2026-12-04)
+
+
+### Features
+
+* integrate the internal product factory, domain skills and consumer evidence study ([#1138](https://github.com/Langspan/LangSpan.dev/issues/1138)) ([29aec59](https://github.com/Langspan/LangSpan.dev/commit/29aec59160b760bb7bd02f37b2418776788d911e))
+
 ## [0.48.0](https://github.com/Langspan/LangSpan.dev/compare/v0.47.2...v0.48.0) (2026-12-03)
 
 
