@@ -99,6 +99,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ## [Dispatch agents from an issue queue](usage/dispatch-agents.md)
 
+## [Start a swarm (planned)](usage/start-a-swarm.md)
+
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 
 ### [Check before a write on a host without hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
