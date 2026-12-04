@@ -624,7 +624,8 @@ fn a_new_tool_attempt_can_register_after_a_parent_lease_delayed_its_worktree() {
         first["detail"]
             .as_str()
             .unwrap()
-            .contains("workspace_in_use")
+            .contains("workspace_in_use"),
+        "{first}"
     );
     let completed = client::call(
         &f.state_dir(),
