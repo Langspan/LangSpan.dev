@@ -19,6 +19,7 @@ pub mod gate;
 mod hold;
 mod line;
 pub mod promote;
+mod quarantine;
 
 pub(crate) use deferred::queued as queued_landings;
 
@@ -697,6 +698,7 @@ fn run_check(
     });
     // Where a landing's gate names the failures it had, if it can.
     let failures = baseline::failures_file(check)?;
+    let quarantine = quarantine::for_landing(state_dir, root, merged, &failures)?;
     // The checkout must hold exactly the combined tree before the command
     // runs and still hold it after; otherwise the result is about some other
     // code. What differed is read while the checkout still exists.
@@ -708,6 +710,10 @@ fn run_check(
             let before = snapshot()?;
             let (ran, duration_ms) = match (&check.log, &failures) {
                 (None, _) => integrate::run_command(dir, &check.argv, limit)?,
+                (Some(path), _) if !quarantine.problems.is_empty() => {
+                    quarantine::refuse_before_the_gate(path, &quarantine)
+                        .map_err(|e| e.to_string())?
+                }
                 (Some(path), failures) => {
                     let env: Vec<(&str, &Path)> = failures
                         .iter()
@@ -752,10 +758,10 @@ fn run_check(
         _ if !held => CheckResult::Inconclusive {},
         Ran::Exited(0) => CheckResult::Passed {},
         Ran::Exited(exit_code) => {
-            match baseline::excused(state_dir, root, merged, check, &failures)? {
-                Some(count) => {
+            match baseline::excused(state_dir, root, merged, check, &failures, &quarantine)? {
+                Some((count, quarantined)) => {
                     command = format!(
-                        "{command} # failed only on {count} test(s) the base {} fails too",
+                        "{command} # failed only on {count} test(s) the base {} fails too and {quarantined} quarantined",
                         merged
                             .inputs
                             .first()

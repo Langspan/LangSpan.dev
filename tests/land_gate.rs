@@ -432,6 +432,134 @@ fn a_landing_is_refused_only_for_a_failure_the_base_does_not_have() {
     assert_eq!(runs().lines().count(), 5, "{}", runs());
 }
 
+fn quarantine_of_issue_7(test: &str, expires_in_days: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let (year, month, day) =
+        langspan::today::civil_from_days(i64::try_from(now / 86_400).unwrap() + expires_in_days);
+    format!(
+        r#"{{"version": 1, "tests": [{{"test": "{test}", "issue": 7, "expires": "{year:04}-{month:02}-{day:02}"}}]}}"#
+    )
+}
+
+#[test]
+fn a_quarantined_failure_lands_named_and_a_stale_entry_fails_until_removed() {
+    let w = World::new();
+    let work = w.work();
+    let config = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "naming-gate.sh"], "quarantine": ".langspan/quarantine.json"}"#;
+    fs::write(work.join(".langspan/land.json"), config).unwrap();
+    fs::write(work.join("naming-gate.sh"), NAMING_GATE).unwrap();
+    fs::write(
+        work.join(".langspan/quarantine.json"),
+        quarantine_of_issue_7("graph flaky", 3),
+    )
+    .unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "quarantine graph flaky"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let bin = w.base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let gh_saying_only_issue_7_is_open = bin.join("gh");
+    fs::write(
+        &gh_saying_only_issue_7_is_open,
+        "#!/bin/sh\nif [ \"$3\" = 7 ]; then echo OPEN; else echo CLOSED; fi\n",
+    )
+    .unwrap();
+    fs::set_permissions(
+        &gh_saying_only_issue_7_is_open,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let path = PathBuf::from(format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    ));
+    let count = w.base.join("count");
+    let runs = || fs::read_to_string(&count).unwrap_or_default();
+    let env = [("LAND_COUNT", count.as_path()), ("PATH", path.as_path())];
+    let log = || fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+    let sync = || {
+        git(&work, &["fetch", "-q", "origin"]);
+        git(&work, &["reset", "-q", "--hard", "origin/trunk"]);
+    };
+
+    let flaky = w.commit("Alice", "failing.txt", "graph flaky\n");
+    let landed = w.land_cli(&["land", &flaky], &env);
+    assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
+    assert_eq!(
+        runs(),
+        "run only=\n",
+        "a listed test needs no run on the base"
+    );
+    assert!(log().contains("FAIL graph flaky"), "{}", log());
+    assert!(
+        log().contains("graph flaky (issue #7, quarantined until "),
+        "{}",
+        log()
+    );
+    sync();
+
+    let tip = w.hub_trunk();
+    fs::write(
+        work.join(".langspan/quarantine.json"),
+        quarantine_of_issue_7("graph b_new", 3),
+    )
+    .unwrap();
+    git(&work, &["add", ".langspan/quarantine.json"]);
+    let widening = w.commit("Bob", "failing.txt", "graph b_new\n");
+    let refused = w.land_cli(&["land", &widening], &env);
+    assert_eq!(
+        refused.status.code(),
+        Some(1),
+        "a landing listing its own failure must be refused, the list being read from the base: {}",
+        text(&refused)
+    );
+    assert_eq!(w.hub_trunk(), tip);
+    sync();
+
+    let expired = w.commit(
+        "Carol",
+        ".langspan/quarantine.json",
+        &quarantine_of_issue_7("graph flaky", -1),
+    );
+    let landed = w.land_cli(&["land", &expired], &env);
+    assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
+    sync();
+    let ran = runs().lines().count();
+    let clean = w.commit("Carol", "x.txt", "x\n");
+    let refused = w.land_cli(&["land", &clean], &env);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    assert!(
+        log().contains("the quarantine of graph flaky expired on")
+            && log().contains("remove its entry"),
+        "{}",
+        log()
+    );
+    assert_eq!(
+        runs().lines().count(),
+        ran,
+        "a stale entry refuses before the gate runs: {}",
+        runs()
+    );
+    sync();
+
+    let removed = w.commit(
+        "Carol",
+        ".langspan/quarantine.json",
+        r#"{"version": 1, "tests": []}"#,
+    );
+    let landed = w.land_cli(&["land", &removed], &env);
+    assert_eq!(
+        landed.status.code(),
+        Some(0),
+        "the landing removing the stale entry lands: {}",
+        text(&landed)
+    );
+}
+
 /// The end of a real nextest run (cargo-nextest 0.9.152, two retries): two
 /// tests failed every try and one passed on its second.
 const NEXTEST_SUMMARY: &str = "    Starting 4 tests across 1 binary

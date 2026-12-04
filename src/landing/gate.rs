@@ -71,6 +71,7 @@ struct File {
     commit_override: Option<bool>,
     promote: Option<bool>,
     repair_checks: Option<BTreeMap<String, Vec<String>>>,
+    quarantine: Option<String>,
 }
 
 /// A repository's landing gate.
@@ -105,6 +106,10 @@ pub struct Config {
     /// before retrying full promotion (issue #1044).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub repair_checks: BTreeMap<String, Vec<String>>,
+    /// The repository file, read from the integration branch, that lists
+    /// the flaky tests a landing may fail (`quarantine`, issue #1134).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<String>,
 }
 
 /// Whether `words` is a command within the bounds the configuration allows.
@@ -209,6 +214,20 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
             .into());
         }
     }
+    if let Some(path) = &file.quarantine
+        && (path.is_empty()
+            || path.len() > MAX_WORD_BYTES
+            || path.starts_with('/')
+            || path.chars().any(char::is_control)
+            || path
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == ".."))
+    {
+        return Err(bad(format!(
+            "has quarantine {path:?}; give a path in the repository, such as \".langspan/quarantine.json\""
+        ))
+        .into());
+    }
     Ok(Config {
         onto: file.onto,
         remote,
@@ -220,6 +239,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
         commit_override: file.commit_override.unwrap_or(false),
         promote: file.promote.unwrap_or(false),
         repair_checks,
+        quarantine: file.quarantine,
     })
 }
 
@@ -761,6 +781,7 @@ mod tests {
                 commit_override: false,
                 promote: false,
                 repair_checks: BTreeMap::new(),
+                quarantine: None,
             }
         );
         let config = parse(
@@ -878,6 +899,32 @@ mod tests {
             r#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"Linux\n": ["make"]}}"#,
         ] {
             assert!(error(bad).contains("repair_checks"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_quarantine_names_a_path_inside_the_repository() {
+        let config = parse(
+            br#"{"version": 1, "onto": "trunk", "gate": ["make"], "quarantine": ".langspan/quarantine.json"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config.quarantine.as_deref(),
+            Some(".langspan/quarantine.json")
+        );
+        for bad in [
+            "",
+            "/etc/q.json",
+            "../q.json",
+            "a//q.json",
+            "a/./q.json",
+            "q\n.json",
+        ] {
+            let text = format!(
+                r#"{{"version": 1, "onto": "trunk", "gate": ["make"], "quarantine": {}}}"#,
+                serde_json::to_string(bad).unwrap()
+            );
+            assert!(error(&text).contains("has quarantine"), "{bad:?}");
         }
     }
 }
