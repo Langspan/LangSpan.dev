@@ -564,17 +564,81 @@ mod ember_poses {
     }
 
     #[test]
+    fn lockup_keeps_word_and_below_styles_in_colour() {
+        let deep = theme::Tones::new(theme::Depth::True, false);
+        for mood in Mood::ALL {
+            let pose = ember::pose(mood, 0, false);
+            let want = logo::light(&deep, mood.light());
+            for width in [100, 40, 20] {
+                let below = vec![ratatui::text::Line::styled("✗ unreachable", deep.bad)];
+                let lines = logo::lockup(&deep, width, pose, below);
+                let word_span = lines
+                    .iter()
+                    .flat_map(|l| &l.spans)
+                    .find(|s| s.content.as_ref() == mood.word())
+                    .unwrap_or_else(|| panic!("missing word for {mood:?} at {width}"));
+                assert_eq!(
+                    word_span.style.fg, want.fg,
+                    "state word lost its colour for {mood:?} at {width}"
+                );
+                let bad_span = lines
+                    .iter()
+                    .flat_map(|l| &l.spans)
+                    .find(|s| s.content.as_ref().contains("unreachable"))
+                    .unwrap_or_else(|| panic!("missing below line at {width}"));
+                assert_eq!(
+                    bad_span.style.fg, deep.bad.fg,
+                    "below line lost its style at {width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn home_at_40_columns_wraps_the_tagline_without_truncating_words() {
+        let mut view = View::default();
+        view.update(Err(
+            "coordination unavailable: No such file or directory".into(),
+        ));
+        let home = screen(&mut view, 40, 30);
+        assert!(home.contains("▄█████▄▄█████"), "{home}");
+        assert!(home.contains("Resting"), "{home}");
+        assert!(
+            home.contains("agents"),
+            "tagline clipped at 40 cols:\n{home}"
+        );
+        assert!(
+            home.contains("directory"),
+            "error line clipped at 40 cols:\n{home}"
+        );
+    }
+
+    #[test]
     fn ember_stays_out_of_the_lanes() {
         let mut view = View::default();
         let mut data = snapshot(&[("one", "a.rs · held by codex b")]);
         data.agents
             .push(Row::new("a".into(), "claude-code a · active".into()));
         view.update(Ok(data));
+        for section in [0, LANES] {
+            view.switch(section);
+            for width in [140, 100, 40] {
+                let busy = screen(&mut view, width, 30);
+                assert!(
+                    !busy.contains("Resting") && !busy.contains("▄█████▄▄█████"),
+                    "section {section} at {width}:\n{busy}"
+                );
+            }
+        }
+        // Empty lanes never draw Ember either.
+        let mut empty = View::default();
+        empty.update(Ok(snapshot(&[])));
+        empty.switch(LANES);
         for width in [140, 100, 40] {
-            let busy = screen(&mut view, width, 30);
+            let shown = screen(&mut empty, width, 30);
             assert!(
-                !busy.contains("Resting") && !busy.contains("▄▄▄▄▄"),
-                "{busy}"
+                !shown.contains("Resting") && !shown.contains("▄█████▄▄█████"),
+                "empty lanes at {width}:\n{shown}"
             );
         }
     }
