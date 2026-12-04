@@ -82,9 +82,20 @@ fn is_tool(word: &str) -> bool {
 
 /// Phrases that state a count of tools: a numeral before "tools" or "MCP
 /// tools" ("24 tools", "(21 tools)"), or a number word or ordinal before "MCP
-/// tool(s)" ("Twenty-three MCP tools", "the ninth MCP tool").
+/// tool(s)" ("Twenty-three MCP tools", "the ninth MCP tool"), with no punctuation after either.
 fn stated_counts(text: &str) -> Vec<String> {
     let words: Vec<String> = text
+        .split_whitespace()
+        .map(|word| {
+            let word = word.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '-');
+            if word.ends_with(|c: char| c.is_alphanumeric() || c == '-') {
+                word.to_lowercase()
+            } else {
+                String::new()
+            }
+        })
+        .collect();
+    let tail: Vec<String> = text
         .split_whitespace()
         .map(|word| {
             word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
@@ -93,15 +104,16 @@ fn stated_counts(text: &str) -> Vec<String> {
         .collect();
     let mut found = Vec::new();
     for (index, word) in words.iter().enumerate() {
-        let next = words.get(index + 1).map(String::as_str);
-        let after = words.get(index + 2).map(String::as_str);
+        let mcp = words.get(index + 1).is_some_and(|next| next == "mcp");
+        let tool_next = tail.get(index + 1).is_some_and(|next| is_tool(next));
+        let tool_after = tail.get(index + 2).is_some_and(|after| is_tool(after));
         let states = if is_digits(word) {
-            next.is_some_and(is_tool) || (next == Some("mcp") && after.is_some_and(is_tool))
+            tool_next || (mcp && tool_after)
         } else {
-            is_number_word(word) && next == Some("mcp") && after.is_some_and(is_tool)
+            is_number_word(word) && mcp && tool_after
         };
         if states {
-            found.push(words[index..(index + 3).min(words.len())].join(" "));
+            found.push(tail[index..(index + 3).min(tail.len())].join(" "));
         }
     }
     found
@@ -138,6 +150,11 @@ fn the_count_finder_catches_the_forms_documents_have_used() {
         "The MCP briefing tool counts as delivery",
         "a new MCP tool, `langspan_land_cancel`",
         "exit code 2 tells the agent",
+        "13%, tool errors rose to six times",
+        "fell by 13% tool calls",
+        "about 1.5 tools per turn",
+        "rose to 7, tools stayed",
+        "in 40 s, MCP tools waited",
     ] {
         assert_eq!(
             stated_counts(unstated),
