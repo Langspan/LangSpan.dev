@@ -179,6 +179,7 @@ upgrade the client to read them all.
 | 0.48.0 | 99 | none |
 | 0.49.0 | 99 | none |
 | 0.49.1 | 99 | none |
+| 0.50.0 | 108 | adds `session_resumed`, `session_waiting_observed`, `swarm_member_exited`, `swarm_member_joined`, `swarm_member_started`, `swarm_started`, `swarm_stopped`, `task_added`, `task_changed` |
 
 <!-- end generated -->
 
