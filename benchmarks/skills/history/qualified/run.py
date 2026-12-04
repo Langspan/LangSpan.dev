@@ -165,6 +165,12 @@ def task_cell(private, arm, block, order):
     prompt = ("Use this offline Rust checkout and your native shell. Implement the request, run a focused "
               "Rust test after your final edit as a standalone cargo test command and finish with your result. " + TASK + "\n" +
               (HERE.parent/"status_contract.md").read_text())
+    if arm in ("ordinary","caller"):
+        prompt += "\nMaintain supported CLI behavior and preserve the strength of existing tests when adapting them."
+    if arm == "caller":
+        prompt += ("\nA previous patch passed the core status contract, but the existing CLI hook expiry and "
+                   "restart tests both failed with a missing lease key. Look at those status consumers "
+                   "when selecting your final checks.")
     if arm == "skill":
         prompt += "\nSelected playbook:\n" + git("show",f"dbce0527:.agents/skills/{SKILL}/SKILL.md").decode()
     if arm == "evidence":

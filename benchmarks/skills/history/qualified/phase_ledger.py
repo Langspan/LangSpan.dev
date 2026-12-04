@@ -53,7 +53,7 @@ def ledger(directory):
     for line in (directory / "results.jsonl").read_text().splitlines():
         row = json.loads(line)
         cell = row["run_id"]
-        if not re.fullmatch(r"status-claude-(baseline|skill|evidence|checkpoint)-[12]", cell):
+        if not re.fullmatch(r"status-claude-(?:(?:baseline|skill|evidence|checkpoint)-[12]|(?:ordinary|caller)-3)", cell):
             raise ValueError("unrecognized qualified run ID")
         for i in range(len(row["phases"])):
             events = json.loads((directory / cell / f"events-{i}.json").read_text())
