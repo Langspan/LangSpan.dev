@@ -287,7 +287,7 @@ const LIVE_CHROME_SEEN = "(() => { const q = (s) => document.querySelector(s), m
   + " return { subtitle: !!q('#context, .context'), list: !!q('#live-repo, #live-branch'), pause: !!q('[data-hero-play]'), footer: !!q('footer'),"
   + " health: !!q('#health-more'), chip: q('#live-agents').textContent, status: q('.live-status').textContent, zoom: [off('in'), off('out')] }; })()";
 const LIVE_CHROME = "(() => { const s = " + LIVE_CHROME_SEEN + ";"
-  + " return !s.subtitle && !s.list && !s.pause && !s.footer && !s.health && /^\\d+ agents? active$/.test(s.chip)"
+  + " return !s.subtitle && !s.list && s.pause && !s.footer && !s.health && /^\\d+ agents? active$/.test(s.chip)"
   + " && /^\\d+ writes? held in the last 10 min$/.test(s.status) && s.zoom.every((d) => d < 1); })()";
 
 // ---- The Value view (issue #658) ---------------------------------------------
@@ -645,6 +645,43 @@ async function main() {
     const resumed = await p.eval("liveView.clock().playing");
     check(holding.open && !holding.playing && resumed, 'live: an open card holds the view, which resumes once it closes ('
       + JSON.stringify({ ...holding, resumed }) + ')');
+    // WCAG 2.2.2: the moving view has a visible Pause that Tab reaches and
+    // that has an accessible name. Pressed from the keyboard, it keeps the
+    // clock stopped past the 8 s after which an interaction pause resumes,
+    // through another interaction, until the viewer presses Play.
+    await p.go(live.url);
+    await until('the Live canvas', () => p.eval("!document.querySelector('[data-camera]').hidden"), 15000);
+    const key = async (k, code, vk) => {
+      for (const type of ['keyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && k === 'Enter' ? { text: '\r' } : {}) });
+    };
+    await p.eval("document.activeElement && document.activeElement.blur(), true");
+    let tabs = 0;
+    while (tabs < 80 && !(await p.eval("!!document.activeElement && document.activeElement.matches('[data-hero-play]')"))) { await key('Tab', 'Tab', 9); tabs++; }
+    const control = await p.eval("(() => { const b = document.querySelector('[data-hero-play]'); if (!b) return null; const r = b.getBoundingClientRect();"
+      + " return { focused: document.activeElement === b, visible: r.width > 0 && r.height > 0 && getComputedStyle(b).visibility === 'visible' && !b.closest('[hidden]'),"
+      + " playing: liveView.clock().playing }; })()");
+    let named = null;
+    if (control) {
+      const { result } = await p.send('Runtime.evaluate', { expression: "document.querySelector('[data-hero-play]')" });
+      await p.send('Accessibility.enable');
+      const { nodes } = await p.send('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false });
+      named = nodes.length ? { role: nodes[0].role && nodes[0].role.value, name: nodes[0].name && nodes[0].name.value } : null;
+    }
+    if (control && control.focused) await key('Enter', 'Enter', 13);
+    await sleep(300);
+    const paused = await p.eval("({ clock: liveView.clock(), label: document.querySelector('[data-hero-play]') && document.querySelector('[data-hero-play]').textContent })");
+    // Another interaction while paused must not schedule a resume.
+    await p.eval("document.querySelector('[data-cam=in]').click(), true");
+    await sleep(9500);
+    const still = await p.eval("liveView.clock()");
+    if (control && control.focused) await key('Enter', 'Enter', 13);
+    await sleep(300);
+    const played = await p.eval("liveView.clock().playing");
+    check(control && control.visible && control.focused && control.playing && named && named.role === 'button' && named.name === 'Pause the view'
+      && !paused.clock.playing && paused.clock.held && paused.label === 'Play'
+      && !still.playing && still.held && !still.resumeScheduled && still.elapsed === paused.clock.elapsed && played,
+      'live: a visible Pause, reached by Tab after ' + tabs + ' presses and named, keeps the clock stopped past 8 s until Play ('
+      + JSON.stringify({ control, named, paused, still, played }) + ')');
     const stateRequests = p.requests.filter((url) => url.includes('/api/state'));
     check(stateRequests.length > 0 && stateRequests.every((url) => url === live.origin + '/api/state'),
       'live: requests /api/state without the token in its URL');
@@ -658,7 +695,7 @@ async function main() {
         await p.go(live.url);
         await until('a live view', () => p.eval("document.getElementById('status-text').textContent === 'Live'"), 15000);
         await until('the Live canvas', () => p.eval("!document.querySelector('[data-camera]').hidden"), 15000);
-        check(await p.eval(LIVE_CHROME), 'live ' + theme + ' ' + width + ': no subtitle, title bar list, Pause or footer; '
+        check(await p.eval(LIVE_CHROME), 'live ' + theme + ' ' + width + ': a Pause control; no subtitle, title bar list or footer; '
           + '"N agents active", the held count once, + and − centered (' + JSON.stringify(await p.eval(LIVE_CHROME_SEEN)) + ')');
         await p.shot('live-' + theme + '-' + width + '.png');
         await audit(p, 'live ' + theme + ' ' + width, args.axe);
