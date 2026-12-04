@@ -24,11 +24,13 @@ fn check_rust_transitions(model: &str) {
         assert!(
             source.lines().any(|line| {
                 let declaration = line.trim_start();
-                ["pub(crate) fn ", "pub fn ", "fn "].iter().any(|prefix| {
-                    declaration
-                        .strip_prefix(prefix)
-                        .is_some_and(|rest| rest.starts_with(&signature))
-                })
+                ["pub(crate) fn ", "pub(super) fn ", "pub fn ", "fn "]
+                    .iter()
+                    .any(|prefix| {
+                        declaration
+                            .strip_prefix(prefix)
+                            .is_some_and(|rest| rest.starts_with(&signature))
+                    })
             }),
             "review {model}: {module}.rs no longer declares {function}"
         );
