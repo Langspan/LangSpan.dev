@@ -1,0 +1,2 @@
+home-motion: 8 distinct frames in 12s
+home-motion-still: 2 distinct frames in 12s

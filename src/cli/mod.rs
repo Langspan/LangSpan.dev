@@ -5,10 +5,10 @@
 
 pub mod conformance;
 pub mod doctor;
+pub(crate) mod ember;
 #[cfg(unix)]
 pub(crate) mod exit_signals;
 pub mod live;
-pub(crate) mod mark;
 pub mod options;
 pub mod render;
 pub mod replay;

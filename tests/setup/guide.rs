@@ -52,13 +52,16 @@ fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
     let before = base.snapshot();
     let shown = terminal_output(&base, &["setup", "--interactive"], "q\n", true, true);
     let (intro, _) = shown.split_once("Connected agents").expect(&shown);
-    assert!(intro.contains("\x1b[38;2;216;120;89m"), "{shown}");
+    // Ember's deep red body (ADR 0063 item 20), resting, its state in a word.
+    assert!(intro.contains("\x1b[38;2;136;16;40m"), "{shown}");
+    assert!(!intro.contains("\x1b[38;2;216;120;89m"), "{shown}");
+    assert!(intro.contains("Resting"), "{shown}");
     assert_eq!(
         intro
             .lines()
             .filter(|line| line.chars().any(|c| "▀▄█".contains(c)))
             .count(),
-        10
+        5
     );
     assert_eq!(base.snapshot(), before);
 }
@@ -67,7 +70,8 @@ fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
 fn a_monochrome_terminal_shows_the_mark_without_color_codes() {
     let base = Base::new();
     let shown = guide(&base, "q\n", true);
-    assert!(shown.contains("▄▄██▀▄▄▄"), "{shown}");
+    assert!(shown.contains("▄█████▄▄█████▀█▄"), "{shown}");
+    assert!(shown.contains("Resting"), "{shown}");
     assert!(!shown.contains('\x1b'), "{shown}");
 }
 

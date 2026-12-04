@@ -1,0 +1,30 @@
+
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   /Volumes/Data/claude-remote/lsd/shared
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                            ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────
+❯ Try "edit protocol.rs to…"
+────────────────────────────────────────────────────────────────────────────────
+  langspan · 3 sessions here · 9 refusals today
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents

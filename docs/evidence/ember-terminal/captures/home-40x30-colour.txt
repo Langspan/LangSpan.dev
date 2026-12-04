@@ -1,0 +1,30 @@
+ LangSpan          ✗ coordinator unava…
+ ‹ 0 Overview ›
+╭ Overview ────────────────────────────╮
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                    █     █           │
+│                     ▀▄ ▄▀            │
+│          ▄█████▄▄█████▀█▄            │
+│          ▀█████▀▀█████▄█▀            │
+│           ▀ ▀ ▀   ▀ ▀ ▀              │
+│                                      │
+│  LangSpan  0.49.0                    │
+│  The shipping layer for AI coding ag │
+│  Resting                             │
+│                                      │
+│  ✗ The coordinator is not reachable  │
+│  coordination unavailable: No such f │
+│                                      │
+│  langspan daemon  start it           │
+│  langspan doctor  find out why       │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+╰──────────────────────────────────────╯
+ ↑↓ select  ·  q quit

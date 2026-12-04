@@ -414,3 +414,168 @@ fn true_colour_draws_the_rail_and_inspector_as_surfaces_and_marks_the_focused_pa
     let plain = screen(&mut View::default(), 140, 30);
     assert!(plain.contains("╭"));
 }
+
+mod ember_poses {
+    use super::*;
+    use crate::cli::ember::{self, Ink, Light, Mood, Pose};
+
+    fn tips(pose: Pose) -> usize {
+        let cells = ember::cells(pose, true);
+        let count = |ink: &Option<Ink>| usize::from(*ink == Some(Ink::Tip));
+        cells
+            .iter()
+            .flatten()
+            .map(|(_, fg, bg)| count(fg) + count(bg))
+            .sum()
+    }
+
+    #[test]
+    fn each_state_has_its_light_its_word_and_its_pose() {
+        let expected = [
+            (Mood::Resting, Light::Dim, "Resting"),
+            (Mood::Forming, Light::Amber, "Swarm forming"),
+            (Mood::Working, Light::Teal, "Working"),
+            (Mood::Shipped, Light::Teal, "Shipped"),
+            (Mood::Waiting, Light::Amber, "Waiting on you"),
+        ];
+        for (mood, light, word) in expected {
+            assert_eq!((mood.light(), mood.word()), (light, word), "{mood:?}");
+        }
+        let still = |mood| ember::pose(mood, 0, false);
+        // Only waiting raises the sign, drawn in the tips' light above the body.
+        assert!(tips(still(Mood::Waiting)) > tips(still(Mood::Resting)));
+        for mood in [Mood::Resting, Mood::Forming, Mood::Working, Mood::Shipped] {
+            assert_eq!(tips(still(mood)), tips(still(Mood::Resting)), "{mood:?}");
+        }
+        // A blink closes the eye, and changes nothing else.
+        let open = still(Mood::Working);
+        let shut = ember::cells(
+            Pose {
+                blink: true,
+                ..open
+            },
+            true,
+        );
+        let changed: Vec<(usize, usize)> = ember::cells(open, true)
+            .iter()
+            .zip(&shut)
+            .enumerate()
+            .flat_map(|(y, (a, b))| {
+                (0..a.len())
+                    .filter(move |x| a[*x] != b[*x])
+                    .map(move |x| (x, y))
+            })
+            .collect();
+        assert!(!changed.is_empty());
+        assert!(changed.iter().all(|(x, _)| *x == 13), "{changed:?}");
+        // A hop lifts Ember a cell: its legs leave the bottom row.
+        let hop = Pose {
+            hop: true,
+            ..still(Mood::Shipped)
+        };
+        let bottom = |pose| {
+            ember::cells(pose, true)[5]
+                .iter()
+                .filter(|c| c.0 != ' ')
+                .count()
+        };
+        assert!(bottom(still(Mood::Shipped)) > 0);
+        assert_eq!(bottom(hop), 0);
+    }
+
+    #[test]
+    fn motion_is_a_blink_and_a_hop_and_still_without_animation() {
+        let times = (0..30_000).step_by(10);
+        for mood in Mood::ALL {
+            for at in times.clone() {
+                let pose = ember::pose(mood, at, false);
+                assert!(!pose.blink && !pose.hop, "{mood:?} at {at} ms moved");
+            }
+        }
+        let moved =
+            |mood, f: fn(Pose) -> bool| times.clone().any(|at| f(ember::pose(mood, at, true)));
+        assert!(moved(Mood::Resting, |p| p.blink));
+        assert!(moved(Mood::Working, |p| p.blink));
+        assert!(moved(Mood::Shipped, |p| p.hop));
+        assert!(ember::pose(Mood::Shipped, 0, true).hop);
+        assert!(!ember::pose(Mood::Shipped, 2_000, true).hop);
+        for mood in [Mood::Resting, Mood::Forming, Mood::Working] {
+            assert!(!moved(mood, |p| p.hop), "{mood:?} hopped");
+        }
+        // Waiting on the owner stops Ember, so the stop reads.
+        assert!(!moved(Mood::Waiting, |p| p.blink || p.hop));
+        // The home screen draws the still pose under LANGSPAN_NO_ANIMATION.
+        let mut view = View::new(theme::Tones::new(theme::Depth::True, false), false);
+        view.update(Ok(snapshot(&[])));
+        let first = screen(&mut view, 100, 30);
+        assert!(first.contains("Resting"), "{first}");
+        for _ in 0..40 {
+            assert_eq!(screen(&mut view, 100, 30), first);
+        }
+    }
+
+    #[test]
+    fn a_monochrome_terminal_shows_ember_as_text_and_the_state_in_words() {
+        let plain = theme::Tones::default();
+        for mood in Mood::ALL {
+            let pose = ember::pose(mood, 0, false);
+            assert!(
+                ember::cells(pose, false)
+                    .iter()
+                    .flatten()
+                    .all(|(_, fg, bg)| bg.is_none() && fg.is_none_or(|ink| ink == Ink::Text))
+            );
+            for width in [100, 40, 20] {
+                let lines = logo::lockup(&plain, width, pose, vec![]);
+                let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+                assert!(text.contains(mood.word()), "{mood:?} at {width}: {text}");
+                let mut styles = lines.iter().flat_map(|l| &l.spans).map(|s| s.style);
+                assert!(styles.all(|s| s.fg.is_none() && s.bg.is_none()));
+            }
+        }
+        let home = screen(&mut View::default(), 40, 30);
+        assert!(home.contains("Resting") && home.contains("▄"), "{home}");
+    }
+
+    #[test]
+    fn embers_red_is_its_own_and_its_lights_follow_the_terminal() {
+        // Coral is the rest of the palette's accent; #D97757 is Claude's orange.
+        let distance = |a: [u8; 3], b: [u8; 3]| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| (i32::from(*x) - i32::from(y)).pow(2))
+                .sum::<i32>()
+        };
+        for other in [[216, 120, 89], [217, 119, 87], [184, 84, 52]] {
+            assert!(distance(ember::BODY_RGB, other) > 80 * 80, "{other:?}");
+        }
+        let [r, g, b] = ember::BODY_RGB;
+        assert!(r > 2 * g && r > 2 * b && r < 200, "deep red");
+        let deep = theme::Tones::new(theme::Depth::True, false);
+        let lines = logo::lines(&deep, ember::pose(Mood::Working, 0, false));
+        let colours: Vec<_> = lines
+            .iter()
+            .flat_map(|l| &l.spans)
+            .flat_map(|s| [s.style.fg, s.style.bg])
+            .collect();
+        assert!(colours.contains(&Some(ratatui::style::Color::Rgb(r, g, b))));
+        let [tr, tg, tb] = ember::light_rgb(Light::Teal, false);
+        assert!(colours.contains(&Some(ratatui::style::Color::Rgb(tr, tg, tb))));
+    }
+
+    #[test]
+    fn ember_stays_out_of_the_lanes() {
+        let mut view = View::default();
+        let mut data = snapshot(&[("one", "a.rs · held by codex b")]);
+        data.agents
+            .push(Row::new("a".into(), "claude-code a · active".into()));
+        view.update(Ok(data));
+        for width in [140, 100, 40] {
+            let busy = screen(&mut view, width, 30);
+            assert!(
+                !busy.contains("Resting") && !busy.contains("▄▄▄▄▄"),
+                "{busy}"
+            );
+        }
+    }
+}

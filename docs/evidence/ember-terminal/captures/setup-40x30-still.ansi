@@ -1,0 +1,30 @@
+
+
+            [38;2;110;110;118m█[39m     [38;2;110;110;118m█[39m
+             [38;2;136;16;40m▀▄[39m [38;2;136;16;40m▄▀[39m
+  [38;2;136;16;40m▄█████▄▄█████▀█▄[39m
+  [38;2;136;16;40m▀█████▀▀█████▄█▀[39m
+   [38;2;136;16;40m▀[39m [38;2;136;16;40m▀[39m [38;2;136;16;40m▀[39m   [38;2;136;16;40m▀[39m [38;2;136;16;40m▀[39m [38;2;136;16;40m▀[39m
+ [1mLangSpan[0m
+ [2mThe shipping layer for AI coding agents
+[0m [2mResting[0m
+
+Connected agents can see who is working
+on the same files.
+No coding agent detected. You can still
+select one.
+
+[1mChoose agents[0m
+  1  Claude Code   Not detected
+  2  Codex         Not detected
+  3  Cursor        Not detected
+  4  Antigravity   Not detected
+Names or numbers, comma-separated (q to
+quit) >
+
+
+
+
+
+
+
