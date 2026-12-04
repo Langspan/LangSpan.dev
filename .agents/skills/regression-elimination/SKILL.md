@@ -14,9 +14,10 @@ and an intermittent failure gets a root cause, not a retry.
 From the [catalog](../../../docs/engineering/catalog.md): EXE-008 Historical
 regression mining, EXE-011 First-principles investigation, VER-005 Property-based testing, VER-006 Mutation testing,
 VER-007 Test integrity, VER-008 Oracle independence, VER-011 Protected
-acceptance criteria, REV-006 Regression capture and REV-007 Independent
-verification. Load `invariants-and-concurrency` when the defect involves
-ordering, retries or several actors.
+acceptance criteria, REV-006 Regression capture, REV-007 Independent
+verification and EXE-012 Permanent defense. Load
+`invariants-and-concurrency` when the defect involves ordering, retries or
+several actors.
 
 ## Protect first
 
@@ -55,6 +56,13 @@ ordering, retries or several actors.
    fix it. Never add a retry to hide it.
 8. **Account for every defect** in the range: covered, not reproducible (and
    why) or out of scope.
+9. **Place the defense** as high in the
+   [order of trust](../../../docs/engineering-standard.md#every-failure-leaves-a-permanent-defense)
+   as the class allows: impossible by construction, then an enforced check,
+   then a test, then written guidance. Record why a weaker one was chosen
+   and open an issue for the stronger one. The
+   [worked example](references/permanent-defenses.md) applies this to seven
+   failures from one day's work on epic #1142.
 
 ## Tools
 

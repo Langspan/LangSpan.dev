@@ -19,6 +19,29 @@ Every principle requires an enforcement mechanism, an acceptance test, or an exp
 
 The [engineering catalog](engineering/catalog.md) gives every principle a stable ID and routes an objective to the skill that carries it out.
 
+## Every failure leaves a permanent defense
+
+The owner set this as LangSpan's core engineering principle on 4 December 2026, from Lauren Tan's talk *All Code Is Slop (Except Mine)* ([SRC-017](engineering/sources.md#registry)):
+
+- Every failure leaves the system permanently more able to prevent that class of failure.
+- Every completed task leaves evidence that someone else can check, as [evidence-bound verification](engineering.md#reviewing-agent-changes) and [checker-driven completion](#multi-agent-execution) say.
+- Every added agent raises accepted throughput without lowering trust, as [useful parallelism and marginal economics](#multi-agent-execution) measure it.
+
+Put each defense as high in this order as the failure allows. The order is the owner's, strongest first:
+
+1. **Impossible by construction.** A type, a single owner or a removed API leaves no way to make the mistake.
+2. **An enforced check.** A type check, lint, ratchet or gate rule blocks every later change of that class.
+3. **A test or retained evidence.** A regression or property test, a runtime check or a formal model covers the reproduced case, or a recorded counterexample shows it.
+4. **Written guidance.** A doc, skill or `AGENTS.md` line is the weakest defense. Agents copy what the code shows, including a workaround a comment justifies.
+
+Documentation never substitutes for an enforceable constraint. When a check is feasible, add the check. Remove a deprecated pattern instead of documenting it. This is not a ban on comments: safety invariants, API contracts and non-obvious rationale stay documented beside the code they explain.
+
+When a process is known to be producing the wrong outcome, such as a loop retrying a known failure, a follower that can't succeed or a redundant gate run, stop it at once and report it instead of waiting it out. Stopping it is the first response; the permanent defense is the second.
+
+| Principle | Mandatory agent behavior | Acceptance criterion |
+| --- | --- | --- |
+| Permanent defense | After a failure, name its class and add the strongest defense the order above allows. A note is not a defense when a check is feasible. When only a weaker defense fits now, record why and open an issue for the stronger one. | Convention: no tool judges whether a defense covers the class. Record the failure, its class, the layer chosen and the issue for anything weaker. The [worked example](../.agents/skills/regression-elimination/references/permanent-defenses.md) shows the form. |
+
 ## Ambitious goals and empirical verification
 
 Pursue ambitious outcomes through the simplest correct implementation. Give a change one measurable objective. Keep its implementation surgical and preserve the existing assurance requirements. Use the [LangSpan stretch targets](engineering.md#stretch-targets) to choose an outcome.

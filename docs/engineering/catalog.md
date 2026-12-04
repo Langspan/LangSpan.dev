@@ -158,6 +158,7 @@ and name its replacement. The source column refers to the
 | EXE-009 | Invariant discovery | [engineering standard](../engineering-standard.md#ambitious-goals-and-empirical-verification) | SRC-002 |
 | EXE-010 | Constructive research assumptions | [engineering standard](../engineering-standard.md#ambitious-goals-and-empirical-verification) | SRC-002 |
 | EXE-011 | First-principles investigation | [engineering standard](../engineering-standard.md#ambitious-goals-and-empirical-verification) | REPO-001 |
+| EXE-012 | Permanent defense | [engineering standard](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | SRC-017 |
 | VER-002 | Independent test oracle | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-003 | Characterization testing | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |
 | VER-004 | Differential testing | [engineering standard](../engineering-standard.md#verification-integrity) | SRC-004 |

@@ -37,6 +37,7 @@ behavior case grades what the agent then did.
 | EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/properties.rs`, `tests/parser_properties.rs` | T04, T24 | none |
 | EXE-010 | [Constructive research assumptions](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | review | none | none |
 | EXE-011 | [First-principles investigation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | defect-diagnosis, performance-engineering, regression-elimination | review | T21, T22 | none |
+| EXE-012 | [Permanent defense](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | regression-elimination | review | none | none |
 | VER-002 | [Independent test oracle](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, defect-diagnosis, engineering-review, multi-agent-scaling, performance-engineering, product-value-research, rust-engineering, test-integrity | review | T18, T19 | none |
 | VER-003 | [Characterization testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/replay.rs` | T11 | B06 |
 | VER-004 | [Differential testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/decision_golden.rs` | T11 | none |
@@ -99,4 +100,4 @@ behavior case grades what the agent then did.
 | PAR-014 | [Deterministic routing](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review | T20 | none |
 | PAR-015 | [Cache-stable context](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling, performance-engineering | review | none | none |
 
-Of 84 principles, 84 are defined with examples, 84 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 39 are named by a routing case and 15 by a behavior case.
+Of 85 principles, 85 are defined with examples, 85 are carried by a skill, 19 have an acceptance criterion that runs in a test suite, 39 are named by a routing case and 15 by a behavior case.
