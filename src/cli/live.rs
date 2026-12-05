@@ -973,22 +973,13 @@ fn run_section(state: &Path, section: usize, swarm_id: Option<&str>) -> Result<u
         Err(_) if had_terminal && terminal_closed().unwrap_or(false) => return Ok(0),
         Err(error) => return Err(error),
     };
-    let mut command = Command::new(std::env::current_exe()?);
-    destination.configure(&mut command, state);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // interactive() has already restored the screen and dropped the reader channels.
-        Err(command.exec().into())
-    }
-    #[cfg(not(unix))]
-    {
-        Ok(command
-            .status()?
-            .code()
-            .and_then(|code| u8::try_from(code).ok())
-            .unwrap_or(1))
-    }
+    let status = crate::process::terminal::handoff_to_self(|command| {
+        destination.configure(command, state);
+    })?;
+    Ok(status
+        .code()
+        .and_then(|code| u8::try_from(code).ok())
+        .unwrap_or(1))
 }
 
 fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {

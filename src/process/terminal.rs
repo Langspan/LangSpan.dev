@@ -11,12 +11,27 @@ pub(crate) fn replace(
     command.exec()
 }
 
+pub(crate) fn handoff_to_self(
+    configure: impl FnOnce(&mut Command),
+) -> std::io::Result<std::process::ExitStatus> {
+    let program = std::env::current_exe()?;
+    #[cfg(unix)]
+    {
+        Err(replace(program, configure))
+    }
+    #[cfg(not(unix))]
+    {
+        let mut command = Command::new(program);
+        configure(&mut command);
+        command.status()
+    }
+}
+
 pub(crate) fn open_dashboard(
     state: &Path,
     explicit_home: Option<&Path>,
 ) -> Result<(), crate::Error> {
-    let program = std::env::current_exe()?;
-    let configure = |command: &mut Command| {
+    let status = handoff_to_self(|command| {
         command
             .arg("--state-dir")
             .arg(state)
@@ -24,20 +39,10 @@ pub(crate) fn open_dashboard(
         if let Some(home) = explicit_home {
             command.env("HOME", home).env_remove("CLAUDE_CONFIG_DIR");
         }
-    };
-    #[cfg(unix)]
-    {
-        Err(replace(program, configure).into())
-    }
-    #[cfg(not(unix))]
-    {
-        let mut command = Command::new(program);
-        configure(&mut command);
-        let status = command.status()?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("The dashboard exited with {status}.").into())
-        }
+    })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("The dashboard exited with {status}.").into())
     }
 }
