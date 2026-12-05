@@ -26,6 +26,15 @@ fn each_hook_gets_a_fresh_deadline() {
 
 #[test]
 fn timed_out_hook_stops_its_descendant_and_reports_the_observed_head() {
+    check_hook_timeout(|_| Hooks::GitHookRun);
+}
+
+#[test]
+fn timed_out_directory_hook_stops_its_descendant_and_reports_the_observed_head() {
+    check_hook_timeout(Hooks::Directory);
+}
+
+fn check_hook_timeout(hooks: impl FnOnce(PathBuf) -> Hooks) {
     assert_eq!(COMMIT_TIMEOUT, Duration::from_secs(600));
     let root = std::env::temp_dir().join(private_name());
     fs::create_dir(&root).unwrap();
@@ -67,7 +76,7 @@ fn timed_out_hook_stops_its_descendant_and_reports_the_observed_head() {
     let script = dir.join("pre-commit");
     fs::write(&script, format!("#!/bin/sh\nset -e\ntest \"$GIT_EDITOR\" = :\ntest \"$GIT_INDEX_FILE\" = '{}'\ngit update-ref HEAD {new} {old}\nsleep 30 &\necho \"$$ $!\" >> pids\nwait\n", index.display())).unwrap();
     fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
-    let result = Hooks::GitHookRun.approve(&root, &index, "", &old, Duration::from_secs(1));
+    let result = hooks(dir).approve(&root, &index, "", &old, Duration::from_secs(1));
     let pids = fs::read_to_string(root.join("pids")).unwrap();
     let mut survivors = Vec::new();
     for pid in pids.split_whitespace() {
