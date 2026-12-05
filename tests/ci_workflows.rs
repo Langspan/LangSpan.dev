@@ -43,6 +43,50 @@ fn job(text: &str, id: &str) -> String {
 }
 
 #[test]
+fn frozen_decisions_authenticate_both_fetches_before_running_candidate_code() {
+    let text = workflow("decision-oracle.yml");
+    assert!(text.contains("\npermissions:\n  contents: read\njobs:"));
+    assert_eq!(text.matches("permissions:").count(), 1);
+    let steps = steps(&job(&text, "decisions"));
+    let [checkout, prepare, compare] = steps.as_slice() else {
+        panic!("split checkout, authenticated fetches and oracle execution into separate steps");
+    };
+    assert!(checkout.contains("uses: actions/checkout@"));
+    assert!(checkout.contains("\n          persist-credentials: false"));
+    assert!(prepare.contains("\n        env:\n          FETCH_TOKEN: ${{ github.token }}"));
+    assert_eq!(text.to_lowercase().matches("github.token").count(), 1);
+    assert!(!text.to_lowercase().contains("secrets."));
+    assert!(!compare.contains("FETCH_TOKEN"));
+    assert!(!prepare.contains("GITHUB_ENV") && !prepare.contains("git config"));
+    assert!(prepare.contains("printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64"));
+    assert!(prepare.contains("export AUTH_HEADER"));
+    let fetches: Vec<_> = prepare
+        .lines()
+        .filter(|line| line.split_whitespace().any(|word| word == "fetch"))
+        .collect();
+    assert_eq!(
+        fetches.len(),
+        2,
+        "authenticate the base and fallback fetches"
+    );
+    assert_eq!(
+        text.split_whitespace()
+            .filter(|&word| word == "fetch")
+            .count(),
+        fetches.len()
+    );
+    for fetch in fetches {
+        assert!(fetch.contains("--config-env=") && fetch.contains(".extraheader=AUTH_HEADER"));
+    }
+    assert!(!prepare.contains("bash ") && !prepare.contains("cargo "));
+    assert!(
+        compare.contains(
+            "bash \"$RUNNER_TEMP/frozen-decision-oracle.sh\" \"$BASE_SHA\" \"$HEAD_SHA\""
+        )
+    );
+}
+
+#[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
     for name in ["check.yml", "content.yml"] {
         let text = workflow(name);
