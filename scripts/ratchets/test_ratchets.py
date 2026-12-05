@@ -810,6 +810,19 @@ class RestrictedApis(unittest.TestCase):
         self.check_api("process", 'Command::new("git-lfs")',
                        "src/process/bounded.rs", "crate::process::bounded")
 
+    def test_dispatch_group_launch_belongs_to_the_process_adapter(self):
+        ws = Workspace(self)
+        host = "src/dispatch/host.rs"
+        ws.write("src/dispatch.rs", "mod host;\n")
+        ws.write("src/process.rs", "mod group;\n")
+        call = "fn launch() { Command::new(agent); }\n"
+        ws.write("src/process/group.rs", call)
+        ws.write(host, call)
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn(f"{host}:1", failures[0])
+        self.assertIn("crate::process::group", failures[0])
+
     def test_dashboard_handoff_belongs_to_the_terminal_adapter(self):
         ws = Workspace(self)
         wizard = "src/cli/setup/dashboard_offer.rs"

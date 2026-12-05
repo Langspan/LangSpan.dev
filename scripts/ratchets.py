@@ -61,8 +61,10 @@ RESTRICTED_APIS = {
     }),
     "process": ("use the process adapter for the child's lifecycle "
                 "(crate::process::bounded for short commands, "
+                "crate::process::group for long-running agents, "
                 "crate::process::terminal::open_dashboard for setup's dashboard handoff)", {
         "src/process/bounded.rs": "Owns process-group deadlines and bounded output.",
+        "src/process/group.rs": "Starts agents in a group the dispatcher can observe and cancel.",
         "src/process/terminal.rs": "Hands the setup terminal to the dashboard.",
     }),
     "sql": ("use crate::store for persisted state or crate::graph for the source index", {
