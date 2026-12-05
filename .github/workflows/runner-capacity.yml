@@ -1,0 +1,72 @@
+name: Runner capacity
+on: workflow_dispatch
+permissions: {}
+jobs:
+  capacity:
+    runs-on: [self-hosted, langspan-trusted]
+    timeout-minutes: 5
+    steps:
+      - name: Record runner capacity
+        shell: bash
+        run: |
+          exec >> "$GITHUB_STEP_SUMMARY" 2>&1
+          echo '~~~text'
+          export LC_ALL=C RUSTUP_AUTO_INSTALL=0
+          cd "$RUNNER_TEMP"
+          printf 'Runner: %s (%s, %s, %s)\nTracking ID: %s\n' "$RUNNER_NAME" "$RUNNER_ENVIRONMENT" "$RUNNER_OS" "$RUNNER_ARCH" "${RUNNER_TRACKING_ID:-unavailable}"
+          id=unavailable extra=
+          case "$RUNNER_NAME" in
+            agent-harness) id=21 ;;
+            agent-harness-2) id=22 extra=,proxmox ;;
+            agent-harness-3) id=23 extra=,proxmox ;;
+          esac
+          if [[ $id != unavailable ]]; then
+            printf 'Registration (5 December inventory): %s self-hosted,Linux,X64,langspan-trusted%s\n' "$id" "$extra"
+          fi
+          printf 'Runner ID and labels from environment: %s / %s\n' "${RUNNER_ID:-unavailable}" "${RUNNER_LABELS:-unavailable}"
+          printf 'Hostname: '; hostname
+          printf 'nproc: '; nproc
+          lscpu | grep -E '^(Architecture|CPU\(s\)|Model name|Thread\(s\) per core|Core\(s\) per socket|Socket\(s\)):'
+          awk -F ': ' '/^model name/{model=$2; exit} END{print "/proc/cpuinfo model: " (model ? model : "unavailable")}' /proc/cpuinfo
+          group=$(sed -n 's/^0:://p' /proc/self/cgroup)
+          dirs=(/sys/fs/cgroup)
+          if [[ -n "${group%/}" ]]; then dirs+=("/sys/fs/cgroup$group"); fi
+          for dir in "${dirs[@]}"; do
+            for file in cpu.max memory.max; do
+              printf '%s: ' "$dir/$file"; cat "$dir/$file" 2>/dev/null || echo unavailable
+            done
+          done
+          free -m
+          df -h "$GITHUB_WORKSPACE" /tmp
+          df -i "$GITHUB_WORKSPACE" /tmp
+          uptime
+          for sort in pcpu rss; do
+            printf '\nTop 10 by %s\n' "$sort"
+            ps -eo pid,comm,pcpu,pmem,rss --sort="-$sort" | sed -n '1,11p'
+          done
+          echo 'Runner.Listener processes visible on this host (IDs compared with this job):'
+          listeners=$(pgrep -x Runner.Listener) || echo 'No visible listeners'
+          for pid in $listeners; do
+            proc="/proc/$pid"
+            exe=$(readlink "$proc/exe" || true)
+            dir=${exe%/bin/Runner.Listener}
+            printf 'PID %s, directory %s\n' "$pid" "${dir:-unavailable}"
+            if [[ -n "$dir" && -r "$proc/root$dir/.runner" ]] && command -v python3 >/dev/null; then
+              python3 -IB -c 'import json,sys; r=json.load(open(sys.argv[1])); print("Registration:", r["agentName"], r["agentId"])' "$proc/root$dir/.runner" || echo 'Registration unavailable'
+            else
+              echo 'Registration unavailable'
+            fi
+            for file in /etc/machine-id /proc/sys/kernel/random/boot_id; do
+              if cmp -s "$file" "$proc/root$file"; then result=same
+              elif [[ $? == 1 ]]; then result=different
+              else result=unavailable; fi
+              printf '  %s: %s\n' "$file" "$result"
+            done
+          done
+          export PATH="$PATH:$HOME/.cache/langspan-ci-tools"
+          for tool in rustc cargo cargo-nextest clang ld.lld mold git gh node python3; do
+            printf '%s: ' "$tool"
+            if command -v "$tool" >/dev/null; then "$tool" --version || echo 'version unavailable'
+            else echo absent; fi
+          done
+          echo '~~~'

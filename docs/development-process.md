@@ -611,7 +611,10 @@ on the command is added in that file and not in every test that never sets it.
 
 The owner runs one Linux machine (8 cores, 16 GB) as a self-hosted runner
 with the labels `self-hosted` and `langspan-trusted`. One slow Linux job
-uses it: the Linux benchmark dry runs (`bench.yml`). Everything in
+uses it: the Linux benchmark dry runs (`bench.yml`). The owner can also
+dispatch `runner-capacity.yml` for one five-minute capacity snapshot.
+The summary compares visible runner listeners. A registration outside
+the job's process namespace can share hardware without appearing there. Everything in
 `check.yml`, coverage, macOS, releases, fuzzing, Scorecard and the agentic
 workflows stay on GitHub's runners. A runner process takes one job at a
 time, so the four Linux test shards would wait for each other there; on
@@ -629,7 +632,7 @@ installs from one job to the next. Code from a fork could leave something
 behind that a later run on `main` executes, or read what other jobs left on
 the machine. A GitHub runner is a fresh virtual machine for every job, so a
 fork's code can't reach anything after its own job. `tests/ci_workflows.rs`
-checks that only this job names the runner, with that expression, and that
+checks that only the benchmark and manual capacity jobs name the runner, and that
 coverage and the `check.yml` shards don't.
 
 Because the machine keeps its state, the job doesn't assume a fresh one.

@@ -711,7 +711,7 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
 const TRUSTED_RUNNER: &str = "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('[\"self-hosted\",\"langspan-trusted\"]') || 'ubuntu-24.04'";
 
 #[test]
-fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
+fn only_trusted_linux_dry_runs_and_manual_capacity_checks_use_the_self_hosted_runner() {
     let hosted = "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n";
     // Coverage stays on GitHub's runners until a timing test in
     // tests/report.rs passes on the self-hosted machine (issue #581).
@@ -737,6 +737,9 @@ fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
         if !(name.ends_with(".yml") || name.ends_with(".yaml")) {
             continue;
         }
+        if name == "runner-capacity.yml" {
+            continue;
+        }
         let code: String = workflow(&name)
             .lines()
             .filter(|line| !line.trim_start().starts_with('#'))
@@ -752,6 +755,39 @@ fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
         seen.push(name);
     }
     assert!(seen.iter().any(|name| name == "check.yml"), "{seen:?}");
+}
+
+#[test]
+fn capacity_dispatch_runs_one_read_only_diagnostic() {
+    let text = workflow("runner-capacity.yml");
+    assert!(text.contains("\non: workflow_dispatch\npermissions: {}\njobs:\n  capacity:\n"));
+    let capacity = job(&text, "capacity");
+    assert_eq!(text.split_once("\njobs:\n").unwrap().1.trim_end(), capacity);
+    assert!(capacity.contains("\n    runs-on: [self-hosted, langspan-trusted]\n"));
+    assert!(capacity.contains("\n    timeout-minutes: 5\n"));
+    assert_eq!(steps(&capacity).len(), 1);
+    assert!(capacity.contains("GITHUB_STEP_SUMMARY"));
+    for forbidden in [
+        "permissions:",
+        "uses:",
+        "strategy:",
+        "${{",
+        " install",
+        "cargo build",
+        "cargo check",
+        "cargo test",
+        "nextest run",
+        "scripts/",
+        "sudo ",
+        "curl ",
+        "wget ",
+        "make ",
+    ] {
+        assert!(
+            !capacity.contains(forbidden),
+            "capacity job contains {forbidden}"
+        );
+    }
 }
 
 #[test]
