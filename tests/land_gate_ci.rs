@@ -57,7 +57,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
                 .join(" ")
         })
         .collect();
-    assert_eq!(commands.len(), 7);
+    assert_eq!(commands.len(), 8);
     assert!(commands[3].starts_with("actionlint -shellcheck= "));
     for (index, expected) in [
         (0, "python3 -I -B scripts/gen-docs.py --check --root ."),
@@ -66,6 +66,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         (4, "cargo fmt --all --check"),
         (5, "python3 -I -B scripts/ratchets.py --check ."),
         (6, "python3 -I -B scripts/content-check.py --committed ."),
+        (7, "python3 -I -B scripts/model-refs.py"),
     ] {
         assert_eq!(commands[index], expected);
     }
@@ -84,6 +85,15 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         assert_eq!(checks.len(), 5);
         assert!(checks.iter().all(|step| step[1][0] == "python3"));
     }
+    let model = gate_plan(&["docs/evidence/models/fixture/README.md"]);
+    assert!(model[2][1].as_array().unwrap().is_empty());
+    assert!(
+        model[2][0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|step| step[1] == json!(["python3", "-I", "-B", "scripts/model-refs.py"]))
+    );
     let plan = gate_plan(&["crates/langspan-core/src/lib.rs", "src/lib.rs"]);
     assert_eq!(
         plan[2][1][0][1],
