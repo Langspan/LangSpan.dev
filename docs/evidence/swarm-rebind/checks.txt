@@ -53,3 +53,30 @@ The shared target lost its dependency directory during linking. The compiled
 executable used above was copied and hashed before the heavy lock was released.
 The queued Cargo retry waited more than ten minutes. Focused nextest and
 Clippy on the implementation commit have no final verdict.
+
+Rebased verification on 5 December 2026
+Candidate 33863e5d, code eda242fa, origin/trunk 039a5917. Rust 1.100.0,
+Node 26.13.0, macOS arm64. The heavy build lock covered every Cargo run.
+
+cargo nextest run --locked --workspace --no-fail-fast
+3742 tests ran across 274 binaries. 3740 passed, 2 failed, 42 skipped.
+An earlier compile stopped before running tests when Cargo reported that
+Event had no SwarmMemberRebound variant. The recent shared core artifacts
+omitted swarm/rebind.rs from their dependencies. Refreshing the changed
+source timestamps and setting CARGO_PROFILE_TEST_INCREMENTAL=false rebuilt
+the candidate in the same target directory.
+
+concurrent_landing_and_promotion_names_its_rust_transitions failed on
+both the candidate and 039a5917. The sandbox denied both reads of
+src/integrate/transport.rs. On 039a5917 the formal_model_sources and
+hook_replies binaries together passed 25 of 26 tests.
+
+antigravity_constructed failed in the candidate full run. The denied_stale
+reply included "decision check skipped: too little of the hook budget left".
+The same candidate passed 1/1 in isolation. The test passed on 039a5917
+in the comparison above. The full-suite failure stands.
+
+cargo clippy --locked --workspace --all-targets -- -D warnings exited 0
+with no warnings or errors. cargo fmt --all --check, the source ratchets,
+and scripts/model-refs.py passed. The client passed all 6 rust-source
+tests, and the full workspace run passed its typescript_client test.
