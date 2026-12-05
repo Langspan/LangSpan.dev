@@ -70,7 +70,7 @@ The rest are these:
 | --- | --- | --- |
 | Inverted pyramid | Invest in the [four layers](#every-failure-leaves-a-permanent-defense) widest first: the codebase, static checks, verification, then explanatory text. Every capability needs the first two. Spend on orchestration and on text only once the layers below them hold. | Convention: no tool assigns a defense to a layer. A change that adds a rule to a skill, a doc or `AGENTS.md` names the defense it considered in the codebase, a static check or verification, and why that layer can't hold the rule. A reviewer rejects it otherwise. |
 | Codebase as the prompt | Agents copy the patterns they find, debt included. Remove a deprecated pattern instead of documenting it. For a bad pattern, first add a check that blocks new instances, then clean up the old ones while the count only falls. | The ratchets hold counts that only shrink: `scripts/ratchets.py`, run by `tests/ratchets.rs`, and `scripts/fixed-sleeps.py` in CI. A pattern removed to zero keeps its check. |
-| Restricted APIs | Block a precision-sensitive API in product code. Allow it only inside one controlled abstraction that handles its hazards, such as a deadline, bounded output or the store's single write path. [The list below](#restricted-apis-in-langspan) gives LangSpan's. | Each [restricted API](#restricted-apis-in-langspan) has a check. `tests/ratchets.rs` runs the git, process, SQL and sleep ratchets in `scripts/ratchets.py` against the per-file counts. |
+| Restricted APIs | Block a precision-sensitive API in product code. Allow it only inside one controlled abstraction that handles its hazards, such as a deadline, bounded output or the store's single write path. [The list below](#restricted-apis-in-langspan) gives LangSpan's. | `tests/ratchets.rs` runs the git and SQL bans and the per-file process and sleep ratchets in `scripts/ratchets.py`. |
 | Structural boundaries | Give agents context through structure. The folder structure states who owns what, and dependency rules state which layer may use which. A boundary violation gets a dependency rule. | `crates/langspan-core/tests/architecture.rs` keeps the core free of effect adapters; the module-dependency ratchet in `scripts/ratchets.py` refuses a new cycle or outward edge. |
 | Timers as a symptom | A sleep, timer or retry delay added to make something work hides an architectural conflict, usually an ordering two components don't share. Find the event both can observe and wait on it, or fix who owns the step. | `scripts/fixed-sleeps.py` refuses a new fixed sleep of 200 ms or more in tests. `tests/support/mod.rs` provides waits on a condition. The sleep ratchet in `scripts/ratchets.py` checks product code. |
 | Code over comments | Block ordinary code comments ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). Put the information in a name, a type, a test or a check's diagnostic. Markdown and comments are an escape hatch: an agent justifies a workaround in one, and the next agent copies it. | The comment ratchet in `scripts/ratchets.py`, run by `tests/ratchets.rs`, caps comment lines per kind of file in `scripts/ratchets/comments.tsv`, and the caps only fall. Its failure names each new comment and how to say it in code. |
@@ -87,16 +87,20 @@ The rest are these:
 
 ### Restricted APIs in LangSpan
 
-The git, process, SQL and sleep ratchets in `scripts/ratchets.py` allow zero direct uses in an unlisted product file outside the abstraction. When a count falls, lower its row in `scripts/ratchets/restricted-apis.tsv`. Delete the row at zero. The `RESTRICTED_APIS` table names the exceptions and gives their reasons.
+The git and SQL checks in `scripts/ratchets.py` reject direct calls outside their named owners and reject baseline rows for either API. Process and sleep allow zero direct uses in an unlisted product file outside the abstraction. When a count falls, lower its row in `scripts/ratchets/restricted-apis.tsv`. Delete the row at zero. The `RESTRICTED_APIS` table names the exceptions and gives their reasons.
 
 - **`unwrap`, `expect` and `panic!`.** No abstraction: product code returns an error that says what failed and what to do. The clippy lints in `scripts/check.sh` deny them outside tests.
 - **Indexing and slicing, `v[i]` and `v[a..b]`.** Use `.get(i)` and `.get(a..b)` and handle the missing case. The index and slice ratchets in `scripts/ratchets.py` hold it, run by `tests/ratchets.rs`.
 - **A fixed sleep of 200 ms or more in a test.** Use `wait_until` and `wait_for` in `tests/support/mod.rs`. `scripts/fixed-sleeps.py` holds it, and its allowlist only shrinks.
 - **A test file's own `git` or hook helper.** Use `git` and `hook_call` in `tests/support/mod.rs`. The count ratchet in `tests/ratchets.rs` holds it.
 - **Starting `git`.** Use `src/git.rs` for bounded output and a caller-owned deadline. The `git` ratchet checks direct git commands.
-- **Starting any other process.** Use `src/process/bounded.rs`, which runs a process group to a deadline. The `process` ratchet checks other `Command::new` calls.
+- **Starting any other process.** Use `src/process/bounded.rs` for short commands. Give an agent or service a lifecycle owner with cancellation. Give interactive terminal handoff its own operation without a timeout. The `process` ratchet checks other `Command::new` calls.
 - **SQL.** Use `src/store.rs` and its modules for persisted state, with one write path through `commit_with_snapshot`. Use `src/graph.rs` and its modules for the source index. The `sql` ratchet permits `src/hermes/state.rs` to read the Hermes host's database.
 - **Sleeps and timers in product code.** Wait on an observed event or a caller-owned deadline. The `sleep` ratchet checks `thread::sleep` and `tokio::time::sleep`.
+
+#### Remaining process and sleep calls
+
+The [module-by-module migration order](engineering/restricted-api-migration.md) identifies the lifecycle or wait at each baseline site, its proposed owner and the behavior to preserve.
 
 ## Ambitious goals and empirical verification
 
