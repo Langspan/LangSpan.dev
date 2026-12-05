@@ -34,7 +34,10 @@ With `"promote": true`, landing starts a follower and prints its log path.
 The final JSON gives the reason in `stopped` and the next step in `next`.
 The next landing restarts it. On a qualified queue it reads the existing
 entry and re-enqueues eligible work after repair. Read `state.json` beside
-the log for delivery, admission, hosted evidence and the next check. A failed
+the log for the latest `run_id`, delivery, admission, hosted evidence and
+the next check. Read `runs/RUN_ID.json` beside the log for a run's decisions
+and outcome. The follower keeps the last 50 runs, the last 50 handoffs and
+every failed run. A failed
 wait names the recovery owner and action.
 
 `langspan promote --merge` and the follower request a merge commit to keep

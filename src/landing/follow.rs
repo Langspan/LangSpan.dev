@@ -187,6 +187,7 @@ fn follow_until(
     local::private_file(&mark, true)?;
     let lock = local::private_file(&dir.join("lock"), true)?;
     if lock.try_lock().is_err() {
+        journal::record_handoff(dir)?;
         return Ok(Followed {
             runs: Vec::new(),
             handed_over: true,
@@ -199,7 +200,7 @@ fn follow_until(
     let mut attempts = 0;
     let mut runs = Vec::new();
     let mut delay = FIRST_RECHECK;
-    let mut journal = journal::Journal::new(dir);
+    let mut journal = journal::Journal::new(dir)?;
     loop {
         let _ = std::fs::remove_file(&mark);
         let mut last_hold = None;
@@ -480,6 +481,78 @@ mod tests {
     }
 
     #[test]
+    fn starting_a_new_follower_preserves_the_failed_runs_decisions() {
+        let dir = dir("run-history");
+        let mut results = [
+            ran(Promoted::ChecksPending {
+                url: url(),
+                checks: vec!["Linux".into()],
+            }),
+            Err("promotion failed in run A".into()),
+        ]
+        .into_iter();
+        assert!(
+            follow_with(&dir, || results.next().unwrap(), |_| {})
+                .unwrap()
+                .failed
+        );
+        let read = |path| {
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()
+        };
+        let latest = dir.join("state.json");
+        let failed = read(latest.clone());
+        follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
+        let current = read(latest);
+        assert_eq!(current["state"], "synchronised");
+        let archive = |record: &serde_json::Value| {
+            let id = record["run_id"]
+                .as_str()
+                .expect("every run has an identity");
+            read(dir.join("runs").join(format!("{id}.json")))
+        };
+        assert_ne!(current["run_id"], failed["run_id"]);
+        assert_eq!(archive(&current), current);
+        assert_eq!(archive(&failed), failed);
+        assert_eq!(failed["state"], "failed");
+        assert_eq!(failed["reason"], "promotion failed in run A");
+        assert_eq!(failed["decisions"].as_array().unwrap().len(), 2);
+        assert_eq!(failed["decisions"][0]["state"], "waiting");
+        assert_eq!(failed["decisions"][1]["state"], "failed");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retention_keeps_the_last_50_runs_and_the_failure_from_before_upgrade() {
+        let dir = dir("retention");
+        let legacy = serde_json::json!({"state":"failed","reason":"old failure","decisions":[{"state":"failed","reason":"old failure"}]});
+        local::replace_private(&dir, "state.json", &serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let mut successes = Vec::new();
+        for _ in 0..51 {
+            follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
+            let state: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+            successes.push(state);
+        }
+        let archives: Vec<serde_json::Value> = std::fs::read_dir(dir.join("runs"))
+            .unwrap()
+            .map(|entry| {
+                serde_json::from_slice(&std::fs::read(entry.unwrap().path()).unwrap()).unwrap()
+            })
+            .collect();
+        assert_eq!(archives.len(), 51);
+        assert!(!archives.contains(&successes[0]));
+        assert!(successes[1..].iter().all(|run| archives.contains(run)));
+        let old = archives
+            .iter()
+            .find(|run| run["state"] == "failed")
+            .unwrap();
+        assert!(old["run_id"].is_string());
+        assert_eq!(old["decisions"], legacy["decisions"]);
+        assert_eq!(old["reason"], legacy["reason"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_follower_that_reaches_its_limit_says_why_and_how_it_starts_again() {
         let dir = dir("limit");
         let followed = follow_with(
@@ -551,6 +624,62 @@ mod tests {
         let done = follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
         assert!(said(&done).0.contains("nothing waits"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn handoffs_have_distinct_outcomes_and_preserve_the_active_run() {
+        let dir = dir("handoff-history");
+        let mut results = [
+            ran(Promoted::ChecksPending {
+                url: url(),
+                checks: vec!["Linux".into()],
+            }),
+            ran(Promoted::NothingToPromote),
+            ran(Promoted::NothingToPromote),
+        ]
+        .into_iter();
+        follow_with(
+            &dir,
+            || results.next().unwrap(),
+            |_| {
+                let latest = std::fs::read(dir.join("state.json")).unwrap();
+                let active: serde_json::Value = serde_json::from_slice(&latest).unwrap();
+                let id = active["run_id"].as_str().unwrap();
+                for _ in 0..52 {
+                    assert!(
+                        follow_with(&dir, || unreachable!(), |_| {})
+                            .unwrap()
+                            .handed_over
+                    );
+                }
+                let records: Vec<_> = std::fs::read_dir(dir.join("runs"))
+                    .unwrap()
+                    .map(|entry| {
+                        let path = entry.unwrap().path();
+                        let run: serde_json::Value =
+                            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                        assert_eq!(path.file_stem().unwrap().to_str(), run["run_id"].as_str());
+                        run
+                    })
+                    .collect();
+                assert_eq!(
+                    records
+                        .iter()
+                        .filter(|r| r["state"] == "handed_over"
+                            && r["decisions"] == serde_json::json!([]))
+                        .count(),
+                    50
+                );
+                assert_eq!(records.len(), 51);
+                assert_eq!(
+                    std::fs::read(dir.join("runs").join(format!("{id}.json"))).unwrap(),
+                    latest
+                );
+                assert_eq!(std::fs::read(dir.join("state.json")).unwrap(), latest);
+            },
+        )
+        .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

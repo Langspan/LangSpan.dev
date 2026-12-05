@@ -239,8 +239,12 @@ A one-shot `promote` reports the hold. If it cannot read or disarm outstanding
 auto-merges, it returns that error before requesting more evidence.
 The follower records retryable holds in `last-hold` beside its log and checks
 again. Outside a Git checkout it reports the missing landing configuration and exits.
-Read `state.json` beside the log to see delivery, promotion admission, each
-decision and its evidence without starting a follower. Delivery can be
+Read `state.json` beside the log for the latest decision and its `run_id`.
+Read `runs/RUN_ID.json` in the same directory for that run's decisions,
+evidence and outcome without starting a follower. The follower keeps the
+last 50 follower runs and every run that ended in `failed`. When an
+invocation hands work to the active follower, its record says `handed_over`.
+The last 50 handoffs have their own records beside the follower runs. Delivery can be
 synchronised while an issue or missing receipt still holds admission. Each
 follower checks at most 240 times within four hours. At its limit it records
 the failed wait, the recovery owner and the command to resume.
