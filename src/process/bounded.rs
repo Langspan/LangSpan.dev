@@ -233,11 +233,23 @@ pub(crate) fn run_program(
     stdout: Capture,
     stderr: Capture,
 ) -> Result<BoundedOutput, RunError> {
+    run_configured(program, deadline, stdout, stderr, |command| {
+        if environment.clear {
+            command.env_clear();
+        }
+        command.args(args).envs(environment.set.iter().copied());
+    })
+}
+
+pub(crate) fn run_configured(
+    program: impl AsRef<std::ffi::OsStr>,
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+    configure: impl FnOnce(&mut Command),
+) -> Result<BoundedOutput, RunError> {
     let mut command = Command::new(program);
-    if environment.clear {
-        command.env_clear();
-    }
-    command.args(args).envs(environment.set.iter().copied());
+    configure(&mut command);
     run(&mut command, deadline, stdout, stderr)
 }
 
