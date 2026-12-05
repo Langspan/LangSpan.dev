@@ -1,5 +1,67 @@
 # Interactive Codex swarm qualification
 
+## Permission hook and focus on 5 December 2026
+
+In a fresh checkout on macOS 27.2.1 arm64, Claude Code 2.1.337 led
+Codex CLI 0.174.0 in tmux 3.8. Both had project hooks for the same
+workspace. The seven Codex hooks went through the native trust review.
+The private candidate used the adapter and install changes in `d45d0c9c`
+and the existing [qualification launcher patch](qualification.diff).
+The candidate build preceded formatting of the install event list.
+
+Codex requested approval to run `/usr/bin/pwd`. While its own prompt was
+open, control showed “codex-2 is waiting on you: permission prompt”.
+Pressing `w` in control changed the active pane from `%0` to `%2`, where
+the approval choices were still visible. Coordinator event 34 named the
+rebound session and recorded `permission`. The capture ends before the
+owner answers. [Pane observations, binary hash and events](wait.json)
+
+Run `python3 -I -B docs/evidence/swarm-host-codex/replay.py BINARY`
+against a qualification binary. The fake member sends a start followed by
+a permission request through the installed hooks. The test requires a
+joined session, reads the control screen and checks the active tmux pane.
+Both tests failed against the original private binary (`7c5160c9`).
+Both passed against the candidate (`fbba0bb3`).
+
+The full nextest run through `heavy.sh` failed. It ran 3,795 tests,
+with 3,792 passed, 3 failed and 42 skipped. The doc-test command found
+zero tests. The TypeScript source contract passed all six tests, and the
+Rust wire contract passed all three.
+
+- `codex_registration_covers_patch_shell_and_session_events_only`
+  expected the six previous hooks. The exact-list check now requires
+  those six plus `PermissionRequest`. All 15 installer regression tests
+  passed on the focused rerun.
+- `a_start_is_refused_before_anything_opens` and
+  `limits_and_reservations_are_checked_before_recording` reached the
+  reserved-session prefix check for Codex. A swarm test binary in the
+  shared build directory contained the private candidate's host list
+  diagnostic and source path. After rebuilding from this checkout, both
+  tests passed with their original assertions.
+
+### Codex project hooks in a fresh checkout
+
+With a fresh coordinator, install only Codex project hooks with
+`--workspace replay` and run the private launcher with `--lead codex`.
+It registered the checkout as `lsh1-root-2bf6c92358d9e06d4715bf5f6110b1ba`.
+The first hook used the configured ID `replay` and returned
+`invalid_path: workspace root overlaps an existing physical workspace; reuse its ID`.
+The log contained `swarm_member_started` and no join or rebound.
+Installing Claude project hooks for the same workspace made the replay
+join. The shared launcher consults Claude's project registration before
+it derives a workspace ID. The Codex offer remains withheld.
+
+### Commit refusal
+
+ADR 0062 requires an owner grant for unattended worker commits. In the
+recorded member run, Git exited 128 because the Codex sandbox denied
+creation of `.git/index.lock`. HEAD stayed at the fixture's initial commit.
+This is the expected outcome. The capture establishes sandbox enforcement
+and contains no LangSpan admission refusal for that command.
+[Commit tool output](qualification.json)
+
+## Original qualification
+
 On 5 December 2026, Codex CLI 0.174.0 joined a private qualification build as
 a lead and as a member. Codex showed a permission prompt while the control
 pane reported “No agent is waiting on you”. Pressing `w` kept focus on the

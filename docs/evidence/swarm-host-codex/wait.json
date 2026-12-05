@@ -1,0 +1,48 @@
+{
+  "swarm": "sf3d2c6af",
+  "codex": "codex-cli 0.174.0",
+  "tmux": "tmux 3.8",
+  "binary_sha256": "fbba0bb3f4acc033f78dc823302262a7a1040c85b3f1438e61e3a1f2990f561c",
+  "control": "%0",
+  "member": "%2",
+  "host_prompt": "Would you like to run the following command?",
+  "requested_command": "/usr/bin/pwd",
+  "control_text": "codex-2 is waiting on you: permission prompt",
+  "active_before_w": "%0",
+  "active_after_w": "%2",
+  "prompt_still_open": true,
+  "events": [
+    {
+      "seq": 17,
+      "event": {
+        "type": "swarm_member_joined",
+        "swarm_id": "sf3d2c6af",
+        "session_id": "claude-code.f50ffe1e-f050-49fd-af5e-96439fe603ed"
+      }
+    },
+    {
+      "seq": 26,
+      "event": {
+        "type": "swarm_member_rebound",
+        "swarm_id": "sf3d2c6af",
+        "member": "codex-2",
+        "pane_id": "%2",
+        "from": "codex.e684337b-64be-4653-a91f-f293e324d941",
+        "to": "codex.01a2470f-771a-7db2-a08e-82f3594cb0e2"
+      }
+    },
+    {
+      "seq": 34,
+      "event": {
+        "type": "session_waiting_observed",
+        "swarm_id": "sf3d2c6af",
+        "session_id": "codex.01a2470f-771a-7db2-a08e-82f3594cb0e2",
+        "waiting": "permission",
+        "at": {
+          "at_ms": 18713364,
+          "generation": 1
+        }
+      }
+    }
+  ]
+}
