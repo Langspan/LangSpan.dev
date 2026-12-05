@@ -13,6 +13,15 @@
 //! promoted, and two starts still open only one pull request.
 
 mod journal;
+#[cfg(test)]
+mod model_tests;
+mod monitor;
+pub(super) mod recovery;
+#[cfg(test)]
+mod recovery_tests;
+pub(crate) use monitor::monitor_deadlines;
+#[cfg(test)]
+mod obligation_tests;
 
 use super::promote::{self, Promoted, Promotion};
 use crate::fs::local;
@@ -105,25 +114,50 @@ fn directory(state_dir: &Path, root: &Path) -> PathBuf {
 
 /// Follow promotions for the checkout at `root` until nothing waits.
 pub fn follow(state_dir: &Path, root: &Path) -> Result<Followed, crate::Error> {
-    follow_with(
+    follow_checkout(state_dir, root, false)
+}
+
+fn follow_checkout(
+    state_dir: &Path,
+    root: &Path,
+    supervisor: bool,
+) -> Result<Followed, crate::Error> {
+    drive(
         &directory(state_dir, root),
-        || {
-            promote::promote(state_dir, root, true, false).map_err(|error| {
-                let deadline = Instant::now() + super::GIT_BUDGET;
-                if !error.is::<promote::admission::Held>()
-                    && matches!(
-                        promote::admission::enrolled(root, "HEAD", deadline),
-                        Ok(true)
-                    )
-                {
-                    promote::admission::Held(error.to_string()).into()
-                } else {
-                    error
-                }
-            })
-        },
+        Some((root, supervisor)),
+        |checkpoint| promote::with_checkpoint(state_dir, root, true, false, checkpoint),
         std::thread::sleep,
+        Instant::now,
+        || promote::admission::enrolled(root, "HEAD", Instant::now() + super::GIT_BUDGET),
     )
+}
+
+fn error_decision(
+    error: &crate::Error,
+    outstanding_hold: bool,
+    enrolled: impl FnOnce() -> Result<bool, crate::Error>,
+) -> (Step, &'static str, String) {
+    if error.is::<promote::UncertainEnqueue>() {
+        return (Step::Stop, "failed", error.to_string());
+    }
+    if error.is::<promote::admission::Held>() {
+        return (Step::Later, "holding", error.to_string());
+    }
+    let held = match enrolled() {
+        Ok(known) => known,
+        Err(probe) => {
+            outstanding_hold && matches!(probe.downcast_ref(), Some(crate::git::GitError::TimedOut))
+        }
+    };
+    if held {
+        (
+            Step::Later,
+            "holding",
+            promote::admission::Held(error.to_string()).to_string(),
+        )
+    } else {
+        (Step::Stop, "failed", error.to_string())
+    }
 }
 
 fn decision(p: &Promotion) -> (Step, &'static str, String) {
@@ -168,26 +202,50 @@ fn decision(p: &Promotion) -> (Step, &'static str, String) {
 }
 
 /// The follower, with how it runs one promotion and how it waits given.
-pub(crate) fn follow_with(
+#[cfg(test)]
+fn follow_with(
     dir: &Path,
     run: impl FnMut() -> Result<Promotion, crate::Error>,
     sleep: impl FnMut(Duration),
 ) -> Result<Followed, crate::Error> {
-    follow_until(dir, run, sleep, Instant::now)
+    follow_until(dir, run, sleep, Instant::now, || Ok(false))
 }
 
+#[cfg(test)]
 fn follow_until(
     dir: &Path,
     mut run: impl FnMut() -> Result<Promotion, crate::Error>,
+    sleep: impl FnMut(Duration),
+    now: impl Fn() -> Instant,
+    enrolled: impl Fn() -> Result<bool, crate::Error>,
+) -> Result<Followed, crate::Error> {
+    drive(dir, None, |_| run(), sleep, now, enrolled)
+}
+
+fn drive(
+    dir: &Path,
+    checkout: Option<(&Path, bool)>,
+    mut run: impl FnMut(Option<&recovery::Checkpoint<'_>>) -> Result<Promotion, crate::Error>,
     mut sleep: impl FnMut(Duration),
     now: impl Fn() -> Instant,
+    enrolled: impl Fn() -> Result<bool, crate::Error>,
 ) -> Result<Followed, crate::Error> {
     local::private_directory(dir)?;
+    let startup = local::private_file(&dir.join("startup.lock"), true)?;
+    startup.lock()?;
     let mark = dir.join("again");
-    local::private_file(&mark, true)?;
+    let supervisor = checkout.is_some_and(|(_, resume)| resume);
     let lock = local::private_file(&dir.join("lock"), true)?;
-    if lock.try_lock().is_err() {
-        journal::record_handoff(dir)?;
+    let busy = match lock.try_lock() {
+        Ok(()) => false,
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(error) => return Err(error.into()),
+    };
+    if busy || (supervisor && recovery::pending(dir)?.is_none()) {
+        if !supervisor {
+            local::private_file(&mark, true)?;
+            journal::record_handoff(dir)?;
+        }
         return Ok(Followed {
             runs: Vec::new(),
             handed_over: true,
@@ -199,30 +257,51 @@ fn follow_until(
     let started = now();
     let mut attempts = 0;
     let mut runs = Vec::new();
-    let mut delay = FIRST_RECHECK;
     let mut journal = journal::Journal::new(dir)?;
+    let mut delay = journal.recheck_delay();
+    if let Some(error) = journal.resume(checkout, &mark)? {
+        return Ok(ended(runs, Some(&error)));
+    }
+    drop(startup);
     loop {
-        let _ = std::fs::remove_file(&mark);
         let mut last_hold = None;
         let mut failure = None;
         loop {
             attempts += 1;
-            let result = run();
+            if let Some(checkpoint) = &journal.checkpoint {
+                let (retries, wall) = checkpoint.remaining();
+                if retries == 0 || wall.is_zero() {
+                    let reason = "repository owner must recover promotion; original deadline or attempt limit reached during interruption";
+                    journal.record("deadline", reason, None, None, RESTART)?;
+                    failure = Some(reason.into());
+                    break;
+                }
+                checkpoint.begin()?;
+            }
+            let result = run(journal.checkpoint.as_ref());
             let promotion = result.as_ref().ok();
             let (step, state, reason) = match &result {
-                Err(error) if error.is::<promote::admission::Held>() => {
-                    (Step::Later, "holding", error.to_string())
-                }
-                Err(error) => (Step::Stop, "failed", error.to_string()),
+                Err(error) => error_decision(error, journal.awaiting_recheck(), &enrolled),
                 Ok(p) => decision(p),
             };
-            let expired =
-                step != Step::Stop && (attempts >= RUNS || now().duration_since(started) >= LIMIT);
+            let (hold_attempts, wall_remaining) = journal.observe(state);
+            let (retries, wall) = journal
+                .checkpoint
+                .as_ref()
+                .map_or((RUNS, wall_remaining), recovery::Checkpoint::remaining);
+            let remaining = wall_remaining
+                .min(wall)
+                .min(LIMIT.saturating_sub(now().duration_since(started)));
+            let accepted = journal.checkpoint.is_some()
+                && promotion.is_some_and(|p| matches!(p.result, Promoted::Queued { .. }));
+            let expired = step != Step::Stop
+                && !accepted
+                && (attempts.max(hold_attempts) >= RUNS || retries == 0 || remaining.is_zero());
             let wait = if state == "holding" { delay } else { POLL };
-            let wait = wait.min(LIMIT.saturating_sub(now().duration_since(started)));
+            let wait = wait.min(remaining);
             if expired {
                 let error: crate::Error = format!(
-                    "deadline reached (limit {} h or {RUNS} attempts): {reason}",
+                    "repository owner must recover promotion; deadline reached (limit {} h or {RUNS} attempts): {reason}",
                     LIMIT.as_secs() / 3600
                 )
                 .into();
@@ -253,7 +332,11 @@ fn follow_until(
                 Err(error) if step == Step::Stop => failure = Some(error),
                 _ => {}
             }
-            if expired || step == Step::Stop {
+            if expired
+                || step == Step::Stop
+                || (supervisor && step == Step::Later)
+                || (retries == 0 && accepted)
+            {
                 break;
             }
             if step == Step::Later {
@@ -264,19 +347,26 @@ fn follow_until(
             } else {
                 FIRST_RECHECK
             };
-            if now().duration_since(started) >= LIMIT {
+            if now().duration_since(started) >= LIMIT || (step == Step::Later && wait == remaining)
+            {
                 let last = last_hold.as_ref().or(runs.last());
-                let error: crate::Error = format!("deadline reached waiting for {reason}").into();
+                let error: crate::Error = format!(
+                    "repository owner must recover promotion; deadline reached waiting for {reason}"
+                )
+                .into();
                 journal.record("deadline", &error.to_string(), last, None, RESTART)?;
                 failure = Some(error);
                 break;
             }
         }
         runs.extend(last_hold);
-        lock.unlock()?;
-        if failure.is_some() || !mark.exists() || lock.try_lock().is_err() {
+        let startup = local::private_file(&dir.join("startup.lock"), true)?;
+        startup.lock()?;
+        if checkout.is_some() || !mark.exists() {
+            lock.unlock()?;
             return Ok(ended(runs, failure.as_ref()));
         }
+        std::fs::remove_file(&mark)?;
     }
 }
 
@@ -287,6 +377,7 @@ pub(crate) fn start(state_dir: &Path, root: &Path) -> Result<PathBuf, crate::Err
     local::private_directory(&dir)?;
     let log = dir.join("follow.log");
     let out = local::private_file(&log, true)?;
+    recovery::submit(&dir, root)?;
     let mut command = std::process::Command::new(std::env::current_exe()?);
     command
         .arg("--state-dir")
@@ -305,7 +396,7 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
-    fn dir(name: &str) -> PathBuf {
+    pub(super) fn dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-follow-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
@@ -460,6 +551,7 @@ mod tests {
             },
             |_| now.set(now.get() + LIMIT),
             || now.get(),
+            || Ok(false),
         )
         .unwrap();
         let state: serde_json::Value =

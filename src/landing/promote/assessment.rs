@@ -8,6 +8,7 @@ pub(super) fn assess(
     config: &gate::Config,
     merge: bool,
     dry_run: bool,
+    recovered_merge: Option<Merged>,
 ) -> Result<Promotion, crate::Error> {
     let remote = &config.remote;
     let guard = admission::Admission {
@@ -30,7 +31,7 @@ pub(super) fn assess(
             remote,
             hub.onto,
             hub.into,
-            (hub.gh, hub.repo),
+            hub,
             guard.as_ref(),
         )
     } else {
@@ -51,7 +52,7 @@ pub(super) fn assess(
     let equal = crate::landing::checkout::policy_tree(root, &tip)?
         == crate::landing::checkout::policy_tree(root, &main)?;
     let mut history_hold = None;
-    let merged: Vec<Merged> = match list_pulls(
+    let mut merged: Vec<Merged> = match list_pulls(
         hub.gh,
         hub.repo,
         hub.into,
@@ -69,6 +70,13 @@ pub(super) fn assess(
         }
         Err(error) => return Err(error),
     };
+    if let Some(receipt) = recovered_merge
+        && !merged.iter().any(|pr| pr.number == receipt.number)
+        && let Some(commit) = &receipt.merge_commit
+        && integrate::is_ancestor(root, &commit.oid, &main, deadline)?
+    {
+        merged.push(receipt);
+    }
     let (promoted, _) = promoted(root, &tip, hub.onto, merged.clone(), deadline);
     let (mut delivery, _) = listing(&ctx, &tip, &promoted, merged_back)?;
     if equal {
@@ -265,6 +273,7 @@ fn promote_work(
         });
     }
     let pull = Pull {
+        checkpoint: hub.checkpoint,
         gh,
         repository,
         into,
@@ -280,6 +289,9 @@ fn promote_work(
         deadline,
         ..*ctx
     };
+    if let Some(checkpoint) = hub.checkpoint {
+        checkpoint.candidate(root, &head, None)?;
+    }
     open_or_update(
         &pull,
         &repair_ctx,

@@ -11,6 +11,7 @@ use std::{
 
 #[derive(Clone, Copy)]
 pub(super) struct Github<'a> {
+    pub checkpoint: Option<&'a crate::landing::follow::recovery::Checkpoint<'a>>,
     pub gh: &'a Path,
     pub repo: &'a str,
     pub onto: &'a str,
@@ -110,6 +111,52 @@ pub(super) struct HostedProof {
 }
 
 impl Github<'_> {
+    pub(super) fn inventory(
+        &self,
+        checkpoint: &crate::landing::follow::recovery::Checkpoint<'_>,
+        deadline: Instant,
+    ) -> Result<(), Error> {
+        let start = checkpoint.watch_since();
+        #[derive(Deserialize)]
+        struct Attempt {
+            id: u64,
+            run_attempt: u64,
+        }
+        #[derive(Deserialize)]
+        struct Page {
+            total_count: usize,
+            workflow_runs: Vec<Attempt>,
+        }
+        let path = format!(
+            "repos/{}/actions/runs?created=%3E%3D{start}&per_page=100",
+            self.repo
+        );
+        let pages: Vec<Page> = self.json(&["api", &path, "--paginate", "--slurp"], deadline)?;
+        let total = pages
+            .first()
+            .ok_or("missing hosted run inventory")?
+            .total_count;
+        let mut ids = BTreeSet::new();
+        let mut attempts = BTreeSet::new();
+        for page in pages {
+            if page.total_count != total {
+                return Err("hosted run inventory changed while reading".into());
+            }
+            for run in page.workflow_runs {
+                if run.id == 0 || run.run_attempt == 0 || !ids.insert(run.id) {
+                    return Err("ambiguous hosted run inventory".into());
+                }
+                for attempt in 1..=run.run_attempt {
+                    attempts.insert((run.id, attempt));
+                }
+            }
+        }
+        if ids.len() != total {
+            return Err("incomplete hosted run inventory".into());
+        }
+        checkpoint.reconcile_inventory(attempts)
+    }
+
     pub(super) fn accepted_tip(&self, head: &str) -> bool {
         let observations = self.evidence.borrow();
         let mut matching = observations
@@ -182,6 +229,9 @@ impl Github<'_> {
             }
             if !pr.auto_merge_request.is_null() {
                 let n = pr.number;
+                if let Some(checkpoint) = self.checkpoint {
+                    checkpoint.reserve("disarm")?;
+                }
                 call(
                     self.gh,
                     &[
@@ -274,6 +324,9 @@ impl Github<'_> {
                 self.repo
             )
             .into());
+        }
+        if let Some(checkpoint) = self.checkpoint {
+            checkpoint.observed(run.id, run.run_attempt as u64)?;
         }
         Ok(run)
     }

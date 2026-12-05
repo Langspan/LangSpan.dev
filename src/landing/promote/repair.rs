@@ -187,7 +187,7 @@ pub(super) fn resolve_candidate(
         ..
     } = *ctx;
     let open = if config.snapshot {
-        open_snapshot(hub.gh, hub.repo, hub.into, deadline)?
+        open_snapshot(hub, deadline)?
     } else {
         None
     };
@@ -289,6 +289,9 @@ pub(super) fn resolve_candidate(
             a.guard(Some(tip), Some(main), true)?;
         } else {
             args.push("--delete-branch");
+        }
+        if let Some(checkpoint) = hub.checkpoint {
+            checkpoint.reserve("close")?;
         }
         call(hub.gh, &args, Instant::now() + BUDGET)?;
     }

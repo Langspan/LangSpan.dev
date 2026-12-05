@@ -247,8 +247,34 @@ last 50 follower runs and every run that ended in `failed`. When an
 invocation hands work to the active follower, its record says `handed_over`.
 The last 50 handoffs have their own records beside the follower runs. Delivery can be
 synchronised while an issue or missing receipt still holds admission. Each
-follower checks at most 240 times within four hours. At its limit it records
-the failed wait, the recovery owner and the command to resume.
+follower checks at most 240 times within four hours. An unfinished hold keeps
+its deadline and retry count across restarts. If Git times out while checking
+whether the repository is enrolled, a pending hold uses its next retry. At the
+limit the follower records the failed wait and names the repository owner.
+If the starting terminal closes, the running coordinator takes the checkout
+lock and continues the pending promotion. Its service needs Git, the same
+repository access through `gh`, and the configured verifier. It checks the
+destination refs, PR, queue membership and check evidence before advancing.
+The journal records the actor, candidate tree, PR, observed workflow run IDs
+and attempts, next action, deadline and remaining probes. If the checkout
+disappears, the coordinator records its path and stops the obligation.
+If an enqueue is uncertain or its confirmed entry disappears, the repository
+owner must reconcile the PR and queue before starting a new follower.
+The coordinator can record expiry for journals created by older versions.
+
+For a promotion with a hosted-run allowance, set
+`LANGSPAN_PROMOTION_BUDGET` on the initial invocation. For example,
+`{"remaining_hosted_runs":12,"costs":{"push":2,"open":3,"edit":0,"enqueue":7}}`
+reserves the repository's expected downstream attempts before each action.
+Set each cost to cover all workflows the action can trigger, including
+completion watchers and the destination push after enqueue. Other supported
+actions are `close`, `disarm` and `merge`. An omitted cost or insufficient
+balance holds the action. The journal retains a reservation if its reply is
+lost. Reading an existing entry spends zero. Reconcile scheduled workflows
+and other producers separately when several share a ceiling.
+An incomplete Actions inventory holds a budgeted follower. A follower with
+no spending limit records the inventory error and still applies its normal
+admission and required-check rules.
 A repaired workload can change source files and dependencies. Its exact hosted
 run must use the trusted workflow and declared verifier files. When a green
 promotion delivers a repair, the recovery record retains the failed check,

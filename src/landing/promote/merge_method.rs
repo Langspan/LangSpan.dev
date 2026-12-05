@@ -93,6 +93,9 @@ impl Pull<'_> {
         if auto {
             args.push("--auto");
         }
+        if let Some(checkpoint) = self.checkpoint {
+            checkpoint.reserve("merge")?;
+        }
         call(self.gh, &args, deadline).map(drop)
     }
 }

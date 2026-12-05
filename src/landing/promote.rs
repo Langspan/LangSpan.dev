@@ -39,8 +39,10 @@ mod merge_back_gate;
 mod merge_method;
 mod postsubmit;
 mod queue;
+pub(super) use queue::UncertainEnqueue;
 mod reconcile;
 pub(super) mod repair;
+mod resume;
 mod squash_base;
 
 use merge_method::MergeMethods;
@@ -330,6 +332,8 @@ struct Check {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Open {
+    #[serde(default)]
+    auto_merge_request: Option<serde_json::Value>,
     is_cross_repository: Option<bool>,
     number: u64,
     url: String,
@@ -355,6 +359,7 @@ fn snapshot_branch(head: &str) -> String {
 
 /// A pull request's place and text.
 struct Pull<'a> {
+    checkpoint: Option<&'a super::follow::recovery::Checkpoint<'a>>,
     gh: &'a Path,
     repository: &'a str,
     into: &'a str,
@@ -370,6 +375,9 @@ impl Pull<'_> {
     fn update(&self, open: &Open, number: &str, deadline: Instant) -> Result<bool, crate::Error> {
         let changed = open.title != self.title || open.body.trim_end() != self.body.trim_end();
         if changed {
+            if let Some(checkpoint) = self.checkpoint {
+                checkpoint.reserve("edit")?;
+            }
             let args = [
                 "pr",
                 "edit",
@@ -400,10 +408,26 @@ fn open_pull(
     deadline: Instant,
 ) -> Result<String, crate::Error> {
     pull.verify(head)?;
-    if push && !integrate::push(root, remote, branch, head, deadline)? {
-        return Err(format!("git push of {branch} was refused; nothing was opened").into());
+    if push {
+        match integrate::remote_branch_tip(root, remote, branch, deadline)? {
+            Some(tip) if tip == head => (),
+            Some(_) => return Err(format!("snapshot ref {branch} names a different commit").into()),
+            None => {
+                if let Some(checkpoint) = pull.checkpoint {
+                    checkpoint.reserve("push")?;
+                }
+                if !integrate::push(root, remote, branch, head, deadline)? {
+                    return Err(
+                        format!("git push of {branch} was refused; nothing was opened").into(),
+                    );
+                }
+            }
+        }
     }
     pull.verify(head)?;
+    if let Some(checkpoint) = pull.checkpoint {
+        checkpoint.reserve("open")?;
+    }
     let args = [
         "pr",
         "create",
@@ -449,17 +473,44 @@ fn opened(
     })
 }
 
+const OPEN_FIELDS: &str =
+    "number,url,title,body,headRefOid,headRefName,isCrossRepository,mergeable,statusCheckRollup";
+
 /// The open pull request into `into` from a snapshot branch, if there is
 /// one; the newest when there are several.
 fn open_snapshot(
-    gh: &Path,
-    repository: &str,
-    into: &str,
+    hub: postsubmit::Github<'_>,
     deadline: Instant,
 ) -> Result<Option<Open>, crate::Error> {
-    let fields = "number,url,title,body,headRefOid,headRefName,isCrossRepository,mergeable,statusCheckRollup";
+    let (gh, repository, into) = (hub.gh, hub.repo, hub.into);
+    if let Some((number, branch)) = hub.checkpoint.and_then(|c| c.take_open()) {
+        let rows: Vec<Open> = list_pulls(
+            gh,
+            repository,
+            into,
+            "open",
+            Some(&branch),
+            OPEN_FIELDS,
+            deadline,
+        )?;
+        let pr = rows
+            .into_iter()
+            .find(|p| p.number == number && p.is_cross_repository == Some(false))
+            .ok_or("journaled PR changed during recovery")?;
+        return Ok(Some(pr));
+    }
     let args = [
-        "pr", "list", "-R", repository, "--base", into, "--state", "open", "--json", fields, "-L",
+        "pr",
+        "list",
+        "-R",
+        repository,
+        "--base",
+        into,
+        "--state",
+        "open",
+        "--json",
+        OPEN_FIELDS,
+        "-L",
         "50",
     ];
     let open: Vec<Open> = serde_json::from_slice(&call(gh, &args, deadline)?).map_err(|e| {
@@ -932,7 +983,7 @@ fn merge_back(
     remote: &str,
     onto: &str,
     into: &str,
-    github: (&Path, &str),
+    hub: postsubmit::Github<'_>,
     admission: Option<&admission::Admission<'_>>,
 ) -> Option<MergedBack> {
     let not_now = |reason: String| Some(MergedBack::NotNow { reason });
@@ -949,11 +1000,7 @@ fn merge_back(
     };
     // A red line may already have been promoted. Check it before waiting
     // for the push turn so promote can inspect the original integration tip.
-    let stopped = |tip: &str, deadline| -> Result<Option<String>, crate::Error> {
-        let (state, _) = crate::client::status_from(state_dir, &["checks"])?;
-        super::line::red(&state, root, tip, deadline)
-    };
-    match stopped(&tip, deadline) {
+    match stopped_line(state_dir, root, &tip, deadline) {
         Ok(Some(red)) => return not_now(format!("the promotion line is stopped at {red}")),
         Err(error) => return not_now(format!("could not check the promotion line: {error}")),
         Ok(None) => {}
@@ -1000,11 +1047,16 @@ fn merge_back(
             if integrate::is_ancestor(root, &main, &tip, deadline)? {
                 return Ok(None);
             }
-            if let Some(red) = stopped(&tip, deadline)? {
+            if let Some(red) = stopped_line(state_dir, root, &tip, deadline)? {
                 return Ok(not_now(format!("the promotion line is stopped at {red}")));
             }
-            let base =
-                squash_base::from_github(root, github, (into, onto), (&tip, &main), deadline);
+            let base = squash_base::from_github(
+                root,
+                (hub.gh, hub.repo),
+                (into, onto),
+                (&tip, &main),
+                deadline,
+            );
             let merged =
                 integrate::side_wins(root, &tip, &main, base.as_deref(), Wins::Ours, deadline)?;
             let tree = match merged {
@@ -1054,6 +1106,9 @@ fn merge_back(
             if let Some(a) = admission {
                 a.guard(Some(&tip), Some(&main), false)?;
             }
+            if let Some(checkpoint) = hub.checkpoint {
+                checkpoint.reserve("push")?;
+            }
             if !integrate::push(root, remote, onto, &commit, deadline)? {
                 return Ok(Some(MergedBack::NotNow {
                     reason: format!(
@@ -1071,6 +1126,16 @@ fn merge_back(
             "the push turn for {onto} stayed busy for {MERGE_BACK_WAIT_S} s"
         )),
     }
+}
+
+fn stopped_line(
+    state_dir: &Path,
+    root: &Path,
+    tip: &str,
+    deadline: Instant,
+) -> Result<Option<String>, crate::Error> {
+    let (state, _) = crate::client::status_from(state_dir, &["checks"])?;
+    super::line::red(&state, root, tip, deadline)
 }
 
 /// Record for `land` that a check on `head` `failed`, or every one passed.
@@ -1143,12 +1208,28 @@ pub fn promote(
     merge: bool,
     dry_run: bool,
 ) -> Result<Promotion, crate::Error> {
+    with_checkpoint(state_dir, root, merge, dry_run, None)
+}
+
+pub(super) fn with_checkpoint(
+    state_dir: &Path,
+    root: &Path,
+    merge: bool,
+    dry_run: bool,
+    checkpoint: Option<&super::follow::recovery::Checkpoint<'_>>,
+) -> Result<Promotion, crate::Error> {
     let deadline = Instant::now() + BUDGET;
     let config = gate::read(root, "HEAD", deadline)?;
+    if let Some(checkpoint) = checkpoint
+        && checkpoint.needs_candidate()
+    {
+        checkpoint.start_probe()?;
+    }
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
     let (into, repository, gh) = destination(root, remote, onto, deadline)?;
     let evidence = std::cell::RefCell::default();
     let hub = postsubmit::Github {
+        checkpoint,
         gh: &gh,
         repo: &repository,
         onto,
@@ -1158,7 +1239,39 @@ pub fn promote(
     let _lock = (!dry_run)
         .then(|| repair::supersession::lock(state_dir, hub))
         .transpose()?;
-    let mut promotion = assessment::assess(state_dir, root, hub, &config, merge, dry_run)?;
+    let recovered_merge = if let Some(checkpoint) = checkpoint {
+        checkpoint.bind(&repository, onto, &into)?;
+        if let Err(error) = hub.inventory(checkpoint, deadline) {
+            checkpoint.inventory_unavailable(error)?;
+        }
+        let receipt = resume::reconcile(
+            state_dir,
+            root,
+            &config.remote,
+            hub,
+            checkpoint,
+            config.snapshot,
+            deadline,
+        )
+        .map_err(|e| admission::Held(e.to_string()))?;
+        if checkpoint.needs_candidate() {
+            let tip = integrate::remote_tip(root, remote, onto, deadline)?;
+            checkpoint.candidate(root, &tip, None)?;
+        }
+        checkpoint.reconciled();
+        receipt
+    } else {
+        None
+    };
+    let mut promotion = assessment::assess(
+        state_dir,
+        root,
+        hub,
+        &config,
+        merge,
+        dry_run,
+        recovered_merge,
+    )?;
     promotion.evidence = evidence.into_inner();
     Ok(promotion)
 }
@@ -1182,7 +1295,7 @@ fn open_or_update(
             pull.into,
             "open",
             Some(branch),
-            "number,url,title,body,headRefOid,statusCheckRollup",
+            "number,url,title,body,headRefOid,statusCheckRollup,autoMergeRequest",
             deadline,
         )?,
     };
@@ -1197,6 +1310,9 @@ fn open_or_update(
             pushed,
             deadline,
         )?;
+        if let Some(checkpoint) = pull.checkpoint {
+            checkpoint.candidate(repair_ctx.root, &head, Some(&url))?;
+        }
         let result = opened(
             pull,
             url,
@@ -1237,9 +1353,12 @@ fn update_open(
     snapshot: bool,
     deadline: Instant,
 ) -> Result<Promotion, crate::Error> {
-    let (gh, repository, into) = (pull.gh, pull.repository, pull.into);
+    let into = pull.into;
     let head = promotion.head.as_str();
     let url = shown(&open.url);
+    if let Some(checkpoint) = pull.checkpoint {
+        checkpoint.candidate(root, head, Some(&url))?;
+    }
     let number = open.number.to_string();
     if pull.admission.is_some() && open.head_ref_oid != head {
         return Ok(Promotion {
@@ -1295,6 +1414,9 @@ fn update_open(
     if auto && !required_read {
         return Ok(done(Promoted::ChecksPending { url, checks: names }));
     }
+    if open.auto_merge_request.is_some() {
+        return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
+    }
     pull.merge(&number, head, snapshot, auto, deadline)?;
     if auto {
         return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
@@ -1305,7 +1427,7 @@ fn update_open(
         remote,
         &promotion.onto,
         into,
-        (gh, repository),
+        repair_ctx.hub,
         pull.admission,
     )
     .or_else(|| promotion.merged_back.clone());

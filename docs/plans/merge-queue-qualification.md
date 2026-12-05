@@ -64,6 +64,23 @@ IDs, both parent OIDs, tree OIDs and merged PRs, including failed attempts.
 
 ## Production cutover
 
+### Follower recovery decision, 5 December 2026
+
+The per-user coordinator already inspects private follower journals after a
+session exits. Give that monitor responsibility for unfinished delivery. Run
+the existing promotion assessment under the checkout's follower lock. The
+service manager already restarts the coordinator. A second host service would
+need its own installation, identity, wakeups and cleanup for every checkout.
+
+Freeze the recovery trial before rollout. End the controlling terminal after
+the server accepts an enqueue and before its reply reaches the follower.
+Require a supervisor decision on the same PR and tree, one enqueue request,
+the original wall deadline and one additional probe charged to the original
+retry budget. Adopting an existing entry consumes no hosted-run reservation.
+Repeat with an exhausted budget and with a changed destination. Neither may
+advance the repository. Keep legacy journals readable. Record actor, process,
+candidate, destination and effective policy independently for each trial.
+
 Give the owner the traces and ask whether per-entry acknowledgement and
 reconciliation satisfy the hold contract. Keep main held if the owner needs
 a guarantee from the instant trunk turns red. After approval, deploy the

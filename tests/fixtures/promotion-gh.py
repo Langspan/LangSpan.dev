@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 from pathlib import Path
+import socket
 import subprocess
 import sys
 
@@ -23,6 +24,17 @@ def write(name, value):
     (directory / (name + ".json")).write_text(json.dumps(value))
 
 
+def interrupt_at(phase):
+    if (directory / "interrupt.json").exists() and read("interrupt") == phase:
+        journal, = (directory.parent / "state/promote-follow").glob("*/state.json")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as release:
+            release.bind(str(directory / "replay.sock"))
+            release.settimeout(30)
+            write("interrupted", json.loads(journal.read_bytes()))
+            release.recv(16)
+        sys.exit(1)
+
+
 def finish():
     if read("entry") is None:
         sys.exit(1)
@@ -42,11 +54,15 @@ def graphql():
                  mergeCommit={"oid":read("merged")} if read("merged") else None)
     if "pullRequest(number:$n)" in query:
         assert "n=7" in args and "repo=shop" in args and "owner=acme" in args
+        state["commits"] = {"nodes":[{"commit":{"oid":pr["headRefOid"],"statusCheckRollup":{"state":"SUCCESS"}}}]}
         return {"repository":{"pullRequest":state}}
     if "enqueuePullRequest(input" in query:
         assert not entry and "pr=PR7" in args and "head="+pr["headRefOid"] in args
         assert "expectedHeadOid:$head" in query and not read("merged")
+        interrupt_at("before enqueue")
         write("entry", {"id":"ENTRY"})
+        write("enqueue-count", (read("enqueue-count") if (directory / "enqueue-count.json").exists() else 0) + 1)
+        interrupt_at("after enqueue")
         if (directory / "lose-enqueue-reply").exists():
             sys.exit(1)
         return {"enqueuePullRequest":{"mergeQueueEntry":row}}
@@ -68,6 +84,22 @@ def graphql():
 
 def github():
     head = ref("trunk")
+    if args[0] == "api" and "/git/matching-refs/" in args[1]:
+        prefix = "refs/" + args[1].split("/git/matching-refs/")[1]
+        refs = subprocess.check_output(["git", "-C", remote, "for-each-ref",
+            "--format=%(refname) %(objectname)"], text=True).splitlines()
+        return [dict(ref=name, object={"sha": sha, "type":"commit"}) for name, sha in
+                (line.split() for line in refs) if name.startswith(prefix)]
+    if args[0] == "api" and args[1].endswith("/git/refs"):
+        name = next(arg[4:] for arg in args if arg.startswith("ref="))
+        sha = next(arg[4:] for arg in args if arg.startswith("sha="))
+        subprocess.run(["git", "-C", remote, "update-ref", name, sha, "0" * 40], check=True)
+        return dict(ref=name, object={"sha": sha})
+    if args[0] == "api" and "/git/refs/" in args[1] and args[2:] == ["-X", "DELETE"]:
+        name = "refs/" + args[1].split("/git/refs/")[1]
+        subprocess.run(["git", "-C", remote, "update-ref", "-d", name], check=True)
+        interrupt_at("after intent delete")
+        return None
     if args == ["finish"]:
         finish()
         return None
@@ -88,11 +120,18 @@ def github():
     if args[:2] == ["issue", "list"]:
         return read("issues")
     if args[:2] == ["pr", "list"]:
-        if args[args.index("--state") + 1] == "merged":
-            return []
-        if "autoMergeRequest" in args[args.index("--json") + 1]:
+        if args[args.index("--json") + 1] == "number,headRefName,isCrossRepository,autoMergeRequest":
             return read("armed")
-        return read("open")
+        if args[args.index("--state") + 1] == "merged":
+            rows = read("merged-list") if (directory / "merged-list.json").exists() else []
+        else:
+            rows = [] if (directory / "merged-list.json").exists() and read("merged") else read("open")
+            if (directory / "other-open.json").exists():
+                rows = read("other-open") + rows
+        if "--head" in args and (directory / "other-open.json").exists():
+            rows = [pr for pr in rows if not pr.get("isCrossRepository") and
+                    pr.get("headRefName") == args[args.index("--head") + 1]]
+        return rows[:int(args[args.index("-L") + 1])] if "-L" in args else rows
     if "--disable-auto" in args:
         (directory / "armed.json").write_text("[]")
         return None
@@ -119,6 +158,11 @@ def github():
             else:
                 run.update(conclusion="failure")
         return {"total_count": 1, "workflow_runs": [run]}
+    if args[0] == "api" and "/actions/runs?created=" in args[1]:
+        runs = [{"id":43,"run_attempt":1}] if (directory/"entry.json").exists() and read("entry") else []
+        if (directory / "inventory.json").exists():
+            runs = read("inventory")
+        return [{"total_count":len(runs),"workflow_runs":runs}]
     if args[0] == "api" and "/attempts/1/jobs" in args[1]:
         jobs = [dict(name=name, run_id=42, head_sha=head, status="completed", conclusion="success") for name in read("jobs")]
         for job in jobs:

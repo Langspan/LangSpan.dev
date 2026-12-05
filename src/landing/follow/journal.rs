@@ -67,20 +67,201 @@ fn start_run(dir: &Path, handed_over: bool) -> Result<String, crate::Error> {
 }
 
 pub(super) struct Journal<'a> {
+    pub(super) checkpoint: Option<recovery::Checkpoint<'a>>,
     dir: &'a Path,
-    run_id: String,
+    pub(super) run_id: String,
     deadline_ms: u64,
+    hold: Option<HoldBudget>,
     decisions: Vec<Value>,
 }
 
+#[derive(serde::Deserialize)]
+struct HoldBudget {
+    deadline_ms: u64,
+    #[serde(default)]
+    hold_attempts: usize,
+    reason: String,
+    #[serde(default)]
+    terminal: bool,
+}
+
+fn previous_hold(dir: &Path) -> Result<Option<HoldBudget>, crate::Error> {
+    let latest = dir.join("state.json");
+    if !latest.try_exists()? {
+        return Ok(None);
+    }
+    let state: Value = serde_json::from_reader(std::io::BufReader::new(local::private_file(
+        &latest, false,
+    )?))?;
+    let phase = state.get("state").and_then(Value::as_str);
+    let count = state.get("hold_attempts").and_then(Value::as_u64);
+    if phase == Some("holding")
+        || (matches!(phase, Some("failed" | "reconciling")) && count.unwrap_or(0) > 0)
+    {
+        let attempts = count.map_or_else(
+            || {
+                state
+                    .get("decisions")
+                    .and_then(Value::as_array)
+                    .map_or(0, |ds| {
+                        ds.iter()
+                            .rev()
+                            .take_while(|d| {
+                                d.get("state").and_then(Value::as_str) == Some("holding")
+                            })
+                            .count()
+                    })
+            },
+            |n| n as usize,
+        );
+        let mut budget: HoldBudget = serde_json::from_value(state)?;
+        budget.hold_attempts = attempts;
+        Ok(Some(budget))
+    } else {
+        Ok(None)
+    }
+}
+
+impl HoldBudget {
+    fn interrupted(&self) -> bool {
+        !self.terminal && (self.deadline_ms <= crate::shell::now_ms() || self.hold_attempts >= RUNS)
+    }
+}
+
+pub(super) fn unfinished_bounds(state: &serde_json::Map<String, Value>) -> Option<(u64, usize)> {
+    if !recovery::unfinished(state) {
+        return None;
+    }
+    let decisions = state
+        .get("decisions")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let holds = state
+        .get("hold_attempts")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Some((
+        state.get("deadline_ms")?.as_u64()?,
+        decisions.max(usize::try_from(holds).unwrap_or(RUNS)),
+    ))
+}
+
+pub(super) fn expire_orphan(dir: &Path) -> Result<(), crate::Error> {
+    local::check_private_directory(dir)?;
+    if !previous_hold(dir)?.is_some_and(|h| h.interrupted()) {
+        return Ok(());
+    }
+    let startup = local::private_file(&dir.join("startup.lock"), true)?;
+    startup.lock()?;
+    let lock = local::private_file(&dir.join("lock"), true)?;
+    match lock.try_lock() {
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(()),
+        result => result?,
+    }
+    if previous_hold(dir)?.is_some_and(|h| h.interrupted()) {
+        let mut journal = Journal::new(dir)?;
+        if let Some(error) = journal.interrupted_deadline()? {
+            eprintln!("{error}");
+        }
+    }
+    Ok(())
+}
+
 impl<'a> Journal<'a> {
+    pub(super) fn recheck_delay(&self) -> Duration {
+        let attempts = self.hold.as_ref().map_or(0, |hold| hold.hold_attempts);
+        (FIRST_RECHECK * (1 << attempts.min(4))).min(POLL)
+    }
+
+    pub(super) fn awaiting_recheck(&self) -> bool {
+        self.hold.as_ref().is_some_and(|hold| !hold.terminal)
+    }
+
     pub(super) fn new(dir: &'a Path) -> Result<Self, crate::Error> {
         Ok(Self {
+            checkpoint: None,
             dir,
             run_id: start_run(dir, false)?,
             deadline_ms: crate::shell::now_ms().saturating_add(LIMIT.as_millis() as u64),
+            hold: previous_hold(dir)?,
             decisions: Vec::new(),
         })
+    }
+
+    pub(super) fn resume(
+        &mut self,
+        checkout: Option<(&Path, bool)>,
+        mark: &Path,
+    ) -> Result<Option<crate::Error>, crate::Error> {
+        self.checkpoint = checkout
+            .map(|(root, supervisor)| {
+                recovery::Checkpoint::open(self.dir, root, supervisor, &self.run_id)
+            })
+            .transpose()?;
+        if self.checkpoint.is_some() && self.hold.as_ref().is_some_and(|hold| hold.terminal) {
+            self.hold = None;
+        }
+        if let Some((root, true)) = checkout
+            && !root.try_exists()?
+        {
+            let reason = format!(
+                "the repository owner must restore the missing promotion checkout {}",
+                root.display()
+            );
+            self.record("failed", &reason, None, None, RESTART)?;
+            if mark.try_exists()? {
+                std::fs::remove_file(mark)?;
+            }
+            return Ok(Some(reason.into()));
+        }
+        if mark.try_exists()? && !recovery::unfinished(&recovery::latest(self.dir)?) {
+            self.record(
+                "submitted",
+                "a landing requested another promotion",
+                None,
+                None,
+                "reconcile promotion evidence",
+            )?;
+            std::fs::remove_file(mark)?;
+        }
+        self.interrupted_deadline()
+    }
+
+    pub(super) fn interrupted_deadline(&mut self) -> Result<Option<crate::Error>, crate::Error> {
+        let Some(hold) = &self.hold else {
+            return Ok(None);
+        };
+        if !hold.interrupted() {
+            return Ok(None);
+        }
+        let reason = format!(
+            "repository owner must recover promotion; deadline reached during interruption: {}",
+            hold.reason
+        );
+        self.record("deadline", &reason, None, None, RESTART)?;
+        Ok(Some(reason.into()))
+    }
+
+    pub(super) fn observe(&mut self, state: &str) -> (usize, Duration) {
+        if state == "holding" {
+            let budget = self.hold.get_or_insert(HoldBudget {
+                deadline_ms: self.deadline_ms,
+                hold_attempts: 0,
+                reason: String::new(),
+                terminal: false,
+            });
+            budget.hold_attempts = budget.hold_attempts.saturating_add(1);
+        } else if state != "failed" {
+            self.hold = None;
+        }
+        let (attempts, deadline) = self
+            .hold
+            .as_ref()
+            .map_or((0, self.deadline_ms), |h| (h.hold_attempts, h.deadline_ms));
+        (
+            attempts,
+            Duration::from_millis(deadline.saturating_sub(crate::shell::now_ms())),
+        )
     }
 
     pub(super) fn record(
@@ -92,18 +273,17 @@ impl<'a> Journal<'a> {
         next: &str,
     ) -> Result<(), crate::Error> {
         let now = crate::shell::now_ms();
-        let next_check = wait.map(|d| {
-            now.saturating_add(d.as_millis() as u64)
-                .min(self.deadline_ms)
-        });
+        let deadline = self
+            .hold
+            .as_ref()
+            .map_or(self.deadline_ms, |h| h.deadline_ms);
+        let next_check = wait.map(|d| now.saturating_add(d.as_millis() as u64).min(deadline));
         let expired = state == "deadline";
-        let previous_hold = self
-            .decisions
-            .last()
-            .and_then(|d| d.get("admission"))
-            .is_some_and(|a| a == "held");
+        let terminal = expired
+            || (state == "failed"
+                && (self.checkpoint.is_some() || self.hold.as_ref().is_some_and(|h| h.terminal)));
         let held = state == "holding"
-            || (expired && previous_hold)
+            || (expired && self.hold.is_some())
             || promotion.is_some_and(|p| {
                 p.admission_hold.is_some()
                     || matches!(
@@ -113,15 +293,26 @@ impl<'a> Journal<'a> {
             });
         let state = if expired { "failed" } else { state };
         let admission = if held {
-            "held"
+            "stopping"
         } else if state == "failed" {
             "unknown"
         } else {
             "open"
         };
-        let decision = json!({"state":state,"at_ms":now,"reason":reason,"delivery":promotion.map_or("unknown", |p| p.delivery),
+        let mut decision = json!({"state":state,"at_ms":now,"reason":reason,"delivery":promotion.map_or("unknown", |p| p.delivery),
             "admission":admission,"candidate":promotion.map(|p| &p.head),"evidence":promotion.map_or(&[][..],|p| &p.evidence),
-            "deadline_ms":self.deadline_ms,"next_check_at_ms":next_check,"next":next,"recovery_owner":"repository owner"});
+            "deadline_ms":deadline,"hold_attempts":self.hold.as_ref().map(|h| h.hold_attempts),"terminal":terminal,
+            "next_check_at_ms":next_check,"next":next,"recovery_owner":"repository owner"});
+        if let Some(checkpoint) = &self.checkpoint {
+            if matches!(state, "holding" | "failed") {
+                checkpoint.failure(reason);
+            }
+            checkpoint.annotate(
+                decision
+                    .as_object_mut()
+                    .ok_or("expected a journal decision")?,
+            );
+        }
         self.decisions.push(decision.clone());
         #[derive(serde::Serialize)]
         struct Record<'a> {
@@ -136,13 +327,13 @@ impl<'a> Journal<'a> {
             decisions: &self.decisions,
         };
         let bytes = serde_json::to_vec(&record)?;
+        local::replace_private(self.dir, "state.json", &bytes)?;
         local::replace_private(
             &self.dir.join("runs"),
             &format!("{}.json", self.run_id),
             &bytes,
         )?;
-        local::replace_private(self.dir, "state.json", &bytes)?;
-        if state == "holding" {
+        if self.hold.is_some() {
             local::replace_private(self.dir, "last-hold", &serde_json::to_vec(&decision)?)?;
         } else if self.dir.join("last-hold").exists() {
             std::fs::remove_file(self.dir.join("last-hold"))?;

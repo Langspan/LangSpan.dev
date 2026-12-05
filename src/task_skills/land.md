@@ -28,12 +28,12 @@ a minus in `git cherry REMOTE/BRANCH BRANCH` marks a patch on the remote.
 Gate cleanup removes ignored files, so keep build output outside the checkout.
 Allow one heavy build per three cores; pause workers if load exceeds cores.
 
-With `"promote": true`, landing starts the follower and prints its log path.
-Read `stopped` and `next` in its final JSON. The next landing restarts it.
-On a qualified queue it reads the entry and re-enqueues eligible work after repair.
-Beside the log, `state.json` shows the latest `run_id`, delivery, admission,
-hosted evidence and next check. `runs/RUN_ID.json` keeps each run's decisions,
-including the recovery owner and action for a failed wait.
+With `"promote": true`, landing prints the follower log path. The coordinator
+resumes interrupted work with the same deadline and budget. Read `state.json`
+for actor, PR, tree, proof and next action. JSON gives `stopped` and `next`.
+Read `runs/RUN_ID.json` for decisions. If the checkout is missing, restore
+it. If enqueue is uncertain, reconcile the PR and queue before restarting.
+Set `LANGSPAN_PROMOTION_BUDGET` to bound hosted work.
 
 `langspan promote --merge` and the follower request a merge commit to keep
 the checked commits in default-branch history. If only squash is allowed,

@@ -381,6 +381,34 @@ done"#);
 }
 
 #[test]
+fn the_daemon_records_an_expired_hold_after_the_follower_exits() {
+    use std::time::Duration;
+    let state = support::scratch_path("orphan");
+    support::private_dir(&state);
+    let parent = state.join("promote-follow");
+    support::private_dir(&parent);
+    let checkout = parent.join("checkout");
+    support::private_dir(&checkout);
+    let prior = json!({"state":"holding","deadline_ms":1,"reason":"red issue 7","decisions":[]});
+    for name in ["state.json", "last-hold"] {
+        let path = checkout.join(name);
+        fs::write(&path, prior.to_string()).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let daemon = support::coordinator(&state);
+    support::wait_until("orphan deadline recorded", Duration::from_secs(8), || {
+        let record: Value =
+            serde_json::from_slice(&fs::read(checkout.join("state.json")).unwrap()).unwrap();
+        record["state"] == "failed"
+            && record["deadline_ms"] == 1
+            && record["recovery_owner"] == "repository owner"
+            && record["reason"].as_str().unwrap().contains("red issue 7")
+    });
+    drop(daemon);
+    fs::remove_dir_all(state).unwrap();
+}
+
+#[test]
 fn the_candidate_cannot_replace_the_full_verifier_or_its_command() {
     let w = enforced();
     let work = w.work();
