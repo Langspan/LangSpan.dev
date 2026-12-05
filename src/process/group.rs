@@ -30,6 +30,10 @@ impl GroupCommand {
     pub(crate) fn spawn(mut self) -> io::Result<(Child, ProcessGroup)> {
         spawn(&mut self.0)
     }
+
+    pub(crate) fn spawn_detached(mut self) -> io::Result<Child> {
+        spawn_detached(&mut self.0)
+    }
 }
 
 /// The processes of one started child: the child and everything it starts.

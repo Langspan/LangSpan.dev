@@ -18,7 +18,7 @@ use std::{
     fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -361,21 +361,20 @@ fn start(
     lock.write_all(now.to_string().as_bytes())?;
     let log = open_log(&directory)?;
     let mut note = log.try_clone()?;
-    let mut command = Command::new(executable);
-    command
-        .arg("daemon")
-        .arg("--state-dir")
-        .arg(&directory)
-        .env_clear()
-        .envs(child_environment(std::env::vars_os(), home))
-        .current_dir("/")
-        .stdin(Stdio::null())
-        // Never the hook's stdout: the host reads it until every writer
-        // closes it.
-        .stdout(Stdio::null())
-        .stderr(log);
-    let child = crate::process::group::spawn_detached(&mut command)
-        .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
+    let child = crate::process::group::GroupCommand::configured(executable, |command| {
+        command
+            .arg("daemon")
+            .arg("--state-dir")
+            .arg(&directory)
+            .env_clear()
+            .envs(child_environment(std::env::vars_os(), home))
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log);
+    })
+    .spawn_detached()
+    .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
     let pid = child.id();
     // Not waited for: it outlives this process, which leaves it to init.
     drop(child);
