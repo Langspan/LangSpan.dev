@@ -166,6 +166,43 @@ fn stop(child: &mut Child, group: &super::group::ProcessGroup) -> io::Result<()>
     child.wait().map(|_| ())
 }
 
+#[cfg(unix)]
+pub(crate) fn exchange<T: Send + 'static>(
+    program: &std::path::Path,
+    configure: impl FnOnce(&mut Command),
+    deadline: Instant,
+    interact: impl FnOnce(
+        std::process::ChildStdin,
+        std::process::ChildStdout,
+    ) -> Result<T, crate::Error>
+    + Send
+    + 'static,
+) -> Result<T, crate::Error> {
+    let mut command = Command::new(program);
+    configure(&mut command);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let (mut child, group) = super::group::spawn(&mut command)?;
+    let (tx, rx) = mpsc::channel();
+    let result = (|| {
+        let (stdin, stdout) = child
+            .stdin
+            .take()
+            .zip(child.stdout.take())
+            .ok_or("Missing inspection pipe.")?;
+        std::thread::Builder::new().spawn(move || {
+            let _ = tx.send(interact(stdin, stdout));
+        })?;
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))?
+    })();
+    if result.is_err() || !matches!(wait_until(&mut child, deadline), Ok(Some(_))) {
+        stop(&mut child, &group)?;
+    }
+    result
+}
+
 pub(crate) fn poll_until<T>(
     deadline: Instant,
     interval: Duration,

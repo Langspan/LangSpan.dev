@@ -88,13 +88,26 @@ fn resolve_user_workspace(
     cwd: Option<&str>,
     deadline: Instant,
 ) -> Result<Config, Reply> {
+    let root = user_hook_root(config.vendor, cwd, deadline)?;
+    let mut resolved = config.clone();
+    resolved.workspace_id =
+        adopted_workspace_id(config, &root, deadline).unwrap_or_else(|| user_workspace_id(&root));
+    resolved.root = root;
+    Ok(resolved)
+}
+
+pub(crate) fn user_hook_root(
+    vendor: crate::install::Vendor,
+    cwd: Option<&str>,
+    deadline: Instant,
+) -> Result<PathBuf, Reply> {
     let cwd = cwd
         .filter(|cwd| !cwd.is_empty())
         .ok_or_else(|| unsupported("a user-level hook needs the event's cwd"))?;
     let cwd = canonical_cwd(cwd)?;
     let git = crate::git::identity(&cwd, deadline)
         .map_err(|_| unsupported("host cwd is not inside a Git repository"))?;
-    if let Some(file) = project_install(config.vendor, &cwd, &git)? {
+    if let Some(file) = project_install(vendor, &cwd, &git)? {
         return Err(Reply::none(
             "deferred_to_project",
             format!(
@@ -103,11 +116,7 @@ fn resolve_user_workspace(
             ),
         ));
     }
-    let mut resolved = config.clone();
-    resolved.workspace_id = adopted_workspace_id(config, &git.root, deadline)
-        .unwrap_or_else(|| user_workspace_id(&git.root));
-    resolved.root = git.root;
-    Ok(resolved)
+    Ok(git.root)
 }
 
 /// Returns the ID this root is already registered under, if the coordinator has it under another.

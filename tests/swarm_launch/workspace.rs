@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn codex_project_member_joins_and_receives_its_brief() {
+    if !require_tmux() {
+        return;
+    }
+    let out = Process::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "docs/evidence/swarm-host-codex/replay.py",
+            env!("CARGO_BIN_EXE_langspan"),
+        ])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn conflicting_project_workspaces_refuse_before_start() {
     if !require_tmux() {
         return;

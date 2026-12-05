@@ -33,7 +33,7 @@ Usage: langspan --help
                                  as langspan with no command once an agent is set up
   swarm start --lead HOST [--with HOST,...]
                                  Start up to four agents in tmux panes in this
-                                 workspace. Use claude-code for each harness.
+                                 workspace. Choose claude-code or codex per pane.
                                  Give the task to the lead in its pane. With
                                  --json, print the pane details and stay in the shell
   swarm attach [SWARM]           Return to the recorded swarm in this workspace

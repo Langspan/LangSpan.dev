@@ -629,10 +629,10 @@ fn a_start_is_refused_before_anything_opens() {
 
     // A host not offered.
     let error = fixture
-        .start(&["codex".to_owned()], &fixture.env())
+        .start(&["cursor".to_owned()], &fixture.env())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("codex is not offered"), "{error}");
+    assert!(error.contains("cursor is not offered"), "{error}");
     nothing_opened();
 }
 

@@ -7,7 +7,7 @@ mod rebind;
 pub(crate) use rebind::check_replaced;
 
 pub const MAX_SWARM: usize = 4;
-pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST];
+pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST];
 const JOIN_WAIT_MS: u64 = 20_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -224,7 +224,7 @@ fn reserve(
         if !SWARM_HOSTS.contains(&r.host.as_str()) {
             return Err(error(
                 "host_not_offered",
-                "Only Claude Code is offered for swarms.",
+                "Choose Claude Code or Codex for this swarm.",
             ));
         }
         validate_id(&r.name, "member name")?;

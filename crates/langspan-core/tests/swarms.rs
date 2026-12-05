@@ -100,7 +100,7 @@ fn limits_and_reservations_are_checked_before_recording() {
     r.refuse(start("s1", "w", 5));
     r.refuse(start("s1", "w", 0));
     let mut unsupported = start("s1", "w", 1);
-    unsupported["members"][0]["host"] = json!("codex");
+    unsupported["members"][0]["host"] = json!("cursor");
     assert_eq!(r.refuse(unsupported)["code"], "host_not_offered");
     r.ok(start("s1", "w", 4), 1, 1);
     assert!(

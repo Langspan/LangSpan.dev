@@ -12,6 +12,9 @@ use std::{collections::BTreeSet, io::Read, path::Path, time::Instant};
 
 pub use crate::hosts::CODEX_SOURCE as SOURCE;
 
+#[cfg(unix)]
+pub(crate) mod swarm_hooks;
+
 const MAX_PATCH_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PATCH_PATHS: usize = 64;
 const PATCH_SUCCESS: &str = "Success. Updated the following files:\n";

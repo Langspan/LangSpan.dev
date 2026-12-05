@@ -27,6 +27,15 @@ pub struct Choice {
     pub with: Vec<String>,
 }
 
+impl Default for Choice {
+    fn default() -> Self {
+        Self {
+            lead: langspan_core::CLAUDE_CODE_HOST.into(),
+            with: vec![langspan_core::CLAUDE_CODE_HOST.into()],
+        }
+    }
+}
+
 /// What `start` needs from the caller. The CLI resolves the workspace the
 /// way the hook does, so the reservation and the hook name the same one.
 #[derive(Debug, Clone)]
@@ -164,7 +173,8 @@ mod unix {
         tmux::{self, PaneSpec, Target, Tmux, TmuxEnv, TmuxError},
     };
     use langspan_core::{
-        CLAUDE_CODE_HOST, Command, MAX_SWARM, Outcome, SWARM_HOSTS, SwarmReservation, SwarmStep,
+        CLAUDE_CODE_HOST, CODEX_HOST, Command, MAX_SWARM, Outcome, SWARM_HOSTS, SwarmReservation,
+        SwarmStep,
     };
     use std::{ffi::OsString, io::Read};
 
@@ -225,13 +235,35 @@ mod unix {
         }
         if let Some(host) = hosts.iter().find(|h| !SWARM_HOSTS.contains(h)) {
             return Err(
-                format!("{host} is not offered for swarms yet; only claude-code is.").into(),
+                format!("{host} is not offered for swarms. Choose claude-code or codex.").into(),
             );
         }
         let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)?;
-        hooked(request, env)?;
-        let claude = tmux::resolve_program("claude", env.tmux.path.as_deref())
-            .ok_or("claude is not on PATH: install Claude Code to start a swarm.")?;
+        let mut programs = std::collections::BTreeMap::new();
+        for &host in &hosts {
+            if programs.contains_key(host) {
+                continue;
+            }
+            if host == CLAUDE_CODE_HOST {
+                hooked(request, env)?;
+            }
+            let binary = executable_name(host);
+            let program =
+                tmux::resolve_program(binary, env.tmux.path.as_deref()).ok_or_else(|| {
+                    format!("{binary} is not on PATH: install {host} to start a swarm.")
+                })?;
+            if host == CODEX_HOST {
+                crate::codex::swarm_hooks::preflight(
+                    &program,
+                    env.home.as_deref(),
+                    request.root,
+                    request.state_dir,
+                    request.workspace_id,
+                    std::time::Instant::now() + tmux::CALL_TIMEOUT,
+                )?;
+            }
+            programs.insert(host, program);
+        }
         let exe = std::path::absolute(request.exe)?;
         let root = std::fs::canonicalize(request.root)?;
         let state_dir = std::path::absolute(request.state_dir)?;
@@ -243,9 +275,9 @@ mod unix {
             .zip(&ids)
             .enumerate()
             .map(|(n, (host, bytes))| SwarmReservation {
-                name: format!("claude-{}", n + 1),
+                name: format!("{}-{}", executable_name(host), n + 1),
                 host: (*host).to_owned(),
-                session_id: format!("{CLAUDE_CODE_HOST}.{}", uuid_v4(bytes)),
+                session_id: format!("{host}.{}", uuid_v4(bytes)),
                 lead: n == 0,
             })
             .collect();
@@ -274,7 +306,7 @@ mod unix {
             &tmux,
             request,
             &state_dir,
-            (&exe, &claude, &root),
+            (&exe, &programs, &root),
             (&swarm_id, &roster),
             &mut opened,
         );
@@ -293,11 +325,19 @@ mod unix {
         })
     }
 
+    fn executable_name(host: &str) -> &str {
+        if host == CLAUDE_CODE_HOST {
+            "claude"
+        } else {
+            host
+        }
+    }
+
     fn open(
         tmux: &Tmux,
         request: &StartRequest,
         state_dir: &Path,
-        (exe, claude, root): (&Path, &Path, &Path),
+        (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
         (swarm_id, roster): (&str, &[SwarmReservation]),
         opened: &mut Vec<String>,
     ) -> Result<Launched, crate::Error> {
@@ -339,9 +379,22 @@ mod unix {
         for member in roster {
             let uuid = member
                 .session_id
-                .strip_prefix(&format!("{CLAUDE_CODE_HOST}."))
+                .strip_prefix(&format!("{}.", member.host))
                 .ok_or("A reserved session ID lost its host.")?;
-            // `claude` runs on the owner's own settings: no permission flag.
+            let program = programs
+                .get(member.host.as_str())
+                .ok_or("Missing swarm executable.")?;
+            let argv = if member.host == CODEX_HOST {
+                vec![program.into(), "--no-daemon".into()]
+            } else {
+                vec![
+                    program.into(),
+                    "--session-id".into(),
+                    uuid.into(),
+                    "--settings".into(),
+                    settings.clone().into(),
+                ]
+            };
             let held = tmux.hold_pane(
                 &last,
                 swarm_id,
@@ -351,13 +404,7 @@ mod unix {
                 PaneSpec {
                     cwd: root.to_owned(),
                     title: member.name.clone(),
-                    argv: vec![
-                        claude.into(),
-                        "--session-id".into(),
-                        uuid.into(),
-                        "--settings".into(),
-                        settings.clone().into(),
-                    ],
+                    argv,
                     env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
                 },
             )?;

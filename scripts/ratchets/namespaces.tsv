@@ -128,6 +128,7 @@ allow	value	today
 allow	value	tokens
 allow	report	today
 allow	cursor	hook
+allow	swarm	codex
 allow	hook	spool
 allow	hook	wait
 allow	hook	usage
