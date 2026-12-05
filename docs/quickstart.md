@@ -32,8 +32,7 @@ this from a checkout you use with your agents. Once an agent is set up,
 langspan setup --interactive
 ```
 
-When the guide suggests agents to set up, press Enter to review them. Use
-**Choose agents myself** to pick agents individually.
+Select the agents you use and review the proposed changes.
 When Claude Code's settings are ready, the suggested setup can also enable
 LangSpan's status line to show session and refusal counts. If you already
 use a custom status line, the guide keeps it.
@@ -48,9 +47,10 @@ remote's default branch. Choose which existing branch agents land on and
 which command must pass before a push. To revisit these choices from that
 checkout, run `langspan setup repository`.
 
-At the end, choose whether to open the local dashboard. It shows agent
-sessions as they start. Keep that terminal open while you watch. You can
-also open the dashboard later with `langspan dashboard --open`.
+At the end, choose **Open LangSpan** to watch agents in your terminal. You
+can open this view again with `langspan`. Press `?` for help and `q` to
+return to the shell. The [terminal guide](usage/the-live-dashboard.md#watch-from-a-terminal)
+explains each view and its controls.
 
 For a still welcome screen, set `LANGSPAN_NO_ANIMATION=1`. For plain
 text without color or animation, set `NO_COLOR=1`.
@@ -95,10 +95,12 @@ In one checkout of a Git repository, open two agent sessions.
 1. Run `langspan status`. It lists the workspace and both sessions.
 2. Run `git log --stat -2`. Each of the two commits holds only its own
    session's lines.
-3. Run `langspan dashboard --open`. The Live view shows both sessions, the
-   files each one edited, and the refused write.
+3. Run `langspan` in another terminal in that checkout. The **Agents** view
+   lists both sessions; **Refusals** shows the refused write. **Lanes** shows
+   their recent activity.
 
-To see the dashboard before you run any agents, run
+For the browser view, run `langspan dashboard --open`. To see it before you
+run any agents, run
 `langspan dashboard --demo --open`, which shows labeled, simulated data.
 
 ## Optional example without an agent
