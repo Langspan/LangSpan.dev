@@ -116,6 +116,7 @@ src/process.rs	91.5
 src/protocol.rs	99.4
 src/reformat.rs	96.3
 src/regions.rs	95.8
+src/regions/patch.rs	91.1
 src/remote.rs	94.1
 src/report.rs	86.9
 src/rewrite.rs	87.3

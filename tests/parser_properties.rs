@@ -8,8 +8,8 @@
 //! A failing case is saved under `proptest-regressions/parser_properties.txt`
 //! and replayed first on every later run; commit that file with the fix.
 
-use langspan::hook::codex::{patch_edits, patch_paths};
 use langspan::regions::{Edit, Hunk, HunkLine};
+use langspan::regions::{patch_edits, patch_paths};
 use langspan::shell::{git_steps, heredoc_write, looked_at, moves_checkout, write_targets};
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;

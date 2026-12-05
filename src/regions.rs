@@ -8,6 +8,9 @@
 //!
 //! [ADR 0012]: ../docs/adr/0012-region-admission.md
 
+pub(crate) mod patch;
+pub use patch::{patch_edits, patch_paths};
+
 use crate::sha256;
 use langspan_core::{MAX_KEY_DEPTH, MAX_REGIONS, PathRegions, Region};
 use langspan_graph::{Language, Symbol};
