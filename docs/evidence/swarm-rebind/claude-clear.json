@@ -1,0 +1,40 @@
+{
+  "implementation": "7182eaf1b983a0936aabd5351e6f261582bfba23",
+  "binary_sha256": "0d7bcdd7f2f7d5f6fa84db64a8fbfc771c703f34cd818ae1266a906b6fd541d3",
+  "date": "2026-12-05",
+  "os": "macOS 27.2 arm64",
+  "claude_code": "2.1.337",
+  "tmux": "3.8",
+  "hooks": [
+    {
+      "hook_event_name": "SessionStart",
+      "source": "startup",
+      "session_id": "69280bee-d6dd-413f-bd5d-bdd4550f3c46",
+      "pane": "%2",
+      "member": "claude-2"
+    },
+    {
+      "hook_event_name": "SessionStart",
+      "source": "clear",
+      "session_id": "08c43a1e-07f3-4d2d-be26-2c0d6415d449",
+      "pane": "%2",
+      "member": "claude-2"
+    }
+  ],
+  "event": {
+    "type": "swarm_member_rebound",
+    "swarm_id": "sd9ef389a",
+    "member": "claude-2",
+    "pane_id": "%2",
+    "from": "claude-code.69280bee-d6dd-413f-bd5d-bdd4550f3c46",
+    "to": "claude-code.08c43a1e-07f3-4d2d-be26-2c0d6415d449"
+  },
+  "task": {
+    "task_id": "t1",
+    "title": "Continue after clear",
+    "state": "claimed",
+    "owner": "claude-code.08c43a1e-07f3-4d2d-be26-2c0d6415d449",
+    "evidence": null,
+    "reason": null
+  }
+}

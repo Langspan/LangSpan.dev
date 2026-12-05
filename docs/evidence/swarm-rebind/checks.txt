@@ -1,0 +1,55 @@
+Implementation 7182eaf1b983a0936aabd5351e6f261582bfba23
+Base 4922dbdd
+macOS 27.2 arm64, 5 December 2026
+
+Executable checks
+The live driver printed the SHA-256 in claude-clear.json. Its outside and
+inside-tmux cases exited successfully. Both cases preserved owner session,
+server and window options, key bindings and configuration (10 comparisons).
+Earlier runs with the host scratch directory on the shared volume timed out.
+The successful run set CLAUDE_CODE_TMPDIR to a fresh temporary directory and
+removed the parent session's CLAUDE_CODE_CHILD_NOTES_DIR from the environment.
+
+The same binary's conformance adapter accepted the 157-event base log and the
+161-event candidate log, both with exit 0. Starting with the native worker's
+claimed task, timed requests rejected a different pane, a different workspace,
+an old claim and old admission. The duplicate attach produced zero events.
+A late SessionEnd produced only session_ended. Restarting the adapter with the
+full event log retained one claimed task with the replacement owner. A recorded
+pane exit refused replacement. A forged session-ended exit failed replay.
+
+A second native /clear ran on the same binary after a Claude Write hook
+acquired a grant. A fresh Write from the former session and a redelivery of
+the earlier Write both returned permissionDecision=deny with a reason naming
+replacement. A new coordinator opened a SQLite backup of this native log.
+Retrying the original attach returned replayed=true. Another attach with a
+fresh request ID left exactly one rebound in the log and one claimed task.
+
+Two scratch coordinators opened copies of the same replay fixture with the
+same registered workspace and observed pane. The Joined member accepted the
+replacement. Changing only its stored state to Requested produced an error
+saying that only a member with a surviving pane can rejoin.
+
+Source checks
+102 Python ratchet tests passed. Generated docs passed.
+The base and candidate source ratchets both reported these diagnostics:
+FAILED: scripts/ratchets/restricted-apis.tsv:19: src/swarm.rs has fewer direct process uses. remove the row (0 uses)
+FAILED: src/tmux/handoff.rs:70: process count 1 exceeds baseline 0. Run the process group through crate::process::bounded with a deadline (ORG-003)
+
+Adding a function to src/hook/swarm.rs that tested SwarmMemberState::Requested
+and compared the observed and recorded pane added exactly one diagnostic:
+FAILED: src/hook/swarm.rs: report member and pane through SwarmAttach
+The planted change was confined to a scratch copy of the implementation tree.
+
+Red checks before implementation and during development
+3/3 initial rejoin cases failed to decode member on the branch base.
+The revoked-grant hook regression initially allowed the redelivered Write.
+The development focused run passed 69/70, including the revoked-grant,
+SQLite reopen, and Requested-state tests. The forged-exit replay test failed.
+The executable check above exercised the subsequent fix.
+
+Final Rust verification status at 02:05 CST
+The shared target lost its dependency directory during linking. The compiled
+executable used above was copied and hashed before the heavy lock was released.
+The queued Cargo retry waited more than ten minutes. Focused nextest and
+Clippy on the implementation commit have no final verdict.
