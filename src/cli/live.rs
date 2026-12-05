@@ -107,6 +107,25 @@ enum Destination {
     Web,
 }
 
+impl Destination {
+    fn configure(self, command: &mut Command, state: &Path) {
+        match self {
+            Self::Start(choice) => start::command(command, state, &choice),
+            Self::Setup => {
+                command
+                    .env("LANGSPAN_STATE_DIR", state)
+                    .args(["setup", "--interactive"]);
+            }
+            Self::Web => {
+                command
+                    .arg("--state-dir")
+                    .arg(state)
+                    .args(["dashboard", "--open"]);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 enum Mode {
     #[default]
@@ -955,20 +974,7 @@ fn run_section(state: &Path, section: usize, swarm_id: Option<&str>) -> Result<u
         Err(error) => return Err(error),
     };
     let mut command = Command::new(std::env::current_exe()?);
-    match destination {
-        Destination::Start(choice) => start::command(&mut command, state, &choice),
-        Destination::Setup => {
-            command
-                .env("LANGSPAN_STATE_DIR", state)
-                .args(["setup", "--interactive"]);
-        }
-        Destination::Web => {
-            command
-                .arg("--state-dir")
-                .arg(state)
-                .args(["dashboard", "--open"]);
-        }
-    }
+    destination.configure(&mut command, state);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
