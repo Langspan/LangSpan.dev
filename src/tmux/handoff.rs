@@ -1,6 +1,5 @@
 use super::*;
 use langspan_core::{SwarmTarget, SwarmTerminal};
-use std::os::unix::process::CommandExt;
 
 pub(crate) enum Visit {
     Here,
@@ -14,15 +13,15 @@ impl Tmux {
         swarm_id: &str,
         control: &CreatedPane,
     ) -> Result<SwarmTerminal, TmuxError> {
-        let mut command = self.base_command();
-        command.args([
-            "display-message",
-            "-p",
-            "-t",
-            &control.pane_id,
-            "#{socket_path}",
-        ]);
-        let path = inspect_tmux(&mut command, "display-message", self.timeout)?;
+        let path = self.output("display-message", self.timeout, COMPLETE, |command| {
+            command.args([
+                "display-message",
+                "-p",
+                "-t",
+                &control.pane_id,
+                "#{socket_path}",
+            ]);
+        })?;
         let target = match &self.target {
             Target::Private { socket_name } => SwarmTarget::Private {
                 socket: socket_name.clone(),
@@ -67,16 +66,23 @@ impl Tmux {
             SwarmTarget::Private { session, .. } => format!("={session}"),
             SwarmTarget::Enclosing { session_id } => session_id.clone(),
         };
-        let mut cmd = Command::new(&self.program);
-        apply_common_env(&mut cmd, &self.env);
-        cmd.env_remove("TMUX").env_remove("TMUX_PANE").args([
-            "-S",
-            &terminal.socket_path,
+        let result = tmux_output(
+            &self.program,
             "has-session",
-            "-t",
-            &target,
-        ]);
-        match inspect_tmux(&mut cmd, "has-session", self.timeout) {
+            self.timeout,
+            COMPLETE,
+            |cmd| {
+                apply_common_env(cmd, &self.env);
+                cmd.env_remove("TMUX").env_remove("TMUX_PANE").args([
+                    "-S",
+                    &terminal.socket_path,
+                    "has-session",
+                    "-t",
+                    &target,
+                ]);
+            },
+        );
+        match result {
             Ok(output) if output.is_empty() => Ok(true),
             Ok(output) => Err(TmuxError::InvalidOutput {
                 command: "has-session".into(),
@@ -117,15 +123,15 @@ impl Tmux {
             SwarmTarget::Enclosing { session_id } => session_id.clone(),
         };
         let window = format!("{session}:{}", terminal.window_id);
-        let mut cmd = self.base_command();
-        cmd.args([
-            "list-panes",
-            "-t",
-            &window,
-            "-F",
-            "#{socket_path}\t#{pane_id}\t#{@langspan-swarm}",
-        ]);
-        let output = inspect_tmux(&mut cmd, "list-panes", self.timeout)?;
+        let output = self.output("list-panes", self.timeout, COMPLETE, |command| {
+            command.args([
+                "list-panes",
+                "-t",
+                &window,
+                "-F",
+                "#{socket_path}\t#{pane_id}\t#{@langspan-swarm}",
+            ]);
+        })?;
         let tagged = output.lines().find_map(|line| {
             let (path, row) = line.split_once('\t')?;
             let (pane, tag) = row.split_once('\t')?;
@@ -165,16 +171,14 @@ impl Tmux {
                 .and_then(|v| v.rsplit(',').next())
                 != session_id.strip_prefix('$')
             {
-                let mut command = self.base_command();
-                command.args(["switch-client", "-t", session_id]);
-                run_tmux(&mut command, "switch-client", self.timeout)?;
+                self.run("switch-client", &["switch-client", "-t", session_id])?;
             }
             return Ok(Visit::Here);
         }
-        let error = self
-            .base_command()
-            .args(["attach-session", "-t", &session])
-            .exec();
+        let error = terminal::replace(&self.program, |command| {
+            self.configure_target(command);
+            command.args(["attach-session", "-t", &session]);
+        });
         Err(TmuxError::Io {
             command: "attach-session".into(),
             message: error.to_string(),

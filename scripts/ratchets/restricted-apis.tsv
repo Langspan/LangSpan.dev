@@ -8,8 +8,6 @@ process	src/integrate.rs	1
 process	src/landing/follow.rs	1
 process	src/landing/quarantine.rs	1
 process	src/landing/submission.rs	1
-process	src/tmux.rs	4
-process	src/tmux/handoff.rs	1
 sleep	crates/langspan-windows/src/pipe_client.rs	1
 sleep	src/auto_check.rs	3
 sleep	src/autostart.rs	4
