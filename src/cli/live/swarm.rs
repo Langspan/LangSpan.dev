@@ -80,6 +80,7 @@ fn state(lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
         (Some(kind), _) => ("⚑", format!("waiting: {}", why(kind)), true),
         (None, SwarmMemberState::Joined) => ("●", "working".into(), false),
         (None, SwarmMemberState::Started) => ("◌", "starting".into(), false),
+        (None, SwarmMemberState::Requested) => ("◌", "requested".into(), false),
         (None, SwarmMemberState::Reserved) => ("◌", "reserved".into(), false),
         (None, SwarmMemberState::Exited) => ("✗", "exited".into(), false),
     }
@@ -185,7 +186,9 @@ impl View {
         } else if lanes().any(|l| {
             matches!(
                 l.state,
-                SwarmMemberState::Reserved | SwarmMemberState::Started
+                SwarmMemberState::Requested
+                    | SwarmMemberState::Reserved
+                    | SwarmMemberState::Started
             )
         }) {
             Mood::Forming

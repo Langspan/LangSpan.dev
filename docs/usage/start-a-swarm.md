@@ -90,6 +90,14 @@ or `verified` (with evidence), or release it back to `open`. Only the lead can
 mark a `verified` task `done` or reopen a task. See the
 [task commands](../reference/cli.md#swarms-and-their-tasks) for each transition.
 
+## Restart a member
+
+Run `/clear` in the member's Claude Code pane, or resume there after a crash.
+The first session-start hook in the same workspace rejoins with the member's
+name and role. Its tasks keep their status, reason and evidence. Use the new
+session ID from the brief for task commands. LangSpan refuses the replaced
+session's write admissions and task claims.
+
 ## Return to a swarm
 
 Close the outer terminal to detach. From the same checkout, open `langspan`

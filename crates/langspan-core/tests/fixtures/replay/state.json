@@ -656,6 +656,9 @@
         }
       ]
     },
+    "replaced_sessions": {
+      "claude-code.swarm3": "work"
+    },
     "reservations": {
       "repo": {
         "adr": {
@@ -715,6 +718,11 @@
       "bob": {
         "generation": 2,
         "session_id": "bob",
+        "workspace_id": "work"
+      },
+      "claude-code.restart": {
+        "generation": 2,
+        "session_id": "claude-code.restart",
         "workspace_id": "work"
       },
       "claude-code.swarm1": {
@@ -792,6 +800,7 @@
         },
         "members": [
           {
+            "exit_reason": "server_gone",
             "host": "claude-code",
             "lead": true,
             "name": "claude-1",
@@ -814,6 +823,33 @@
           },
           "window_id": "@3"
         },
+        "workspace_id": "work"
+      },
+      "s3": {
+        "members": [
+          {
+            "host": "claude-code",
+            "lead": true,
+            "name": "claude-1",
+            "pane": {
+              "pane_id": "%3",
+              "pid": 123,
+              "started": {
+                "at_ms": 60413,
+                "generation": 2
+              },
+              "started_wall_ms": 1795000160413
+            },
+            "session_id": "claude-code.restart",
+            "state": "joined"
+          }
+        ],
+        "started": {
+          "at_ms": 60412,
+          "generation": 2
+        },
+        "stopped": false,
+        "swarm_id": "s3",
         "workspace_id": "work"
       }
     },

@@ -884,6 +884,7 @@ pub(crate) fn decide_admit(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let args = parse_admit(command)?;
+    crate::swarm::check_replaced(state, args.session_id)?;
     let session = current_session(state, args.session_id)?;
     let paths = normalized_paths(args.paths)?;
     let expected = normalized_files(args.expected)?;
@@ -1183,6 +1184,7 @@ pub(crate) fn decide_holders(
     regions: &Vec<PathRegions>,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
+    crate::swarm::check_replaced(state, session_id)?;
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
     let base = normalized_files(base)?;
@@ -1287,6 +1289,7 @@ pub(crate) fn apply_lease_granted(state: &mut State, lease: &Lease) -> Result<()
     if let Some(operation) = &lease.operation {
         validate_tool_identity(operation)?;
     }
+    crate::swarm::check_replaced(state, &lease.session_id)?;
     let session = current_session(state, &lease.session_id)?;
     ensure(
         lease.workspace_id == session.workspace_id

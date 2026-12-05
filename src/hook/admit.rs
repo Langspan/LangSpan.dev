@@ -108,8 +108,8 @@ impl Session<'_> {
                 }
             }
         }
-        let mut reply = match admitted {
-            Err(failure) => failure_reply(failure),
+        let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
+            Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
             Ok(response) => match response.outcome {
                 Outcome::Admitted { lease } if response.lease_valid == Some(true) => {
                     let mut detail = if lease.base_unknown.is_empty() {
@@ -217,6 +217,32 @@ impl Session<'_> {
         reply
     }
 
+    fn check_replayed_write(
+        &self,
+        reply: Response,
+        ids: &Identities,
+        keys: &[String],
+    ) -> Result<Response, Failure> {
+        if reply.replayed
+            && reply.lease_valid != Some(true)
+            && matches!(
+                reply.outcome,
+                Outcome::Admitted { .. } | Outcome::Conflict { .. }
+            )
+        {
+            self.call(
+                "read".into(),
+                Command::Holders {
+                    session_id: ids.session_id.clone(),
+                    paths: keys.to_vec(),
+                    base: Vec::new(),
+                    regions: Vec::new(),
+                },
+            )?;
+        }
+        Ok(reply)
+    }
+
     /// Keep a wait's refusal, so the same call delivered again gets it back,
     /// not "historical conflict": the files have changed since, so asking the
     /// coordinator again would not replay it (issue #244).
@@ -304,7 +330,8 @@ impl Session<'_> {
                 Err(failure) => {
                     // As for coordination unavailable at any other time: no
                     // decision.
-                    let mut reply = failure_reply(failure);
+                    let mut reply =
+                        replaced_write(&failure).unwrap_or_else(|| failure_reply(failure));
                     reply.detail = format!(
                         "{} after waiting {} ms for the holder",
                         reply.detail,
@@ -567,6 +594,24 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
         }
     })
     .to_string();
+}
+
+fn replaced_write(failure: &Failure) -> Option<Reply> {
+    let Failure::Rejected(detail) = failure else {
+        return None;
+    };
+    let (code, reason) = detail.split_once(": ")?;
+    (code == ErrorCode::SessionReplaced.as_str()).then(|| Reply {
+        stdout: json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }
+        })
+        .to_string(),
+        ..Reply::none("denied_replaced", reason)
+    })
 }
 
 /// The distinct call names a write puts in its files.

@@ -611,6 +611,11 @@ class Namespaces(unittest.TestCase):
         self.ws.write("src/cli/swarm.rs", "use langspan::tmux::Tmux;\n")
         self.assertIn("src/cli/swarm.rs: request terminal handoff through swarm", self.failures())
 
+    def test_host_cannot_decide_member_rebind(self):
+        self.ws.write("src/hook.rs", "mod swarm;\n")
+        self.ws.write("src/hook/swarm.rs", "use langspan_core::SwarmMemberState;\n")
+        self.assertIn("src/hook/swarm.rs: report member and pane through SwarmAttach", self.failures())
+
     def test_swarm_application_cannot_exec_the_terminal_itself(self):
         self.ws.write("src/swarm.rs", "fn attach(mut cmd: Command) { cmd.exec(); }\n")
         self.assertIn("src/swarm.rs: move interactive exec to the tmux adapter", self.failures())

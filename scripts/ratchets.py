@@ -622,6 +622,10 @@ class Workspace:
             if path in ("src/cli/swarm.rs", "src/cli/setup/native.rs", "src/cli/live/swarm.rs"):
                 if any(p[0] == "tmux" for p in named_paths(text, module, (), ("crate", "langspan"))):
                     failures.append(f"{path}: request terminal handoff through swarm")
+            if module and module[0] == "hook" and re.search(
+                r"\b(SwarmGet|ObserveSwarm|SwarmMemberState|SwarmMemberRebound)\b", text
+            ):
+                failures.append(f"{path}: report member and pane through SwarmAttach")
             if module == ["main"]:
                 paths = named_paths(text, None, (), ("crate", "langspan"))
             else:

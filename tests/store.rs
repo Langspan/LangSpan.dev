@@ -150,6 +150,92 @@ fn swarm_start_receipt_survives_restart_and_old_clients_keep_their_dashboard() {
 }
 
 #[test]
+fn member_rebind_replays_its_receipt_and_invalidates_the_old_grant() {
+    use serde_json::{Value, json};
+    let db = Database::new();
+    let mut store = Store::open(&db.path()).unwrap();
+    let old = "claude-code.first";
+    let new = "claude-code.second";
+    let register = |id| json!({"op":"session_register","workspace_id":"w","session_id":id});
+    let attach = |id| json!({"op":"swarm_attach","swarm_id":"s","session_id":id,"member":"worker","pane_id":"%1"});
+    let send = |store: &mut Store, key, value: Value| {
+        let cmd: Command = serde_json::from_value(value).unwrap();
+        store.execute(key, &cmd, &cmd, 1).unwrap()
+    };
+    for (key, cmd) in [
+        (
+            "workspace",
+            json!({"op":"workspace_register","workspace_id":"w","root":"/repo"}),
+        ),
+        (
+            "swarm",
+            json!({"op":"swarm_start","workspace_id":"w","swarm_id":"s","members":[{"name":"worker","host":"claude-code","lead":true,"session_id":old}]}),
+        ),
+        (
+            "pane",
+            json!({"op":"observe_swarm","swarm_id":"s","step":{"step":"started","member":"worker","pane_id":"%1","pid":1}}),
+        ),
+        ("old", register(old)),
+        ("join", attach(old)),
+        (
+            "add",
+            json!({"op":"task_add","session_id":old,"title":"Parser"}),
+        ),
+        (
+            "claim",
+            json!({"op":"task_update","session_id":old,"task_id":"t1","action":"claim"}),
+        ),
+        ("new", register(new)),
+    ] {
+        assert!(
+            !matches!(send(&mut store, key, cmd).outcome, Outcome::Error { .. }),
+            "{key}"
+        );
+    }
+    let grant = admission(old, "parser.rs", 1000);
+    assert_eq!(
+        store
+            .execute("grant", &grant, &grant, 1)
+            .unwrap()
+            .lease_valid,
+        Some(true)
+    );
+    let bound = send(&mut store, "bind", attach(new));
+    assert!(matches!(bound.outcome, Outcome::Swarm { .. }));
+    let old_grant = store.execute("grant", &grant, &grant, 2).unwrap();
+    assert!(old_grant.replayed);
+    assert_eq!(old_grant.lease_valid, Some(false));
+    drop(store);
+    let mut store = Store::open(&db.path()).unwrap();
+    let retry = send(&mut store, "bind", attach(new));
+    assert!(retry.replayed);
+    assert_eq!(retry.outcome, bound.outcome);
+    send(&mut store, "new-generation", register(new));
+    assert_eq!(
+        send(&mut store, "duplicate", attach(new)).outcome,
+        bound.outcome
+    );
+    let listed = send(
+        &mut store,
+        "list",
+        json!({"op":"task_list","session_id":new}),
+    )
+    .outcome;
+    assert!(
+        matches!(listed,Outcome::TaskLedger{tasks,..} if tasks.len()==1 && tasks[0].owner.as_deref()==Some(new))
+    );
+    let page = send(
+        &mut store,
+        "events",
+        json!({"op":"events","after":0,"limit":100}),
+    )
+    .outcome;
+    assert!(
+        matches!(page,Outcome::Events{events} if events.iter().filter(|r|matches!(r.event,langspan_core::Event::SwarmMemberRebound{..})).count()==1)
+    );
+}
+
+#[test]
 fn swarm_terminal_and_server_loss_receipts_replay_once_after_restart() {
     use langspan::protocol::Request;
     use langspan_core::{Event, SwarmEnd, SwarmExitReason, SwarmStep, SwarmTarget, SwarmTerminal};

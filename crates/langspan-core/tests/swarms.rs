@@ -3,6 +3,9 @@ use langspan_core::{Command, Decision, Event, State, apply, decide};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
+#[path = "swarms/rebind.rs"]
+mod rebind;
+
 #[derive(Default)]
 struct Run {
     state: State,

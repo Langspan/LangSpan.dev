@@ -194,6 +194,7 @@ log="{base}/claude-$$.log"
 {{
   for arg in "$@"; do printf 'arg=%s\n' "$arg"; done
   printf 'env=LANGSPAN_SWARM=%s\n' "$LANGSPAN_SWARM"
+  printf 'env=LANGSPAN_SWARM_MEMBER=%s\n' "$LANGSPAN_SWARM_MEMBER"
   printf 'env=LANGSPAN_STATE_DIR=%s\n' "$LANGSPAN_STATE_DIR"
 }} > "$log.tmp"
 mv "$log.tmp" "$log"
@@ -350,6 +351,7 @@ fn a_started_swarm_joins_and_stops() {
                 "arg=--settings".to_owned(),
                 format!("arg={settings}"),
                 format!("env=LANGSPAN_SWARM={}", launched.swarm_id),
+                format!("env=LANGSPAN_SWARM_MEMBER={}", m.name),
                 format!("env=LANGSPAN_STATE_DIR={}", fixture.state().display()),
             ]
         })

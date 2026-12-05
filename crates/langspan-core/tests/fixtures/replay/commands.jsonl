@@ -177,3 +177,7 @@
 {"at_ms":60409,"command":{"op":"swarm_start","swarm_id":"s2","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm2","lead":true}]}}
 {"at_ms":60410,"command":{"op":"observe_swarm","swarm_id":"s2","step":{"step":"opened","terminal":{"socket_path":"/tmp/tmux-501/demo","control_pane":"%0","window_id":"@3","target":{"kind":"enclosing","session_id":"$2"}}}}}
 {"at_ms":60411,"command":{"op":"observe_swarm","swarm_id":"s2","step":{"step":"server_gone"}}}
+{"at_ms":60412,"command":{"op":"swarm_start","swarm_id":"s3","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm3","lead":true}]}}
+{"at_ms":60413,"command":{"op":"observe_swarm","swarm_id":"s3","step":{"step":"started","member":"claude-1","pane_id":"%3","pid":123}}}
+{"at_ms":60414,"command":{"op":"session_register","session_id":"claude-code.restart","workspace_id":"work"}}
+{"at_ms":60415,"command":{"op":"swarm_attach","swarm_id":"s3","session_id":"claude-code.restart","member":"claude-1","pane_id":"%3"}}

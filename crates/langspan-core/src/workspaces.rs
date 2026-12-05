@@ -328,6 +328,9 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         .collect();
     state.workspaces.remove(id);
     state.swarms.retain(|_, swarm| swarm.workspace_id != id);
+    state
+        .replaced_sessions
+        .retain(|_, workspace| workspace.as_str() != id);
     for session in &sessions {
         state.sessions.remove(session);
         state.intents.remove(session);

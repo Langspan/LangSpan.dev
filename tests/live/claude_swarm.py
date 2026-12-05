@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -63,6 +64,16 @@ def exercise(base, inside):
 
     run("git", "clone", "-q", base / "seed", work)
     run(executable, "hooks", "install", "claude-code", "--workspace", "demo", "--root", work, "--apply")
+    starts = root / "session-starts.jsonl"
+    if not inside:
+        local = work / ".claude/settings.local.json"
+        settings = json.loads(local.read_text()) if local.exists() else {}
+        capture = shlex.join(["jq", "-c", "{hook_event_name,source,session_id,pane:env.TMUX_PANE,member:env.LANGSPAN_SWARM_MEMBER}"])
+        settings.setdefault("hooks", {}).setdefault("SessionStart", []).append({
+            "hooks": [{"type": "command", "command": f"{capture} >> {shlex.quote(str(starts))}"}]
+        })
+        local.parent.mkdir(exist_ok=True)
+        local.write_text(json.dumps(settings))
     daemon = subprocess.Popen([executable, "daemon"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait("coordinator ready", lambda: run(executable, "status", check=False).returncode, lambda rc: rc == 0)
@@ -113,6 +124,33 @@ def exercise(base, inside):
                         key("Enter")
             return screen()
         wait("two real SessionStart hooks", join_fixture, lambda s: s == "joined")
+        if not inside:
+            history = events()
+            roster = next(e["members"] for e in history if e["type"] == "swarm_started")
+            member = next(m for m in roster if not m["lead"])
+            pane = next(e["pane"]["pane_id"] for e in history if e["type"] == "swarm_member_started" and e["member"] == member["name"])
+            old = member["session_id"]
+            run(executable, "task", "add", "Continue after clear", "--session", old, "--request-id", "clear-add")
+            run(executable, "task", "claim", "t1", "--session", old, "--request-id", "clear-claim")
+            focus(pane)
+            key("/clear")
+            see("/clear")
+            key("Enter")
+            rows = wait("Claude Code /clear rejoined", events, lambda rows: any(e["type"] == "swarm_member_rebound" for e in rows))
+            rebound, = [e for e in rows if e["type"] == "swarm_member_rebound"]
+            assert rebound["from"] == old and rebound["member"] == member["name"] and rebound["pane_id"] == pane
+            new = rebound["to"]
+            assert new != old
+            ledger = json.loads(run(executable, "task", "list", "--session", new, "--json").stdout)
+            task, = ledger["outcome"]["tasks"]
+            assert task["task_id"] == "t1" and task["owner"] == new and task["state"] == "claimed"
+            observed = wait("native SessionStart after /clear",
+                            lambda: [json.loads(line) for line in starts.read_text().splitlines()] if starts.exists() else [],
+                            lambda records: any(r["source"] == "clear" and r["session_id"] == new.removeprefix("claude-code.") for r in records))
+            member_starts = [r for r in observed if r["member"] == member["name"] and r["pane"] == pane]
+            assert any(r["session_id"] == old.removeprefix("claude-code.") and r["source"] == "startup" for r in member_starts)
+            assert any(r["session_id"] == new.removeprefix("claude-code.") and r["source"] == "clear" for r in member_starts)
+            print("Claude Code /clear", json.dumps({"hooks": member_starts, "event": rebound, "task": task}), flush=True)
         focus(control)
         see("● working")
         key("X")

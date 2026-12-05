@@ -442,8 +442,12 @@ pub enum Command {
         step: SwarmStep,
     },
     SwarmAttach {
-        session_id: String,
+        session_id: crate::SessionId,
         swarm_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        member: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane_id: Option<String>,
     },
     SwarmStop {
         swarm_id: String,

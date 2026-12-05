@@ -468,6 +468,13 @@ pub enum Event {
         swarm_id: String,
         session_id: String,
     },
+    SwarmMemberRebound {
+        swarm_id: String,
+        member: String,
+        pane_id: String,
+        from: String,
+        to: String,
+    },
     SwarmMemberExited {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<crate::SwarmExitReason>,

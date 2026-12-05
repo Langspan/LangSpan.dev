@@ -356,7 +356,7 @@ mod unix {
                         "--settings".into(),
                         settings.clone().into(),
                     ],
-                    env: Vec::new(),
+                    env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
                 },
             )?;
             opened.push(pane.pane_id.clone());

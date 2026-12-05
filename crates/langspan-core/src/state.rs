@@ -115,6 +115,8 @@ pub struct State {
     pub(crate) auto_checks: BTreeMap<String, AutoCheck>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) swarms: BTreeMap<String, crate::Swarm>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) replaced_sessions: BTreeMap<SessionId, WorkspaceId>,
     /// Wake per workspace (ADR 0049): off unless the owner turned it on.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) wakes: BTreeMap<String, WakeWorkspace>,

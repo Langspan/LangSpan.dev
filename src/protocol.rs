@@ -585,6 +585,7 @@ fn event_needs(event: &Event) -> Needs {
         E::SwarmStarted { .. }
         | E::SwarmMemberStarted { .. }
         | E::SwarmMemberJoined { .. }
+        | E::SwarmMemberRebound { .. }
         | E::SwarmOpened { .. }
         | E::SwarmEnded { .. }
         | E::SwarmMemberExited { .. }

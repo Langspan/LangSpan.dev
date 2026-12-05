@@ -3,6 +3,9 @@
 //! its launcher reports the pane, and either report can arrive twice.
 use crate::*;
 
+mod rebind;
+pub(crate) use rebind::check_replaced;
+
 pub const MAX_SWARM: usize = 4;
 pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST];
 const JOIN_WAIT_MS: u64 = 20_000;
@@ -53,6 +56,7 @@ impl SwarmTerminal {
 #[serde(rename_all = "snake_case")]
 pub enum SwarmExitReason {
     ServerGone,
+    SessionEnded,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -100,6 +104,7 @@ pub enum WaitKind {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SwarmMemberState {
+    Requested,
     Reserved,
     Started,
     Joined,
@@ -128,6 +133,8 @@ pub struct SwarmMember {
     #[serde(flatten)]
     pub reservation: SwarmReservation,
     pub state: SwarmMemberState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_reason: Option<SwarmExitReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane: Option<SwarmPane>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,6 +229,7 @@ fn reserve(
         }
         validate_id(&r.name, "member name")?;
         validate_id(&r.session_id, "reserved session ID")?;
+        check_replaced(state, &r.session_id)?;
         if r.session_id
             .split_once('.')
             .is_none_or(|(host, id)| host != r.host || id.is_empty())
@@ -249,6 +257,7 @@ fn reserve(
         .map(|reservation| SwarmMember {
             reservation,
             state: SwarmMemberState::Reserved,
+            exit_reason: None,
             pane: None,
             waiting: None,
         })
@@ -291,7 +300,8 @@ impl Swarm {
             .ok_or_else(|| invalid("That member name is not reserved in this swarm."))
     }
 
-    fn session(&mut self, state: &State, id: &str) -> Result<&mut SwarmMember, CoreError> {
+    fn active_session<'a>(&self, state: &'a State, id: &str) -> Result<&'a Session, CoreError> {
+        check_replaced(state, id)?;
         let session = current_session(state, id)?;
         if session.workspace_id != self.workspace_id
             || session.headless
@@ -301,6 +311,11 @@ impl Swarm {
                 "The session must be active and interactive in the swarm's workspace.",
             ));
         }
+        Ok(session)
+    }
+
+    fn session(&mut self, state: &State, id: &str) -> Result<&mut SwarmMember, CoreError> {
+        self.active_session(state, id)?;
         self.members
             .iter_mut()
             .find(|m| m.reservation.session_id == id)
@@ -322,6 +337,7 @@ fn next(state: &State, event: &Event) -> Result<Swarm, CoreError> {
         | Event::SwarmEnded { swarm_id, .. }
         | Event::SwarmMemberStarted { swarm_id, .. }
         | Event::SwarmMemberJoined { swarm_id, .. }
+        | Event::SwarmMemberRebound { swarm_id, .. }
         | Event::SwarmMemberExited { swarm_id, .. }
         | Event::SessionWaitingObserved { swarm_id, .. }
         | Event::SwarmStopped { swarm_id } => swarm_id,
@@ -352,7 +368,8 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
             swarm.terminal = Some(terminal.clone());
         }
         Event::SwarmEnded { end, .. } => {
-            if swarm.terminal.is_none()
+            if end.reason != SwarmExitReason::ServerGone
+                || swarm.terminal.is_none()
                 || swarm
                     .members
                     .iter()
@@ -382,24 +399,51 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
                 }
             } else {
                 member.pane = Some(pane.clone());
-                if member.state == SwarmMemberState::Reserved {
+                if matches!(
+                    member.state,
+                    SwarmMemberState::Reserved | SwarmMemberState::Requested
+                ) {
                     member.state = SwarmMemberState::Started;
                 }
             }
         }
         Event::SwarmMemberJoined { session_id, .. } => {
             let member = swarm.session(state, session_id)?;
+            if member.state == SwarmMemberState::Requested {
+                return Err(invalid("That requested member has no started pane."));
+            }
             if member.state == SwarmMemberState::Exited {
                 return Err(invalid("That swarm member has exited."));
             }
             member.state = SwarmMemberState::Joined;
         }
+        Event::SwarmMemberRebound {
+            member,
+            pane_id,
+            from,
+            to,
+            ..
+        } => {
+            rebind::transfer(swarm, state, member, pane_id, from, to)?;
+        }
         Event::SwarmMemberExited { member, reason, .. } => {
-            if reason.is_some() && swarm.terminal.is_none() {
+            if *reason == Some(SwarmExitReason::ServerGone) && swarm.terminal.is_none() {
                 return Err(invalid("Server loss requires a recorded terminal."));
             }
             let member = swarm.member(member)?;
+            if *reason == Some(SwarmExitReason::SessionEnded)
+                && (member.state == SwarmMemberState::Exited
+                    || !state
+                        .activity
+                        .get(&member.reservation.session_id)
+                        .is_some_and(|a| a.ended))
+            {
+                return Err(invalid(
+                    "A session-ended exit requires the bound session to have ended.",
+                ));
+            }
             member.state = SwarmMemberState::Exited;
+            member.exit_reason = *reason;
             member.waiting = None;
         }
         Event::SessionWaitingObserved {
@@ -503,10 +547,15 @@ pub(crate) fn decide_swarm(
         Command::SwarmAttach {
             swarm_id,
             session_id,
-        } => Event::SwarmMemberJoined {
-            swarm_id: swarm_id.clone(),
-            session_id: session_id.clone(),
-        },
+            member,
+            pane_id,
+        } => rebind::attach(
+            state,
+            swarm_id,
+            session_id,
+            member.as_deref(),
+            pane_id.as_deref(),
+        )?,
         Command::ObserveSwarm { swarm_id, step } => match step {
             SwarmStep::Opened { terminal } => Event::SwarmOpened {
                 swarm_id: swarm_id.clone(),
@@ -567,6 +616,15 @@ pub(crate) fn decide_swarm(
 
 pub(crate) fn apply_swarm(state: &mut State, event: &Event) -> Result<(), CoreError> {
     let after = next(state, event)?;
+    if let Event::SwarmMemberRebound { from, to, .. } = event
+        && from != to
+    {
+        let old = SessionId::from(from.as_str());
+        state.invalidate_session_leases(&old);
+        state
+            .replaced_sessions
+            .insert(old, after.workspace_id.as_str().into());
+    }
     state.swarms.insert(after.swarm_id.clone(), after);
     Ok(())
 }
@@ -578,7 +636,7 @@ pub(crate) fn session_exit(state: &State, session: &Session) -> Option<Event> {
         m.reservation.session_id == session.session_id && m.state != SwarmMemberState::Exited
     })?;
     Some(Event::SwarmMemberExited {
-        reason: None,
+        reason: Some(SwarmExitReason::SessionEnded),
         swarm_id: swarm.swarm_id.clone(),
         member: member.reservation.name.clone(),
     })

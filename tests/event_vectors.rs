@@ -85,6 +85,7 @@ vectors! {
     SwarmStarted => "swarm-started-event-v10.json",
     SwarmMemberStarted => "swarm-member-started-event-v10.json",
     SwarmMemberJoined => "swarm-member-joined-event-v10.json",
+    SwarmMemberRebound => "swarm-member-rebound-event-v10.json",
     SwarmMemberExited => "swarm-member-exited-event-v10.json",
     SwarmOpened => "swarm-opened-event-v10.json",
     SwarmEnded => "swarm-ended-event-v10.json",
