@@ -1008,9 +1008,9 @@ fn interactive(
     crate::autostart::prepare_state_dir(state)?;
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
-    let (_screen, mut terminal) = open_screen()?;
     #[cfg(unix)]
     let _quiet = Quiet::start(state)?;
+    let (_screen, mut terminal) = open_screen()?;
     let state = state.to_owned();
     let values = value_reader(&state)?;
     let (jobs, done) = swarm::worker(state.clone())?;
