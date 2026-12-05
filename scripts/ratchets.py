@@ -103,6 +103,8 @@ _RAW = re.compile(r"b?r(#*)\"")
 _GIT_LITERAL = re.compile(r'"git"|r(#*)"git"\1')
 _GIT_MARK = "\x02"
 _HOST_MARK = "\x03"
+_PATCH_MARK = "\x04"
+_PATCH_DIRECTIVE = re.compile(r'b?(?:r#*)?"\*\*\* (?:Begin Patch|End Patch|End of File|(?:Add|Update|Delete) File:|Move to:)')
 _HOST_LITERAL = re.compile(
     r'(?:b?r(?P<hashes>#*)|b?)"(?:claude-code|codex|cursor|gemini(?:-cli)?|antigravity|hermes)\.?"'
     r'(?(hashes)(?P=hashes))'
@@ -133,7 +135,7 @@ def _block_comment_end(src, i):
     return j
 
 
-def strip(src, mark=False, keep_git=False, keep_hosts=False):
+def strip(src, mark=False, keep_git=False, keep_hosts=False, keep_patch=False):
     """Blank comments, strings and character literals, keeping every offset.
 
     With mark, a string literal keeps a closing `"` and a comment becomes `\\x01`s,
@@ -173,6 +175,8 @@ def strip(src, mark=False, keep_git=False, keep_hosts=False):
             blank = _GIT_MARK + blank[1:]
         elif keep_hosts and tok.endswith('"') and _HOST_LITERAL.fullmatch(src, i, j):
             blank = _HOST_MARK + blank[1:]
+        elif keep_patch and tok.endswith('"') and _PATCH_DIRECTIVE.match(src, i, j):
+            blank = _PATCH_MARK + blank[1:]
         elif mark and tok.endswith('"') and blank.endswith(" "):
             blank = blank[:-1] + '"'
         elif mark and tok in ("//", "/*"):
@@ -611,6 +615,7 @@ class Workspace:
         """Failures of the layout: depth, top-level files and unused aliases."""
         failures, tops = [], {}
         host_counts = load_crate_rows(self.root, "scripts/ratchets/hook-identities.tsv")
+        patch_counts = load_crate_rows(self.root, "scripts/ratchets/patch-directives.tsv")
         for path in self.paths:
             parts = path.split("/")
             if len(parts) > MAX_DEPTH + 1:
@@ -639,6 +644,11 @@ class Workspace:
                 raw = fh.read()
                 text = strip(raw)
             module = _module_path(path)
+            if module[:1] == ["hook"] and path in self.sources and self.roles.get(self.module_of(path)) == "adapter":
+                marked = self.sources[path]._production(strip(raw, keep_patch=True).split("\n"))
+                if marked.count(_PATCH_MARK) > patch_counts.get(path, 0):
+                    sites = ", ".join(str(i) for i, line in enumerate(marked.split("\n"), 1) if _PATCH_MARK in line)
+                    failures.append(f"{path}:{sites}: parse patch text through crate::regions::patch")
             if module[:1] == ["hook"] and path in self.sources and self.roles.get(self.module_of(path)) != "adapter":
                 source = self.sources[path]
                 marked = source._production(strip(raw, keep_hosts=True).split("\n"))

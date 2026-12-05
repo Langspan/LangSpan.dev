@@ -733,6 +733,18 @@ class Namespaces(unittest.TestCase):
         self.assertEqual(len(failures), 2, failures)
         self.assertTrue(all("hook adapter" in failure for failure in failures))
 
+    def test_hook_adapter_cannot_parse_patch_sections(self):
+        self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
+                        "role\thook::x\tadapter")
+        self.ws.write("src/hook.rs", "mod x;\n")
+        self.ws.write("src/hook/x.rs", "mod nested;\n")
+        path = "src/hook/x/nested.rs"
+        parser = 'fn added(line: &str) -> Option<&str> { line.strip_prefix(r#"*** Add File: "#) }\n'
+        self.ws.write(path, "#[cfg(test)]\n" + parser)
+        self.assertEqual(self.failures(), [])
+        self.ws.write(path, parser)
+        self.assertEqual(self.failures(), [f"{path}:1: parse patch text through crate::regions::patch"])
+
     def test_a_malformed_namespaces_row_names_the_line(self):
         for row, what in [("namespace\ta\tdomain", "unknown layer 'domain'"),
                           ("role\tb::x\tport", "unknown role 'port'"),
