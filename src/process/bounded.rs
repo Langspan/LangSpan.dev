@@ -137,6 +137,30 @@ pub(crate) fn poll_until<T>(
     }
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub(crate) struct Environment<'a> {
+    pub(crate) clear: bool,
+    pub(crate) set: &'a [(&'a str, &'a str)],
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn run_program(
+    program: impl AsRef<std::ffi::OsStr>,
+    args: &[impl AsRef<std::ffi::OsStr>],
+    environment: Environment<'_>,
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+) -> Result<BoundedOutput, RunError> {
+    let mut command = Command::new(program);
+    if environment.clear {
+        command.env_clear();
+    }
+    command.args(args).envs(environment.set.iter().copied());
+    run(&mut command, deadline, stdout, stderr)
+}
+
 /// Drains both pipes concurrently, keeping the caller's prefix, tail or complete output.
 pub(crate) fn run(
     command: &mut Command,
