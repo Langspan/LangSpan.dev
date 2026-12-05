@@ -88,7 +88,8 @@ def stop(message):
 def run_lane(steps):
     for seconds, args in steps:
         step = " ".join(args)
-        print(f"land-gate: {step} (limit {seconds}s)", flush=True)
+        utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        print(f"land-gate: {utc} {step} (limit {seconds}s)", flush=True)
         start = time.monotonic()
         try:
             subprocess.run(args, check=True, timeout=seconds)

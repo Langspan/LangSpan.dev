@@ -150,6 +150,7 @@ fn first_errors(mut reader: impl BufRead) -> io::Result<Vec<String>> {
     let mut picked = Vec::new();
     let mut tail = VecDeque::new();
     let mut after_panic = false;
+    let mut first_growth = None;
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
@@ -162,8 +163,13 @@ fn first_errors(mut reader: impl BufRead) -> io::Result<Vec<String>> {
         let line = String::from_utf8_lossy(&bytes);
         let line = line.trim_end_matches(['\n', '\r']);
         let panic = line.contains("panicked at");
+        if first_growth.is_none() && line.trim_start().starts_with("FAILED:") {
+            first_growth = Some(line.to_owned());
+        }
         let error = line.starts_with("error")
+            || (line.starts_with("land-gate:") && line.contains(" failed"))
             || line.starts_with("Diff in")
+            || line.trim_start().starts_with("FAILED:")
             || line.trim_start().starts_with("FAIL ")
             || panic
             || line.contains(".sh: ");
@@ -181,6 +187,12 @@ fn first_errors(mut reader: impl BufRead) -> io::Result<Vec<String>> {
     }
     if picked.is_empty() {
         return Ok(tail.into());
+    }
+    if let Some(first) = first_growth
+        && !picked.contains(&first)
+    {
+        picked.truncate(GATE_ERROR_LINES - 2);
+        picked.push(first);
     }
     if let Some(last) = tail.pop_back()
         && picked.last() != Some(&last)
@@ -284,6 +296,21 @@ mod tests {
 
     fn first_errors(log: &str) -> Vec<String> {
         super::first_errors(log.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn shortened_ratchet_output_keeps_the_first_growth_and_failed_step() {
+        let mut log = "thread 'ratchets' panicked at tests/ratchets.rs:54:\n".to_owned();
+        for n in 0..16 {
+            log.push_str(&format!("FAIL [0.01s] wrapper {n}\n"));
+        }
+        log.push_str(&"improved: shorter function; run --tighten\n".repeat(40));
+        log.push_str("FAILED: src/first.rs grew\n");
+        log.push_str(&"improved: fewer lines; run --tighten\n".repeat(40));
+        log.push_str("land-gate: ratchets failed (exit 1)\n");
+        let shown = first_errors(&log);
+        assert!(shown.iter().any(|s| s == "FAILED: src/first.rs grew"));
+        assert_eq!(shown.last().unwrap(), "land-gate: ratchets failed (exit 1)");
     }
 
     #[test]

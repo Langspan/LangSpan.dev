@@ -39,18 +39,30 @@ shards=${LANGSPAN_GATE_SHARDS:-6}
 # shard jobs use 3 test threads each.
 shard_threads=${LANGSPAN_GATE_TEST_THREADS:-3}
 
-step() {
+exec 3>&1
+start_step() {
+  echo "land-gate: $(date -u +%Y-%m-%dT%H:%M:%SZ) $1" >&3
+}
+
+run_step() {
   name=$1
   shift
-  echo "land-gate: $name"
+  start_step "$name"
   "$@" || {
+    run_status=$?
+    echo "land-gate: $name failed (exit $run_status)"
+    return "$run_status"
+  }
+}
+
+step() {
+  run_step "$@" || {
     status=$?
     if [ "$status" = 86 ] && [ -n "$failures" ] && [ -s "$failures" ]; then
       echo "land-gate: $name failed only on the tests named in $failures; the other steps go on"
       named=yes
       return 0
     fi
-    echo "land-gate: $name failed (exit $status)"
     if [ -n "$failures" ]; then : >"$failures"; fi
     exit "$status"
   }
@@ -90,6 +102,7 @@ ci_full_lane() {
   archive=$target/land-gate-tests
   rm -rf "$archive" "$target/land-gate-tests.tar.zst"
   mkdir -p "$archive"
+  start_step "build"
   env LANGSPAN_CHECK_LANE=build LANGSPAN_CHECK_LINT=true \
     LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
     NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
@@ -108,6 +121,7 @@ ci_full_lane() {
       : >"$shard_fail"
     fi
     (
+      start_step "shard $k/$shards"
       export LANGSPAN_CHECK_LANE=shard
       export LANGSPAN_TEST_ARCHIVE="$archive"
       export LANGSPAN_TEST_PARTITION="time:$k/$shards"
@@ -135,6 +149,7 @@ ci_full_lane() {
   done
 
   # Overlap the TypeScript client with the shards: the binary is already linked.
+  start_step "TypeScript client"
   typescript >"$target/land-gate-shards/typescript.log" 2>&1 &
   ts_pid=$!
 
@@ -184,6 +199,7 @@ ci_full_lane() {
     return 86
   fi
 
+  start_step "leftover processes"
   env LANGSPAN_CHECK_LANE=leftovers sh "$policy_scripts/check.sh"
 }
 
@@ -225,10 +241,10 @@ workflow_lint() (
 # Failures print their log and stop the gate.
 mkdir -p "$target/land-gate-shards"
 (
-  python3 -I -B "$policy_scripts/fixed-sleeps.py" tests &&
-    python3 -I -B "$policy_scripts/ratchets.py" --check . &&
-    zizmor --offline . &&
-    workflow_lint
+  run_step "fixed sleeps" python3 -I -B "$policy_scripts/fixed-sleeps.py" tests
+  run_step "ratchets" python3 -I -B "$policy_scripts/ratchets.py" --check .
+  run_step "workflow audit" zizmor --offline .
+  run_step "workflow lint" workflow_lint
 ) >"$target/land-gate-shards/cheap.log" 2>&1 &
 cheap_pid=$!
 
@@ -243,6 +259,7 @@ if ! wait "$cheap_pid"; then
   if [ -n "$failures" ]; then : >"$failures"; fi
   exit 1
 fi
+grep '^improved:' "$target/land-gate-shards/cheap.log" || :
 if [ -n "$named" ]; then
   echo "land-gate: failed on the tests named in $failures alone"
   exit 1

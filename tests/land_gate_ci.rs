@@ -90,6 +90,85 @@ print(json.dumps([gate["DISCOVERY"], gate["TOTAL"], gate["plan"](sys.argv[1:])])
 }
 
 #[test]
+#[cfg(unix)]
+fn both_lanes_print_a_utc_start_time_before_the_command() {
+    let tier_one = Command::new("python3")
+        .args(["-I", "-B", "-c", "import runpy; runpy.run_path('scripts/land-tier1.py')['run_lane']([(2, ['echo', 'ran'])])"])
+        .output()
+        .unwrap();
+    assert!(tier_one.status.success(), "{tier_one:?}");
+    let root = support::scratch_path("gate-start");
+    fs::create_dir_all(&root).unwrap();
+    fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
+    fs::write(
+        root.join("content-check.py"),
+        "print('ran')\nraise SystemExit(3)\n",
+    )
+    .unwrap();
+    let full = Command::new("sh")
+        .arg("land-gate.sh")
+        .current_dir(&root)
+        .env_remove("LANGSPAN_GATE_ONLY")
+        .env_remove("LANGSPAN_GATE_FAILURES")
+        .output()
+        .unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(full.status.code(), Some(3), "{full:?}");
+    assert!(String::from_utf8_lossy(&full.stdout).ends_with("content check failed (exit 3)\n"));
+    for output in [tier_one, full] {
+        let log = String::from_utf8(output.stdout).unwrap();
+        let start = log.lines().next().unwrap();
+        assert!(start.starts_with("land-gate: "), "{log}");
+        let stamp = start
+            .split_whitespace()
+            .find(|s| s.ends_with('Z'))
+            .unwrap_or_else(|| panic!("{log}"));
+        assert_eq!(stamp.len(), 20, "{log}");
+        assert_eq!(log.lines().nth(1), Some("ran"));
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn frozen_decisions_resolves_the_gate_target_before_switching_worktrees() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = support::scratch_path("oracle-target");
+    let tests = root.join("crates/langspan-core/tests");
+    fs::create_dir_all(tests.join("golden/decisions")).unwrap();
+    fs::write(tests.join("decision_golden.rs"), "").unwrap();
+    fs::write(tests.join("golden/decisions/vector"), "").unwrap();
+    support::git(&root, &["init", "-q"]);
+    support::git(&root, &["add", "."]);
+    support::git(&root, &["commit", "-qm", "frozen vectors"]);
+    let probe = root.join("cargo");
+    fs::write(
+        &probe,
+        "#!/bin/sh\nprintf '%s\\n' \"$CARGO_TARGET_DIR\" >> \"$PROBE\"\nexit 23\n",
+    )
+    .unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o755)).unwrap();
+    let script = fs::canonicalize("scripts/frozen-decision-oracle.sh").unwrap();
+    let path = format!("{}:{}", root.display(), std::env::var("PATH").unwrap());
+    for _ in 0..2 {
+        let result = Command::new("bash")
+            .arg(&script)
+            .args(["HEAD", "HEAD"])
+            .current_dir(&root)
+            .env("PATH", &path)
+            .env("LANGSPAN_GATE_TARGET_DIR", "build")
+            .env("CARGO_TARGET_DIR", "wrong")
+            .env("PROBE", root.join("targets"))
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(23), "{result:?}");
+    }
+    let observed = fs::read_to_string(root.join("targets")).unwrap();
+    let expected = root.canonicalize().unwrap().join("build");
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(observed, format!("{}\n", expected.display()).repeat(2));
+}
+
+#[test]
 fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     let config: Value =
         serde_json::from_str(&fs::read_to_string(".langspan/land.json").unwrap()).unwrap();

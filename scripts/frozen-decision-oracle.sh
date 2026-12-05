@@ -7,6 +7,13 @@ if [[ $# != 2 ]]; then
   exit 2
 fi
 repo=$(git rev-parse --show-toplevel)
+if [[ -n ${LANGSPAN_GATE_TARGET_DIR:-} ]]; then
+  case "$LANGSPAN_GATE_TARGET_DIR" in
+    /*) CARGO_TARGET_DIR=$LANGSPAN_GATE_TARGET_DIR ;;
+    *) CARGO_TARGET_DIR="$(pwd -P)/$LANGSPAN_GATE_TARGET_DIR" ;;
+  esac
+  export CARGO_TARGET_DIR
+fi
 base=$(git rev-parse --verify --end-of-options "$1^{commit}")
 candidate=$(git rev-parse --verify --end-of-options "$2^{commit}")
 scratch=$(mktemp -d)
