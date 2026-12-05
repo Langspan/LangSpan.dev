@@ -226,7 +226,8 @@ The Claude installer uses `.claude/settings.local.json`; Codex uses
 
 Existing unrelated settings and hooks are preserved. The host's own folder and
 hook trust requirements still apply. For Codex, review the project hooks
-through its native hook-trust flow.
+through its native hook-trust flow. The Codex `PermissionRequest` hook
+reports a swarm member's permission request. Answer it in the Codex pane.
 
 ### Codex: start and resume at the resolved path
 

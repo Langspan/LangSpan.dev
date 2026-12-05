@@ -144,7 +144,13 @@ impl Vendor {
                 "SubagentStop",
                 "PostToolBatch",
             ],
-            Self::Codex => &["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"],
+            Self::Codex => &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "Stop",
+                "SessionEnd",
+                "PermissionRequest",
+            ],
             Self::Cursor => &["sessionStart", "beforeSubmitPrompt", "sessionEnd"],
             // What an earlier release registered; never installed now.
             Self::Gemini => &["SessionStart", "BeforeAgent", "SessionEnd"],

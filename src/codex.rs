@@ -48,6 +48,19 @@ fn parse_event(
 ) -> Result<(Operation, Config, Option<hook::ShellResult>), Reply> {
     let event: HostEvent = serde_json::from_slice(body)
         .map_err(|_| Reply::none("unknown", "malformed Codex hook JSON"))?;
+    if event.hook_event_name == "PermissionRequest" {
+        let session = host_identity(event.session_id.as_deref())?;
+        hook::swarm::observe(
+            &config.state_dir,
+            SOURCE,
+            &session,
+            event.agent_id.is_some(),
+            (&event.hook_event_name, event.tool_name.as_deref()),
+            deadline,
+            None,
+        );
+        return Err(Reply::none("observed", "Codex requested permission"));
+    }
     let is_shell = match event.tool_name.as_deref() {
         Some(hook::SHELL_TOOL) => true,
         Some("apply_patch") => false,
