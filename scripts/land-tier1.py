@@ -19,6 +19,7 @@ STEPS = (
     ("always", 10, "python3 -I -B scripts/ratchets.py --check ."),
     ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
     ("always", 2, "python3 -I -B scripts/model-refs.py"),
+    ("always", 2, "python3 -I -B scripts/skill-size.py"),
 )
 CARGO_CHECK = (55, "cargo check --locked")
 

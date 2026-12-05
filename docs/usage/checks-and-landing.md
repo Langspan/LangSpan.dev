@@ -208,6 +208,7 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 
 In this repository, Tier 1 checks content, generated docs, engineering
 knowledge, fixed sleeps, ratchets and the Rust functions named in model READMEs.
+It also checks that each rendered task skill fits in 4,096 bytes.
 Workflow changes also run actionlint.
 Rust changes run format and `cargo check` for the changed packages.
 Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.

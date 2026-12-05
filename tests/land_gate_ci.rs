@@ -23,6 +23,7 @@ fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
         "fixed-sleeps",
         "ratchets",
         "content-check",
+        "skill-size",
     ] {
         fs::write(root.join(format!("scripts/{check}.py")), "").unwrap();
     }
@@ -125,7 +126,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
                 .join(" ")
         })
         .collect();
-    assert_eq!(commands.len(), 8);
+    assert_eq!(commands.len(), 9);
     assert!(commands[3].starts_with("actionlint -shellcheck= "));
     for (index, expected) in [
         (0, "python3 -I -B scripts/gen-docs.py --check --root ."),
@@ -135,6 +136,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         (5, "python3 -I -B scripts/ratchets.py --check ."),
         (6, "python3 -I -B scripts/content-check.py --committed ."),
         (7, "python3 -I -B scripts/model-refs.py"),
+        (8, "python3 -I -B scripts/skill-size.py"),
     ] {
         assert_eq!(commands[index], expected);
     }
@@ -152,16 +154,22 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         &["docs/roadmap.md"],
         &["scripts/check.sh"],
         &["scripts/model-refs.py"],
+        &["src/task_skills/land.md"],
     ] {
         let plan = gate_plan(paths);
         assert!(plan[2][1].as_array().unwrap().is_empty());
         let checks = plan[2][0].as_array().unwrap();
-        assert_eq!(checks.len(), 6);
+        assert_eq!(checks.len(), 7);
         assert!(checks.iter().all(|step| step[1][0] == "python3"));
         assert!(
             checks
                 .iter()
                 .any(|step| step[1] == json!(["python3", "-I", "-B", "scripts/model-refs.py"]))
+        );
+        assert!(
+            checks
+                .iter()
+                .any(|step| step[1] == json!(["python3", "-I", "-B", "scripts/skill-size.py"]))
         );
     }
     let model = gate_plan(&["docs/evidence/models/fixture/README.md"]);
