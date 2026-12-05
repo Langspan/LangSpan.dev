@@ -63,7 +63,7 @@ its old path as a re-export in the compatibility block at the end of
 
 | Layer | Namespace | Holds |
 | --- | --- | --- |
-| utility | `text` | text helpers and redaction |
+| utility | `text` | text helpers, redaction and `source_tokens`, which classifies paths and splits source bytes into per-line or flat tokens for ownership and the graph index using only the standard library |
 | | `ids` | ids, `sha256`, `registration` |
 | | `time` | `clock`, `local_day`, `zone` |
 | | `protocol` | the wire protocol and page budgets |
