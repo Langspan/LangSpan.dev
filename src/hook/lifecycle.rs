@@ -7,11 +7,11 @@ pub const CONTEXT_BUDGET_BYTES_PER_TURN: u64 = 256;
 const BRIEF_PEERS: u32 = 6;
 
 #[derive(serde::Deserialize)]
-struct LifecycleEvent {
-    hook_event_name: String,
+pub(crate) struct LifecycleEvent {
+    pub(crate) hook_event_name: String,
     source: Option<String>,
     session_id: Option<String>,
-    agent_id: Option<String>,
+    pub(crate) agent_id: Option<String>,
     cwd: Option<String>,
     prompt: Option<String>,
     /// Claude Code numbers prompts; Codex numbers turns. Either makes a
@@ -20,9 +20,9 @@ struct LifecycleEvent {
     turn_id: Option<String>,
     /// StopFailure's error type. Other fields of that event, including the
     /// rendered error text, are never read.
-    error: Option<Value>,
+    pub(crate) error: Option<Value>,
     /// PostToolBatch's calls. Only each call's `tool_use_id` is read.
-    tool_calls: Option<Value>,
+    pub(crate) tool_calls: Option<Value>,
     /// A stop's transcript, opened only with `--usage on` (issue #92).
     transcript_path: Option<String>,
     agent_transcript_path: Option<String>,
@@ -33,37 +33,28 @@ struct LifecycleEvent {
 
 /// The end of a reply or of a tool batch: bookkeeping, never a decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum TurnKind {
+pub(crate) enum TurnKind {
     /// Stop, or StopFailure with the host's error type.
-    Stop { failure: Option<String> },
+    Stop {
+        failure: Option<String>,
+        read_usage: bool,
+    },
     /// The subagent finished: its reply ends, and so does its session.
     SubagentStop,
     /// PostToolBatch, with the tool-call IDs it names, in order.
     Batch { calls: Vec<String>, total: usize },
 }
 
-/// Claude Code's documented StopFailure error types are lower-case words
-/// joined by underscores. Anything else is recorded as `unknown`.
-fn failure_type(error: Option<&Value>) -> String {
-    match error.and_then(Value::as_str) {
-        Some(kind)
-            if (1..=40).contains(&kind.len())
-                && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') =>
-        {
-            kind.to_owned()
-        }
-        _ => "unknown".into(),
-    }
-}
-
 /// Handle a session lifecycle event, or return `None` for any other event so
 /// the vendor adapter parses it as a tool call.
-pub fn lifecycle_event(
+pub(crate) fn lifecycle_event(
     body: &[u8],
-    source: &str,
+    vendor: Vendor,
+    parse_turn: impl FnOnce(&LifecycleEvent) -> Result<TurnKind, Reply>,
     config: &Config,
     deadline: Instant,
 ) -> Option<Reply> {
+    let source = vendor.name();
     let event: LifecycleEvent = serde_json::from_slice(body).ok()?;
     let kind = match event.hook_event_name.as_str() {
         "SessionStart" => LifecycleKind::Start,
@@ -72,7 +63,10 @@ pub fn lifecycle_event(
         },
         "SessionEnd" => LifecycleKind::End,
         "Stop" | "StopFailure" | "SubagentStop" | "PostToolBatch" => {
-            return Some(turn_event(event, source, config, deadline));
+            return Some(match parse_turn(&event) {
+                Ok(kind) => turn_event(event, kind, source, config, deadline),
+                Err(reply) => reply,
+            });
         }
         _ => return None,
     };
@@ -762,45 +756,13 @@ fn attach_wake<T>(step: &impl Fn(&str, Command) -> T, session_id: &str) {
     }
 }
 
-fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: Instant) -> Reply {
-    let codex = source == crate::codex::SOURCE;
-    // Codex gives a subagent's events the parent's session ID, so a Codex
-    // event that names an agent is never taken for the parent's.
-    if codex && event.agent_id.is_some() {
-        return Reply::none(
-            "unsupported",
-            "Codex subagent identity is not covered by this adapter",
-        );
-    }
-    let kind = match event.hook_event_name.as_str() {
-        "Stop" => TurnKind::Stop { failure: None },
-        "StopFailure" if !codex => TurnKind::Stop {
-            failure: Some(failure_type(event.error.as_ref())),
-        },
-        "SubagentStop" if !codex => TurnKind::SubagentStop,
-        "PostToolBatch" if !codex => {
-            let Some(calls) = event.tool_calls.as_ref().and_then(Value::as_array) else {
-                return Reply::none("unsupported", "PostToolBatch event has no tool_calls");
-            };
-            TurnKind::Batch {
-                total: calls.len(),
-                calls: calls
-                    .iter()
-                    .filter_map(|call| call.get("tool_use_id")?.as_str())
-                    .filter(|id| valid_host_id(id))
-                    .fold(Vec::new(), |mut seen: Vec<String>, id| {
-                        if !seen.iter().any(|other| other == id) {
-                            seen.push(id.to_owned());
-                        }
-                        seen
-                    }),
-            }
-        }
-        _ => return Reply::none("unsupported", "this host does not send that event"),
-    };
-    if kind == TurnKind::SubagentStop && event.agent_id.is_none() {
-        return Reply::none("unsupported", "SubagentStop event names no agent");
-    }
+fn turn_event(
+    event: LifecycleEvent,
+    kind: TurnKind,
+    source: &str,
+    config: &Config,
+    deadline: Instant,
+) -> Reply {
     let Some(host_session) = event.session_id.filter(|id| valid_host_id(id)) else {
         return Reply::none(
             "unsupported",
@@ -837,15 +799,20 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
     // Claude Code's transcript format only; the transcript is never opened
     // unless usage is on.
     let transcript = match &kind {
-        TurnKind::Stop { .. } => Some(event.transcript_path),
+        TurnKind::Stop {
+            read_usage: true, ..
+        } => Some(event.transcript_path),
         TurnKind::SubagentStop => Some(event.agent_transcript_path),
-        TurnKind::Batch { .. } => None,
+        TurnKind::Batch { .. }
+        | TurnKind::Stop {
+            read_usage: false, ..
+        } => None,
     }
-    .filter(|_| config.usage && source == crate::claude_code::SOURCE);
+    .filter(|_| config.usage);
     // A woken session's final reply is its wake's answer to the owner (ADR
     // 0049); no other session's is read. One the coordinator refuses (the
     // session is not a running wake's) changes nothing.
-    if matches!(kind, TurnKind::Stop { failure: None })
+    if matches!(kind, TurnKind::Stop { failure: None, .. })
         && crate::hosts::wake::wake_id().is_some()
         && let Some(text) =
             (event.last_assistant_message.as_deref()).and_then(crate::hosts::wake::answer)
@@ -856,7 +823,7 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
     }
     let mut reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
-        TurnKind::Stop { failure } => session.stop(&own, failure, prompt, false),
+        TurnKind::Stop { failure, .. } => session.stop(&own, failure, prompt, false),
         TurnKind::SubagentStop => session.stop(&own, None, None, true),
     };
     // A session the coordinator never saw has no counts to keep either.

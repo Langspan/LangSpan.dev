@@ -42,6 +42,7 @@ use crate::briefing::render;
 use crate::file_state::{file_content, file_state, version_of};
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
+use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
 pub use crate::input::read_stdin_until;
@@ -272,15 +273,19 @@ impl Session<'_> {
             return;
         }
         let reported = match crate::process::host_parent(self.source) {
-            Some(process) if self.source == "claude-code" && start_source == Some("resume") => self
-                .call(
+            Some(process)
+                if Vendor::from_name(self.source)
+                    .is_some_and(|host| host.reports_resume(start_source)) =>
+            {
+                self.call(
                     wire_id("resume", &[self.source, &ids.operation_id]),
                     Command::SessionResume {
                         session_id: ids.session_id.clone(),
                         process,
                         exited: None,
                     },
-                ),
+                )
+            }
             Some(process) => self.call(
                 wire_id("liveness", &[self.source, &ids.operation_id]),
                 Command::ObserveSessionLiveness {

@@ -30,12 +30,12 @@ impl Vendor {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::ClaudeCode => "claude-code",
-            Self::Codex => "codex",
-            Self::Cursor => "cursor",
+            Self::ClaudeCode => super::CLAUDE_CODE_SOURCE,
+            Self::Codex => super::CODEX_SOURCE,
+            Self::Cursor => super::CURSOR_SOURCE,
             Self::Gemini => "gemini-cli",
-            Self::Antigravity => "antigravity",
-            Self::Hermes => "hermes",
+            Self::Antigravity => super::ANTIGRAVITY_SOURCE,
+            Self::Hermes => super::HERMES_SOURCE,
         }
     }
 
@@ -49,6 +49,30 @@ impl Vendor {
             .into_iter()
             .chain([Self::Gemini, Self::Hermes])
             .find(|vendor| vendor.name() == name)
+    }
+
+    pub(crate) fn headless(self) -> bool {
+        self == Self::ClaudeCode
+            && std::env::var("CLAUDE_CODE_SESSION_ATTENDED").is_ok_and(|value| value == "0")
+    }
+
+    pub(crate) fn reports_resume(self, start: Option<&str>) -> bool {
+        self == Self::ClaudeCode && start == Some("resume")
+    }
+
+    pub(crate) fn project_hooks_at_cwd_only(self) -> bool {
+        self == Self::Antigravity
+    }
+
+    pub(crate) fn extra_project_root(self) -> Option<std::path::PathBuf> {
+        (self == Self::ClaudeCode)
+            .then(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
+            .flatten()
+            .map(Into::into)
+    }
+
+    pub(crate) fn supports_swarm(self) -> bool {
+        langspan_core::SWARM_HOSTS.contains(&self.name())
     }
 
     /// Whether the host is no longer supported: only removal works for it.

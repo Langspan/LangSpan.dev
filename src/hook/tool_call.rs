@@ -25,19 +25,8 @@ pub fn subagent_session(host_session: &str, agent_id: &str) -> Option<String> {
     valid_host_id(&joined).then_some(joined)
 }
 
-/// Whether the host was started without a person at its terminal. Claude
-/// Code's hook payloads do not say: a `claude -p` SessionStart has the same
-/// fields as an interactive one (`source` is `startup`, a transcript path is
-/// present). Claude Code does set `CLAUDE_CODE_SESSION_ATTENDED` in every
-/// hook's environment: `0` under `-p`, `1` in a terminal session (observed on
-/// 2.1.322; not in its documentation). Only an explicit `0` counts, so a
-/// version that drops the variable falls back to treating every session as
-/// attended, which is the behavior before this check existed. Codex gives
-/// no such signal, in its payloads or its documentation: `codex exec` is not
-/// detected.
 pub fn headless_host(source: &str) -> bool {
-    source == crate::claude_code::SOURCE
-        && std::env::var("CLAUDE_CODE_SESSION_ATTENDED").is_ok_and(|value| value == "0")
+    Vendor::from_name(source).is_some_and(Vendor::headless)
 }
 
 pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Reply {

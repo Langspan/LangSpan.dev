@@ -1,8 +1,9 @@
 //! Native Codex apply_patch hook adapter. Protocol fixtures are source-derived;
 //! see fixtures/codex-contract/README.md for the live-host evidence boundary.
 
-use crate::hook::{self, Operation};
+use crate::hook::{self, LifecycleEvent, Operation, TurnKind};
 use crate::hosts::port::{Config, Phase, Reply};
+use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, valid_host_id};
 use crate::regions::{Edit, Hunk, HunkLine};
 use langspan_core::ToolResult;
@@ -283,6 +284,25 @@ fn shell_result(text: &str) -> hook::ShellResult {
     }
 }
 
+fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
+    if event.agent_id.is_some() {
+        return Err(Reply::none(
+            "unsupported",
+            "Codex subagent identity is not covered by this adapter",
+        ));
+    }
+    match event.hook_event_name.as_str() {
+        "Stop" => Ok(TurnKind::Stop {
+            failure: None,
+            read_usage: false,
+        }),
+        _ => Err(Reply::none(
+            "unsupported",
+            "this host does not send that event",
+        )),
+    }
+}
+
 /// Runs the Codex hook adapter with the caller's remaining deadline.
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     if Instant::now() >= deadline {
@@ -292,7 +312,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
         Ok(body) => body,
         Err(reply) => return reply,
     };
-    if let Some(reply) = hook::lifecycle_event(&body, SOURCE, config, deadline) {
+    if let Some(reply) = hook::lifecycle_event(&body, Vendor::Codex, parse_turn, config, deadline) {
         return reply;
     }
     let (operation, resolved, result) = match parse_event(&body, config, deadline) {

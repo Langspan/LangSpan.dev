@@ -81,7 +81,7 @@ its old path as a re-export in the compatibility block at the end of
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
 | | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
 | | `person` | `today`, `count`, `report`, `status_line`, `notify`, `dashboard` |
-| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `gemini_removed`, `between_steps`, `spool`, `wait` |
+| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `gemini_removed`, `hermes`, `between_steps`, `spool`, `wait` |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
 | | `cli` | the CLI, `demo`, `skill` |
@@ -98,7 +98,11 @@ The edges allowed within a layer are: `regions` to `text` and `ids`;
 `person` to `briefing`; `hook` to `ownership` and `briefing`; and `cli` to
 `mcp` and `daemon`. Only `daemon` may name `store` and `graph`, and only `cli`
 may name `hook`, `daemon` and `mcp`. A host adapter in `hook` depends only on
-the `hook` root, `hosts`, `regions`, `ids`, `text` and `fs`.
+the `hook` root, `hosts`, `regions`, `ids`, `text` and `fs`. The catalog's
+`Vendor` supplies the session namespace and host capabilities. Each adapter
+translates its native events into hook operations and replies. The shared
+hook coordinates those operations and asks the catalog for host facts.
+The dependency ratchet tracks existing adapter exceptions by module.
 
 ## Decisions by milestone
 

@@ -6,9 +6,11 @@
 //! so the host's own permission flow governs. Admission is cooperative and does not
 //! fence the write that the host performs afterward.
 
+use crate::hook::{LifecycleEvent, TurnKind};
 pub use crate::hosts::CLAUDE_CODE_SOURCE as SOURCE;
 pub use crate::hosts::port::Config;
 use crate::hosts::port::{Identities, Phase, Reply};
+use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, valid_host_id};
 pub use crate::input::MAX_EVENT_BYTES;
 use langspan_core::ToolResult;
@@ -101,6 +103,68 @@ fn resolve_file<'a>(
     Ok((config, host_session, parent, key, input))
 }
 
+/// Claude Code's documented StopFailure error types are lower-case words
+/// joined by underscores. Anything else is recorded as `unknown`.
+fn failure_type(error: Option<&Value>) -> String {
+    match error.and_then(Value::as_str) {
+        Some(kind)
+            if (1..=40).contains(&kind.len())
+                && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') =>
+        {
+            kind.to_owned()
+        }
+        _ => "unknown".into(),
+    }
+}
+
+fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
+    let kind = match event.hook_event_name.as_str() {
+        "Stop" => TurnKind::Stop {
+            failure: None,
+            read_usage: true,
+        },
+        "StopFailure" => TurnKind::Stop {
+            failure: Some(failure_type(event.error.as_ref())),
+            read_usage: true,
+        },
+        "SubagentStop" => TurnKind::SubagentStop,
+        "PostToolBatch" => {
+            let Some(calls) = event.tool_calls.as_ref().and_then(Value::as_array) else {
+                return Err(Reply::none(
+                    "unsupported",
+                    "PostToolBatch event has no tool_calls",
+                ));
+            };
+            TurnKind::Batch {
+                total: calls.len(),
+                calls: calls
+                    .iter()
+                    .filter_map(|call| call.get("tool_use_id")?.as_str())
+                    .filter(|id| valid_host_id(id))
+                    .fold(Vec::new(), |mut seen: Vec<String>, id| {
+                        if !seen.iter().any(|other| other == id) {
+                            seen.push(id.to_owned());
+                        }
+                        seen
+                    }),
+            }
+        }
+        _ => {
+            return Err(Reply::none(
+                "unsupported",
+                "this host does not send that event",
+            ));
+        }
+    };
+    if kind == TurnKind::SubagentStop && event.agent_id.is_none() {
+        return Err(Reply::none(
+            "unsupported",
+            "SubagentStop event names no agent",
+        ));
+    }
+    Ok(kind)
+}
+
 /// In-memory parser entry point. CLI stdin is bounded by `input::read_stdin_until`.
 pub(crate) fn run(input: impl Read, config: &Config) -> Reply {
     let Some(deadline) = Instant::now().checked_add(config.budget) else {
@@ -130,7 +194,9 @@ fn dispatch(
             "a Cursor event reached the Claude Code hook (Cursor also runs Claude Code's hooks); nothing was done. For Cursor, run `langspan hooks install cursor`",
         ));
     }
-    if let Some(reply) = crate::hook::lifecycle_event(&bytes, SOURCE, config, deadline) {
+    if let Some(reply) =
+        crate::hook::lifecycle_event(&bytes, Vendor::ClaudeCode, parse_turn, config, deadline)
+    {
         return Ok(reply);
     }
     let event: HostEvent = serde_json::from_slice(&bytes)

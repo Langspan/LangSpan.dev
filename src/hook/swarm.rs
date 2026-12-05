@@ -58,7 +58,7 @@ pub(crate) fn observe(
 ) {
     if swarm_id().is_none()
         || subagent
-        || !langspan_core::SWARM_HOSTS.contains(&source)
+        || !Vendor::from_name(source).is_some_and(Vendor::supports_swarm)
         || !valid_host_id(host_session)
         || Instant::now() >= deadline
     {
@@ -106,7 +106,7 @@ pub(super) fn attach<T>(
 ) -> (bool, usize) {
     let joined = starting
         && swarm_id()
-            .filter(|_| langspan_core::SWARM_HOSTS.contains(&source))
+            .filter(|_| Vendor::from_name(source).is_some_and(Vendor::supports_swarm))
             .is_some_and(|swarm_id| {
                 let member = std::env::var("LANGSPAN_SWARM_MEMBER").ok();
                 let named = member.is_some();

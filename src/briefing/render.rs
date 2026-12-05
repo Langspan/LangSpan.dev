@@ -1063,9 +1063,9 @@ pub(crate) fn render_peers_placed(
         // (`antigravity::scoped_session`): it is named by the conversation.
         let subagent = id
             .split_once('.')
-            .filter(|_| host != crate::antigravity::SOURCE);
+            .filter(|_| host != crate::hosts::ANTIGRAVITY_SOURCE);
         let id = match host {
-            crate::antigravity::SOURCE => id.split_once('.').map_or(id, |(head, _)| head),
+            crate::hosts::ANTIGRAVITY_SOURCE => id.split_once('.').map_or(id, |(head, _)| head),
             _ => id,
         };
         let mut line = match subagent {
