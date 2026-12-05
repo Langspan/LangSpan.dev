@@ -9,6 +9,10 @@
 //! compares in an answer is tested in process, in
 //! `src/cli/conformance/tests.rs`.
 
+#[path = "support/parent_death.rs"]
+mod parent_death;
+mod support;
+
 use langspan::cli::conformance::run;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -216,6 +220,66 @@ fn an_adapter_that_never_answers_is_stopped_at_the_deadline() {
     assert!(started.elapsed() < Duration::from_secs(120));
     let failure = verdicts[0].failure.as_deref().unwrap();
     assert_eq!(failure, "the adapter did not answer within 300 ms");
+}
+
+#[test]
+fn a_vector_can_outlast_the_deadline_for_one_reply() {
+    let copy = Copy::of(&["sessions.json"]);
+    let adapter = [
+        "sh".into(),
+        "-c".into(),
+        r#"while IFS= read -r line; do sleep 0.3; printf '%s\n' "$line"; done | "$1" conformance adapter"#.into(),
+        "adapter".into(),
+        LANGSPAN.into(),
+    ];
+    let timeout = Duration::from_secs(2);
+    let started = Instant::now();
+    let verdicts = run(&copy.0, &adapter, timeout).unwrap();
+    assert_eq!(verdicts[0].failure, None);
+    assert!(started.elapsed() > timeout);
+}
+
+#[test]
+fn a_stalled_reply_reports_its_deadline_and_stops_the_adapter_and_helper() {
+    let copy = Copy::of(&["sessions.json"]);
+    let pids = copy.0.join("pids");
+    let adapter = [
+        "sh".into(),
+        "-c".into(),
+        "read -r log && read -r request || exit 1; sleep 60 & echo \"$$ $!\" > \"$1\"; wait".into(),
+        "adapter".into(),
+        pids.to_str().unwrap().into(),
+    ];
+    let verdicts = run(&copy.0, &adapter, Duration::from_secs(1)).unwrap();
+    assert_eq!(
+        verdicts[0].failure.as_deref(),
+        Some("the adapter did not answer within 1000 ms")
+    );
+    let pids = std::fs::read_to_string(pids).unwrap();
+    let (adapter, helper) = pids.trim().split_once(' ').unwrap();
+    assert!(
+        !support::alive(adapter.parse().unwrap()),
+        "{adapter} was not reaped"
+    );
+    support::process_gone(helper.parse().unwrap());
+}
+
+#[test]
+fn replay_parent_kill() {
+    use rustix::process::Signal;
+    for signal in [Signal::KILL, Signal::TERM, Signal::INT] {
+        let copy = Copy::of(&["sessions.json"]);
+        let pids = copy.0.join("pids");
+        parent_death::kill_caller(
+            Command::new(LANGSPAN)
+                .args(["conformance", "run"])
+                .arg(&copy.0)
+                .args(["--", "sh", "-c", "trap '' HUP; read -r log && read -r request || exit 1; sleep 30 & echo \"$$ $!\" > \"$1\"; wait", "adapter"])
+                .arg(&pids),
+            &pids,
+            signal,
+        );
+    }
 }
 
 #[test]

@@ -3,6 +3,8 @@
 //! Each test gives the binary a home and a temporary directory of its own,
 //! so it can check that the demo leaves both as it found them.
 
+#[path = "support/parent_death.rs"]
+mod parent_death;
 mod support;
 
 use std::{
@@ -194,6 +196,91 @@ fn demo_never_talks_to_a_coordinator_for_the_users_state_directory() {
     );
     assert!(!state.exists());
     assert_eq!(Base::snapshot(&base.tmp()), Vec::new());
+}
+
+fn daemon_wrapper(base: &Base) -> PathBuf {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let script = base.0.join("wrapper");
+    symlink(env!("CARGO_BIN_EXE_langspan"), base.0.join("langspan")).unwrap();
+    fs::write(
+        &script,
+        "#!/bin/sh\nsleep 60 &\necho \"$$ $!\" > \"${0%/*}/pids\"\nexec \"${0%/*}/langspan\" \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    script
+}
+
+#[test]
+fn demo_reaps_its_daemon_and_stops_its_helper_on_output_failure() {
+    let base = Base::new();
+    let script = daemon_wrapper(&base);
+    let mut read_only = fs::File::open(&script).unwrap();
+    let error = langspan::demo::run(&script, &mut read_only).unwrap_err();
+    assert!(error.is::<std::io::Error>(), "{error}");
+    let pids = fs::read_to_string(base.0.join("pids")).unwrap();
+    let (daemon, helper) = pids.trim().split_once(' ').unwrap();
+    assert!(
+        !support::alive(daemon.parse().unwrap()),
+        "{daemon} was not reaped"
+    );
+    support::process_gone(helper.parse().unwrap());
+}
+
+#[test]
+fn demo_panic() {
+    struct PanickingOutput;
+    impl std::io::Write for PanickingOutput {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            std::panic::panic_any(std::time::Instant::now())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let base = Base::new();
+    let script = daemon_wrapper(&base);
+    let panic = std::panic::catch_unwind(|| langspan::demo::run(&script, &mut PanickingOutput))
+        .unwrap_err();
+    let start = panic.downcast::<std::time::Instant>().unwrap();
+    let pids = fs::read_to_string(base.0.join("pids")).unwrap();
+    let (daemon, helper) = pids.trim().split_once(' ').unwrap();
+    assert!(!support::alive(daemon.parse().unwrap()));
+    support::wait_until(
+        "helper to disappear",
+        std::time::Duration::from_secs(5),
+        || !support::alive(helper.parse().unwrap()),
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn demo_parent_kill() {
+    use rustix::process::Signal;
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(script) = std::env::var_os("LANGSPAN_TEST_STALLED_DAEMON") {
+        langspan::demo::run(Path::new(&script), &mut std::io::sink()).unwrap();
+        return;
+    }
+    for signal in [Signal::KILL, Signal::TERM, Signal::INT] {
+        let base = Base::new();
+        let script = base.0.join("daemon");
+        fs::write(
+            &script,
+            "#!/bin/sh\ntrap '' HUP\nsleep 30 &\necho \"$$ $!\" > \"${0%/*}/pids\"\nwait\n",
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        parent_death::kill_caller(
+            Process::new(std::env::current_exe().unwrap())
+                .args(["--exact", "demo_parent_kill"])
+                .env("LANGSPAN_TEST_STALLED_DAEMON", script)
+                .env("TMPDIR", base.tmp()),
+            &base.0.join("pids"),
+            signal,
+        );
+    }
 }
 
 #[test]

@@ -41,6 +41,12 @@ and checks dependencies.*
 | Release build | That the release binary builds. |
 | `cargo deny` | Dependencies against `deny.toml`: advisories, licences, bans and sources. |
 
+To check another coordinator, run `langspan conformance run VECTORS -- ADAPTER`
+with your vector directory and adapter executable. The suite starts one
+adapter per vector and allows ten seconds per reply. On Unix, killing the
+suite also stops the adapter and its helpers in the same process group.
+See the [adapter protocol](../protocol/README.md#conformance-suite).
+
 ## Limits
 
 | Limit | Detail |

@@ -1,11 +1,9 @@
 process	src/auto_check.rs	1
 process	src/autostart.rs	1
-process	src/cli/conformance.rs	1
 process	src/cli/live.rs	1
 process	src/cli/setup/dashboard_offer.rs	1
 process	src/daemon/wake_worker.rs	1
 process	src/dashboard.rs	1
-process	src/demo.rs	1
 process	src/dispatch/host.rs	6
 process	src/integrate.rs	1
 process	src/landing/follow.rs	1
@@ -18,7 +16,6 @@ sleep	crates/langspan-windows/src/pipe_client.rs	1
 sleep	src/auto_check.rs	3
 sleep	src/autostart.rs	4
 sleep	src/between_steps.rs	2
-sleep	src/cli/conformance.rs	1
 sleep	src/cli/dispatch.rs	1
 sleep	src/cli/setup.rs	1
 sleep	src/cli/setup/brand.rs	2
@@ -28,7 +25,6 @@ sleep	src/daemon/remote_worker.rs	2
 sleep	src/daemon/wake_worker.rs	1
 sleep	src/daemon/websocket.rs	1
 sleep	src/dashboard.rs	1
-sleep	src/demo.rs	1
 sleep	src/hook/admit.rs	1
 sleep	src/integrate.rs	1
 sleep	src/integrate/catch_up.rs	1

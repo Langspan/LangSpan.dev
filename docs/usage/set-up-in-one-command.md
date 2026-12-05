@@ -172,8 +172,9 @@ sequenceDiagram
 The demo then stops its coordinator and removes the temporary directory. It
 doesn't connect to your coordinator, read your state directory or host
 settings, or touch your repositories: its coordinator gets the temporary home
-as `HOME`. If you stop it with Ctrl-C, remove the directory it names on its
-second line.
+as `HOME`. On Unix, killing the demo also stops the coordinator and any
+helpers in its process group. After an interruption, remove the temporary
+directory named on the demo's second line if it still exists.
 
 An install script and a Homebrew formula that run `langspan setup` for you
 are not published yet ([ADR 0040](../adr/0040-one-command-setup.md)).

@@ -2,7 +2,9 @@
 use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
+pub(crate) mod demo_daemon;
 pub(crate) mod group;
+pub(crate) mod replay;
 
 #[cfg(target_os = "linux")]
 mod linux {

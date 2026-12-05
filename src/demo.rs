@@ -8,13 +8,16 @@
 //! directory. It never reads or writes the user's state directory, host
 //! settings or workspaces: the coordinator's `HOME` is the temporary one.
 
-use crate::{autostart, claude_code, client, hosts::port};
+use crate::{
+    autostart, claude_code, client,
+    hosts::port,
+    process::{bounded::poll_until, demo_daemon::DemoDaemon},
+};
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -29,7 +32,7 @@ const HELD: &str = "src/session.rs";
 /// coordinator and removes the directory, also after an error or a panic.
 struct Scratch {
     dir: PathBuf,
-    coordinator: Option<Child>,
+    coordinator: Option<DemoDaemon>,
 }
 
 impl Scratch {
@@ -85,56 +88,47 @@ impl Scratch {
     /// demo's home as `HOME`, and waits until it accepts connections.
     fn start(&mut self, executable: &Path) -> Result<(), crate::Error> {
         let log = fs::File::create(self.log())?;
-        let child = Command::new(executable)
-            .arg("daemon")
-            .arg("--state-dir")
-            .arg(self.state_dir())
-            .env_clear()
-            .envs(autostart::child_environment(
-                std::env::vars_os(),
-                Some(&self.home()),
-            ))
-            .env(autostart::ENV, "off")
-            .current_dir(&self.dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
+        let mut env = autostart::child_environment(std::env::vars_os(), Some(&self.home()));
+        env.push((autostart::ENV.into(), "off".into()));
+        let state = self.state_dir();
+        let mut daemon = DemoDaemon::start(executable, &self.dir, &state, env, log)
             .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
-        self.coordinator = Some(child);
         let deadline = Instant::now() + READY_WITHIN;
-        while !client::accepts(&self.state_dir(), deadline) {
-            let exited = self
-                .coordinator
-                .as_mut()
-                .and_then(|child| child.try_wait().ok().flatten());
-            if exited.is_some() || Instant::now() >= deadline {
-                let mut error = if exited.is_some() {
-                    "the demo's coordinator exited before it accepted connections".to_owned()
-                } else {
-                    format!(
-                        "the demo's coordinator did not accept connections within {} seconds",
-                        READY_WITHIN.as_secs()
-                    )
-                };
-                // The log is removed with the directory, so its last line
-                // is the only trace of why.
-                if let Some(last) = fs::read_to_string(self.log())
-                    .ok()
-                    .and_then(|log| log.lines().last().map(str::to_owned))
-                {
-                    error.push_str(&format!("; its last log line: {last}"));
-                }
-                return Err(error.into());
+        let ready = poll_until(deadline, Duration::from_millis(10), || {
+            if client::accepts(&state, deadline) {
+                return Ok(Some(true));
             }
-            std::thread::sleep(Duration::from_millis(10));
+            Ok(daemon.has_exited()?.then_some(false))
+        })?;
+        if ready == Some(true) {
+            self.coordinator = Some(daemon);
+            return Ok(());
         }
-        Ok(())
+        daemon.cancel();
+        let mut error = if ready == Some(false) {
+            "the demo's coordinator exited before it accepted connections".to_owned()
+        } else {
+            format!(
+                "the demo's coordinator did not accept connections within {} seconds",
+                READY_WITHIN.as_secs()
+            )
+        };
+        // The log is removed with the directory, so its last line
+        // is the only trace of why.
+        if let Some(last) = fs::read_to_string(self.log())
+            .ok()
+            .and_then(|log| log.lines().last().map(str::to_owned))
+        {
+            error.push_str(&format!("; its last log line: {last}"));
+        }
+        Err(error.into())
     }
 
     /// Stops the coordinator and removes the directory, saying what failed.
     fn remove(mut self) -> Result<(), crate::Error> {
-        self.stop();
+        if let Some(daemon) = self.coordinator.take() {
+            daemon.stop_and_reap()?;
+        }
         let dir = std::mem::take(&mut self.dir);
         fs::remove_dir_all(&dir).map_err(|error| {
             format!(
@@ -144,17 +138,11 @@ impl Scratch {
             .into()
         })
     }
-    fn stop(&mut self) {
-        if let Some(mut child) = self.coordinator.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        self.stop();
+        drop(self.coordinator.take());
         if !self.dir.as_os_str().is_empty() {
             let _ = fs::remove_dir_all(&self.dir);
         }
