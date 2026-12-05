@@ -840,7 +840,11 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
     } else {
         "xdg-open"
     });
-    fs::write(&opener, "#!/bin/sh\nprintf '%s' \"$1\" > \"$OPENED\"\n").unwrap();
+    fs::write(
+        &opener,
+        "#!/bin/sh\nprintf '%s' \"$$\" > \"$OPENED.pid\"\nprintf '%s' \"$1\" > \"$OPENED\"\nexec /bin/sleep 30\n",
+    )
+    .unwrap();
     fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("PATH", &f.base)
@@ -899,6 +903,10 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
         Duration::from_secs(2),
         || !path.exists(),
     );
+    let pid = fs::read_to_string(receipt.with_extension("pid")).unwrap();
+    let browser = rustix::process::Pid::from_raw(pid.parse().unwrap()).unwrap();
+    rustix::process::kill_process(browser, rustix::process::Signal::TERM)
+        .expect("the dashboard served the launch request while the opener was still running");
 }
 
 #[test]
