@@ -101,7 +101,7 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [Dispatch agents from an issue queue](usage/dispatch-agents.md)
 
-## [Start a swarm (planned)](usage/start-a-swarm.md)
+## [Start a swarm](usage/start-a-swarm.md)
 
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 

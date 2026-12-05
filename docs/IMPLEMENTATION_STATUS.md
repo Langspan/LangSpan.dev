@@ -22,6 +22,12 @@ call arrived in the resumed briefing and was acknowledged once. The mixed-host
 Codex and Claude Code run remains pending.
 [Evidence and limits](evidence/codex-mid-turn/README.md).
 
+**Claude Code swarm (#1146).** On macOS with tmux 3.8, two Claude Code
+2.1.337 panes joined before their first turns, quoted their briefs and
+exchanged a directed message. The control pane focused a waiting permission
+dialog. Keyboard runs inside and outside tmux returned to the shell after
+Stop. [Recordings, pane output and coordinator events](evidence/swarm-claude-code/README.md).
+
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, and the whole suite on Linux and macOS, each in six shards, in the
 merge queue, on `main` and every night; the nightly run also builds and runs

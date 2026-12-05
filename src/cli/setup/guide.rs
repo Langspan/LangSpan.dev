@@ -203,6 +203,7 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let claude_plugin = claude.as_ref().is_ok_and(|settings| settings.plugin);
     brand::intro(true)?;
     println!("Connected agents can see who is working on the same files.");
+    swarm_requirement(&state);
     let mut verified = 0;
     for (host, status) in &reports {
         if *host == Vendor::ClaudeCode && claude_plugin {
@@ -309,6 +310,15 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
         return Ok(0);
     }
     apply_hosts(&home, &state, root, home_option, hosts, add_status_line)
+}
+
+fn swarm_requirement(state: &Path) {
+    #[cfg(unix)]
+    if let Err(error) = crate::tmux::Tmux::detect(state) {
+        println!("Claude Code swarms: {error}");
+    }
+    #[cfg(not(unix))]
+    let _ = state;
 }
 
 fn apply_hosts(

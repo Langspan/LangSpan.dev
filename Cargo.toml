@@ -153,6 +153,10 @@ path = "tests/live/claude_examples.rs"
 name = "claude_typed_intents"
 path = "tests/live/claude_typed_intents.rs"
 
+[[test]]
+name = "claude_swarm"
+path = "tests/live/claude_swarm.rs"
+
 # Issue #63: a message to a file reaches a real session that read it; ignored.
 [[test]]
 name = "claude_message_paths"

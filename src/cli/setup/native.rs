@@ -46,6 +46,7 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
         brand::intro(!state.exists())?;
         println!("Connect your coding agents to see who is working in this checkout.");
     }
+    super::swarm_requirement(&state);
     if let Some(result) = resume(&home, &state, root, &reports)? {
         return Ok(result);
     }

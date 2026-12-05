@@ -26,7 +26,7 @@ been written down since this index was added.
 | Another machine | [Cross-machine publication](#cross-machine-publication), [Messages to other machines](#messages-to-other-machines) | 2026-11-25: publication through Git refs, in two-machine run 3 ([evidence](../evidence/two-machine/README.md)). Messages to other machines: not recorded. |
 | Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes), [Waking an agent](#waking-an-agent), [Dispatching agents from an issue queue](#dispatching-agents-from-an-issue-queue) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). 2026-11-29: a wake's command line, worktree, run limit, failures, refused push and handoff by `tests/wake.rs`, and one real Claude Code run ([evidence](../evidence/wake-claude-code/README.md), issue #22). 2026-11-30: dispatch's command line, switch, sign-in check, lock, refused bypass settings and session counting by `tests/dispatch.rs` (issue #883). |
 | Enrolled Codex worker → trusted commit writer | [Unattended Codex worker commits (ADR 0062)](#unattended-codex-worker-commits-adr-0062) | 2026-12-03: policy store, sandbox boundary probe, confined per-job socket, and strict ADR 0026 publisher verified with linked-worktree tests and stand-in host scripts (`tests/worker_commit.rs`, `tests/dispatch.rs`, issue #981). Native-host Codex `workspace-write` verification (gates 1–5) pending before rollout. |
-| Owner → swarm panes (`tmux`) | [Starting a swarm](#starting-a-swarm) | Planned ([ADR 0063](../adr/0063-start-a-crew-from-langspan.md) slice 2, issue #1146); not yet built. |
+| Owner → swarm panes (`tmux`) | [Starting a swarm](#starting-a-swarm) | The owner starts interactive Claude Code with their settings. |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
 | Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
@@ -1128,10 +1128,8 @@ operation from a trusted writer outside the worker's sandbox.
 
 ## Starting a swarm
 
-**Planned behavior (not yet built or released).** This section describes the
-design for [ADR 0063](../adr/0063-start-a-crew-from-langspan.md) slice 2
-([plan](../plans/0063-slice-2-swarm-start.md), issue #1146) until slice 2
-ships.
+This section covers [ADR 0063](../adr/0063-start-a-crew-from-langspan.md)
+slice 2. See the [usage guide](../usage/start-a-swarm.md).
 
 Starting a swarm opens up to 4 interactive Claude Code agents in `tmux` panes
 from the terminal interface or `langspan swarm start`, registers and briefs

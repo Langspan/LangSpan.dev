@@ -65,6 +65,8 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
         &[
             ("Tab  ← →", "Next or previous section"),
             ("0 – 9", "Go to a section (5 Lanes, 8 Value, 9 Swarm)"),
+            #[cfg(unix)]
+            ("n", "Start a swarm"),
             ("↑ ↓  j k", "Select a row; PgUp, PgDn, g and G jump"),
             (":  Ctrl-P", "Find any section, row, lane or action by name"),
             (
@@ -243,6 +245,7 @@ impl View {
                 );
             }
             Mode::Help => self.draw_help(frame, body, &t),
+            Mode::Start(workers) => self.draw_start(frame, body, *workers),
             Mode::Palette(..) => self.draw_palette(frame, area, &t),
             _ => {}
         }
@@ -252,6 +255,14 @@ impl View {
     /// The keys that apply now, most useful first, cut to fit the width.
     fn hints(&self, width: u16) -> Vec<(&'static str, String, KeyCode)> {
         let mut hints: Vec<(&'static str, String, KeyCode)> = match &self.mode {
+            Mode::Start(_) if self.tmux_error.is_some() => {
+                vec![("esc", "back".into(), KeyCode::Esc)]
+            }
+            Mode::Start(_) => vec![
+                ("← →", "agents".into(), KeyCode::Null),
+                ("enter", "start".into(), KeyCode::Enter),
+                ("esc", "back".into(), KeyCode::Esc),
+            ],
             Mode::Help | Mode::Details(..) => vec![
                 ("esc", "back".into(), KeyCode::Esc),
                 ("↑↓", "scroll".into(), KeyCode::Null),
@@ -292,6 +303,10 @@ impl View {
                 ("↑↓", "lane".into(), KeyCode::Null),
                 ("enter", "its steps".into(), KeyCode::Enter),
                 ("+ -", "time".into(), KeyCode::Char('+')),
+            ],
+            Mode::Browse if self.start_selected() => vec![
+                ("enter", "start a swarm".into(), KeyCode::Enter),
+                ("↑↓", "select".into(), KeyCode::Null),
             ],
             Mode::Browse => vec![
                 ("↑↓", "select".into(), KeyCode::Null),
@@ -854,6 +869,14 @@ impl View {
                     now_ms,
                 )],
                 _ => vec![
+                    Line::styled(
+                        if cfg!(unix) {
+                            "› Start a swarm  (Enter)"
+                        } else {
+                            ""
+                        },
+                        t.accent.bold(),
+                    ),
                     Line::from(vec![
                         Span::styled("✓ ", t.good),
                         Span::raw("Nothing needs you"),
@@ -934,7 +957,11 @@ impl View {
         let mut shape: Vec<(u16, Option<usize>)> = Vec::new();
         let mut previous_group = None;
         for (i, (group, row)) in rows.into_iter().enumerate() {
-            if self.section == 0 && previous_group != Some(group) {
+            if self.section == 0
+                && inside.height > 2
+                && group != super::start::GROUP
+                && previous_group != Some(group)
+            {
                 if previous_group.is_some() {
                     items.push(ListItem::new(""));
                     shape.push((1, None));

@@ -508,8 +508,13 @@ impl View {
             _ => " Swarm ".into(),
         };
         let block = focused(&title, t);
-        let inside = block.inner(body);
-        frame.render_widget(block, body);
+        let inside = if body.height < 5 {
+            body
+        } else {
+            let inside = block.inner(body);
+            frame.render_widget(block, body);
+            inside
+        };
         let stale = !self.paused && self.status(Instant::now()) != "Up to date";
         let base = if stale {
             Style::new().add_modifier(Modifier::DIM)

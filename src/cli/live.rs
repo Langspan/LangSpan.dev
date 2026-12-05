@@ -4,6 +4,7 @@ mod draw;
 mod lanes;
 mod logo;
 mod palette;
+mod start;
 mod swarm;
 mod term;
 mod theme;
@@ -101,6 +102,7 @@ fn group(live: &Live, section: usize) -> &[Row] {
 }
 
 enum Destination {
+    Start(usize),
     Setup,
     Web,
 }
@@ -109,6 +111,7 @@ enum Destination {
 enum Mode {
     #[default]
     Browse,
+    Start(usize),
     Filter,
     /// The inspector: the text shown, and what `y` copies from it.
     Details(String, Option<String>),
@@ -156,6 +159,8 @@ struct Notice {
 
 #[derive(Default)]
 struct View {
+    other_agents: usize,
+    tmux_error: Option<String>,
     data: Option<Live>,
     updated: Option<Instant>,
     error: Option<String>,
@@ -233,6 +238,9 @@ impl View {
         }
         let needle = self.filter.to_lowercase();
         let mut result = Vec::new();
+        if cfg!(unix) && self.section == 0 && needle.is_empty() {
+            result.push((start::GROUP, &*start::ROW));
+        }
         for (section, limit) in OVERVIEW {
             let limit = match self.section {
                 0 if section == 6 && !data.agents.is_empty() => 0,
@@ -281,6 +289,9 @@ impl View {
                     .get(self.selection)
                     .map(|(group, row)| (*group, row.key.clone()));
                 let member = self.picked_session();
+                if self.data.is_none() && self.section == 0 {
+                    self.selection = start::overview_selection(&data);
+                }
                 self.data = Some(data);
                 self.count_shipped();
                 self.selection = if self.section == SWARM {
@@ -374,6 +385,7 @@ impl View {
         self.list = ListState::default();
         self.unread.remove(&section);
         if section == 0 {
+            self.selection = self.data.as_ref().map_or(0, start::overview_selection);
             self.unread.clear();
         }
     }
@@ -433,6 +445,7 @@ impl View {
             return true;
         }
         match self.mode {
+            Mode::Start(workers) => return self.start_key(workers, key.code),
             Mode::Filter => {
                 match key.code {
                     KeyCode::Esc | KeyCode::Enter => self.mode = Mode::Browse,
@@ -536,6 +549,8 @@ impl View {
         let last = self.last();
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
+            KeyCode::Char('n') if cfg!(unix) => self.mode = Mode::Start(self.other_agents),
+            KeyCode::Enter if self.start_selected() => self.mode = Mode::Start(self.other_agents),
             KeyCode::Char('p') if control => self.mode = Mode::Palette(String::new(), 0),
             KeyCode::Tab | KeyCode::Right => self.switch((self.section + 1) % SECTIONS.len()),
             KeyCode::BackTab | KeyCode::Left => {
@@ -687,6 +702,13 @@ impl View {
                 label: label.into(),
                 hint: hint.into(),
                 action: Action::Key(code),
+            });
+        }
+        if cfg!(unix) {
+            entries.push(Entry {
+                label: start::LABEL.into(),
+                hint: "n".into(),
+                action: Action::Key(KeyCode::Char('n')),
             });
         }
         let Some(data) = &self.data else {
@@ -931,6 +953,7 @@ fn run_section(state: &Path, section: usize, swarm_id: Option<&str>) -> Result<u
     };
     let mut command = Command::new(std::env::current_exe()?);
     match destination {
+        Destination::Start(workers) => start::command(&mut command, state, workers),
         Destination::Setup => {
             command
                 .env("LANGSPAN_STATE_DIR", state)
@@ -959,6 +982,19 @@ fn run_section(state: &Path, section: usize, swarm_id: Option<&str>) -> Result<u
     }
 }
 
+fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
+    enable_raw_mode()?;
+    let screen = Screen;
+    #[cfg(unix)]
+    crate::cli::allow_partial_terminal_input()?;
+    let mut out = io::stdout();
+    write!(out, "{}", term::SAVE_TITLE)?;
+    execute!(out, EnterAlternateScreen, Hide, EnableMouseCapture)?;
+    let terminal = Terminal::new(CrosstermBackend::new(out))?;
+    execute!(io::stdout(), Clear(ClearType::All))?;
+    Ok((screen, terminal))
+}
+
 fn interactive(
     state: &Path,
     section: usize,
@@ -972,32 +1008,28 @@ fn interactive(
     crate::autostart::prepare_state_dir(state)?;
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
-    enable_raw_mode()?;
-    let _screen = Screen;
-    #[cfg(unix)]
-    crate::cli::allow_partial_terminal_input()?;
+    let (_screen, mut terminal) = open_screen()?;
     #[cfg(unix)]
     let _quiet = Quiet::start(state)?;
-    let mut out = io::stdout();
-    write!(out, "{}", term::SAVE_TITLE)?;
-    execute!(out, EnterAlternateScreen, Hide, EnableMouseCapture)?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-    // Start from a blank screen, also where the alternate screen keeps what
-    // the shell or the setup guide drew before Live.
-    // A plain clear: Terminal::clear asks the terminal for the cursor
-    // position, and a terminal that never answers would hold Live there.
-    execute!(io::stdout(), Clear(ClearType::All))?;
-
     let state = state.to_owned();
     let values = value_reader(&state)?;
     let (jobs, done) = swarm::worker(state.clone())?;
     let control = swarm_id.map(str::to_owned);
     let (refresh, requests) = mpsc::channel();
     let (send, updates) = mpsc::channel();
+    let other_agents = start::remembered(&state);
+    #[cfg(unix)]
+    let (probe, tmux) = mpsc::channel();
     let swarm_id = swarm_id.map(str::to_owned);
     thread::Builder::new()
         .name("langspan-live-reader".into())
         .spawn(move || {
+            #[cfg(unix)]
+            let _ = probe.send(
+                crate::tmux::Tmux::detect(&state)
+                    .err()
+                    .map(|e| e.to_string()),
+            );
             let mut reader = Reader::default();
             while requests.recv().is_ok() {
                 if send
@@ -1014,11 +1046,16 @@ fn interactive(
     let mut tones = Tones::new(depth, light);
     tones.blend &= animate;
     let mut view = View::new(tones, animate);
+    view.other_agents = other_agents;
     view.switch(section);
     refresh.send(())?;
     let mut next = None;
     let mut title = String::new();
     loop {
+        #[cfg(unix)]
+        if let Ok(error) = tmux.try_recv() {
+            view.tmux_error = error;
+        }
         #[cfg(unix)]
         if signals.requested() {
             return Ok(None);

@@ -1,14 +1,8 @@
 # Start a swarm
 
-> **Not yet available.** Starting a swarm is planned in
-> [ADR 0063](../adr/0063-start-a-crew-from-langspan.md) slice 2 (tracked in
-> [issue #1146](https://github.com/Langspan/LangSpan.dev/issues/1146) and
-> [the slice 2 plan](../plans/0063-slice-2-swarm-start.md)). Swarms are not
-> built or released; this page is a draft of the planned interface.
-
 **For:** developers who want to start several coding agents together on one
 task in a shared checkout.
-**Covers:** the planned slice 2 swarm launcher for Claude Code in `tmux` panes,
+**Covers:** starting Claude Code in `tmux` panes,
 the control pane, the task ledger and stopping a swarm.
 
 A **swarm** is the group of agents you start together on one task. You pick one
@@ -18,7 +12,7 @@ every session before its first turn, and coordinates their edits, messages and
 task ledger while the lead plans and delegates the work. Sessions you start by
 hand stay coordinated as before.
 
-## Planned requirements (slice 2)
+## Requirements
 
 - **Platform:** macOS, Linux or WSL. Native Windows refuses to start a swarm
   ([ADR 0055](../adr/0055-windows.md)).
@@ -28,13 +22,15 @@ hand stay coordinated as before.
   the workspace. Other harnesses (`codex`, `cursor-agent` and `agy`) wait for
   later slices after passing their acceptance evidence.
 
-## Starting a swarm (planned)
+## Start from your checkout
 
 In the terminal interface, select the **Start a swarm** row on the home screen
 (or press `n` or open the command palette) to pick the lead and other agents.
-In slice 2, the start screen shows **How far: until checks pass** and
-**Mode: Your settings** as read-only lines; no permission-bypass flag is
-passed.
+Use the left and right arrows to choose zero to three other Claude Code agents.
+Press Enter to start or Esc to cancel. The next start remembers your last
+successful choice. **How far: until checks pass** tells the lead when to stop
+working. **Mode: Your settings** keeps Claude Code's permission prompts in
+each agent's pane.
 
 From the command line, run:
 
@@ -58,7 +54,7 @@ an existing swarm (`LANGSPAN_SWARM` set) is also refused.
 The control pane appears at the top with the agent panes side by side below it.
 Give the lead your task in the lead's pane.
 
-## Registration, the brief and waiting on you (planned)
+## Registration, the brief and waiting on you
 
 Before Claude Code's first turn, LangSpan registers each member's session and
 gives every member the same fixed brief: who is in the swarm, who leads, the
@@ -73,26 +69,31 @@ nothing merits keeping.
 
 Each agent runs under your own Claude Code permission settings. When any pane
 waits on you (a permission prompt, a question, a pane that has not joined yet
-or an idle prompt), the control pane and the terminal window title flag that
-member, and one key moves focus to its pane.
+or an idle prompt), press `w` in the control pane to focus the flagged
+member. Answer in the agent's own pane. On the private server, press
+Ctrl-b followed by ↑ to return to the control pane. In your own tmux
+session, use your usual pane navigation. Select a member and press Enter
+to focus it, or press `M` to write a message and Tab to change its recipients.
 
-## Task ledger (planned)
+## Task ledger
 
 Swarm members track work through the coordinator's **task ledger** (up to 64
 tasks per swarm):
 
 ```sh
-langspan task add|claim|block|verify|done|reopen|list --session SESSION
+langspan task add "Check the parser" --session SESSION --request-id add-parser
+langspan task list --session SESSION
 ```
 
 A member can claim an open task, mark a claimed task `blocked` (with a reason)
 or `verified` (with evidence), or release it back to `open`. Only the lead can
-mark a `verified` task `done` or reopen a task.
+mark a `verified` task `done` or reopen a task. See the
+[task commands](../reference/cli.md#swarms-and-their-tasks) for each transition.
 
-## Stopping a swarm (planned)
+## Stop the swarm
 
-To stop a running swarm and end its agent panes, press the Stop key in the
-control pane (with confirmation) or run:
+To stop a running swarm and end its agent panes, press `X` and then `y` in the
+control pane. From another terminal in the same checkout, run:
 
 ```sh
 langspan swarm stop
@@ -107,4 +108,5 @@ running until you stop the swarm.
 - [ADR 0063: Start a swarm of agents from LangSpan](../adr/0063-start-a-crew-from-langspan.md)
 - [Plan: ADR 0063 slice 2](../plans/0063-slice-2-swarm-start.md)
 - [Threat model: Starting a swarm](../security/threat-model.md#starting-a-swarm)
+- [Keyboard recordings and pane output from Claude Code](../evidence/swarm-claude-code/README.md)
 - [Roadmap issue #1146](https://github.com/Langspan/LangSpan.dev/issues/1146)

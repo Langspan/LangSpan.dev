@@ -1,6 +1,6 @@
 # Plan: ADR 0063 slice 2, starting a swarm in tmux panes (Claude Code only)
 
-Refs #1142 and #1146. Implements slice 2 of [ADR 0063](../adr/0063-start-a-crew-from-langspan.md). This plan describes planned behavior; swarms are not yet built or released.
+Refs #1142 and #1146. This is the implementation plan for slice 2 of [ADR 0063](../adr/0063-start-a-crew-from-langspan.md). See [Start a swarm](../usage/start-a-swarm.md) for current behavior.
 
 ## 0. What is in and out of scope
 

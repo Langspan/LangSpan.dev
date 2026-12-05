@@ -34,6 +34,50 @@ fn inspected(view: &View) -> String {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn start_a_swarm_from_home_or_palette_and_cancel_before_launch() {
+    let mut view = View::default();
+    view.update(Ok(Live::default()));
+    assert!(screen(&mut view, 80, 24).contains("Start a swarm"));
+    assert!(!press(&mut view, KeyCode::Enter));
+    assert!(screen(&mut view, 80, 24).contains("Your settings"));
+    for _ in 0..6 {
+        press(&mut view, KeyCode::Right);
+    }
+    assert!(screen(&mut view, 40, 16).contains("Other Claude Code agents: 3"));
+    assert!(!press(&mut view, KeyCode::Esc));
+    assert!(view.destination.is_none());
+    press(&mut view, KeyCode::Char('4'));
+    press(&mut view, KeyCode::Char(':'));
+    for c in "start a swarm".chars() {
+        press(&mut view, KeyCode::Char(c));
+    }
+    press(&mut view, KeyCode::Enter);
+    assert!(screen(&mut view, 80, 24).contains("How far: until checks pass"));
+    assert!(press(&mut view, KeyCode::Enter));
+    assert!(view.destination.is_some());
+}
+
+#[test]
+#[cfg(unix)]
+fn the_start_key_keeps_the_install_command_on_screen_when_tmux_is_missing() {
+    let mut view = View {
+        tmux_error: Some("Install tmux: brew install tmux".into()),
+        other_agents: 2,
+        ..View::default()
+    };
+    view.switch(VALUE);
+    press(&mut view, KeyCode::Char('n'));
+    assert!(screen(&mut view, 80, 24).contains("brew install tmux"));
+    assert!(!press(&mut view, KeyCode::Enter));
+    assert!(view.destination.is_none());
+    press(&mut view, KeyCode::Esc);
+    view.tmux_error = None;
+    press(&mut view, KeyCode::Char('n'));
+    assert!(screen(&mut view, 80, 24).contains("Other Claude Code agents: 2"));
+}
+
 #[test]
 fn selection_tracks_the_holder_key_across_updates_and_failures() {
     let mut view = View::default();
@@ -746,6 +790,19 @@ mod control_pane {
         for c in text.chars() {
             press(view, KeyCode::Char(c));
         }
+    }
+
+    #[test]
+    fn a_five_line_control_pane_names_the_waiting_member_and_jump_key() {
+        let mut core = Core::swarm(2, 2);
+        core.wait(2, "permission", 20);
+        let mut view = control(core.live(30));
+        let text = screen(&mut view, 80, 5);
+        assert!(
+            text.contains("claude-2 is waiting on you: permission prompt"),
+            "{text}"
+        );
+        assert!(text.contains("w goes there"));
     }
 
     #[test]

@@ -75,6 +75,14 @@ pub(crate) fn findings(
 ) -> Result<Vec<(bool, String)>, crate::Error> {
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
+    #[cfg(unix)]
+    note(
+        true,
+        match crate::tmux::Tmux::detect(state_dir) {
+            Ok(_) => "Claude Code swarms: tmux is ready.".into(),
+            Err(error) => format!("Optional Claude Code swarms are unavailable: {error}"),
+        },
+    );
     note(
         true,
         format!(

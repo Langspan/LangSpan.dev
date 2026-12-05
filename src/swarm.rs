@@ -306,7 +306,10 @@ mod unix {
                 cwd: root.to_owned(),
                 title: "LangSpan".into(),
                 argv: vec![exe.into(), "swarm".into(), "view".into(), swarm_id.into()],
-                env: Vec::new(),
+                env: std::env::var_os("LANGSPAN_NO_ANIMATION")
+                    .map(|value| ("LANGSPAN_NO_ANIMATION".into(), value))
+                    .into_iter()
+                    .collect(),
             },
         )?;
         opened.push(control.pane_id.clone());

@@ -74,6 +74,9 @@ pub(super) fn run(
                 with: &with,
                 size: crossterm::terminal::size().unwrap_or((80, 24)),
             })?;
+            if let Err(error) = swarm::save_choice(state, &swarm::Choice { lead, with }) {
+                eprintln!("Could not remember the swarm size: {error}");
+            }
             if json {
                 println!("{}", serde_json::to_string(&launched)?);
             } else {
