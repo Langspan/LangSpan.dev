@@ -1,6 +1,8 @@
 use super::*;
 use serde_json::Value;
 
+mod review;
+
 fn submit(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {
     let output = w.land_cli(&["land", "--submit", oid, "--json"], env);
     assert!(output.status.success(), "{}", text(&output));

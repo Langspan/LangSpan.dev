@@ -9,6 +9,7 @@ use std::{
 };
 
 mod batch_run;
+mod reviewed;
 pub(super) use batch_run::BatchRun;
 
 #[derive(Serialize, Deserialize)]
@@ -106,21 +107,39 @@ pub fn submit(
     session: &str,
     commits: &[String],
 ) -> Result<PathBuf, Error> {
+    submit_selected(state, root, session, |root, _, deadline| {
+        let picks = integrate::pick::picks(root, commits, deadline)?;
+        if picks.is_empty() || !picks.iter().map(|pick| &pick.commit).eq(commits) {
+            return Err("submit the full commit IDs accepted by review, oldest first".into());
+        }
+        Ok(commits.to_vec())
+    })
+}
+
+pub(crate) fn submit_reviewed(
+    state: &Path,
+    root: &Path,
+    session: &str,
+    tip: &str,
+) -> Result<PathBuf, Error> {
+    submit_selected(state, root, session, |root, config, deadline| {
+        reviewed::commits(root, config, session, tip, deadline)
+    })
+}
+
+fn submit_selected(
+    state: &Path,
+    root: &Path,
+    session: &str,
+    select: impl FnOnce(&Path, &gate::Config, Instant) -> Result<Vec<String>, Error>,
+) -> Result<PathBuf, Error> {
     let ready_ms = now_ms();
     let deadline = Instant::now() + super::GIT_BUDGET;
     let (snapshot, _) = crate::client::status_from(state, &["workspaces"])?;
     let (root, workspace) = gate::registered(&snapshot, root, deadline)?;
-    let picks = integrate::pick::picks(&root, commits, deadline)?;
-    if picks.is_empty()
-        || !picks
-            .iter()
-            .zip(commits)
-            .all(|(pick, oid)| &pick.commit == oid)
-    {
-        return Err("submit the full commit IDs accepted by review, oldest first".into());
-    }
     let config = gate::read(&root, "HEAD", deadline)?;
-    let key = super::batch::key(Some(session), commits);
+    let commits = select(&root, &config, deadline)?;
+    let key = super::batch::key(Some(session), &commits);
     let dir = directory(state, &workspace, &key);
     local::private_directory(&dir)?;
     let guard = lock(&dir, "receipt.lock")?;
@@ -136,7 +155,7 @@ pub fn submit(
                 workspace: workspace.clone(),
                 root,
                 session: session.into(),
-                commits: commits.to_vec(),
+                commits,
                 remote: config.remote,
                 onto: config.onto,
                 ready_ms,

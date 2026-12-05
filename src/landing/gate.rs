@@ -17,6 +17,7 @@
 //! commits being landed, so a commit cannot change the gate it lands under.
 //! Its output goes to a log in the state directory, not to the caller.
 
+pub(crate) use super::submission::submit_reviewed;
 pub use super::submission::{resume as resume_submission, submit};
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
 use crate::git::landing_policy::{CONFIG_LIMIT, CONFIG_PATH, File};
@@ -53,7 +54,7 @@ const CLOSING: &[&str] = &[
 const MAX_ISSUES: usize = 16;
 const CLOSE_LIMIT: Duration = Duration::from_secs(60);
 /// The largest reflog or `git cherry` listing read for the unlanded commits.
-const UNLANDED_LIMIT: usize = 4 * 1024 * 1024;
+pub(super) const UNLANDED_LIMIT: usize = 4 * 1024 * 1024;
 
 /// A repository's landing gate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

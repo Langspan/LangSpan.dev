@@ -9,9 +9,8 @@ Run `langspan land COMMIT... --session ID` oldest first in the registered
 checkout. The holder gates the combined tree under `.langspan/land.json`.
 Quarantine a confirmed flake for at most 14 days, with an open issue.
 
-On review acceptance, submit the worker's full SHA with
-`langspan review handoff --rev SHA --summary TEXT --submit --session PRODUCER`.
-For an external review use `langspan land --submit SHA --session PRODUCER`.
+`langspan review handoff --rev FULL_SHA --summary TEXT --submit --session PRODUCER` submits the producer's linear range oldest first.
+For a refused range or external review, use `langspan land SHA... --submit --session PRODUCER` oldest first.
 Keep the receipt path. Resubmit the same IDs after a restart.
 
 In the LangSpan project, Tier 1 has 60 seconds. GitHub runs the full Linux

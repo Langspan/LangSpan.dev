@@ -325,10 +325,17 @@ registered checkout. For a separate clone, fetch the reviewed commit first.
 langspan review handoff --rev "$sha" --summary "$review" --submit --session "$producer"
 ```
 
+The handoff submits the commits from the fetched integration branch to the
+reviewed tip, oldest first. You identify the tip's producer with `--session`.
+LangSpan checks local `commit --mine` reflogs for the same producer on each
+earlier commit. A merge, another producer or an unattributed ancestor requires
+you to name the reviewed commits explicitly.
+
 If your review system already recorded acceptance, have its completion handler
-run `langspan land --submit "$sha" --session "$producer" --json` immediately.
-Give each logical change its own submission. Both commands return the path
-to the same private JSON receipt. The producer can exit. A supervisor runs
+run `langspan land COMMIT... --submit --session "$producer" --json` with the
+full reviewed commit IDs, oldest first. Give each logical change its own
+submission. The same IDs and producer return the same private JSON receipt.
+The producer can exit. A supervisor runs
 the landing through the repository gate and restarts an interrupted owner.
 After a machine restart, repeat the submission with the same session and IDs.
 The owner checks the saved push candidate against the fetched destination
