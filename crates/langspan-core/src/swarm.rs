@@ -56,6 +56,7 @@ pub enum SwarmExitReason {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct SwarmEnd {
     pub reason: SwarmExitReason,
     pub at: Stamp,

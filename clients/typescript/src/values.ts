@@ -31,7 +31,20 @@ export interface SwarmReservation {
   lead: boolean;
 }
 
+export type SwarmTarget =
+  | { kind: "private"; socket: string; session: string }
+  | { kind: "enclosing"; session_id: string };
+
+export interface SwarmTerminal {
+  socket_path: string;
+  control_pane: string;
+  window_id: string;
+  target: SwarmTarget;
+}
+
 export type SwarmStep =
+  | { step: "opened"; terminal: SwarmTerminal }
+  | { step: "server_gone" }
   | { step: "started"; member: string; pane_id: string; pid: number }
   | { step: "exited"; member: string };
 
