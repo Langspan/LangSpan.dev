@@ -1,5 +1,41 @@
 # Interactive Codex swarm qualification
 
+## Registered launcher on 5 December 2026
+
+At `4a79428c`, the CLI refused untrusted project hooks before opening
+a swarm. After review of the seven Codex hook commands, a fresh
+coordinator saw the launcher and session use `codex-final-1152`.
+Event 17 bound member `codex-2` to its native session in pane `%2`.
+Asked to identify itself from its brief, the member named its role,
+member name and swarm. Stop closed all three panes.
+[Native reply, events and binary hash](registered-workspace.json).
+[Test results and failure excerpts](verification.md).
+
+## Codex-only workspace on 5 December 2026
+
+In a fresh Git checkout and coordinator, install only Codex project hooks
+for `codex-only-1152`. Start two interactive Codex panes with the private
+qualification launcher. The binary contains the resolver from `9fb56873`
+and the [qualification patch](qualification.diff). The member's seven
+project hooks were reviewed in Codex at the canonical checkout path.
+
+The first workspace registration, the swarm and the native session used
+`codex-only-1152`. Event 17 bound pane `%2` to its native session.
+Asked to identify itself from its startup brief without using tools, Codex
+named `codex-2`, its member role, swarm `sb9b717ef` and lead `codex-1`.
+Stop closed all three panes. [Native reply, events and binary hash](workspace.json)
+
+On the previous private binary, the replay failed with a derived
+`lsh1-root-…` ID where it expected `replay`. All three replay tests
+passed with the fixed binary. The conflict test previously opened the
+swarm in `team-a` while Codex named `team-b`.
+
+A focused shared-cache run reported 27 passes and one failure.
+`a_start_is_refused_before_anything_opens` printed “A reserved session
+ID must start with its host name and a dot.” Its inventory omitted the new
+conflict test. A build with a worktree-specific compiler wrapper in the
+shared target directory included that test and passed all 29 selected tests.
+
 ## Permission hook and focus on 5 December 2026
 
 In a fresh checkout on macOS 27.2.1 arm64, Claude Code 2.1.337 led

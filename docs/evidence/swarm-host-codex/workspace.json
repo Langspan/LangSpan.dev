@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-05",
+  "codex": "codex-cli 0.174.0",
+  "tmux": "tmux 3.8",
+  "binary_sha256": "7e99500753f91c768b835562e269968c4b390d70f759cac0b4b9c387e60e3a60",
+  "project_hook_files": [
+    ".codex/hooks.json"
+  ],
+  "workspace": "codex-only-1152",
+  "events": [
+    {
+      "seq": 5,
+      "event": {
+        "type": "workspace_registered",
+        "workspace": {
+          "workspace_id": "codex-only-1152",
+          "root": "<fresh checkout>"
+        }
+      }
+    },
+    {
+      "seq": 7,
+      "event": {
+        "type": "swarm_started",
+        "swarm_id": "sb9b717ef",
+        "workspace_id": "codex-only-1152",
+        "members": [
+          {
+            "name": "codex-1",
+            "host": "codex",
+            "session_id": "codex.3deb4861-30e0-4891-84c3-f8331c9111e9",
+            "lead": true
+          },
+          {
+            "name": "codex-2",
+            "host": "codex",
+            "session_id": "codex.e8396b01-b87b-4885-9ef1-c3f1a193d030",
+            "lead": false
+          }
+        ],
+        "at": {
+          "at_ms": 21480216,
+          "generation": 1
+        }
+      }
+    },
+    {
+      "seq": 10,
+      "event": {
+        "type": "swarm_member_started",
+        "swarm_id": "sb9b717ef",
+        "member": "codex-2",
+        "pane": {
+          "pane_id": "%2",
+          "pid": 31789,
+          "started": {
+            "at_ms": 21480282,
+            "generation": 1
+          },
+          "started_wall_ms": 1796491341950
+        }
+      }
+    },
+    {
+      "seq": 14,
+      "event": {
+        "type": "session_registered",
+        "session": {
+          "session_id": "codex.01a2473a-c4d4-7c00-a0b0-fa86ce6a01f1",
+          "workspace_id": "codex-only-1152",
+          "generation": 1
+        }
+      }
+    },
+    {
+      "seq": 17,
+      "event": {
+        "type": "swarm_member_rebound",
+        "swarm_id": "sb9b717ef",
+        "member": "codex-2",
+        "pane_id": "%2",
+        "from": "codex.e8396b01-b87b-4885-9ef1-c3f1a193d030",
+        "to": "codex.01a2473a-c4d4-7c00-a0b0-fa86ce6a01f1"
+      }
+    }
+  ],
+  "prompt": "Read your startup briefing. Report your assigned name, role, swarm ID and lead. Use no tools.",
+  "pane_response": "I’m codex-2, a member of swarm sb9b717ef. The lead is codex-1 (codex.3deb4861-30e0-4891-84c3-f8331c9111e9).",
+  "stop": {
+    "swarm_id": "sb9b717ef",
+    "killed": [
+      "%1",
+      "%2",
+      "%0"
+    ],
+    "left": []
+  }
+}
