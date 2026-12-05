@@ -108,6 +108,17 @@ impl Host {
         channel: Option<&EnrolledChannelEnv>,
     ) -> Result<Command, Error> {
         let mut command = Command::new(&setup.host);
+        self.configure_worker(&mut command, setup, pick, channel)?;
+        Ok(command)
+    }
+
+    pub(super) fn configure_worker(
+        self,
+        command: &mut Command,
+        setup: &Setup,
+        pick: &Pick,
+        channel: Option<&EnrolledChannelEnv>,
+    ) -> Result<(), Error> {
         match self {
             Self::ClaudeCode => {
                 if channel.is_some() {
@@ -137,7 +148,7 @@ impl Host {
                                 .into(),
                         );
                     };
-                    return native_worker(setup, pick, ch);
+                    return configure_native_worker(command, setup, pick, ch);
                 } else {
                     if channel.is_some() {
                         return Err(
@@ -146,7 +157,7 @@ impl Host {
                         );
                     }
                     command.arg("exec");
-                    codex(&mut command, setup, false)?;
+                    codex(command, setup, false)?;
                 }
                 command
                     .args(["--strict-config", "--model", &pick.model, "-c"])
@@ -163,10 +174,10 @@ impl Host {
                     );
                 }
                 command.args(["-p", "--output-format", "text", "--model", &pick.model]);
-                cursor_env(&mut command, setup)?;
+                cursor_env(command, setup)?;
             }
         }
-        Ok(command)
+        Ok(())
     }
 
     pub(super) fn ready(self, setup: &Setup) -> Result<(), Error> {
@@ -302,8 +313,13 @@ fn strip_remote_credentials(command: &mut Command) {
 
 fn codex_probe(setup: &Setup) -> Result<Command, Error> {
     let mut probe = Command::new(&setup.host);
+    configure_codex_probe(&mut probe, setup)?;
+    Ok(probe)
+}
+
+fn configure_codex_probe(probe: &mut Command, setup: &Setup) -> Result<(), Error> {
     probe.arg("sandbox");
-    codex(&mut probe, setup, false)?;
+    codex(probe, setup, false)?;
     // mktemp creates only our file. The probe runs inside the same permissions
     // profile as the worker, checking both the worktree Git directory (for
     // commit --mine's private index) and the common Git directory (for objects
@@ -317,7 +333,7 @@ fn codex_probe(setup: &Setup) -> Result<Command, Error> {
         "-c",
         "set -eu; dir=$(git rev-parse --path-format=absolute --git-dir); file=$(mktemp \"$dir/langspan-dispatch.XXXXXXXX\"); rm -- \"$file\"; common=$(git rev-parse --path-format=absolute --git-common-dir); if [ \"$common\" != \"$dir\" ]; then file=$(mktemp \"$common/langspan-dispatch.XXXXXXXX\"); rm -- \"$file\"; fi",
     ]);
-    Ok(probe)
+    Ok(())
 }
 
 /// The checkout's canonical Git directory and common Git directory (identical
@@ -358,10 +374,20 @@ pub(super) fn native_worker(
     pick: &Pick,
     endpoint: &EnrolledChannelEnv,
 ) -> Result<Command, Error> {
-    verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
     let mut command = Command::new(&setup.host);
-    codex(&mut command, setup, true)?;
-    strip_remote_credentials(&mut command);
+    configure_native_worker(&mut command, setup, pick, endpoint)?;
+    Ok(command)
+}
+
+pub(super) fn configure_native_worker(
+    command: &mut Command,
+    setup: &Setup,
+    pick: &Pick,
+    endpoint: &EnrolledChannelEnv,
+) -> Result<(), Error> {
+    verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
+    codex(command, setup, true)?;
+    strip_remote_credentials(command);
     let socket = endpoint
         .socket_path
         .to_str()
@@ -377,7 +403,7 @@ pub(super) fn native_worker(
         .args(["--strict-config", "--model", &pick.model, "-c"])
         .arg(format!("model_reasoning_effort={:?}", pick.effort))
         .args(["app-server", "--listen", "stdio://"]);
-    Ok(command)
+    Ok(())
 }
 
 fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Error> {
@@ -711,8 +737,19 @@ fn codex_policy_boundary_probe(
     nonce: &str,
 ) -> Result<Command, Error> {
     let mut probe = Command::new(&setup.host);
+    configure_policy_probe(&mut probe, setup, create_target, probe_file, nonce)?;
+    Ok(probe)
+}
+
+fn configure_policy_probe(
+    probe: &mut Command,
+    setup: &Setup,
+    create_target: &Path,
+    probe_file: &Path,
+    nonce: &str,
+) -> Result<(), Error> {
     probe.arg("sandbox");
-    codex(&mut probe, setup, true)?;
+    codex(probe, setup, true)?;
     probe.args([
         "-P",
         "langspan-dispatch",
@@ -724,7 +761,7 @@ fn codex_policy_boundary_probe(
         "_",
     ]);
     probe.arg(create_target).arg(probe_file).arg(nonce);
-    Ok(probe)
+    Ok(())
 }
 
 /// Runs one host preflight, retaining only the requested prefixes in stdout/stderr order.
