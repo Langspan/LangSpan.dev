@@ -17,10 +17,12 @@ pub(super) fn assess(
         hub,
     };
     let guard = (!dry_run && guard.enabled()?).then_some(guard);
-    let mut admission_hold = guard
-        .as_ref()
-        .and_then(|a| a.begin().err())
-        .map(|e| e.to_string());
+    let mut admission_hold = if let Some(a) = &guard {
+        a.disarm()?;
+        a.guard(None, None, false).err().map(|e| e.to_string())
+    } else {
+        None
+    };
     let merged_back = if !dry_run && admission_hold.is_none() {
         merge_back(
             state_dir,

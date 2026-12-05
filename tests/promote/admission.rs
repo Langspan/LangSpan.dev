@@ -48,6 +48,69 @@ fn armed(w: &World) {
 }
 
 #[test]
+fn one_shot_promote_reports_unreachable_github_on_the_first_failed_read() {
+    use std::{process::Stdio, time::Duration};
+    let w = enforced();
+    let calls = w.base.join("bin/offline-calls");
+    fs::write(
+        w.base.join("bin/gh"),
+        "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/offline-calls\"\nexit 1\n",
+    )
+    .unwrap();
+    let state = w.base.join("state");
+    let mut command = w.command(&["promote", "--state-dir", state.to_str().unwrap()]);
+    command.stderr(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
+    support::wait_until("first GitHub read", Duration::from_secs(30), || {
+        calls.exists()
+    });
+    support::wait_until(
+        "one-shot promotion to exit after GitHub fails",
+        Duration::from_secs(5),
+        || child.child().try_wait().unwrap().is_some(),
+    );
+    let output = child.wait_with_output();
+    assert!(!output.status.success());
+    let calls = fs::read_to_string(calls).unwrap();
+    assert_eq!(calls.lines().count(), 1, "{calls}");
+    assert!(calls.contains("autoMergeRequest"), "{calls}");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("could not read or disarm"), "{error}");
+}
+
+#[test]
+fn follower_stops_outside_a_repository() {
+    use std::{process::Stdio, time::Duration};
+    let root = support::scratch_path("follow-outside-repo");
+    support::private_dir(&root);
+    let state = root.join("state");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command
+        .current_dir(&root)
+        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
+        .args(["promote", "--follow", "--state-dir"])
+        .arg(&state)
+        .stderr(Stdio::piped());
+    let child = support::Owned::spawn(&mut command);
+    let decision: Value = support::wait_for("follower decision", Duration::from_secs(30), || {
+        let dir = fs::read_dir(state.join("promote-follow"))
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .next()
+            .ok_or("missing follower")?;
+        let bytes = fs::read(dir.path().join("state.json")).map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    });
+    assert_eq!(decision["state"], "failed", "{decision}");
+    assert!(decision["next_check_at_ms"].is_null(), "{decision}");
+    let output = child.wait_with_output();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains(".langspan/land.json"), "{error}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_failed_postsubmit_disarms_the_snapshot_before_any_promotion_mutation() {
     let w = enforced();
     armed(&w);

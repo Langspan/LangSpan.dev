@@ -233,8 +233,11 @@ Its Cargo target in that directory is exclusive to the full verifier.
 A change of parent, tree or verifier requires fresh evidence.
 
 In this mode `promote` disarms outstanding promotion auto-merges. An open
-issue, a missing full result or an unreadable response holds promotion. The
-follower records the reason in `last-hold` beside its log and checks again.
+issue, a missing full result or an unreadable response holds promotion.
+A one-shot `promote` reports the hold. If it cannot read or disarm outstanding
+auto-merges, it returns that error before requesting more evidence.
+The follower records retryable holds in `last-hold` beside its log and checks
+again. Outside a Git checkout it reports the missing landing configuration and exits.
 Read `state.json` beside the log to see delivery, promotion admission, each
 decision and its evidence without starting a follower. Delivery can be
 synchronised while an issue or missing receipt still holds admission. Each

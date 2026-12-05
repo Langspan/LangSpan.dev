@@ -109,17 +109,16 @@ pub fn follow(state_dir: &Path, root: &Path) -> Result<Followed, crate::Error> {
         &directory(state_dir, root),
         || {
             promote::promote(state_dir, root, true, false).map_err(|error| {
-                if error.is::<promote::admission::Held>()
-                    || !promote::admission::enrolled(
-                        root,
-                        "HEAD",
-                        Instant::now() + super::GIT_BUDGET,
+                let deadline = Instant::now() + super::GIT_BUDGET;
+                if !error.is::<promote::admission::Held>()
+                    && matches!(
+                        promote::admission::enrolled(root, "HEAD", deadline),
+                        Ok(true)
                     )
-                    .unwrap_or(true)
                 {
-                    error
-                } else {
                     promote::admission::Held(error.to_string()).into()
+                } else {
+                    error
                 }
             })
         },

@@ -199,7 +199,7 @@ impl Admission<'_> {
         Ok((tip, main))
     }
 
-    pub(super) fn begin(&self) -> Result<(), Error> {
+    pub(super) fn disarm(&self) -> Result<(), Error> {
         let disabled = self.hub.disarm(Instant::now() + BUDGET).map_err(|e| {
             Held(format!(
                 "could not read or disarm outstanding auto-merge: {e}"
@@ -210,7 +210,7 @@ impl Admission<'_> {
                 "disabled auto-merge on {disabled:?}: promotion requires current full proof and trunk state"
             );
         }
-        self.guard(None, None, false)
+        Ok(())
     }
 
     pub(super) fn enabled(&self) -> Result<bool, Error> {
