@@ -16,8 +16,8 @@ process	src/notify.rs	1
 process	src/ownership/commit_mine.rs	1
 process	src/process.rs	1
 process	src/service.rs	1
-process	src/swarm.rs	1
 process	src/tmux.rs	4
+process	src/tmux/handoff.rs	1
 process	src/value/gh.rs	1
 sleep	crates/langspan-windows/src/pipe_client.rs	1
 sleep	src/auto_check.rs	3
