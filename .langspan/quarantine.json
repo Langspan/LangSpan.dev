@@ -1,5 +1,1 @@
-{"version": 1, "tests": [
-  {"test": "langspan::break_alerts a_call_to_a_changed_name_in_another_worktree_is_held_once_before_any_scan_lists_it", "issue": 1134, "expires": "2026-12-18"},
-  {"test": "langspan::worker_commit default_dispatch_unchanged_when_policy_off_and_live_revocation_blocks_running_worker", "issue": 1134, "expires": "2026-12-18"},
-  {"test": "langspan::spool a_kept_read_is_sent_again_with_its_own_sessions_presence_setting", "issue": 1134, "expires": "2026-12-18"}
-]}
+{"version": 1, "tests": []}

@@ -439,6 +439,15 @@ fn a_shell_commands_changes_found_while_the_coordinator_was_down_are_recorded_on
 #[test]
 fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
     let mut f = Fixture::new();
+    let (code, text) = f.cli(&[
+        "workspace",
+        "add",
+        "work",
+        f.work().to_str().unwrap(),
+        "--request-id",
+        "register-work",
+    ]);
+    assert_eq!(code, 0, "{text}");
     f.stop();
     let down = f.run_with(
         &["--presence", "off"],

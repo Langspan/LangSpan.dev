@@ -495,6 +495,7 @@ fn default_dispatch_unchanged_when_policy_off_and_live_revocation_blocks_running
     // 1. Policy OFF: default Codex dispatch keeps Git metadata writes and sets
     // no worker-commit channel env vars.
     let default_codex = r#"#!/bin/sh
+set -eu
 case "$1" in
   login|sandbox) exit 0 ;;
   exec) ;;
@@ -505,6 +506,7 @@ mkdir -p "$rec"
 for arg in "$@"; do printf '%s\n' "$arg"; done > "$rec/args"
 printf '%s' "${LANGSPAN_WORKER_COMMIT_SOCKET:-}" > "$rec/socket"
 cat > "$rec/prompt"
+: > "$rec/complete"
 "#;
     world.write_codex(default_codex);
     let default_run = world.langspan(
@@ -524,9 +526,11 @@ cat > "$rec/prompt"
     );
     assert!(default_run.status.success(), "{default_run:?}");
     let default_rec = world.base.join("record/default");
-    support::wait_until("default worker args", Duration::from_secs(15), || {
-        default_rec.join("args").exists()
-    });
+    support::wait_until(
+        "default worker finished recording",
+        Duration::from_secs(15),
+        || default_rec.join("complete").exists(),
+    );
     let default_args = fs::read_to_string(default_rec.join("args")).unwrap();
     let common_git = world.primary.join(".git").canonicalize().unwrap();
     assert!(

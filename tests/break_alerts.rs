@@ -162,7 +162,7 @@ impl World {
         )
     }
     fn coverage(&self) -> Value {
-        let (_, text) = self.cli(&["graph", "symbol", "app", "resize", "--json"]);
+        let (_, text) = self.cli(&["graph", "symbol", self.checkout.get().0, "resize", "--json"]);
         serde_json::from_str::<Value>(&text).unwrap()["outcome"]["coverage"].clone()
     }
     fn wait_for_index(&self) {
@@ -465,6 +465,7 @@ fn a_call_to_a_changed_name_in_another_worktree_is_held_once_before_any_scan_lis
 
     // A new file in the worktree: no scan can have listed it.
     w.checkout.set(("tree", "tree"));
+    w.wait_for_index();
     let broken = "pub fn zoom() -> u32 {\n    crate::api::resize(2)\n}\n";
     let fits = "pub fn zoom() -> u32 {\n    crate::api::resize(2, 3)\n}\n";
     let run = w.writes("bob", "b1", "src/zoom.rs", broken);
