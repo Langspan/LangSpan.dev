@@ -10,24 +10,28 @@ jobs:
     name: Frozen core decisions
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.merge_group.head_sha || github.sha }}
           persist-credentials: false
-      - name: Compare the candidate core with the base revision's decisions
+      - name: Prepare the frozen decision oracle
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+          FETCH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          AUTH_HEADER="Authorization: Basic $(printf 'x-access-token:%s' "$FETCH_TOKEN" | base64 -w0)"
+          export AUTH_HEADER
+          git --config-env="http.${GITHUB_SERVER_URL}/.extraheader=AUTH_HEADER" fetch --no-tags --depth=1 origin "$BASE_SHA"
           runner_ref="$BASE_SHA"
           if ! git cat-file -e "$runner_ref:scripts/frozen-decision-oracle.sh"; then
             # The first promotion to main has the vectors but predates the runner.
             runner_ref=6ad34918d9b34998cc4048cb89441314807294f5
-            git fetch --no-tags --depth=1 origin "$runner_ref"
+            git --config-env="http.${GITHUB_SERVER_URL}/.extraheader=AUTH_HEADER" fetch --no-tags --depth=1 origin "$runner_ref"
           fi
-          ORACLE_RUNNER=$(mktemp)
-          trap 'rm -f "$ORACLE_RUNNER"' EXIT
-          git show "$runner_ref:scripts/frozen-decision-oracle.sh" > "$ORACLE_RUNNER"
-          bash "$ORACLE_RUNNER" "$BASE_SHA" "$HEAD_SHA"
+          git show "$runner_ref:scripts/frozen-decision-oracle.sh" > "$RUNNER_TEMP/frozen-decision-oracle.sh"
+      - name: Compare the candidate core with the base revision's decisions
+        env:
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: bash "$RUNNER_TEMP/frozen-decision-oracle.sh" "$BASE_SHA" "$HEAD_SHA"
