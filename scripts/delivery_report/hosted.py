@@ -31,15 +31,15 @@ def runs(repository, sha, branch, event, cutoff, workflow=None):
     snapshots = []
     for page in api(repository, "actions/runs?" + query, True):
         for run in page["workflow_runs"]:
-            created = millis(run["created_at"])
-            if created > cutoff or (workflow and run["path"] != workflow):
+            created = millis(run.get("created_at"))
+            if (created is not None and created > cutoff) or (workflow and run["path"] != workflow):
                 continue
             if (run["head_sha"], run["head_branch"], run["event"]) != (sha, branch, event):
                 continue
             for attempt in range(1, run["run_attempt"] + 1):
                 path = f"actions/runs/{run['id']}/attempts/{attempt}"
                 start = created if attempt == 1 else millis(api(repository, path)["run_started_at"])
-                if start > cutoff:
+                if start is not None and start > cutoff:
                     continue
                 jobs = []
                 for batch in api(repository, path + "/jobs?per_page=100", True):
@@ -49,8 +49,12 @@ def runs(repository, sha, branch, event, cutoff, workflow=None):
                         jobs.append(dict(name=j["name"], id=j["id"], run=run["id"], attempt=attempt,
                                          queued=millis(j["created_at"]), started=millis(j["started_at"]),
                                          finished=millis(j["completed_at"]), result=j["conclusion"]))
-                snapshots.append(dict(id=run["id"], attempt=attempt, created=start, event=event,
-                                      head=sha, workflow=run["path"], jobs=jobs_at(jobs, cutoff)))
+                jobs = jobs_at(jobs, cutoff)
+                if start is None and not any(j[k] is not None for j in jobs
+                                             for k in ("queued", "started", "finished")):
+                    continue
+                snapshots.append(dict(id=run["id"], attempt=attempt, created=created, attempt_start=start,
+                                      event=event, head=sha, workflow=run["path"], jobs=jobs))
     return snapshots
 
 

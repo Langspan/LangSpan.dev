@@ -41,12 +41,14 @@ def markdown(report):
              "", "Each median shows known and unknown counts. Durations use hours:minutes:seconds.", ""]
     attempts = {**report["by_landing_attempt"], **report["by_verification_attempt"],
                 **report["by_promotion_attempt"]}
+    labels = {"push_to_dispatch_ms": "confirmed push to workflow creation",
+              "workflow_creation_to_verdict_ms": f"workflow creation to {cfg['verifier']} verdict (includes failures)"}
 
     def sample(stats):
         return f"{elapsed(stats['median_ms'])} ({stats['known']} known, {stats['unknown']} unknown)"
 
     lines.extend(table(["Interval", "Per change", "Per attempt"], [
-        [k.removesuffix("_ms").replace("_", " "), sample(s), sample(attempts[k]) if k in attempts else "—"]
+        [labels.get(k, k.removesuffix("_ms").replace("_", " ")), sample(s), sample(attempts[k]) if k in attempts else "—"]
         for k, s in report["by_change"].items()]))
     lines += ["", "### Promotion attempts", ""]
     lines.extend(table(["PR", "Outcome", "Execution mode", "Eligibility UTC", "Last requirement", "Exclusive tail",
@@ -68,11 +70,11 @@ def markdown(report):
                    for log in p["undated_log"]]
         lines.extend(dict.fromkeys(entries))
     lines += section("Source identities and their delivery stages (UTC)",
-        ["Source", "Author", "Ready", "Snapshot", "Confirmed push", "Verification run", "Verified",
+        ["Source", "Author", "Ready", "Snapshot", "First observed push", "Push to dispatch", "Verification run", "Verified",
          "Since verification through merge or cutoff", "PR attempts",
          "Eligible", "Last requirement", "Main", "Released"], [
         [c["id"], stamp(c["authored"]), stamp(c["ready"]), (c.get("snapshot") or "unknown")[:12],
-         stamp(c.get("push")), c.get("verification_run"), stamp(c.get("verified")),
+         stamp(c.get("push")), elapsed(c["push_to_dispatch_ms"]), c.get("verification_run"), stamp(c.get("verified")),
          elapsed(c["observed_since_verification_ms"]), ", ".join(map(str, c["promotions"])) or "none",
          stamp(c.get("eligible")), ", ".join(c.get("last_requirement") or []) or "unknown",
          stamp(c.get("merged")) if c.get("merged") else "outstanding", stamp(c.get("released"))] for c in changes])
@@ -85,9 +87,11 @@ def markdown(report):
              r.get("gate_log"), *r.get("log_copies", [])])) or "unknown",
          ", ".join(s[:8] for s in r["changes"]) or "unattributed"] for r in report["landing_attempts"]])
     lines += section("Verification workflow attempts, including failures",
-        ["Candidate", "Event", "Run", "Attempt", "Created or restarted UTC", "Verdict", "Time to verdict"], [
-        [r["head"][:12], r["event"], r["id"], r["attempt"], stamp(r["created"]), r["verdict"],
-         elapsed(r["verification_ms"])] for r in report["verification_attempts"]])
+        ["Candidate", "Event", "Run", "Attempt", "Workflow created UTC", "Created or restarted UTC",
+         "Confirmed push to workflow creation", "Verdict", "Workflow creation to verdict"], [
+        [r["head"][:12], r["event"], r["id"], r["attempt"], stamp(r["created"]), stamp(r["attempt_start"]),
+         elapsed(r["push_to_dispatch_ms"]), r["verdict"], elapsed(r["workflow_creation_to_verdict_ms"])]
+        for r in report["verification_attempts"]])
     checks = {}
     for p in report["promotions"]:
         for j in p["jobs"]:

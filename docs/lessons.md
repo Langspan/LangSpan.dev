@@ -4,6 +4,7 @@ Patterns from the owner's corrections, recorded so they don't repeat.
 
 ## 5 December 2026
 
+- Name both ends of a delivery interval. A workflow can confirm that a push happened, but only the receipt can time the wait for workflow creation. The [delivery report fixture](../scripts/delivery_report/test_cohort.py) checks both clocks and counts failed verdicts.
 - Submit a reviewed worker change at acceptance. A producer that exits can lose a process-owned queue entry. The [landing handoff tests](../tests/land_gate/submission.rs) interrupt the owner during the gate and after the remote updates its ref, and count the resulting commits.
 
 ## 24 November 2026

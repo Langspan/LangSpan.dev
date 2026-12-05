@@ -6,7 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs
 
+from render import markdown
 from report import collect
 
 
@@ -49,7 +51,17 @@ class Cohort(unittest.TestCase):
 
             def api(repository, path, paginate=False):
                 if path.startswith("actions/runs?"):
-                    return [{"workflow_runs": []}]
+                    query = parse_qs(path.split("?")[1])
+                    sha = query["head_sha"][0]
+                    workflows = [] if query["event"] != ["push"] else [
+                        dict(id=sha, head_sha=sha, head_branch="integration", event="push",
+                             created_at="1970-01-01T00:00:00.035Z", path="verify.yml", run_attempt=1)]
+                    return [{"workflow_runs": workflows}]
+                if "/jobs?" in path:
+                    sha = path.split("/")[2]
+                    return [dict(jobs=[dict(name="Linux", id=sha, head_sha=sha, run_attempt=1,
+                                created_at="1970-01-01T00:00:00.040Z", started_at="1970-01-01T00:00:00.050Z",
+                                completed_at="1970-01-01T00:00:00.085Z", conclusion="failure")])]
                 if "/reviews?" in path:
                     return [[]]
                 if path.startswith("releases/"):
@@ -76,3 +88,11 @@ class Cohort(unittest.TestCase):
             self.assertEqual(report["changes"][0]["mode"], "manual")
             self.assertIsNotNone(report["changes"][0]["released"])
             self.assertIsNone(report["changes"][0]["eligible"])
+            self.assertEqual(report["by_change"]["push_to_dispatch_ms"],
+                             dict(median_ms=20, known=2, unknown=1))
+            self.assertEqual(report["by_verification_attempt"]["push_to_dispatch_ms"],
+                             dict(median_ms=20, known=1, unknown=1))
+            self.assertIsNone(report["changes"][-1]["push_to_dispatch_ms"])
+            self.assertEqual(report["by_change"]["workflow_creation_to_verdict_ms"],
+                             dict(median_ms=50, known=3, unknown=0))
+            self.assertIn("workflow creation to Linux verdict (includes failures)", markdown(report))

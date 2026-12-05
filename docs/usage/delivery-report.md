@@ -75,10 +75,17 @@ the observation establishes readiness for every member. `follower_logs`
 lists extra log files relative to `--logs`. Undated text supplies context.
 The report reads dated decisions from `state.json` and `runs/*.json`.
 
-Verification measures workflow creation (restart for a rerun) to the named
-verifier's verdict, including failures. The change median uses its first
-exact-snapshot verifier. The attempt median includes each observed run
-and attempt once. Each job shows its own queue and execution intervals.
+Confirmed push to workflow creation (push to dispatch) runs from the
+landing receipt to the verifier workflow's `created_at` on the same
+snapshot. A missing receipt or creation time leaves the interval unknown.
+A PR verifier can include time spent waiting for the PR to open.
+
+Workflow creation to verdict ends when the named verifier finishes,
+including when it fails. Both intervals use the original workflow creation
+time for reruns. The change median uses the first exact-snapshot verifier.
+The attempt median counts each run and attempt once. An attempt needs a
+unique matching receipt to measure push to dispatch. Each job shows its
+own queue and execution intervals.
 Promotion runs from the last observed requirement on the PR to merge.
 The exclusive tail measures how much later the final requirement finished
 than the penultimate one. A tie contributes zero. The green-to-merge row

@@ -100,14 +100,18 @@ def push_runs(config, changes, cutoff):
     for change in changes.values():
         if change.get("push") is None:
             exact = [r for r in pushes if r["head"] in (change["commits"] or [change["id"]]) and
-                     r["attempt"] == 1]
+                     r["attempt"] == 1 and r["created"] is not None]
             if exact:
                 first = min(exact, key=lambda r: r["created"])
                 change.update(push=first["created"], snapshot=first["head"], push_run=first["id"])
     return pushes
 
 
-def verification_runs(config, pushes, promotions):
+def verification_runs(config, pushes, promotions, landings):
+    receipts = {}
+    for landing in landings:
+        if landing.get("receipt"):
+            receipts.setdefault(landing["head"], []).append(landing["push"])
     verifiers = {(r["id"], r["attempt"]): r for r in pushes}
     for p in promotions:
         for run in p["runs"]:
@@ -115,10 +119,19 @@ def verification_runs(config, pushes, promotions):
                 verifiers[run["id"], run["attempt"]] = run
     for run in verifiers.values():
         check = next((j for j in run["jobs"] if j["name"] == config["verifier"]), {})
-        run.update(verification_ms=interval(run["created"], check.get("finished")),
+        times = receipts.get(run["head"], [])
+        run.update(push_to_dispatch_ms=interval(times[0] if len(times) == 1 else None, run["created"]),
+                   workflow_creation_to_verdict_ms=interval(run["created"], check.get("finished")),
                    verified=check.get("finished") if check.get("result") == "success" else None,
                    verdict=check.get("result", "unknown"))
     return list(verifiers.values())
+
+
+def first_verifier(verifiers, snapshot):
+    matching = [r for r in verifiers if r["head"] == snapshot]
+    if len({r["id"] for r in matching}) > 1 and any(r["created"] is None for r in matching):
+        return None
+    return min(matching, key=lambda r: (r["created"], r["attempt"]), default=None)
 
 
 def collect(config, repo, state, journal, logs):
@@ -132,7 +145,7 @@ def collect(config, repo, state, journal, logs):
     promotions = [p for spec in config["promotions"]
                   if (p := pull(repo, config, spec, pushes, cutoff)) is not None]
     promotions.sort(key=lambda p: p["opened"])
-    verifiers = verification_runs(config, pushes, promotions)
+    verifiers = verification_runs(config, pushes, promotions, attempts)
     followers = follower(journal, cutoff)
     for p in promotions:
         paths = [journal / "follow.log"]
@@ -147,12 +160,13 @@ def collect(config, repo, state, journal, logs):
         change["follower_runs"] = [r["id"] for r in followers if any(
             d.get("candidate") == change.get("snapshot") and d.get("candidate")
             for d in r["decisions"])]
-        verified = sorted((r for r in verifiers if r["head"] == change.get("snapshot")),
-                          key=lambda r: (r["created"], r["attempt"]))
-        if verified:
-            change.update(verification_ms=verified[0]["verification_ms"],
-                          verification_run=verified[0]["id"], verified=verified[0]["verified"],
-                          verdict=verified[0]["verdict"])
+        first = first_verifier(verifiers, change.get("snapshot"))
+        change["push_to_dispatch_ms"] = None
+        if first:
+            change.update(workflow_creation_to_verdict_ms=first["workflow_creation_to_verdict_ms"],
+                          verification_run=first["id"], verified=first["verified"], verdict=first["verdict"])
+            if change.get("landing"):
+                change["push_to_dispatch_ms"] = interval(change["push"], first["created"])
         prs = [p for p in promotions if any(ancestor(repo, oid, p["snapshot"])
                for oid in (change["commits"] or [change["id"]]))]
         change["promotions"] = [p["pr"] for p in prs]
@@ -173,14 +187,15 @@ def collect(config, repo, state, journal, logs):
         change["observed_since_verification_ms"] = interval(change.get("verified"), change.get("merged") or cutoff)
     landing_keys = ("ready_to_queue_ms", "queue_to_gate_ms", "gate_to_push_ms",
                     "gate_execution_ms", "gate_result_to_push_ms", "queue_to_turn_ms", "turn_to_push_ms")
+    verifier_keys = ("push_to_dispatch_ms", "workflow_creation_to_verdict_ms")
     rows = list(changes.values())
     return dict(cohort=config, changes=rows, landing_attempts=attempts, verification_attempts=verifiers,
                 promotions=promotions, follower_runs=followers,
                 outstanding=sum(r.get("merged") is None for r in rows),
-                by_change=summary(rows, (*landing_keys, "verification_ms", "verified_to_main_ms",
+                by_change=summary(rows, (*landing_keys, *verifier_keys, "verified_to_main_ms",
                                          "delivery_verified_to_main_ms", "promotion_ms", "green_to_merge_ms", "author_to_main_ms")),
                 by_landing_attempt=summary(attempts, landing_keys),
-                by_verification_attempt=summary(verifiers, ["verification_ms"]),
+                by_verification_attempt=summary(verifiers, verifier_keys),
                 by_promotion_attempt=summary(promotions, ["promotion_ms", "green_to_merge_ms"]))
 
 

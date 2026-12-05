@@ -1,5 +1,8 @@
 import unittest
+from unittest.mock import patch
 
+from hosted import runs
+from report import verification_runs
 from timeline import promotion, summarize
 
 
@@ -9,6 +12,28 @@ def job(name, minutes, *, queued=0, started=0, result="success", attempt=1):
 
 
 class DeliveryTimes(unittest.TestCase):
+    def test_rerun_keeps_original_dispatch_and_missing_creation_unknown(self):
+        for created, dispatch, duration in [("1970-01-01T00:00:02Z", 1000, 6000),
+                                             (None, None, None)]:
+            with self.subTest(created=created):
+                workflow = dict(id=5, head_sha="H", head_branch="trunk", event="push",
+                                path="check.yml", run_attempt=2, created_at=created)
+                def api(repository, path, paginate=False):
+                    if path.startswith("actions/runs?"):
+                        return [dict(workflow_runs=[workflow])]
+                    if "/jobs?" not in path:
+                        return dict(run_started_at="1970-01-01T00:00:06Z")
+                    return [dict(jobs=[dict(id=7, head_sha="H", run_attempt=int(path.split("/")[4]),
+                                name="Linux", created_at="1970-01-01T00:00:06Z",
+                                started_at="1970-01-01T00:00:07Z", completed_at="1970-01-01T00:00:08Z",
+                                conclusion="failure")])]
+                with patch("hosted.api", api):
+                    attempts = runs("example/project", "H", "trunk", "push", 9000)
+                rows = verification_runs({"verifier": "Linux"}, attempts, [],
+                                         [dict(head="H", receipt="L", push=1000)])
+                self.assertEqual([r["push_to_dispatch_ms"] for r in rows], [dispatch, dispatch])
+                self.assertEqual([r["workflow_creation_to_verdict_ms"] for r in rows], [duration, duration])
+
     def test_overlapping_checks_and_stopped_follower(self):
         checks = [job("local", 8), job("Linux", 11), job("other", 9)]
         merged = 11 * 60_000 + 21_311_000
