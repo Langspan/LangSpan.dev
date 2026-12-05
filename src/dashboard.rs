@@ -1013,15 +1013,9 @@ fn open_browser(state_dir: &Path, url: &str) -> Result<redirect::Launch, crate::
         "xdg-open"
     };
     redirect::open(state_dir, url, |path| {
-        std::process::Command::new(opener)
-            .arg(path)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|error| {
-                format!("cannot run {opener}: {error}; open the printed URL yourself").into()
-            })
+        crate::process::terminal::open_file(opener, path).map_err(|error| {
+            format!("cannot run {opener}: {error}; open the printed URL yourself").into()
+        })
     })
 }
 

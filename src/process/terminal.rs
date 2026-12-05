@@ -1,4 +1,16 @@
-use std::{path::Path, process::Command};
+use std::{
+    path::Path,
+    process::{Child, Command, Stdio},
+};
+
+pub(crate) fn open_file(opener: &str, path: &Path) -> std::io::Result<Child> {
+    Command::new(opener)
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+}
 
 #[cfg(unix)]
 pub(crate) fn replace(
