@@ -118,14 +118,22 @@ fn read_pipe(
 }
 
 fn wait_until(child: &mut Child, deadline: Instant) -> Result<Option<ExitStatus>, RunError> {
+    poll_until(deadline, Duration::from_millis(1), || child.try_wait()).map_err(RunError::Wait)
+}
+
+pub(crate) fn poll_until<T>(
+    deadline: Instant,
+    interval: Duration,
+    mut poll: impl FnMut() -> io::Result<Option<T>>,
+) -> io::Result<Option<T>> {
     loop {
-        if let Some(status) = child.try_wait().map_err(RunError::Wait)? {
-            return Ok(Some(status));
+        if let Some(value) = poll()? {
+            return Ok(Some(value));
         }
         if Instant::now() >= deadline {
             return Ok(None);
         }
-        std::thread::sleep(Duration::from_millis(1));
+        std::thread::sleep(interval.min(deadline.saturating_duration_since(Instant::now())));
     }
 }
 

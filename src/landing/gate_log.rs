@@ -133,6 +133,7 @@ pub(super) fn check(
     let result = checked?;
     if result.0.result != (langspan_core::CheckResult::Passed {}) {
         record_failure(&log, &target.onto)?;
+        batch.failed_gate(&log)?;
     }
     Ok(result)
 }

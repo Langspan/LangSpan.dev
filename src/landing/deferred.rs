@@ -117,6 +117,7 @@ pub(super) fn enqueue(
     let name = crate::ids::wire_id("queued-landing", &fields);
     let queued_ms = queued_ms.unwrap_or_else(now_ms);
     let key = super::batch::key(Some(session), commits);
+    let key = super::submission::current_key(state_dir, workspace, &key)?;
     let submission = super::submission::directory(state_dir, workspace, &key);
     let entry = Waiting {
         submitted_workspace: super::submission::queued(&submission, queued_ms)?

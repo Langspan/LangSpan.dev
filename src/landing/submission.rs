@@ -9,8 +9,11 @@ use std::{
 };
 
 mod batch_run;
+mod owner;
 mod reviewed;
 pub(super) use batch_run::BatchRun;
+pub(super) use owner::Transient;
+pub use owner::resume;
 
 #[derive(Serialize, Deserialize)]
 struct Receipt {
@@ -52,6 +55,28 @@ struct PendingPush {
 
 pub(super) fn directory(state: &Path, workspace: &str, key: &str) -> PathBuf {
     state.join("land-submissions").join(workspace).join(key)
+}
+
+fn attempt_key(key: &str, number: u64) -> String {
+    if number == 0 {
+        key.to_owned()
+    } else {
+        format!("{key}-{number}")
+    }
+}
+
+fn current_number(dir: &Path) -> Result<u64, Error> {
+    Ok(local::read_private(&dir.join("current"), 32)?
+        .map(|bytes| serde_json::from_slice(&bytes))
+        .transpose()?
+        .unwrap_or(0))
+}
+
+pub(super) fn current_key(state: &Path, workspace: &str, key: &str) -> Result<String, Error> {
+    Ok(attempt_key(
+        key,
+        current_number(&directory(state, workspace, key))?,
+    ))
 }
 
 fn lock(dir: &Path, name: &str) -> Result<File, Error> {
@@ -139,16 +164,28 @@ fn submit_selected(
     let (root, workspace) = gate::registered(&snapshot, root, deadline)?;
     let config = gate::read(&root, "HEAD", deadline)?;
     let commits = select(&root, &config, deadline)?;
-    let key = super::batch::key(Some(session), &commits);
-    let dir = directory(state, &workspace, &key);
-    local::private_directory(&dir)?;
-    let guard = lock(&dir, "receipt.lock")?;
+    let first = super::batch::key(Some(session), &commits);
+    let series = directory(state, &workspace, &first);
+    local::private_directory(&series)?;
+    let guard = lock(&series, "submit.lock")?;
+    let current = current_number(&series)?;
+    let mut number = current;
+    let mut key = attempt_key(&first, number);
+    let mut dir = directory(state, &workspace, &key);
     if dir.join("receipt.json").try_exists()? {
         let saved = read(&dir)?;
         if saved.root != root || saved.onto != config.onto || saved.remote != config.remote {
             return Err("the accepted landing destination changed; inspect its receipt".into());
         }
-    } else {
+        if saved.result.as_deref() == Some("failed") {
+            number = number
+                .checked_add(1)
+                .ok_or("submission attempt count exhausted")?;
+            key = attempt_key(&first, number);
+            dir = directory(state, &workspace, &key);
+        }
+    }
+    if !dir.join("receipt.json").try_exists()? {
         save(
             &dir,
             &Receipt {
@@ -175,6 +212,9 @@ fn submit_selected(
             },
         )?;
     }
+    if number != current {
+        local::replace_private(&series, "current", &serde_json::to_vec(&number)?)?;
+    }
     let pending = read(&dir)?.result.is_none();
     drop(guard);
     if pending {
@@ -197,11 +237,12 @@ pub(super) fn after_green(
     workspace: &str,
     key: &str,
 ) -> Result<Option<String>, Error> {
-    let dir = directory(state, workspace, key);
+    let key = current_key(state, workspace, key)?;
+    let dir = directory(state, workspace, &key);
     if read(&dir)?.root != root.canonicalize()? {
         return Ok(None);
     }
-    if !start(state, workspace, key, &dir)?.wait()?.success() {
+    if !start(state, workspace, &key, &dir)?.wait()?.success() {
         return Err("the landing supervisor stopped; inspect owner.log".into());
     }
     Ok(read(&dir)?.result)
@@ -213,70 +254,14 @@ fn start(
     key: &str,
     dir: &Path,
 ) -> Result<std::process::Child, Error> {
-    let mut cmd = child(state, "land-supervise", workspace, key)?;
-    let log = local::private_file(&dir.join("owner.log"), true)?;
-    cmd.stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log);
-    Ok(crate::process::group::spawn_detached(&mut cmd)?)
-}
-
-pub fn resume(state: &Path, workspace: &str, key: &str, supervise: bool) -> Result<(), Error> {
-    for id in [workspace, key] {
-        if Path::new(id).file_name() != Some(std::ffi::OsStr::new(id)) {
-            return Err("invalid landing submission identifier".into());
-        }
-    }
-    let dir = directory(state, workspace, key);
-    if !supervise {
-        return own(state, &dir);
-    }
-    let _guard = lock(&dir, "supervisor.lock")?;
-    for _ in 0..3 {
-        if read(&dir)?.result.is_some() {
-            return Ok(());
-        }
-        let mut owner = child(state, "land-resume", workspace, key)?;
-        let status = crate::process::group::spawn_detached(&mut owner)?.wait()?;
-        if status.success() {
-            return Ok(());
-        }
-    }
-    let message = format!(
-        "Landing interrupted repeatedly. Inspect {} and submit the same reviewed IDs to resume.",
-        dir.join("owner.log").display()
-    );
-    update(&dir, |r| r.detail = Some(message.clone().into()))?;
-    Err(message.into())
-}
-
-fn own(state: &Path, dir: &Path) -> Result<(), Error> {
-    let _owner = lock(dir, "owner.lock")?;
-    let receipt = read(dir)?;
-    if receipt.result.is_some() {
-        return Ok(());
-    }
-    let config = gate::read(&receipt.root, "HEAD", Instant::now() + super::GIT_BUDGET)?;
-    if config.onto != receipt.onto || config.remote != receipt.remote {
-        return Err("landing destination changed after review; inspect the receipt".into());
-    }
-    if recover_push(state, dir, &receipt)? {
-        return Ok(());
-    }
-    let id = super::fresh_id(&receipt.ticket, "submission", &[]);
-    update(dir, |r| {
-        r.owner_pid = Some(std::process::id());
-        r.ticket.clone_from(&id);
-    })?;
-    let result = gate::land_commits(
-        state,
-        &receipt.root,
-        &id,
-        &receipt.commits,
-        Some(&receipt.session),
-        3600,
-    );
-    complete(state, dir, &result)
+    let log = local::open_to_append(&dir.join("owner.log"))?;
+    child(state, "land-supervise", workspace, key).and_then(|mut cmd| {
+        cmd.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+        Ok(crate::process::group::spawn_detached(&mut cmd)?)
+    }).or_else(|error| {
+        owner::log(dir, &format!("Cannot start the landing supervisor: {error}. Submit the same reviewed IDs to resume."))?;
+        Err(error)
+    })
 }
 
 fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Error> {
@@ -305,6 +290,10 @@ fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Err
         let landing = match super::record_pushed(state, &push.id, push.record.clone()) {
             Ok(landing) => landing,
             Err(error) => {
+                owner::log(
+                    dir,
+                    &format!("pushed but could not record the landing: {error}"),
+                )?;
                 update(dir, |r| {
                     r.result = Some("pushed_not_recorded".into());
                     r.confirmed_push_ms.get_or_insert(confirmed);
@@ -341,6 +330,10 @@ fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Err
     if Some(&tip) == receipt.base_oid.as_ref() {
         return Ok(false);
     }
+    owner::log(
+        dir,
+        &format!("Cannot confirm push of {candidate}. The remote is at {tip}."),
+    )?;
     update(dir, |r| {
         r.result = Some("push_unknown".into());
         r.detail = Some(serde_json::json!({"remote_oid":tip, "candidate":candidate}));
@@ -348,7 +341,22 @@ fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Err
     Ok(true)
 }
 
-pub(super) fn settled(dir: &Path, landed: &Landed) -> Result<(), Error> {
+pub(super) fn settled(dir: &Path, landed: &Landed, log: &Path) -> Result<(), Error> {
+    if read(dir)?.result.is_some() {
+        return Ok(());
+    }
+    if landed.exit_code() != 0 {
+        owner::log(dir, &super::batch::failure(landed, log))?;
+    } else if let Landed::Landed {
+        unfinished_push: Some(error),
+        ..
+    } = landed
+    {
+        owner::log(dir, error)?;
+    }
+    if matches!(landed, Landed::NotPushed { .. }) {
+        return update(dir, |r| r.push = None);
+    }
     let mut report = serde_json::to_value(landed)?;
     if let Some(fields) = report.as_object_mut() {
         fields.retain(|key, _| {
@@ -381,27 +389,4 @@ pub(super) fn settled(dir: &Path, landed: &Landed) -> Result<(), Error> {
             }
         }
     })
-}
-
-fn complete(
-    state: &Path,
-    dir: &Path,
-    outcome: &Result<gate::GatedLanding, Error>,
-) -> Result<(), Error> {
-    match outcome {
-        Ok(out) => settled(dir, &out.landing),
-        Err(e) => {
-            let receipt = read(dir)?;
-            if receipt.result.is_some() {
-                return Ok(());
-            }
-            if recover_push(state, dir, &receipt)? {
-                return Ok(());
-            }
-            update(dir, |r| {
-                r.result = Some("failed".into());
-                r.detail = Some(e.to_string().into());
-            })
-        }
-    }
 }

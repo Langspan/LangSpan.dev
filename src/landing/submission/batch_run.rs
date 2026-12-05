@@ -119,4 +119,14 @@ impl BatchRun {
         }
         Ok(())
     }
+
+    pub(in crate::landing) fn failed_gate(&self, log: &Path) -> Result<(), Error> {
+        if !self.submissions.is_empty() {
+            let cause = crate::landing::gate_log::failure(log)?;
+            for (dir, _) in &self.submissions {
+                super::owner::log(dir, &cause)?;
+            }
+        }
+        Ok(())
+    }
 }

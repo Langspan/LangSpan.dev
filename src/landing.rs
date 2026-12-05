@@ -388,6 +388,7 @@ pub enum Landed {
     /// a permission or a protection rule. Not retried.
     Refused {
         combined: Merged,
+        error: String,
         attempts: Vec<LandingAttempt>,
     },
     /// The target moved under every attempt.
@@ -494,9 +495,18 @@ pub(crate) fn ask(
 ) -> Result<Response, crate::Error> {
     let response = client::call(state_dir, &Request::new(request_id, command))?;
     if let Outcome::Error { code, message } = &response.outcome {
-        return Err(format!("{code}: {message}").into());
+        return Err(coordinator_error(code, message));
     }
     Ok(response)
+}
+
+fn coordinator_error(code: &str, message: &str) -> crate::Error {
+    let cause = format!("{code}: {message}");
+    if code == ErrorCode::TurnLost.as_str() || code == ErrorCode::CoordinationUnavailable.as_str() {
+        submission::Transient(cause).into()
+    } else {
+        cause.into()
+    }
 }
 
 /// The status view with every landing in it: a retry is recognized by the
@@ -1087,7 +1097,7 @@ fn wait_for_turn(
                 waiting,
                 ..
             } => busy(Unavailable::OthersWaiting, holder, held_ms, waiting),
-            Outcome::Error { code, message } => return Err(format!("{code}: {message}").into()),
+            Outcome::Error { code, message } => return Err(coordinator_error(&code, &message)),
             _ => return Err("unexpected reply to taking the push turn".into()),
         });
     }
@@ -1184,7 +1194,7 @@ fn wait_for_turn(
                     line.waiting,
                 ));
             }
-            Outcome::Error { code, message } => return Err(format!("{code}: {message}").into()),
+            Outcome::Error { code, message } => return Err(coordinator_error(&code, &message)),
             _ => return Err("unexpected reply to waiting for the push turn".into()),
         }
     }
@@ -1385,14 +1395,14 @@ fn attempt(
             return Ok(held);
         }
         batch.pushing(&tip, &merged.commit, request_id, &record_landing)?;
-        let pushed = match integrate::push(
+        let refusal = match integrate::push_candidate(
             root,
             &target.remote,
             &target.onto,
             &merged.commit,
             Instant::now() + push_budget(),
         ) {
-            Ok(pushed) => pushed,
+            Ok(refusal) => refusal,
             // The push did not finish. Where the remote's branch is now
             // tells the two outcomes apart, when it is one of the two tips.
             Err(error) => match integrate::remote_branch_tip(
@@ -1402,8 +1412,8 @@ fn attempt(
                 Instant::now() + SETTLE_BUDGET,
             ) {
                 Ok(Some(now)) if now == merged.commit => {
-                    unfinished_push = Some(error);
-                    true
+                    unfinished_push = Some(error.to_string());
+                    None
                 }
                 Ok(Some(now)) if now == tip => {
                     record(attempts, &tip, commit, AttemptResult::Error {});
@@ -1412,14 +1422,14 @@ fn attempt(
                         onto: target.onto.clone(),
                         target_oid: tip,
                         combined: merged,
-                        error,
+                        error: error.to_string(),
                         attempts: attempts.clone(),
                     });
                 }
                 settled => {
                     record(attempts, &tip, commit, AttemptResult::PushUnknown {});
                     let (remote_oid, error) = match settled {
-                        Ok(now) => (now, error),
+                        Ok(now) => (now, error.to_string()),
                         Err(why) => (
                             None,
                             format!("{error}; asking the remote afterwards failed: {why}"),
@@ -1438,7 +1448,7 @@ fn attempt(
                 }
             },
         };
-        if pushed {
+        let Some(error) = refusal else {
             batch.confirmed()?;
             record(attempts, &tip, commit, AttemptResult::Landed {});
             let recorded = record_pushed(state_dir, request_id, record_landing);
@@ -1463,7 +1473,7 @@ fn attempt(
                     attempts: attempts.clone(),
                 },
             });
-        }
+        };
         // Refused. Only a target that moved is a lost race worth retrying;
         // anything else (a hook, a permission, a protection rule) is final.
         let now = integrate::remote_tip(
@@ -1476,6 +1486,7 @@ fn attempt(
             record(attempts, &tip, commit, AttemptResult::Refused {});
             return Ok(Landed::Refused {
                 combined: merged,
+                error,
                 attempts: attempts.clone(),
             });
         }

@@ -68,6 +68,8 @@ pub(super) struct Done {
     pub landing_id: Option<String>,
     /// Why it did not land, for a person.
     pub failed: Option<String>,
+    #[serde(default)]
+    retryable: bool,
 }
 
 fn directory(state_dir: &Path, workspace_id: &str) -> PathBuf {
@@ -130,7 +132,7 @@ pub(super) fn enqueue(
 ) -> Result<String, crate::Error> {
     let directory = directory(state_dir, workspace_id);
     private_dir(&directory)?;
-    let key = key(session, commits);
+    let key = super::submission::current_key(state_dir, workspace_id, &key(session, commits))?;
     let path = directory.join(format!("{key}.json"));
     let previous = read_small::<Entry>(&path);
     let queued_ms = previous.as_ref().map_or_else(now_ms, |e| e.queued_ms);
@@ -433,7 +435,11 @@ fn try_together(
     }
     for entry in entries.iter().filter(|entry| entry.submitted) {
         let dir = super::submission::directory(state_dir, &template.workspace_id, &entry.key);
-        super::submission::settled(&dir, &landed)?;
+        super::submission::settled(
+            &dir,
+            &landed,
+            &super::gate_log::latest(state_dir, &template.workspace_id),
+        )?;
     }
     settled.extend(entries.into_iter().map(|entry| (entry, landed.clone())));
     Ok(())
@@ -473,10 +479,12 @@ pub(super) fn report(
             Landed::Landed { landing, .. } => Done {
                 landing_id: Some(landing.landing_id.clone()),
                 failed: None,
+                retryable: false,
             },
             other => Done {
                 landing_id: None,
                 failed: Some(failure(other, log)),
+                retryable: entry.submitted && matches!(other, Landed::NotPushed { .. }),
             },
         };
         finish(state_dir, workspace_id, entry, &result);
@@ -503,8 +511,23 @@ pub(super) fn report(
 }
 
 /// Why `landed` is not a landing, for a person.
-fn failure(landed: &Landed, log: &Path) -> String {
+pub(super) fn failure(landed: &Landed, log: &Path) -> String {
     match landed {
+        Landed::GaveUp { attempts } => format!(
+            "The remote target moved on all {} push attempts.",
+            attempts.len()
+        ),
+        Landed::NotPushed { error, .. }
+        | Landed::PushUnknown { error, .. }
+        | Landed::PushedNotRecorded { error, .. }
+        | Landed::Refused { error, .. } => error.clone(),
+        Landed::NotReady { reason, .. }
+        | Landed::NotAdapted { reason, .. }
+        | Landed::NotRebased { reason, .. } => reason.clone(),
+        Landed::LineStopped { red, fix_line, .. } => {
+            format!("The line stopped at {red}. {fix_line}")
+        }
+        Landed::Busy { reason, .. } => format!("could not take the push turn: {reason:?}"),
         Landed::CheckFailed { combined, .. } => {
             let details = super::gate_log::for_result(log, landed)
                 .map(|path| {
@@ -538,6 +561,11 @@ pub(super) fn read_back(
     workspace_id: &str,
     done: &Done,
 ) -> Result<Landed, crate::Error> {
+    if done.retryable
+        && let Some(reason) = &done.failed
+    {
+        return Err(super::submission::Transient(reason.clone()).into());
+    }
     match (&done.landing_id, &done.failed) {
         (Some(id), _) => state
             .landings()

@@ -466,7 +466,9 @@ pub fn land_commits(
     // word of whether the line is stopped.
     let (state, _) =
         crate::client::status_from(state_dir, &["workspaces", "checks"]).map_err(|e| {
-            format!("no landing without the coordinator, which holds the push turn: {e}")
+            super::submission::Transient(format!(
+                "no landing without the coordinator, which holds the push turn: {e}"
+            ))
         })?;
     let (root, workspace_id) = registered(&state, root, deadline)?;
     // Named commits are checked before anything is fetched.

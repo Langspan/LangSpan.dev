@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::Value;
 
+mod retry;
 mod review;
 
 fn submit(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {

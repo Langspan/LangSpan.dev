@@ -334,12 +334,17 @@ you to name the reviewed commits explicitly.
 If your review system already recorded acceptance, have its completion handler
 run `langspan land COMMIT... --submit --session "$producer" --json` with the
 full reviewed commit IDs, oldest first. Give each logical change its own
-submission. The same IDs and producer return the same private JSON receipt.
-The producer can exit. A supervisor runs
-the landing through the repository gate and restarts an interrupted owner.
+submission. Keep the private JSON receipt path. The producer can exit.
+The supervisor runs the repository gate. It makes up to three attempts when
+a fetch, connection or push-turn failure interrupts a landing. Each failure
+goes in `owner.log` beside the receipt. If the budget runs out before a push,
+the receipt records the cause, attempt count and next action.
 After a machine restart, repeat the submission with the same session and IDs.
 The owner checks the saved push candidate against the fetched destination
 before another attempt. A `push_unknown` receipt needs reconciliation.
+Submitting the same IDs and producer again returns the current receipt.
+If its result is `failed`, the command starts a new submission and returns
+its new receipt path. The earlier receipt and log stay at their original paths.
 
 Under `STATE_DIR/land-submissions/WORKSPACE/`, each `receipt.json` identifies
 the input commits, producer, target, current turn ticket and result. Times are

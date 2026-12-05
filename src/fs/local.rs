@@ -322,6 +322,32 @@ pub(crate) fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
     }
 }
 
+#[cfg(unix)]
+pub(crate) fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
+    let file = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .open(path)?;
+    check_owner(&file.metadata()?, false)?;
+    Ok(file)
+}
+
+#[cfg(windows)]
+pub(crate) fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    let _created = private_file(path, true)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .append(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    check_owner(&file, false)?;
+    Ok(file)
+}
+
 /// A new owner-only file, opened to write without following a link; an
 /// existing path is an error of kind `AlreadyExists`.
 #[cfg(unix)]
