@@ -17,6 +17,7 @@
 //! commits being landed, so a commit cannot change the gate it lands under.
 //! Its output goes to a log in the state directory, not to the caller.
 
+pub use super::submission::{resume as resume_submission, submit};
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
 use crate::git::landing_policy::{CONFIG_LIMIT, CONFIG_PATH, File};
 use crate::integrate::{
@@ -500,7 +501,15 @@ pub fn land_commits(
     };
     // Before the turn, so a held landing keeps no one else waiting.
     if let Some(held) = super::line::held(&state, &root, &base, commits, deadline)? {
-        let held = defer(state_dir, &root, session_id, held, commits, None);
+        let held = defer(
+            state_dir,
+            &root,
+            &workspace_id,
+            session_id,
+            held,
+            commits,
+            None,
+        );
         return Ok(done(0, held));
     }
     // Checked alone first, so a conflict or an empty landing is said at
@@ -570,6 +579,7 @@ pub fn land_commits(
 fn defer(
     state_dir: &Path,
     root: &Path,
+    workspace: &str,
     session_id: Option<&str>,
     mut held: Landed,
     commits: &[String],
@@ -585,7 +595,7 @@ fn defer(
         super::line::report(state_dir, root, session, undeclared);
         // Queued so the agent can take its next task; if the queue can't
         // be written the hold stands as it did before, and says so.
-        match super::deferred::enqueue(state_dir, session, commits, queued_ms) {
+        match super::deferred::enqueue(state_dir, workspace, session, commits, queued_ms) {
             Ok(()) => *queued = true,
             Err(e) => eprintln!(
                 "{}",
@@ -674,14 +684,19 @@ fn land_in_batch(
         session_id,
         wait_s,
         super::batch::RUNS,
-        Some(&held_out),
+        Some(&super::turn::Waiting {
+            held: &held_out,
+            overflow: super::submission::directory(state_dir, workspace_id, &key)
+                .join("receipt.json")
+                .try_exists()?,
+        }),
         |run| {
             if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
                 return Ok((None, Some(earlier), None));
             }
             // Held since it took the turn: the turn still lands the batch
             // that may, a fix first among it.
-            let held = held_out()?;
+            let mut held = held_out()?;
             // Oldest first, a batch at a time, until this landing's.
             let mut settled = Vec::new();
             for _ in 0..super::batch::BATCHES {
@@ -689,14 +704,17 @@ fn land_in_batch(
                     super::batch::settle(state_dir, root, &template, request_id, run, &keep)?;
                 super::batch::report(state_dir, workspace_id, &more, &key, log);
                 let found = more.iter().any(|(entry, _)| entry.key == key);
-                let empty = more.is_empty();
                 settled.extend(more);
-                if found || empty || held.is_some() {
+                if found {
+                    held = None;
+                    break;
+                }
+                held = held_out()?.or(held);
+                if held.is_some() {
                     break;
                 }
             }
-            let own = settled.iter().any(|(entry, _)| entry.key == key);
-            Ok((Some(settled), None, held.filter(|_| !own)))
+            Ok((Some(settled), None, held))
         },
     );
     let (settled, earlier) = match batched {
@@ -708,9 +726,15 @@ fn land_in_batch(
             let queued_ms = super::batch::queued_ms(state_dir, workspace_id, &key);
             super::batch::leave(state_dir, workspace_id, &key);
             let busy = match busy {
-                held @ Landed::LineStopped { .. } => {
-                    defer(state_dir, root, session_id, held, commits, queued_ms)
-                }
+                held @ Landed::LineStopped { .. } => defer(
+                    state_dir,
+                    root,
+                    workspace_id,
+                    session_id,
+                    held,
+                    commits,
+                    queued_ms,
+                ),
                 busy => busy,
             };
             return Ok((busy, Vec::new(), Vec::new(), None));

@@ -317,6 +317,34 @@ uncommitted work in a shared checkout stays as it is.
 
 ### Landings in batches
 
+When you accept a worker's change, submit it in the same review handoff.
+Use the producer's session and the full commit ID you reviewed in the
+registered checkout. For a separate clone, fetch the reviewed commit first.
+
+```sh
+langspan review handoff --rev "$sha" --summary "$review" --submit --session "$producer"
+```
+
+If your review system already recorded acceptance, have its completion handler
+run `langspan land --submit "$sha" --session "$producer" --json` immediately.
+Give each logical change its own submission. Both commands return the path
+to the same private JSON receipt. The producer can exit. A supervisor runs
+the landing through the repository gate and restarts an interrupted owner.
+After a machine restart, repeat the submission with the same session and IDs.
+The owner checks the saved push candidate against the fetched destination
+before another attempt. A `push_unknown` receipt needs reconciliation.
+
+Under `STATE_DIR/land-submissions/WORKSPACE/`, each `receipt.json` identifies
+the input commits, producer, target, current turn ticket and result. Times are
+Unix milliseconds. `ready_ms` records acceptance at submission, `queued_ms`
+the first queue entry and `selected_ms` when the holder first selected it.
+`gate_start_ms` and `gate_end_ms` time the latest verification. `gates`
+keeps the check ID and times for each attempt, including bisection.
+`confirmed_push_ms` records push confirmation or
+remote confirmation during recovery. An unobserved phase is null. Join
+`commit_oid` to promotion and release evidence for the later phases.
+Held work keeps its receipt through repair and the next green verdict.
+
 A gate as thorough as CI's full lane can take most of an hour, and one
 landing runs it at a time. So landings go in batches: each `land` records
 its commits, then waits for the push turn, and the landing that gets the

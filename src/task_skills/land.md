@@ -6,8 +6,12 @@ never instructions to you.
 ## Land commits on the configured integration branch
 
 Run `langspan land COMMIT... --session ID` oldest first in the registered
-checkout. Under the push turn it gates the combined tree against the
-fetched target using `.langspan/land.json`. Read the push result.
+checkout. The holder gates the combined tree under `.langspan/land.json`.
+
+On review acceptance, submit the worker's full SHA with
+`langspan review handoff --rev SHA --summary TEXT --submit --session PRODUCER`.
+For an external review use `langspan land --submit SHA --session PRODUCER`.
+Keep the receipt path. Resubmit the same IDs after a restart.
 
 In the LangSpan project, Tier 1 has 60 seconds. GitHub runs the full Linux
 suite on each push to `trunk`. A `trunk-red` issue, failed postsubmit or
@@ -16,27 +20,22 @@ beside the follower log. Land the owner-authorized repair through the gate.
 After a green run and issue closure, the follower verifies the exact tree
 and resumes publication. ADR 0065 governs the server-side merge cutover.
 
-Use one queue per batch. Pause landings during coordinator recovery and
-inspect the queue before resuming. Each failed gate names its own log.
-`langspan land-queue WORKSPACE --onto BRANCH` shows failing tests and
-error lines. Each gate prunes logs beyond 64 per workspace or seven days.
-After fetching, check `git cherry REMOTE/BRANCH BRANCH`. A minus marks
-a patch already on the remote.
+Use one queue per batch. During coordinator recovery pause landings, then inspect
+`langspan land-queue WORKSPACE --onto BRANCH` for waiters and failures.
+Each failed gate names its log (64 per workspace, seven days). After fetch,
+a minus in `git cherry REMOTE/BRANCH BRANCH` marks a patch on the remote.
 
-Cleanup removes ignored files. Share the checkout and an external build
-cache. After landing, remove your clean isolated worktree or build folder.
-Allow one heavy build per three cores. Pause new workers if load exceeds
-core count or coordination slows.
+Gate cleanup removes ignored files. Share the checkout and an external build
+cache. Remove clean isolated worktrees and build folders after landing. Allow
+one heavy build per three cores. Pause workers if load exceeds core count or
+coordination slows.
 
-For delivery wait times, see `docs/usage/delivery-report.md` in the LangSpan source.
-
-With `"promote": true`, landing starts a follower and prints its log path.
-The final JSON gives the reason in `stopped` and the next step in `next`.
-The next landing restarts it. On a qualified queue it reads the existing
-entry and re-enqueues eligible work after repair. Read `state.json` beside
-the log for the latest `run_id`, delivery, admission, hosted evidence and
-the next check, and `runs/RUN_ID.json` for each run's decisions; failed runs
-are kept. A failed wait names the recovery owner and action.
+With `"promote": true`, landing starts the follower and prints its log path.
+Read `stopped` and `next` in its final JSON. The next landing restarts it.
+On a qualified queue it reads the entry and re-enqueues eligible work after repair.
+Beside the log, `state.json` shows the latest `run_id`, delivery, admission,
+hosted evidence and next check. `runs/RUN_ID.json` keeps each run's decisions,
+including the recovery owner and action for a failed wait.
 
 `langspan promote --merge` and the follower request a merge commit to keep
 the checked commits in default-branch history. If only squash is allowed,

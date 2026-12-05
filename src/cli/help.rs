@@ -134,10 +134,12 @@ Usage: langspan --help
                                  (including failed runs), missing evidence, the last
                                  reviewer handoff and unresolved concerns
   review handoff --summary TEXT [--checking-for TEXT] [--unverified TEXT]
-                 [--concern TEXT]... [--rev REV] [--root DIR]
+                 [--concern TEXT]... [--rev REV] [--root DIR] [--submit --session ID]
                                  Record a short local review handoff bound to REV
                                  (default: current working tree) and append explicit
-                                 unresolved concerns while carrying earlier ones forward
+                                 unresolved concerns while carrying earlier ones forward.
+                                 On acceptance, --submit starts the named producer's
+                                 landing for the full commit ID in --rev.
   review resolve CONCERN_ID --disposition addressed|accepted|dismissed
                  (--evidence TEXT | --note TEXT) [--root DIR]
                                  Mark a recorded review concern resolved with an
@@ -197,7 +199,7 @@ Usage: langspan --help
                                  one new commit on top of it, only when that is
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
-  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR]
+  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR] [--submit]
                                  Without --onto: land your own commits (oldest first)
                                  on the integration branch that .langspan/land.json
                                  names, cherry-picked in memory onto its newest tip,
@@ -210,6 +212,8 @@ Usage: langspan --help
                                  file's close_issue for each issue they fix, then
                                  starts promote --follow in the background when the
                                  file sets "promote".
+                                 --submit hands reviewed commit IDs to a supervised
+                                 landing and prints its durable receipt path.
                                  No landing without the coordinator (ADR 0054)
   ship BRANCH COMMIT... [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-

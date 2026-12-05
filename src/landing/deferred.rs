@@ -38,6 +38,8 @@ const SHOWN_PATHS: usize = 5;
 /// One landing that waits for the line to start again.
 #[derive(Debug, Serialize, Deserialize)]
 struct Waiting {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    submitted_workspace: Option<String>,
     session: String,
     commits: Vec<String>,
     queued_ms: u64,
@@ -98,6 +100,7 @@ fn now_ms() -> u64 {
 /// first place.
 pub(super) fn enqueue(
     state_dir: &Path,
+    workspace: &str,
     session: &str,
     commits: &[String],
     queued_ms: Option<u64>,
@@ -112,10 +115,15 @@ pub(super) fn enqueue(
     let mut fields = vec![session];
     fields.extend(commits.iter().map(String::as_str));
     let name = crate::ids::wire_id("queued-landing", &fields);
+    let queued_ms = queued_ms.unwrap_or_else(now_ms);
+    let key = super::batch::key(Some(session), commits);
+    let submission = super::submission::directory(state_dir, workspace, &key);
     let entry = Waiting {
+        submitted_workspace: super::submission::queued(&submission, queued_ms)?
+            .then(|| workspace.to_owned()),
         session: session.to_owned(),
         commits: commits.to_vec(),
-        queued_ms: queued_ms.unwrap_or_else(now_ms),
+        queued_ms,
     };
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -271,6 +279,29 @@ pub(super) fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: St
 pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
     let mut ran = 0;
     for (path, entry) in waiting(state_dir) {
+        if let Some(workspace) = &entry.submitted_workspace {
+            let key = super::batch::key(Some(&entry.session), &entry.commits);
+            match super::submission::after_green(state_dir, root, workspace, &key) {
+                Ok(Some(result)) => {
+                    record_ran(state_dir, &path, &entry, result.clone());
+                    let _ = fs::remove_file(&path);
+                    tell(
+                        state_dir,
+                        workspace,
+                        &entry.session,
+                        format!("Your held landing ended as {result}."),
+                        &key,
+                    );
+                    ran += 1;
+                }
+                Ok(None) => continue,
+                Err(error) => {
+                    eprintln!("Cannot resume held submission {key}: {error}");
+                    break;
+                }
+            }
+            continue;
+        }
         // A later promotion must ask for the turn again after a busy receipt.
         let id = super::fresh_id(
             &entry.session,
@@ -326,8 +357,8 @@ mod tests {
         let state = std::env::temp_dir().join(format!("ls-land-queue-{}", std::process::id()));
         let _ = fs::remove_dir_all(&state);
         crate::local::private_directory(&state).unwrap();
-        enqueue(&state, "s1", &["a".into(), "b".into()], None).unwrap();
-        enqueue(&state, "s1", &["a".into(), "b".into()], None).unwrap();
+        enqueue(&state, "app", "s1", &["a".into(), "b".into()], None).unwrap();
+        enqueue(&state, "app", "s1", &["a".into(), "b".into()], None).unwrap();
         let ran = directory(&state).join(RAN);
         for i in 0..KEPT_RAN as u64 + 2 {
             let record = RanLanding {

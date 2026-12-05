@@ -53,6 +53,8 @@ pub(super) struct Entry {
     pub session: Option<String>,
     pub commits: Vec<String>,
     pub queued_ms: u64,
+    #[serde(default)]
+    pub submitted: bool,
     /// The landing process that waits for it. A batch carries only the
     /// landings whose process still waits: one killed or stopped is
     /// canceled, as a single landing is.
@@ -114,6 +116,12 @@ fn read_small<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 
 /// Record a landing of `commits` by `session` for the next batch, once.
 /// Returns its key.
+pub(super) fn key(session: Option<&str>, commits: &[String]) -> String {
+    let mut fields = vec![session.unwrap_or("")];
+    fields.extend(commits.iter().map(String::as_str));
+    crate::ids::wire_id("batched-landing", &fields)
+}
+
 pub(super) fn enqueue(
     state_dir: &Path,
     workspace_id: &str,
@@ -122,14 +130,17 @@ pub(super) fn enqueue(
 ) -> Result<String, crate::Error> {
     let directory = directory(state_dir, workspace_id);
     private_dir(&directory)?;
-    let mut fields = vec![session.unwrap_or("")];
-    fields.extend(commits.iter().map(String::as_str));
-    let key = crate::ids::wire_id("batched-landing", &fields);
+    let key = key(session, commits);
+    let path = directory.join(format!("{key}.json"));
+    let previous = read_small::<Entry>(&path);
+    let queued_ms = previous.as_ref().map_or_else(now_ms, |e| e.queued_ms);
+    let receipt = super::submission::directory(state_dir, workspace_id, &key);
     let entry = Entry {
         key: key.clone(),
         session: session.map(str::to_owned),
         commits: commits.to_vec(),
-        queued_ms: now_ms(),
+        queued_ms,
+        submitted: super::submission::queued(&receipt, queued_ms)?,
         process: crate::process::identify(std::process::id()).ok(),
     };
     // An earlier run of the same landing that landed is read back, not
@@ -147,10 +158,12 @@ pub(super) fn enqueue(
         None => false,
     };
     if !landed_before {
-        create(
-            &directory.join(format!("{key}.json")),
-            &serde_json::to_vec(&entry)?,
-        )?;
+        let bytes = serde_json::to_vec(&entry)?;
+        if entry.submitted && previous.as_ref().is_none_or(|old| !waits(old)) {
+            crate::fs::local::replace_file(&path, &bytes, true)?;
+        } else {
+            create(&path, &bytes)?;
+        }
     }
     Ok(key)
 }
@@ -188,7 +201,9 @@ fn waiting(state_dir: &Path, workspace_id: &str, keep: &dyn Fn(&Entry) -> bool) 
             let key = path.file_stem()?.to_str()?.to_owned();
             let entry: Entry = read_small(&path)?;
             if !waits(&entry) {
-                let _ = fs::remove_file(&path);
+                if !entry.submitted {
+                    let _ = fs::remove_file(&path);
+                }
                 return None;
             }
             Some(Entry { key, ..entry })
@@ -270,7 +285,15 @@ pub(super) fn settle(
     run: &mut Run,
     keep: &dyn Fn(&Entry) -> bool,
 ) -> Result<Settled, crate::Error> {
-    let entries = waiting(state_dir, &template.workspace_id, keep);
+    let mut entries = Vec::new();
+    for entry in waiting(state_dir, &template.workspace_id, keep) {
+        if entry.submitted && !super::submission::pending(state_dir, root, template, &entry.key)? {
+            leave(state_dir, &template.workspace_id, &entry.key);
+        } else {
+            entries.push(entry);
+        }
+    }
+    super::submission::BatchRun::selected(state_dir, &template.workspace_id, &entries)?;
     let mut runs = 0u32;
     let mut settled = Vec::new();
     try_together(
@@ -366,7 +389,13 @@ fn try_together(
                 branches: vec![tip],
                 ..template.clone()
             };
-            run(&target, &format!("{request_id}-batch-{runs}"))?
+            let batch = super::submission::BatchRun::waiting(
+                state_dir,
+                &template.workspace_id,
+                &entries,
+                &replayed_map,
+            );
+            run(&target, &format!("{request_id}-batch-{runs}"), &batch)?
         }
         Picked::Conflict {
             commit,
@@ -381,6 +410,9 @@ fn try_together(
             attempts: Vec::new(),
         },
     };
+    if matches!(landed, Landed::LineStopped { .. }) {
+        return Ok(());
+    }
     let one_of_them = matches!(
         landed,
         Landed::CheckFailed { .. } | Landed::NotCombinable { .. } | Landed::NotRebased { .. }
@@ -398,6 +430,10 @@ fn try_together(
             &replayed_map,
             landing,
         );
+    }
+    for entry in entries.iter().filter(|entry| entry.submitted) {
+        let dir = super::submission::directory(state_dir, &template.workspace_id, &entry.key);
+        super::submission::settled(&dir, &landed)?;
     }
     settled.extend(entries.into_iter().map(|entry| (entry, landed.clone())));
     Ok(())
@@ -545,6 +581,7 @@ mod tests {
             session: None,
             commits: Vec::new(),
             queued_ms: 0,
+            submitted: false,
             process: crate::process::identify(child.id()).ok(),
         };
         assert!(entry.process.is_some() && waits(&entry));

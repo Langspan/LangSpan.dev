@@ -13,6 +13,8 @@ use std::{
     time::Duration,
 };
 
+#[path = "land_gate/submission.rs"]
+mod submission;
 mod support;
 use support::{Owned, git};
 

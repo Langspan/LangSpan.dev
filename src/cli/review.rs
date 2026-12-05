@@ -359,6 +359,15 @@ fn record_handoff_cmd(
     let unverified = options.remove("--unverified");
     let concerns_raw = options.remove("--concern");
     let rev = options.remove("--rev");
+    let producer = if options.remove("--submit").is_some() {
+        Some(
+            options
+                .remove("--session")
+                .ok_or("give the reviewed commit's producer with --session ID")?,
+        )
+    } else {
+        None
+    };
     let root = root_dir(options)?;
     no_unused_options(options)?;
 
@@ -404,6 +413,9 @@ fn record_handoff_cmd(
         }
     };
 
+    if producer.is_some() && (rev.is_none() || rev != commit_oid) {
+        return Err("to submit this review, pass the accepted full commit ID with --rev".into());
+    }
     let (handoff, added_concerns, unresolved_concerns) = record_handoff(
         state_dir,
         &repo.common_dir,
@@ -419,7 +431,17 @@ fn record_handoff_cmd(
         },
     )?;
 
+    let receipt = match (producer, &handoff.commit_oid) {
+        (Some(session), Some(oid)) => Some(crate::landing::gate::submit(
+            state_dir,
+            &repo.root,
+            &session,
+            std::slice::from_ref(oid),
+        )?),
+        _ => None,
+    };
     let result = HandoffRecorded {
+        receipt,
         handoff,
         added_concerns,
         unresolved_concerns,

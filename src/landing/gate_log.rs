@@ -110,6 +110,7 @@ pub(super) fn check(
     tree: &crate::integrate::Merged,
     check: &super::Check,
     id: String,
+    batch: &super::submission::BatchRun,
 ) -> Result<
     (
         langspan_core::CheckRecord,
@@ -126,7 +127,10 @@ pub(super) fn check(
         log: Some(log.clone()),
         ..check.clone()
     };
-    let result = super::run_check(state, root, target, tree, &run, id)?;
+    batch.gate(&id, true)?;
+    let checked = super::run_check(state, root, target, tree, &run, id.clone());
+    batch.gate(&id, false)?;
+    let result = checked?;
     if result.0.result != (langspan_core::CheckResult::Passed {}) {
         record_failure(&log, &target.onto)?;
     }

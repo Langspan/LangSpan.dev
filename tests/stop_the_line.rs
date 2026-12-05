@@ -247,6 +247,72 @@ fn text(output: &Output) -> String {
 }
 
 #[test]
+fn a_red_verdict_during_the_supervised_gate_parks_the_same_submission() {
+    let w = World::new();
+    let release = w.base.join("release");
+    let started = w.base.join("started");
+    let config = json!({"version":1,"onto":"trunk","timeout_s":30,"gate":["sh","-c","touch \"$1\"; while test ! -f \"$2\"; do sleep 0.05; done","gate",started,release]});
+    fs::write(w.work().join(".langspan/land.json"), config.to_string()).unwrap();
+    let red = w.commit("policy", "set the gate");
+    git(&w.work(), &["push", "origin", "trunk"]);
+    let oid = w.commit("worker", "ordinary");
+    let (code, reply) = w.json(&["land", &oid, "--submit", "--session", "s1"]);
+    assert_eq!(code, 0, "{reply}");
+    let path = PathBuf::from(reply["receipt"].as_str().unwrap());
+    let read = || serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap();
+    support::wait_until("gate start", Duration::from_secs(20), || started.exists());
+    assert_eq!(w.promotion(&red, "FAILURE").1["line"]["verdict"], "red");
+    fs::write(release, "").unwrap();
+    support::wait_until(
+        "the owner observes the gate verdict",
+        Duration::from_secs(20),
+        || read()["detail"].is_object(),
+    );
+    assert_eq!(w.hub_trunk(), red);
+    assert_eq!(read()["detail"]["result"], "line_stopped");
+    assert!(read()["confirmed_push_ms"].is_null());
+    assert_eq!(w.promotion(&red, "SUCCESS").1["line"]["verdict"], "green");
+    assert_eq!(read()["commit_oid"], w.hub_trunk());
+    assert_eq!(read()["result"], "landed");
+}
+
+#[test]
+fn supervised_red_submission_resumes_its_receipt_after_the_declared_repair_passes() {
+    let w = World::new();
+    let red = w.hub_trunk();
+    assert_eq!(w.promotion(&red, "FAILURE").1["line"]["verdict"], "red");
+    let submit = |oid: &str| {
+        let (code, reply) = w.json(&["land", oid, "--submit", "--session", "s1"]);
+        assert_eq!(code, 0, "{reply}");
+        PathBuf::from(reply["receipt"].as_str().unwrap())
+    };
+    let read =
+        |path: &std::path::Path| serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap();
+    let ordinary = submit(&w.commit("c.txt", "feat: ordinary"));
+    support::wait_until("the supervised red hold", Duration::from_secs(15), || {
+        read(&ordinary)["detail"]["result"] == "line_stopped"
+    });
+    assert_eq!(w.hub_trunk(), red);
+    assert!(read(&ordinary)["gate_start_ms"].is_null());
+    let fix = submit(&w.commit(
+        "repair.txt",
+        &format!("fix: repair\n\nFixes-promotion: {red}"),
+    ));
+    support::wait_until("a confirmed repair", Duration::from_secs(15), || {
+        read(&fix)["result"] == "landed"
+    });
+    let repaired = w.hub_trunk();
+    assert_eq!(read(&fix)["commit_oid"], repaired);
+    assert!(read(&ordinary)["result"].is_null());
+    assert_eq!(
+        w.promotion(&repaired, "SUCCESS").1["line"]["verdict"],
+        "green"
+    );
+    assert_eq!(read(&ordinary)["result"], "landed");
+    assert_eq!(read(&ordinary)["commit_oid"], w.hub_trunk());
+}
+
+#[test]
 fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
     let mut w = World::new();
     let red = w.hub_trunk();

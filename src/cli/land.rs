@@ -475,6 +475,13 @@ pub(crate) fn land_commits(
         None => std::env::current_dir()?,
     };
     let session = options.remove("--session");
+    let submit = options.remove("--submit").is_some();
+    if submit && (options.contains_key("--wait-s") || options.contains_key("--request-id")) {
+        return Err(
+            "--submit uses the producer and commit IDs for retries and waits in the background"
+                .into(),
+        );
+    }
     let wait_s = number(options, "--wait-s", landing::DEFAULT_WAIT_S)?;
     let request_id = options
         .remove("--request-id")
@@ -482,6 +489,18 @@ pub(crate) fn land_commits(
     no_unused_options(options)?;
     let session = session.or_else(|| langspan::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+    if submit {
+        let session = session
+            .as_deref()
+            .ok_or("submit requires the producer's --session ID")?;
+        let receipt = gate::submit(state_dir, &root, session, &commits)?;
+        if json {
+            println!("{}", serde_json::json!({"receipt": receipt}));
+        } else {
+            println!("Landing submission receipt: {}", receipt.display());
+        }
+        return Ok(0);
+    }
     let result = gate::land_commits(
         state_dir,
         &root,

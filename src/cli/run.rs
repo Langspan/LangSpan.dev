@@ -72,6 +72,18 @@ fn setup_command(
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     use std::io::IsTerminal;
+    if let [flag, state, action, workspace, key] = input
+        && flag == "--state-dir"
+        && matches!(action.as_str(), "land-supervise" | "land-resume")
+    {
+        langspan::landing::gate::resume_submission(
+            std::path::Path::new(state),
+            workspace,
+            key,
+            action == "land-supervise",
+        )?;
+        return Ok(Some(0));
+    }
     if std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))

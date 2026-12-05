@@ -2,6 +2,10 @@
 
 Patterns from the owner's corrections, recorded so they don't repeat.
 
+## 5 December 2026
+
+- Submit a reviewed worker change at acceptance. A producer that exits can lose a process-owned queue entry. The [landing handoff tests](../tests/land_gate/submission.rs) interrupt the owner during the gate and after the remote updates its ref, and count the resulting commits.
+
 ## 24 November 2026
 
 - **Check a new identifier format against the validator that will receive it.** The build contract's first lifecycle IDs used `/` separators, which `validate_request_id` rejects. Specify the logical form separately from the encoded wire form, and pin the encoding with golden vectors.

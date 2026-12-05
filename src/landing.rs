@@ -16,13 +16,14 @@ pub mod follow;
 mod turn;
 pub use turn::QueueView;
 use turn::{Held, with_turn};
-pub(crate) use turn::{Run, land_batched};
+use turn::{Run, land_batched};
 pub mod gate;
 mod gate_log;
 mod hold;
 mod line;
 pub mod promote;
 mod quarantine;
+mod submission;
 
 pub(crate) use deferred::queued as queued_landings;
 
@@ -62,7 +63,7 @@ fn push_budget() -> Duration {
 /// Snapshotting a checkout before and after the command.
 const SNAPSHOT_BUDGET: Duration = Duration::from_secs(120);
 /// The longest a check command may run.
-pub const MAX_CHECK_TIMEOUT_S: u64 = 3600;
+const MAX_CHECK_TIMEOUT_S: u64 = 3600;
 /// How long a landing waits for the push turn unless told otherwise.
 pub const DEFAULT_WAIT_S: u64 = 240;
 /// How often a waiting landing asks whether it is its turn.
@@ -485,7 +486,7 @@ fn check_exit(result: &CheckResult) -> u8 {
 }
 
 /// One request to the daemon. A domain error becomes an error here.
-pub fn ask(
+pub(crate) fn ask(
     state_dir: &Path,
     request_id: String,
     command: Command,
@@ -1028,6 +1029,7 @@ pub fn land(
                     turn,
                     ttl_ms,
                     attempts,
+                    &submission::BatchRun::default(),
                 ),
                 Err(error) => Err(error),
             }
@@ -1057,23 +1059,7 @@ fn wait_for_turn(
             waited_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         }))
     };
-    let take = |queue: Option<TurnQueueing>, id: String| {
-        client::call(
-            state_dir,
-            &Request::new(
-                id,
-                Command::TakeTurn {
-                    workspace_id: target.workspace_id.clone(),
-                    onto: target.onto.clone(),
-                    session_id: session_id.map(Into::into),
-                    ttl_ms,
-                    turn_id: None,
-                    queue,
-                },
-            ),
-        )
-        .map(|response| response.outcome)
-    };
+    let take = |queue, id| turn::take(state_dir, target, session_id, ttl_ms, queue, id);
     if wait.is_zero() {
         return Ok(match take(None, step_id(request_id, "turn", &[]))? {
             Outcome::Turn { turn } => Ok(turn),
@@ -1125,7 +1111,7 @@ fn wait_for_turn(
                 std::thread::sleep(WAIT_POLL.min(deadline - Instant::now()));
                 continue;
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         match answer {
             Outcome::Turn { turn } => return Ok(Ok(turn)),
@@ -1166,6 +1152,13 @@ fn wait_for_turn(
                     );
                     return Ok(busy(Unavailable::TimedOut, holder, held_ms, waiting));
                 }
+            }
+            Outcome::TurnUnavailable { .. }
+                if held.is_some_and(|w| w.overflow) && Instant::now() < deadline =>
+            {
+                std::thread::sleep(
+                    WAIT_POLL.min(deadline.saturating_duration_since(Instant::now())),
+                );
             }
             Outcome::TurnUnavailable {
                 holder,
@@ -1248,6 +1241,13 @@ pub fn cancel(
     }
 }
 
+fn record_pushed(state: &Path, id: &str, record: Command) -> Result<Landing, crate::Error> {
+    match ask(state, id.into(), record)?.outcome {
+        Outcome::Landed { landing } => Ok(landing),
+        other => Err(format!("unexpected reply to recording the landing: {other:?}").into()),
+    }
+}
+
 fn record(
     attempts: &mut Vec<LandingAttempt>,
     tip: &str,
@@ -1271,24 +1271,11 @@ fn attempt(
     turn: &Turn,
     ttl_ms: u64,
     attempts: &mut Vec<LandingAttempt>,
+    batch: &submission::BatchRun,
 ) -> Result<Landed, crate::Error> {
     // Still holding the turn, for another `ttl_ms`; refuse to go on without
     // it. The answer's version is the daemon's.
-    let renew = |step: String| -> Result<u16, crate::Error> {
-        ask(
-            state_dir,
-            fresh_id(request_id, "renew", &[&step]),
-            Command::TakeTurn {
-                workspace_id: target.workspace_id.clone(),
-                onto: target.onto.clone(),
-                session_id: turn.session_id.clone(),
-                ttl_ms,
-                turn_id: Some(turn.turn_id.clone()),
-                queue: None,
-            },
-        )
-        .map(|response| response.version)
-    };
+    let renew = |step: String| turn::renew(state_dir, request_id, turn, ttl_ms, &step);
     let mut moved = false;
     for number in 1..=MAX_LANDING_ATTEMPTS {
         renew(format!("{number}-start"))?;
@@ -1325,6 +1312,7 @@ fn attempt(
                     &merged,
                     command,
                     fresh_id(request_id, "check", &[&number.to_string(), &merged.tree]),
+                    batch,
                 )?;
                 if check.result != (CheckResult::Passed {}) {
                     record(attempts, &tip, commit, AttemptResult::CheckFailed {});
@@ -1384,6 +1372,10 @@ fn attempt(
             target.onto
         );
         let mut unfinished_push = None;
+        if let Some(held) = batch.held(state_dir, root, target, &tip)? {
+            return Ok(held);
+        }
+        batch.pushing(&tip, &merged.commit, request_id, &record_landing)?;
         let pushed = match integrate::push(
             root,
             &target.remote,
@@ -1438,15 +1430,9 @@ fn attempt(
             },
         };
         if pushed {
+            batch.confirmed()?;
             record(attempts, &tip, commit, AttemptResult::Landed {});
-            let recorded = ask(state_dir, request_id.into(), record_landing)
-                .map_err(|error| error.to_string())
-                .and_then(|response| match response.outcome {
-                    Outcome::Landed { landing } => Ok(landing),
-                    other => Err(format!(
-                        "unexpected reply to recording the landing: {other:?}"
-                    )),
-                });
+            let recorded = record_pushed(state_dir, request_id, record_landing);
             return Ok(match recorded {
                 Ok(landing) => Landed::Landed {
                     landing,
@@ -1463,7 +1449,7 @@ fn attempt(
                     target_oid: tip,
                     combined: merged,
                     check_id: check.check_id,
-                    error,
+                    error: error.to_string(),
                     verify,
                     attempts: attempts.clone(),
                 },

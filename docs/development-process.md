@@ -105,17 +105,16 @@ that wait for the same push turn
 The operating standard that keeps that benefit and raises throughput is
 [ADR 0060](adr/0060-land-throughput-under-a-fat-gate.md). In short:
 
-1. Push every land-ready tip to `origin` before you call it done.
-2. Queue `langspan land` while another gate may still be running.
+1. Give the reviewer the producer's session and the exact commits. For a separate clone, make the commits fetchable by the lander.
+2. Submit each accepted change in its [review handoff](usage/checks-and-landing.md#landings-in-batches), including while another gate runs.
 3. Prep the next tips during the current gate; leave no idle turn when
    ready tips exist.
 4. Treat PR CI as an early signal; only the land gate admits the
    integration branch.
 5. Promote when green; do not grow a promote batch on purpose.
 
-Producing sessions finish stories and publish tips. A land session absorbs
-them into the queue. Do not GitHub-merge feature tips onto the integration
-or default branch while `langspan land` owns that path.
+The supervisor owns each submission after handoff. Follow its receipt to the
+confirmed integration commit. Promotion owns the default branch update.
 
 ## Definition of Done
 

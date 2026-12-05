@@ -21,6 +21,9 @@ anything, and that is deliberate.
   blocker. The detail goes on the pull request, not in the report.
 - A worker's report is not acceptance, and neither is your summary of it.
   Tell the person which checks ran and what is still unverified.
+- When landing is authorized, have the reviewer submit each accepted worker
+  SHA in its review handoff with `--submit --session PRODUCER` and return the
+  receipt. Start review on completion, including while another gate runs.
 - Ask workers to capture verified lessons in a check, test, type, issue or
   existing guide. Include dated evidence or say why nothing merits keeping.
 - Speak to the person only for a decision, a sign-off or a result. Approving
