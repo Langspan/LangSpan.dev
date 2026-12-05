@@ -15,13 +15,33 @@ import {
   TransportError,
   decodeResponse,
   encodeRequest,
+  isSwarmEvent,
 } from "../src/protocol.ts";
-import type { Request, Transport } from "../src/protocol.ts";
+import type { Event, Request, Transport } from "../src/protocol.ts";
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../fixtures/${name}`, import.meta.url), "utf8").trim();
 
 const version: Request = { version: PROTOCOL_VERSION, request_id: "version-1", command: { op: "version" } };
+
+test("a rebound event identifies the replacement session for attach", () => {
+  const event: Event = JSON.parse(fixture("swarm-member-rebound-event-v10.json"));
+  assert.equal(isSwarmEvent(event, "swarm_member_exited"), false);
+  assert.ok(isSwarmEvent(event, "swarm_member_rebound"));
+  const frame = encodeRequest({
+    version: PROTOCOL_VERSION,
+    request_id: "swarm-rebind-1",
+    command: {
+      op: "swarm_attach",
+      session_id: event.to,
+      swarm_id: event.swarm_id,
+      member: event.member,
+      pane_id: event.pane_id,
+    },
+    capabilities: ["swarms"],
+  });
+  assert.deepEqual(JSON.parse(frame), JSON.parse(fixture("swarm-rebind-request-v10.json")));
+});
 
 test("the client names every capability the coordinator knows, and none not yet built", () => {
   const answer = JSON.parse(fixture("capabilities/answer.json"));

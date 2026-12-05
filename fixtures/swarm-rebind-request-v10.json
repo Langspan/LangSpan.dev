@@ -1,0 +1,1 @@
+{"version":10,"request_id":"swarm-rebind-1","command":{"op":"swarm_attach","session_id":"claude-code.restart","swarm_id":"s3","member":"claude-1","pane_id":"%3"},"capabilities":["swarms"]}

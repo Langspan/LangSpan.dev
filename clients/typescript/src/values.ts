@@ -50,6 +50,38 @@ export type SwarmStep =
 
 export type WaitKind = "permission" | "question" | "not_joined" | "idle";
 
+export type SwarmMemberState = "requested" | "reserved" | "started" | "joined" | "exited";
+export type SwarmExitReason = "server_gone" | "session_ended";
+
+export interface Stamp {
+  at_ms: U64;
+  generation: U64;
+}
+
+export interface SwarmEnd {
+  reason: SwarmExitReason;
+  at: Stamp;
+}
+
+export interface SwarmPane {
+  pane_id: string;
+  pid: number;
+  started: Stamp;
+  started_wall_ms?: U64;
+}
+
+export interface SwarmWait {
+  kind: WaitKind;
+  since: Stamp;
+}
+
+export type SwarmMember = SwarmReservation & {
+  state: SwarmMemberState;
+  exit_reason?: SwarmExitReason;
+  pane?: SwarmPane;
+  waiting?: SwarmWait;
+};
+
 /** A process as the hooks identify it (`sessions.rs`). */
 export interface ProcessIdentity {
   pid: number;

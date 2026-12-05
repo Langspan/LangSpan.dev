@@ -17,6 +17,7 @@ export type Shape = Map<string, WireField>;
 
 const PRIMITIVES: Record<string, string> = {
   String: "string",
+  SessionId: "string",
   bool: "boolean",
   u8: "number",
   u16: "number",
@@ -34,7 +35,8 @@ export function tsType(rust: string): string {
     const inner = tsType(generic[2]!);
     return generic[1] === "Vec" ? `${inner}[]` : inner;
   }
-  return PRIMITIVES[rust.trim()] ?? rust.trim();
+  const name = rust.trim().replace(/^crate::/, "");
+  return PRIMITIVES[name] ?? name;
 }
 
 /**
