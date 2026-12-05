@@ -245,17 +245,18 @@ fn spawn_wake(
     }
     let dir = worktree(start, state_dir)
         .ok_or_else(|| failed(start, WakeFailure::WorktreeFailed, None, None))?;
-    let mut command = std::process::Command::new(&path);
-    command
-        .arg("-p")
-        .arg(prompt(&start.due.message_id, &start.wake_id))
-        .current_dir(&dir)
-        .env(crate::hosts::wake::WAKE_ID_ENV, &start.wake_id)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    crate::process::group::spawn(&mut command)
-        .map_err(|e| failed(start, WakeFailure::SpawnFailed, e.raw_os_error(), None))
+    crate::process::group::GroupCommand::configured(&path, |command| {
+        command
+            .arg("-p")
+            .arg(prompt(&start.due.message_id, &start.wake_id))
+            .current_dir(&dir)
+            .env(crate::hosts::wake::WAKE_ID_ENV, &start.wake_id)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+    })
+    .spawn()
+    .map_err(|e| failed(start, WakeFailure::SpawnFailed, e.raw_os_error(), None))
 }
 
 fn run(
