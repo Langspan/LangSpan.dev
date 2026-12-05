@@ -49,7 +49,6 @@ pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
     if cfg!(windows) {
         return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
     }
-    let vendor = Vendor::ClaudeCode;
     let cwd = std::env::current_dir()?.canonicalize()?;
     let deadline = Instant::now() + Duration::from_secs(3);
     let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
@@ -61,23 +60,46 @@ pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
         .as_ref()
         .filter(|git| git.common_dir.ends_with(".git"))
         .and_then(|git| git.common_dir.parent());
-    let project = cwd
-        .ancestors()
-        .take_while(|dir| git.as_ref().is_none_or(|git| dir.starts_with(&git.root)))
-        .chain(main)
-        .find_map(|dir| hook::install_at(vendor, state, dir));
-    let config = match project {
-        Some((_, registration)) => Config::new(
-            state.into(),
-            registration.workspace_id,
-            registration.root,
-            vendor,
-        ),
-        None => Config {
-            user_level: true,
-            ..Config::new(state.into(), "", PathBuf::new(), vendor)
-        },
+    let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
+    let resolve = |config: Config| {
+        hook::resolve_workspace(&config, Some(cwd_text), deadline)
+            .map_err(|reply| crate::Error::from(reply.detail))
     };
-    let cwd = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
-    hook::resolve_workspace(&config, Some(cwd), deadline).map_err(|reply| reply.detail.into())
+    let project = |vendor: Vendor| {
+        let main_only = vendor.worktree_hooks() == crate::install::WorktreeHooks::MainOnly
+            && git
+                .as_ref()
+                .zip(main)
+                .is_some_and(|(git, main)| git.root != main);
+        cwd.ancestors()
+            .take_while(|dir| {
+                !main_only && git.as_ref().is_none_or(|git| dir.starts_with(&git.root))
+            })
+            .chain(main)
+            .find_map(|dir| hook::install_at(vendor, state, dir))
+            .map(|(_, reg)| {
+                resolve(Config::new(
+                    state.into(),
+                    reg.workspace_id,
+                    reg.root,
+                    vendor,
+                ))
+            })
+            .transpose()
+    };
+    match (project(Vendor::ClaudeCode)?, project(Vendor::Codex)?) {
+        (Some(claude), Some(codex))
+            if claude.workspace_id != codex.workspace_id || claude.root != codex.root =>
+        {
+            Err(format!(
+                "Claude Code uses workspace {} at {}, and Codex uses {} at {}. Configure both project hooks for the same workspace before starting a swarm.",
+                claude.workspace_id, claude.root.display(), codex.workspace_id, codex.root.display()
+            ).into())
+        }
+        (Some(config), _) | (None, Some(config)) => Ok(config),
+        (None, None) => resolve(Config {
+            user_level: true,
+            ..Config::new(state.into(), "", PathBuf::new(), Vendor::ClaudeCode)
+        }),
+    }
 }

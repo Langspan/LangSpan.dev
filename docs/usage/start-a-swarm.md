@@ -38,6 +38,11 @@ From the command line, run:
 langspan swarm start --lead claude-code --with claude-code
 ```
 
+The launcher uses the workspace of the Claude Code or Codex project hooks
+that run in this checkout. In a linked worktree, the inherited hook resolves
+the worktree's own workspace. If both hosts apply, their workspace IDs and
+roots must agree. A conflict names both registrations before any pane opens.
+
 One live swarm is allowed per workspace. Starting a second swarm in the same
 workspace refuses and names `langspan swarm stop`. Starting a swarm from inside
 an existing swarm (`LANGSPAN_SWARM` set) is also refused.

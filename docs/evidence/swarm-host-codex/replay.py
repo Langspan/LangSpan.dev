@@ -30,6 +30,8 @@ def member():
             for hook in group["hooks"]:
                 output = subprocess.run(hook["command"], shell=True, input=json.dumps(body),
                                         text=True, capture_output=True, check=True, timeout=6)
+                if event == "SessionStart":
+                    (root / "start-reply").write_text(output.stdout)
                 if event == "PermissionRequest" and output.stdout.strip() not in ("", "{}"):
                     raise ValueError("The observer must leave the host's approval decision to the owner")
     print("Would you like to run the following command?", flush=True)
@@ -66,8 +68,7 @@ class Wait(unittest.TestCase):
         cls.addClassCleanup(daemon.wait, 5)
         cls.addClassCleanup(daemon.terminate)
         assert until(lambda: run(BINARY, "status", check=False).returncode == 0)
-        for host in ["codex", "claude-code"]:
-            run(BINARY, "hooks", "install", host, "--workspace", "replay", "--root", root, "--apply")
+        run(BINARY, "hooks", "install", "codex", "--workspace", "replay", "--root", root, "--apply")
         start = run(BINARY, "swarm", "start", "--lead", "codex", "--json")
         launch = json.loads(start.stdout)
         cls.control = launch["control_pane"]
@@ -79,21 +80,30 @@ class Wait(unittest.TestCase):
 
         cls.tmux = staticmethod(tmux)
         cls.addClassCleanup(tmux, "kill-server")
+        cls.launch = launch
+        cls.root = root
         tmux("resize-window", "-t", cls.window, "-x", "180", "-y", "55")
         assert until(lambda: "Would you like" in tmux("capture-pane", "-pt", cls.target))
         def joined():
             events = json.loads(run(BINARY, "events", "--json").stdout)["outcome"]["events"]
             return any(row["event"].get("to") == "codex.replay"
                        and row["event"]["type"] == "swarm_member_rebound" for row in events)
-        assert until(joined), "The signal must come from a joined Codex pane"
-        assert until(lambda: "codex-1" in tmux("capture-pane", "-pt", cls.control))
+        cls.joined = staticmethod(joined)
+
+    def test_codex_project_joins_in_its_registered_workspace_and_receives_the_brief(self):
+        self.assertEqual(self.launch["workspace_id"], "replay")
+        self.assertTrue(until(self.joined), "The installed Codex hook must join its reservation")
+        context = json.loads((self.root / "start-reply").read_text())["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(f'LangSpan swarm {self.launch["swarm_id"]}. You are codex-1', context)
 
     def test_control_shows_codex_permission(self):
+        self.assertTrue(until(self.joined))
         self.assertTrue(until(lambda: "codex-1 is waiting on you: permission prompt"
                               in self.tmux("capture-pane", "-pt", self.control)),
                         self.tmux("capture-pane", "-pt", self.control))
 
     def test_w_focuses_codex_permission(self):
+        self.assertTrue(until(self.joined))
         until(lambda: "codex-1 is waiting on you: permission prompt"
               in self.tmux("capture-pane", "-pt", self.control))
         self.tmux("select-pane", "-t", self.control)
