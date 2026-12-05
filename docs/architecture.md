@@ -63,7 +63,7 @@ its old path as a re-export in the compatibility block at the end of
 
 | Layer | Namespace | Holds |
 | --- | --- | --- |
-| utility | `text` | text helpers, redaction and `source_tokens`, which classifies paths and splits source bytes into per-line or flat tokens for ownership and the graph index using only the standard library |
+| utility | `text` | text helpers, redaction, source tokens and signature arity |
 | | `ids` | ids, `sha256`, `registration` |
 | | `time` | `clock`, `local_day`, `zone` |
 | | `protocol` | the wire protocol and page budgets |
@@ -85,6 +85,12 @@ its old path as a re-export in the compatibility block at the end of
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
 | | `cli` | the CLI, `demo`, `skill` |
+
+`text::source_tokens` classifies paths and splits source bytes into per-line or
+flat tokens for ownership and the graph index using only the standard library.
+`text::signature::arity` takes a language and signature and returns optional
+argument counts for index notices and combined-check findings. It uses the
+`langspan-graph` parser and the `Arity` type and count limit from `langspan-core`.
 
 The edges allowed within a layer are: `regions` to `text` and `ids`;
 `hosts` to `regions`; `git`, `ipc`, `shell` and `install` to `fs`; `shell`,
