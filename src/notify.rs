@@ -9,12 +9,12 @@
 //! reaches the model, nothing is held or refused, nothing is recorded as an
 //! event, and no network call is made. Off unless the owner switches it on.
 
+use crate::process::bounded::{self, BoundedOutput, Capture, Environment, RunError};
 use langspan_core::{CheckResult, Event, Message, Recipient, RefusalKind, State};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     ffi::OsStr,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -220,48 +220,48 @@ impl Failure {
 
 /// Run the notifier once, killing its process group at `DEADLINE`.
 pub fn show(program: &Path, args: &[String]) -> Result<(), (Failure, String)> {
-    let started = Instant::now();
-    let (mut child, group) = loop {
-        let spawned = crate::process::group::spawn(
-            Command::new(program)
-                .args(args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null()),
-        );
-        match spawned {
-            Ok(child) => break child,
-            // A file just written can be busy for a moment (another
-            // process's fork still holds it open).
-            Err(error)
-                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
-                    && started.elapsed() < DEADLINE =>
-            {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(error) => return Err((Failure::Failed, format!("cannot start: {error}"))),
+    let deadline = Instant::now() + DEADLINE;
+    let result = retry_busy(deadline, || {
+        bounded::run_program(
+            program,
+            args,
+            Environment::default(),
+            deadline,
+            Capture::Prefix(0),
+            Capture::Prefix(0),
+        )
+    });
+    match result {
+        Ok(BoundedOutput::Exited { status, .. }) if status.success() => Ok(()),
+        Ok(BoundedOutput::Exited { status, .. }) => {
+            Err((Failure::Failed, format!("exited with {status}")))
         }
-    };
+        Ok(BoundedOutput::TimedOut { .. }) => Err((
+            Failure::TimedOut,
+            format!("killed after {} ms", DEADLINE.as_millis()),
+        )),
+        Err(RunError::Spawn(error)) => Err((Failure::Failed, format!("cannot start: {error}"))),
+        Err(error) => Err((Failure::Failed, std::io::Error::from(error).to_string())),
+    }
+}
+
+fn retry_busy<T>(
+    deadline: Instant,
+    mut attempt: impl FnMut() -> Result<T, RunError>,
+) -> Result<T, RunError> {
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => return Err((Failure::Failed, format!("exited with {status}"))),
-            Ok(None) if started.elapsed() >= DEADLINE => {
-                let _ = group.kill();
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err((
-                    Failure::TimedOut,
-                    format!("killed after {} ms", DEADLINE.as_millis()),
-                ));
+        match attempt() {
+            Err(RunError::Spawn(error))
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < deadline =>
+            {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                std::thread::sleep(Duration::from_millis(20).min(remaining));
+                if Instant::now() >= deadline {
+                    return Err(RunError::Spawn(error));
+                }
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(error) => {
-                let _ = group.kill();
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err((Failure::Failed, error.to_string()));
-            }
+            result => return result,
         }
     }
 }
@@ -618,6 +618,30 @@ pub fn configure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_notifier_retries_and_a_nonzero_exit_is_reported() {
+        let mut calls = 0;
+        let result = retry_busy(Instant::now() + DEADLINE, || {
+            calls += 1;
+            if calls == 1 {
+                Err(RunError::Spawn(
+                    std::io::ErrorKind::ExecutableFileBusy.into(),
+                ))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_ok());
+        assert_eq!(calls, 2);
+        #[cfg(unix)]
+        {
+            let (failure, why) =
+                show(Path::new("/bin/sh"), &["-c".into(), "exit 7".into()]).unwrap_err();
+            assert_eq!(failure, Failure::Failed);
+            assert!(why.contains("7"), "{why}");
+        }
+    }
 
     fn settings() -> Settings {
         Settings {

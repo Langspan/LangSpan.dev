@@ -12,7 +12,6 @@ process	src/integrate.rs	1
 process	src/landing/follow.rs	1
 process	src/landing/quarantine.rs	1
 process	src/landing/submission.rs	1
-process	src/notify.rs	1
 process	src/ownership/commit_mine.rs	1
 process	src/service.rs	1
 process	src/tmux.rs	4
@@ -39,7 +38,7 @@ sleep	src/landing.rs	3
 sleep	src/mcp.rs	1
 sleep	src/mcp/channel.rs	1
 sleep	src/mcp/subscribe.rs	1
-sleep	src/notify.rs	2
+sleep	src/notify.rs	1
 sleep	src/ownership/commit_mine.rs	1
 sleep	src/refactor/recipe.rs	1
 sleep	src/service.rs	1
