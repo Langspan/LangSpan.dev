@@ -727,6 +727,91 @@ class Namespaces(unittest.TestCase):
                 self.ws.check()
 
 
+class RestrictedApis(unittest.TestCase):
+    table = "scripts/ratchets/restricted-apis.tsv"
+
+    def check_api(self, api, call, abstraction, fix):
+        ws = Workspace(self)
+        path = "crates/core/src/new.rs"
+        source = f"fn run() {{\n    {call};\n}}\n"
+        for module in ("process", "graph", "hermes"):
+            ws.write(f"src/{module}.rs", "")
+        ws.write(abstraction, source)
+        ws.write(path, source)
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1)
+        self.assertIn(f"{path}:2", failures[0])
+        self.assertIn(fix, failures[0])
+        ws.write(self.table, f"{api}\t{path}\t1\n")
+        self.assertEqual(ws.check(), ([], []))
+        ws.write(path, "")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1)
+        self.assertIn(f"{self.table}:1", failures[0])
+        self.assertIn(path, failures[0])
+        self.assertIn("0", failures[0])
+        ws.remove(path)
+        self.assertEqual(ws.check()[0], failures)
+        ws.write(self.table, "")
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_git(self):
+        self.check_api("git", 'std::process::Command::new(\n        /* program */ r#"git"#,\n    )',
+                       "src/git.rs", "crate::git")
+
+    def test_process(self):
+        self.check_api("process", 'Command::new("git-lfs")',
+                       "src/process/bounded.rs", "crate::process::bounded")
+
+    def test_sql(self):
+        for call, owner in [('db.prepare(sql)', "src/graph/query.rs"),
+                            ('db.execute(sql, params![x, y])', "src/store.rs"),
+                            ('rusqlite::Connection::open(path)', "src/hermes/state.rs")]:
+            with self.subTest(call=call):
+                self.check_api("sql", call, owner, "crate::store")
+
+    def test_sleep(self):
+        for call in ["std::thread::sleep(delay)", "tokio::time::sleep(delay).await"]:
+            with self.subTest(call=call):
+                self.check_api("sleep", call, "src/process/bounded.rs", "caller-owned deadline")
+
+    def test_test_code_strings_comments_and_store_operations_do_not_count(self):
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn run() {\n    let s = r#"Command::new("git") db.prepare(sql)"#;\n'
+                 '    /* tokio::time::sleep(delay) */\n    store.execute(id, cmd, prepared, now);\n}\n'
+                 '#[cfg(test)]\nmod tests { fn check() { Command::new("sh"); } }\n')
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_test_modules_with_child_files_or_a_path_attribute_are_excluded(self):
+        ws = Workspace(self)
+        ws.write("src/a.rs", '#[cfg(test)]\nmod tests { mod child; }\n'
+                 '#[cfg(test)]\n#[path = "elsewhere.rs"]\nmod separate;\n')
+        for path in ("src/a/tests/child.rs", "src/elsewhere.rs"):
+            ws.write(path, 'fn helper() { Command::new("git"); }\n')
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_imported_names_still_identify_the_api(self):
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'use std::process::Command as Process;\n'
+                 'use tokio::time::sleep as pause;\n'
+                 'fn run() { Process::new("git"); pause(delay); }\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(any("crate::git" in msg for msg in failures))
+        self.assertTrue(any("caller-owned deadline" in msg for msg in failures))
+
+    def test_a_nested_test_module_does_not_exempt_a_production_sibling(self):
+        ws = Workspace(self)
+        root = "crates/core/src"
+        ws.write(f"{root}/lib.rs", "mod helpers;\nmod inner {\n#[cfg(test)]\nmod helpers { mod child; }\n}\n")
+        ws.write(f"{root}/helpers.rs", "mod child;\n")
+        for path in ("inner/helpers/child.rs", "helpers/child.rs"):
+            ws.write(f"{root}/{path}", 'fn helper() { Command::new("git"); }\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1)
+        self.assertIn(f"{root}/helpers/child.rs:1", failures[0])
+
+
 class StringErrors(unittest.TestCase):
     SOURCE = (
         "fn one() -> Result<(), String> { Ok(()) }\n"
