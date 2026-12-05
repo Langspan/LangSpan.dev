@@ -5,6 +5,7 @@ pub(crate) mod bounded;
 pub(crate) mod demo_daemon;
 pub(crate) mod group;
 pub(crate) mod replay;
+pub(crate) mod terminal;
 
 #[cfg(target_os = "linux")]
 mod linux {

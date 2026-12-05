@@ -2,7 +2,6 @@
 use super::{UserHome, brand};
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::Path;
-use std::process::Command;
 
 /// Ask a yes-or-no question; only "y" or "yes" on a line of its own is yes.
 fn confirm(question: &str) -> Result<bool, crate::Error> {
@@ -39,29 +38,5 @@ pub(super) fn offer_dashboard(home: &UserHome, state: &Path) -> Result<(), crate
     if !confirm("Open the local dashboard now? [y/N] ")? {
         return Ok(());
     }
-    // Replace the wizard so the dashboard owns this terminal and Ctrl-C.
-    let mut command = Command::new(std::env::current_exe()?);
-    command
-        .arg("--state-dir")
-        .arg(state)
-        .args(["dashboard", "--open"]);
-    if home.explicit() {
-        command
-            .env("HOME", &home.home)
-            .env_remove("CLAUDE_CONFIG_DIR");
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        Err(command.exec().into())
-    }
-    #[cfg(not(unix))]
-    {
-        let status = command.status()?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("The dashboard exited with {status}.").into())
-        }
-    }
+    crate::process::terminal::open_dashboard(state, home.explicit().then_some(home.home.as_path()))
 }

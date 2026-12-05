@@ -25,7 +25,7 @@ Short commands move to `process::bounded` with a caller-owned deadline and bound
 | `src/landing/follow.rs` | 1 lifecycle | The promotion follower owns its detached run, lock, stop and log after the submitting process exits. Coordinate with the delivery owner. |
 | `src/landing/submission.rs` | 1 lifecycle | The landing supervisor owns the detached resume child, cancellation and recovery under the receipt and owner lock. Coordinate with the delivery owner. |
 | `src/cli/live.rs` | 1 interactive | The terminal adapter transfers the restored Live terminal to start, setup or dashboard and preserves the destination's exit status. |
-| `src/cli/setup/dashboard_offer.rs` | 1 interactive | The terminal adapter transfers the wizard's terminal and Ctrl-C to the dashboard. |
+| `src/cli/setup/dashboard_offer.rs` | 1 interactive | Migrated. After confirmation, setup passes the state directory and optional explicit home to `process::terminal::open_dashboard`. This standard-library adapter hands the terminal and Ctrl-C to the dashboard on Unix and waits for its exit on other platforms. |
 | `src/tmux.rs` | 4 named exceptions | Name the tmux adapter for the session probe, version probe, private server creation and socket-targeted command builder. These control clients already run through bounded `run_tmux`. Keep the server and panes alive after the client exits. |
 | `src/tmux/handoff.rs` | 1 interactive | Done in 9de69b2a: the tmux adapter owns interactive attach as its own operation, keeping the owner's terminal, environment cleanup and `exec` semantics without a deadline. Name it as a process exception. |
 
