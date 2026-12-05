@@ -16,9 +16,9 @@
 mod interruption;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
+mod support;
 #[path = "swarm_launch/workspace.rs"]
 mod workspace;
-mod support;
 
 use langspan::{
     protocol::Request,

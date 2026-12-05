@@ -167,7 +167,8 @@ class Wait(unittest.TestCase):
         run = self.run_cli
         run("git", "init", "-q", "-b", "main", cwd=other)
         run(BINARY, "hooks", "install", "claude-code", "--workspace", "claude-project", "--root", other, "--apply")
-        run(BINARY, "install", "--hosts", "codex", "--home", self.root.parent / "home", "--apply")
+        run(BINARY, "install", "--hosts", "codex", "--home", self.root.parent / "home",
+            "--state-dir", self.root.parent / "state", "--apply")
         launch = json.loads(run(BINARY, "swarm", "start", "--lead", "codex", "--json", cwd=other).stdout)
         self.addCleanup(run, BINARY, "swarm", "stop", "--json", cwd=other)
         self.assertEqual(launch["workspace_id"], "claude-project")
