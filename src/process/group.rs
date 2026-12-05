@@ -12,6 +12,12 @@ use std::{
 pub(crate) struct GroupCommand(pub(super) Command);
 
 impl GroupCommand {
+    pub(crate) fn configured(program: &Path, configure: impl FnOnce(&mut Command)) -> Self {
+        let mut command = Command::new(program);
+        configure(&mut command);
+        Self(command)
+    }
+
     pub(crate) fn prepare(
         program: &Path,
         configure: impl FnOnce(&mut Command) -> Result<(), crate::Error>,

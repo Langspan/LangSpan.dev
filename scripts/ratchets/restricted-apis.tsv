@@ -1,4 +1,3 @@
-process	src/auto_check.rs	1
 process	src/autostart.rs	1
 process	src/cli/live.rs	1
 process	src/daemon/wake_worker.rs	1

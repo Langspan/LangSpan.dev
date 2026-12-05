@@ -35,7 +35,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
     path::Path,
-    process::{Command as Process, Stdio},
+    process::Stdio,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -1070,15 +1070,17 @@ fn run_command(
         .map_err(|e| format!("cannot create a pipe for the check's output: {e}"))?;
     let started = Instant::now();
     let deadline = started + limit;
-    let (mut child, group) = crate::process::group::spawn(
-        Process::new(program)
-            .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(writer)
-            .stderr(error_writer),
-    )
-    .map_err(|e| format!("cannot start {program:?}: {e}"))?;
+    let (mut child, group) =
+        crate::process::group::GroupCommand::configured(Path::new(program), |command| {
+            command
+                .args(args)
+                .current_dir(dir)
+                .stdin(Stdio::null())
+                .stdout(writer)
+                .stderr(error_writer);
+        })
+        .spawn()
+        .map_err(|e| format!("cannot start {program:?}: {e}"))?;
     let set_slot = |held| *slot.lock().unwrap_or_else(|e| e.into_inner()) = held;
     // Held until the group's last kill, so `Runs::cancel_all` can kill it
     // while this thread is held elsewhere.
@@ -1287,7 +1289,11 @@ mod tests {
     fn cancel_all_kills_the_group_of_a_run_that_does_not_end_in_time() {
         use std::os::unix::process::ExitStatusExt;
         let (mut sleeper, group) =
-            crate::process::group::spawn(Process::new("sleep").arg("30")).unwrap();
+            crate::process::group::GroupCommand::configured(Path::new("sleep"), |command| {
+                command.arg("30");
+            })
+            .spawn()
+            .unwrap();
         let runs = Runs::default();
         // A cancel flag nobody reads, as when the worker is held in a snapshot.
         let entered = runs.enter(1, Arc::default());
