@@ -174,3 +174,6 @@
 {"at_ms":60407,"command":{"op":"observe_session_liveness","session_id":"bob","process":{"pid":4,"start_token":"old"},"status":"alive"}}
 # The daemon verified process exit and PID reuse, evidence unavailable to a wire command.
 {"event":{"type":"session_resumed","exited":{"pid":4,"start_token":"old"},"liveness":{"session_id":"bob","process":{"pid":4,"start_token":"new"},"status":"alive","observed_at_ms":60408,"generation":2}}}
+{"at_ms":60409,"command":{"op":"swarm_start","swarm_id":"s2","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm2","lead":true}]}}
+{"at_ms":60410,"command":{"op":"observe_swarm","swarm_id":"s2","step":{"step":"opened","terminal":{"socket_path":"/tmp/tmux-501/demo","control_pane":"%0","window_id":"@3","target":{"kind":"enclosing","session_id":"$2"}}}}}
+{"at_ms":60411,"command":{"op":"observe_swarm","swarm_id":"s2","step":{"step":"server_gone"}}}

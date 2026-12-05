@@ -606,6 +606,15 @@ class Namespaces(unittest.TestCase):
         self.namespaces("namespace\ta\tutility", "namespace\tb\tutility", "allow\ta\tb")
         self.assertEqual(self.ws.check(), ([], []))
 
+    def test_swarm_cli_cannot_bypass_the_application(self):
+        self.ws.write("src/cli/mod.rs", "mod swarm;\n")
+        self.ws.write("src/cli/swarm.rs", "use langspan::tmux::Tmux;\n")
+        self.assertIn("src/cli/swarm.rs: request terminal handoff through swarm", self.failures())
+
+    def test_swarm_application_cannot_exec_the_terminal_itself(self):
+        self.ws.write("src/swarm.rs", "fn attach(mut cmd: Command) { cmd.exec(); }\n")
+        self.assertIn("src/swarm.rs: move interactive exec to the tmux adapter", self.failures())
+
     def test_an_import_outside_an_only_list_fails(self):
         self.namespaces("namespace\ta\t-", "namespace\tb\t-", "namespace\tc\t-", "only\tb\tc")
         self.ws.write("src/lib.rs", "mod a;\nmod b;\nmod c;\n")

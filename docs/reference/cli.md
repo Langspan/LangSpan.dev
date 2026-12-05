@@ -21,7 +21,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
-| `--request-id ID` | Required by every command that changes state, except `swarm start` and `swarm stop`, which supply their own. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
+| `--request-id ID` | Required by every command that changes state, except `swarm start`, `swarm attach` and `swarm stop`, which supply their own. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
 | Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall`, `land` and `refactor`, show the change and write it only with `--apply`. |
 
 ## Environment variables
@@ -66,6 +66,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | Command | What it does |
 | --- | --- |
 | `langspan swarm start --lead HOST [--with HOST,...]` | Starts a lead and up to three other agents in tmux. Use `claude-code` for each harness. With `--json`, prints the pane details and leaves the swarm running. |
+| `langspan swarm attach [SWARM]` | Returns to the running swarm in this checkout. |
 | `langspan swarm stop` | Stops this workspace's swarm and reports panes left open. |
 | `langspan swarm view [SWARM]` | Opens the terminal interface on Swarm. Give a swarm ID to see its members. |
 | `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |

@@ -451,6 +451,14 @@ pub enum Event {
         members: Vec<crate::SwarmReservation>,
         at: crate::Stamp,
     },
+    SwarmOpened {
+        swarm_id: String,
+        terminal: crate::SwarmTerminal,
+    },
+    SwarmEnded {
+        swarm_id: String,
+        end: crate::SwarmEnd,
+    },
     SwarmMemberStarted {
         swarm_id: String,
         member: String,
@@ -461,6 +469,8 @@ pub enum Event {
         session_id: String,
     },
     SwarmMemberExited {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<crate::SwarmExitReason>,
         swarm_id: String,
         member: String,
     },

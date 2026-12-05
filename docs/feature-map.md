@@ -297,7 +297,7 @@ Start agents together on one task, track their tasks and keep work moving while 
 `start-a-swarm`: Start a lead and up to three other Claude Code agents in tmux panes in this workspace, watch them and stop them.
 
 - **Status:** on trunk ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** Start a swarm on the Overview or press `n`, `langspan swarm start --lead claude-code [--with ...]`, `langspan swarm stop`, `langspan swarm view`, Swarm (`9`): `w` focuses the waiting agent
+- **Where you meet it:** Start a swarm on the Overview or press `n`, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, `langspan swarm stop`, `langspan swarm view`, Swarm (`9`): `w` focuses the waiting agent
 - **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/live/swarm.rs`, `crates/langspan-core/src/swarm.rs`
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
 - **Tests:** `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`

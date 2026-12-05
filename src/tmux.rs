@@ -2,9 +2,10 @@
 //! tmux pane adapter for swarm runs (ADR 0063).
 //!
 //! Unix only: native Windows does not provide tmux (ADR 0055). Every tmux
-//! invocation passes argv directly without a shell, runs through the
-//! repository's bounded process runner (`crate::process::bounded::run`), and
-//! caps captured stdout and stderr at [`OUTPUT_LIMIT`] bytes.
+//! invocation passes argv directly without a shell.
+
+mod handoff;
+pub(crate) use handoff::Visit;
 
 use crate::process::bounded::{self, BoundedOutput, Capture};
 use std::{
@@ -989,20 +990,47 @@ fn parse_created_pane(cmd_name: &str, output: &str) -> Result<CreatedPane, TmuxE
 }
 
 fn run_tmux(command: &mut Command, name: &str, timeout: Duration) -> Result<String, TmuxError> {
-    let limit = Capture::Prefix(OUTPUT_LIMIT);
+    tmux_output(command, name, timeout, Capture::Prefix(OUTPUT_LIMIT))
+}
+
+fn inspect_tmux(command: &mut Command, name: &str, timeout: Duration) -> Result<String, TmuxError> {
+    tmux_output(command, name, timeout, Capture::Complete(OUTPUT_LIMIT))
+}
+
+fn tmux_output(
+    command: &mut Command,
+    name: &str,
+    timeout: Duration,
+    limit: Capture,
+) -> Result<String, TmuxError> {
+    let decode = |bytes: Vec<u8>| match limit {
+        Capture::Complete(_) => String::from_utf8(bytes).map_err(|_| TmuxError::InvalidOutput {
+            command: name.into(),
+            output: "non-UTF-8 response".into(),
+        }),
+        _ => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+    };
     match bounded::run(command, Instant::now() + timeout, limit, limit).map_err(io::Error::from) {
         Ok(BoundedOutput::Exited {
             status,
             stdout,
             stderr,
         }) => {
+            if name == "has-session"
+                && (!stdout.is_empty() || status.success() && !stderr.is_empty())
+            {
+                return Err(TmuxError::InvalidOutput {
+                    command: name.into(),
+                    output: format!("stdout {:?}, stderr {:?}", decode(stdout)?, decode(stderr)?),
+                });
+            }
             if status.success() {
-                Ok(String::from_utf8_lossy(&stdout).into_owned())
+                decode(stdout)
             } else {
                 Err(TmuxError::CommandFailed {
                     command: name.into(),
                     code: status.code(),
-                    stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
+                    stderr: decode(stderr)?.trim().to_owned(),
                 })
             }
         }

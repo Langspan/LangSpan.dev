@@ -80,9 +80,8 @@ def exercise(base, inside):
         see("Your settings")
         key("Enter")
         see("go to who's waiting")
-        launch_file = next(state.glob("swarm/*/launch.json"))
-        launch = json.loads(launch_file.read_text())
-        assert bool(launch["tmux"]) == inside
+        launch = next(e["terminal"] for e in events() if e["type"] == "swarm_opened")
+        assert (launch["target"]["kind"] == "enclosing") == inside
         server = "owner" if inside else next(p.name for p in sockets.glob("tmux-*/langspan-*"))
         panes = tmux(server, "list-panes", "-t", launch["window_id"], "-F", "#{pane_id}").splitlines()
         assert len(panes) == 3

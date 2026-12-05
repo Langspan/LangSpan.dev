@@ -90,6 +90,22 @@ or `verified` (with evidence), or release it back to `open`. Only the lead can
 mark a `verified` task `done` or reopen a task. See the
 [task commands](../reference/cli.md#swarms-and-their-tasks) for each transition.
 
+## Return to a swarm
+
+Close the outer terminal to detach. From the same checkout, open `langspan`
+and press Enter on **Return to swarm**, or run `langspan swarm attach`.
+Add the swarm ID to check that you are returning to the run you intended.
+
+The agents keep their panes and tasks across a detach or coordinator restart.
+For a private server, your terminal joins the recorded session. In the owner's
+tmux, LangSpan selects the recorded window. From another server or outside
+tmux, it prints the socket and command to reach the owner's session.
+
+If tmux confirms the session is gone, LangSpan records the member exits and
+ends that swarm with reason `server_gone`. If inspection fails, retry after
+tmux responds. An older swarm without a recorded location can be reached
+through its original tmux session.
+
 ## Stop the swarm
 
 To stop a running swarm and end its agent panes, press `X` and then `y` in the

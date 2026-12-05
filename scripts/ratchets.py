@@ -573,6 +573,11 @@ class Workspace:
             with open(os.path.join(self.root, path), encoding="utf-8") as fh:
                 text = strip(fh.read())
             module = _module_path(path)
+            if module and module[0] == "swarm" and re.search(r"\.\s*exec\s*\(", text):
+                failures.append(f"{path}: move interactive exec to the tmux adapter")
+            if path in ("src/cli/swarm.rs", "src/cli/setup/native.rs", "src/cli/live/swarm.rs"):
+                if any(p[0] == "tmux" for p in named_paths(text, module, (), ("crate", "langspan"))):
+                    failures.append(f"{path}: request terminal handoff through swarm")
             if module == ["main"]:
                 paths = named_paths(text, None, (), ("crate", "langspan"))
             else:

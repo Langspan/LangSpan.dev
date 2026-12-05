@@ -17,7 +17,11 @@ pub mod setup;
 
 pub use review::run as review;
 
+use crate::hook::{self, Config};
+use crate::install::Vendor;
 use langspan_core::{Command, Outcome};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub fn ask(
     state_dir: &std::path::Path,
@@ -37,4 +41,43 @@ fn allow_partial_terminal_input() -> std::io::Result<()> {
     mode.special_codes[SpecialCodeIndex::VMIN] = 0;
     mode.special_codes[SpecialCodeIndex::VTIME] = 0;
     Ok(tcsetattr(&input, OptionalActions::Now, &mode)?)
+}
+
+/// Select the project or user hook that will run when the agents start.
+/// Its resolver owns the workspace ID, including for linked worktrees.
+pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
+    if cfg!(windows) {
+        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
+    }
+    let vendor = Vendor::ClaudeCode;
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
+        Some(crate::git::identity(&cwd, deadline)?)
+    } else {
+        None
+    };
+    let main = git
+        .as_ref()
+        .filter(|git| git.common_dir.ends_with(".git"))
+        .and_then(|git| git.common_dir.parent());
+    let project = cwd
+        .ancestors()
+        .take_while(|dir| git.as_ref().is_none_or(|git| dir.starts_with(&git.root)))
+        .chain(main)
+        .find_map(|dir| hook::install_at(vendor, state, dir));
+    let config = match project {
+        Some((_, registration)) => Config::new(
+            state.into(),
+            registration.workspace_id,
+            registration.root,
+            vendor,
+        ),
+        None => Config {
+            user_level: true,
+            ..Config::new(state.into(), "", PathBuf::new(), vendor)
+        },
+    };
+    let cwd = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
+    hook::resolve_workspace(&config, Some(cwd), deadline).map_err(|reply| reply.detail.into())
 }

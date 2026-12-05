@@ -325,6 +325,8 @@ fn covering_line(event: &Event) -> usize {
         Event::TaskChanged { .. } => 149,
         Event::SwarmMemberExited { .. } => 150,
         Event::SwarmStopped { .. } => 151,
+        Event::SwarmOpened { .. } => 155,
+        Event::SwarmEnded { .. } => 157,
         Event::SessionWaitingObserved { .. } => 147,
         Event::WakeEnabled { .. } => 129,
         Event::WakeStarted { .. } => 132,

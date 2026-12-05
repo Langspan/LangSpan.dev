@@ -86,6 +86,8 @@ vectors! {
     SwarmMemberStarted => "swarm-member-started-event-v10.json",
     SwarmMemberJoined => "swarm-member-joined-event-v10.json",
     SwarmMemberExited => "swarm-member-exited-event-v10.json",
+    SwarmOpened => "swarm-opened-event-v10.json",
+    SwarmEnded => "swarm-ended-event-v10.json",
     SwarmStopped => "swarm-stopped-event-v10.json",
     SessionWaitingObserved => "session-waiting-observed-event-v10.json",
     WakeEnabled => "wake-enabled-event-v10.json",

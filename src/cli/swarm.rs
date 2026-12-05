@@ -1,53 +1,11 @@
 //! The workspace and terminal arguments to the swarm launcher.
 use langspan::cli::options::no_unused_options;
-use langspan::hook::{self, Config};
-use langspan::install::Vendor;
+use langspan::cli::swarm_workspace as workspace;
 use langspan::swarm::{self, StartRequest};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::path::Path;
 
-const USAGE: &str =
-    "usage: langspan swarm start --lead HOST [--with HOST,...], swarm stop or swarm view [SWARM]";
-
-/// Select the project or user hook that will run when the agents start.
-/// Its resolver owns the workspace ID, including for linked worktrees.
-fn workspace(state: &Path) -> Result<Config, langspan::Error> {
-    if cfg!(windows) {
-        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
-    }
-    let vendor = Vendor::ClaudeCode;
-    let cwd = std::env::current_dir()?.canonicalize()?;
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
-        Some(langspan::git::identity(&cwd, deadline)?)
-    } else {
-        None
-    };
-    let main = git
-        .as_ref()
-        .filter(|git| git.common_dir.ends_with(".git"))
-        .and_then(|git| git.common_dir.parent());
-    let project = cwd
-        .ancestors()
-        .take_while(|dir| git.as_ref().is_none_or(|git| dir.starts_with(&git.root)))
-        .chain(main)
-        .find_map(|dir| hook::install_at(vendor, state, dir));
-    let config = match project {
-        Some((_, registration)) => Config::new(
-            state.into(),
-            registration.workspace_id,
-            registration.root,
-            vendor,
-        ),
-        None => Config {
-            user_level: true,
-            ..Config::new(state.into(), "", PathBuf::new(), vendor)
-        },
-    };
-    let cwd = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
-    hook::resolve_workspace(&config, Some(cwd), deadline).map_err(|reply| reply.detail.into())
-}
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm attach [SWARM], swarm stop or swarm view [SWARM]";
 
 pub(super) fn run(
     state: &Path,
@@ -85,8 +43,15 @@ pub(super) fn run(
                     launched.swarm_id,
                     launched.members.len()
                 );
-                swarm::attach(&launched)?;
+                show_return(state, &workspace.workspace_id, Some(&launched.swarm_id))?;
             }
+        }
+        ["attach", id @ ..] if id.len() <= 1 => {
+            no_unused_options(options)?;
+            if json {
+                return Err("swarm attach uses your terminal; omit --json".into());
+            }
+            show_return(state, &workspace(state)?.workspace_id, id.first().copied())?;
         }
         ["stop"] => {
             no_unused_options(options)?;
@@ -114,4 +79,11 @@ pub(super) fn run(
         _ => return Err(USAGE.into()),
     }
     Ok(0)
+}
+
+fn show_return(state: &Path, workspace: &str, id: Option<&str>) -> Result<(), langspan::Error> {
+    if let Some(destination) = swarm::return_to_swarm(state, workspace, id)? {
+        println!("{destination}");
+    }
+    Ok(())
 }

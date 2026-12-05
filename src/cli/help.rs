@@ -36,6 +36,7 @@ Usage: langspan --help
                                  workspace. Use claude-code for each harness.
                                  Give the task to the lead in its pane. With
                                  --json, print the pane details and stay in the shell
+  swarm attach [SWARM]           Return to the recorded swarm in this workspace
   swarm stop                     Stop this workspace's swarm and close its panes
   swarm view [SWARM]             Open the terminal interface on the Swarm section
   task add TITLE --session SESSION --request-id ID
@@ -723,7 +724,7 @@ A hook or `mcp` that finds no coordinator, where no login service is installed f
 its state directory, starts `langspan daemon` in the background and logs it to
 daemon.log in the state directory. LANGSPAN_AUTOSTART=off turns that off.
 
-Every mutation requires --request-id ID, except swarm start and stop, which
+Every mutation requires --request-id ID, except swarm start, attach and stop, which
 supply their own. Retry the identical ID and command after an unknown outcome;
 a new operation needs a new ID. Old grants never become fresh on retry.
 Admission is cooperative and does not fence filesystem writes.

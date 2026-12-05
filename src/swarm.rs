@@ -108,12 +108,24 @@ pub fn start(_request: &StartRequest) -> Result<Launched, crate::Error> {
 }
 
 #[cfg(not(unix))]
+pub(crate) fn current_swarm(
+    _state: &Path,
+    _workspace: &str,
+) -> Result<langspan_core::Swarm, crate::Error> {
+    Err(NOT_ON_WINDOWS.into())
+}
+
+#[cfg(not(unix))]
 pub fn stop(_state_dir: &Path, _workspace_id: &str) -> Result<Stopped, crate::Error> {
     Err(NOT_ON_WINDOWS.into())
 }
 
 #[cfg(not(unix))]
-pub fn attach(_launched: &Launched) -> Result<(), crate::Error> {
+pub fn return_to_swarm(
+    _state: &Path,
+    _workspace: &str,
+    _id: Option<&str>,
+) -> Result<Option<String>, crate::Error> {
     Err(NOT_ON_WINDOWS.into())
 }
 
@@ -260,7 +272,6 @@ mod unix {
         let mut opened = Vec::new();
         let launched = open(
             &tmux,
-            env,
             request,
             &state_dir,
             (&exe, &claude, &root),
@@ -284,7 +295,6 @@ mod unix {
 
     fn open(
         tmux: &Tmux,
-        env: &Env,
         request: &StartRequest,
         state_dir: &Path,
         (exe, claude, root): (&Path, &Path, &Path),
@@ -314,14 +324,15 @@ mod unix {
         )?;
         opened.push(control.pane_id.clone());
         let enclosing = matches!(tmux.target(), Target::Enclosing { .. });
-        let record = LaunchRecord {
-            tmux: enclosing
-                .then(|| env.tmux.tmux.as_ref()?.to_str().map(str::to_owned))
-                .flatten(),
-            window_id: control.window_id.clone(),
-            control_pane: control.pane_id.clone(),
-        };
-        crate::fs::local::replace_private(&dir, LAUNCH_FILE, &serde_json::to_vec(&record)?)?;
+        let terminal = tmux.opened(swarm_id, &control)?;
+        call(
+            state_dir,
+            Command::ObserveSwarm {
+                swarm_id: swarm_id.into(),
+                step: SwarmStep::Opened { terminal },
+            },
+            &[swarm_id, "opened"],
+        )?;
 
         let mut members = Vec::new();
         let mut last = control.pane_id.clone();
@@ -388,31 +399,49 @@ mod unix {
         })
     }
 
-    /// Show the swarm: attach this terminal to the private server, or select
-    /// its window in the owner's tmux.
-    pub fn attach(launched: &Launched) -> Result<(), crate::Error> {
+    pub(crate) fn current_swarm(
+        state_dir: &Path,
+        workspace_id: &str,
+    ) -> Result<langspan_core::Swarm, crate::Error> {
+        match call(
+            state_dir,
+            Command::SwarmGet {
+                workspace_id: workspace_id.into(),
+            },
+            &[workspace_id],
+        )? {
+            Outcome::Swarm { swarm } => Ok(*swarm),
+            other => Err(format!("unexpected reply: {other:?}").into()),
+        }
+    }
+
+    fn server_gone<T>(state: &Path, swarm_id: &str) -> Result<T, crate::Error> {
+        call(
+            state,
+            Command::ObserveSwarm {
+                swarm_id: swarm_id.into(),
+                step: SwarmStep::ServerGone,
+            },
+            &[swarm_id, "server-gone"],
+        )?;
+        Err(format!("Swarm {swarm_id} ended (server_gone).").into())
+    }
+
+    pub fn return_to_swarm(
+        state: &Path,
+        workspace: &str,
+        id: Option<&str>,
+    ) -> Result<Option<String>, crate::Error> {
+        let swarm = current_swarm(state, workspace)?;
+        if id.is_some_and(|id| id != swarm.swarm_id) {
+            return Err(format!("This workspace is running swarm {}.", swarm.swarm_id).into());
+        }
+        let terminal = swarm.terminal.as_ref().ok_or("No terminal location was recorded for this swarm. Return through the original tmux session.")?;
         let env = TmuxEnv::current();
-        match &launched.socket {
-            Some(socket) => {
-                use std::os::unix::process::CommandExt;
-                let program =
-                    tmux::resolve_program("tmux", env.path.as_deref()).ok_or_else(|| {
-                        TmuxError::Missing {
-                            install_command: tmux::install_command(),
-                        }
-                    })?;
-                let error = std::process::Command::new(program)
-                    .env_remove("TMUX")
-                    .env_remove("TMUX_PANE")
-                    .args(["-L", socket, "attach-session", "-t"])
-                    .arg(tmux::session_name(&launched.swarm_id))
-                    .exec();
-                Err(format!("cannot attach to the swarm's tmux: {error}").into())
-            }
-            None => {
-                Tmux::detect_with_env(Path::new("."), &env)?.select_window(&launched.window_id)?;
-                Ok(())
-            }
+        match Tmux::recorded(terminal, &env).visit(terminal, &swarm.swarm_id, &env)? {
+            tmux::Visit::Here => Ok(None),
+            tmux::Visit::Destination(command) => Ok(Some(command)),
+            tmux::Visit::Gone => server_gone(state, &swarm.swarm_id),
         }
     }
 
@@ -427,20 +456,18 @@ mod unix {
         workspace_id: &str,
         env: &Env,
     ) -> Result<Stopped, crate::Error> {
-        let query = Command::SwarmGet {
-            workspace_id: workspace_id.to_owned(),
-        };
-        let swarm = match call(state_dir, query, &[workspace_id])? {
-            Outcome::Swarm { swarm } => swarm,
-            other => return Err(format!("unexpected reply: {other:?}").into()),
-        };
+        let swarm = current_swarm(state_dir, workspace_id)?;
         let swarm_id = swarm.swarm_id.clone();
-        let record: Option<LaunchRecord> = crate::fs::local::read_private(
-            &swarm_dir(state_dir).join(&swarm_id).join(LAUNCH_FILE),
-            LAUNCH_LIMIT,
-        )?
-        .map(|bytes| serde_json::from_slice(&bytes))
-        .transpose()?;
+        let record: Option<LaunchRecord> = if swarm.terminal.is_some() {
+            None
+        } else {
+            crate::fs::local::read_private(
+                &swarm_dir(state_dir).join(&swarm_id).join(LAUNCH_FILE),
+                LAUNCH_LIMIT,
+            )?
+            .map(|bytes| serde_json::from_slice(&bytes))
+            .transpose()?
+        };
         let mut stopped = Stopped {
             swarm_id: swarm_id.clone(),
             killed: Vec::new(),
@@ -453,7 +480,13 @@ mod unix {
                     .members
                     .iter()
                     .filter_map(|m| m.pane.as_ref().map(|p| &p.pane_id))
-                    .chain(record.as_ref().map(|r| &r.control_pane));
+                    .chain(
+                        swarm
+                            .terminal
+                            .as_ref()
+                            .map(|t| &t.control_pane)
+                            .or_else(|| record.as_ref().map(|r| &r.control_pane)),
+                    );
                 let mut current = None;
                 for pane in panes {
                     if env.tmux.tmux_pane.as_deref() == Some(pane.as_ref())
@@ -502,6 +535,17 @@ mod unix {
             .map(|view| view.swarm)
             .find(|swarm| swarm.swarm_id == swarm_id)
             .ok_or("That swarm is not running.")?;
+        if let Some(terminal) = &swarm.terminal {
+            let tmux = Tmux::recorded(terminal, &TmuxEnv::current());
+            if !tmux.present(terminal)? {
+                return server_gone(state_dir, swarm_id);
+            }
+            return Ok(Control {
+                tmux,
+                swarm_id: swarm_id.into(),
+                window_id: terminal.window_id.clone(),
+            });
+        }
         let record: LaunchRecord = crate::fs::local::read_private(
             &swarm_dir(state_dir).join(swarm_id).join(LAUNCH_FILE),
             LAUNCH_LIMIT,
@@ -573,6 +617,9 @@ mod unix {
         record: Option<&LaunchRecord>,
         swarm: &langspan_core::Swarm,
     ) -> Result<Tmux, TmuxError> {
+        if let Some(terminal) = &swarm.terminal {
+            return Ok(Tmux::recorded(terminal, &env.tmux));
+        }
         let Some((record, value)) = record.and_then(|r| Some((r, r.tmux.as_ref()?))) else {
             let tmux =
                 Tmux::private_with_env(tmux::private_socket_name(state_dir), env.tmux.clone());

@@ -289,7 +289,7 @@
           "status": "on trunk",
           "issue": 1146,
           "summary": "Start a lead and up to three other Claude Code agents in tmux panes in this workspace, watch them and stop them.",
-          "where": ["Start a swarm on the Overview or press `n`", "`langspan swarm start --lead claude-code [--with ...]`", "`langspan swarm stop`", "`langspan swarm view`", "Swarm (`9`): `w` focuses the waiting agent"],
+          "where": ["Start a swarm on the Overview or press `n`", "`langspan swarm start --lead claude-code [--with ...]`", "Return to swarm or `langspan swarm attach [SWARM]`", "`langspan swarm stop`", "`langspan swarm view`", "Swarm (`9`): `w` focuses the waiting agent"],
           "commands": ["swarm"],
           "live_sections": ["Swarm"],
           "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/live/swarm.rs", "crates/langspan-core/src/swarm.rs"],

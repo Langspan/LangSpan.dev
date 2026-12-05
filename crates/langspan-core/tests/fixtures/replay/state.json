@@ -781,6 +781,40 @@
         "stopped": true,
         "swarm_id": "s1",
         "workspace_id": "work"
+      },
+      "s2": {
+        "ended": {
+          "at": {
+            "at_ms": 60411,
+            "generation": 2
+          },
+          "reason": "server_gone"
+        },
+        "members": [
+          {
+            "host": "claude-code",
+            "lead": true,
+            "name": "claude-1",
+            "session_id": "claude-code.swarm2",
+            "state": "exited"
+          }
+        ],
+        "started": {
+          "at_ms": 60409,
+          "generation": 2
+        },
+        "stopped": false,
+        "swarm_id": "s2",
+        "terminal": {
+          "control_pane": "%0",
+          "socket_path": "/tmp/tmux-501/demo",
+          "target": {
+            "kind": "enclosing",
+            "session_id": "$2"
+          },
+          "window_id": "@3"
+        },
+        "workspace_id": "work"
       }
     },
     "test_learning": {

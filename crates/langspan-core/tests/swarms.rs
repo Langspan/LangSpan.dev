@@ -282,6 +282,70 @@ fn a_restart_preserves_the_time_a_started_pane_has_waited_to_join() {
     assert_eq!(r.first(5_111)["kind"], "not_joined");
 }
 
+#[test]
+fn opened_location_replays_and_server_loss_ends_only_that_run() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.workspace("other");
+    let mut other = start("s2", "other", 1);
+    other["members"][0]["session_id"] = id(3).into();
+    r.ok(other, 0, 1);
+    let reserved = r.ok(start("s1", "w", 2), 1, 1);
+    assert!(reserved["swarm"]["terminal"].is_null());
+    let observe = |step| json!({"op":"observe_swarm","swarm_id":"s1","step":step});
+    let terminal = json!({"socket_path":"/tmp/tmux-501/owner","control_pane":"%0",
+        "window_id":"@1","target":{"kind":"enclosing","session_id":"$2"}});
+    let opened = observe(json!({"step":"opened","terminal":terminal}));
+    r.refuse(observe(json!({"step":"server_gone"})));
+    r.ok(opened.clone(), 2, 1);
+    r.ok(opened, 3, 0);
+    let mut moved = terminal.clone();
+    moved["window_id"] = "@2".into();
+    r.refuse(observe(json!({"step":"opened","terminal":moved})));
+    r.ok(started(1), 4, 1);
+    r.register(2, "w");
+    r.ok(attach(2), 5, 1);
+    r.ok(
+        json!({"op":"task_add","session_id":id(2),"title":"Continue"}),
+        5,
+        1,
+    );
+    r.ok(
+        json!({"op":"task_update","session_id":id(2),"task_id":"t1","action":"claim"}),
+        5,
+        1,
+    );
+    let mut replay = State::default();
+    for event in &r.log {
+        apply(
+            &mut replay,
+            &serde_json::from_slice(&serde_json::to_vec(event).unwrap()).unwrap(),
+        )
+        .unwrap();
+    }
+    assert_eq!(r.state, replay);
+    r.state = replay;
+    let view = r.ok(json!({"op":"swarm_get","workspace_id":"w"}), 6, 0);
+    assert_eq!(view["swarm"]["terminal"], terminal);
+    assert_eq!(view["swarm"]["members"][1]["state"], "joined");
+    let gone = observe(json!({"step":"server_gone"}));
+    let ended = r.ok(gone.clone(), 7, 3);
+    assert_eq!(ended["swarm"]["ended"]["reason"], "server_gone");
+    for member in ended["swarm"]["members"].as_array().unwrap() {
+        assert_eq!(member["state"], "exited");
+    }
+    r.ok(gone, 8, 0);
+    r.refuse(attach(2));
+    let remaining = r.dashboard(9)["swarms"].clone();
+    assert_eq!(remaining.as_array().unwrap().len(), 1);
+    assert_eq!(remaining[0]["swarm_id"], "s2");
+    let snapshot = serde_json::to_value(langspan_core::SnapshotRecord::of(&r.state)).unwrap();
+    let task = &snapshot["state"]["swarms"]["s1"]["ledger"][0];
+    assert_eq!(task["state"], "open");
+    assert!(task["owner"].is_null());
+    assert_eq!(task["reason"], "server_gone");
+}
+
 proptest! {
     #[test]
     fn waiting_changes_emit_exactly_once(sequence in prop::collection::vec(0u8..4, 1..48)) {

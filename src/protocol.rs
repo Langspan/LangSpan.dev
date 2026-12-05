@@ -585,6 +585,8 @@ fn event_needs(event: &Event) -> Needs {
         E::SwarmStarted { .. }
         | E::SwarmMemberStarted { .. }
         | E::SwarmMemberJoined { .. }
+        | E::SwarmOpened { .. }
+        | E::SwarmEnded { .. }
         | E::SwarmMemberExited { .. }
         | E::SwarmStopped { .. }
         | E::SessionWaitingObserved { .. } => Needs::Capability("swarms"),
