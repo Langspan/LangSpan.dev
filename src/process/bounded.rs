@@ -122,6 +122,22 @@ fn wait_until(child: &mut Child, deadline: Instant) -> Result<Option<ExitStatus>
     poll_until(deadline, Duration::from_millis(1), || child.try_wait()).map_err(RunError::Wait)
 }
 
+pub(crate) fn run_hook_executable(
+    path: &std::path::Path,
+    root: &std::path::Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    timeout: Duration,
+) -> io::Result<Option<ExitStatus>> {
+    run_to_stderr(
+        Command::new(path)
+            .current_dir(root)
+            .args(args)
+            .envs(env.iter().copied()),
+        timeout,
+    )
+}
+
 pub(crate) fn run_to_stderr(
     command: &mut Command,
     timeout: Duration,

@@ -735,13 +735,7 @@ impl Hooks {
                 if !fs::metadata(&path).is_ok_and(|m| crate::local::is_executable(&m)) {
                     return Ok(true);
                 }
-                crate::process::bounded::run_to_stderr(
-                    std::process::Command::new(path)
-                        .current_dir(root)
-                        .args(args)
-                        .envs(env),
-                    timeout,
-                )
+                crate::process::bounded::run_hook_executable(&path, root, args, &env, timeout)
             }
         }
         .map_err(|e| format!("cannot run the {name} hook: {e}"))?;

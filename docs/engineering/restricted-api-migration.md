@@ -12,7 +12,7 @@ Short commands move to `process::bounded` with a caller-owned deadline and bound
 | `src/value/gh.rs` | 1 short | Value runs `gh` through `bounded`. Keep the complete-answer limit and the status-only mode. |
 | `src/notify.rs` | 1 short | The notification adapter runs the system notifier through `bounded`, including its busy-executable retry. |
 | `src/service.rs` | 1 short | The service adapter bounds the service-manager command. The installed service has its own lifetime. |
-| `src/ownership/commit_mine.rs` | 1 short | The process adapter runs an executable from the hooks directory on older Git versions. Keep its private index, hook arguments and stderr diagnostics. |
+| `src/ownership/commit_mine.rs` | 1 short | Migrated. Ownership selects the older-Git hook and interprets its result. `process::bounded::run_hook_executable` runs it in the repository with the supplied arguments, private-index environment and timeout. Both output streams go to stderr. |
 | `src/integrate.rs` | 1 short | The process adapter runs the owner's check to its deadline. Preserve live combined output or the landing log, the capture limit and cleanup of remaining group members on exit. |
 | `src/landing/quarantine.rs` | 1 short | The landing owner already sends the `gh issue view` probe through `bounded`. Move construction behind that operation. |
 | `src/dashboard.rs` | 1 short | The dashboard launches the OS URL opener asynchronously through the process adapter. Bound the launcher while preserving the browser's independent lifetime. |
