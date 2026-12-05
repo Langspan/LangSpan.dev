@@ -323,7 +323,7 @@ fn proposed_queue_requires_the_hold_workflow_on_the_checked_group() {
         .unwrap()
         .0;
     for required in [
-        "name: Trunk hold",
+        "name: ${{ (github.event_name == 'merge_group' || github.event_name == 'pull_request') && 'Trunk hold' || 'Queue admission inactive' }}",
         "if: always() && (github.event_name == 'merge_group'",
         "github.event.merge_group.base_sha",
         "python3 -I -B scripts/trunk-hold.py",

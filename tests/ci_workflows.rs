@@ -58,6 +58,19 @@ fn required_check_workflows_run_on_merge_queue_commits() {
     }
 }
 
+#[test]
+fn only_pull_requests_and_merge_groups_publish_the_required_trunk_hold_name() {
+    let hold = job(&workflow("check.yml"), "trunk-hold");
+    let events = "(github.event_name == 'merge_group' || github.event_name == 'pull_request')";
+    assert!(hold.contains(&format!("    if: always() && {events}\n")));
+    let name =
+        format!("    name: ${{{{ {events} && 'Trunk hold' || 'Queue admission inactive' }}}}");
+    assert!(
+        hold.lines().any(|line| line == name),
+        "a skipped trunk push must not publish the required PR check on the same head"
+    );
+}
+
 /// Windows and the TypeScript client are signal only: they must not join the
 /// merge queue or the main ruleset, so promote from trunk never waits on them.
 #[test]

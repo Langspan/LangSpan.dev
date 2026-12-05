@@ -281,7 +281,10 @@ promotion delivers a repair, the recovery record retains the failed check,
 the verified replacement and the merge receipt.
 After repair, closure and full verification it resumes snapshot publication.
 On the qualified branch the follower enqueues the verified PR at its exact
-head. A restart reads its current GitHub queue entry. The watcher removes
+head. The PR and merge group must each pass `Trunk hold`. Other events
+publish `Queue admission inactive`, so a skipped push job on the same head
+leaves the PR's required check unambiguous. A restart reads the PR's queue
+entry. Each enqueue to the configured branch starts a watcher sweep. The watcher removes
 in-flight entries on red and records any merge that already completed.
 Before enqueue, the follower records the PR and head under
 `refs/langspan/queue/<hex-encoded branch>/enqueue/`. The watcher records

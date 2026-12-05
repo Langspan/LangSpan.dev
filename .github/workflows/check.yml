@@ -835,7 +835,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/typescript-client.yml # zizmor: ignore[self-repository] - run this commit's workflow
   trunk-hold:
-    name: Trunk hold
+    name: ${{ (github.event_name == 'merge_group' || github.event_name == 'pull_request') && 'Trunk hold' || 'Queue admission inactive' }}
     needs: [linux-result, workflows, trunk-decisions, trunk-typescript]
     if: always() && (github.event_name == 'merge_group' || github.event_name == 'pull_request')
     runs-on: ubuntu-24.04
