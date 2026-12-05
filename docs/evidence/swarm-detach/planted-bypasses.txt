@@ -1,0 +1,4 @@
+FAILED: src/swarm.rs: move interactive exec to the tmux adapter
+FAILED: src/cli/swarm.rs: request terminal handoff through swarm
+ratchets: 2 failed, 19 can be tightened
+exit 1
