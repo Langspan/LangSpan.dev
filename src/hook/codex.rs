@@ -818,6 +818,31 @@ mod tests {
     }
 
     #[test]
+    fn malformed_suffix_refuses_the_entire_patch_with_the_specific_reason() {
+        for (suffix, reason) in [
+            (
+                "*** Update File: empty",
+                "empty apply_patch update is unsupported",
+            ),
+            (
+                "*** Move to: new",
+                "apply_patch move must precede the update body",
+            ),
+            (
+                "*** End of File",
+                "apply_patch End of File is outside an update body",
+            ),
+            (
+                "+body",
+                "unrecognized apply_patch directive; no partial admission",
+            ),
+        ] {
+            let patch = format!("*** Begin Patch\n*** Delete File: old\n{suffix}\n*** End Patch");
+            assert_eq!(patch_paths(&patch), Err(reason), "{suffix}");
+        }
+    }
+
+    #[test]
     fn patch_scope_includes_creations_deletions_and_both_sides_of_moves() {
         let patch = "*** Begin Patch\n*** Add File: new file.txt\n+created\n*** Delete File: old.txt\n*** Update File: before.rs\n*** Move to: after.rs\n@@\n-before\n+after\n*** End Patch";
         assert_eq!(
