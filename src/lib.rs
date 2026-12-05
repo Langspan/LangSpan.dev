@@ -108,13 +108,7 @@ pub mod usage;
 mod value;
 
 // hook
-pub mod antigravity;
 pub mod between_steps;
-pub mod claude_code;
-pub mod codex;
-pub mod cursor;
-pub mod gemini_removed;
-pub mod hermes;
 pub mod hook;
 mod spool;
 mod wait;

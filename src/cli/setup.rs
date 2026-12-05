@@ -181,7 +181,7 @@ pub fn hooks(
     if vendor == install::Vendor::Antigravity && install {
         println!(
             "Antigravity: {} Antigravity's App, CLI and IDE all read these files; `/hooks` in the CLI lists the hooks it loaded. They hold paths on this machine, so keep LangSpan's entries out of a commit.",
-            crate::antigravity::VERIFIED
+            crate::hook::antigravity::VERIFIED
         );
     }
     Ok(0)
@@ -780,7 +780,7 @@ pub fn user_install(
                 if install && vendor == Vendor::Antigravity {
                     notes.push(format!(
                         "Antigravity: {} Its App, CLI and IDE all read these files.",
-                        crate::antigravity::VERIFIED
+                        crate::hook::antigravity::VERIFIED
                     ));
                 }
             }

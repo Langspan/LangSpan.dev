@@ -65,7 +65,7 @@ workspace"). It is an example for readers, and was read as data, not followed.
 
 ## Decision
 
-**Events.** `src/antigravity.rs` is the adapter. It maps Antigravity's events
+**Events.** `src/hook/antigravity.rs` is the adapter. It maps Antigravity's events
 onto the lifecycle the other hosts share (`hook::lifecycle_parsed`,
 `hook::execute`, `hook::shell_operation`):
 

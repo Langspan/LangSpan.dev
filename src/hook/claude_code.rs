@@ -368,7 +368,7 @@ fn replacements(tool: &str, input: &Value) -> Option<crate::regions::Edit> {
 }
 
 /// Handles a `Bash` call: pre-tool admission for literal write sets and post-tool observation
-/// ([ADR 0011](../docs/adr/0011-shell-writes.md)).
+/// ([ADR 0011](../../docs/adr/0011-shell-writes.md)).
 fn shell(
     event: &HostEvent,
     phase: Phase,
@@ -501,23 +501,23 @@ mod tests {
         for (name, body) in [
             (
                 "pre-edit",
-                include_str!("../fixtures/claude-code-2.1.331/pre-edit.json"),
+                include_str!("../../fixtures/claude-code-2.1.331/pre-edit.json"),
             ),
             (
                 "post-edit",
-                include_str!("../fixtures/claude-code-2.1.331/post-edit.json"),
+                include_str!("../../fixtures/claude-code-2.1.331/post-edit.json"),
             ),
             (
                 "pre-write",
-                include_str!("../fixtures/claude-code-2.1.331/pre-write.json"),
+                include_str!("../../fixtures/claude-code-2.1.331/pre-write.json"),
             ),
             (
                 "post-write",
-                include_str!("../fixtures/claude-code-2.1.331/post-write.json"),
+                include_str!("../../fixtures/claude-code-2.1.331/post-write.json"),
             ),
             (
                 "post-failure-write",
-                include_str!("../fixtures/claude-code-2.1.331/post-failure-write.json"),
+                include_str!("../../fixtures/claude-code-2.1.331/post-failure-write.json"),
             ),
         ] {
             let event: HostEvent = serde_json::from_str(body).expect(name);
@@ -535,7 +535,7 @@ mod tests {
             );
         }
         let failure: HostEvent = serde_json::from_str(include_str!(
-            "../fixtures/claude-code-2.1.331/post-failure-write.json"
+            "../../fixtures/claude-code-2.1.331/post-failure-write.json"
         ))
         .unwrap();
         assert_eq!(failure.hook_event_name, "PostToolUseFailure");

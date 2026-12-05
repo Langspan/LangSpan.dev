@@ -592,9 +592,9 @@ mod tests {
 
         fn event(&self, post: bool) -> Value {
             let fixture = if post {
-                include_str!("../fixtures/codex-contract/post-apply-patch.json")
+                include_str!("../../fixtures/codex-contract/post-apply-patch.json")
             } else {
-                include_str!("../fixtures/codex-contract/pre-apply-patch.json")
+                include_str!("../../fixtures/codex-contract/pre-apply-patch.json")
             };
             let mut event: Value = serde_json::from_str(fixture).unwrap();
             event["cwd"] = serde_json::json!(self.0);
@@ -946,11 +946,11 @@ mod captured_host_events {
         for (name, body) in [
             (
                 "pre",
-                include_str!("../fixtures/codex-0.171.0/pre-apply-patch.json"),
+                include_str!("../../fixtures/codex-0.171.0/pre-apply-patch.json"),
             ),
             (
                 "post",
-                include_str!("../fixtures/codex-0.171.0/post-apply-patch.json"),
+                include_str!("../../fixtures/codex-0.171.0/post-apply-patch.json"),
             ),
         ] {
             let event: HostEvent = serde_json::from_str(body).expect(name);
@@ -966,7 +966,7 @@ mod captured_host_events {
             );
         }
         let post: HostEvent = serde_json::from_str(include_str!(
-            "../fixtures/codex-0.171.0/post-apply-patch.json"
+            "../../fixtures/codex-0.171.0/post-apply-patch.json"
         ))
         .unwrap();
         assert_eq!(

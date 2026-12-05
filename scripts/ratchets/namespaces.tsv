@@ -95,12 +95,12 @@ namespace	status_line	application
 namespace	notify	application
 namespace	dashboard	application
 namespace	hook	application
-namespace	claude_code	application
-namespace	codex	application
-namespace	cursor	application
-namespace	antigravity	application
-namespace	gemini_removed	application
-namespace	hermes	application
+role	hook::claude_code	adapter
+role	hook::codex	adapter
+role	hook::cursor	adapter
+role	hook::antigravity	adapter
+role	hook::gemini_removed	adapter
+role	hook::hermes	adapter
 namespace	between_steps	application
 namespace	spool	application
 namespace	wait	application
@@ -127,8 +127,6 @@ allow	dashboard	value
 allow	value	today
 allow	value	tokens
 allow	report	today
-allow	cursor	hook
-allow	swarm	codex
 allow	hook	spool
 allow	hook	wait
 allow	hook	usage
@@ -157,7 +155,7 @@ allow	cli	task_skills
 # Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself
 # (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
-only	hook	antigravity	between_steps	claude_code	cli	codex	cursor	formatter	hermes	refactor	skill
+only	hook	between_steps	cli	formatter	refactor	skill
 only	graph	daemon
 only	daemon	cli	main
 only	mcp	cli	main

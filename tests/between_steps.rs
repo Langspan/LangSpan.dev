@@ -636,11 +636,11 @@ fn a_watcher_ends_quietly_at_its_bound() {
         w.prompt("alice")
             .is_none_or(|text| !text.contains("Interface change"))
     );
-    let config = langspan::claude_code::Config {
+    let config = langspan::hook::claude_code::Config {
         share_prompt: false,
         code_briefing: false,
         presence_window_ms: 600_000,
-        ..langspan::claude_code::Config::new(
+        ..langspan::hook::claude_code::Config::new(
             w.base.join("state"),
             "app",
             w.work(),

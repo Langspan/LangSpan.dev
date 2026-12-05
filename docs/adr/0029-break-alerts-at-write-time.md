@@ -440,5 +440,5 @@ own worktree's index: no alert without that index or with a partial one,
 none for a session of another repository, and no worktree named for a
 session of the worktree that made it.
 `src/shell.rs` covers the heredoc forms read and refused, and
-`src/cursor.rs` that a captured Cursor `Write` fixture is named by
+`src/hook/cursor.rs` that a captured Cursor `Write` fixture is named by
 `CAPTURED_WRITE`.

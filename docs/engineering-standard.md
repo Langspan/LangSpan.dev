@@ -95,7 +95,7 @@ The git and SQL checks in `scripts/ratchets.py` reject direct calls outside thei
 - **A test file's own `git` or hook helper.** Use `git` and `hook_call` in `tests/support/mod.rs`. The count ratchet in `tests/ratchets.rs` holds it.
 - **Starting `git`.** Use `src/git.rs` for bounded output and a caller-owned deadline. The `git` ratchet checks direct git commands.
 - **Starting any other process.** Use `src/process/bounded.rs` for short commands. Give an agent or service a lifecycle owner with cancellation. Give interactive terminal handoff its own operation without a timeout. The `process` ratchet checks other `Command::new` calls.
-- **SQL.** Use `src/store.rs` and its modules for persisted state, with one write path through `commit_with_snapshot`. Use `src/graph.rs` and its modules for the source index. The `sql` ratchet permits `src/hermes/state.rs` to read the Hermes host's database.
+- **SQL.** Use `src/store.rs` and its modules for persisted state, with one write path through `commit_with_snapshot`. Use `src/graph.rs` and its modules for the source index. The `sql` ratchet permits `src/hook/hermes/state.rs` to read the Hermes host's database.
 - **Sleeps and timers in product code.** Wait on an observed event or a caller-owned deadline. The `sleep` ratchet checks `thread::sleep` and `tokio::time::sleep`.
 
 #### Remaining process and sleep calls

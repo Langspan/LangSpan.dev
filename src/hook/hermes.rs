@@ -1,7 +1,7 @@
 //! The Hermes agent's shell-hook adapter: `pre_tool_call` admission,
 //! `post_tool_call` observation, a briefing at each turn's `pre_llm_call`
 //! and the end at `on_session_finalize`
-//! ([ADR 0053](../docs/adr/0053-hermes-agent-adapter.md)).
+//! ([ADR 0053](../../docs/adr/0053-hermes-agent-adapter.md)).
 //!
 //! Built from the documentation and source of hermes-agent v0.23.5, read
 //! 28 November 2026, and checked against a real run of that version, whose
@@ -14,8 +14,8 @@
 //! other outcome prints nothing, which the host reads as no directive. It
 //! never answers `approve` or `modify` and never exits 2.
 
-use crate::antigravity::{context, joined};
-use crate::cursor::host_id;
+use crate::hook::antigravity::{context, joined};
+use crate::hook::cursor::host_id;
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
 use crate::ids::file_key;
@@ -215,12 +215,12 @@ fn write(
         let Some(patch) = text("patch") else {
             return Reply::none("unsupported", "Hermes patch input has no patch");
         };
-        let paths = match crate::codex::patch_paths(patch) {
+        let paths = match crate::hook::codex::patch_paths(patch) {
             Ok(paths) => paths,
             Err(detail) => return Reply::none("unsupported", detail),
         };
         let paths: Result<Vec<String>, _> = paths.iter().map(|path| key(path)).collect();
-        let edits = crate::codex::patch_edits(patch)
+        let edits = crate::hook::codex::patch_edits(patch)
             .into_iter()
             .filter_map(|(path, edit)| Some((key(&path).ok()?, edit)))
             .collect();
@@ -469,8 +469,8 @@ mod tests {
     #[test]
     fn a_v4a_move_has_no_codex_counterpart_and_is_not_admitted() {
         let moved = "*** Begin Patch\n*** Move File: a.txt -> b.txt\n*** End Patch";
-        assert!(crate::codex::patch_paths(moved).is_err());
+        assert!(crate::hook::codex::patch_paths(moved).is_err());
         let update = "*** Begin Patch\n*** Update File: a.txt\n@@\n-hello\n+hi\n*** End Patch";
-        assert_eq!(crate::codex::patch_paths(update).unwrap(), ["a.txt"]);
+        assert_eq!(crate::hook::codex::patch_paths(update).unwrap(), ["a.txt"]);
     }
 }

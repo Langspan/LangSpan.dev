@@ -70,7 +70,6 @@ RESTRICTED_APIS = {
         "src/store/": "Implements the store.",
         "src/graph.rs": "Owns the SQLite source index.",
         "src/graph/": "Implements the source index.",
-        "src/hermes/state.rs": "Reads the Hermes host's database.",
         "src/hook/hermes/state.rs": "Reads the Hermes host's database.",
     }),
     "sleep": ("wait on an observed event or a caller-owned deadline", {

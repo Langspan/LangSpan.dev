@@ -9,7 +9,8 @@
 //! settings or workspaces: the coordinator's `HOME` is the temporary one.
 
 use crate::{
-    autostart, claude_code, client,
+    autostart, client,
+    hook::claude_code,
     hosts::port,
     process::{bounded::poll_until, demo_daemon::DemoDaemon},
 };

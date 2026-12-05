@@ -253,7 +253,7 @@ mod unix {
                     format!("{binary} is not on PATH: install {host} to start a swarm.")
                 })?;
             if host == CODEX_HOST {
-                crate::codex::swarm_hooks::preflight(
+                crate::hook::codex::swarm_hooks::preflight(
                     &program,
                     env.home.as_deref(),
                     request.root,

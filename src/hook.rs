@@ -12,11 +12,17 @@ use std::{
     time::{Duration, Instant},
 };
 mod admit;
+pub mod antigravity;
+pub mod claude_code;
+pub mod codex;
+pub mod cursor;
 mod decision_hold;
 mod deny;
 mod example_offer;
+pub mod gemini_removed;
 mod git_trouble;
 mod held_once;
+pub mod hermes;
 mod lifecycle;
 mod main_moved;
 mod message_output;

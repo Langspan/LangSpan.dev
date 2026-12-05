@@ -869,9 +869,10 @@ impl View {
 /// Every adapter's file-changing tools, so the lanes draw their steps as
 /// edits: the web view's `EDIT_TOOLS`, from the same lists.
 fn edits(tool: &str) -> bool {
-    crate::claude_code::SUPPORTED_TOOLS.contains(&tool)
-        || crate::antigravity::EDIT_TOOLS.contains(&tool)
-        || (crate::cursor::ADMITTED_TOOLS.contains(&tool) && tool != crate::cursor::SHELL_TOOL)
+    crate::hook::claude_code::SUPPORTED_TOOLS.contains(&tool)
+        || crate::hook::antigravity::EDIT_TOOLS.contains(&tool)
+        || (crate::hook::cursor::ADMITTED_TOOLS.contains(&tool)
+            && tool != crate::hook::cursor::SHELL_TOOL)
         || tool == "apply_patch"
 }
 

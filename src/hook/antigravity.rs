@@ -1,6 +1,6 @@
 //! Antigravity hook adapter: `PreToolUse` admission, `PostToolUse`
 //! observation and reads, and briefings at `SessionStart` and
-//! `PreInvocation` ([ADR 0035](../docs/adr/0035-antigravity-adapter.md)).
+//! `PreInvocation` ([ADR 0035](../../docs/adr/0035-antigravity-adapter.md)).
 //!
 //! Built from Antigravity's documentation
 //! (<https://antigravity.google/docs/hooks/>, read 25 November 2026) and

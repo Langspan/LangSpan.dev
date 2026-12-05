@@ -1,5 +1,5 @@
 //! `langspan hook gemini-cli` after Gemini CLI support was removed (issue
-//! #246, [ADR 0033](../docs/adr/0033-gemini-cli-adapter.md)). An install
+//! #246, [ADR 0033](../../docs/adr/0033-gemini-cli-adapter.md)). An install
 //! from an earlier release still runs this command on every Gemini CLI
 //! event, so for one release it stays and does nothing: it answers `{}` (no
 //! decision, so Gemini CLI's own approval decides), starts no coordinator,

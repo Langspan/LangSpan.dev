@@ -765,7 +765,7 @@ class RestrictedApis(unittest.TestCase):
         ws = Workspace(self)
         path = "crates/core/src/new.rs"
         source = f"fn run() {{\n    {call};\n}}\n"
-        for module in ("process", "graph", "hermes", "hook"):
+        for module in ("process", "graph", "hook"):
             ws.write(f"src/{module}.rs", "")
         ws.write(abstraction, source)
         ws.write(path, source)
@@ -816,7 +816,6 @@ class RestrictedApis(unittest.TestCase):
     def test_sql(self):
         for call, owner in [('db.prepare(sql)', "src/graph/query.rs"),
                             ('db.execute(sql, params![x, y])', "src/store.rs"),
-                            ('rusqlite::Connection::open(path)', "src/hermes/state.rs"),
                             ('rusqlite::Connection::open(path)', "src/hook/hermes/state.rs")]:
             with self.subTest(call=call):
                 self.check_api("sql", call, owner, "crate::store", hard_ban=True)

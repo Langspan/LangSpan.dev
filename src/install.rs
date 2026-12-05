@@ -1527,7 +1527,7 @@ mod tests {
 
     #[test]
     fn antigravity_matchers_name_exactly_the_tools_its_adapter_handles() {
-        use crate::antigravity::{EDIT_TOOLS, READ_TOOLS, SHELL_TOOL};
+        use crate::hook::antigravity::{EDIT_TOOLS, READ_TOOLS, SHELL_TOOL};
         let pre: Vec<&str> = EDIT_TOOLS.iter().copied().chain([SHELL_TOOL]).collect();
         let post: Vec<&str> = pre.iter().copied().chain(READ_TOOLS).collect();
         assert_eq!(ANTIGRAVITY_MATCHER, format!("^({})$", pre.join("|")));

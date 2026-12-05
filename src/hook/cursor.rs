@@ -1,5 +1,5 @@
 //! Cursor hook adapter: `preToolUse` admission, post-tool observation and
-//! session lifecycle ([ADR 0032](../docs/adr/0032-cursor-adapter.md)).
+//! session lifecycle ([ADR 0032](../../docs/adr/0032-cursor-adapter.md)).
 //!
 //! Verified against a real `cursor-agent` 2026.12.01-2cce722 capture
 //! (`fixtures/cursor-cli-2026.12.01-2cce722/`). Remaining constructed
@@ -31,7 +31,7 @@ pub const READ_TOOL: &str = "Read";
 pub const SHELL_TOOL: &str = "Shell";
 /// The captured `preToolUse` event of a real Cursor `Write`, relative to the
 /// repository root, that the write-time break check is enabled by
-/// ([ADR 0029](../docs/adr/0029-break-alerts-at-write-time.md)).
+/// ([ADR 0029](../../docs/adr/0029-break-alerts-at-write-time.md)).
 pub const CAPTURED_WRITE: Option<&str> =
     Some("fixtures/cursor-cli-2026.12.01-2cce722/pre-write.json");
 /// A completed `Grep` shows peers the path it searched (roadmap A13), read

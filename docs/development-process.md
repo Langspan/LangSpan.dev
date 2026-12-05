@@ -400,7 +400,7 @@ them on Linux and macOS for a pull request or push to `main` that touches
 one of the following paths, and otherwise passes at once and says why: `benchmarks/`, `tests/benchmark_harness.rs`, the
 daemon, hook and briefing code they drive (`src/daemon.rs`, `src/daemon/`,
 `src/hook.rs`, `src/hook/`, `src/briefing.rs`, `src/briefing/`,
-`src/text.rs`, `src/text/`, `src/claude_code.rs` and all of
+`src/text.rs`, `src/text/` and all of
 `crates/langspan-core/src/`, so code moved into a new module there still
 counts), or what builds and runs the suite
 (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.config/nextest.toml`,

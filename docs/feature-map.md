@@ -70,7 +70,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hosts`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
-- **Code:** `src/install.rs`, `src/install`, `src/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/claude_code.rs`, `src/codex.rs`, `src/cursor.rs`, `src/antigravity.rs`, `src/hermes.rs`
+- **Code:** `src/install.rs`, `src/install`, `src/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/cursor.rs`, `src/hook/antigravity.rs`, `src/hook/hermes.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
 - **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/cursor.rs`, `tests/antigravity.rs`, `tests/hermes.rs`
 - **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run

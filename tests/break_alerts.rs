@@ -1126,7 +1126,7 @@ fn a_cursor_write_is_checked_only_once_a_captured_write_fixture_is_present() {
         "from api import scale\n\nprint(scale(1, 2))\n",
     ));
     let run = writes("c2", "from api import scale\n\nprint(scale(1))\n");
-    match langspan::cursor::CAPTURED_WRITE {
+    match langspan::hook::cursor::CAPTURED_WRITE {
         // Built from documentation only: no check, so no notice is spent.
         None => {
             quiet(&run);

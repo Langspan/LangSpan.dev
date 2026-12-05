@@ -8,9 +8,9 @@ Codex goes first. Its `SessionStart` already reaches the shared lifecycle with a
 
 The choice is which host's hook facts already reach LangSpan.
 
-- Codex `.codex/hooks.json` registers `SessionStart`, `UserPromptSubmit`, `Stop`, and `SessionEnd` (`src/install.rs:147`; the file is `src/install.rs:255`). `src/codex.rs:279` sends the body to `lifecycle_event`, the parser Claude uses. A resumed `codex exec` sends `SessionStart` with the same `session_id` (`fixtures/codex-2026-11-26/README.md`).
-- `cursor-agent` `.cursor/hooks.json` registers `sessionStart`, `beforeSubmitPrompt`, and `sessionEnd` (`src/install.rs:148`; the file is `src/install.rs:256`). `sessionStart` reaches the adapter (`src/cursor.rs:163`). The retained `-p` capture has `workspace_roots` and no `cwd` (`fixtures/cursor-cli-2026.12.01-2cce722/session-start.json`), and `beforeSubmitPrompt` did not fire.
-- `agy` `.agents/hooks.json` registers `SessionStart` and `PreInvocation` (`src/install.rs:151`; the file is `src/install.rs:258`). A resumed conversation sends no `SessionStart` (`src/antigravity.rs:38`). The stored ID is workspace-scoped (`src/antigravity.rs:221`), not the conversation ID. No session-end hook is installed.
+- Codex `.codex/hooks.json` registers `SessionStart`, `UserPromptSubmit`, `Stop`, and `SessionEnd` (`src/install.rs:147`; the file is `src/install.rs:255`). `src/hook/codex.rs:279` sends the body to `lifecycle_event`, the parser Claude uses. A resumed `codex exec` sends `SessionStart` with the same `session_id` (`fixtures/codex-2026-11-26/README.md`).
+- `cursor-agent` `.cursor/hooks.json` registers `sessionStart`, `beforeSubmitPrompt`, and `sessionEnd` (`src/install.rs:148`; the file is `src/install.rs:256`). `sessionStart` reaches the adapter (`src/hook/cursor.rs:163`). The retained `-p` capture has `workspace_roots` and no `cwd` (`fixtures/cursor-cli-2026.12.01-2cce722/session-start.json`), and `beforeSubmitPrompt` did not fire.
+- `agy` `.agents/hooks.json` registers `SessionStart` and `PreInvocation` (`src/install.rs:151`; the file is `src/install.rs:258`). A resumed conversation sends no `SessionStart` (`src/hook/antigravity.rs:38`). The stored ID is workspace-scoped (`src/hook/antigravity.rs:221`), not the conversation ID. No session-end hook is installed.
 
 Codex is the only one whose start, session ID, workspace, and session end enter the shared lifecycle with the host's own ID. `cursor-agent` is second. `agy` cannot rebind on resume, because the start fact never arrives.
 

@@ -1,5 +1,5 @@
 //! The directory a Hermes session works in, read from the profile's
-//! `state.db` ([ADR 0053](../../docs/adr/0053-hermes-agent-adapter.md),
+//! `state.db` ([ADR 0053](../../../docs/adr/0053-hermes-agent-adapter.md),
 //! issue #719).
 //!
 //! The host runs every hook in its gateway process, so an event's `cwd` is
