@@ -758,9 +758,11 @@ fn only_trusted_linux_dry_runs_and_manual_capacity_checks_use_the_self_hosted_ru
 }
 
 #[test]
-fn capacity_dispatch_runs_one_read_only_diagnostic() {
+fn capacity_diagnostic_runs_one_read_only_job_on_dispatch_or_its_branch() {
     let text = workflow("runner-capacity.yml");
-    assert!(text.contains("\non: workflow_dispatch\npermissions: {}\njobs:\n  capacity:\n"));
+    assert!(text.contains(
+        "\non:\n  workflow_dispatch:\n  push:\n    branches: [ci/runner-capacity-diagnostic]\npermissions: {}\njobs:\n  capacity:\n"
+    ));
     let capacity = job(&text, "capacity");
     assert_eq!(text.split_once("\njobs:\n").unwrap().1.trim_end(), capacity);
     assert!(capacity.contains("\n    runs-on: [self-hosted, langspan-trusted]\n"));

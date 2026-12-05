@@ -612,7 +612,8 @@ on the command is added in that file and not in every test that never sets it.
 The owner runs one Linux machine (8 cores, 16 GB) as a self-hosted runner
 with the labels `self-hosted` and `langspan-trusted`. One slow Linux job
 uses it: the Linux benchmark dry runs (`bench.yml`). The owner can also
-dispatch `runner-capacity.yml` for one five-minute capacity snapshot.
+run `runner-capacity.yml` for one five-minute capacity snapshot, by dispatch
+once it is on `main`, or by updating the `ci/runner-capacity-diagnostic` branch.
 The summary compares visible runner listeners. A registration outside
 the job's process namespace can share hardware without appearing there. Everything in
 `check.yml`, coverage, macOS, releases, fuzzing, Scorecard and the agentic
