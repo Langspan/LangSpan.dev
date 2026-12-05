@@ -2,7 +2,7 @@
   "workflow": "check.yml",
   "hosted_policy": [
     ".github/workflows/decision-oracle.yml", ".github/workflows/content.yml",
-    ".github/workflows/trunk-hold-watch.yml", "scripts/watch-merge-queue.py",
+    ".github/workflows/trunk-hold-watch.yml", "scripts/watch-merge-queue.py", "scripts/queue-receipts.py",
     ".github/workflows/typescript-client.yml", "scripts/ci-changes.sh",
     "scripts/trunk-hold.py", "scripts/check.sh", "scripts/test-foreign-home.sh", "scripts/ci-shards.py",
     "scripts/ci-shard-results.sh", "scripts/ci-test-times.tsv",

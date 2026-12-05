@@ -45,7 +45,8 @@ def finish():
 
 def graphql():
     query = next(arg for arg in args if arg.startswith("query="))
-    pr = dict(id="PR7", number=7, isCrossRepository=False, headRefOid=read("open")[0]["headRefOid"], headRefName=read("open")[0]["headRefName"])
+    open_pr = next(iter(read("open")), {})
+    pr = dict(id="PR7", number=7, isCrossRepository=False, headRefOid=open_pr.get("headRefOid"), headRefName=open_pr.get("headRefName"))
     row = dict(id="ENTRY", baseCommit={"oid": ref("main")}, headCommit={"oid":ref("group")}, pullRequest=pr)
     entry = read("entry")
     state = dict(**pr, baseRefOid=ref("main"), baseRefName="main",
@@ -76,8 +77,12 @@ def graphql():
             finish()
             sys.exit(1)
         write("entry",None)
+        if (directory / "readback-offline").exists():
+            sys.exit(1)
         return {"dequeuePullRequest":{"mergeQueueEntry":row}}
     if "node(id:$pr)" in query:
+        if (directory / "readback-offline").exists():
+            sys.exit(1)
         return {"node":state}
     raise ValueError(args)
 
@@ -88,8 +93,9 @@ def github():
         prefix = "refs/" + args[1].split("/git/matching-refs/")[1]
         refs = subprocess.check_output(["git", "-C", remote, "for-each-ref",
             "--format=%(refname) %(objectname)"], text=True).splitlines()
-        return [dict(ref=name, object={"sha": sha, "type":"commit"}) for name, sha in
+        rows = [dict(ref=name, object={"sha": sha, "type":"commit"}) for name, sha in
                 (line.split() for line in refs) if name.startswith(prefix)]
+        return [rows] if "--slurp" in args else rows
     if args[0] == "api" and args[1].endswith("/git/refs"):
         name = next(arg[4:] for arg in args if arg.startswith("ref="))
         sha = next(arg[4:] for arg in args if arg.startswith("sha="))
@@ -111,7 +117,18 @@ def github():
         return {"object":{"sha":ref(args[1].rsplit("/",1)[1])}}
     if args[0] == "api" and "/issues?" in args[1]:
         return read("issues")
+    if args[0] == "api" and args[1].endswith("/pulls/7"):
+        return dict(number=7, state="closed" if read("merged") else "open",
+                    head={"sha":read("open")[0]["headRefOid"]}, merged_at=read("merged"),
+                    merge_commit_sha=read("merged"))
     if args[0] == "api" and "/pulls?" in args[1]:
+        if "state=open" in args[1]:
+            return [dict(number=p["number"], draft=False) for p in read("open")]
+        if (directory / "advance-after-history").exists():
+            (directory / "advance-after-history").unlink()
+            write("entry", {"id":"ENTRY"})
+            finish()
+            return []
         return ([dict(merged_at="2026-12-04T23:00:00Z", updated_at="2026-12-04T23:00:00Z",
                       number=7, merge_commit_sha=read("merged"))] if read("merged") else [])
     if args[0] == "api" and args[1].endswith("/actions/runs/43"):

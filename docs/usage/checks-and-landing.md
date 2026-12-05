@@ -282,8 +282,15 @@ the verified replacement and the merge receipt.
 After repair, closure and full verification it resumes snapshot publication.
 On the qualified branch the follower enqueues the verified PR at its exact
 head. A restart reads its current GitHub queue entry. The watcher removes
-in-flight entries on red and records any merge that already completed. After
-the authorized repair and passing proof the follower can queue the same PR
+in-flight entries on red and records any merge that already completed.
+Before enqueue, the follower records the PR and head under
+`refs/langspan/queue/<hex-encoded branch>/enqueue/`. The watcher records
+each removal before requesting it. After a restart, it reads the original
+entry and saves the outcome as `confirmed_absent` or `already_merged`.
+If an open PR can still enter the queue, the watcher reports
+`admission_unconfirmed`. If the base moves during its history scan, it
+records both tips and checks again before reporting `hold_effective`.
+After the authorized repair and passing proof the follower can queue the same PR
 again. Until qualification the client holds the final merge. See
 [the activation drill](../plans/merge-queue-qualification.md). Removing the policy file from an enrolled branch keeps promotion held.
 

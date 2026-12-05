@@ -484,3 +484,164 @@ fn installing_the_rules_without_qualifying_the_branch_keeps_the_client_held() {
     );
     assert_eq!(effects(&w, "enqueuePullRequest(input"), 0);
 }
+
+#[test]
+fn a_completed_promotion_settles_an_unacknowledged_enqueue() {
+    let (w, head) = ready();
+    fs::write(w.base.join("bin/lose-enqueue-reply"), "").unwrap();
+    let (code, _) = w.promote(&["--merge"]);
+    assert_ne!(code, 0);
+    let refs = || {
+        git(
+            &w.base.join("hub.git"),
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "refs/langspan/queue/",
+            ],
+        )
+    };
+    let intent = refs();
+    assert!(
+        intent.contains("/enqueue/7/") && intent.contains(&head),
+        "{intent}"
+    );
+    let requests = requests(&w);
+    let reservation = requests
+        .iter()
+        .position(|args| {
+            args.iter()
+                .any(|arg| arg.starts_with("ref=refs/langspan/queue/"))
+        })
+        .unwrap();
+    let enqueue = requests
+        .iter()
+        .position(|args| {
+            args.iter()
+                .any(|arg| arg.contains("enqueuePullRequest(input"))
+        })
+        .unwrap();
+    assert!(
+        requests[reservation + 1..enqueue]
+            .iter()
+            .any(|args| args.starts_with(&["issue".into(), "list".into()]))
+    );
+    assert!(
+        Command::new(w.base.join("bin/gh"))
+            .arg("finish")
+            .status()
+            .unwrap()
+            .success()
+    );
+    ok(&workflow(&w, "watch"));
+    let settled = refs();
+    assert!(
+        settled.contains("/enqueue_merged/7/") && !settled.contains("/enqueue/7/"),
+        "{settled}"
+    );
+}
+
+#[test]
+fn restarted_watcher_confirms_the_original_dequeue_after_the_entry_disappears() {
+    let (w, _) = ready();
+    red(&w);
+    w.github("entry", json!({"id":"ENTRY"}));
+    fs::write(w.base.join("bin/readback-offline"), "").unwrap();
+    let first = workflow(&w, "watch");
+    assert!(!first.status.success());
+    assert!(String::from_utf8_lossy(&first.stdout).contains("unresolved_entry"));
+    fs::remove_file(w.base.join("bin/readback-offline")).unwrap();
+    let resumed = workflow(&w, "watch");
+    ok(&resumed);
+    let receipts: Vec<Value> = String::from_utf8_lossy(&resumed.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(
+        receipts
+            .iter()
+            .any(|r| r["result"] == "confirmed_absent" && r["entry"] == "ENTRY")
+    );
+    let refs = git(
+        &w.base.join("hub.git"),
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/langspan/queue/",
+        ],
+    );
+    assert!(refs.contains("/confirmed_absent/7/505237/454e545259"));
+    assert!(refs.contains("/unconfirmed_dequeue/7/505237/454e545259"));
+    assert!(!refs.contains("/dequeue/"));
+    assert_eq!(effects(&w, "dequeuePullRequest(input"), 1);
+}
+
+#[test]
+fn a_base_update_after_the_history_read_keeps_the_hold_stopping() {
+    let (w, _) = ready();
+    red(&w);
+    w.github("open", json!([]));
+    fs::write(w.base.join("bin/advance-after-history"), "").unwrap();
+    let sweep = workflow(&w, "watch");
+    let receipts = String::from_utf8_lossy(&sweep.stdout);
+    assert!(
+        !sweep.status.success() && !receipts.contains("hold_effective"),
+        "{receipts}"
+    );
+    let recovered = workflow(&w, "watch");
+    assert!(String::from_utf8_lossy(&recovered.stdout).contains("already_merged"));
+}
+
+#[test]
+fn an_unreadable_enqueue_does_not_prevent_other_entries_from_being_reconciled() {
+    let (w, head) = ready();
+    red(&w);
+    w.github("entry", json!({"id":"ENTRY"}));
+    git(
+        &w.base.join("hub.git"),
+        &[
+            "update-ref",
+            "refs/langspan/queue/6d61696e/enqueue/8/pending",
+            &head,
+        ],
+    );
+    let out = workflow(&w, "watch");
+    assert!(!out.status.success());
+    let log = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        log.contains("stopping") && log.contains("confirmed_absent"),
+        "{log}"
+    );
+    assert!(!log.contains("hold_effective"), "{log}");
+}
+
+#[test]
+fn outstanding_admission_keeps_an_empty_queue_stopping_until_the_entry_is_reconciled() {
+    let (w, head) = ready();
+    red(&w);
+    let intent = "refs/langspan/queue/6d61696e/enqueue/7/attempt1";
+    git(&w.base.join("hub.git"), &["update-ref", intent, &head]);
+    let before = workflow(&w, "watch");
+    let log = String::from_utf8_lossy(&before.stdout);
+    assert!(
+        log.contains("outstanding_enqueue") && !log.contains("hold_effective"),
+        "{log}"
+    );
+    w.github("entry", json!({"id":"ENTRY"}));
+    git(
+        &w.base.join("hub.git"),
+        &["update-ref", "-d", intent, &head],
+    );
+    let after = workflow(&w, "watch");
+    ok(&after);
+    let log = String::from_utf8_lossy(&after.stdout);
+    assert!(
+        log.contains("confirmed_absent") && !log.contains("hold_effective"),
+        "{log}"
+    );
+    assert!(log.contains("admission_unconfirmed"), "{log}");
+    w.github("open", json!([]));
+    let closed = workflow(&w, "watch");
+    ok(&closed);
+    assert!(String::from_utf8_lossy(&closed.stdout).contains("hold_effective"));
+}
