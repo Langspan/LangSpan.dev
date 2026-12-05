@@ -137,14 +137,12 @@ pub(crate) fn poll_until<T>(
     }
 }
 
-#[cfg(target_os = "macos")]
 #[derive(Default)]
 pub(crate) struct Environment<'a> {
     pub(crate) clear: bool,
     pub(crate) set: &'a [(&'a str, &'a str)],
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn run_program(
     program: impl AsRef<std::ffi::OsStr>,
     args: &[impl AsRef<std::ffi::OsStr>],

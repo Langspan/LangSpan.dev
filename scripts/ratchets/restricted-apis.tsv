@@ -17,7 +17,6 @@ process	src/ownership/commit_mine.rs	1
 process	src/service.rs	1
 process	src/tmux.rs	4
 process	src/tmux/handoff.rs	1
-process	src/value/gh.rs	1
 sleep	crates/langspan-windows/src/pipe_client.rs	1
 sleep	src/auto_check.rs	3
 sleep	src/autostart.rs	4
@@ -44,4 +43,3 @@ sleep	src/notify.rs	2
 sleep	src/ownership/commit_mine.rs	1
 sleep	src/refactor/recipe.rs	1
 sleep	src/service.rs	1
-sleep	src/value/gh.rs	1
