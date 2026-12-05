@@ -10,10 +10,10 @@ oldest-first order. Under the push turn it combines the commits with the
 fetched target and runs the gate in `.langspan/land.json` on that tree.
 Read the result to see what reached the remote.
 
-LangSpan's 60-second Tier 1 caps rendered task skills at 4,096 bytes.
-GitHub runs the full Linux suite on each `trunk` push. A `trunk-red` issue,
-failed postsubmit or unreadable state holds promotion and disarms auto-merges.
-Read `last-hold` beside the follower log. Land the owner-authorized repair.
+In the LangSpan project, Tier 1 has 60 seconds. GitHub runs the full Linux
+suite on each push to `trunk`. A `trunk-red` issue, failed postsubmit or
+unreadable state holds promotion and disarms auto-merges. Read `last-hold`
+beside the follower log. Land the owner-authorized repair through the gate.
 After a green run and issue closure, the follower verifies the exact tree
 and resumes publication. ADR 0065 governs the server-side merge cutover.
 
