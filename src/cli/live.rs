@@ -102,7 +102,7 @@ fn group(live: &Live, section: usize) -> &[Row] {
 }
 
 enum Destination {
-    Start(usize),
+    Start(crate::swarm::Choice),
     Setup,
     Web,
 }
@@ -111,7 +111,7 @@ enum Destination {
 enum Mode {
     #[default]
     Browse,
-    Start(usize),
+    Start(crate::swarm::Choice, usize),
     Filter,
     /// The inspector: the text shown, and what `y` copies from it.
     Details(String, Option<String>),
@@ -159,7 +159,7 @@ struct Notice {
 
 #[derive(Default)]
 struct View {
-    other_agents: usize,
+    last_swarm: crate::swarm::Choice,
     tmux_error: Option<String>,
     data: Option<Live>,
     updated: Option<Instant>,
@@ -445,7 +445,7 @@ impl View {
             return true;
         }
         match self.mode {
-            Mode::Start(workers) => return self.start_key(workers, key.code),
+            Mode::Start(..) => return self.start_key(key.code),
             Mode::Filter => {
                 match key.code {
                     KeyCode::Esc | KeyCode::Enter => self.mode = Mode::Browse,
@@ -549,8 +549,10 @@ impl View {
         let last = self.last();
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Char('n') if cfg!(unix) => self.mode = Mode::Start(self.other_agents),
-            KeyCode::Enter if self.start_selected() => self.mode = Mode::Start(self.other_agents),
+            KeyCode::Char('n') if cfg!(unix) => self.mode = Mode::Start(self.last_swarm.clone(), 0),
+            KeyCode::Enter if self.start_selected() => {
+                self.mode = Mode::Start(self.last_swarm.clone(), 0)
+            }
             KeyCode::Char('p') if control => self.mode = Mode::Palette(String::new(), 0),
             KeyCode::Tab | KeyCode::Right => self.switch((self.section + 1) % SECTIONS.len()),
             KeyCode::BackTab | KeyCode::Left => {
@@ -953,7 +955,7 @@ fn run_section(state: &Path, section: usize, swarm_id: Option<&str>) -> Result<u
     };
     let mut command = Command::new(std::env::current_exe()?);
     match destination {
-        Destination::Start(workers) => start::command(&mut command, state, workers),
+        Destination::Start(choice) => start::command(&mut command, state, &choice),
         Destination::Setup => {
             command
                 .env("LANGSPAN_STATE_DIR", state)
@@ -1017,7 +1019,7 @@ fn interactive(
     let control = swarm_id.map(str::to_owned);
     let (refresh, requests) = mpsc::channel();
     let (send, updates) = mpsc::channel();
-    let other_agents = start::remembered(&state);
+    let last_swarm = start::remembered(&state);
     #[cfg(unix)]
     let (probe, tmux) = mpsc::channel();
     let swarm_id = swarm_id.map(str::to_owned);
@@ -1046,7 +1048,7 @@ fn interactive(
     let mut tones = Tones::new(depth, light);
     tones.blend &= animate;
     let mut view = View::new(tones, animate);
-    view.other_agents = other_agents;
+    view.last_swarm = last_swarm;
     view.switch(section);
     refresh.send(())?;
     let mut next = None;

@@ -2,7 +2,7 @@
 
 **For:** developers who want to start several coding agents together on one
 task in a shared checkout.
-**Covers:** starting Claude Code in `tmux` panes,
+**Covers:** starting Claude Code and Codex in `tmux` panes,
 the control pane, the task ledger and stopping a swarm.
 
 A **swarm** is the group of agents you start together on one task. You pick one
@@ -18,24 +18,27 @@ hand stay coordinated as before.
   ([ADR 0055](../adr/0055-windows.md)).
 - **`tmux`:** version 3.2 or later. Setup and `langspan doctor` check for
   `tmux` and print the install command for your platform if it is missing.
-- **Harness:** Claude Code only in slice 2, with LangSpan's hooks installed for
-  the workspace. Other harnesses (`codex`, `cursor-agent` and `agy`) wait for
-  later slices after passing their acceptance evidence.
+- **Agents:** Install Claude Code or Codex and its LangSpan hooks for the
+  workspace. For Codex, enable `features.hooks`, open Codex at the resolved
+  checkout path and review the LangSpan hooks in `/hooks`. The launcher
+  asks Codex which hooks are active and trusted before opening panes.
 
 ## Start from your checkout
 
 In the terminal interface, select the **Start a swarm** row on the home screen
 (or press `n` or open the command palette) to pick the lead and other agents.
-Use the left and right arrows to choose zero to three other Claude Code agents.
+Use the left and right arrows to choose zero to three other agents. Use
+the up and down arrows to select a role and Space to switch its host.
 Press Enter to start or Esc to cancel. The next start remembers your last
 successful choice. **How far: until checks pass** tells the lead when to stop
-working. **Mode: Your settings** keeps Claude Code's permission prompts in
+working. **Mode: Your settings** keeps each host's permission prompts in
 each agent's pane.
 
 From the command line, run:
 
 ```sh
 langspan swarm start --lead claude-code --with claude-code
+langspan swarm start --lead codex --with claude-code,codex
 ```
 
 The launcher uses the workspace of the Claude Code or Codex project hooks
@@ -66,7 +69,7 @@ If the launcher is interrupted, the waiting process cancels startup within 15
 seconds and prints the reason in its pane. Run `langspan swarm stop` before
 starting again.
 
-Before Claude Code's first turn, LangSpan registers each member's session and
+Before the first turn, the installed hook registers the member's session and
 gives every member the same fixed brief: who is in the swarm, who leads, the
 cap of 4, and how to use `langspan message`, `handoff` and `langspan task`.
 Nothing from a repository or another agent enters the brief.
@@ -77,7 +80,8 @@ the coordinator slows. At the end of a task they capture verified lessons
 in a check, test, type, issue or guide, with dated evidence, or say why
 nothing merits keeping.
 
-Each agent runs under your own Claude Code permission settings. When any pane
+Each agent runs under its host's permission settings. Joining a swarm grants
+no permission to commit. When any pane
 waits on you (a permission prompt, a question, a pane that has not joined yet
 or an idle prompt), press `w` in the control pane to focus the flagged
 member. Answer in the agent's own pane. On the private server, press

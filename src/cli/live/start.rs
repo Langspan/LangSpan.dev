@@ -1,6 +1,7 @@
 use super::{Destination, Live, Mode, Row, View, theme::focused};
+use crate::swarm::Choice;
 use crossterm::event::KeyCode;
-use langspan_core::{CLAUDE_CODE_HOST, MAX_SWARM};
+use langspan_core::{CLAUDE_CODE_HOST, CODEX_HOST, MAX_SWARM, SWARM_HOSTS};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -16,25 +17,26 @@ pub(super) fn overview_selection(data: &Live) -> usize {
     usize::from(cfg!(unix) && (!data.attention.is_empty() || !data.blocked_writes.is_empty()))
 }
 
-pub(super) fn remembered(state: &Path) -> usize {
+pub(super) fn remembered(state: &Path) -> Choice {
     crate::swarm::load_choice(state)
         .filter(|choice| {
-            choice.lead == CLAUDE_CODE_HOST
+            SWARM_HOSTS.contains(&choice.lead.as_str())
                 && choice.with.len() < MAX_SWARM
-                && choice.with.iter().all(|host| host == CLAUDE_CODE_HOST)
+                && choice
+                    .with
+                    .iter()
+                    .all(|host| SWARM_HOSTS.contains(&host.as_str()))
         })
-        .map_or(1, |choice| choice.with.len())
+        .unwrap_or_default()
 }
 
-pub(super) fn command(command: &mut Command, state: &Path, workers: usize) {
+pub(super) fn command(command: &mut Command, state: &Path, choice: &Choice) {
     command
         .arg("--state-dir")
         .arg(state)
-        .args(["swarm", "start", "--lead", CLAUDE_CODE_HOST]);
-    if workers > 0 {
-        command
-            .arg("--with")
-            .arg(vec![CLAUDE_CODE_HOST; workers].join(","));
+        .args(["swarm", "start", "--lead", &choice.lead]);
+    if !choice.with.is_empty() {
+        command.arg("--with").arg(choice.with.join(","));
     }
 }
 
@@ -50,18 +52,37 @@ impl View {
                     .is_some_and(|(group, _)| *group == GROUP))
     }
 
-    pub(super) fn start_key(&mut self, workers: usize, code: KeyCode) -> bool {
+    pub(super) fn start_key(&mut self, code: KeyCode) -> bool {
+        let Mode::Start(choice, selected) = &mut self.mode else {
+            return false;
+        };
         match code {
             KeyCode::Char('q') => return true,
             KeyCode::Esc => self.mode = Mode::Browse,
-            KeyCode::Right | KeyCode::Char('+') => {
-                self.mode = Mode::Start((workers + 1).min(MAX_SWARM - 1))
+            KeyCode::Right | KeyCode::Char('+') if choice.with.len() + 1 < MAX_SWARM => {
+                choice.with.push(choice.lead.clone())
             }
             KeyCode::Left | KeyCode::Char('-') => {
-                self.mode = Mode::Start(workers.saturating_sub(1))
+                choice.with.pop();
+                *selected = (*selected).min(choice.with.len());
+            }
+            KeyCode::Up => *selected = selected.saturating_sub(1),
+            KeyCode::Down => *selected = (*selected + 1).min(choice.with.len()),
+            KeyCode::Char(' ') => {
+                if let Some(host) = std::iter::once(&mut choice.lead)
+                    .chain(&mut choice.with)
+                    .nth(*selected)
+                {
+                    *host = if host == CLAUDE_CODE_HOST {
+                        CODEX_HOST
+                    } else {
+                        CLAUDE_CODE_HOST
+                    }
+                    .into();
+                }
             }
             KeyCode::Enter if self.tmux_error.is_none() => {
-                self.destination = Some(Destination::Start(workers));
+                self.destination = Some(Destination::Start(choice.clone()));
                 return true;
             }
             _ => {}
@@ -69,10 +90,37 @@ impl View {
         false
     }
 
-    pub(super) fn draw_start(&self, frame: &mut Frame<'_>, body: Rect, workers: usize) {
-        let text = self.tmux_error.clone().unwrap_or_else(|| format!(
-            "Lead: Claude Code\nOther Claude Code agents: {workers}\n\nHow far: until checks pass\nMode: Your settings"
-        ));
+    pub(super) fn draw_start(
+        &self,
+        frame: &mut Frame<'_>,
+        body: Rect,
+        choice: &Choice,
+        selected: usize,
+    ) {
+        let text = self.tmux_error.clone().unwrap_or_else(|| {
+            let mut rows = Vec::new();
+            for (i, host) in std::iter::once(&choice.lead)
+                .chain(&choice.with)
+                .enumerate()
+            {
+                let role = if i == 0 {
+                    "Lead".into()
+                } else {
+                    format!("Member {i}")
+                };
+                let name = if host == CODEX_HOST {
+                    "Codex"
+                } else {
+                    "Claude Code"
+                };
+                let cursor = if i == selected { "›" } else { " " };
+                rows.push(format!("{cursor} {role}: {name}"));
+            }
+            format!(
+                "{}\n\nHow far: until checks pass\nMode: Your settings",
+                rows.join("\n")
+            )
+        });
         frame.render_widget(Clear, body);
         frame.render_widget(
             Paragraph::new(text)

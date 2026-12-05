@@ -245,7 +245,7 @@ impl View {
                 );
             }
             Mode::Help => self.draw_help(frame, body, &t),
-            Mode::Start(workers) => self.draw_start(frame, body, *workers),
+            Mode::Start(choice, selected) => self.draw_start(frame, body, choice, *selected),
             Mode::Palette(..) => self.draw_palette(frame, area, &t),
             _ => {}
         }
@@ -255,10 +255,12 @@ impl View {
     /// The keys that apply now, most useful first, cut to fit the width.
     fn hints(&self, width: u16) -> Vec<(&'static str, String, KeyCode)> {
         let mut hints: Vec<(&'static str, String, KeyCode)> = match &self.mode {
-            Mode::Start(_) if self.tmux_error.is_some() => {
+            Mode::Start(..) if self.tmux_error.is_some() => {
                 vec![("esc", "back".into(), KeyCode::Esc)]
             }
-            Mode::Start(_) => vec![
+            Mode::Start(..) => vec![
+                ("↑↓", "role".into(), KeyCode::Null),
+                ("space", "host".into(), KeyCode::Char(' ')),
                 ("← →", "agents".into(), KeyCode::Null),
                 ("enter", "start".into(), KeyCode::Enter),
                 ("esc", "back".into(), KeyCode::Esc),

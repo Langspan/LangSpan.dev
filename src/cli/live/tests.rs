@@ -36,6 +36,39 @@ fn inspected(view: &View) -> String {
 
 #[cfg(unix)]
 #[test]
+fn start_picker_assigns_codex_to_a_member_and_the_lead() {
+    let mut view = View::default();
+    press(&mut view, KeyCode::Char('n'));
+    press(&mut view, KeyCode::Right);
+    press(&mut view, KeyCode::Down);
+    press(&mut view, KeyCode::Char(' '));
+    assert!(screen(&mut view, 80, 24).contains("Member 1: Codex"));
+    press(&mut view, KeyCode::Up);
+    press(&mut view, KeyCode::Char(' '));
+    assert!(screen(&mut view, 80, 24).contains("Lead: Codex"));
+    assert!(press(&mut view, KeyCode::Enter));
+    let Some(Destination::Start(choice)) = view.destination else {
+        panic!("Missing swarm choice")
+    };
+    let mut cmd = Command::new("langspan");
+    start::command(&mut cmd, Path::new("state"), &choice);
+    assert_eq!(
+        cmd.get_args().collect::<Vec<_>>(),
+        [
+            "--state-dir",
+            "state",
+            "swarm",
+            "start",
+            "--lead",
+            "codex",
+            "--with",
+            "codex,claude-code"
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn start_a_swarm_from_home_or_palette_and_cancel_before_launch() {
     let mut view = View::default();
     view.update(Ok(Live::default()));
@@ -45,7 +78,8 @@ fn start_a_swarm_from_home_or_palette_and_cancel_before_launch() {
     for _ in 0..6 {
         press(&mut view, KeyCode::Right);
     }
-    assert!(screen(&mut view, 40, 16).contains("Other Claude Code agents: 3"));
+    let text = screen(&mut view, 40, 16);
+    assert!(text.contains("Member 3: Claude Code") && !text.contains("Member 4:"));
     assert!(!press(&mut view, KeyCode::Esc));
     assert!(view.destination.is_none());
     press(&mut view, KeyCode::Char('4'));
@@ -64,7 +98,10 @@ fn start_a_swarm_from_home_or_palette_and_cancel_before_launch() {
 fn the_start_key_keeps_the_install_command_on_screen_when_tmux_is_missing() {
     let mut view = View {
         tmux_error: Some("Install tmux: brew install tmux".into()),
-        other_agents: 2,
+        last_swarm: crate::swarm::Choice {
+            with: vec!["claude-code".into(); 2],
+            ..Default::default()
+        },
         ..View::default()
     };
     view.switch(VALUE);
@@ -75,7 +112,8 @@ fn the_start_key_keeps_the_install_command_on_screen_when_tmux_is_missing() {
     press(&mut view, KeyCode::Esc);
     view.tmux_error = None;
     press(&mut view, KeyCode::Char('n'));
-    assert!(screen(&mut view, 80, 24).contains("Other Claude Code agents: 2"));
+    let text = screen(&mut view, 80, 24);
+    assert!(text.contains("Member 2: Claude Code") && !text.contains("Member 3:"));
 }
 
 #[test]
