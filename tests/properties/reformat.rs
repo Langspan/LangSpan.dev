@@ -12,6 +12,7 @@
 //!   (#158).
 
 use super::*;
+use crate::text::source_tokens::tokens;
 use proptest::prelude::*;
 use std::collections::BTreeSet;
 

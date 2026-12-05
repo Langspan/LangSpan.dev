@@ -717,7 +717,7 @@ pub(crate) fn reformat_authors(
             let change = crate::reformat::Change {
                 before: &before,
                 after: &now,
-                language: crate::reformat::language(path),
+                language: crate::text::source_tokens::language(path),
                 command: session_id,
                 overlapped: candidate.overlapped,
             };
