@@ -10,8 +10,7 @@ oldest-first order. Under the push turn it combines the commits with the
 fetched target and runs the gate in `.langspan/land.json` on that tree.
 Read the result to see what reached the remote.
 
-In the LangSpan project, Tier 1 has 60 seconds and checks model references
-on every invocation. GitHub runs the full Linux
+In the LangSpan project, Tier 1 has 60 seconds. GitHub runs the full Linux
 suite on each push to `trunk`. A `trunk-red` issue, failed postsubmit or
 unreadable state holds promotion and disarms auto-merges. Read `last-hold`
 beside the follower log. Land the owner-authorized repair through the gate.
@@ -35,10 +34,8 @@ The final JSON gives the reason in `stopped` and the next step in `next`.
 The next landing restarts it. On a qualified queue it reads the existing
 entry and re-enqueues eligible work after repair. Read `state.json` beside
 the log for the latest `run_id`, delivery, admission, hosted evidence and
-the next check. Read `runs/RUN_ID.json` beside the log for a run's decisions
-and outcome. The follower keeps the last 50 runs, the last 50 handoffs and
-every failed run. A failed
-wait names the recovery owner and action.
+the next check, and `runs/RUN_ID.json` for each run's decisions; failed runs
+are kept. A failed wait names the recovery owner and action.
 
 `langspan promote --merge` and the follower request a merge commit to keep
 the checked commits in default-branch history. If only squash is allowed,
