@@ -6,6 +6,8 @@ on:
     types: [completed]
   issues:
     types: [opened, reopened, labeled]
+  pull_request_target: # zizmor: ignore[dangerous-triggers] - only the default branch policy runs; no pull request code or artifacts
+    types: [enqueued]
   schedule:
     - cron: '3-58/5 * * * *'
   workflow_dispatch:
@@ -14,6 +16,7 @@ jobs:
   reconcile:
     if: >-
       vars.LANGSPAN_QUEUE_BRANCH != '' &&
+      (github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == vars.LANGSPAN_QUEUE_BRANCH) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push') &&
       (github.event_name != 'issues' || contains(github.event.issue.labels.*.name, 'trunk-red'))
     runs-on: ubuntu-24.04
