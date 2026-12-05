@@ -730,7 +730,7 @@ class Namespaces(unittest.TestCase):
 class RestrictedApis(unittest.TestCase):
     table = "scripts/ratchets/restricted-apis.tsv"
 
-    def check_api(self, api, call, abstraction, fix):
+    def check_api(self, api, call, abstraction, fix, *, hard_ban=False):
         ws = Workspace(self)
         path = "crates/core/src/new.rs"
         source = f"fn run() {{\n    {call};\n}}\n"
@@ -743,6 +743,10 @@ class RestrictedApis(unittest.TestCase):
         self.assertIn(f"{path}:2", failures[0])
         self.assertIn(fix, failures[0])
         ws.write(self.table, f"{api}\t{path}\t1\n")
+        if hard_ban:
+            with self.assertRaisesRegex(ratchets.RatchetError, f"{api} does not allow a baseline"):
+                ws.check()
+            return
         self.assertEqual(ws.check(), ([], []))
         ws.write(path, "")
         failures, _ = ws.check()
@@ -768,7 +772,7 @@ class RestrictedApis(unittest.TestCase):
                             ('db.execute(sql, params![x, y])', "src/store.rs"),
                             ('rusqlite::Connection::open(path)', "src/hermes/state.rs")]:
             with self.subTest(call=call):
-                self.check_api("sql", call, owner, "crate::store")
+                self.check_api("sql", call, owner, "crate::store", hard_ban=True)
 
     def test_sleep(self):
         for call in ["std::thread::sleep(delay)", "tokio::time::sleep(delay).await"]:

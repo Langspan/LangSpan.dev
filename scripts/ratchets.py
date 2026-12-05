@@ -54,6 +54,7 @@ STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
+HARD_BANS = {"sql"}
 RESTRICTED_APIS = {
     "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
         "src/git.rs": "Runs git with bounded output to the caller's deadline.",
@@ -951,6 +952,8 @@ def load_restricted_counts(root):
                 if len(fields) != 3 or fields[0] not in RESTRICTED_APIS or not fields[2].isdigit():
                     raise RatchetError(f"{at}: expected API, file and positive count, tab-separated")
                 api, path, count = fields
+                if api in HARD_BANS:
+                    raise RatchetError(f"{at}: {api} does not allow a baseline. {RESTRICTED_APIS[api][0].capitalize()} (ORG-003)")
                 if int(count) <= 0 or (api, path) in rows:
                     raise RatchetError(f"{at}: expected one positive count for {api} in {path}")
                 rows[api, path] = (int(count), at)
@@ -974,8 +977,9 @@ def restricted_failures(ws):
         if len(lines) > allowed:
             sites = ", ".join(f"{path}:{line}" for line in lines)
             fix = RESTRICTED_APIS[api][0]
-            failures.append(f"{sites}: {api} count {len(lines)} exceeds baseline {allowed}. {fix.capitalize()}"
-                            " (ORG-003)")
+            rule = (f"direct {api} outside its owner" if api in HARD_BANS
+                    else f"{api} count {len(lines)} exceeds baseline {allowed}")
+            failures.append(f"{sites}: {rule}. {fix.capitalize()} (ORG-003)")
         elif len(lines) < allowed:
             action = f"lower the count to {len(lines)}" if lines else "remove the row (0 uses)"
             failures.append(f"{at}: {path} has fewer direct {api} uses. {action}")
