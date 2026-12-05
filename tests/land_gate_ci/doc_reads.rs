@@ -1,6 +1,50 @@
 use std::{fs, path::Path, process::Command};
 
 #[test]
+fn model_read_set_follows_the_named_rust_source() {
+    let root = super::support::scratch_path("model-reads");
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    fs::write(root.join("scripts/model-refs.py"), "").unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    let first = "src/first.rs";
+    let second = "src/second.rs";
+    for source in [first, second] {
+        fs::write(root.join(source), source).unwrap();
+    }
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/doc-read-set.py");
+    let read = |source: &str| {
+        Command::new("python3")
+            .args(["-I", "-B"])
+            .arg(&runner)
+            .args(["/bin/cat", source])
+            .env("NEXTEST_BINARY_ID", "langspan::formal_model_sources")
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    for (named, undeclared) in [(first, second), (second, first)] {
+        for model in fs::read_dir("docs/evidence/models").unwrap() {
+            let model = root
+                .join("docs/evidence/models")
+                .join(model.unwrap().file_name());
+            fs::create_dir_all(&model).unwrap();
+            fs::write(
+                model.join("README.md"),
+                format!("`{named}::push` (formerly {undeclared}::push)"),
+            )
+            .unwrap();
+        }
+        let allowed = read(named);
+        assert!(allowed.status.success(), "{allowed:?}");
+        assert_eq!(allowed.stdout, named.as_bytes());
+        let refused = read(undeclared);
+        assert!(!refused.status.success(), "{refused:?}");
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("Operation not permitted"));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn tier1_refuses_a_generated_docs_child_read_in_either_checkout() {
     let policy = super::support::scratch_path("doc-policy");
     let scripts = policy.join("scripts");

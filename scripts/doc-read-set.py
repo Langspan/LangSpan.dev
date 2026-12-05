@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import re
+from runpy import run_path
 import sys
 
 
@@ -12,6 +13,10 @@ GENERATED = (
     "docs/tables/mcp-tools", "docs/tables/capabilities", "fixtures/event-types",
 )
 ROWS = (r"(docs/tables/(mcp-tools|capabilities)|fixtures/event-types)/[^/]+[.]txt",)
+MODEL_READMES = (
+    "docs/evidence/models/lease-ownership/README.md", "docs/evidence/models/stale-agent-recovery/README.md",
+    "docs/evidence/models/conflicting-edits/README.md", "docs/evidence/models/concurrent-landing-and-promotion/README.md",
+)
 REQUIRED = {
     "generated-docs": GENERATED,
     "langspan::adr_numbers": ("docs/adr", "docs/adr/README.md"),
@@ -20,17 +25,7 @@ REQUIRED = {
                                 ".github/workflows/release.yml"),
     "langspan::protocol_conformance": ("docs/protocol/README.md", "docs/adr/0043-coordination-protocol.md",
                                       "docs/protocol/vectors", "docs/protocol/schema"),
-    "langspan::formal_model_sources": (
-        "scripts/model-refs.py", "docs/evidence/models/lease-ownership/README.md",
-        "docs/evidence/models/stale-agent-recovery/README.md", "docs/evidence/models/conflicting-edits/README.md",
-        "docs/evidence/models/concurrent-landing-and-promotion/README.md",
-        "src/daemon.rs", "src/daemon/prepare.rs", "src/integrate.rs", "src/landing.rs", "src/store.rs",
-        "src/landing/promote.rs", "src/landing/promote/merge_back_gate.rs",
-        "crates/langspan-core/src/admission.rs", "crates/langspan-core/src/checks.rs",
-        "crates/langspan-core/src/checks/turn_queue.rs", "crates/langspan-core/src/lib.rs",
-        "crates/langspan-core/src/notices.rs", "crates/langspan-core/src/sessions.rs",
-        "crates/langspan-core/src/sessions/process.rs", "crates/langspan-core/src/shared.rs",
-    ),
+    "langspan::formal_model_sources": ("scripts/model-refs.py", *MODEL_READMES),
     "langspan::claims": (
         "README.md", "docs/claims.json", "scripts/claims.py",
         "docs/evidence/k1-private-decision/README.md", "docs/evidence/k1-shared-checkout-n10/README.md",
@@ -85,11 +80,19 @@ def sandbox(reader, command):
         args.extend(["-D", f"{name}={value}"])
         profile.append(f'(allow file-read* ({filter_type} (param "{name}")))')
 
-    for relative in REQUIRED[reader]:
+    def allow_input(relative):
         path = root / relative
-        if path.resolve(strict=True) != path:
+        if Path(relative).is_absolute() or path.resolve(strict=True) != path:
             raise ValueError(f"{relative} resolves to another input; review its read set")
         allow("literal", path)
+
+    for relative in REQUIRED[reader]:
+        allow_input(relative)
+    if reader == "langspan::formal_model_sources":
+        rust_transitions = run_path(str(policy / "scripts/model-refs.py"))["rust_transitions"]
+        sources = {source for readme in MODEL_READMES for source, _ in rust_transitions(root / readme)}
+        for source in sorted(sources):
+            allow_input(source)
     for pattern in MEMBERS.get(reader, ()):
         allow("regex", "^" + re.escape(str(root)) + "/(" + pattern + ")$")
     if reader == "langspan::tool_count_in_docs":

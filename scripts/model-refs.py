@@ -9,14 +9,17 @@ UNICODE_WHITE_SPACE = (
 )
 
 
-def check_model(model):
-    markdown = (model / "README.md").read_bytes().decode("utf-8")
+def rust_transitions(readme):
+    markdown = readme.read_bytes().decode("utf-8")
     references = [span.split(".rs::", 1) for span in markdown.split("`")[1::2]
                   if ".rs::" in span]
     if not references:
-        raise ValueError(f"{model} must name its Rust transitions")
-    for module, function in references:
-        path = Path(f"{module}.rs")
+        raise ValueError(f"{readme.parent} must name its Rust transitions")
+    return [(Path(f"{module}.rs"), function) for module, function in references]
+
+
+def check_model(model):
+    for path, function in rust_transitions(model / "README.md"):
         source = path.read_bytes().decode("utf-8")
         signatures = tuple(prefix + function + "(" for prefix in FN_PREFIXES)
         if not any(line.lstrip(UNICODE_WHITE_SPACE).startswith(signatures)
