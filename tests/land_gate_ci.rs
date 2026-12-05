@@ -1,6 +1,10 @@
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
+#[cfg(target_os = "macos")]
+#[path = "land_gate_ci/doc_reads.rs"]
+mod doc_reads;
+
 #[cfg(unix)]
 mod support;
 
@@ -19,6 +23,7 @@ fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
     }
     for check in [
         "gen-docs",
+        "doc-read-set",
         "knowledge-check",
         "fixed-sleeps",
         "ratchets",
@@ -169,7 +174,14 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     assert_eq!(commands.len(), 9);
     assert!(commands[3].starts_with("actionlint -shellcheck= "));
     for (index, expected) in [
-        (0, "python3 -I -B scripts/gen-docs.py --check --root ."),
+        (
+            0,
+            if cfg!(target_os = "macos") {
+                "python3 -I -B scripts/doc-read-set.py --generated-docs"
+            } else {
+                "python3 -I -B scripts/gen-docs.py --check --root ."
+            },
+        ),
         (1, "python3 -I -B scripts/knowledge-check.py --check"),
         (2, "python3 -I -B scripts/fixed-sleeps.py tests"),
         (4, "cargo fmt --all --check"),

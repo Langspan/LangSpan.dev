@@ -55,6 +55,9 @@ esac
 # build installs the foreign home, and the run below builds nothing more. A
 # shard extracts the build instead; the run then reads the extracted
 # metadata, so the archive is unpacked once.
+if [ -n "${LANGSPAN_GATE_POLICY:-}" ] && [ "$(uname -s)" = Darwin ]; then
+  set -- --config-file "$LANGSPAN_GATE_POLICY/.config/nextest.toml" "$@"
+fi
 case $stage in
   all)
     cargo nextest run --workspace --locked --no-run "$@"

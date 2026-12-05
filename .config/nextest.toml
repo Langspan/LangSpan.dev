@@ -8,6 +8,22 @@
 # merge queue and on main, where a test that passes on a later try is named
 # by scripts/flaky-tests.py. A test that fails every try fails the run.
 nextest-version = { required = "0.9.152" }
+experimental = ["wrapper-scripts"]
+
+[scripts.wrapper.doc-reads]
+command = ["sh", "-c", 'exec python3 -I -B "${LANGSPAN_GATE_POLICY:-.}/scripts/doc-read-set.py" "$@"', "doc-reads"]
+target-runner = "within-wrapper"
+
+[[profile.default.scripts]]
+platform = { host = 'cfg(target_os = "macos")' }
+filter = """
+package(=langspan) & (
+    binary(/^(adr_numbers|claims|engineering_knowledge|formal_model_sources|readme_and_agent_docs|tool_count_in_docs|versions_in_docs)$/)
+    | (binary(=install_script) & test(/^the_(docs_lead_|threat_model_)/))
+    | (binary(=demo) & test(=the_quickstart_quotes_the_demo_output_as_it_is))
+    | (binary(=protocol_conformance) & test(/^(every_scenario_vector_|the_spec_marks_|protocol_1_is_)/)))
+"""
+run-wrapper = "doc-reads"
 
 [profile.default]
 # Every failing test shows in one run, not only the first.

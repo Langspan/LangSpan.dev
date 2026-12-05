@@ -289,6 +289,15 @@ exactly one `area:` label stops the run and changes nothing.
 
 ### Which tests run when
 
+On macOS, nextest runs documentation tests under `sandbox-exec`, including
+the documentation cases in the demo, installer and protocol suites. Tier 1
+uses the same runner for generated documentation. Each reader declares its required paths
+and directory patterns in [the read sets](../scripts/doc-read-set.py).
+The sandbox applies to child processes. If a required input moves or a test
+needs another file, update the reader and its declaration together.
+The tool-count test walks the whole tree for Markdown. It and the tests that
+check referenced paths depend on repository-wide directory or metadata reads.
+
 The Rust checks ([`check.yml`](../.github/workflows/check.yml)) run
 `scripts/check.sh` on Linux and macOS at the same time. The tests run under
 cargo-nextest, locally and in CI: `cargo nextest run --workspace --locked`

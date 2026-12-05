@@ -70,6 +70,8 @@ def plan(paths):
             continue
         args = cmd.split()
         if args[0] == "python3":
+            if sys.platform == "darwin" and args[3] == "scripts/gen-docs.py":
+                args[3:] = ["scripts/doc-read-set.py", "--generated-docs"]
             args[3] = str(Path(__file__).with_name(Path(args[3]).name))
         if args[0] == "actionlint":
             args += sorted(str(p) for p in Path(".github/workflows").glob("*.yml")

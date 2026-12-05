@@ -976,7 +976,12 @@ fn editing_the_shipped_tier1_selector_cannot_hide_a_generated_docs_failure() {
     let w = World::new();
     let work = w.work();
     fs::create_dir(work.join("scripts")).unwrap();
-    for name in ["land-gate.sh", "land-tier1.py", "gen-docs.py"] {
+    for name in [
+        "land-gate.sh",
+        "land-tier1.py",
+        "doc-read-set.py",
+        "gen-docs.py",
+    ] {
         let path = Path::new("scripts").join(name);
         fs::copy(path.as_path(), work.join(&path)).unwrap();
     }
