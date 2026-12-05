@@ -155,6 +155,15 @@ refresh hides the regression the snapshot exists to catch.
 
 ## Integration
 
+Before requesting review or landing, fetch the intended base and check your
+committed tip. Run `git fetch origin trunk`, then
+`python3 -I -B scripts/land-precheck.py HEAD`. To check another branch and
+base, pass `TIP --base BASE`. The command merges the two revisions in a
+temporary checkout and runs the base's Tier 1 static checks on that tree.
+Land a new checker exception first. Fetch the updated base before checking
+the code that needs it. The landing gate repeats its checks on the base it
+fetches under the push turn.
+
 Work on `trunk` in the shared checkout. Commit your lines with
 `langspan commit --mine -m MESSAGE`, then run `langspan land`. It takes
 the push turn, checks the combined tree with `sh scripts/land-gate.sh`
