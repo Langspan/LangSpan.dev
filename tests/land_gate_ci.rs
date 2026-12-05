@@ -1,6 +1,9 @@
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
+#[path = "land_gate_ci/contracts.rs"]
+mod contracts;
+
 #[cfg(target_os = "macos")]
 #[path = "land_gate_ci/doc_reads.rs"]
 mod doc_reads;
