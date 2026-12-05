@@ -769,6 +769,7 @@ fn capacity_diagnostic_runs_one_read_only_job_on_dispatch_or_its_branch() {
     assert!(capacity.contains("\n    timeout-minutes: 5\n"));
     assert_eq!(steps(&capacity).len(), 1);
     assert!(capacity.contains("GITHUB_STEP_SUMMARY"));
+    assert!(capacity.contains("trap 'cat \"$out\" >&3; cat \"$out\" >> \"$GITHUB_STEP_SUMMARY\"' EXIT"));
     for forbidden in [
         "permissions:",
         "uses:",

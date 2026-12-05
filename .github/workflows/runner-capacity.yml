@@ -12,7 +12,10 @@ jobs:
       - name: Record runner capacity
         shell: bash
         run: |
-          exec >> "$GITHUB_STEP_SUMMARY" 2>&1
+          out="$RUNNER_TEMP/capacity.txt"
+          exec 3>&1
+          trap 'cat "$out" >&3; cat "$out" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          exec > "$out" 2>&1
           echo '~~~text'
           export LC_ALL=C RUSTUP_AUTO_INSTALL=0
           cd "$RUNNER_TEMP"
