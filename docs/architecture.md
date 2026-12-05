@@ -104,6 +104,14 @@ translates its native events into hook operations and replies. The shared
 hook coordinates those operations and asks the catalog for host facts.
 The dependency ratchet tracks existing adapter exceptions by module.
 
+`src/regions/patch.rs` owns the V4A patch grammar. Both adapters pass patch
+text to `patch_paths`, which validates the whole patch and returns its sorted,
+distinct paths, including both ends of a move. After validation, `patch_edits`
+returns update hunks for Hermes. Codex uses `unique_sections` to collect both
+update hunks and whole-file contents for additions and deletions. The parser
+depends only on the standard library and the region edit and hunk types.
+Each adapter reads its host's tool input and resolves paths in the workspace.
+
 ## Decisions by milestone
 
 Moved unchanged in substance from AGENTS.md on 26 November 2026. Later

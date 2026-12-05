@@ -20,7 +20,7 @@ use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
 use crate::ids::file_key;
 use crate::input::read_event;
-use crate::regions::{Edit, Replacement};
+use crate::regions::{Edit, Replacement, patch_edits, patch_paths};
 use langspan_core::ToolResult;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -210,17 +210,15 @@ fn write(
     let key = |path: &str| file_key(&config.root, event.directory(), path);
     let text = |name: &str| input.get(name).and_then(Value::as_str);
     let (paths, edits) = if tool == "patch" && text("mode") == Some("patch") {
-        // A V4A patch, Codex's grammar; a file that cannot be keyed is
-        // held whole.
         let Some(patch) = text("patch") else {
             return Reply::none("unsupported", "Hermes patch input has no patch");
         };
-        let paths = match crate::hook::codex::patch_paths(patch) {
+        let paths = match patch_paths(patch) {
             Ok(paths) => paths,
             Err(detail) => return Reply::none("unsupported", detail),
         };
         let paths: Result<Vec<String>, _> = paths.iter().map(|path| key(path)).collect();
-        let edits = crate::hook::codex::patch_edits(patch)
+        let edits = patch_edits(patch)
             .into_iter()
             .filter_map(|(path, edit)| Some((key(&path).ok()?, edit)))
             .collect();
@@ -469,8 +467,8 @@ mod tests {
     #[test]
     fn a_v4a_move_has_no_codex_counterpart_and_is_not_admitted() {
         let moved = "*** Begin Patch\n*** Move File: a.txt -> b.txt\n*** End Patch";
-        assert!(crate::hook::codex::patch_paths(moved).is_err());
+        assert!(patch_paths(moved).is_err());
         let update = "*** Begin Patch\n*** Update File: a.txt\n@@\n-hello\n+hi\n*** End Patch";
-        assert_eq!(crate::hook::codex::patch_paths(update).unwrap(), ["a.txt"]);
+        assert_eq!(patch_paths(update).unwrap(), ["a.txt"]);
     }
 }

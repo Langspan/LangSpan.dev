@@ -7,7 +7,7 @@ use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, valid_host_id};
 use crate::regions::Edit;
 use crate::regions::patch::{PatchSection, unique_sections};
-pub(crate) use crate::regions::{patch_edits, patch_paths};
+use crate::regions::patch_paths;
 use langspan_core::ToolResult;
 use serde::Deserialize;
 use serde_json::Value;
