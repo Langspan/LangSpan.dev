@@ -106,11 +106,12 @@ pub(super) fn dim(text: &str) -> String {
 /// The one-line mark for a returning run or a short terminal.
 pub(super) fn mark_line(subtitle: &str) {
     let mark = glyph("◆", "*");
+    let subtitle = format!("{}  {subtitle}", Mood::Resting.word());
     if colors() {
         println!(
             "\n{}\x1b[1mLangSpan\x1b[0m  {}",
             primary(&format!("{mark} ")),
-            dim(subtitle)
+            dim(&subtitle)
         );
     } else {
         println!("\n{mark} LangSpan  {subtitle}");
@@ -140,7 +141,7 @@ fn redraw(out: &mut impl Write, rows: &[String], below: usize) -> io::Result<()>
 /// blink once, where colour and motion are on and there is room to redraw.
 pub(super) fn intro(blink: bool) -> io::Result<()> {
     if !unicode() || env::var("TERM").map_or(true, |term| term.is_empty() || term == "dumb") {
-        heading("LangSpan setup");
+        heading(&format!("LangSpan setup  {}", Mood::Resting.word()));
         return Ok(());
     }
     let color = colors();

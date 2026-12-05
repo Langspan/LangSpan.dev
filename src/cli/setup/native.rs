@@ -41,7 +41,7 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
     // The mark opens every run with room for it, drawn a row at a time only
     // the first time on this computer; a short terminal gets one line.
     if !brand::room_for_mark() {
-        brand::mark_line("Connect your coding agents to this checkout.");
+        brand::mark_line("Connect agents to this checkout.");
     } else {
         brand::intro(!state.exists())?;
         println!("Connect your coding agents to see who is working in this checkout.");

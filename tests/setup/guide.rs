@@ -311,6 +311,17 @@ fn inline_run(
     args: &[&str],
     steps: &[(&str, &str)],
 ) -> String {
+    run_at_size(home, cwd, args, steps, "xterm-256color", 32)
+}
+
+fn run_at_size(
+    home: &std::path::Path,
+    cwd: &std::path::Path,
+    args: &[&str],
+    steps: &[(&str, &str)],
+    term: &str,
+    rows: u16,
+) -> String {
     let mut command = Process::new("python3");
     support::in_home(&mut command, home);
     if args.is_empty() {
@@ -319,10 +330,11 @@ fn inline_run(
     }
     let output = command
         .current_dir(cwd)
-        .env("TERM", "xterm-256color")
+        .env("TERM", term)
         .env("NO_COLOR", "1")
         .env("LC_ALL", "C.UTF-8")
         .args(["-I", "-B", "-c", include_str!("inline.py")])
+        .arg(rows.to_string())
         .arg(serde_json::to_string(steps).unwrap())
         .arg(env!("CARGO_BIN_EXE_langspan"))
         .args(args)
@@ -332,6 +344,43 @@ fn inline_run(
         .unwrap();
     assert!(output.status.success(), "{}", text(&output));
     text(&output)
+}
+
+#[test]
+fn compact_setup_keeps_the_resting_word() {
+    let base = Base::new();
+    let shown = run_at_size(
+        &base.home(),
+        &base.0,
+        &["setup", "--interactive"],
+        &[("Choose agents", "q")],
+        "xterm-256color",
+        24,
+    );
+    let header = shown
+        .lines()
+        .find(|line| line.contains("LangSpan"))
+        .unwrap();
+    assert!(header.contains("Resting"), "{header}");
+    assert!(header.chars().count() <= 58, "{header}");
+}
+
+#[test]
+fn text_only_setup_keeps_the_resting_word() {
+    let base = Base::new();
+    let shown = run_at_size(
+        &base.home(),
+        &base.0,
+        &["setup", "--interactive"],
+        &[("to quit) >", "q\n")],
+        "dumb",
+        30,
+    );
+    let header = shown
+        .lines()
+        .find(|line| line.contains("LangSpan"))
+        .unwrap();
+    assert!(header.contains("Resting"), "{header}");
 }
 
 #[test]

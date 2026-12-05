@@ -1,0 +1,17 @@
+
+LangSpan setup  Resting
+Connected agents can see who is working
+on the same files.
+Claude Code swarms: tmux is required to
+start a swarm; install it with: brew ins
+tall tmux
+No coding agent detected. You can still
+select one.
+
+Choose agents
+  1  Claude Code   Not detected
+  2  Codex         Not detected
+  3  Cursor        Not detected
+  4  Antigravity   Not detected
+Names or numbers, comma-separated (q to
+quit) >

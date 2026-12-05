@@ -19,12 +19,15 @@ In a terminal, `langspan` without arguments opens the keyboard-driven guide
 described below on a computer where no agent is set up yet;
 `langspan setup --interactive` opens it at any time. In a terminal smaller
 than 58 × 14 the guide asks typed questions instead. When input or output is
-not a terminal, `langspan` prints its help. In a UTF-8 terminal at
-least 30 rows tall the guide opens with the LangSpan mark, drawn in
-half-block pixels; it unfolds row by row on the first run on a computer, and
-`LANGSPAN_NO_ANIMATION=1` keeps it still. A shorter terminal shows a one-line
-mark. At **Review
-changes**, enter `f` to see individual file paths, then approve or decline.
+not a terminal, `langspan` prints its help. The guide opens with Ember, a
+deep-red pixel ant. The dim antenna tips and the word **Resting** mean setup
+has no run in progress. At 40 columns the word appears below Ember. Compact
+and text-only headers also say **Resting**. Where the header has room, Ember
+can blink once. Set `LANGSPAN_NO_ANIMATION=1` to keep Ember still. Monochrome
+terminals also show a still pose.
+
+At **Review changes**, enter `f` to see individual file paths, then approve
+or decline.
 
 ### Use the keyboard-driven guide
 

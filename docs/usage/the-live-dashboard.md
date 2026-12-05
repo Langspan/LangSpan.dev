@@ -83,8 +83,15 @@ when and the lists dim until it answers again.
 
 Before the coordinator first answers, and while the Overview has nothing
 to show (no agents and nothing needing you), it opens on a home screen:
-the LangSpan mark, drawn in half-block pixels, beside its name, version and
-tagline, with what to do next. Otherwise the header carries the name alone.
+Ember, a deep-red pixel ant with dim antenna tips, and the word **Resting**.
+At 40 columns the word sits below Ember. In the swarm control pane, Ember
+appears beside the lanes when space permits. The antenna tips turn amber for
+**Swarm forming** and teal for **Working**. When a task moves to done, Ember
+hops and briefly shows **Shipped** in teal. **Waiting on you** shows amber
+tips and a raised sign. Ember stays still until the wait ends. Press `w` to
+reach the waiting member. With `NO_COLOR=1` or `LANGSPAN_NO_ANIMATION=1`,
+Ember stays still and the word identifies the state.
+
 Where the terminal shows 256 or more colours, the section list, the Now
 line, the inspector and anything opened over the screen are filled
 surfaces instead of boxes; the pane the keys move in has a warmer border;
