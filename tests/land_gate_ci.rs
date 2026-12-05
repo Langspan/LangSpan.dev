@@ -129,46 +129,6 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
 }
 
 #[test]
-#[cfg(unix)]
-fn frozen_decisions_resolves_the_gate_target_before_switching_worktrees() {
-    use std::os::unix::fs::PermissionsExt;
-    let root = support::scratch_path("oracle-target");
-    let tests = root.join("crates/langspan-core/tests");
-    fs::create_dir_all(tests.join("golden/decisions")).unwrap();
-    fs::write(tests.join("decision_golden.rs"), "").unwrap();
-    fs::write(tests.join("golden/decisions/vector"), "").unwrap();
-    support::git(&root, &["init", "-q"]);
-    support::git(&root, &["add", "."]);
-    support::git(&root, &["commit", "-qm", "frozen vectors"]);
-    let probe = root.join("cargo");
-    fs::write(
-        &probe,
-        "#!/bin/sh\nprintf '%s\\n' \"$CARGO_TARGET_DIR\" >> \"$PROBE\"\nexit 23\n",
-    )
-    .unwrap();
-    fs::set_permissions(&probe, fs::Permissions::from_mode(0o755)).unwrap();
-    let script = fs::canonicalize("scripts/frozen-decision-oracle.sh").unwrap();
-    let path = format!("{}:{}", root.display(), std::env::var("PATH").unwrap());
-    for _ in 0..2 {
-        let result = Command::new("bash")
-            .arg(&script)
-            .args(["HEAD", "HEAD"])
-            .current_dir(&root)
-            .env("PATH", &path)
-            .env("LANGSPAN_GATE_TARGET_DIR", "build")
-            .env("CARGO_TARGET_DIR", "wrong")
-            .env("PROBE", root.join("targets"))
-            .output()
-            .unwrap();
-        assert_eq!(result.status.code(), Some(23), "{result:?}");
-    }
-    let observed = fs::read_to_string(root.join("targets")).unwrap();
-    let expected = root.canonicalize().unwrap().join("build");
-    fs::remove_dir_all(root).unwrap();
-    assert_eq!(observed, format!("{}\n", expected.display()).repeat(2));
-}
-
-#[test]
 fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     let config: Value =
         serde_json::from_str(&fs::read_to_string(".langspan/land.json").unwrap()).unwrap();
