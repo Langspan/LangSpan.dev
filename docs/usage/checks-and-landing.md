@@ -372,6 +372,20 @@ it is found; the rest land.*
 
 ### A failure the integration branch already has
 
+With a separate full verifier in `.langspan/promotion.json`, a selected test
+outside quarantine holds the landing even if the base fails. The log reports
+the newest applicable full result for the base tree. The base comparison runs
+no build. A missing or inconclusive result leaves the failure unexplained.
+
+LangSpan can read the saved local promotion proof. You can also record the
+declared `full` command on its declared platform with
+`langspan check run WORKSPACE --name full-gate -- COMMAND...`.
+Use the verifier's exact arguments in a checkout of the base. Both passing
+and failing records can explain a refusal. Promotion still requires its own
+full verification.
+
+For repositories with one gate, the base comparison works as follows.
+
 While the integration branch itself fails a test, every landing's gate fails
 on it too. `land` refuses a landing only for a failure it adds: the gate names
 the tests it failed, and `land` asks the base, the integration branch's commit
@@ -417,7 +431,7 @@ names it, with its open issue and its last day (UTC):
 | Part | Behavior |
 | --- | --- |
 | Where it is read | From the integration branch the landing goes onto, never from the commits being landed. A landing that adds an entry takes effect for the landings after it. |
-| A listed test fails | The gate still runs it. When every failure the gate names is listed or is one the base fails too, the landing lands, and the gate's log names each quarantined failure with its issue and expiry. No base run is needed for a listed test. |
+| A listed test fails | The gate still runs it. The landing output and log name the failure, issue and expiry. If every named failure is quarantined, the landing proceeds without a base run. Removing an entry makes that test blocking again under two-tier verification. |
 | Expired, too far ahead, or issue not open | The check fails before the gate runs, and the log says which entry and what to do: fix the test and remove the entry, or set an expiry at most 14 days ahead. A landing that removes the entry lands. |
 | Issue state | Read with `gh issue view N --json state` in the checkout. When `gh` can't say, the test isn't quarantined in that run, and the log says so. |
 | Limits | At most 64 tests; unknown keys are refused. |

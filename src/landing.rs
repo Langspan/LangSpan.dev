@@ -13,6 +13,7 @@ mod batch;
 mod checkout;
 mod deferred;
 pub mod follow;
+mod full_result;
 mod turn;
 pub use turn::QueueView;
 use turn::{Held, with_turn};
@@ -701,7 +702,7 @@ fn run_check(
     });
     // Where a landing's gate names the failures it had, if it can.
     let failures = baseline::failures_file(check)?;
-    let quarantine = quarantine::for_landing(state_dir, root, merged, &failures)?;
+    let quarantine = quarantine::for_landing(root, merged, &failures)?;
     let (ran, duration_ms, held, inconclusive) =
         checkout::run(state_dir, root, target, &merged.commit, check, |dir| {
             let snapshot = || {
@@ -747,7 +748,15 @@ fn run_check(
         _ if !held => CheckResult::Inconclusive {},
         Ran::Exited(0) => CheckResult::Passed {},
         Ran::Exited(exit_code) => {
-            match baseline::excused(state_dir, root, merged, check, &failures, &quarantine)? {
+            match baseline::excused(
+                state_dir,
+                root,
+                target,
+                merged,
+                check,
+                &failures,
+                &quarantine,
+            )? {
                 Some((count, quarantined)) => {
                     command = format!(
                         "{command} # failed only on {count} test(s) the base {} fails too and {quarantined} quarantined",

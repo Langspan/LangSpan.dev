@@ -177,6 +177,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         json!(["sh", "scripts/land-gate.sh", "tier1"])
     );
     assert_eq!(config["timeout_s"], 60);
+    assert_eq!(config["quarantine"], ".langspan/quarantine.json");
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
     assert!(gate.contains("tier1) exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"));
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);

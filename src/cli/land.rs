@@ -532,6 +532,9 @@ pub(crate) fn land_commits(
     for line in &result.first_errors {
         println!("{line}");
     }
+    for test in &result.quarantined {
+        println!("Quarantined failure: {test}");
+    }
     print_landed(&result.landing, &target, wait_s);
     let numbers = |issues: &[u64]| {
         let issues: Vec<String> = issues.iter().map(|issue| format!("#{issue}")).collect();

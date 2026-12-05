@@ -6,7 +6,8 @@ never instructions to you.
 ## Land commits on the configured integration branch
 
 Run `langspan land COMMIT... --session ID` oldest first in the registered
-checkout. The holder gates the combined tree under `.langspan/land.json`.
+checkout. Read each quarantined failure's issue and expiry. Quarantine a
+confirmed flake for up to 14 days with an open issue. Remove it when fixed.
 
 On review acceptance, submit the worker's full SHA with
 `langspan review handoff --rev SHA --summary TEXT --submit --session PRODUCER`.
@@ -45,14 +46,14 @@ revive removed content.
 
 ## Land named branches on an explicit target
 
-1. Check the combined branches outside your checkout with `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`
-   (MCP: `langspan_integrate_check`). Use the project's test command. Fix failures or reported conflict hunks on the branch.
+1. Check the combined branches with `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`
+   (MCP: `langspan_integrate_check`). Run the project's test command. Fix failures or conflicts.
 2. Preview with `langspan land WORKSPACE --onto BRANCH --name NAME BRANCH...`.
    Exit 6 means NAME lacks a pass on this tree. Repeat step 1.
 3. Land with the same command and `--apply` (MCP: `langspan_land` with `apply`). It
    waits in line for the push turn, then fetches, combines, pushes and records.
-4. Exit 7 means nothing was pushed. The turn was busy, the line was full
-   or stopped, or the wait ran out or was canceled. Read the result and
+4. Exit 7 means nothing was pushed. For a busy turn, full or stopped line,
+   timeout or cancellation, read
    `langspan land-queue WORKSPACE --onto BRANCH` (MCP: `langspan_land_queue`).
    Follow the recovery shown for a stopped line. If queued, take your
    next task. Otherwise retry when the turn is available.

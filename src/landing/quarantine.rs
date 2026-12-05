@@ -90,6 +90,12 @@ pub(crate) fn judge(
             issue,
             expires,
         } = entry;
+        if !still_listed_by_landing.contains(test) {
+            quarantine
+                .left_out
+                .push(format!("{test} leaves the quarantine with this landing"));
+            continue;
+        }
         let problem = match day_number(expires) {
             None => Some(format!(
                 "{path}: {test} has expires {expires:?}; give a date as YYYY-MM-DD, at most {MAX_DAYS_AHEAD} days from today (UTC)"
@@ -114,12 +120,9 @@ pub(crate) fn judge(
             },
         };
         match problem {
-            Some(problem) if still_listed_by_landing.contains(test) => {
+            Some(problem) => {
                 quarantine.problems.push(problem);
             }
-            Some(_) => quarantine
-                .left_out
-                .push(format!("{test} leaves the quarantine with this landing")),
             None => {
                 quarantine.excused.insert(test.clone(), entry.clone());
             }
@@ -140,20 +143,31 @@ fn file_at(root: &Path, revision: &str, path: &str) -> Result<Option<Vec<u8>>, c
     Ok(status.success().then_some(bytes))
 }
 
-fn github_issue_is_open(root: &Path, state_dir: &Path, issue: u64) -> Option<bool> {
-    let out = state_dir.join("land-gate-issue-state");
-    let file = crate::fs::local::private_file(&out, true).ok()?;
-    file.set_len(0).ok()?;
-    let argv: Vec<String> = ["gh", "issue", "view", &issue.to_string()]
-        .into_iter()
-        .chain(["--json", "state", "--jq", ".state"])
-        .map(str::to_owned)
-        .collect();
-    let (ran, _) =
-        crate::integrate::run_command_logged(root, &argv, ISSUE_STATE_LIMIT, &file, &[]).ok()?;
-    let said = std::fs::read_to_string(&out).ok()?;
-    match ran {
-        crate::integrate::Ran::Exited(0) => Some(said.trim() == "OPEN"),
+fn github_issue_is_open(root: &Path, issue: u64) -> Option<bool> {
+    use crate::process::bounded::{self, BoundedOutput, Capture};
+    let mut gh = std::process::Command::new("gh");
+    gh.current_dir(root).args([
+        "issue",
+        "view",
+        &issue.to_string(),
+        "--json",
+        "state",
+        "--jq",
+        ".state",
+    ]);
+    let BoundedOutput::Exited { status, stdout, .. } = bounded::run(
+        &mut gh,
+        Instant::now() + ISSUE_STATE_LIMIT,
+        Capture::Complete(32),
+        Capture::Prefix(0),
+    )
+    .ok()?
+    else {
+        return None;
+    };
+    match (status.success(), stdout.trim_ascii()) {
+        (true, b"OPEN") => Some(true),
+        (true, b"CLOSED") => Some(false),
         _ => None,
     }
 }
@@ -165,12 +179,7 @@ fn today_utc() -> i64 {
     i64::try_from(seconds / 86_400).unwrap_or(i64::MAX)
 }
 
-pub(crate) fn read(
-    state_dir: &Path,
-    root: &Path,
-    base: &str,
-    candidate: &str,
-) -> Result<Quarantine, crate::Error> {
+pub(crate) fn read(root: &Path, base: &str, candidate: &str) -> Result<Quarantine, crate::Error> {
     let config = super::gate::read(root, base, Instant::now() + GIT_BUDGET)?;
     let Some(path) = config.quarantine else {
         return Ok(Quarantine::default());
@@ -199,7 +208,7 @@ pub(crate) fn read(
     let mut issue_is_open = |issue| {
         *asked
             .entry(issue)
-            .or_insert_with(|| github_issue_is_open(root, state_dir, issue))
+            .or_insert_with(|| github_issue_is_open(root, issue))
     };
     Ok(judge(
         &path,
@@ -211,13 +220,12 @@ pub(crate) fn read(
 }
 
 pub(crate) fn for_landing(
-    state_dir: &Path,
     root: &Path,
     merged: &crate::integrate::Merged,
     failures: &Option<PathBuf>,
 ) -> Result<Quarantine, crate::Error> {
     match (failures, merged.inputs.first()) {
-        (Some(_), Some(base)) => read(state_dir, root, base, &merged.commit),
+        (Some(_), Some(base)) => read(root, base, &merged.commit),
         _ => Ok(Quarantine::default()),
     }
 }
@@ -311,6 +319,14 @@ mod tests {
         }
         assert_eq!(q.left_out.len(), 1, "{q:?}");
         assert!(q.left_out[0].contains("issue #3"), "{q:?}");
+    }
+
+    #[test]
+    fn removing_a_current_entry_stops_excusing_its_failure() {
+        let today = day_number("2026-12-04").unwrap();
+        let base = [entry("t removed", 7, "2026-12-18")];
+        let q = judge("q", &base, &BTreeSet::new(), today, &mut |_| Some(true));
+        assert!(q.excused.is_empty() && q.problems.is_empty(), "{q:?}");
     }
 
     #[test]

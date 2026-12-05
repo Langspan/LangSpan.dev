@@ -522,6 +522,164 @@ fn quarantine_of_issue_7(test: &str, expires_in_days: i64) -> String {
     )
 }
 
+fn two_tier_world() -> World {
+    let w = World::new();
+    let work = w.work();
+    fs::write(
+        work.join(".langspan/promotion.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "full": ["sh", "full.sh"], "platform": std::env::consts::OS,
+            "workflow": "ci.yml", "jobs": ["suite"], "hosted_policy": ["full.sh"]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(work.join("gate.sh"), NAMING_GATE).unwrap();
+    fs::write(work.join("full.sh"), "test ! -f \"$LAND_FULL_RED\"\n").unwrap();
+    fs::write(work.join("failing.txt"), "graph a_red\n").unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "configure full verification"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    w
+}
+
+#[test]
+fn two_tier_landings_diagnose_from_the_last_full_check_on_the_base_tree() {
+    let w = two_tier_world();
+    let work = w.work();
+    let base = w.hub_trunk();
+    let count = w.base.join("count");
+    let flag = w.base.join("red");
+    let env = [
+        ("LAND_COUNT", count.as_path()),
+        ("LAND_FULL_RED", flag.as_path()),
+    ];
+    let record = || {
+        w.command(
+            &[
+                "check",
+                "run",
+                "app",
+                "--name",
+                "full-gate",
+                "--",
+                "sh",
+                "full.sh",
+            ],
+            &env,
+        )
+        .output()
+        .unwrap()
+    };
+    let mut observed = Vec::new();
+    for verdict in ["passed", "failed"] {
+        git(&work, &["checkout", "-q", "--detach", &base]);
+        if verdict == "failed" {
+            fs::write(&flag, "").unwrap();
+        }
+        let full = record();
+        assert_eq!(
+            full.status.success(),
+            verdict == "passed",
+            "{}",
+            text(&full)
+        );
+        let change = w.commit("Alice", "failing.txt", &format!("graph {verdict}\n"));
+        if verdict == "passed" {
+            fs::write(&flag, "").unwrap();
+        } else {
+            fs::remove_file(&flag).unwrap();
+        }
+        let unrelated = record();
+        assert_ne!(unrelated.status.success(), verdict == "passed");
+        let start = std::time::Instant::now();
+        let result = w.land_cli(&["land", &change], &env);
+        let elapsed = start.elapsed();
+        let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+        eprintln!(
+            "base fixture {verdict}: {elapsed:?}, exit {:?}, {}",
+            result.status.code(),
+            log.lines()
+                .find(|line| line.contains("full check on the base tree"))
+                .unwrap_or("no recorded result")
+        );
+        observed.push((
+            result.status.code(),
+            log.contains(&format!("full check on the base tree {verdict}")),
+            fs::read_to_string(&count).unwrap(),
+        ));
+    }
+    assert_eq!(
+        observed,
+        [
+            (Some(1), true, "run only=\n".into()),
+            (Some(1), true, "run only=\nrun only=\n".into())
+        ]
+    );
+    assert_eq!(w.hub_trunk(), base);
+}
+
+#[test]
+fn missing_or_wrong_full_evidence_never_excuses_an_inherited_selected_failure() {
+    let w = two_tier_world();
+    let base = w.hub_trunk();
+    let record = w
+        .command(
+            &["check", "run", "app", "--name", "full-gate", "--", "true"],
+            &[],
+        )
+        .output()
+        .unwrap();
+    assert!(record.status.success(), "{}", text(&record));
+    let change = w.commit("Alice", "doc.txt", "docs");
+    let count = w.base.join("count");
+    let result = w.land_cli(&["land", &change], &[("LAND_COUNT", count.as_path())]);
+    assert_eq!(result.status.code(), Some(1), "{}", text(&result));
+    assert_eq!(w.hub_trunk(), base);
+    assert_eq!(fs::read_to_string(count).unwrap(), "run only=\n");
+    assert!(
+        fs::read_to_string(w.base.join("state/land-gate-app.log"))
+            .unwrap()
+            .contains("no applicable full check")
+    );
+}
+
+#[test]
+fn a_saved_local_full_verification_diagnoses_a_failed_tier_one_check() {
+    let w = two_tier_world();
+    let work = w.work();
+    let main = w.hub_trunk();
+    let head = w.commit("Alice", "new", "snapshot");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let url = "https://github.com/example/app.git";
+    git(
+        &work,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", w.hub().display()),
+            url,
+        ],
+    );
+    git(&work, &["config", "remote.origin.url", url]);
+    let tree = git(&work, &["rev-parse", "HEAD^{tree}"]);
+    let policy = git(&work, &["rev-parse", "HEAD~1^{tree}"]);
+    let id = langspan::hook::wire_id("full", &["example/app", &head, &main, &main]);
+    let dir = w.base.join("state/promotion-proof");
+    support::private_dir(&dir);
+    let path = dir.join(id);
+    fs::write(&path, serde_json::to_vec(&serde_json::json!({"version":1, "repository":"example/app",
+        "head":head, "base":main,"tree":tree.trim(), "policy":policy.trim(), "platform":std::env::consts::OS,
+        "command":["sh","full.sh"],"result":"passed"})).unwrap()).unwrap();
+    fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let change = w.commit("Alice", "failing.txt", "graph newly_failed\n");
+    let count = w.base.join("count");
+    let result = w.land_cli(&["land", &change], &[("LAND_COUNT", count.as_path())]);
+    assert_eq!(result.status.code(), Some(1), "{}", text(&result));
+    let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+    assert!(log.contains("full check on the base tree passed"), "{log}");
+    assert_eq!(fs::read_to_string(count).unwrap(), "run only=\n");
+}
+
 #[test]
 fn a_quarantined_failure_lands_named_and_a_stale_entry_fails_until_removed() {
     let w = World::new();
@@ -573,6 +731,11 @@ fn a_quarantined_failure_lands_named_and_a_stale_entry_fails_until_removed() {
         "a listed test needs no run on the base"
     );
     assert!(log().contains("FAIL graph flaky"), "{}", log());
+    assert!(
+        text(&landed).contains("graph flaky (issue #7, quarantined until "),
+        "{}",
+        text(&landed)
+    );
     assert!(
         log().contains("graph flaky (issue #7, quarantined until "),
         "{}",

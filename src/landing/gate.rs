@@ -388,6 +388,8 @@ pub struct GatedLanding {
     pub log: PathBuf,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub first_errors: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub quarantined: Vec<String>,
     pub landing: Landed,
     /// The issues the landed commits fix that `close_issue` closed, and
     /// those it failed to close or was not run for.
@@ -494,6 +496,7 @@ pub fn land_commits(
         picked: commits.clone(),
         log: super::gate_log::for_result(&log, &landing).unwrap_or_else(|| log.clone()),
         first_errors: Vec::new(),
+        quarantined: Vec::new(),
         landing,
         closed: Vec::new(),
         not_closed: Vec::new(),
@@ -565,6 +568,12 @@ pub fn land_commits(
         count
     };
     let mut result = done(count, landing);
+    if let Some(log) = super::gate_log::for_result(&log, &result.landing)
+        && let Some(notes) =
+            crate::fs::local::read_private(&log.with_extension("quarantine"), 1024 * 1024)?
+    {
+        result.quarantined = serde_json::from_slice(&notes)?;
+    }
     if matches!(result.landing, Landed::CheckFailed { .. }) {
         result.first_errors = super::gate_log::failure_lines(&result.log)?;
     }
