@@ -4,14 +4,15 @@
 use super::{Store, StoreResult, wall_now_ms};
 use langspan_core::{Outcome, REPORT_HISTORY_EVENTS, TODAY_EVENTS};
 use rusqlite::{Connection, OpenFlags};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 /// A read-only connection to the store the state owner writes. In WAL
 /// mode its reads see one committed snapshot and never block a write.
 pub struct ReportReader {
     connection: Connection,
-    path: PathBuf,
+    #[cfg(all(unix, debug_assertions))]
+    gate: Option<std::path::PathBuf>,
 }
 
 impl ReportReader {
@@ -31,7 +32,12 @@ impl ReportReader {
         connection.busy_timeout(Duration::from_millis(250))?;
         Ok(Self {
             connection,
-            path: path.to_path_buf(),
+            #[cfg(all(unix, debug_assertions))]
+            gate: super::fixture_gate::configured(
+                path,
+                "LANGSPAN_TEST_REPORT_GATE",
+                "report-reading",
+            ),
         })
     }
 
@@ -54,7 +60,10 @@ impl ReportReader {
                 row.get(0)
             })?;
         let wall_ms = asked_ms.max(wall_now_ms());
-        pause_for_test(&self.path);
+        #[cfg(all(unix, debug_assertions))]
+        if let Some(gate) = self.gate.take() {
+            super::fixture_gate::wait(&gate, Duration::from_secs(10))?;
+        }
         Store::read_report(
             &read,
             u64::try_from(snapshot_seq)?,
@@ -65,25 +74,6 @@ impl ReportReader {
         )
     }
 }
-
-/// For tests only, in a debug build: `LANGSPAN_TEST_REPORT_PAUSE_MS`, at
-/// most 10 s, holds each report inside its read, standing in for a slow
-/// read of a long history. Before it holds, it writes an empty
-/// `report-reading` beside the store at `path`, inside the owner-only state
-/// directory, so a test waits for the read to begin instead of sleeping.
-/// A release build never reads the variable.
-#[cfg(debug_assertions)]
-fn pause_for_test(path: &Path) {
-    if let Some(ms) = std::env::var("LANGSPAN_TEST_REPORT_PAUSE_MS")
-        .ok()
-        .and_then(|text| text.parse::<u64>().ok())
-    {
-        let _ = std::fs::write(path.with_file_name("report-reading"), b"");
-        std::thread::sleep(Duration::from_millis(ms.min(10_000)));
-    }
-}
-#[cfg(not(debug_assertions))]
-fn pause_for_test(_path: &Path) {}
 
 #[cfg(test)]
 mod tests {

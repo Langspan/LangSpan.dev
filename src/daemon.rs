@@ -427,17 +427,6 @@ mod unix {
         }));
     }
 
-    /// `LANGSPAN_TEST_COMPACT_PAUSE_MS`, at most 10 s: how long a compaction
-    /// holds its transaction open before committing, so that a test can
-    /// kill the daemon mid-compaction. Unset in normal use.
-    fn compaction_pause() -> Option<Duration> {
-        std::env::var("LANGSPAN_TEST_COMPACT_PAUSE_MS")
-            .ok()?
-            .parse::<u64>()
-            .ok()
-            .map(|ms| Duration::from_millis(ms.min(10_000)))
-    }
-
     /// For tests only, in a debug build: the state owner panics on the
     /// request whose ID `LANGSPAN_TEST_PANIC_ON_REQUEST` names, so a test can
     /// see what a panic in a coordinator thread does (issue #329). A release
@@ -528,7 +517,6 @@ mod unix {
         }
         let mut store = Store::open(&directory.join("state.sqlite3"))
             .map_err(|e| format!("open coordination store: {e}"))?;
-        store.set_compaction_pause(compaction_pause());
         let retention_days = config.retention_days;
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;

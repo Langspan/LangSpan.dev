@@ -247,6 +247,23 @@ pub fn wait_until(what: &str, limit: std::time::Duration, mut done: impl FnMut()
     });
 }
 
+#[cfg(unix)]
+#[allow(dead_code)]
+pub fn fixture_entered(state: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let path = state.join(name);
+    wait_until(name, std::time::Duration::from_secs(5), || path.exists());
+    path
+}
+
+#[cfg(unix)]
+#[allow(dead_code)]
+pub fn release_fixture(path: &std::path::Path) {
+    std::os::unix::net::UnixDatagram::unbound()
+        .unwrap()
+        .send_to(b"release", path)
+        .unwrap();
+}
+
 /// Checks that `holds` stays true for the whole `period`, looking every
 /// 20 ms, and fails the first time it doesn't, naming `what`. This is for a
 /// test whose subject is that something does not happen within a stated

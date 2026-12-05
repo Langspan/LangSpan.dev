@@ -15,7 +15,6 @@ use langspan_core::{
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 const DAY_MS: u64 = 86_400_000;
 
@@ -194,12 +193,6 @@ fn anchor_from(connection: &Connection, target: i64, cutoff: i64) -> StoreResult
 }
 
 impl Store {
-    /// Hold the compaction transaction open this long before it commits.
-    /// Only for the test that kills the daemon mid-compaction.
-    pub fn set_compaction_pause(&mut self, pause: Option<Duration>) {
-        self.compaction_pause = pause;
-    }
-
     /// Compact the log to the last `keep_days` days; with `apply` false,
     /// report what would go and delete nothing. Takes as long as replaying
     /// the events after the previous snapshot, once to find the new one
@@ -345,8 +338,9 @@ impl Store {
             "DELETE FROM receipts WHERE recorded_at_ms < ?1",
             [cutoff_sql],
         )?;
-        if let Some(pause) = self.compaction_pause {
-            std::thread::sleep(pause);
+        #[cfg(unix)]
+        if let Some(gate) = self.compaction_gate.take() {
+            super::fixture_gate::wait(&gate, std::time::Duration::from_secs(10))?;
         }
         transaction.commit()?;
         self.snapshot_seq = target;

@@ -1077,7 +1077,7 @@ mod daemon {
         let mut daemon = Daemon::with_history(120, 10);
         let untouched = daemon.directory.file("untouched.sqlite3");
         copy(&daemon.database(), &untouched);
-        daemon.start(&[("LANGSPAN_TEST_COMPACT_PAUSE_MS", "8000")]);
+        daemon.start(&[("LANGSPAN_TEST_COMPACT_GATE", "1")]);
         daemon.configure(r#"{"owner_grants":true}"#);
         let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
@@ -1086,31 +1086,16 @@ mod daemon {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        // The compaction holds the write lock while it pauses before its
-        // commit: wait until another writer has been refused for a while.
+        support::fixture_entered(&daemon.state(), "compacting");
         let probe = Connection::open(daemon.database()).unwrap();
         probe.busy_timeout(Duration::ZERO).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut busy_since: Option<Instant> = None;
-        loop {
-            let busy = probe.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").is_err();
-            match (busy, busy_since) {
-                (true, None) => busy_since = Some(Instant::now()),
-                (true, Some(since)) if since.elapsed() > Duration::from_millis(1000) => break,
-                (false, _) => busy_since = None,
-                _ => {}
-            }
-            if Instant::now() >= deadline {
-                daemon.stop();
-                let output = compaction.wait_with_output().unwrap();
-                panic!(
-                    "the compaction never held the log: {}{}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr)
-                );
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        let error = probe
+            .execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
+            .unwrap_err();
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy)
+        );
         drop(probe);
         daemon.stop(); // SIGKILL, inside the open transaction.
         let _ = compaction.wait();

@@ -28,11 +28,11 @@ sleep	src/cli/dispatch.rs	1
 sleep	src/cli/setup.rs	1
 sleep	src/cli/setup/brand.rs	2
 sleep	src/daemon/endpoint.rs	1
-sleep	src/daemon/index_worker.rs	2
+sleep	src/daemon/index_worker.rs	1
 sleep	src/daemon/remote_worker.rs	2
 sleep	src/daemon/wake_worker.rs	1
 sleep	src/daemon/websocket.rs	1
-sleep	src/dashboard.rs	2
+sleep	src/dashboard.rs	1
 sleep	src/demo.rs	1
 sleep	src/hook/admit.rs	1
 sleep	src/integrate.rs	1
@@ -46,6 +46,4 @@ sleep	src/ownership/commit_mine.rs	1
 sleep	src/process.rs	1
 sleep	src/refactor/recipe.rs	1
 sleep	src/service.rs	1
-sleep	src/store/report_reader.rs	1
-sleep	src/store/retention.rs	1
 sleep	src/value/gh.rs	1

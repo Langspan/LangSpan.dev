@@ -106,7 +106,10 @@ with a mark or a word, so nothing depends on colour alone. Set
 
 `langspan dashboard` serves LangSpan Live, a read-only page of what this
 coordinator knows, on `127.0.0.1:7311`. It prints a URL with a token for this
-run; `--open` opens it in the browser.
+run. With `--open`, the browser receives a private redirect file. The dashboard
+removes it when it receives that launch’s authenticated page request. If no
+request arrives within 30 seconds, it removes the file and prints a warning.
+You can still open the printed URL.
 
 ```sh
 langspan dashboard --open

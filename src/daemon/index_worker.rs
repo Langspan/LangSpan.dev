@@ -243,16 +243,13 @@ fn wait_to_report(gate: Option<&Path>) -> bool {
 /// The indexer's index, opened with its schema complete. The daemon calls
 /// this before its owner thread answers a request, so no request's reader
 /// finds the file without its tables or locked while they are created.
-///
-/// For tests only: `LANGSPAN_TEST_INDEX_OPEN_DELAY_MS`, at most 5 s,
-/// waits that long first, so a test can show that nothing is answered
-/// before the schema exists. Not a setting: it is undocumented for users.
 pub(super) fn open_index(path: &Path) -> Result<crate::graph::Index, OpenFailure> {
-    let delay = std::env::var("LANGSPAN_TEST_INDEX_OPEN_DELAY_MS")
-        .ok()
-        .and_then(|text| text.parse::<u64>().ok())
-        .map_or(Duration::ZERO, |ms| Duration::from_millis(ms.min(5000)));
-    std::thread::sleep(delay);
+    #[cfg(unix)]
+    if let Some(gate) =
+        crate::store::fixture_gate::configured(path, "LANGSPAN_TEST_INDEX_OPEN_GATE", "index-open")
+    {
+        crate::store::fixture_gate::wait(&gate, Duration::from_secs(10))?;
+    }
     crate::graph::Index::open(path)
 }
 

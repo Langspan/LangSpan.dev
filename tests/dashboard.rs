@@ -832,6 +832,76 @@ fn start_dashboard_with(f: &mut Fixture, extra: &[&str]) -> (u16, String) {
 }
 
 #[test]
+fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
+    let mut f = Fixture::new();
+    let receipt = f.base.join("opened");
+    let opener = f.base.join(if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    });
+    fs::write(&opener, "#!/bin/sh\nprintf '%s' \"$1\" > \"$OPENED\"\n").unwrap();
+    fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("PATH", &f.base)
+        .env("OPENED", &receipt)
+        .args([
+            "dashboard",
+            "--demo",
+            "--open",
+            "--listen",
+            "127.0.0.1:0",
+            "--state-dir",
+        ])
+        .arg(f.state_dir())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    f.dashboard = Some(child);
+    let printed = BufReader::new(stdout).lines().next().unwrap().unwrap();
+    let (port, ordinary) = printed
+        .strip_prefix("http://127.0.0.1:")
+        .unwrap()
+        .split_once('/')
+        .unwrap();
+    let port = port.parse().unwrap();
+    let path = support::wait_for(
+        "opener to receive the redirect file",
+        Duration::from_secs(5),
+        || {
+            fs::read_to_string(&receipt)
+                .ok()
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .ok_or("no path".into())
+        },
+    );
+    let html = fs::read_to_string(&path).unwrap();
+    let url = html
+        .split_once("href=\"")
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0
+        .replace("&amp;", "&");
+    let target = url
+        .strip_prefix(&format!("http://127.0.0.1:{port}"))
+        .unwrap();
+    assert_eq!(get(port, &format!("/{ordinary}"), "").status, 200);
+    let wrong_token = target.replace(ordinary, "?t=invalid");
+    assert_eq!(get(port, &wrong_token, "").status, 403);
+    assert!(path.is_file());
+    assert_eq!(get(port, target, "").status, 200);
+    support::wait_until(
+        "redirect removed after the launch request",
+        Duration::from_secs(2),
+        || !path.exists(),
+    );
+}
+
+#[test]
 fn allow_host_accepts_named_proxy_host_and_rejects_other_hosts() {
     let mut f = Fixture::new();
     f.start_daemon();
