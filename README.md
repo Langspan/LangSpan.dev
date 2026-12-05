@@ -49,9 +49,9 @@ langspan setup --interactive
 
 To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
 
-Press Enter when the guide suggests agents, or use **Choose agents myself** to pick them individually. Review and approve the files and coordinator setup, then open a fresh agent session in your checkout. In Codex, review the hooks with `/hooks`.
+Select the agents you use, review the proposed files and coordinator setup, and approve the changes. Open fresh agent sessions in the same checkout. In Codex, review the hooks with `/hooks`.
 
-In a Git checkout, the guide can also help configure where work lands. At the end, it offers to open your local dashboard so you can watch agents start work.
+In a Git checkout, the guide can also help configure where work lands. To revisit those choices, run `langspan setup repository`.
 
 Check that everything is connected:
 
@@ -60,6 +60,8 @@ langspan doctor
 ```
 
 Each line starts with `ok` or `FIX`, and a `FIX` line names the command that fixes it. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one.
+
+Run `langspan` in another terminal in that checkout to see the agents and their activity. Press `?` for help and `q` to return to the shell.
 
 The [quickstart](docs/quickstart.md) walks you through working with two agents in one checkout. Its optional example also runs on its own with `langspan demo`, or with `npx langspan demo` before you install.
 
@@ -108,7 +110,7 @@ flowchart LR
     Coord -->|"appends events"| State[("SQLite")]
     Coord -->|"reads status and diffs"| Git["Git"]
     Coord -->|"briefing or refusal"| Hook
-    Tools["CLI, MCP, dashboard"] -->|"same operations"| Coord
+    Tools["Terminal UI, CLI, MCP, browser"] -->|"same operations"| Coord
 ```
 
 *Figure 2. Every interface calls the same coordinator, which is the only writer of the state. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one write through it.*
@@ -121,9 +123,11 @@ flowchart LR
 - **Session-owned commits.** `langspan commit --mine` commits only the lines attributable to that session.
 - **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
-- **Visibility.** `langspan dashboard --open` shows agent activity, held writes, and delivery status.
+- **Visibility.** `langspan` shows agents, refused writes, the landing queue and delivery figures in your terminal. For the [browser dashboard](docs/usage/the-live-dashboard.md#open-the-dashboard), run `langspan dashboard --open`.
 
 ![The Live view from a real run of two Claude Code sessions in one checkout: a red Write held card with a Held wire to the other session's edit of src/session.rs.](docs/assets/dashboard/live/held-write.png)
+
+*The browser dashboard, from a real run of two Claude Code sessions.*
 
 ## Hosts
 
@@ -154,6 +158,7 @@ One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default
 - [Documentation index](docs/README.md): every page, by what you want to do
 - [Quickstart](docs/quickstart.md): five minutes from install to two coordinated agents
 - [Install and verify](docs/install.md): Homebrew, npm, the script, the Claude Code plugin, by hand, and removal
+- [Watch your agents](docs/usage/the-live-dashboard.md#watch-from-a-terminal): terminal controls and the browser dashboard
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)
 - [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
