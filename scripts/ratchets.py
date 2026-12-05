@@ -59,8 +59,11 @@ RESTRICTED_APIS = {
     "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
         "src/git.rs": "Runs git with bounded output to the caller's deadline.",
     }),
-    "process": ("run the process group through crate::process::bounded with a deadline", {
+    "process": ("use the process adapter for the child's lifecycle "
+                "(crate::process::bounded for short commands, "
+                "crate::process::terminal::open_dashboard for setup's dashboard handoff)", {
         "src/process/bounded.rs": "Owns process-group deadlines and bounded output.",
+        "src/process/terminal.rs": "Hands the setup terminal to the dashboard.",
     }),
     "sql": ("use crate::store for persisted state or crate::graph for the source index", {
         "src/store.rs": "Owns the SQLite store and its single write path.",

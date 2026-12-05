@@ -772,6 +772,21 @@ class RestrictedApis(unittest.TestCase):
         self.check_api("process", 'Command::new("git-lfs")',
                        "src/process/bounded.rs", "crate::process::bounded")
 
+    def test_dashboard_handoff_belongs_to_the_terminal_adapter(self):
+        ws = Workspace(self)
+        wizard = "src/cli/setup/dashboard_offer.rs"
+        adapter = "src/process/terminal.rs"
+        ws.write("src/cli/mod.rs", "mod setup;\n")
+        ws.write("src/cli/setup.rs", "mod dashboard_offer;\n")
+        ws.write("src/process.rs", "mod terminal;\n")
+        call = "fn launch() { Command::new(std::env::current_exe()?); }\n"
+        ws.write(adapter, call)
+        ws.write(wizard, call)
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn(f"{wizard}:1", failures[0])
+        self.assertIn("crate::process::terminal::open_dashboard", failures[0])
+
     def test_sql(self):
         for call, owner in [('db.prepare(sql)', "src/graph/query.rs"),
                             ('db.execute(sql, params![x, y])', "src/store.rs"),
