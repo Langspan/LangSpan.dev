@@ -47,7 +47,11 @@ Run one real interactive Codex in a real tmux pane, in a main checkout, with hoo
 
 ## 5. Risks
 
-A change outside the Codex adapter is a design failure. Report it. Do not add it to this slice.
+On 5 December 2026 the owner approved one shared launcher change. The tmux
+adapter holds every agent pane, including Claude Code, until the swarm
+application receives the coordinator's acknowledgement of that member, pane
+and PID. Review and land this gate separately before offering Codex. Rebind
+and membership rules stay with the core.
 
 - The hook process lacks `TMUX_PANE` or `LANGSPAN_SWARM_MEMBER`. Do not infer the member from the working directory or the process tree.
 - The interface's new-session command sends no `SessionStart`, or it reuses `session_id`. Do not run `attach` on `UserPromptSubmit`.

@@ -342,11 +342,13 @@ mod unix {
                 .strip_prefix(&format!("{CLAUDE_CODE_HOST}."))
                 .ok_or("A reserved session ID lost its host.")?;
             // `claude` runs on the owner's own settings: no permission flag.
-            let pane = tmux.split_pane(
+            let held = tmux.hold_pane(
                 &last,
                 swarm_id,
                 state_dir,
-                &PaneSpec {
+                exe,
+                uuid,
+                PaneSpec {
                     cwd: root.to_owned(),
                     title: member.name.clone(),
                     argv: vec![
@@ -359,21 +361,12 @@ mod unix {
                     env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
                 },
             )?;
+            let pane = &held.pane;
             opened.push(pane.pane_id.clone());
             // Lay out after each split, so the next split has room.
             tmux.apply_swarm_layout(&control.window_id)?;
-            call(
-                state_dir,
-                Command::ObserveSwarm {
-                    swarm_id: swarm_id.to_owned(),
-                    step: SwarmStep::Started {
-                        member: member.name.clone(),
-                        pane_id: pane.pane_id.clone(),
-                        pid: pane.pid,
-                    },
-                },
-                &[swarm_id, &member.name, &pane.pane_id],
-            )?;
+            record_started(state_dir, swarm_id, member, pane)?;
+            let pane = tmux.release(held)?;
             last = pane.pane_id.clone();
             members.push(LaunchedMember {
                 name: member.name.clone(),
@@ -397,6 +390,40 @@ mod unix {
                 Target::Enclosing { .. } => None,
             },
         })
+    }
+
+    fn record_started(
+        state_dir: &Path,
+        swarm_id: &str,
+        member: &SwarmReservation,
+        pane: &tmux::CreatedPane,
+    ) -> Result<(), crate::Error> {
+        let acknowledgement = call(
+            state_dir,
+            Command::ObserveSwarm {
+                swarm_id: swarm_id.to_owned(),
+                step: SwarmStep::Started {
+                    member: member.name.clone(),
+                    pane_id: pane.pane_id.clone(),
+                    pid: pane.pid,
+                },
+            },
+            &[swarm_id, &member.name, &pane.pane_id],
+        )?;
+        if let Outcome::Swarm { swarm } = acknowledgement
+            && swarm.swarm_id == swarm_id
+            && swarm.members.iter().any(|record| {
+                record.reservation == *member
+                    && record.state == langspan_core::SwarmMemberState::Started
+                    && record
+                        .pane
+                        .as_ref()
+                        .is_some_and(|p| p.pane_id == pane.pane_id && p.pid == pane.pid)
+            })
+        {
+            return Ok(());
+        }
+        Err("The coordinator did not acknowledge this member's pane and PID.".into())
     }
 
     pub(crate) fn current_swarm(

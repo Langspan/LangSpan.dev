@@ -56,6 +56,11 @@ Give the lead your task in the lead's pane.
 
 ## Registration, the brief and waiting on you
 
+Each agent pane waits for the coordinator to record its pane ID and process ID.
+If the launcher is interrupted, the waiting process cancels startup within 15
+seconds and prints the reason in its pane. Run `langspan swarm stop` before
+starting again.
+
 Before Claude Code's first turn, LangSpan registers each member's session and
 gives every member the same fixed brief: who is in the swarm, who leads, the
 cap of 4, and how to use `langspan message`, `handoff` and `langspan task`.

@@ -1,0 +1,178 @@
+use super::*;
+use std::os::unix::process::ExitStatusExt;
+
+fn interrupt(f: &Fixture, checkpoint: &str, extra: &[&str]) {
+    let real = f.base.join("tools/tmux");
+    let wrapper = f.base.join("bin/tmux");
+    fs::write(
+        &wrapper,
+        format!(
+            r#"#!/bin/sh
+if [ "$3" = set-option ] && [ "$7" = "{checkpoint}" ]; then
+  if [ "$7" = @langspan-start ] && [ ! -e "{base}/first" ]; then
+    printf '%s\n' "$6" > "{base}/first"
+    exec "{tmux}" "$@"
+  fi
+  kill -KILL "$PPID"
+  exit 1
+fi
+exec "{tmux}" "$@"
+"#,
+            base = f.base.display(),
+            tmux = real.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let out = support::in_home(&mut cli, &f.home())
+        .current_dir(f.root())
+        .env("PATH", f.path())
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .env_remove("LANGSPAN_SWARM")
+        .env("TMUX_TMPDIR", f.base.join("t"))
+        .arg("--state-dir")
+        .arg(f.state())
+        .args(["--json", "swarm", "start", "--lead", "claude-code"])
+        .args(extra)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.signal(), Some(9), "{out:?}");
+}
+
+fn assert_cancelled(f: &Fixture, pane: &str) {
+    support::wait_until("held pane exits", Duration::from_secs(20), || {
+        f.tmux_text(&["display-message", "-p", "-t", pane, "#{pane_dead}"])
+            .trim()
+            == "1"
+    });
+    let text = f.tmux_text(&["capture-pane", "-pt", pane]);
+    assert!(text.contains("cancelled this pane's startup"), "{text}");
+}
+
+#[test]
+fn interrupted_before_started_leaves_a_visible_cancelled_pane() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    interrupt(&f, "main-pane-height", &[]);
+    let swarm = f.live().unwrap();
+    let member = &swarm.members[0];
+    assert_eq!(member.state, SwarmMemberState::Reserved);
+    assert!(member.pane.is_none());
+    let control = &swarm.terminal.unwrap().control_pane;
+    let panes = f.tmux_text(&["list-panes", "-a", "-F", "#{pane_id}"]);
+    let held = panes.lines().find(|p| *p != control).unwrap();
+    assert_cancelled(&f, held);
+    assert!(f.claude_logs().is_empty());
+}
+
+#[test]
+fn interrupted_after_started_rejects_stale_release_and_preserves_the_running_host() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    interrupt(&f, "@langspan-start", &["--with", "claude-code"]);
+    let swarm = f.live().unwrap();
+    let first = swarm.members[0].pane.as_ref().unwrap();
+    let held = swarm.members[1].pane.as_ref().unwrap();
+    assert_eq!(swarm.members[1].state, SwarmMemberState::Started);
+    let permit = f.tmux_text(&[
+        "show-options",
+        "-pqv",
+        "-t",
+        &first.pane_id,
+        "@langspan-start",
+    ]);
+    assert!(!permit.trim().is_empty());
+    for target in [&first.pane_id, &held.pane_id] {
+        f.tmux_text(&[
+            "set-option",
+            "-p",
+            "-t",
+            target,
+            "@langspan-start",
+            permit.trim(),
+        ]);
+    }
+    assert_cancelled(&f, &held.pane_id);
+    f.tmux_text(&["send-keys", "-t", &first.pane_id, "heartbeat", "Enter"]);
+    let beat = support::fixture_entered(&f.base, "heartbeat");
+    assert_eq!(
+        fs::read_to_string(beat).unwrap().trim(),
+        first.pid.to_string()
+    );
+    assert_eq!(f.claude_logs().len(), 1);
+}
+
+#[test]
+fn a_lost_started_reply_cancels_the_launch() {
+    assert_start_reply_cancelled(false);
+}
+
+#[test]
+fn a_started_reply_naming_another_pane_cancels_the_launch() {
+    assert_start_reply_cancelled(true);
+}
+
+fn assert_start_reply_cancelled(wrong_pane: bool) {
+    use langspan::protocol::{encode, read_frame};
+    use std::{
+        io::Write,
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let socket = f.state().join("daemon.sock");
+    let real = f.state().join("real.sock");
+    fs::rename(&socket, &real).unwrap();
+    let proxy = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let relay = std::thread::spawn(move || {
+        for caller in proxy.incoming() {
+            let mut caller = caller.unwrap();
+            let request = read_frame(&caller).unwrap();
+            let mut daemon = UnixStream::connect(&real).unwrap();
+            daemon.write_all(&request).unwrap();
+            let reply = read_frame(&daemon).unwrap();
+            let request: langspan::protocol::Request = serde_json::from_slice(&request).unwrap();
+            if matches!(
+                request.command,
+                Command::ObserveSwarm {
+                    step: langspan_core::SwarmStep::Started { .. },
+                    ..
+                }
+            ) {
+                let mut reply: Value = serde_json::from_slice(&reply).unwrap();
+                let member = &mut reply["outcome"]["swarm"]["members"][0];
+                assert_eq!(member["state"], "started");
+                fs::rename(&real, &socket).unwrap();
+                if wrong_pane {
+                    member["pane"]["pane_id"] = "%999".into();
+                    caller.write_all(&encode(&reply).unwrap()).unwrap();
+                }
+                return;
+            }
+            caller.write_all(&reply).unwrap();
+        }
+    });
+    let error = f.start(&[], &f.env()).unwrap_err().to_string();
+    relay.join().unwrap();
+    if wrong_pane {
+        assert!(error.contains("did not acknowledge"), "{error}");
+    } else {
+        assert!(error.contains("coordination unavailable"), "{error}");
+    }
+    assert!(f.live().is_none());
+    assert!(f.claude_logs().is_empty());
+    assert!(!f.tmux(&["list-panes", "-a"]).status.success());
+}

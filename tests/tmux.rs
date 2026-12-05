@@ -646,6 +646,84 @@ fn one_argument_pane_runs_the_literal_executable_in_its_working_directory() {
 }
 
 #[test]
+fn released_pane_execs_literal_arguments_in_its_original_terminal() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    if !require_tmux() {
+        return;
+    }
+    let mut sandbox = TmuxSandbox::new("ltg");
+    let socket = sandbox.track_socket(unique_tag("gate"));
+    let tmux = Tmux::private_with_env(&socket, sandbox.base_env());
+    let host = sandbox.root.join("host with spaces;");
+    fs::write(
+        &host,
+        r#"#!/bin/sh
+test -t 0 && test -t 1 && test -t 2 || exit 2
+IFS= read -r line || exit 3
+printf '%s\0' "$$" "$TMUX_PANE" "$EXTRA" "$line" "$@" > part
+mv part observed
+printf done > finished
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
+    let args = [
+        "".into(),
+        "arg with spaces;".into(),
+        "$(exit 1)".into(),
+        ";".into(),
+        OsString::from_vec(vec![0xff]),
+    ];
+    let mut argv = vec![
+        env!("CARGO_BIN_EXE_langspan").into(),
+        "__swarm-pane".into(),
+        "tmux".into(),
+        "attempt".into(),
+        host.into(),
+    ];
+    argv.extend_from_slice(&args);
+    let spec = PaneSpec {
+        argv,
+        env: vec![("EXTRA".into(), "literal $value".into())],
+        cwd: sandbox.root.clone(),
+        title: "agent".into(),
+    };
+    let pane = tmux
+        .open_swarm_window("sa", &sandbox.state_dir, (80, 24), &spec)
+        .unwrap();
+    let permit = format!("langspan-start-attempt-{}-{}", pane.pane_id, pane.pid);
+    for command in [
+        vec![
+            "set-option",
+            "-pt",
+            &pane.pane_id,
+            "@langspan-start",
+            &permit,
+        ],
+        vec!["send-keys", "-t", &pane.pane_id, "owner input", "Enter"],
+    ] {
+        let out = sandbox.raw_tmux(&socket, &command);
+        assert!(out.status.success(), "{out:?}");
+    }
+    assert_eq!(
+        wait_for_non_empty_file(&sandbox.root.join("finished")),
+        "done"
+    );
+    let mut fields: Vec<OsString> = vec![
+        pane.pid.to_string().into(),
+        pane.pane_id.into(),
+        "literal $value".into(),
+        "owner input".into(),
+    ];
+    fields.extend(args);
+    let expected: Vec<u8> = fields
+        .iter()
+        .flat_map(|s| s.as_bytes().iter().copied().chain([0]))
+        .collect();
+    assert_eq!(fs::read(sandbox.root.join("observed")).unwrap(), expected);
+}
+
+#[test]
 fn program_from_a_relative_search_directory_stays_absolute_for_the_pane() {
     let cwd = std::env::current_dir().unwrap();
     let relative_bin: PathBuf = cwd

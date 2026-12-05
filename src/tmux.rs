@@ -398,9 +398,8 @@ impl Tmux {
 
     /// Runs `tmux -V` and checks that the installed version is at least 3.2.
     pub fn check_version(&self) -> Result<TmuxVersion, TmuxError> {
-        let mut command = Command::new(&self.program);
+        let mut command = self.command();
         command.arg("-V");
-        apply_common_env(&mut command, &self.env);
         command.env_remove("TMUX").env_remove("TMUX_PANE");
         let output = match run_tmux(&mut command, "-V", self.timeout) {
             Ok(out) => out,
@@ -440,8 +439,7 @@ impl Tmux {
 
         let created = match &self.target {
             Target::Private { socket_name } => {
-                let mut command = Command::new(&self.program);
-                apply_common_env(&mut command, &self.env);
+                let mut command = self.command();
                 command.env_remove("TMUX").env_remove("TMUX_PANE");
                 command
                     .args(["-L", socket_name, "-f", "/dev/null", "start-server"])
@@ -662,11 +660,16 @@ impl Tmux {
         Ok(())
     }
 
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        apply_common_env(&mut command, &self.env);
+        command
+    }
+
     /// Builds a `Command` targeting either the private `-L` socket (with `TMUX`
     /// removed) or the enclosing server (with the captured `TMUX` value).
     fn base_command(&self) -> Command {
-        let mut command = Command::new(&self.program);
-        apply_common_env(&mut command, &self.env);
+        let mut command = self.command();
         match &self.target {
             Target::Private { socket_name } => {
                 command.env_remove("TMUX").env_remove("TMUX_PANE");
@@ -679,6 +682,95 @@ impl Tmux {
             }
         }
         command
+    }
+}
+
+const START_TIMEOUT: Duration = Duration::from_secs(15);
+const START_OPTION: &str = "@langspan-start";
+
+pub(crate) struct HeldPane {
+    pub(crate) pane: CreatedPane,
+    permit: String,
+    deadline: Instant,
+}
+
+fn start_permit(attempt: &str, pane: &str, pid: u32) -> String {
+    format!("langspan-start-{attempt}-{pane}-{pid}")
+}
+
+impl Tmux {
+    pub(crate) fn hold_pane(
+        &self,
+        target: &str,
+        swarm: &str,
+        state: &Path,
+        exe: &Path,
+        attempt: &str,
+        mut spec: PaneSpec,
+    ) -> Result<HeldPane, TmuxError> {
+        validate_pane_spec(&spec)?;
+        spec.argv.splice(
+            ..0,
+            [
+                exe.into(),
+                "__swarm-pane".into(),
+                self.program.clone().into(),
+                attempt.into(),
+            ],
+        );
+        let deadline = Instant::now() + START_TIMEOUT;
+        let pane = self.split_pane(target, swarm, state, &spec)?;
+        let permit = start_permit(attempt, &pane.pane_id, pane.pid);
+        Ok(HeldPane {
+            pane,
+            permit,
+            deadline,
+        })
+    }
+
+    pub(crate) fn release(&self, held: HeldPane) -> Result<CreatedPane, TmuxError> {
+        let mut command = self.base_command();
+        command.args([
+            "set-option",
+            "-p",
+            "-t",
+            &held.pane.pane_id,
+            START_OPTION,
+            &held.permit,
+        ]);
+        let left = held.deadline.saturating_duration_since(Instant::now());
+        run_tmux(&mut command, "release pane", self.timeout.min(left))?;
+        Ok(held.pane)
+    }
+}
+
+pub fn wait_for_start(mut args: impl Iterator<Item = OsString>) -> crate::Error {
+    use std::os::unix::process::CommandExt;
+    let (Some(tmux), Some(attempt), Some(host), Some(pane)) = (
+        args.next(),
+        args.next().and_then(|s| s.into_string().ok()),
+        args.next(),
+        std::env::var("TMUX_PANE").ok(),
+    ) else {
+        return io::Error::other("missing swarm pane startup arguments or TMUX_PANE").into();
+    };
+    let permit = start_permit(&attempt, &pane, std::process::id());
+    let deadline = Instant::now() + START_TIMEOUT;
+    eprintln!("Waiting for LangSpan to record this pane.");
+    let ready = bounded::poll_until(deadline, Duration::from_millis(50), || {
+        let mut command = Command::new(&tmux);
+        command.args(["show-options", "-pqv", "-t", &pane, START_OPTION]);
+        let left = deadline.saturating_duration_since(Instant::now());
+        let value = run_tmux(&mut command, "read pane release", CALL_TIMEOUT.min(left))
+            .map_err(io::Error::other)?;
+        Ok((value.trim_end() == permit).then_some(()))
+    });
+    match ready {
+        Ok(Some(())) => Command::new(host).args(args).exec().into(),
+        Ok(None) => {
+            io::Error::other("the launcher did not release this attempt within 15 seconds").into()
+        }
+        Err(error) => error.into(),
     }
 }
 
