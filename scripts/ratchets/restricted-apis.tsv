@@ -1,4 +1,3 @@
-git	src/ownership/commit_mine.rs	1
 process	src/auto_check.rs	1
 process	src/autostart.rs	1
 process	src/cli/conformance.rs	1
@@ -38,5 +37,4 @@ sleep	src/mcp.rs	1
 sleep	src/mcp/channel.rs	1
 sleep	src/mcp/subscribe.rs	1
 sleep	src/notify.rs	1
-sleep	src/ownership/commit_mine.rs	1
 sleep	src/refactor/recipe.rs	1

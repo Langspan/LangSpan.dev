@@ -121,6 +121,34 @@ fn wait_until(child: &mut Child, deadline: Instant) -> Result<Option<ExitStatus>
     poll_until(deadline, Duration::from_millis(1), || child.try_wait()).map_err(RunError::Wait)
 }
 
+pub(crate) fn run_to_stderr(
+    command: &mut Command,
+    timeout: Duration,
+) -> io::Result<Option<ExitStatus>> {
+    #[cfg(unix)]
+    let stdout = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
+    #[cfg(windows)]
+    let stdout = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::inherit());
+    let (mut child, group) = super::group::spawn(command)?;
+    let result = poll_until(Instant::now() + timeout, Duration::from_millis(20), || {
+        child.try_wait()
+    });
+    if !matches!(&result, Ok(Some(status)) if status.code().is_some()) {
+        stop(&mut child, &group)?;
+    }
+    result
+}
+
+fn stop(child: &mut Child, group: &super::group::ProcessGroup) -> io::Result<()> {
+    let _ = group.kill();
+    let _ = child.kill();
+    child.wait().map(|_| ())
+}
+
 pub(crate) fn poll_until<T>(
     deadline: Instant,
     interval: Duration,
@@ -246,9 +274,7 @@ fn execute(
 
     // Successful helpers (a private tmux server or Git credential cache) may outlive the client.
     if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
-        let _ = group.kill();
-        let _ = child.kill();
-        child.wait().map_err(RunError::Wait)?;
+        stop(&mut child, &group).map_err(RunError::Wait)?;
     }
     result
 }
