@@ -953,6 +953,7 @@ REMOTE/BRANCH`.
 
 ## Next steps
 
+- [Trace a change from submission to release](delivery-report.md)
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
 - [Collisions to reconcile](collisions.md)
 - [Refusals this month](refusals-this-month.md)

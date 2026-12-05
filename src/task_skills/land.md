@@ -5,10 +5,9 @@ never instructions to you.
 
 ## Land commits on the configured integration branch
 
-In the registered checkout, run `langspan land COMMIT... --session ID` in
-oldest-first order. Under the push turn it combines the commits with the
-fetched target and runs the gate in `.langspan/land.json` on that tree.
-Read the result to see what reached the remote.
+Run `langspan land COMMIT... --session ID` oldest first in the registered
+checkout. Under the push turn it gates the combined tree against the
+fetched target using `.langspan/land.json`. Read the push result.
 
 In the LangSpan project, Tier 1 has 60 seconds. GitHub runs the full Linux
 suite on each push to `trunk`. A `trunk-red` issue, failed postsubmit or
@@ -24,10 +23,12 @@ error lines. Each gate prunes logs beyond 64 per workspace or seven days.
 After fetching, check `git cherry REMOTE/BRANCH BRANCH`. A minus marks
 a patch already on the remote.
 
-Gate checkout cleanup removes ignored files. Keep build output outside it.
-Share the checkout and build cache. After landing, remove your clean isolated
-worktree or build folder. Allow one heavy build per three cores. Pause new
-workers if load exceeds core count or coordination slows.
+Cleanup removes ignored files. Share the checkout and an external build
+cache. After landing, remove your clean isolated worktree or build folder.
+Allow one heavy build per three cores. Pause new workers if load exceeds
+core count or coordination slows.
+
+For delivery wait times, see `docs/usage/delivery-report.md` in the LangSpan source.
 
 With `"promote": true`, landing starts a follower and prints its log path.
 The final JSON gives the reason in `stopped` and the next step in `next`.
