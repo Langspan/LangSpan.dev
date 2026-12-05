@@ -71,6 +71,7 @@ RESTRICTED_APIS = {
         "src/graph.rs": "Owns the SQLite source index.",
         "src/graph/": "Implements the source index.",
         "src/hermes/state.rs": "Reads the Hermes host's database.",
+        "src/hook/hermes/state.rs": "Reads the Hermes host's database.",
     }),
     "sleep": ("wait on an observed event or a caller-owned deadline", {
         "src/process/bounded.rs": "Polls child exit until the caller's deadline.",
@@ -102,6 +103,17 @@ _TOKEN = re.compile(r"//|/\*|b?r#*\"|b?\"|b?'")
 _RAW = re.compile(r"b?r(#*)\"")
 _GIT_LITERAL = re.compile(r'"git"|r(#*)"git"\1')
 _GIT_MARK = "\x02"
+_HOST_MARK = "\x03"
+_HOST_LITERAL = re.compile(
+    r'(?:b?r(?P<hashes>#*)|b?)"(?:claude-code|codex|cursor|gemini(?:-cli)?|antigravity|hermes)\.?"'
+    r'(?(hashes)(?P=hashes))'
+)
+_HOST_IDENTITY = re.compile(
+    _HOST_MARK + r"|\b[A-Z]\w*\s*::\s*(?:ClaudeCode|Codex|Cursor|Gemini|Antigravity|Hermes)\b"
+    r"|\bVendor\s*::\s*[\{*]"
+    r"|\b(?:CLAUDE_CODE|CODEX|CURSOR|GEMINI|ANTIGRAVITY|HERMES)_(?:HOST|SOURCE)\b"
+    r"|\b(?:claude_code|codex|cursor|antigravity|hermes)\s*::\s*SOURCE\b"
+)
 _CHAR = re.compile(r"b?'(?:\\.[^']*|[^\\'])'")
 
 
@@ -122,7 +134,7 @@ def _block_comment_end(src, i):
     return j
 
 
-def strip(src, mark=False, keep_git=False):
+def strip(src, mark=False, keep_git=False, keep_hosts=False):
     """Blank comments, strings and character literals, keeping every offset.
 
     With mark, a string literal keeps a closing `"` and a comment becomes `\\x01`s,
@@ -160,6 +172,8 @@ def strip(src, mark=False, keep_git=False):
         blank = _blank(src[i:j])
         if keep_git and tok.endswith('"') and _GIT_LITERAL.fullmatch(src, i, j):
             blank = _GIT_MARK + blank[1:]
+        elif keep_hosts and tok.endswith('"') and _HOST_LITERAL.fullmatch(src, i, j):
+            blank = _HOST_MARK + blank[1:]
         elif mark and tok.endswith('"') and blank.endswith(" "):
             blank = blank[:-1] + '"'
         elif mark and tok in ("//", "/*"):
@@ -564,6 +578,10 @@ class Workspace:
         la, lb = self.layer(na), self.layer(nb)
         if component[a] == component[b]:
             return "cycle"
+        if na == "hook" and self.roles.get(a) == "adapter" and b not in {
+            "hook", "hosts", "regions", "ids", "text", "fs",
+        }:
+            return "hook adapter (use the hook port or the host catalog)"
         if la and lb and LAYERS.index(la) < LAYERS.index(lb):
             return f"outward ({la} -> {lb})"
         if na == nb and self.roles.get(b) == "adapter" and self.roles.get(a) != "adapter":
@@ -593,6 +611,7 @@ class Workspace:
     def layout(self):
         """Failures of the layout: depth, top-level files and unused aliases."""
         failures, tops = [], {}
+        host_counts = load_crate_rows(self.root, "scripts/ratchets/hook-identities.tsv")
         for path in self.paths:
             parts = path.split("/")
             if len(parts) > MAX_DEPTH + 1:
@@ -618,8 +637,17 @@ class Workspace:
         # included (where an alias is also a bare path head), and tests/.
         for path in self.paths:
             with open(os.path.join(self.root, path), encoding="utf-8") as fh:
-                text = strip(fh.read())
+                raw = fh.read()
+                text = strip(raw)
             module = _module_path(path)
+            if module[:1] == ["hook"] and path in self.sources and self.roles.get(self.module_of(path)) != "adapter":
+                source = self.sources[path]
+                marked = source._production(strip(raw, keep_hosts=True).split("\n"))
+                lines = [marked.count("\n", 0, m.start()) + 1 for m in _HOST_IDENTITY.finditer(marked)]
+                if len(lines) > host_counts.get(path, 0):
+                    sites = ", ".join(str(line) for line in lines)
+                    failures.append(f"{path}:{sites}: get host identity from the host catalog; "
+                                    "interpret host-specific events in the adapter")
             if module and module[0] == "swarm" and re.search(r"\.\s*exec\s*\(", text):
                 failures.append(f"{path}: move interactive exec to the tmux adapter")
             if path in ("src/cli/swarm.rs", "src/cli/setup/native.rs", "src/cli/live/swarm.rs"):

@@ -722,6 +722,17 @@ class Namespaces(unittest.TestCase):
         self.ws.record("src/b/x.rs")
         self.assertEqual(self.ws.baseline("src/b/x.rs"), "edge\tb::y\n")
 
+    def test_hook_adapters_keep_their_own_dependency_edges(self):
+        self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
+                        "role\thook::x\tadapter", "role\thook::y\tadapter")
+        self.ws.write("src/hook.rs", "mod x;\nmod y;\n")
+        self.ws.write("src/a.rs", "")
+        self.ws.write("src/hook/x.rs", 'fn f() { super::y::run("codex"); crate::a::run(); }')
+        self.ws.write("src/hook/y.rs", "")
+        failures = self.failures()
+        self.assertEqual(len(failures), 2, failures)
+        self.assertTrue(all("hook adapter" in failure for failure in failures))
+
     def test_a_malformed_namespaces_row_names_the_line(self):
         for row, what in [("namespace\ta\tdomain", "unknown layer 'domain'"),
                           ("role\tb::x\tport", "unknown role 'port'"),
@@ -735,11 +746,26 @@ class Namespaces(unittest.TestCase):
 class RestrictedApis(unittest.TestCase):
     table = "scripts/ratchets/restricted-apis.tsv"
 
+    def test_shared_hooks_get_host_identity_from_the_catalog(self):
+        ws = Workspace(self)
+        ws.write("src/hook.rs", "mod lifecycle;\n")
+        for path in ("src/hook.rs", "src/hook/lifecycle.rs"):
+            for identity in ('"claude-code"', 'r#"codex"#', '"codex."', 'Vendor::Cursor',
+                             'crate::hosts::HERMES_SOURCE', 'crate::codex::SOURCE'):
+                with self.subTest(path=path, identity=identity):
+                    ws.write(path, f"fn check() {{ let _ = {identity}; }}\n")
+                    failures, _ = ws.check()
+                    self.assertEqual(len(failures), 1, failures)
+                    self.assertIn(path, failures[0])
+                    self.assertIn("host catalog", failures[0])
+            ws.write(path, 'use std::io::Cursor;\n#[cfg(test)]\nmod tests { fn check() { let _ = "cursor"; } }\n')
+            self.assertEqual(ws.check()[0], [])
+
     def check_api(self, api, call, abstraction, fix, *, hard_ban=False):
         ws = Workspace(self)
         path = "crates/core/src/new.rs"
         source = f"fn run() {{\n    {call};\n}}\n"
-        for module in ("process", "graph", "hermes"):
+        for module in ("process", "graph", "hermes", "hook"):
             ws.write(f"src/{module}.rs", "")
         ws.write(abstraction, source)
         ws.write(path, source)
@@ -790,7 +816,8 @@ class RestrictedApis(unittest.TestCase):
     def test_sql(self):
         for call, owner in [('db.prepare(sql)', "src/graph/query.rs"),
                             ('db.execute(sql, params![x, y])', "src/store.rs"),
-                            ('rusqlite::Connection::open(path)', "src/hermes/state.rs")]:
+                            ('rusqlite::Connection::open(path)', "src/hermes/state.rs"),
+                            ('rusqlite::Connection::open(path)', "src/hook/hermes/state.rs")]:
             with self.subTest(call=call):
                 self.check_api("sql", call, owner, "crate::store", hard_ban=True)
 
