@@ -207,7 +207,8 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 ```
 
 In this repository, Tier 1 checks content, generated docs, engineering
-knowledge, fixed sleeps and ratchets. Workflow changes also run actionlint.
+knowledge, fixed sleeps, ratchets and the Rust functions named in model READMEs.
+Workflow changes also run actionlint.
 Rust changes run format and `cargo check` for the changed packages.
 Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
 Point `LANGSPAN_GATE_TARGET_DIR` at a persistent build directory outside

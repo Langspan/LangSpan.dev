@@ -10,7 +10,8 @@ oldest-first order. Under the push turn it combines the commits with the
 fetched target and runs the gate in `.langspan/land.json` on that tree.
 Read the result to see what reached the remote.
 
-In the LangSpan project, Tier 1 has 60 seconds. GitHub runs the full Linux
+In the LangSpan project, Tier 1 has 60 seconds and checks model references
+on every invocation. GitHub runs the full Linux
 suite on each push to `trunk`. A `trunk-red` issue, failed postsubmit or
 unreadable state holds promotion and disarms auto-merges. Read `last-hold`
 beside the follower log. Land the owner-authorized repair through the gate.

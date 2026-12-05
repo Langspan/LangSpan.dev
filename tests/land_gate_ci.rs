@@ -1,6 +1,74 @@
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
+#[cfg(unix)]
+mod support;
+
+#[cfg(unix)]
+#[test]
+fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
+    let root = support::scratch_path("tier1-crate-model");
+    let source = "crates/langspan-core/src/lib.rs";
+    let model = root.join("docs/evidence/models/conflicting-edits");
+    fs::create_dir_all(&model).unwrap();
+    fs::create_dir_all(root.join("crates/langspan-core/src")).unwrap();
+    fs::create_dir(root.join("scripts")).unwrap();
+    for name in ["land-tier1.py", "model-refs.py"] {
+        let path = format!("scripts/{name}");
+        fs::copy(&path, root.join(&path)).unwrap();
+    }
+    for check in [
+        "gen-docs",
+        "knowledge-check",
+        "fixed-sleeps",
+        "ratchets",
+        "content-check",
+    ] {
+        fs::write(root.join(format!("scripts/{check}.py")), "").unwrap();
+    }
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = ['crates/langspan-core']\nresolver = '3'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("crates/langspan-core/Cargo.toml"),
+        "[package]\nname = 'tier1-model-fixture'\nversion = '0.1.0'\nedition = '2024'\n",
+    )
+    .unwrap();
+    fs::write(root.join(source), "pub fn grant() {}\n").unwrap();
+    fs::write(model.join("README.md"), format!("`{source}::grant`")).unwrap();
+    assert!(
+        Command::new("cargo")
+            .arg("generate-lockfile")
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    support::git(&root, &["init", "-q"]);
+    support::git(&root, &["add", "."]);
+    support::git(&root, &["commit", "-qm", "valid model reference"]);
+    fs::write(root.join(source), "pub fn renamed() {}\n").unwrap();
+    support::git(&root, &["commit", "-qam", "rename core transition"]);
+    let output = Command::new("python3")
+        .args(["-I", "-B", "scripts/land-tier1.py"])
+        .env("LANGSPAN_GATE_BASE", "HEAD^")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        !output.status.success(),
+        "tier1 accepted the stale reference"
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains(&format!("{source} no longer declares grant")),
+        "{error}"
+    );
+}
+
 fn gate_plan(paths: &[&str]) -> Value {
     let output = Command::new("python3")
         .args([
@@ -78,12 +146,23 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
 
 #[test]
 fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
-    for path in ["README.md", "docs/roadmap.md", "scripts/check.sh"] {
-        let plan = gate_plan(&[path]);
+    for paths in [
+        &[][..],
+        &["README.md"],
+        &["docs/roadmap.md"],
+        &["scripts/check.sh"],
+        &["scripts/model-refs.py"],
+    ] {
+        let plan = gate_plan(paths);
         assert!(plan[2][1].as_array().unwrap().is_empty());
         let checks = plan[2][0].as_array().unwrap();
-        assert_eq!(checks.len(), 5);
+        assert_eq!(checks.len(), 6);
         assert!(checks.iter().all(|step| step[1][0] == "python3"));
+        assert!(
+            checks
+                .iter()
+                .any(|step| step[1] == json!(["python3", "-I", "-B", "scripts/model-refs.py"]))
+        );
     }
     let model = gate_plan(&["docs/evidence/models/fixture/README.md"]);
     assert!(model[2][1].as_array().unwrap().is_empty());

@@ -18,7 +18,7 @@ STEPS = (
     ("rust", 9, "cargo fmt --all --check"),
     ("always", 10, "python3 -I -B scripts/ratchets.py --check ."),
     ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
-    ("models", 2, "python3 -I -B scripts/model-refs.py"),
+    ("always", 2, "python3 -I -B scripts/model-refs.py"),
 )
 CARGO_CHECK = (55, "cargo check --locked")
 
@@ -63,12 +63,9 @@ def package_args(paths):
 def plan(paths):
     rust = [path for path in paths if rust_input(path)]
     workflows = any(p.startswith(".github/workflows/") or p == ".github/actionlint.yaml" for p in paths)
-    models = any(p.startswith(("src/", "docs/evidence/models/")) for p in paths)
     static = []
     for scope, seconds, cmd in STEPS:
         if (scope == "rust" and not rust) or (scope == "workflows" and not workflows):
-            continue
-        if scope == "models" and not models:
             continue
         args = cmd.split()
         if args[0] == "python3":

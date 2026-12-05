@@ -27,7 +27,7 @@ library rebuild tracked by #1186. [Landing measurements](../plans/fast-landing-g
 
 Tier 1 reads file names from the fetched trunk tip to the combined commit,
 including both sides of renames. All candidates check the committed files for content problems and run
-the generated-docs checks and source ratchets. Changes to workflow files run actionlint. Rust inputs
+the generated-docs checks, source ratchets and model-reference check. Changes to workflow files run actionlint. Rust inputs
 add workspace format and a type check of changed packages. Shared Cargo
 inputs select the workspace. Use a warm target outside the verifier's
 checkout. The 60-second land timeout bounds the command. Inside it, a
