@@ -21,9 +21,6 @@ use std::time::Duration;
 
 /// The largest vector file the suite reads.
 const MAX_VECTOR_BYTES: u64 = 4 << 20;
-/// How long the suite waits for one answer, and for the adapter to exit
-/// once its input ends.
-pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 const NO_ADAPTER: &str = "no adapter was named; put its command line after `--`";
 
 #[derive(Deserialize)]

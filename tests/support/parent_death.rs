@@ -4,7 +4,7 @@ use rustix::process::{
 };
 use std::{fs, os::unix::process::ExitStatusExt, path::Path, process::Command, time::Duration};
 
-pub fn kill_caller(command: &mut Command, pids: &Path, signal: Signal) {
+pub(super) fn kill_caller(command: &mut Command, pids: &Path, signal: Signal) {
     let mut caller = Owned::spawn(command);
     let (child, helper) = wait_for("child and helper PIDs", Duration::from_secs(5), || {
         let record = fs::read_to_string(pids).map_err(|error| error.to_string())?;
