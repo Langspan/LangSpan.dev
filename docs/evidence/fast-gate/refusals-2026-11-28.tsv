@@ -1,0 +1,106 @@
+recorded_utc	candidate_commit	tree	verdict	exit_code	cause	source
+2026-11-29T11:18:47.420Z	6a8fe11f0d9e1949b024f2a82eeedab9b3c3a9db	e3c95dcfb4ded8d318f0c42e1440a241c0fb10ba	inconclusive		cause unavailable	unknown
+2026-11-29T11:25:45.919Z	83b9ef966375df6aab274eacae3ddeca42336cae	0a0d13924ba67aae389377847d1f462e4c46e262	failed	100	cause unavailable	unknown
+2026-11-29T11:43:36.804Z	72a3c7e83d55043ac673b86a950655c5a65560c4	794179c01a2d747457f21d8ec6a2357f645a26ef	inconclusive		cause unavailable	unknown
+2026-11-30T05:43:19.221Z	5e231fc7ed3d3d3ca44b1b5787337757d1c8ab71	a057eeb796c579fcfb11a6766d78380204f65ec7	failed	100	benchmark fixture and briefing deadline	877/land-1.out
+2026-11-30T20:40:40.006Z	c885b500032e0d0aa5cda7eb8d063b2dc33fd49f	34b6e4924a0cf11bd504e805ce087c5fb758af66	failed	100	cause unavailable	unknown
+2026-11-30T20:49:26.743Z	831d378757bf481963b9a866bff3d59618347842	09d6abdd91c865753a8a47715c83accaa89eb4fc	failed	100	cause unavailable	unknown
+2026-11-30T20:57:22.406Z	8532e277b52887e5bf80f52df9530b17906e5e1e	ad03b66a7e5dabd7bd910d1140b5f7ede9d1658d	failed	100	benchmark fixture: stagger	877/land-native-3.out
+2026-11-30T21:08:41.992Z	dc01b5a29c21a5ae3cf09e554b2fe0ff40ea0bf3	9966b63ca22cdb3748877c3f9e3d7c658e08d91c	failed	100	cause unavailable	unknown
+2026-11-30T23:09:51.084Z	18d96473195242f7f8f084325e9ade9770fbdcc9	0fd7cad00653b5b62afa24004bef7853343370ea	failed	100	cause unavailable	unknown
+2026-11-30T23:50:09.342Z	56f36ac9d4d97062855bb51d05e1a09803097ae5	278056f1a76e32b95630d920166ff046c1fc8797	failed	100	benchmark fixture: stagger	877/land-promotion-repair.UbsBXL
+2026-12-01T00:16:41.322Z	7e4671b9fa5655277bcd201d8af0be944d7c910c	e74b29c40c02c9e5f4a7bbd6dfe9537633ed254a	failed	100	defect: hook golden mismatch	877/land-after-author-fix.wP2YJJ
+2026-12-01T00:19:48.019Z	b558fba571a3b9a2bafb2c53c0de84f068396b80	e1a3e07733e49fbba8fc67ec44a5a3ac5e79d1d2	failed	130	build stopped during compilation: trigger unavailable	977/land-951.oWsKxZ
+2026-12-01T01:07:25.920Z	7532eee09985af67fb430c2a2aa3d75cfac00924	2af3782dba6d48ed6e47756f87ee8b3fa1773f6a	failed	1	defect: function grew three lines past baseline	877/land-983-888.log
+2026-12-01T01:21:11.313Z	2755e33e7c3099bddd9791e4ecbb882989c65e22	490befdff66ff80bf7d7849908224270fb8fbb73	failed	100	benchmark fixture: intermittent rename hold	877/983-benchmark-failure-summary.txt
+2026-12-01T04:49:12.657Z	a44c7cc30248c266c53a306b04f14c0e3b467fae	99e24612d371fe3cae419bd57251900707e69f01	failed	1	TypeScript client suite failed	877/957-corrected-native-batch-land.log
+2026-12-01T06:04:00.856Z	12423be33efa5cc5f529a6256ad2387283d565cb	46dd11549eb827dfa83563a591ddcc57e682eae2	failed	1	cause unavailable	unknown
+2026-12-01T06:04:49.795Z	e0071c8efa6beb5950d28497b38b073db0e9409f	14acd1d34813d4865818667c69ca1231322aba1d	failed	101	cause unavailable	unknown
+2026-12-01T06:05:42.348Z	fa9c311ce5cd005a695a82502db5a05de503b5c6	826f0431d2048b9365dec660b4503801287bb6f9	failed	101	cause unavailable	unknown
+2026-12-01T06:07:57.317Z	ccb5076e86e42e66b060460e94c20e0bbcd4509e	443ca5437d8d124bd5a6b8d26e935bc2dd1bbe57	failed	101	cause unavailable	unknown
+2026-12-01T06:11:33.295Z	5006f708acf693975f7cc962d4824259c8d1ca7e	17a77edd1338a6ca872965e2e55f14bd4c289530	failed	101	cause unavailable	unknown
+2026-12-01T06:55:35.885Z	810922752ca02f94534e8e655ec356bcf07fd001	443ca5437d8d124bd5a6b8d26e935bc2dd1bbe57	failed	1	cause unavailable	unknown
+2026-12-01T09:13:51.430Z	8f7428090c9fe530390d6b970623935bff6611c6	5936e9d00253160ea0f0288729e9f4534f8a74ce	failed	1	benchmark fixture and briefing failures	761/upstream-lookup/v2/candidate-suite.log
+2026-12-01T09:39:50.276Z	c1c89b3b5c778b21372263f924131b3602867055	3df2b6ede43ccd96c46f541aa0643eeec7f31aeb	failed	1	benchmark fixture: intermittent rename hold	761/landing-957/current-harness-failures.txt
+2026-12-01T10:07:08.603Z	aa2c312fcdb839aaee151b6a2977ca4e1e110dad	68484e6a1299c87c6e70344842b25eb08529402a	failed	127	cause unavailable	unknown
+2026-12-01T10:08:02.931Z	86a1745443722cfc9909e6539cfe366512eed4bc	68484e6a1299c87c6e70344842b25eb08529402a	failed	101	cause unavailable	unknown
+2026-12-01T10:25:01.501Z	4f090e4a33a02a343f79c5076c6c3a64617889a6	5aff9de0d902c98f4af1d2ffe0cb9090fbaa4106	failed	1	cause unavailable	unknown
+2026-12-01T10:33:30.824Z	4f8f601425827b880a43696375c4e37ecb1acae3	5aff9de0d902c98f4af1d2ffe0cb9090fbaa4106	failed	1	cause unavailable	unknown
+2026-12-01T11:04:54.283Z	43e92d32a6564454fc6707d48c73768945ecac0d	123260e0d17ee02b9e0773ebe77698015b7bb974	failed	1	cause unavailable	unknown
+2026-12-01T11:11:03.081Z	870680ec119831ef230323caef4199a3701c89b5	1aae226262847c6e2191eddffd66bd82a28bb858	failed	1	cause unavailable	unknown
+2026-12-01T11:13:30.266Z	2cf16f03268c1845db4895cf2e1c738dd6f96f7d	d08f52534c279dde76664de5439286ea5e3462d0	failed	101	cause unavailable	unknown
+2026-12-01T11:36:47.924Z	3c282481fdeb9e38617fce99626450c38b4cb9f0	d4925002cd3aabd848354f5a8cc98cb66932d884	failed	1	cause unavailable	unknown
+2026-12-01T11:44:58.866Z	7cb9bdd365c1c46f1cc20105b7a2a0e6569b6d92	fe173b9e35999ea66f324a4b460299d4fc9ef9a6	failed	1	cause unavailable	unknown
+2026-12-01T11:53:22.081Z	6a0f8872f4d51b44df9603bb3530da7a6b9a79c4	b322d5c7c74dd057d5f9583bfef09c4b00889cba	failed	1	cause unavailable	unknown
+2026-12-01T12:04:21.913Z	98eb8a93e59f0e13ea6824dbe62519f63b955306	3b9e3c6c69df169075b92f5d063c832fd8fe5187	failed	1	cause unavailable	unknown
+2026-12-01T16:25:12.507Z	937ce01f13bf5ddca74c7dca1bef0ab661372352	0894926dd95e87f1b86150c2cbd2742c5ed76f87	failed	1	cause unavailable	unknown
+2026-12-01T17:52:07.311Z	bbcb05a51f6346a8689ce293e30c92dbe5fa3438	071ba364a3ef03663a0b6f69dcb436cea340a282	failed	1	cause unavailable	unknown
+2026-12-01T18:27:10.014Z	cd0ea821a63fcfa20895e79b7c97c3b9098e7ca9	1c86122db68bd5dbb86e15fd5dca3f9e379a248e	failed	1	cause unavailable	unknown
+2026-12-01T18:57:18.632Z	17e0882210212397b008c14ff3d9d32baed1c416	62613f1672fc5565daa20e24cd924b56d2b5311c	failed	1	cause unavailable	unknown
+2026-12-01T19:28:25.855Z	bb8846cbd17aed33792602bd9e7a031fe8ae22e2	0e2ad62742f7db9dcb6768d97efbac5898852f37	failed	101	cause unavailable	unknown
+2026-12-01T20:01:03.450Z	8950c7b55f2f2da388af52a4a4725019180f19e1	1fd7cbaa94ed7a42de24bf3bff327568ed45af27	failed	1	cause unavailable	unknown
+2026-12-01T20:01:40.534Z	38e79d5584635a7ab3d3c8b944afb6465b2990fc	1fd7cbaa94ed7a42de24bf3bff327568ed45af27	failed	1	cause unavailable	unknown
+2026-12-01T20:05:05.885Z	92f517f1f8ef03c4e8451bfd7ded8c4ed22a7bf4	a4b1fa5c3de17fad6fe6e77c4195d38c2ac48ae9	failed	101	cause unavailable	unknown
+2026-12-01T20:14:36.854Z	f17093307f320b58a06fa7acfb2ef7cab8ceb71f	4818e0a61befa054fc52efabcd2cd19e3e176e9f	failed	101	cause unavailable	unknown
+2026-12-01T21:01:03.803Z	178d47719ad15b4fd45ef9ff654d27cde1d5b6be	1250c536f0eeb7d3d20755fa960d37a516a8a4fb	failed	101	cause unavailable	unknown
+2026-12-01T21:01:44.836Z	65d0994f5d28d865f889731126551f43ca59031b	b08ea56c66ddd70d814743eb222d32777d606b2f	failed	1	cause unavailable	unknown
+2026-12-01T21:27:58.134Z	84695126a3623e704eb973c8e21030df276f3817	1250c536f0eeb7d3d20755fa960d37a516a8a4fb	failed	101	cause unavailable	unknown
+2026-12-01T22:08:56.658Z	f1209e503635700cb9a72386c533227244413feb	8906f11b7af2efd1f43632834ccd332492aab44c	failed	1	cause unavailable	unknown
+2026-12-01T23:34:30.887Z	6a000d89bbd3fb67d8ab10360fe01721b5dacad3	02e715c4f1f6631dae2ffebaf2be716056b4e3cc	failed	1	cause unavailable	unknown
+2026-12-02T01:16:35.492Z	81574bdf8e2d76cceb8b2805561c9ffd374e6af8	7249820958119affa4fe960aeb6133b8ea29f95a	failed	1	cause unavailable	unknown
+2026-12-02T01:31:54.454Z	7157a298161f8c4fdaf1fac090079040b868029f	5587fe48b66ccf7a5cf872de131d09bcceecbad3	inconclusive		cause unavailable	unknown
+2026-12-02T02:25:28.259Z	f8d38b31a32fe3448d97eb0f5a1fdcd53a530b59	fbdf5bd158a2e94ab4ec5a9688c848e817c0a2f8	failed	1	cause unavailable	unknown
+2026-12-02T03:16:13.507Z	4c6bd6b636c0edd65bedd2efcab92572b59d3848	fc48ca9de715bce46903df0eb443d35e9037636d	failed	1	cause unavailable	unknown
+2026-12-02T03:46:53.764Z	d4bd370423be23d4b8036445f891dd92624ca99b	fbc3308f7bf9ac58ada2194cfa0acf3d4869a768	failed	1	cause unavailable	unknown
+2026-12-02T03:58:16.927Z	fe7d534ff7aa0757e5fb68c507eab7298e60cada	cc86915c1c0d2ffae7c859728e2bb99df2b48716	failed	1	cause unavailable	unknown
+2026-12-02T04:12:41.599Z	c86d2adbd45f063c5f404ea99279895d081b474d	13e24ede8e77eb92936cb56ccf201459bac58c94	failed	1	cause unavailable	unknown
+2026-12-02T04:33:36.088Z	c9b200f64c260584d702b9bb99356b5dd57f850a	e2e550755213dcbcce38562b9cd816d96b9c3a8a	failed	1	cause unavailable	unknown
+2026-12-02T07:48:30.469Z	3ba4ae4562f7832e8fbf55a27332163be1511998	59d00c75f5994326c66c05dc4c97a37054e0bedc	failed	1	cause unavailable	unknown
+2026-12-02T08:23:57.228Z	4e508fe1d2f1522aba313883a73fde2df6dc64b6	8ed636e6590924f043988a9fe71a459076252fec	failed	1	cause unavailable	unknown
+2026-12-02T08:33:19.633Z	b651e7dc0095a714c5eceb957dbba37767d1f261	7fffaf5c318f3dd07659ece8b0254a79b7efe3d3	failed	1	cause unavailable	unknown
+2026-12-02T09:20:30.199Z	8e03c01509cfeb521c368dbe4d3f02ec62e1aa49	295de41b9c7608cfaa224d2c450cd71596d1f7f5	failed	1	cause unavailable	unknown
+2026-12-02T09:44:50.542Z	d1092990cc215bbfb602f8afa07fd0d83bd7f1b5	211d194df34604736ffd78510728d2f29359f2d5	failed	1	cause unavailable	unknown
+2026-12-02T09:54:46.604Z	20bdb147ae23ccc0a23a3fe511e0c91fb8b5e19c	e3d7b0a40fb6c1885b2ea619aa4adc0b29bd0cc4	failed	1	cause unavailable	unknown
+2026-12-02T10:19:44.857Z	23aa4efc45d7936111958e81e458a5b606f8a848	e3d7b0a40fb6c1885b2ea619aa4adc0b29bd0cc4	failed	1	cause unavailable	unknown
+2026-12-02T10:41:06.458Z	4a16659575fbb94b505d37b8fec4d6a803f6d589	4344283e75448c275fe9771368faeb8704ae5ab5	failed	1	cause unavailable	unknown
+2026-12-02T11:03:31.894Z	fb0bee2508fcbaad513c93f62965fde8dc3f1acc	eb7263695e878a1833d3f6121f4a75b4c9702c57	failed	1	cause unavailable	unknown
+2026-12-02T12:02:47.283Z	2c3596bbdb6c3dca4bbca21399c3a0546df4afdb	b7b01ffc6f1fb158c23e0bf0b74027aacecb0985	failed	1	cause unavailable	unknown
+2026-12-02T12:44:37.244Z	716fe96c44caf1cde9dddaf8a7ffab05bad897f1	12bc88a0e1ff87eb5ea561059b058849d1d938eb	failed	1	cause unavailable	unknown
+2026-12-02T12:57:27.096Z	3552af80a62a41cda95bca4f97d95f0c5eeb60ba	4b37eff22346ce51ba223bc4fafb446bc9840561	failed	1	cause unavailable	unknown
+2026-12-02T14:47:43.809Z	c1a459418cf617bcbfe8a1db4086e7a7df8c24ec	9d51eaae2be613fe28e645efb113dde189466fb9	failed	1	cause unavailable	unknown
+2026-12-02T15:19:58.609Z	bfd72ac15955319615656ee8463ef1a997a77376	a95925899e4ecd0c7e4c1a5303d6aaa41e1180b6	failed	1	cause unavailable	unknown
+2026-12-02T16:14:59.077Z	5fc428cd857128028d5a3acf82fc0f3c8661802f	95f7574a4ca4305bbd89b3411aecef7f1fb7ade7	failed	1	cause unavailable	unknown
+2026-12-02T16:50:42.255Z	14a316503841b56e5840fe5243229db2cf1159b4	1764a3a114494b9f1eeec35f6ad2e6a802249373	failed	1	cause unavailable	unknown
+2026-12-02T16:55:00.237Z	1ea817d745661d47b0744387804d85925bb290dd	12d657597a2f49c2ed0f78746ab0fee353039c45	failed	1	cause unavailable	unknown
+2026-12-02T20:19:32.861Z	1bbe3de32839aaaa0c8680413af56e3c3709588b	62f315511b50a3bfe857f79ad846f8e3ea35cf9f	failed	1	cause unavailable	unknown
+2026-12-02T22:18:21.688Z	76d9ae303e88faaa3fc8488fea7b40d02bf1ff59	0ae8905579a454e8b7e36cd13438248823a840e5	failed	1	cause unavailable	unknown
+2026-12-02T23:42:10.661Z	b90a64d41483ed6bfb8cbe9e58382a65d4aa5890	6dba82d6124ade804d102cc14e62c5e70467bc1c	failed	100	cause unavailable	unknown
+2026-12-03T00:07:24.598Z	b90a64d41483ed6bfb8cbe9e58382a65d4aa5890	6dba82d6124ade804d102cc14e62c5e70467bc1c	failed	1	cause unavailable	unknown
+2026-12-03T18:44:13.760Z	b7784f166dd17464663a374330fe4934a9040869	b03ada41f64740c2aacd51e6f482bd8817260022	inconclusive		cause unavailable	unknown
+2026-12-03T19:45:48.413Z	882884053ceec664bc965ca916d20953a76046ff	c2ef221f83d6ae8a0c95b15c9a628b6256ec80eb	inconclusive		cause unavailable	unknown
+2026-12-03T20:03:32.680Z	f8a05ac2261f862119fc3b1e4256d439bb1c9b4a	b2423ff48359fd41ca3a3df8bca146672a951e4c	inconclusive		build stopped during compilation: trigger unavailable	981-full-land.log
+2026-12-04T05:26:17.731Z	36344e178d9dc4bc522417964307f487306ba1bc	f6326f0722e27043eb31c50d1239aef7f2d7c529	failed	127	cause unavailable	unknown
+2026-12-04T05:32:56.265Z	d0bb996f3dc51d9f85144d2638e6bfdc45e9bf95	f6326f0722e27043eb31c50d1239aef7f2d7c529	inconclusive		cause unavailable	unknown
+2026-12-04T05:41:52.710Z	c418f1d1fb8b3bdcfc73e4b398bdd2984e9be889	bafa0eea8ddd0a8996093648e80a10c107b1a7ec	failed	127	cause unavailable	unknown
+2026-12-04T05:45:26.009Z	bdc2f7d4483d66d38837350594dc7f98ccf79a28	e49532ddd5fd1ee869e2298bf09dd895cad801d1	failed	101	cause unavailable	unknown
+2026-12-04T05:49:22.265Z	a6bb470ccaa92eaf85946947a9a61adc0074e89b	74b934793538a1620f540b68dc3414bcd320dd83	failed	101	environment: disk full	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T06:51:32.548Z	56b1eeaf0dac5cf1471301862a803b3cc0694302	e49532ddd5fd1ee869e2298bf09dd895cad801d1	inconclusive		cause unavailable	unknown
+2026-12-04T06:56:47.747Z	da93813f47f2b18b1305b55fd4868ac279e352b3	1ee97aafc7d542ee95925d3a005c3358821d8ff1	failed	101	defect: frozen decisions	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T07:19:04.310Z	da1862277dbb46816299e1aaac4397a2507f65e6	16c329172f78788e14d8b1aef8c1a0413f64b1e5	failed	1	ratchet failure: underlying diagnostic lost	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T09:34:14.922Z	eb2055d3453e60c670e238e7eef17df2b7561cf6	c0e0289a5354ebb813549056a1cc33c0e039f48b	failed	1	timing under load	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T10:28:33.543Z	2f619d8bad6d9a9648e8939b07ef5af5567c33b7	fee41fa0b8ef49a75905d878a7c6f35460b24a8e	failed	1	timing under load	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T11:26:10.101Z	69216d08f589c8124ed83afe128abe4839be12e0	fee41fa0b8ef49a75905d878a7c6f35460b24a8e	failed	1	timing under load	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T11:43:15.170Z	b850f9479dbf620327d5b0560208deb517fcce62	fee41fa0b8ef49a75905d878a7c6f35460b24a8e	failed	1	timing under load and golden mismatch	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T13:30:06.960Z	6ca20b5035d3ca3a639af1b2a998c9d88611a578	080c70695d7df61d8b706b921a49a7e261880b16	failed	1	defect: architecture test	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T14:01:05.537Z	8ec6b7d8eda529dcf806046f16c52fa11d958e22	2dde30c9b6c0e5130ee5c0374320a127a6b4a045	failed	1	defect: documentation and a flaky test	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T14:21:24.315Z	e733d092abc1d246cec15cd925fb7ec5be560e1a	17cc9e5949e0ac1cf21abf9069cfc68b84972f4d	failed	1	environment: peer process	fast-landing-gate.md section 2.2 and issue 1180
+2026-12-04T15:04:52.500Z	d70dade490dc1ce6f40876a81b6b2f831b7f342e	56d173d12805bdb5ebff59c4c575f9ae3ef613cf	failed	1	cause unavailable	unknown
+2026-12-04T16:33:29.258Z	7c489d160dbc6ca7f87c796ee45cdcf0ebc7ccae	4298d55fd586e3cd6b10d78d89a3453ebc697c2a	failed	1	auto-check deadlines on retries: final test unavailable	land-E1.log
+2026-12-04T18:00:00.649Z	5b600efb59f1dbfbc894a3b88d4664a166838d89	bca5fb464a9b63ca6624f55c484c71618325ebca	failed	1	defect: comment ratchet growth and test timeouts	gate-G1.log
+2026-12-04T18:25:33.253Z	8b8659c88d4e0bc475afeea549f63ba2e4544078	fdd3e8ecf09be61c93fd0fc4e8b4dfae0bb60356	failed	101	defect: forbidden unreachable macro	land-C1.log
+2026-12-04T18:50:54.275Z	5fbe462d01a7aab9f3108d81eed42a9ebb809f39	4298d55fd586e3cd6b10d78d89a3453ebc697c2a	failed	1	defect: documentation rule missing a check	gate-E4.log
+2026-12-04T19:22:26.598Z	d675069981ddd1457b2b4b55cd29d2264441f761	5057fbd28495d749e7f358d7a84f4acfd857c47b	failed	1	auto-check assertion: working tree changed during check	gate-F3.log
+2026-12-04T20:03:05.345Z	844e7193baaf22e84dd19aeffe5d366ee7d422f5	cd5bd62d6f958d39c65f525d7da20f59d8d7d365	failed	1	defect: stale model references	land-B1.log
+2026-12-04T20:16:44.589Z	9dc571fc2f08eb6b74aaf935af7345e98565dec4	f91eae7e997d5957a90e67213a03c1308a194758	failed	1	defect: model check misses restricted visibility	land-B1b.log
+2026-12-04T23:26:09.730Z	e0c2d7e264bc42e874244a33e7279e4a883e77d9	55dcb5914725b6595243631f73ef8e9d75ebf799	failed	1	environment: cargo missing from follower PATH	tranches.md, 17:27
+2026-12-04T23:26:13.760Z	6b1e2a463cfbb7cabd1fec1f5b3b59d7749de845	8e15022197bafd5e7c47f0be11664c0ca8163b90	failed	1	environment: cargo missing from follower PATH	tranches.md, 17:27
