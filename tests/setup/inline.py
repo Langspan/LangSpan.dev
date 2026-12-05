@@ -31,7 +31,8 @@ tail = b""
 queries = b""
 
 
-with subprocess.Popen(sys.argv[3:], stdin=slave, stdout=slave, stderr=slave) as child:
+expected_status = int(sys.argv[3])
+with subprocess.Popen(sys.argv[4:], stdin=slave, stdout=slave, stderr=slave) as child:
     try:
         deadline = time.monotonic() + 25
         while child.poll() is None or select.select([master], [], [], 0)[0]:
@@ -69,4 +70,4 @@ with subprocess.Popen(sys.argv[3:], stdin=slave, stdout=slave, stderr=slave) as 
     assert terminal_settings() == initial, "terminal attributes changed"
     os.close(slave)
     os.close(master)
-    sys.exit(child.returncode)
+    assert child.returncode == expected_status, (child.returncode, expected_status)
