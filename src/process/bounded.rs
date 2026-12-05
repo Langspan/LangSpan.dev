@@ -266,13 +266,13 @@ pub(crate) fn run(
 /// Dispatch reads one prefix per selected pipe after the host exits. A helper
 /// may still hold the pipe open after the host has answered.
 pub(crate) fn probe(
-    command: &mut Command,
+    mut command: super::group::GroupCommand,
     deadline: Instant,
     stdout: usize,
     stderr: usize,
 ) -> io::Result<BoundedOutput> {
     execute(
-        command,
+        &mut command.0,
         deadline,
         Capture::Prefix(stdout),
         Capture::Prefix(stderr),

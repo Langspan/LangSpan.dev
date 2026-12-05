@@ -3,7 +3,6 @@ process	src/autostart.rs	1
 process	src/cli/live.rs	1
 process	src/daemon/wake_worker.rs	1
 process	src/dashboard.rs	1
-process	src/dispatch/host.rs	6
 process	src/integrate.rs	1
 process	src/landing/follow.rs	1
 process	src/landing/quarantine.rs	1

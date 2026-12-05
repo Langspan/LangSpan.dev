@@ -5,8 +5,26 @@
 
 use std::{
     io,
+    path::Path,
     process::{Child, Command},
 };
+
+pub(crate) struct GroupCommand(pub(super) Command);
+
+impl GroupCommand {
+    pub(crate) fn prepare(
+        program: &Path,
+        configure: impl FnOnce(&mut Command) -> Result<(), crate::Error>,
+    ) -> Result<Self, crate::Error> {
+        let mut command = Command::new(program);
+        configure(&mut command)?;
+        Ok(Self(command))
+    }
+
+    pub(crate) fn spawn(mut self) -> io::Result<(Child, ProcessGroup)> {
+        spawn(&mut self.0)
+    }
+}
 
 /// The processes of one started child: the child and everything it starts.
 /// Clones name the same group. On Windows the job also ends them all when
