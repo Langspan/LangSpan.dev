@@ -1,0 +1,90 @@
+diff --git a/crates/langspan-core/src/swarm.rs b/crates/langspan-core/src/swarm.rs
+index 5f7f5751..8d917784 100644
+--- a/crates/langspan-core/src/swarm.rs
++++ b/crates/langspan-core/src/swarm.rs
+@@ -10 +10 @@ pub const MAX_SWARM: usize = 4;
+-pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST];
++pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST];
+@@ -227 +227 @@ fn reserve(
+-                "Only Claude Code is offered for swarms.",
++                "Choose Claude Code or Codex for this swarm.",
+diff --git a/src/swarm.rs b/src/swarm.rs
+index 78a3f4d8..0ee60a43 100644
+--- a/src/swarm.rs
++++ b/src/swarm.rs
+@@ -167 +167,2 @@ mod unix {
+-        CLAUDE_CODE_HOST, Command, MAX_SWARM, Outcome, SWARM_HOSTS, SwarmReservation, SwarmStep,
++        CLAUDE_CODE_HOST, CODEX_HOST, Command, MAX_SWARM, Outcome, SWARM_HOSTS, SwarmReservation,
++        SwarmStep,
+@@ -228 +229 @@ mod unix {
+-                format!("{host} is not offered for swarms yet; only claude-code is.").into(),
++                format!("{host} is not offered for swarms. Choose claude-code or codex.").into(),
+@@ -232,3 +233,17 @@ mod unix {
+-        hooked(request, env)?;
+-        let claude = tmux::resolve_program("claude", env.tmux.path.as_deref())
+-            .ok_or("claude is not on PATH: install Claude Code to start a swarm.")?;
++        let mut programs = std::collections::BTreeMap::new();
++        for &host in &hosts {
++            if programs.contains_key(host) {
++                continue;
++            }
++            let binary = if host == CODEX_HOST {
++                "codex"
++            } else {
++                hooked(request, env)?;
++                "claude"
++            };
++            let program =
++                tmux::resolve_program(binary, env.tmux.path.as_deref()).ok_or_else(|| {
++                    format!("{binary} is not on PATH: install {host} to start a swarm.")
++                })?;
++            programs.insert(host, program);
++        }
+@@ -246 +261,9 @@ mod unix {
+-                name: format!("claude-{}", n + 1),
++                name: format!(
++                    "{}-{}",
++                    if **host == *CODEX_HOST {
++                        "codex"
++                    } else {
++                        "claude"
++                    },
++                    n + 1
++                ),
+@@ -248 +271 @@ mod unix {
+-                session_id: format!("{CLAUDE_CODE_HOST}.{}", uuid_v4(bytes)),
++                session_id: format!("{host}.{}", uuid_v4(bytes)),
+@@ -277 +300 @@ mod unix {
+-            (&exe, &claude, &root),
++            (&exe, &programs, &root),
+@@ -300 +323 @@ mod unix {
+-        (exe, claude, root): (&Path, &Path, &Path),
++        (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
+@@ -342 +365 @@ mod unix {
+-                .strip_prefix(&format!("{CLAUDE_CODE_HOST}."))
++                .strip_prefix(&format!("{}.", member.host))
+@@ -344 +367,14 @@ mod unix {
+-            // `claude` runs on the owner's own settings: no permission flag.
++            let program = programs
++                .get(member.host.as_str())
++                .ok_or("Missing swarm executable.")?;
++            let argv = if member.host == CODEX_HOST {
++                vec![program.into(), "--no-daemon".into()]
++            } else {
++                vec![
++                    program.into(),
++                    "--session-id".into(),
++                    uuid.into(),
++                    "--settings".into(),
++                    settings.clone().into(),
++                ]
++            };
+@@ -354,7 +390 @@ mod unix {
+-                    argv: vec![
+-                        claude.into(),
+-                        "--session-id".into(),
+-                        uuid.into(),
+-                        "--settings".into(),
+-                        settings.clone().into(),
+-                    ],
++                    argv,

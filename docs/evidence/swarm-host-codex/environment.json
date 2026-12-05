@@ -1,0 +1,127 @@
+{
+  "date": "2026-12-05",
+  "platform": "macOS 27.2.1 arm64",
+  "tmux": "3.8",
+  "codex": "0.174.0",
+  "gate_binary_sha256": "f893917119fe1c427b359380e75a7ed85cc37ac2234f7abd0f15f1d25b5db459",
+  "cases": [
+    {
+      "case": "warm",
+      "member_reservation_host": "claude-code",
+      "pane_process": "codex",
+      "pane_pid_matches_record": true,
+      "pane_process_environment_names": [
+        "LANGSPAN_SWARM",
+        "LANGSPAN_SWARM_MEMBER",
+        "TMUX_PANE"
+      ],
+      "hook": {
+        "event": "SessionStart",
+        "source": "startup",
+        "session_id": "01a246b7-b156-78e1-a132-038b0fd4a56d",
+        "cwd_matches_checkout": true,
+        "environment_names": [
+          "TMUX_PANE"
+        ]
+      },
+      "events": [
+        {
+          "seq": 9,
+          "type": "swarm_started"
+        },
+        {
+          "seq": 10,
+          "type": "swarm_opened"
+        },
+        {
+          "seq": 11,
+          "type": "swarm_member_started"
+        },
+        {
+          "seq": 16,
+          "type": "session_registered"
+        }
+      ]
+    },
+    {
+      "case": "cold",
+      "member_reservation_host": "claude-code",
+      "pane_process": "codex",
+      "pane_pid_matches_record": true,
+      "pane_process_environment_names": [
+        "LANGSPAN_SWARM",
+        "LANGSPAN_SWARM_MEMBER",
+        "TMUX_PANE"
+      ],
+      "hook": {
+        "event": "SessionStart",
+        "source": "startup",
+        "session_id": "01a246b8-e980-7cb3-bb2e-fd8e1c7437ab",
+        "cwd_matches_checkout": true,
+        "environment_names": [
+          "LANGSPAN_SWARM",
+          "LANGSPAN_SWARM_MEMBER",
+          "TMUX_PANE"
+        ]
+      },
+      "events": [
+        {
+          "seq": 29,
+          "type": "swarm_started"
+        },
+        {
+          "seq": 30,
+          "type": "swarm_opened"
+        },
+        {
+          "seq": 31,
+          "type": "swarm_member_started"
+        },
+        {
+          "seq": 33,
+          "type": "session_registered"
+        }
+      ]
+    },
+    {
+      "case": "no-daemon",
+      "member_reservation_host": "claude-code",
+      "pane_process": "codex",
+      "pane_pid_matches_record": true,
+      "pane_process_environment_names": [
+        "LANGSPAN_SWARM",
+        "LANGSPAN_SWARM_MEMBER",
+        "TMUX_PANE"
+      ],
+      "hook": {
+        "event": "SessionStart",
+        "source": "startup",
+        "session_id": "01a246b9-704a-7523-bb72-2f9c1350680b",
+        "cwd_matches_checkout": true,
+        "environment_names": [
+          "LANGSPAN_SWARM",
+          "LANGSPAN_SWARM_MEMBER",
+          "TMUX_PANE"
+        ]
+      },
+      "events": [
+        {
+          "seq": 43,
+          "type": "swarm_started"
+        },
+        {
+          "seq": 44,
+          "type": "swarm_opened"
+        },
+        {
+          "seq": 45,
+          "type": "swarm_member_started"
+        },
+        {
+          "seq": 48,
+          "type": "session_registered"
+        }
+      ]
+    }
+  ]
+}
