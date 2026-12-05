@@ -54,7 +54,7 @@ STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
-HARD_BANS = {"sql"}
+HARD_BANS = {"sql", "git"}
 RESTRICTED_APIS = {
     "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
         "src/git.rs": "Runs git with bounded output to the caller's deadline.",

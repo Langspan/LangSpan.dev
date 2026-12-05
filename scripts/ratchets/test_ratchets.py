@@ -766,7 +766,7 @@ class RestrictedApis(unittest.TestCase):
 
     def test_git(self):
         self.check_api("git", 'std::process::Command::new(\n        /* program */ r#"git"#,\n    )',
-                       "src/git.rs", "crate::git")
+                       "src/git.rs", "crate::git", hard_ban=True)
 
     def test_process(self):
         self.check_api("process", 'Command::new("git-lfs")',
