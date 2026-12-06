@@ -212,11 +212,16 @@ pub(crate) fn poll_until<T>(
         if let Some(value) = poll()? {
             return Ok(Some(value));
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Ok(None);
         }
-        std::thread::sleep(interval.min(deadline.saturating_duration_since(Instant::now())));
+        wait_for_deadline(now + interval.min(deadline - now));
     }
+}
+
+pub(crate) fn wait_for_deadline(deadline: Instant) {
+    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
 }
 
 #[derive(Default)]
