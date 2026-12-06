@@ -235,7 +235,7 @@ fn wait_to_report(gate: Option<&Path>) -> bool {
             eprintln!(r#"{{"level":"error","event":"index_report_gate_timed_out"}}"#);
             return false;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_millis(20));
     }
     true
 }
