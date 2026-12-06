@@ -103,6 +103,7 @@ namespace	usage	application
 namespace	value	application
 namespace	issue_areas	application
 namespace	report	application
+namespace	diagnostics	application
 namespace	status_line	application
 namespace	notify	application
 namespace	dashboard	application
@@ -174,7 +175,6 @@ namespace	cli	interface
 namespace	demo	interface
 namespace	skill	interface
 namespace	task_skills	interface
-allow	cli	mcp
 allow	cli	demo
 allow	cli	skill
 allow	cli	task_skills
@@ -185,4 +185,4 @@ allow	cli	task_skills
 only	hook	cli	refactor	skill
 only	graph	daemon
 only	daemon	cli	main
-only	mcp	cli	main
+only	mcp	main

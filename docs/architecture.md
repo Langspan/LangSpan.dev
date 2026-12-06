@@ -129,9 +129,9 @@ argument counts for index notices and combined-check findings. It uses the
 The edges allowed within a layer are: `regions` to `text` and `ids`;
 `hosts` to `regions`; `git`, `ipc`, `shell` and `install` to `fs`; `shell`,
 `store` and `graph` to `git`; `install` to `ipc`; `briefing` to `ownership`;
-`person` to `briefing`; `hook` to `ownership` and `briefing`; and `cli` to
-`mcp` and `daemon`. Only `daemon` may name `store` and `graph`, and only `cli`
-may name `hook`, `daemon` and `mcp`. A host adapter in `hook` depends only on
+`hook` to `ownership` and `briefing`; and `cli` to `daemon`. Only `daemon` may name `store` and `graph`, and only `cli`
+may name `hook` and `daemon`. The binary starts `mcp`.
+A host adapter in `hook` depends only on
 the `hook` root, `hook_workspace`, `hosts`, `regions`, `ids`, `text` and `fs`.
 The hook pipeline, between-step watcher and swarm preflight use `hook_workspace`
 to resolve an installed hook for a working directory. The catalog's
@@ -139,6 +139,11 @@ to resolve an installed hook for a working directory. The catalog's
 translates its native events into hook operations and replies. The shared
 hook coordinates those operations and asks the catalog for host facts.
 The dependency ratchet tracks existing adapter exceptions by module.
+
+The binary supplies the doctor findings reader when it starts MCP. The CLI
+and MCP use the same reader and the JSON form owned by `diagnostics`.
+Setup and MCP tool selection read the hooked host list from `hosts`.
+Neither interface library imports the other.
 
 `src/regions/patch.rs` owns the V4A patch grammar. Both adapters pass patch
 text to `patch_paths`, which validates the whole patch and returns its sorted,
