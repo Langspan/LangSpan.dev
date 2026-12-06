@@ -756,14 +756,13 @@ mod tests {
 
     const NOT_DEFAULT: &str = "push route: no push to the default branch";
 
-    fn allows_prose(command: &str) {
-        let repo = repo("literal-prose");
+    fn allows_prose(repo: &Repo, command: &str) {
         let call = ShellCall {
             command: command.into(),
             cwd: None,
         };
         match route(
-            &config(&repo),
+            &config(repo),
             &call,
             Instant::now() + Duration::from_secs(20),
         ) {
@@ -775,21 +774,33 @@ mod tests {
 
     #[test]
     fn worker_brief_is_data() {
-        allows_prose("codex exec 'Use git checkout X -- f. Never amend or push.'");
-        allows_prose("codex exec --profile bash 'git checkout X -- f. Never amend or push.'");
-        allows_prose("rg -e 'git push' notes");
+        let repo = repo("worker-brief");
+        allows_prose(
+            &repo,
+            "codex exec 'Use git checkout X -- f. Never amend or push.'",
+        );
+        allows_prose(
+            &repo,
+            "codex exec --profile bash 'git checkout X -- f. Never amend or push.'",
+        );
+        allows_prose(&repo, "rg -e 'git push' notes");
     }
 
     #[test]
     fn echoed_ledger_entry_is_data() {
-        allows_prose("echo \"git checkout X -- f, never amend or push\"");
-        allows_prose("echo 'git push | log' || sh -c 'true'");
+        let repo = repo("echoed-ledger");
+        allows_prose(&repo, "echo \"git checkout X -- f, never amend or push\"");
+        allows_prose(&repo, "echo 'git push | log' || sh -c 'true'");
     }
 
     #[test]
     fn heredoc_written_to_a_file_is_data() {
-        allows_prose("cat > brief <<'EOF'\ngit push\nEOF");
-        allows_prose("cat <<EOF | tee \"$brief\"\ngit checkout X -- f. Never amend or push.\nEOF");
+        let repo = repo("heredoc-file");
+        allows_prose(&repo, "cat > brief <<'EOF'\ngit push\nEOF");
+        allows_prose(
+            &repo,
+            "cat <<EOF | tee \"$brief\"\ngit checkout X -- f. Never amend or push.\nEOF",
+        );
     }
 
     #[test]
