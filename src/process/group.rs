@@ -207,6 +207,61 @@ use langspan_core::ProcessIdentity;
 #[cfg(unix)]
 use rustix::process::{Pid, Signal};
 
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_group(stat: &str) -> Option<(i32, i32, i32)> {
+    let (pid, comm) = stat.split_once(" (")?;
+    let (_, tail) = comm.rsplit_once(") ")?;
+    let mut fields = tail.split_ascii_whitespace();
+    let positive = |s: &str| s.parse::<i32>().ok().filter(|id| *id > 0);
+    let group = positive(fields.nth(2)?)?;
+    Some((positive(pid)?, group, positive(fields.next()?)?))
+}
+
+#[cfg(target_os = "linux")]
+fn proc_group(pid: Pid) -> Option<(Pid, Pid)> {
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.as_raw_nonzero())).ok()?;
+    let (observed, group, session) = parse_proc_group(&stat)?;
+    if Pid::from_raw(observed) != Some(pid) {
+        return None;
+    }
+    Some((Pid::from_raw(group)?, Pid::from_raw(session)?))
+}
+
+#[cfg(test)]
+mod proc_stat_tests {
+    use super::*;
+
+    #[test]
+    fn parses_group_and_session_after_comm() {
+        assert_eq!(
+            parse_proc_group("1234 (a) b) c) S 1 345 678 0"),
+            Some((1234, 345, 678))
+        );
+    }
+
+    #[test]
+    fn skips_zero_process_identifiers() {
+        for stat in ["0 (p) R 1 2 3", "2 (p) R 1 0 3", "2 (p) R 1 2 0"] {
+            assert_eq!(parse_proc_group(stat), None, "{stat}");
+        }
+    }
+
+    #[test]
+    fn skips_malformed_process_metadata() {
+        for stat in [
+            "",
+            "garbage",
+            "2 p) R 1 2 3",
+            "2 (p) R 1 2",
+            "2 (p) R 1 x 3",
+            "2 (p) R 1 2 -3",
+            "2 (p) R 1 2147483648 3",
+        ] {
+            assert_eq!(parse_proc_group(stat), None, "{stat}");
+        }
+    }
+}
+
 #[cfg(unix)]
 #[derive(Clone, Copy)]
 pub(crate) struct RecordedGroup(Pid);
@@ -221,6 +276,12 @@ impl RecordedGroup {
             .map(Self)
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_leader(self) -> bool {
+        proc_group(self.0).is_some_and(|(group, _)| group == self.0)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     pub(crate) fn has_leader(self) -> bool {
         rustix::process::getpgid(Some(self.0)) == Ok(self.0)
     }
