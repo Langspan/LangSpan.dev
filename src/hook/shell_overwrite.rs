@@ -62,7 +62,7 @@ pub(super) fn replaced_lines(
         };
         let ranges = crate::lines::changed_ranges(&changes);
         found.extend(
-            crate::lines::overwritten(&entries, session_id, path, &base, Some(&ranges), now_ms)
+            crate::ownership::overwritten(&entries, session_id, path, &base, Some(&ranges), now_ms)
                 .into_iter()
                 .filter(|written| !is_own(session_id, &written.session_id)),
         );

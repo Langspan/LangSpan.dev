@@ -728,7 +728,7 @@ pub(crate) fn located_files(
             let changed = edit
                 .and_then(|edit| crate::lines::changes(Some(bytes), edit))
                 .map(|changes| crate::lines::changed_ranges(&changes));
-            overwrites.extend(crate::lines::overwritten(
+            overwrites.extend(crate::ownership::overwritten(
                 entries,
                 session_id,
                 key,

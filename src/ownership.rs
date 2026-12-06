@@ -5,6 +5,8 @@ pub(crate) mod commit_diff;
 pub(crate) mod commit_mine;
 mod commit_notice;
 mod git_hook;
+mod overwrites;
+pub(crate) use overwrites::overwritten;
 pub(crate) mod reverts;
 mod shell_credit;
 pub(crate) mod status_mine;
