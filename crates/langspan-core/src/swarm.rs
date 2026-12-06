@@ -175,6 +175,8 @@ pub struct Swarm {
     pub ledger: Vec<LedgerTask>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending_notices: Vec<(u64, String)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    session_exit_notices: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "crate::is_zero_u64")]
     notice_sequence: u64,
 }
@@ -299,6 +301,7 @@ fn reserve(
         .collect();
     Ok(Swarm {
         pending_notices: Vec::new(),
+        session_exit_notices: BTreeMap::new(),
         notice_sequence: 0,
         swarm_id: swarm_id.into(),
         workspace_id: workspace.into(),
@@ -326,6 +329,7 @@ impl Swarm {
     fn roster(&self) -> Self {
         Self {
             pending_notices: Vec::new(),
+            session_exit_notices: BTreeMap::new(),
             notice_sequence: 0,
             swarm_id: self.swarm_id.clone(),
             workspace_id: self.workspace_id.clone(),
@@ -503,9 +507,12 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
             }
             swarm.close_pane(member)?;
         }
-        Event::SwarmMemberExited { member, reason, .. } => {
-            swarm.exit_member(state, member, *reason)?
-        }
+        Event::SwarmMemberExited {
+            member,
+            reason,
+            notify_lead,
+            ..
+        } => swarm.exit_member(state, member, *reason, *notify_lead)?,
         Event::SessionWaitingObserved {
             session_id,
             waiting,
@@ -551,6 +558,7 @@ fn server_gone(state: &State, swarm_id: &str, at: Stamp) -> Result<Decision, Cor
         for m in &swarm.members {
             if m.state != SwarmMemberState::Exited {
                 events.push(Event::SwarmMemberExited {
+                    notify_lead: false,
                     swarm_id: swarm_id.into(),
                     member: m.reservation.name.clone(),
                     reason: Some(reason),
@@ -646,6 +654,7 @@ pub(crate) fn decide_swarm(
                 }
             }
             SwarmStep::PaneClosed { member } => Event::SwarmMemberExited {
+                notify_lead: false,
                 swarm_id: swarm_id.clone(),
                 member: member.clone(),
                 reason: Some(SwarmExitReason::PaneClosed),
@@ -678,6 +687,7 @@ pub(crate) fn decide_swarm(
                 },
             },
             SwarmStep::Exited { member } => Event::SwarmMemberExited {
+                notify_lead: false,
                 reason: None,
                 swarm_id: swarm_id.clone(),
                 member: member.clone(),
@@ -734,6 +744,7 @@ pub(crate) fn session_exit(state: &State, session: &Session) -> Option<Event> {
         m.reservation.session_id == session.session_id && m.state != SwarmMemberState::Exited
     })?;
     Some(Event::SwarmMemberExited {
+        notify_lead: !member.reservation.lead,
         reason: Some(SwarmExitReason::SessionEnded),
         swarm_id: swarm.swarm_id.clone(),
         member: member.reservation.name.clone(),

@@ -162,3 +162,36 @@ fn session_end_allows_replacement_but_a_reported_pane_exit_does_not() {
     r.register(4, "w");
     r.refuse(restart(4, "%1"));
 }
+
+#[test]
+fn rebinding_a_worker_withdraws_its_pending_exit_and_transfers_its_claim() {
+    let mut r = joined();
+    r.register(2, "w");
+    r.ok(started(2), 3, 1);
+    r.ok(attach(2), 3, 1);
+    r.ok(
+        json!({"op":"task_add","session_id":id(1),"title":"Parser"}),
+        4,
+        1,
+    );
+    r.ok(
+        json!({"op":"task_update","session_id":id(2),"task_id":"t1","action":"claim"}),
+        4,
+        1,
+    );
+    r.send(json!({"op":"session_end","session_id":id(2)}), 5);
+    assert_eq!(
+        r.ok(brief(1), 5, 0)["briefing"]["swarm"]["notices"][0][1],
+        "claude-2 left the swarm: its session ended."
+    );
+    r.register(3, "w");
+    r.ok(json!({"op":"swarm_attach","swarm_id":"s1","member":"claude-2","pane_id":"%2","session_id":id(3)}), 6, 1);
+    assert!(
+        r.ok(brief(1), 6, 0)["briefing"]["swarm"]
+            .get("notices")
+            .is_none()
+    );
+    let tasks = r.ok(json!({"op":"task_list","session_id":id(3)}), 6, 0);
+    assert_eq!(tasks["tasks"][0]["owner"], id(3));
+    assert_eq!(tasks["tasks"][0]["state"], "claimed");
+}

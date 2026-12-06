@@ -465,6 +465,11 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("swarm_pane_watcher") {
         strip(
             value,
+            |f| f.get("type").and_then(Value::as_str) == Some("swarm_member_exited"),
+            &["notify_lead"],
+        );
+        strip(
+            value,
             |f| f.get("exit_reason").and_then(Value::as_str) == Some("pane_closed"),
             &["exit_reason"],
         );
@@ -472,7 +477,7 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
         strip(
             value,
             |f| f.contains_key("swarm_id") && f.contains_key("members"),
-            &["pending_notices", "notice_sequence"],
+            &["pending_notices", "notice_sequence", "session_exit_notices"],
         );
     }
     if !granted.has("inflight_output") {

@@ -489,6 +489,8 @@ pub enum Event {
         to: String,
     },
     SwarmMemberExited {
+        #[serde(default, skip_serializing_if = "is_false")]
+        notify_lead: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<crate::SwarmExitReason>,
         swarm_id: String,

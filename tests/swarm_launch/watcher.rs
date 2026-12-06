@@ -213,3 +213,85 @@ fn killed_member_pane_releases_tasks_and_tells_lead_once() {
 fn retained_dead_pane_releases_tasks_and_tells_lead_once() {
     close_member(true);
 }
+
+#[derive(Clone, Copy)]
+enum ExitOrder {
+    PromptBeforeClosure,
+    SessionEndFirst,
+    PaneClosureFirst,
+}
+
+fn check_exit_notice(order: ExitOrder) {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let run = f.start(&["claude-code".into()], &f.env()).unwrap();
+    super::add::joined(&f, 2);
+    let member = &run.members[1];
+    let session_end = || {
+        let mut command =
+            support::hook_command(&f.state(), "claude-code", &f.workspace(), &f.root(), &[]);
+        support::in_home(&mut command, &f.home()).env("LANGSPAN_SWARM", &run.swarm_id);
+        let mut body: Value = serde_json::from_str(&f.event_template("session-end")).unwrap();
+        body["session_id"] = member.session_id.trim_start_matches("claude-code.").into();
+        let out = support::hook_output(&mut command, &body);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("session_ended"),
+            "{out:?}"
+        );
+    };
+    let close = || {
+        f.tmux_text(&["kill-pane", "-t", &member.pane_id]);
+        support::wait_until(
+            "watcher observed pane closure",
+            Duration::from_secs(5),
+            || {
+                f.live()
+                    .is_some_and(|s| s.members[1].exit_reason == Some(SwarmExitReason::PaneClosed))
+            },
+        );
+    };
+    let first_prompt = || {
+        let text = prompt(&f, &run, "after-exit");
+        assert_eq!(
+            text.matches("claude-2 left the swarm").count(),
+            1,
+            "{text:?}"
+        );
+    };
+    match order {
+        ExitOrder::PromptBeforeClosure => {
+            session_end();
+            first_prompt();
+            close();
+        }
+        ExitOrder::SessionEndFirst => {
+            session_end();
+            close();
+            first_prompt();
+        }
+        ExitOrder::PaneClosureFirst => {
+            close();
+            session_end();
+            first_prompt();
+        }
+    }
+    assert!(!prompt(&f, &run, "after-both").contains("claude-2 left the swarm"));
+}
+
+#[test]
+fn exit_notice_before_the_watcher_observes_closure() {
+    check_exit_notice(ExitOrder::PromptBeforeClosure);
+}
+
+#[test]
+fn exit_notice_after_session_end_then_pane_closure() {
+    check_exit_notice(ExitOrder::SessionEndFirst);
+}
+
+#[test]
+fn exit_notice_after_pane_closure_then_session_end() {
+    check_exit_notice(ExitOrder::PaneClosureFirst);
+}

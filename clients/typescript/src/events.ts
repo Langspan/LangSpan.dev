@@ -29,6 +29,7 @@ export interface SwarmMemberRebound {
 
 export interface SwarmMemberExited {
   type: "swarm_member_exited";
+  notify_lead?: boolean;
   reason?: SwarmExitReason;
   swarm_id: string;
   member: string;

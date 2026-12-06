@@ -5,16 +5,25 @@ impl Swarm {
     pub(super) fn exit_member(
         &mut self,
         state: &State,
-        member: &str,
+        name: &str,
         reason: Option<SwarmExitReason>,
+        notify_lead: bool,
     ) -> Result<(), CoreError> {
+        if notify_lead
+            && (reason != Some(SwarmExitReason::SessionEnded)
+                || self.member(name)?.reservation.lead)
+        {
+            return Err(invalid(
+                "Only a worker's session end can queue an exit notice.",
+            ));
+        }
         if reason == Some(SwarmExitReason::PaneClosed) {
-            return self.close_pane(member);
+            return self.close_pane(name);
         }
         if reason == Some(SwarmExitReason::ServerGone) && self.terminal.is_none() {
             return Err(invalid("Server loss requires a recorded terminal."));
         }
-        let member = self.member(member)?;
+        let member = self.member(name)?;
         if reason == Some(SwarmExitReason::SessionEnded)
             && (member.state == SwarmMemberState::Exited
                 || !state
@@ -32,6 +41,10 @@ impl Swarm {
         member.state = SwarmMemberState::Exited;
         member.exit_reason = reason;
         member.waiting = None;
+        if notify_lead {
+            let key = self.notice(format!("{name} left the swarm: its session ended."));
+            self.session_exit_notices.insert(name.into(), key);
+        }
         Ok(())
     }
 
@@ -77,11 +90,18 @@ impl Swarm {
             1 => " Its claimed task is open again.".into(),
             n => format!(" Its {n} claimed tasks are open again."),
         };
-        self.notice(format!("{name} left the swarm: its pane closed.{tasks}"));
+        let text = format!("{name} left the swarm: its pane closed.{tasks}");
+        if let Some(key) = self.session_exit_notices.remove(name) {
+            if let Some((_, notice)) = self.pending_notices.iter_mut().find(|(id, _)| *id == key) {
+                *notice = text;
+            }
+        } else {
+            self.notice(text);
+        }
         Ok(())
     }
 
-    pub(super) fn notice(&mut self, text: String) {
+    pub(super) fn notice(&mut self, text: String) -> u64 {
         self.notice_sequence = self.notice_sequence.saturating_add(1);
         let key = crate::briefing::item_key(&[
             "swarm-notice",
@@ -89,6 +109,7 @@ impl Swarm {
             &self.notice_sequence.to_string(),
         ]);
         self.pending_notices.push((key, text));
+        key
     }
 }
 

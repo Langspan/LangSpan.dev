@@ -107,6 +107,9 @@ pub(super) fn transfer(
     member.state = SwarmMemberState::Joined;
     member.waiting = None;
     member.exit_reason = None;
+    if let Some(key) = swarm.session_exit_notices.remove(name) {
+        swarm.pending_notices.retain(|(id, _)| *id != key);
+    }
     for task in &mut swarm.ledger {
         if task.owner.as_deref() == Some(from) {
             task.owner = Some(to.into());
