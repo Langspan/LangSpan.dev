@@ -123,7 +123,7 @@ fn own(
         event.directory(),
         target,
         (host_session, parent),
-        deadline,
+        crate::hook_workspace::HookDeadline::new(deadline, event.hook_event_name == "preToolUse"),
     )
 }
 

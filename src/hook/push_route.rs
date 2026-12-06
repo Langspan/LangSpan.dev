@@ -703,6 +703,7 @@ mod tests {
         let mut session = super::super::Session {
             config: &config,
             deadline: Instant::now() + Duration::from_secs(20),
+            pre_tool: true,
             root: &repo.work,
             source: "claude-code",
             parent: None,

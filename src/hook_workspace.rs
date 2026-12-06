@@ -1,5 +1,7 @@
+mod deadline;
+pub(crate) use deadline::HookDeadline;
+
 use crate::{
-    client,
     hosts::{
         port::{Config, Reply},
         vendor::Vendor,
@@ -31,8 +33,9 @@ fn canonical_cwd(cwd: &str) -> Result<PathBuf, Reply> {
 pub(crate) fn resolve_workspace(
     config: &Config,
     cwd: Option<&str>,
-    deadline: Instant,
+    deadline: impl Into<HookDeadline>,
 ) -> Result<Config, Reply> {
+    let deadline = deadline.into();
     if config.user_level {
         return resolve_user_workspace(config, cwd, deadline);
     }
@@ -68,8 +71,8 @@ pub(crate) fn resolve_workspace(
             ),
         ));
     }
-    let anchor_git = crate::git::identity(&anchor, deadline).map_err(unsupported)?;
-    let current_git = crate::git::identity(&cwd, deadline).map_err(unsupported)?;
+    let anchor_git = crate::git::identity(&anchor, deadline.by).map_err(unsupported)?;
+    let current_git = crate::git::identity(&cwd, deadline.by).map_err(unsupported)?;
     if anchor_git.common_dir != current_git.common_dir {
         return Err(unsupported(
             "host cwd is outside the installed repository and its linked worktrees",
@@ -100,9 +103,9 @@ pub(crate) fn resolve_workspace(
 pub(crate) fn resolve_user_workspace(
     config: &Config,
     cwd: Option<&str>,
-    deadline: Instant,
+    deadline: HookDeadline,
 ) -> Result<Config, Reply> {
-    let root = user_hook_root(config.vendor, cwd, deadline)?;
+    let root = user_hook_root(config.vendor, cwd, deadline.by)?;
     let mut resolved = config.clone();
     resolved.workspace_id =
         adopted_workspace_id(config, &root, deadline).unwrap_or_else(|| user_workspace_id(&root));
@@ -134,21 +137,21 @@ pub(crate) fn user_hook_root(
 }
 
 /// Returns the ID this root is already registered under, if the coordinator has it under another.
-fn adopted_workspace_id(config: &Config, root: &Path, deadline: Instant) -> Option<String> {
+fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) -> Option<String> {
     let derived = user_workspace_id(root);
     let root_text = root.to_string_lossy().into_owned();
-    let response = client::call_until(
-        &config.state_dir,
-        &Request::new(
-            wire_id("workspace", &[&derived, &root_text]),
-            Command::WorkspaceRegister {
-                workspace_id: derived,
-                root: root_text,
-            },
-        ),
-        deadline,
-    )
-    .ok()?;
+    let response = deadline
+        .call(
+            &config.state_dir,
+            &Request::new(
+                wire_id("workspace", &[&derived, &root_text]),
+                Command::WorkspaceRegister {
+                    workspace_id: derived,
+                    root: root_text,
+                },
+            ),
+        )
+        .ok()?;
     match response.outcome {
         Outcome::Workspace { workspace } => Some(workspace.workspace_id),
         _ => None,

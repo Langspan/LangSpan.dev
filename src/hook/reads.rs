@@ -42,16 +42,7 @@ pub fn search(
         Err(reply) => return reply,
     };
     let ids = identities_for(source, host_session, tool_use_id);
-    let session = Session {
-        config: &config,
-        deadline,
-        root: &config.root,
-        source,
-        parent,
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(&config, deadline, source, parent, false);
     let mut reply = record_search(&session, &ids, scope, cwd);
     if let Some(name) = pattern.and_then(super::search_context::plain_name) {
         let (stdout, why) = super::search_context::answer(&session, &ids, &name);
@@ -146,16 +137,7 @@ pub fn outline_read(
     };
     let lines = line_count(&bytes);
     let ids = identities_for(source, host_session, tool_use_id);
-    let session = Session {
-        config,
-        deadline,
-        root: &config.root,
-        source,
-        parent,
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(config, deadline, source, parent, true);
     if let Err(failure) = session.attach(&ids) {
         return failure_reply(failure);
     }

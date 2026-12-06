@@ -127,11 +127,13 @@ fn dispatch(mut event: HostEvent, config: &Config, deadline: Instant) -> Reply {
             "missing Hermes tool-call identity; no ID generated",
         );
     };
-    let config = match crate::hook_workspace::resolve_workspace(config, event.directory(), deadline)
-    {
-        Ok(config) => config,
-        Err(reply) => return reply,
-    };
+    let hook_deadline =
+        crate::hook_workspace::HookDeadline::new(deadline, matches!(phase, Phase::Pre));
+    let config =
+        match crate::hook_workspace::resolve_workspace(config, event.directory(), hook_deadline) {
+            Ok(config) => config,
+            Err(reply) => return reply,
+        };
     let Some(input) = event.tool_input.as_ref() else {
         return Reply::none("unsupported", "Hermes tool input missing");
     };

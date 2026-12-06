@@ -283,16 +283,7 @@ fn lifecycle(
         String::new()
     };
     let derived_parent = derived_parent(source, host_session);
-    let session = Session {
-        config,
-        deadline,
-        root: &config.root,
-        source,
-        parent: derived_parent.as_deref(),
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(config, deadline, source, derived_parent.as_deref(), false);
     let failed = |failure| {
         let mut reply = failure_reply(failure);
         reply.detail.push_str(&closed);
@@ -773,16 +764,7 @@ fn turn_event(
     if Instant::now() >= deadline {
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
-    let session = Session {
-        config: &config,
-        deadline,
-        root: &config.root,
-        source,
-        parent: parent.as_deref(),
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(&config, deadline, source, parent.as_deref(), false);
     // The prompt whose reply finished, which ends a between-step watcher
     // started for it (issue #214). A subagent's stop ends no prompt.
     let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);

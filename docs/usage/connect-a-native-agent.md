@@ -318,6 +318,12 @@ A hook returns a labelled denial for a fresh current conflict or a fresh
 unknown outcomes return no permission decision. The agent's existing prompts and
 rules remain in control.
 
+If the coordinator reports that it is temporarily unavailable before a tool runs,
+the hook waits briefly and retries with the same request ID and arguments. It
+also uses that ID to recover a lost admission reply. The original hook budget
+(1.5 seconds by default) covers all attempts. If it runs out, the hook returns
+no permission decision and exits 0.
+
 ```mermaid
 flowchart LR
     Pre["Pre-tool hook"] -->|"conflict or stale_base"| Deny["Labelled denial"]

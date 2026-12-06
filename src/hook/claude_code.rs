@@ -97,7 +97,7 @@ fn resolve_file<'a>(
         event.cwd.as_deref(),
         Some(file_path),
         id,
-        deadline,
+        crate::hook_workspace::HookDeadline::new(deadline, event.hook_event_name == "PreToolUse"),
     )?;
     let key = file_key(&config.root, event.cwd.as_deref(), file_path).map_err(unsupported)?;
     Ok((config, host_session, parent, key, input))
@@ -389,7 +389,7 @@ fn shell(
         event.cwd.as_deref(),
         None,
         (host_session, parent),
-        deadline,
+        crate::hook_workspace::HookDeadline::new(deadline, matches!(phase, Phase::Pre)),
     )?;
     let background = event
         .tool_input

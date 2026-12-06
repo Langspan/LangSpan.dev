@@ -18,7 +18,7 @@ pub(crate) fn enter_session(
     source: &str,
     host_session: String,
     parent: Option<String>,
-    deadline: Instant,
+    deadline: impl Into<crate::hook_workspace::HookDeadline>,
 ) -> (String, Option<String>) {
     if !config.user_level || derived_from(&host_session).is_some() {
         return (host_session, parent);
@@ -31,11 +31,11 @@ pub(crate) fn enter_session(
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     );
+    let deadline = deadline.into();
     let call = |kind: &str, command| {
-        client::call_until(
+        deadline.call(
             &config.state_dir,
             &Request::new(wire_id(kind, &[source, &host_session, &nonce]), command),
-            deadline,
         )
     };
     if call(
@@ -100,7 +100,7 @@ pub(crate) fn resolve_and_enter(
     cwd: Option<&str>,
     target: Option<&str>,
     (host_session, parent): (String, Option<String>),
-    deadline: Instant,
+    deadline: crate::hook_workspace::HookDeadline,
 ) -> Result<(Config, String, Option<String>), Reply> {
     let target_dir = config
         .user_level

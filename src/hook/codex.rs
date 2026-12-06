@@ -141,7 +141,7 @@ fn parse_event(
         Some(cwd),
         target.as_deref(),
         (host_session, None),
-        deadline,
+        crate::hook_workspace::HookDeadline::new(deadline, is_pre),
     )?;
     let paths: BTreeSet<_> = raw_paths
         .iter()
@@ -212,7 +212,7 @@ fn parse_shell(
         Some(cwd),
         None,
         (host_session, None),
-        deadline,
+        crate::hook_workspace::HookDeadline::new(deadline, is_pre),
     )?;
     let operation = hook::shell_operation(
         SOURCE,

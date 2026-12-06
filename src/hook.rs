@@ -150,6 +150,7 @@ enum BreakCheck {
 struct Session<'a> {
     config: &'a Config,
     deadline: Instant,
+    pre_tool: bool,
     root: &'a Path,
     source: &'a str,
     parent: Option<&'a str>,
@@ -167,7 +168,27 @@ enum Failure {
     Rejected(String),
 }
 
-impl Session<'_> {
+impl<'a> Session<'a> {
+    fn new(
+        config: &'a Config,
+        deadline: Instant,
+        source: &'a str,
+        parent: Option<&'a str>,
+        pre_tool: bool,
+    ) -> Self {
+        Self {
+            config,
+            deadline,
+            pre_tool,
+            root: &config.root,
+            source,
+            parent,
+            headless: headless_host(source),
+            unreachable: Default::default(),
+            reached: Default::default(),
+        }
+    }
+
     fn call(&self, request_id: String, command: Command) -> Result<Response, Failure> {
         self.call_by(request_id, command, self.deadline)
     }
@@ -175,8 +196,9 @@ impl Session<'_> {
     /// `call`, answered `by` then: a step before the admission leaves it time.
     fn call_by(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
         let request = Request::new(id, command);
-        let response =
-            client::call_until(&self.config.state_dir, &request, by).map_err(|error| {
+        let response = crate::hook_workspace::HookDeadline::new(by, self.pre_tool)
+            .call(&self.config.state_dir, &request)
+            .map_err(|error| {
                 self.unreachable.set(true);
                 Failure::Transport(coverage(&error), error.to_string())
             })?;

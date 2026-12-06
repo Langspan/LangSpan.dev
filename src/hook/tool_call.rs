@@ -99,16 +99,13 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             ),
         },
     );
-    let mut session = Session {
+    let mut session = Session::new(
         config,
         deadline,
-        root: &config.root,
-        source: &identity.source,
-        parent: operation.parent.as_deref(),
-        headless: headless_host(&identity.source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+        &identity.source,
+        operation.parent.as_deref(),
+        matches!(operation.phase, Phase::Pre | Phase::ShellPre { .. }),
+    );
     // The line journal (ADR 0026): the files an edit starts from, and what
     // it changed in them. Kept on this machine whatever the daemon answers.
     let mut journaled = None;
@@ -368,16 +365,13 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
         tool: entry.tool.clone(),
         input_digest: entry.input_digest.clone(),
     };
-    let mut session = Session {
-        config: &config,
-        deadline: until,
-        root: &config.root,
-        source: &entry.source,
-        parent: entry.parent.as_deref(),
-        headless: headless_host(&entry.source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let mut session = Session::new(
+        &config,
+        until,
+        &entry.source,
+        entry.parent.as_deref(),
+        false,
+    );
     match &entry.report {
         crate::spool::Report::Post {
             result,

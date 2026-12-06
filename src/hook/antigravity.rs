@@ -332,7 +332,11 @@ fn tool_call(
         let cwd = cwd.as_deref().and_then(Path::to_str);
         // The workspace is the folder's, as for a file tool: Antigravity
         // reads `.agents/hooks.json` there, not in the command's directory.
-        let config = crate::hook_workspace::resolve_workspace(config, folder, deadline)?;
+        let config = crate::hook_workspace::resolve_workspace(
+            config,
+            folder,
+            crate::hook_workspace::HookDeadline::new(deadline, pre),
+        )?;
         let operation = hook::shell_operation(
             SOURCE,
             &scoped_session(conversation, &config.workspace_id),
@@ -356,7 +360,11 @@ fn tool_call(
     let file_path =
         text(path_key(tool)).ok_or_else(|| unsupported("Antigravity tool call names no file"))?;
     let cwd = event.directory(Some(file_path));
-    let config = crate::hook_workspace::resolve_workspace(config, cwd, deadline)?;
+    let config = crate::hook_workspace::resolve_workspace(
+        config,
+        cwd,
+        crate::hook_workspace::HookDeadline::new(deadline, pre),
+    )?;
     let key = file_key(&config.root, cwd, file_path)
         .map_err(|error| Reply::none("unsupported", error))?;
     let phase = match (pre, reads, event.failed()) {
