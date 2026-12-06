@@ -253,7 +253,7 @@ accepts the ID and its first hook reports that same ID. The reservation's
 agy 1.5.25 reported an unknown `--conversation` ID as “not found” and
 started a new conversation. With and without that flag, the first hook
 carried agy's own `conversationId`. Both verdicts read “SUPPLIED ID NOT SEEN”.
-[Capture and verdict](https://github.com/Langspan/LangSpan.dev/tree/0ad3ac335d805be0b070a6c83740bc0256a32e2b/docs/evidence/swarm-host-agy)
+[Capture and verdict](../evidence/swarm-host-agy/README.md)
 
 For agy only, LangSpan reserves the member before launch but cannot impose
 the reservation's ID on agy. The coordinator binds the first hook's
@@ -263,7 +263,7 @@ name the reserved swarm, `LANGSPAN_SWARM_MEMBER` its member, and `TMUX_PANE`
 the pane the launcher opened for that member. All four captured hook
 processes had these variable names. The working directory, workspace path
 and process tree cannot identify the member.
-[Hook environment names](https://github.com/Langspan/LangSpan.dev/blob/0ad3ac335d805be0b070a6c83740bc0256a32e2b/docs/evidence/swarm-host-agy/hook-env-names.jsonl)
+[Hook environment names](../evidence/swarm-host-agy/hook-env-names.jsonl)
 
 With zero matches the hook binds nothing. Pane reuse can leave a stale
 reservation matching the same swarm, member and pane. If several
