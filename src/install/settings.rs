@@ -8,8 +8,8 @@ use std::{
 };
 
 use super::{CURSOR_CONFIG_VERSION, Vendor};
-use crate::settings_file::read_bytes;
-use crate::settings_file::{Written, write_bytes};
+use crate::fs::settings_file::read_bytes;
+use crate::fs::settings_file::{Written, write_bytes};
 
 pub fn read(path: &Path) -> Result<Option<Value>, crate::Error> {
     parse_json(path, read_bytes(path)?.as_deref())

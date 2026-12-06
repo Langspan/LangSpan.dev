@@ -73,6 +73,7 @@ src/definitions.rs	92.3
 src/demo.rs	88.9
 src/formatter.rs	96.2
 src/fs/local.rs	91.7
+src/fs/settings_file.rs	94.9
 src/git.rs	95.0
 src/graph.rs	96.9
 src/graph/head.rs	92.8
@@ -120,7 +121,6 @@ src/remote.rs	94.1
 src/report.rs	86.9
 src/rewrite.rs	87.3
 src/service.rs	84.6
-src/settings_file.rs	94.9
 src/shell.rs	94.4
 src/shell/formatters.rs	96.3
 src/shell/git_commands.rs	85.4

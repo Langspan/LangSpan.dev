@@ -15,9 +15,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
 #[cfg(test)]
-use crate::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
+use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
+pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
 pub use crate::vendor::{Vendor, quote};
 pub use plan::{plan, plan_for, plan_user_for};
 pub use settings::{

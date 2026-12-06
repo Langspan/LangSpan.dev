@@ -382,8 +382,8 @@ type HostFiles = (Option<Vec<u8>>, Option<Vec<u8>>);
 fn host_files(home: &UserHome, host: Vendor) -> Result<HostFiles, crate::Error> {
     let paths = home.files(host);
     Ok((
-        crate::settings_file::read_bytes(&paths.hooks)?,
-        crate::settings_file::read_bytes(&paths.mcp)?,
+        crate::fs::settings_file::read_bytes(&paths.hooks)?,
+        crate::fs::settings_file::read_bytes(&paths.mcp)?,
     ))
 }
 

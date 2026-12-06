@@ -95,7 +95,7 @@ pub fn hooks(
     // Every file is planned, and every refusal raised, before any is written.
     let mut planned_files = Vec::new();
     for (path, plan, mcp) in &files {
-        let original = crate::settings_file::read_bytes(path)?;
+        let original = crate::fs::settings_file::read_bytes(path)?;
         let existing = parse(path, *mcp, original.as_deref())?;
         let planned = plan(existing.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
         let unchanged = existing.as_ref() == Some(&planned) || (existing.is_none() && !install);
@@ -306,7 +306,7 @@ fn hermes_plan<'a>(
             .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok((existing, planned))
     };
-    let original = crate::settings_file::read_bytes(&files.hooks)?;
+    let original = crate::fs::settings_file::read_bytes(&files.hooks)?;
     let (existing, planned) = plan(original.as_deref())?;
     Ok((
         files.hooks.clone(),
@@ -622,7 +622,7 @@ pub fn user_install(
             plans.push(hermes_plan(&files, registration)?);
             continue;
         }
-        let original = crate::settings_file::read_bytes(&files.hooks)?;
+        let original = crate::fs::settings_file::read_bytes(&files.hooks)?;
         let existing = hooks::parse_json(&files.hooks, original.as_deref())?;
         if vendor.removed() {
             // Only `uninstall` gets here (install refused it above). Gemini
@@ -692,7 +692,7 @@ pub fn user_install(
             Box::new(replan),
             emptied(vendor),
         ));
-        let original = crate::settings_file::read_bytes(&files.mcp)?;
+        let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
                 // Claude Code creates this file itself and keeps its account

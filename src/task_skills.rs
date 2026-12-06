@@ -98,7 +98,7 @@ impl Plan {
         if self.original.is_none() {
             return Ok(false);
         }
-        if crate::settings_file::read_bytes(path)? != self.original {
+        if crate::fs::settings_file::read_bytes(path)? != self.original {
             return Err(format!(
                 "{} changed while LangSpan was removing it; nothing was removed. Run this again",
                 path.display()
@@ -141,7 +141,7 @@ fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, cr
     if !install && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
         return Ok(untouched(path));
     }
-    let original = crate::settings_file::read_bytes(&path)?;
+    let original = crate::fs::settings_file::read_bytes(&path)?;
     let existing = install::parse_text(&path, original.as_deref())?;
     let planned = match (refuse_foreign(&path, existing.as_deref()), install) {
         (Err(error), true) => return Err(error),

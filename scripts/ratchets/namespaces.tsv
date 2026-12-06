@@ -25,7 +25,7 @@ allow	regions	ids
 
 # infrastructure
 namespace	fs	infrastructure
-namespace	settings_file	infrastructure
+role	fs::settings_file	feature
 namespace	git	infrastructure
 namespace	sha1	infrastructure
 namespace	observer	infrastructure
@@ -61,9 +61,8 @@ allow	store	observer
 allow	graph	git
 allow	graph	index_file
 allow	graph	observer
-allow	settings_file	fs
-allow	install	settings_file
-allow	guidance	settings_file
+allow	install	fs::settings_file
+allow	guidance	fs::settings_file
 allow	user_install	fs
 allow	service	client
 allow	service	user_install

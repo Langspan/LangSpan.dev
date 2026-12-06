@@ -813,10 +813,10 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
 
     def test_settings_files_cannot_import_application_or_host_adapters(self):
-        self.assert_repository_edge_rejected("settings_file", "ownership", "hook::codex")
+        self.assert_repository_edge_rejected("fs::settings_file", "ownership", "hook::codex")
 
     def test_client_cannot_import_settings_files(self):
-        self.assert_repository_edge_rejected("client", "settings_file")
+        self.assert_repository_edge_rejected("client", "fs::settings_file")
 
     def test_same_layer_access_to_a_feature_can_be_granted_separately(self):
         self.namespaces("namespace a infrastructure", "namespace b infrastructure",

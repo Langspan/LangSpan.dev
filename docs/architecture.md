@@ -90,7 +90,7 @@ its old path as a re-export in the compatibility block at the end of
 registrations from `install`. The host catalog owns directory overrides and
 the removed-host diagnostic. Both startup paths get the daemon log location
 from `client`. Hook planners read and replace bounded settings files through
-`settings_file`, which owns symlink checks, private temporary files and the
+`fs::settings_file`, which owns symlink checks, private temporary files and the
 last content comparison before rename.
 
 `ownership` identifies overwritten lines and assigns credit for overlapping
@@ -247,7 +247,7 @@ report and hook work in #1294 also keeps those moves out of the time slice.
 | `src/report.rs` | `src/person/report.rs` | implementation | `src/mcp.rs:1289` |
 | `src/rewrite.rs` | `src/checks/rewrite.rs` | implementation | `src/integrate.rs:248` |
 | `src/service.rs` | `src/install/service.rs` | implementation | `src/cli/doctor.rs:766` |
-| `src/settings_file.rs` | `src/fs/settings_file.rs` | implementation | `src/task_skills.rs:101` |
+| `src/settings_file.rs` | Moved to [`src/fs/settings_file.rs`](../src/fs/settings_file.rs) | implementation | `src/task_skills.rs:101` |
 | `src/sha1.rs` | `src/git/sha1.rs` | implementation | `src/observer.rs:787` |
 | `src/shell.rs` | Keep | implementation | `src/journal.rs:34` |
 | `src/skill.md` | `src/cli/skill.md` | asset | `src/skill.rs:20` |

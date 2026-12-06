@@ -155,7 +155,7 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
     if let Some(policy) = inspect::policy_at(root, "HEAD")? {
         return existing(root, &policy, "committed .langspan/land.json");
     }
-    if let Some(bytes) = crate::settings_file::read_bytes(&root.join(POLICY))? {
+    if let Some(bytes) = crate::fs::settings_file::read_bytes(&root.join(POLICY))? {
         existing(
             root,
             &gate::parse(&bytes)?,
