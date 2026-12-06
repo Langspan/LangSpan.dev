@@ -3,6 +3,36 @@
     "claude-code.claude-1": 0,
     "codex.codex-1": 2
   },
+  "reported_writes": {
+    "claude-code.claude-1": [
+      {
+        "at_ms": 1925891166,
+        "path": "src/main.rs"
+      },
+      {
+        "at_ms": 1925889020,
+        "path": "src/upload.rs"
+      },
+      {
+        "at_ms": 1925888946,
+        "path": "GUIDE.md"
+      },
+      {
+        "at_ms": 1925888897,
+        "path": "NOTES.md"
+      }
+    ],
+    "codex.codex-1": [
+      {
+        "at_ms": 1925895158,
+        "path": "NOTES.md"
+      },
+      {
+        "at_ms": 1925891187,
+        "path": "src/upload.rs"
+      }
+    ]
+  },
   "state": {
     "activity": {
       "claude-code.claude-1": {

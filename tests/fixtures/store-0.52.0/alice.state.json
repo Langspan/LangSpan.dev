@@ -36,6 +36,36 @@
       "workspace_id": "app"
     }
   ],
+  "reported_writes": {
+    "claude-code.claude-1": [
+      {
+        "at_ms": 163674,
+        "path": "src/main.rs"
+      },
+      {
+        "at_ms": 163596,
+        "path": "src/upload.rs"
+      },
+      {
+        "at_ms": 163413,
+        "path": "GUIDE.md"
+      },
+      {
+        "at_ms": 163272,
+        "path": "NOTES.md"
+      }
+    ],
+    "codex.codex-1": [
+      {
+        "at_ms": 167307,
+        "path": "OUTAGE.md"
+      },
+      {
+        "at_ms": 163727,
+        "path": "src/upload.rs"
+      }
+    ]
+  },
   "state": {
     "activity": {
       "claude-code.claude-1": {
