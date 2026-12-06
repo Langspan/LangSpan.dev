@@ -452,3 +452,33 @@ fn only_the_joined_lead_can_request_a_member() {
         "requested"
     );
 }
+
+#[test]
+fn only_the_joined_lead_or_confirmed_owner_can_end() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 1, 1);
+    for n in 1..=3 {
+        r.register(n, "w");
+    }
+    let end = |n| json!({"op":"swarm_end","swarm_id":"s1","by":id(n)});
+    assert_eq!(
+        langspan_core::authority(&serde_json::from_value(end(1)).unwrap()),
+        langspan_core::Authority::Coordination
+    );
+    r.refuse(end(1));
+    r.ok(attach(1), 2, 1);
+    r.ok(attach(2), 2, 1);
+    for n in [2, 3] {
+        let mut forged = end(n);
+        forged["confirmed"] = true.into();
+        assert_eq!(r.refuse(forged)["code"], "not_swarm_lead");
+    }
+    let mut owner = json!({"op":"swarm_end","swarm_id":"s1"});
+    r.refuse(owner.clone());
+    let saved = r.state.clone();
+    assert_eq!(r.ok(end(1), 3, 1)["swarm"]["ended"]["reason"], "lead_ended");
+    r.state = saved;
+    owner["confirmed"] = true.into();
+    assert_eq!(r.ok(owner, 3, 1)["swarm"]["ended"]["reason"], "owner_ended");
+}
