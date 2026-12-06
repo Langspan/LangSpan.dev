@@ -9,7 +9,6 @@ sleep	src/between_steps.rs	2
 sleep	src/cli/dispatch.rs	1
 sleep	src/cli/setup.rs	1
 sleep	src/cli/setup/brand.rs	2
-sleep	src/daemon/endpoint.rs	1
 sleep	src/daemon/index_worker.rs	1
 sleep	src/daemon/remote_worker.rs	2
 sleep	src/daemon/wake_worker.rs	1

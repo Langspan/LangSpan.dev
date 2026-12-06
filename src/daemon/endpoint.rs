@@ -81,6 +81,9 @@ impl Listener {
     /// waiting after either.
     #[cfg(windows)]
     pub(super) async fn accept(&mut self) -> io::Result<Option<Halves>> {
+        use crate::process::bounded::wait_for_deadline_async;
+        use tokio::time::Instant;
+
         /// A pause after a failed accept, so one that fails at once each
         /// time cannot spin.
         const AFTER_FAILURE: std::time::Duration = std::time::Duration::from_millis(50);
@@ -98,7 +101,7 @@ impl Listener {
                     "{}",
                     serde_json::json!({"level":"warn","event":"accept_failed","error":error.to_string()})
                 );
-                tokio::time::sleep(AFTER_FAILURE).await;
+                wait_for_deadline_async(Instant::now() + AFTER_FAILURE).await;
                 Ok(None)
             }
         }
