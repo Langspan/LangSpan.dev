@@ -8,7 +8,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::SystemTime,
+    time::{Instant, SystemTime},
 };
 
 #[cfg(any(unix, windows))]
@@ -189,8 +189,57 @@ fn replace_file_inner(
     sync: bool,
     modified: Option<SystemTime>,
 ) -> io::Result<()> {
-    use std::io::Write;
-    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let parent = replacement_parent(path)?;
+    let temporary = write_temporary(path, bytes, sync, modified)?;
+    rename_or_cleanup(&temporary, path)?;
+    if sync {
+        sync_parent_dir(parent)?;
+    }
+    Ok(())
+}
+
+pub(crate) struct PreparedFile {
+    temporary: Option<PathBuf>,
+    target: PathBuf,
+}
+
+impl Drop for PreparedFile {
+    fn drop(&mut self) {
+        if let Some(path) = &self.temporary {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+impl PreparedFile {
+    pub(crate) fn publish(mut self, by: Option<Instant>) -> io::Result<()> {
+        let parent = replacement_parent(&self.target)?;
+        if let Some(temporary) = self.temporary.take() {
+            rename_or_cleanup(&temporary, &self.target)?;
+        }
+        let Some(by) = by else {
+            return sync_parent_dir(parent);
+        };
+        let parent = parent.to_owned();
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new().spawn(move || {
+            let _ = send.send(sync_parent_dir(&parent));
+        })?;
+        receive
+            .recv_timeout(by.saturating_duration_since(Instant::now()))
+            .map_err(|error| match error {
+                std::sync::mpsc::RecvTimeoutError::Timeout => io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "file published; directory sync unconfirmed at the hook deadline",
+                ),
+                std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                    io::Error::other("file published; directory sync worker stopped")
+                }
+            })?
+    }
+}
+
+fn replacement_parent(path: &Path) -> io::Result<&Path> {
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -219,6 +268,25 @@ fn replace_file_inner(
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
+    Ok(parent)
+}
+
+pub(crate) fn prepare_file(path: &Path, bytes: &[u8]) -> io::Result<PreparedFile> {
+    replacement_parent(path)?;
+    Ok(PreparedFile {
+        temporary: Some(write_temporary(path, bytes, true, None)?),
+        target: path.to_owned(),
+    })
+}
+
+fn write_temporary(
+    path: &Path,
+    bytes: &[u8],
+    sync: bool,
+    modified: Option<SystemTime>,
+) -> io::Result<PathBuf> {
+    use std::io::Write;
+    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let (temporary, mut file) = create_temp_file(path, name)?;
     // Closed before the rename, which Windows needs to replace a file.
     let written = (|| -> io::Result<()> {
@@ -236,11 +304,7 @@ fn replace_file_inner(
         let _ = fs::remove_file(&temporary);
         return Err(error);
     }
-    rename_or_cleanup(&temporary, path)?;
-    if sync {
-        sync_parent_dir(parent)?;
-    }
-    Ok(())
+    Ok(temporary)
 }
 
 #[cfg(any(unix, windows))]

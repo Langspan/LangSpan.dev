@@ -321,8 +321,12 @@ rules remain in control.
 If the coordinator reports that it is temporarily unavailable before a tool runs,
 the hook waits briefly and retries with the same request ID and arguments. It
 also uses that ID to recover a lost admission reply. The original hook budget
-(1.5 seconds by default) covers all attempts. If it runs out, the hook returns
-no permission decision and exits 0.
+(1.5 seconds by default) covers retries and the edit mark that overlapping
+shell commands use to identify another session's writes. If the next retry
+would reach the coordination deadline, the hook returns no permission
+decision and exits 0. If storage stalls while preparing the edit mark, the
+hook reports a timeout before requesting admission. A lost admission reply
+can still correspond to a recorded lease.
 
 ```mermaid
 flowchart LR

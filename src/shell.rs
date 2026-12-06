@@ -658,6 +658,39 @@ pub fn edit_started(
     root: &Path,
     before: BTreeMap<String, Option<FileState>>,
 ) -> Result<(), String> {
+    prepare_edit(state_dir, operation_id, session_id, root, before)
+        .and_then(|edit| edit.publish(None))
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) enum PreparedEdit {
+    Start(crate::local::PreparedFile),
+    Overflow(crate::local::PreparedFile),
+}
+
+impl PreparedEdit {
+    pub(crate) fn publish(self, by: Option<std::time::Instant>) -> Result<(), crate::Error> {
+        match self {
+            Self::Start(mark) => Ok(mark.publish(by)?),
+            Self::Overflow(note) => {
+                note.publish(by).map_err(|e| {
+                    format!(
+                        "too many edit tool calls are recorded; the overflow note failed too: {e}"
+                    )
+                })?;
+                Err("too many edit tool calls are recorded".into())
+            }
+        }
+    }
+}
+
+pub(crate) fn prepare_edit(
+    state_dir: &Path,
+    operation_id: &str,
+    session_id: &str,
+    root: &Path,
+    before: BTreeMap<String, Option<FileState>>,
+) -> Result<PreparedEdit, crate::Error> {
     crate::local::private_directory(&marks(state_dir)).map_err(|e| format!("edit marks: {e}"))?;
     let now = now_ms();
     // The earliest start of a shell run that may still be going.
@@ -681,7 +714,14 @@ pub fn edit_started(
         }
     }
     if kept >= MAX_RECORDS {
-        return Err(mark_overflowed(state_dir, now));
+        let note = crate::local::prepare_file(
+            &marks(state_dir).join(OVERFLOW),
+            now.to_string().as_bytes(),
+        )
+        .map_err(|e| {
+            format!("too many edit tool calls are recorded; the overflow note failed too: {e}")
+        })?;
+        return Ok(PreparedEdit::Overflow(note));
     }
     let mark = EditMark {
         session_id: session_id.into(),
@@ -701,7 +741,11 @@ pub fn edit_started(
             })
             .collect(),
     };
-    write_mark(&mark_path(state_dir, operation_id), &mark)
+    let bytes = serde_json::to_vec(&mark)?;
+    Ok(PreparedEdit::Start(
+        crate::local::prepare_file(&mark_path(state_dir, operation_id), &bytes)
+            .map_err(|e| format!("edit mark: {e}"))?,
+    ))
 }
 
 /// Note that an edit call went unmarked because the marks are at their cap,

@@ -10,6 +10,9 @@ use std::{
 
 const BUDGET_MS: u64 = 1500;
 
+#[path = "retry/late_mark.rs"]
+mod late_mark;
+
 struct StopProxy(PathBuf);
 
 impl Drop for StopProxy {
@@ -24,10 +27,21 @@ fn through_reader(
     f: &Fixture,
     event: &Value,
     user_level: bool,
-    mut answer: impl FnMut(&Request) -> Option<Response> + Send,
+    answer: impl FnMut(&Request) -> Option<Response> + Send,
 ) -> (HookRun, Instant) {
     let proxy = f.base.join("proxy");
     support::private_dir(&proxy);
+    with_reader(&proxy, answer, || {
+        let result = f.hook_at(event, &proxy, BUDGET_MS, user_level);
+        (result, Instant::now())
+    })
+}
+
+fn with_reader<T>(
+    proxy: &std::path::Path,
+    mut answer: impl FnMut(&Request) -> Option<Response> + Send,
+    run: impl FnOnce() -> T,
+) -> T {
     let socket = proxy.join("daemon.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
@@ -48,8 +62,7 @@ fn through_reader(
             }
         });
         let _stop = StopProxy(socket);
-        let result = f.hook_at(event, &proxy, BUDGET_MS, user_level);
-        (result, Instant::now())
+        run()
     })
 }
 
