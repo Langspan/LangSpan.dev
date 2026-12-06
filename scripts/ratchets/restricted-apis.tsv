@@ -13,7 +13,6 @@ sleep	src/daemon/endpoint.rs	1
 sleep	src/daemon/index_worker.rs	1
 sleep	src/daemon/remote_worker.rs	2
 sleep	src/daemon/wake_worker.rs	1
-sleep	src/daemon/websocket.rs	1
 sleep	src/dashboard.rs	1
 sleep	src/hook/admit.rs	1
 sleep	src/integrate.rs	1

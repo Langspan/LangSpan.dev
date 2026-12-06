@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) use tokio::time::sleep_until as wait_for_deadline_async;
+
 #[derive(Debug)]
 pub(crate) enum BoundedOutput {
     Exited {

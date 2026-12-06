@@ -18,7 +18,7 @@ use std::{io, net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream, tcp},
-    time::timeout,
+    time::{Instant, timeout},
 };
 
 /// The subprotocol a client offers, and the one the coordinator answers.
@@ -95,7 +95,8 @@ pub(super) async fn start(
 async fn accept_web(listener: TcpListener, settings: Settings, context: Context) {
     loop {
         let Ok((stream, _)) = listener.accept().await else {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            let retry_at = Instant::now() + Duration::from_millis(50);
+            crate::process::bounded::wait_for_deadline_async(retry_at).await;
             continue;
         };
         context.activity.touch();
