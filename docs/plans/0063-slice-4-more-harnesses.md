@@ -2,7 +2,7 @@
 
 Refs #1142 and #1152. Implements slice 4 of [ADR 0063](../adr/0063-start-a-crew-from-langspan.md). This plan describes planned behavior; swarms are not yet built or released. It builds on [the slice 2 plan](0063-slice-2-swarm-start.md) and [the slice 3 plan](0063-slice-3-panes-and-end.md), and on the code slice 2 committed on `trunk` by 4 December 2026.
 
-The flags below come from `--help` on this machine on 4 December 2026: `codex-cli 0.172.0`, `cursor-agent 2026.12.01-2cce722` and `agy 1.5.14`. Each is a version to capture, not a promise about later versions.
+R1 must verify the flags below on the builds it captures. The planned capture versions are `codex-cli 0.172.0`, `cursor-agent 2026.12.01-2cce722` and `agy 1.5.14`.
 
 ## 0. What is in and out of scope
 
@@ -46,8 +46,8 @@ The flags below come from `--help` on this machine on 4 December 2026: `codex-cl
 
 Cursor and `agy` qualify for option 2 separately. For each, retain a launch that accepts the supplied ID and the first hook payload in which LangSpan sees that same ID. While the evidence is inconclusive, the host's join contract stays open and its join is not implemented.
 
-- **Cursor: open.** The installed `/opt/homebrew/Caskroom/cursor-cli/2026.12.04-3564be9/dist-package/index.js` contains the undocumented `--new-session-id <uuid>` flag. The [2026.12.01-2cce722 CLI fixture](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md) shows `sessionStart` with a `conversation_id` from a print-mode run. Before relying on the flag, R1 must show that the fixture build or the current build accepts the UUID and returns it in the first hook payload.
-- **agy: open pending capture.** The 1.5.14 CLI and the installed `/opt/homebrew/Caskroom/antigravity-cli/1.5.25,4542227695927296/antigravity` indicate that `--conversation <id>` resumes an existing conversation. An unknown ID is not reserved. R1 must confirm that behavior and show a fresh pane's first hook carrying agy's own `conversationId` and no supplied ID. The [1.5.14 fixture](../../fixtures/antigravity-1.5.14/README.md) records a new conversation's `SessionStart` and a resumed conversation's first `PreInvocation`. The [adapter](../../src/hook/antigravity.rs) scopes the observed conversation to its workspace.
+- **Cursor: open.** The [2026.12.01-2cce722 CLI fixture](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md) shows `sessionStart` with a `conversation_id` from a print-mode run. R1 must check whether `--new-session-id` accepts a supplied UUID and whether the first hook reports that UUID.
+- **agy: open pending capture.** The [1.5.14 fixture](../../fixtures/antigravity-1.5.14/README.md) records a new conversation's `SessionStart` and a resumed conversation's first `PreInvocation`. R1 must check whether `--conversation` reserves an unknown ID and which `conversationId` the first hook reports in a fresh pane. The [adapter](../../src/hook/antigravity.rs) scopes the observed conversation to its workspace.
 
 **Conditional exception for agy only.** If R1 demonstrates that agy cannot carry the launch ID to its hook, the owner approves binding on the first hook only when LangSpan can match it uniquely to the reserved pane. If two reservations could match, both stay unbound. Record the exception in ADR 0063 on its own docs branch and land it before implementing the agy join.
 
@@ -168,7 +168,7 @@ Waves:
 - The hook events from launch through the first prompt, a permission prompt answered, an idle prompt, and the pane closed. Record whether `SessionStart` fires before the first prompt in the interactive interface.
 - The names of environment variables each hook process sees; the test asserts `LANGSPAN_SWARM`, `LANGSPAN_SWARM_MEMBER` and `TMUX_PANE` are present.
 - Codex: whether a permission hook event exists in 0.172.0, and where hook trust is persisted.
-- `cursor-agent`: record the build, the UUID accepted by `--new-session-id` and the first hook's `conversation_id` for comparison. Check whether `stop` fires in the interactive interface.
+- `cursor-agent`: record the build, whether `--new-session-id` accepts the supplied UUID and the first hook's `conversation_id` for comparison. Check whether `stop` fires in the interactive interface.
 - `agy`: check `--conversation` with an unknown ID and record the first hook of a fresh pane for the ID comparison in section 2.1. Check whether `--settings` can add a hook and what `SessionStart` and `PreInvocation` carry with `-i`.
 
 **R2, core.**
