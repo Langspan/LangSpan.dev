@@ -168,6 +168,10 @@ pub fn watch_within(
     // Since when the coordinator has not answered: within the grace, the
     // same ask is asked again.
     let mut failing_since: Option<Instant> = None;
+    let wait_for_poll = || {
+        let next_poll = started + (started.elapsed() + POLL).min(limit);
+        crate::process::bounded::wait_for_deadline(next_poll);
+    };
     loop {
         if started.elapsed() >= limit {
             return Watched::quiet("watch limit reached");
@@ -228,13 +232,13 @@ pub fn watch_within(
                 if failing_since.get_or_insert_with(Instant::now).elapsed() >= grace {
                     return Watched::quiet(format!("coordinator unavailable: {error}"));
                 }
-                std::thread::sleep(POLL);
+                wait_for_poll();
                 continue;
             }
         }
         failing_since = None;
         ask += 1;
-        std::thread::sleep(POLL);
+        wait_for_poll();
     }
 }
 
