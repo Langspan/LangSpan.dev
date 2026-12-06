@@ -125,7 +125,8 @@ const INTERPRETERS: &[&str] = &[
 ];
 
 const COMMAND_RUNNERS: &[&str] = &[
-    "eval", "xargs", "trap", "alias", "ssh", "watch", "parallel", "env", "nice", "sudo", "timeout",
+    "eval", "source", ".", "builtin", "xargs", "trap", "alias", "ssh", "watch", "parallel", "env",
+    "nice", "sudo", "timeout",
 ];
 
 fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
@@ -290,6 +291,20 @@ mod tests {
         ] {
             assert_eq!(git_push(command), Ok(None), "{command}");
         }
+    }
+
+    #[test]
+    fn shell_input_and_builtins_that_execute_push_text_are_refused() {
+        let allowed: Vec<_> = [
+            "(echo 'git push --dry-run') | sh",
+            "source <(echo 'git push --dry-run')",
+            ". <(echo 'git push --dry-run')",
+            "builtin eval 'git push --dry-run'",
+        ]
+        .into_iter()
+        .filter(|command| git_push(command).is_ok())
+        .collect();
+        assert!(allowed.is_empty(), "allowed {allowed:?}");
     }
 
     /// Review of PR #576: a backslash-newline right after `git` made an empty

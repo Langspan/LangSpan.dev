@@ -631,6 +631,8 @@ impl Lexer {
                             redirected_input: pipe,
                             ..Command::default()
                         });
+                    } else if pipe && let Some(last) = segments.last_mut() {
+                        last.redirected_input = true;
                     }
                 }
                 // A line continuation: Bash removes it, between words too.

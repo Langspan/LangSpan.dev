@@ -731,8 +731,9 @@ Force with `+SRC:DST` and delete with `:DST`, and set anything else with `git
 config` (not `git -c`).
 
 You can mention `git push` in a worker brief, an echoed message or a heredoc
-you write to a file. If the hook cannot check a push, its refusal names the
-word and says what to run instead.
+you write to a file. The hook refuses push text piped into a shell or run
+through `source`, `.` or `builtin eval`. If the hook cannot check a push,
+its refusal names the word and says what to run instead.
 
 | Refused | Example |
 | --- | --- |
