@@ -38,7 +38,7 @@ On 6 December, both rehearsals ran four stub roles on branch `target`, starting 
 
 The recorded terminal fixture totals 155,505 tokens (154,441 input including 135,168 cached, plus 1,064 output). The cumulative fixture in `crew1325/rollout-usage.jsonl` retains three usage events from the Codex preparation thread, with a substitute thread ID and only accounting fields. For a resumed lead, observe cumulative usage at both phase boundaries. The ledger charges only the increase.
 
-To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_BENCH_LANGSPAN="$CANDIDATE_BIN" python3 -m pytest "$crew/test_checkpoint.py" -q`. Four local stubs per slot leave the assignments incomplete. The test verifies one repair per slot, charges 3,110,100 fixture tokens to a temporary ledger, and stops for checkpoint review. Replayed counts incur no model usage.
+To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_BENCH_LANGSPAN="$CANDIDATE_BIN" python3 -m unittest discover -s "$crew" -p test_checkpoint.py`. Four local stubs per slot leave the assignments incomplete. The test verifies one repair per slot, charges 3,110,100 fixture tokens to a temporary ledger, and stops for checkpoint review. Replayed counts incur no model usage.
 
 ### Run the first two pairs after freeze
 

@@ -18,7 +18,7 @@ From the frozen harness run `python3 benchmarks/coordination/crew1325/grade.py R
 
 | Task | Lead assignment and independent acceptance criteria |
 | --- | --- |
-| I1 | Add `shelf.orders.open_names(rows)`. Return names whose quantity is positive, preserving duplicates and order. Empty input returns an empty list. |
+| I1 | Add `shelf.orders.open_names(rows)`. Each row is a `(name, quantity)` pair. Return names whose quantity is positive, preserving duplicates and order. Empty input returns an empty list. |
 | I2 | Add `shelf.ui.range_label(start, stop)`. Render equal integers once and other inclusive ranges as `start..stop`. Reversed bounds raise ValueError. |
 | I3 | Add `shelf.export.case_count(units, capacity)`. Return the ceiling division of nonnegative integer units by positive integer capacity, including zero and exact multiples. Invalid bounds raise ValueError. |
 | S1 | Extend `shelf.export.export_batch(items, *, size=None)`. Preserve the configured default. A positive size overrides it. A nonpositive size raises ValueError even for empty input. |
