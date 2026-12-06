@@ -82,11 +82,15 @@ fn killed_gate_owner_recovers_the_accepted_submission_once() {
     assert_eq!(r["result"], "landed", "{r}");
     assert_eq!(w.hub_trunk(), r["commit_oid"].as_str().unwrap());
     assert_eq!(git(&w.hub(), &["rev-list", "--count", "trunk"]).trim(), "2");
-    drop(w);
-    for path in worktrees
+    let paths = worktrees
         .split('\0')
-        .filter_map(|field| field.strip_prefix("worktree "))
-    {
+        .filter_map(|field| field.strip_prefix("worktree "));
+    for path in paths.clone() {
+        assert!(Path::new(path).starts_with(&w.base), "{path}");
+    }
+    support::process_gone(r["owner_pid"].as_u64().unwrap().try_into().unwrap());
+    drop(w);
+    for path in paths {
         assert!(
             !Path::new(path).try_exists().unwrap(),
             "checkout survived fixture cleanup: {path}"
