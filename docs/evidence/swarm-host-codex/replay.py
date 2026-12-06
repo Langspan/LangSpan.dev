@@ -35,6 +35,9 @@ def hook_groups():
 
 def member():
     root = Path.cwd()
+    (root / "pane-command").write_text(json.dumps([
+        sys.argv[2:], str(root.resolve()), os.environ["LANGSPAN_SWARM"], os.environ["LANGSPAN_SWARM_MEMBER"]
+    ]))
     hooks = hook_groups()
     for event in ["SessionStart", "PermissionRequest"]:
         body = dict(session_id="replay" if root.name == "work" else root.name, cwd=str(root), hook_event_name=event,
@@ -130,6 +133,14 @@ class Wait(unittest.TestCase):
         self.assertTrue(until(self.joined), "The installed Codex hook must join its reservation")
         context = json.loads((self.root / "start-reply").read_text())["hookSpecificOutput"]["additionalContext"]
         self.assertIn(f'LangSpan swarm {self.launch["swarm_id"]}. You are codex-1', context)
+
+    def test_pane_command(self):
+        member, = self.launch["members"]
+        self.assertEqual(member["host"], "codex")
+        self.assertEqual(member["name"], "codex-1")
+        self.assertRegex(member["session_id"], r"^codex\.[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+        self.assertEqual(json.loads((self.root / "pane-command").read_text()),
+                         [["--no-daemon"], str(self.root.resolve()), self.launch["swarm_id"], member["name"]])
 
     def test_control_shows_codex_permission(self):
         self.assertTrue(until(self.joined))

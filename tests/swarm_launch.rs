@@ -206,6 +206,7 @@ impl Fixture {
             r#"#!/bin/sh
 log="{base}/claude-$$.log"
 {{
+  printf 'cwd=%s\n' "$(pwd -P)"
   for arg in "$@"; do printf 'arg=%s\n' "$arg"; done
   printf 'env=LANGSPAN_SWARM=%s\n' "$LANGSPAN_SWARM"
   printf 'env=LANGSPAN_SWARM_MEMBER=%s\n' "$LANGSPAN_SWARM_MEMBER"
@@ -361,8 +362,12 @@ fn a_started_swarm_joins_and_stops() {
     let mut expected: Vec<Vec<String>> = launched
         .members
         .iter()
-        .map(|m| {
+        .enumerate()
+        .map(|(i, m)| {
+            assert_eq!(m.name, format!("claude-{}", i + 1));
+            assert_eq!(m.host, "claude-code");
             vec![
+                format!("cwd={}", fixture.root().canonicalize().unwrap().display()),
                 "arg=--session-id".to_owned(),
                 format!("arg={}", m.session_id.strip_prefix("claude-code.").unwrap()),
                 "arg=--settings".to_owned(),
