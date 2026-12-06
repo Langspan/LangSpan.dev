@@ -293,7 +293,7 @@ impl Session<'_> {
             if now >= until {
                 break;
             }
-            std::thread::sleep(WAIT_POLL.min(until - now));
+            crate::process::bounded::wait_for_deadline((now + WAIT_POLL).min(until));
             match self.call(
                 "read".into(),
                 Command::Holders {
