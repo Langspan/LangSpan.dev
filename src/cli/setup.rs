@@ -328,7 +328,7 @@ pub fn guidance(
     json: bool,
     apply: bool,
 ) -> Result<u8, crate::Error> {
-    use crate::guidance::{self, Format};
+    use crate::install::guidance::{self, Format};
     if json {
         return Err("--json is not valid for guidance; it prints text".into());
     }
@@ -898,7 +898,7 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
     let outcome = match executable {
         Ok(executable) => {
             let service = UserHome::new(None)
-                .is_ok_and(|home| crate::service::installed_for(&home, &state_dir));
+                .is_ok_and(|home| crate::install::service::installed_for(&home, &state_dir));
             crate::ipc::autostart::ensure(&state_dir, &executable, None, service, until)
         }
         Err(error) => {
@@ -918,7 +918,7 @@ enum ServicePlan {
     Unchanged(PathBuf),
     /// The file to write, its text, and what is there now.
     Install {
-        manager: crate::service::Manager,
+        manager: crate::install::service::Manager,
         path: PathBuf,
         text: String,
         existing: Option<String>,
@@ -930,7 +930,7 @@ fn plan_service(
     executable: &std::path::Path,
     state_dir: &std::path::Path,
 ) -> Result<ServicePlan, crate::Error> {
-    use crate::service::{self, Manager};
+    use crate::install::service::{self, Manager};
     let Some(manager) = Manager::current() else {
         return Ok(ServicePlan::None(
             "this platform has no supported login service".into(),
@@ -1178,14 +1178,14 @@ const ONE_CHECKOUT: &str = "Run your agents in one checkout: LangSpan refuses th
 /// the plan was shown, and starts it, then waits up to five seconds for the
 /// coordinator to accept connections.
 fn install_service(
-    manager: crate::service::Manager,
+    manager: crate::install::service::Manager,
     path: &std::path::Path,
     planned: Option<&str>,
     text: &str,
     state_dir: &std::path::Path,
     guided: bool,
 ) -> Result<(), crate::Error> {
-    use crate::service;
+    use crate::install::service;
     use std::time::{Duration, Instant};
     // The manager creates the log as it starts the service: owner-only first.
     drop(crate::ipc::autostart::open_log(&std::fs::canonicalize(
@@ -1194,7 +1194,7 @@ fn install_service(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    crate::service::write(path, planned, text)?;
+    crate::install::service::write(path, planned, text)?;
     if !guided {
         println!("Wrote {}.", path.display());
     }
@@ -1242,7 +1242,7 @@ fn install_service(
 /// On uninstall, stops and removes the login service LangSpan wrote, if
 /// any. Returns 1 when there is one to remove, else 0.
 fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
-    use crate::service::{self, Manager};
+    use crate::install::service::{self, Manager};
     let Some(manager) = Manager::current() else {
         return Ok(0);
     };

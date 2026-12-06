@@ -1357,7 +1357,7 @@ mod unix {
                     generation: store.state().generation(),
                     lease_valid: None,
                     outcome: Outcome::Version {
-                        version: crate::binary_version::VERSION.into(),
+                        version: crate::install::binary_version::VERSION.into(),
                         pid: std::process::id(),
                     },
                 };

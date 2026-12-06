@@ -81,7 +81,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan guidance`, `langspan guidance install --root DIR --file FILE`
-- **Code:** `src/guidance.rs`, `src/guidance.md`
+- **Code:** `src/install/guidance.rs`, `src/install/guidance.md`
 - **Docs:** [docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd](usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd)
 - **Tests:** `tests/guidance.rs`
 - **Verify:** langspan guidance prints the block between its langspan:begin and langspan:end markers
@@ -125,7 +125,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan daemon`, the login service `setup` installs, `daemon.log` in the state directory
-- **Code:** `src/daemon.rs`, `src/daemon`, `src/ipc/autostart.rs`, `src/service.rs`
+- **Code:** `src/daemon.rs`, `src/daemon`, `src/ipc/autostart.rs`, `src/install/service.rs`
 - **Docs:** [docs/usage/start-the-coordinator.md](usage/start-the-coordinator.md)
 - **Tests:** `tests/daemon.rs`, `tests/coordinator_lifetime.rs`
 - **Verify:** langspan status answers; langspan doctor reports the coordinator ok

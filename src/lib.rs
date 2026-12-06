@@ -61,10 +61,7 @@ pub mod shell;
 pub mod tmux;
 
 // install
-mod binary_version;
-pub mod guidance;
 pub mod install;
-mod service;
 pub mod user_install;
 
 // Application layer.

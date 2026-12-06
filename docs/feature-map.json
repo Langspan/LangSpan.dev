@@ -49,7 +49,7 @@
           "summary": "Write LangSpan's block into `AGENTS.md` or a Cursor rule so an agent without hooks knows which tools to call.",
           "where": ["`langspan guidance`", "`langspan guidance install --root DIR --file FILE`"],
           "commands": ["guidance"],
-          "modules": ["src/guidance.rs", "src/guidance.md"],
+          "modules": ["src/install/guidance.rs", "src/install/guidance.md"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd"],
           "tests": ["tests/guidance.rs"],
           "verify": "langspan guidance prints the block between its langspan:begin and langspan:end markers"
@@ -97,7 +97,7 @@
           "summary": "The local process every hook, CLI call and MCP client of a checkout talks to; it starts on demand or as a login service.",
           "where": ["`langspan daemon`", "the login service `setup` installs", "`daemon.log` in the state directory"],
           "commands": ["daemon"],
-          "modules": ["src/daemon.rs", "src/daemon", "src/ipc/autostart.rs", "src/service.rs"],
+          "modules": ["src/daemon.rs", "src/daemon", "src/ipc/autostart.rs", "src/install/service.rs"],
           "docs": ["docs/usage/start-the-coordinator.md"],
           "tests": ["tests/daemon.rs", "tests/coordinator_lifetime.rs"],
           "verify": "langspan status answers; langspan doctor reports the coordinator ok"

@@ -589,7 +589,7 @@ skill is advice: nothing is held or refused through it.
 An agent on a host without LangSpan's hooks, or one started before its hooks
 were trusted, is told nothing by LangSpan. A short block in the repository's own
 guidance file tells it that LangSpan coordinates the repository and which MCP
-tools to call. Its text is [`src/guidance.md`](../../src/guidance.md), at most
+tools to call. Its text is [`src/install/guidance.md`](../../src/install/guidance.md), at most
 1,500 bytes with its markers.
 
 | Situation | What the block says |

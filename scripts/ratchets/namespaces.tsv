@@ -41,9 +41,9 @@ namespace	shell	infrastructure
 namespace	tmux	infrastructure
 namespace	install	infrastructure
 namespace	user_install	infrastructure
-namespace	guidance	infrastructure
-namespace	service	infrastructure
-namespace	binary_version	infrastructure
+role	install::guidance	module
+role	install::service	module
+role	install::binary_version	module
 # Git constructs the command. The process adapter enforces its deadline and output bounds.
 allow	git	process
 allow	observer	git
@@ -62,14 +62,14 @@ allow	store	observer
 allow	graph	git
 allow	graph	observer
 allow	install	fs::settings_file
-allow	guidance	fs::settings_file
+allow	install::guidance	fs::settings_file
 allow	user_install	fs
-allow	service	client
-allow	service	user_install
+allow	install::service	client
+allow	install::service	user_install
 allow	user_install	install
-allow	guidance	install
-allow	service	install
-allow	service	process
+allow	install::guidance	install
+allow	install::service	install
+allow	install::service	process
 
 # application
 namespace	journal	application

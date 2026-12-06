@@ -142,7 +142,7 @@ pub fn findings(
                             Ok(other) => format!("unexpected answer {other:?}"),
                             Err(error) => error.to_string(),
                         },
-                        crate::binary_version::VERSION,
+                        crate::install::binary_version::VERSION,
                         restart_hint(home, state_dir, None)
                     ),
                 ),
@@ -763,7 +763,7 @@ fn accepts_connections(_: &std::path::Path) -> bool {
 /// service when `setup` installed one, otherwise by stopping process `pid`
 /// (when known) and starting it again. Never run by `doctor` itself.
 fn restart_hint(home: &UserHome, state_dir: &std::path::Path, pid: Option<u32>) -> String {
-    use crate::service::{self, Manager};
+    use crate::install::service::{self, Manager};
     let then = "do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts";
     if service::installed_for(home, state_dir) {
         match Manager::current() {
@@ -800,7 +800,7 @@ fn version_findings(
     running: Option<(&str, &str)>,
     binaries: &[(String, PathBuf)],
 ) -> Vec<(bool, String)> {
-    use crate::binary_version;
+    use crate::install::binary_version;
     use std::cmp::Ordering;
     let mut grouped: Vec<(Vec<&str>, &std::path::Path)> = Vec::new();
     for (label, path) in binaries {

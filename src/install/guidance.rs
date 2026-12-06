@@ -1,5 +1,5 @@
 //! The LangSpan block for `AGENTS.md` and rules files
-//! (roadmap I7, [ADR 0018](../docs/adr/0018-other-hosts-after-launch.md)).
+//! (roadmap I7, [ADR 0018](../../docs/adr/0018-other-hosts-after-launch.md)).
 //!
 //! `langspan guidance` prints it; `guidance install` inserts it between two
 //! marker lines, and `guidance remove` takes exactly those lines out again,

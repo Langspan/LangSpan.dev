@@ -790,22 +790,21 @@ class Namespaces(unittest.TestCase):
     def assert_repository_edge_rejected(self, reader, *targets):
         from pathlib import Path
 
+        ws = Workspace(self)
         policy = Path(HERE)
-        self.ws.write(ratchets.NAMESPACES, (policy / "namespaces.tsv").read_text())
-        self.ws.remove("src/a.rs")
-        self.ws.remove("src/b.rs")
-        namespaces = ratchets.load_namespaces(self.ws.root)
+        ws.write(ratchets.NAMESPACES, (policy / "namespaces.tsv").read_text())
+        namespaces = ratchets.load_namespaces(ws.root)
         for module in (*namespaces.layer, *namespaces.roles):
-            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+            ws.write("src/" + module.replace("::", "/") + ".rs", "")
         source = "src/" + reader.replace("::", "/") + ".rs"
         baseline = policy / "baseline" / (source + ".tsv")
         if baseline.exists():
-            self.ws.write(ratchets._baseline_path(self.ws.root, source), baseline.read_text())
-        self.assertEqual(self.failures(), [])
+            ws.write(ratchets._baseline_path(ws.root, source), baseline.read_text())
+        self.assertEqual(ws.check()[0], [])
         for target in targets:
             with self.subTest(reader=reader, target=target):
-                self.ws.write(source, f"use crate::{target};\n")
-                failures = self.failures()
+                ws.write(source, f"use crate::{target};\n")
+                failures = ws.check()[0]
                 self.assertEqual(len(failures), 1, failures)
                 self.assertIn(f"module {reader} now depends on {target}, a new ", failures[0])
 
@@ -814,6 +813,11 @@ class Namespaces(unittest.TestCase):
 
     def test_moved_ipc_modules_reject_unrelated_dependencies(self):
         self.assert_repository_edge_rejected("ipc::autostart", "daemon")
+
+    def test_moved_install_modules_reject_unrelated_dependencies(self):
+        for name in ("binary_version", "guidance", "service"):
+            with self.subTest(name=name):
+                self.assert_repository_edge_rejected(f"install::{name}", "daemon")
 
     def test_private_files_cannot_import_application_or_host_adapters(self):
         self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
@@ -953,7 +957,7 @@ class Namespaces(unittest.TestCase):
                     self.ws.write(source, "")
 
     def test_autostart_cannot_read_host_directories_from_service(self):
-        self.assert_repository_edge_rejected("ipc::autostart", "service")
+        self.assert_repository_edge_rejected("ipc::autostart", "install::service")
 
     def test_hook_install_cannot_use_user_installation(self):
         self.assert_repository_edge_rejected("install", "user_install")

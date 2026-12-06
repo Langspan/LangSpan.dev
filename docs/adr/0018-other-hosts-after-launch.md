@@ -83,7 +83,7 @@ Row I7 was built ahead of the rules-file hosts it was to come with
 nothing is held or refused through the text.
 
 - `langspan guidance [--format agents|cursor-rules]` prints the
-  block. Its text is `src/guidance.md`, compiled in, at most 1,500 bytes with
+  block. Its text is `src/install/guidance.md`, compiled in, at most 1,500 bytes with
   its markers. It says that LangSpan coordinates the repository; to register
   the workspace and a session when no hook did; to call `langspan_brief` and
   `langspan_intent_set` before starting; without hooks, to call
