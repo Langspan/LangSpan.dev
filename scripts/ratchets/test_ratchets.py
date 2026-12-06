@@ -807,8 +807,41 @@ class Namespaces(unittest.TestCase):
         self.assertEqual(len(failures), 1, failures)
         self.assertIn(f"module {reader} now depends on {target}", failures[0])
 
-    def test_zone_cannot_take_its_calendar_from_today(self):
-        self.assert_repository_edge_rejected("zone", "today")
+    def test_time_children_cannot_import_other_capabilities(self):
+        from pathlib import Path
+
+        policy = Path(HERE)
+        self.ws.write(ratchets.NAMESPACES, (policy / "namespaces.tsv").read_text())
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        readers = ["clock", "local_day", "zone"]
+        for reader in readers:
+            source = f"src/{reader}.rs"
+            self.ws.write(source, "")
+            baseline = policy / "baseline" / (source + ".tsv")
+            if baseline.exists():
+                self.ws.write("scripts/ratchets/" + str(baseline.relative_to(policy)), baseline.read_text())
+        self.assertEqual(self.failures(), [])
+        for reader in readers:
+            owner = reader.split("/")[0]
+            source = f"src/{reader}.rs"
+            self.ws.write("src/today.rs", f"use crate::{owner};\n")
+            for target, reason in [
+                ("today", "cycle"),
+                ("briefing", "outward (utility -> application)"),
+                ("report", "outward (utility -> application)"),
+                ("fs", "outward (utility -> infrastructure)"),
+                ("cli", "outward (utility -> interface)"),
+                ("text", f"same-layer (utility, no `allow {owner} text` row)"),
+            ]:
+                with self.subTest(reader=reader, target=target):
+                    self.ws.write(source, f"use crate::{target};\n")
+                    self.assertIn(f"module {owner} now depends on {target}, a new {reason} edge",
+                                  "\n".join(self.failures()))
+                    self.ws.write(source, "")
 
     def test_autostart_cannot_read_host_directories_from_service(self):
         self.assert_repository_edge_rejected("autostart", "service")
