@@ -143,7 +143,7 @@ explicitly:
   person or agent decides.
 - At a session start, the hook names to the coordinator the sessions whose
   journaled lines are still among the checkout's changes from `HEAD`
-  (`adopt::left_sessions`, at most 32 files compared, within half the hook's
+  (`ownership::worktree::left_sessions`, at most 32 files compared, within half the hook's
   time). The briefing names the ended, unadopted ones of the workspace, at
   most four, with their task lines, and suggests `langspan adopt`. Only the
   start hook names them, so a session is told once per start.

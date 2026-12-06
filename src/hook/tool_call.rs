@@ -1,4 +1,5 @@
 use super::*;
+use crate::ownership::worktree;
 
 /// The host identity of a subagent: the parent's host session joined to the
 /// subagent's ID, so each subagent is its own LangSpan session with its own
@@ -112,19 +113,19 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     // it changed in them. Kept on this machine whatever the daemon answers.
     let mut journaled = None;
     match operation.phase {
-        Phase::Pre => crate::journal::before_edit(
+        Phase::Pre => worktree::before_edit(
             &config.state_dir,
             &ids.operation_id,
             &config.root,
             &operation.paths,
         ),
         Phase::Post(ToolResult::Succeeded) => {
-            journaled = Some(crate::journal::record(
+            journaled = Some(worktree::record(
                 &config.state_dir,
                 &config.root,
                 &ids.session_id,
                 &operation.paths,
-                crate::journal::Origin::Edit {
+                worktree::Origin::Edit {
                     operation_id: &ids.operation_id,
                 },
             ));

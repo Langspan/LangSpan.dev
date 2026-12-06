@@ -33,7 +33,7 @@
 //! file's whole diff from `HEAD`.
 
 pub use super::attribution::Owner;
-pub(crate) use super::attribution::is_live;
+use super::attribution::is_live;
 use super::attribution::{Reading, file_owners, lines_of};
 pub use super::commit_diff::{FileDiff, Hunk, parse_diff};
 use crate::ids::is_own;

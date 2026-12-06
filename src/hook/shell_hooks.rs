@@ -4,6 +4,7 @@ use super::{
     BreakCheck, Failure, Identities, Operation, Phase, Reply, Session, ShellCall, add_alert,
     failure_reply, file_key, file_state, input_fingerprint, looked_key, observed_files, wire_id,
 };
+use crate::ownership::worktree;
 use crate::protocol::Response;
 use langspan_core::{Command, Outcome, ToolResult};
 use serde_json::json;
@@ -244,10 +245,10 @@ impl Session<'_> {
         // once (ADR 0026).
         let mut guarded = None;
         if let Some(call) = call {
-            match crate::commit::guard_hook(self.config, &ids.session_id, call, self.deadline) {
-                crate::commit::Guarded::Held(reply) => return reply,
-                crate::commit::Guarded::Passed(detail) => guarded = Some(detail),
-                crate::commit::Guarded::NotACommit => {}
+            match worktree::guard_commit(self.config, &ids.session_id, call, self.deadline) {
+                worktree::Guarded::Held(reply) => return reply,
+                worktree::Guarded::Passed(detail) => guarded = Some(detail),
+                worktree::Guarded::NotACommit => {}
             }
         }
         // The snapshot may use two thirds of the time left; the rest is kept
@@ -260,7 +261,7 @@ impl Session<'_> {
         // command does not run, so no run is recorded.
         let mut rewrite = None;
         if let (Some(call), Ok(snapshot)) = (call, &before)
-            && let Some(hold) = crate::formatter::notice(
+            && let Some(hold) = worktree::formatter_notice(
                 self.config,
                 &ids.session_id,
                 call,
@@ -287,12 +288,7 @@ impl Session<'_> {
             call,
         );
         if let Ok(before) = &record.before {
-            crate::journal::before_shell(
-                &self.config.state_dir,
-                self.root,
-                before,
-                snapshot_deadline,
-            );
+            worktree::before_shell(&self.config.state_dir, self.root, before, snapshot_deadline);
         }
         // Only a complete snapshot outside a merge or rebase allows a decision.
         let note = match (&record.before, unknown) {
@@ -446,7 +442,7 @@ impl Session<'_> {
                                 &changed,
                                 |path| match before.files.get(path) {
                                     Some(entry) => Some(entry.state.clone()),
-                                    None => crate::journal::head_state(
+                                    None => worktree::head_state(
                                         self.root,
                                         path,
                                         before.head.as_deref(),
@@ -470,7 +466,7 @@ impl Session<'_> {
                             // That file was still changed by this command,
                             // so it is noted as this command's change below.
                             let mut noted = run.attributed(&changed);
-                            let rewritten = crate::journal::rewrites_others(
+                            let rewritten = worktree::rewrites_others(
                                 state_dir,
                                 self.root,
                                 &ids.session_id,
@@ -492,17 +488,17 @@ impl Session<'_> {
                                 // its author, whatever ran alongside (issues
                                 // #124 and #141); a change of tokens is
                                 // still credited to no session.
-                                let candidates: Vec<crate::ownership::Candidate> = overlapped
+                                let candidates: Vec<worktree::Candidate> = overlapped
                                     .into_iter()
                                     .map(|path| (path, true))
                                     .chain(rewritten.iter().map(|path| (path.clone(), false)))
                                     .filter(|(path, _)| !run.edited_elsewhere.contains(path))
-                                    .map(|(path, overlapped)| crate::ownership::Candidate {
+                                    .map(|(path, overlapped)| worktree::Candidate {
                                         path,
                                         overlapped,
                                     })
                                     .collect();
-                                let reformats = crate::ownership::reformat_authors(
+                                let reformats = worktree::reformat_authors(
                                     state_dir,
                                     self.root,
                                     &ids.session_id,
@@ -514,7 +510,7 @@ impl Session<'_> {
                                 // Now this session's, so this command's change.
                                 noted.extend(reformats.whole.iter().cloned());
                                 partial = reformats.partial;
-                                replaced = Some(crate::ownership::worktree::replaced_in(
+                                replaced = Some(worktree::replaced_in(
                                     self.config,
                                     &ids.session_id,
                                     before,
@@ -531,7 +527,7 @@ impl Session<'_> {
                             run.reformatted =
                                 partial.iter().map(|(path, _, _)| path.clone()).collect();
                             run.reformatted.dedup();
-                            if let Err(error) = crate::journal::record_partial(
+                            if let Err(error) = worktree::record_partial(
                                 state_dir,
                                 self.root,
                                 &partial,
@@ -543,12 +539,12 @@ impl Session<'_> {
                                 );
                             }
                             let attributed = run.attributed(&changed);
-                            if let Err(error) = crate::journal::record(
+                            if let Err(error) = worktree::record(
                                 state_dir,
                                 self.root,
                                 &ids.session_id,
                                 &attributed,
-                                crate::journal::Origin::Shell {
+                                worktree::Origin::Shell {
                                     snapshot: before,
                                     deadline: self.deadline,
                                     started_ms: run.started_ms,

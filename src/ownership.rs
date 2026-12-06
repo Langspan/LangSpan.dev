@@ -12,7 +12,6 @@ pub(crate) mod reverts;
 pub(crate) mod rewrite_hold;
 mod shell_credit;
 pub(crate) mod status_mine;
-pub(crate) use shell_credit::{Candidate, reformat_authors};
 mod trail;
 pub(crate) mod uncommitted;
 pub(crate) mod worktree;

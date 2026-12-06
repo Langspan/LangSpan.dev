@@ -1,4 +1,11 @@
+pub(crate) use super::commit::{Guarded, guard_hook as guard_commit};
+pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{attribution::is_live, uncommitted};
+pub(crate) use crate::formatter::notice as formatter_notice;
+pub(crate) use crate::journal::{
+    Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
+    rewrites_others,
+};
 use crate::{
     file_state::{file_content, version_of},
     hosts::port::Config,
@@ -7,6 +14,20 @@ use crate::{
 };
 use langspan_core::{MAX_LEFT, MAX_WRITTEN, WrittenLines};
 use std::{path::Path, time::Instant};
+
+pub(crate) fn session_paths(
+    state_dir: &Path,
+    root: &Path,
+    me: &str,
+    deadline: Instant,
+) -> Vec<String> {
+    crate::journal::entries_until(state_dir, root, deadline)
+        .0
+        .into_iter()
+        .filter(|entry| is_own(me, &entry.session_id))
+        .map(|entry| entry.path)
+        .collect()
+}
 
 /// Distinct files whose uncommitted change `left_sessions` reads, at most:
 /// two bounded Git reads each.

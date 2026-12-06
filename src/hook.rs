@@ -55,7 +55,7 @@ pub use crate::input::read_stdin_until;
 use crate::ownership::worktree::located_files;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
-pub(crate) use admit::*;
+use admit::{BREAK_FILES, add_alert};
 pub(crate) use deny::*;
 pub(crate) use git_trouble::{ShellResult, execute_shell};
 pub use lifecycle::*;
