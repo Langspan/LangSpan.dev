@@ -61,4 +61,4 @@ Trace every changed line to the task. Keep an extraction to moves.
 
 Define success and verify it. For multi-step work, plan a check per step.
 
-**No session links in public text.** Don't put a link to an agent session (a `Claude-Session:` trailer or any `claude.ai/code/session` URL) in commits, pull requests, issues or comments. A `Co-Authored-By:` trailer and a "Generated with Claude Code" line are fine.
+**No session links in public text.** Don't put agent session links or trailers in commits, pull requests, issues or comments. A `Co-Authored-By:` trailer and a "Generated with Claude Code" line are fine.

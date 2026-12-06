@@ -36,10 +36,16 @@ fn tree(name: &str) -> Tree {
 }
 
 fn check(tree: &Path) -> Output {
+    check_with(tree, &[], &[])
+}
+
+fn check_with(tree: &Path, extra: &[&str], env: &[(&str, &str)]) -> Output {
     Command::new("python3")
         .args(["-I", "-B"])
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/content-check.py"))
+        .args(extra)
         .arg(tree)
+        .envs(env.iter().copied())
         .output()
         .unwrap()
 }
@@ -98,4 +104,44 @@ fn the_landing_checks_committed_files_while_cargo_builds_beside_them() {
     let output = committed();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stdout).contains("build-output: symbolic link"));
+}
+
+#[test]
+fn agent_session_links_and_trailers_fail_in_text_env_and_in_the_tree() {
+    let t = tree("session-links");
+    let link = concat!(
+        "https://claude.ai/",
+        "code/session_01TbzpEDDzWRQiLDD7awgh5M"
+    );
+    let trailer = concat!("Claude-", "Session: https://example.invalid/s");
+    let run_with_body =
+        |body: &str| check_with(&t.0, &["--text-env", "PR_BODY"], &[("PR_BODY", body)]);
+
+    let clean = run_with_body("Summary\n\nCo-Authored-By: Example <example@example.invalid>\n");
+    assert_eq!(clean.status.code(), Some(0));
+
+    let with_link = run_with_body(&format!("Summary\n\n{link}\n"));
+    assert_eq!(with_link.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&with_link.stdout).contains("PR_BODY:3: agent session link"),
+        "{}",
+        String::from_utf8_lossy(&with_link.stdout)
+    );
+
+    let with_trailer = run_with_body(&format!("Summary\n\n{trailer}\n"));
+    assert_eq!(with_trailer.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&with_trailer.stdout).contains("PR_BODY:3: agent session trailer"),
+        "{}",
+        String::from_utf8_lossy(&with_trailer.stdout)
+    );
+
+    fs::write(t.0.join("docs/a.txt"), format!("{trailer}\n")).unwrap();
+    let in_tree = check(&t.0);
+    assert_eq!(in_tree.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&in_tree.stdout).contains("docs/a.txt:1: agent session trailer"),
+        "{}",
+        String::from_utf8_lossy(&in_tree.stdout)
+    );
 }
