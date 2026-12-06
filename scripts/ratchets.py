@@ -586,6 +586,8 @@ class Workspace:
         la, lb = self.layer(na), self.layer(nb)
         if component[a] == component[b]:
             return "cycle"
+        if a == "formatter" and nb == "ownership" and b != "ownership::rewrite_hold":
+            return "ownership boundary (request the hold through ownership::rewrite_hold)"
         if na == "hook" and self.roles.get(a) == "adapter" and b not in {
             "hook", "hook_workspace", "hosts", "regions", "ids", "text", "fs",
         }:

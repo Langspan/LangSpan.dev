@@ -93,6 +93,14 @@ attribute a change. The journal owns stored entries and file versions.
 supplied by their callers. They and the journal use line comparisons and keys
 from `regions`. Session and subagent identity belongs to `ids`.
 
+`adopt` asks `ownership` to find remaining work and credit adopted writes.
+`briefing` asks it which proposed files still contain a session's changes
+and which edits belong in a session trail. Only `ownership` reads the
+journal for these decisions. `formatter` determines which files a command
+can reach and renders the notice. It calls `ownership::rewrite_hold` to
+identify live writers in reach and record whether this hold was shown.
+Commit handling and host hooks stay outside the formatter's dependencies.
+
 `text::source_tokens` classifies paths and splits source bytes into per-line or
 flat tokens for ownership and the graph index using only the standard library.
 `text::signature::arity` takes a language and signature and returns optional

@@ -746,6 +746,20 @@ class Namespaces(unittest.TestCase):
         self.assertIn("module journal now depends on ownership, a new cycle edge",
                       "\n".join(self.failures()))
 
+    def test_formatter_can_request_a_rewrite_hold_but_cannot_call_commit(self):
+        with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
+            self.ws.write(ratchets.NAMESPACES, policy.read())
+        for module in ("formatter", "ownership", "ownership/rewrite_hold"):
+            self.ws.write("src/" + module + ".rs", "")
+        self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
+        self.ws.write("src/formatter.rs", "use crate::ownership::rewrite_hold::assess;\n")
+        self.assertEqual(ratchets.Workspace(self.ws.root).debt(), {})
+        for module in ("crate::commit", "crate::ownership::commit"):
+            with self.subTest(module=module):
+                self.ws.write("src/formatter.rs", f"use {module}::live_sessions;\n")
+                self.assertIn("module formatter now depends on ownership, a new ownership boundary",
+                              "\n".join(self.failures()))
+
     def test_hook_adapters_keep_their_own_dependency_edges(self):
         self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
                         "role\thook::x\tadapter", "role\thook::y\tadapter")
