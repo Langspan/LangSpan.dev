@@ -512,6 +512,6 @@ pub(crate) fn demo(options: &BTreeMap<String, String>, json: bool) -> Result<u8,
     }
     no_unused_options(options)?;
     let executable = std::env::current_exe()?;
-    langspan::demo::run(&executable, &mut std::io::stdout().lock())?;
+    langspan::cli::run_demo(&executable, &mut std::io::stdout().lock())?;
     Ok(0)
 }

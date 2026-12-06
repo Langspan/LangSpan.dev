@@ -130,7 +130,7 @@ pub mod mcp;
 
 // cli
 pub mod cli;
-pub mod demo;
+mod demo;
 pub mod skill;
 pub mod task_skills;
 

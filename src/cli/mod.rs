@@ -23,6 +23,12 @@ use langspan_core::{Command, Outcome};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+pub fn run_demo(executable: &Path, out: &mut dyn std::io::Write) -> Result<(), crate::Error> {
+    crate::demo::run(executable, out, |input, config| {
+        hook::claude_code::run(input, config)
+    })
+}
+
 pub fn ask(
     state_dir: &std::path::Path,
     id: String,
