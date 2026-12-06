@@ -255,8 +255,8 @@ fn retry_busy<T>(
                 if error.kind() == std::io::ErrorKind::ExecutableFileBusy
                     && Instant::now() < deadline =>
             {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                std::thread::sleep(Duration::from_millis(20).min(remaining));
+                let retry_at = Instant::now() + Duration::from_millis(20);
+                bounded::wait_for_deadline(retry_at.min(deadline));
                 if Instant::now() >= deadline {
                     return Err(RunError::Spawn(error));
                 }
