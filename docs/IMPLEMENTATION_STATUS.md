@@ -34,6 +34,13 @@ exchanged a directed message. The control pane focused a waiting permission
 dialog. Keyboard runs inside and outside tmux returned to the shell after
 Stop. [Recordings, pane output and coordinator events](evidence/swarm-claude-code/README.md).
 
+**Claude Code swarm lifecycle (#1151, slice 3).** On 6 December a native
+lead added three workers, saw the four-live-member refusal and ended the
+run with the remaining panes open. After the first worker's pane closed,
+its SessionEnd recorded one exit. The lead's next prompt received no exit
+notice. The evidence run stopped before product Stop.
+[Commands, hook outputs and remaining acceptance checks](evidence/swarm-detach/README.md#slice-3-native-lifecycle-6-december-2026).
+
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, and the whole suite on Linux and macOS, each in six shards, in the
 merge queue, on `main` and every night; the nightly run also builds and runs

@@ -32,3 +32,67 @@ repeated four of them. The architecture ratchet's Python suite passed 93 tests.
 Formatting, generated documentation and Clippy for all targets in both changed
 crates passed. Both frozen decision checks passed against the harness and
 vectors from `44b275dc`.
+
+## Slice 3 native lifecycle, 6 December 2026
+
+**The lead missed the exit on its next prompt.** A real Claude Code lead
+added three workers and received a refusal on its fourth add. Closing the
+first worker's pane triggered its native SessionEnd. The next lead prompt
+received empty hook stdout. The lead ended the run in that turn. The
+driver stopped at the failed briefing assertion before exercising Stop.
+
+The checkout was at `af183825` on macOS (Darwin 25.6.0 arm64), tmux 3.8,
+Claude Code 2.1.337, Haiku 5.5. The terminal journal records the debug
+binary's SHA-256. The driver created a temporary Git repository, installed
+project hooks and started a private coordinator. The lead ran its shell
+commands in pane `%1`. LangSpan ran the control view in `%0`. A wrapper on
+the installed project hooks forwarded stdin to the real binary and copied
+its stdout, stderr and exit status back to Claude. The hook journal records
+the event, session and pane without storing hook inputs.
+
+| Step | Time (UTC) | Observed result |
+| --- | --- | --- |
+| Native add and join | 14:30:20.049–14:30:25.889 | Lead SessionStart in `%1`. Events 21, 23 and 27 requested, started and joined claude-2 in `%2` in window `@0`. Its SessionStart output named its role and lead. |
+| Native live cap | 14:30:34.541–14:30:40.931 | All four members joined. The lead saw `invalid_swarm: This swarm has four live members. Wait for a member to exit before adding another.` |
+| Native pane close and next briefing | 14:30:40.980–14:30:41.956 | The driver closed `%2` with tmux. Event 77 recorded claude-2's only member exit, with reason `session_ended`. The lead's next UserPromptSubmit returned empty stdout and stderr coverage `no_briefing`. Event 83 separately recorded the pane closure. |
+| Native End | 14:30:41.517–14:30:43.987 | The lead ran End (event 85, `lead_ended`). Both pane listings show the same four pane IDs, live flags and PIDs. |
+| Native Stop | Unreached | The briefing assertion failed. The driver tore down the private server and coordinator. The last process listing documents fixture cleanup only. |
+
+[Terminal commands, pane captures and coordinator event excerpts](q8-terminal.jsonl)
+· [Hook stdout and stderr](q8-hooks.jsonl)
+
+The core queues the exit notice when it observes the closed pane. A native
+SessionEnd can record the member's exit before the pane watcher supplies
+that observation. The driver submitted the prompt as soon as it saw the
+recorded exit. Waiting for the watcher before prompting would test a
+different ordering. The earlier real-tmux detach, reattach and owner-setting
+observations above used stand-in agents. The seventeenth-member refusal
+has a deterministic core test. The real-tmux launcher test for the cap
+covers four live members. This run started four distinct Claude processes.
+[Core lifetime test](../../../crates/langspan-core/tests/swarms/add.rs)
+· [Real-tmux add tests](../../../tests/swarm_launch/add.rs)
+
+**One native attempt, zero retries.** The fourth add's prompt also logged
+`request_id_conflict` on a project hook. The lead still ran the command
+and saw the cap refusal. A SubagentStop hook reported `no_session`.
+During fixture teardown two SessionEnd hooks reported the coordinator
+unavailable and one reported the temporary root gone. The daemon also
+warned that it did not recognize an edited Codex configuration block.
+No diagnosis of that separate warning was part of this Claude run.
+
+From the repository root, the recorded invocation was:
+
+```sh
+cargo build --locked --bin langspan
+python3 -IB tests/live/claude_swarm_lifecycle.py target/debug/langspan /tmp/q8-native-01
+```
+
+Use a fresh output directory for each attempt. To close #1151, repeat the
+native case after the next-briefing defect is fixed, then retain Stop's
+before/after process and pane listings, including the surviving unrelated
+process.
+
+The focused run used `LANGSPAN_REQUIRE_TOOLS=1` on the same product tree.
+All 64 CLI, launcher, control, hook and tmux tests passed. All 27 core
+swarm and architecture tests passed, including the refusal of member 17.
+Neither invocation skipped a test. [Commands and test results](q8-focused.txt)
