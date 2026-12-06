@@ -1,0 +1,8 @@
+agy-no-id: 2 hooks, 0 before prompt entry
+line 1: {"conversationId": "577e1e33-1536-43d6-a61a-3c7659e5cf60"}; matching fields []
+line 2: {"conversationId": "577e1e33-1536-43d6-a61a-3c7659e5cf60"}; matching fields []
+SUPPLIED ID NOT SEEN; first hook carried 577e1e33-1536-43d6-a61a-3c7659e5cf60
+agy-conversation: 2 hooks, 0 before prompt entry
+line 3: {"conversationId": "cd9c4ac4-b3c4-4555-8f00-9bbee9c62b96"}; matching fields []
+line 4: {"conversationId": "cd9c4ac4-b3c4-4555-8f00-9bbee9c62b96"}; matching fields []
+SUPPLIED ID NOT SEEN; first hook carried cd9c4ac4-b3c4-4555-8f00-9bbee9c62b96
