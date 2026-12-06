@@ -839,6 +839,24 @@ class Namespaces(unittest.TestCase):
         self.assertIn("module a now depends on b, a new same-layer", failures[0])
         self.assertIn("module c now depends on b::settings, a new same-layer", failures[1])
 
+    def test_moved_module_keeps_its_own_import_permissions(self):
+        self.namespaces("namespace a application", "namespace b application",
+                        "role a::x module", "role a::y module", "allow a::x b",
+                        "allow b a", "only b a::x")
+        self.ws.write("src/a/x.rs", "use crate::b;\n")
+        self.ws.write("src/a/y.rs", "")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/a/y.rs", "use crate::{a::x, b};\n")
+        self.ws.write("src/a.rs", "use crate::b;\n")
+        failures = "\n".join(self.failures())
+        for reader, target, reason in [("a::y", "a::x", "same-layer"),
+                                       ("a::y", "b", "only-list"), ("a", "b", "only-list")]:
+            self.assertIn(f"module {reader} now depends on {target}, a new {reason}", failures)
+        self.ws.write("src/a.rs", "")
+        self.ws.write("src/a/x.rs", "")
+        self.ws.write("src/b.rs", "use crate::a::x;\n")
+        self.assertIn("module b now depends on a::x, a new same-layer", "\n".join(self.failures()))
+
     def test_time_children_cannot_import_other_capabilities(self):
         from pathlib import Path
 

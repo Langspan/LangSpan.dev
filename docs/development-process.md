@@ -564,8 +564,10 @@ numbers, each against `scripts/ratchets/baseline/<source path>.tsv`:
   `scripts/ratchets/namespaces.tsv` (the
   [module map](architecture.md#module-map)). An `allow` row may name a
   declared role as its target. That role then has its own set of allowed
-  same-layer importers, independent of its parent namespace. A module whose row says `-`
-  can state its layer with a
+  same-layer importers, independent of its parent namespace.
+  A child with the `module` role keeps its own same-layer and importer rules
+  after a move. Name its full path in `allow` and `only` rows.
+  A module whose row says `-` can state its layer with a
   `// layer: utility|infrastructure|application|interface` comment in its
   root file; edges between modules without a layer are checked for cycles
   only.

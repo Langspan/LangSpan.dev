@@ -84,7 +84,7 @@ RESTRICTED_APIS = {
         "src/cli/setup/pace.rs": "Holds a terminal animation frame for a fixed duration.",
     }),
 }
-ROLES = ("adapter", "feature")
+ROLES = ("adapter", "feature", "module")
 ROLE_MARK = re.compile(r"^//\s*role:\s*(\S*)\s*$", re.M)
 MAX_DEPTH = 3  # src/<namespace>/<sub>/<file>.rs
 FIX = (
@@ -587,17 +587,22 @@ class Workspace:
         """Why the edge a -> b is debt, or None."""
         na, nb = a.split("::")[0], b.split("::")[0]
         la, lb = self.layer(na), self.layer(nb)
+        if self.roles.get(a) == "module":
+            na = a
+        if self.roles.get(b) == "module":
+            nb = b
         if component[a] == component[b]:
             return "cycle"
         if a == "graph::index_file" and lb == "infrastructure":
             return "index format boundary (keep storage and adapter calls in the caller)"
-        if a == "hook" and nb in {"adopt", "commit", "formatter", "journal", "lines", "ownership"} and b != "ownership::worktree":
+        if a == "hook" and (nb in {"adopt", "commit", "formatter", "journal", "lines", "ownership"}
+                            or nb.startswith("ownership::")) and b != "ownership::worktree":
             return "ownership boundary (use ownership::worktree)"
         if a == "hook" and nb in {"briefing", "recent", "since", "trail"} and b != "briefing::context":
             return "briefing boundary (use briefing::context)"
-        if na == "ownership" and nb in {"formatter", "lines"} and a != "ownership::worktree":
+        if na == "ownership" and nb in {"formatter", "lines", "ownership::formatter", "ownership::lines"} and a != "ownership::worktree":
             return "ownership boundary (use ownership::worktree)"
-        if a == "formatter" and nb == "ownership" and b != "ownership::rewrite_hold":
+        if a in {"formatter", "ownership::formatter"} and nb == "ownership" and b != "ownership::rewrite_hold":
             return "ownership boundary (request the hold through ownership::rewrite_hold)"
         if na == "hook" and self.roles.get(a) == "adapter" and b not in {
             "hook", "hook_workspace", "hosts", "regions", "ids", "text", "fs",
@@ -891,12 +896,12 @@ def parse_namespaces(text, where):
             ns.layer[row[1]] = None if row[2] == "-" else row[2]
         elif row[0] == "allow" and len(row) == 3:
             ns.allow.setdefault(row[2], set()).add(row[1])
-            named.append((at, row[1]))
-            targets = role_targets if "::" in row[2] else named
-            targets.append((at, row[2]))
+            for name in row[1:]:
+                (role_targets if "::" in name else named).append((at, name))
         elif row[0] == "only" and len(row) >= 3:
             ns.only[row[1]] = set(row[2:])
-            named += [(at, n) for n in row[1:]]
+            for name in row[1:]:
+                (role_targets if "::" in name else named).append((at, name))
         elif row[0] == "role" and len(row) == 3 and row[1].count("::") == 1:
             if row[2] not in ROLES:
                 raise RatchetError(f"{at}: unknown role {row[2]!r}; use one of {', '.join(ROLES)}")
