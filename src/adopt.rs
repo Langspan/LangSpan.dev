@@ -16,15 +16,10 @@
 //! coordinator keeps those nobody adopted, and the briefing suggests
 //! `langspan adopt` once.
 
-use crate::regions::line_keys::Lines;
-use crate::{journal, protocol::Request};
+use crate::{ownership::uncommitted, protocol::Request};
 use langspan_core::{AdoptReason, Command, MAX_LEFT, Outcome};
 use serde::Serialize;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::{Path, PathBuf},
-    time::Instant,
-};
+use std::{path::Path, time::Instant};
 
 /// Distinct files whose uncommitted change `left_sessions` reads, at most:
 /// two bounded Git reads each.
@@ -169,20 +164,14 @@ fn adopt_if(
         Outcome::Error { code, message } => return Ok(Err((code, message))),
         other => return Err(format!("the coordinator answered {other:?}").into()),
     };
-    // Lines an earlier adopter never credited are still under the session
-    // it adopted: credit those as well. A live subagent's lines, and those
-    // of a subagent another session adopted, stay where they are.
     let stay: Vec<String> = live.iter().chain(&kept).cloned().collect();
-    let mut moved = BTreeSet::new();
-    for source in std::iter::once(from).chain(earlier.iter().map(String::as_str)) {
-        let paths = journal::reassign(state_dir, &PathBuf::from(&root), source, &stay, session_id)
-            .map_err(|error| {
-                format!(
-                    "the adoption is recorded, but its lines could not all be credited ({error}); run `langspan adopt {from}` again"
-                )
-            })?;
-        moved.extend(paths);
-    }
+    let sources = std::iter::once(from).chain(earlier.iter().map(String::as_str));
+    let paths = uncommitted::credit_adopted(state_dir, Path::new(&root), sources, &stay, session_id)
+        .map_err(|error| {
+            format!(
+                "the adoption is recorded, but its lines could not all be credited ({error}); run `langspan adopt {from}` again"
+            )
+        })?;
     Ok(Ok(AdoptReport {
         result: if recorded {
             "adopted"
@@ -192,7 +181,7 @@ fn adopt_if(
         session_id: adoption.session_id,
         from: adoption.from,
         reason: adoption.reason,
-        paths: moved.into_iter().collect(),
+        paths,
         live,
     }))
 }
@@ -208,43 +197,5 @@ pub(crate) fn left_sessions(
     me: &str,
     deadline: Instant,
 ) -> Vec<String> {
-    let entries = journal::entries(state_dir, root);
-    let writers = journal::writers(&entries);
-    if writers
-        .keys()
-        .all(|session| crate::ids::is_own(me, session))
-    {
-        return Vec::new();
-    }
-    let head = crate::git::output(
-        root,
-        &["rev-parse", "--verify", "-q", "HEAD"],
-        deadline,
-        256,
-    )
-    .ok()
-    .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
-    .filter(|head| !head.is_empty());
-    let mut changes: BTreeMap<&str, Option<Lines>> = BTreeMap::new();
-    let mut left: BTreeSet<String> = BTreeSet::new();
-    for (session, paths) in &writers {
-        if crate::ids::is_own(me, session) || left.len() >= MAX_LEFT {
-            continue;
-        }
-        for path in paths {
-            if !changes.contains_key(path) {
-                if changes.len() >= LEFT_PATHS || Instant::now() >= deadline {
-                    break;
-                }
-                let lines = journal::uncommitted_lines(root, path, head.as_deref(), deadline);
-                changes.insert(path, lines);
-            }
-            let changed = changes.get(path).and_then(Option::as_ref);
-            if crate::formatter::still_changed(me, session, path, &entries, changed) {
-                left.insert((*session).to_owned());
-                break;
-            }
-        }
-    }
-    left.into_iter().collect()
+    uncommitted::sessions_with_changes(state_dir, root, me, deadline, MAX_LEFT, LEFT_PATHS)
 }

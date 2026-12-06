@@ -1,5 +1,13 @@
-use crate::{ids::is_own, journal::Entry, regions::line_keys::Lines};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::{
+    ids::is_own,
+    journal::{self, Entry},
+    regions::line_keys::Lines,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Instant,
+};
 
 /// Whether `session`'s journaled writes of `path` may still be among
 /// `changed`, the file's changes from `HEAD` (`None`: not known). A line it
@@ -51,6 +59,69 @@ pub(crate) fn still_changed(
         || counts(&changed.removed)
             .into_iter()
             .any(|(key, count)| theirs.1.contains(key) && count > (-net(key)).max(0))
+}
+
+pub(crate) fn sessions_with_changes(
+    state_dir: &Path,
+    root: &Path,
+    me: &str,
+    deadline: Instant,
+    session_limit: usize,
+    path_limit: usize,
+) -> Vec<String> {
+    let entries = journal::entries(state_dir, root);
+    let writers = journal::writers(&entries);
+    if writers
+        .keys()
+        .all(|session| crate::ids::is_own(me, session))
+    {
+        return Vec::new();
+    }
+    let head = crate::git::output(
+        root,
+        &["rev-parse", "--verify", "-q", "HEAD"],
+        deadline,
+        256,
+    )
+    .ok()
+    .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
+    .filter(|head| !head.is_empty());
+    let mut changes: BTreeMap<&str, Option<Lines>> = BTreeMap::new();
+    let mut left: BTreeSet<String> = BTreeSet::new();
+    for (session, paths) in &writers {
+        if crate::ids::is_own(me, session) || left.len() >= session_limit {
+            continue;
+        }
+        for path in paths {
+            if !changes.contains_key(path) {
+                if changes.len() >= path_limit || Instant::now() >= deadline {
+                    break;
+                }
+                let lines = journal::uncommitted_lines(root, path, head.as_deref(), deadline);
+                changes.insert(path, lines);
+            }
+            let changed = changes.get(path).and_then(Option::as_ref);
+            if still_changed(me, session, path, &entries, changed) {
+                left.insert((*session).to_owned());
+                break;
+            }
+        }
+    }
+    left.into_iter().collect()
+}
+
+pub(crate) fn credit_adopted<'a>(
+    state_dir: &Path,
+    root: &Path,
+    sources: impl Iterator<Item = &'a str>,
+    stay: &[String],
+    adopter: &str,
+) -> Result<Vec<String>, crate::Error> {
+    let mut moved = BTreeSet::new();
+    for source in sources {
+        moved.extend(journal::reassign(state_dir, root, source, stay, adopter)?);
+    }
+    Ok(moved.into_iter().collect())
 }
 
 #[cfg(test)]
