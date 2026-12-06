@@ -149,6 +149,8 @@ def exercise(binary, evidence, root):
         worker_pane = worker["pane"]["pane_id"]
         tracked = descendants()
         capture(worker_pane)
+        hook_log = evidence / "hooks.jsonl"
+        first_new_hook = len(hook_log.read_text().splitlines())
         tm("kill-pane", "-t", worker_pane)
         def exits():
             return [e for e in events() if e["type"] == "swarm_member_exited" and e["member"] == worker["member"]]
@@ -159,21 +161,24 @@ def exercise(binary, evidence, root):
         capture(pane)
         assert before == panes()
         assert len(exits()) == 1
-        assert any(h["member"] == lead["name"] and h["event"] == "UserPromptSubmit" and
-                   worker["member"] + " left" in h["stdout"]
-                   for h in map(json.loads, (evidence / "hooks.jsonl").read_text().splitlines()))
+        prompts = [h for h in map(json.loads, hook_log.read_text().splitlines()[first_new_hook:])
+                   if h["member"] == lead["name"] and h["event"] == "UserPromptSubmit"]
+        assert len(prompts) == 1 and prompts[0]["stdout"].count(worker["member"] + " left") == 1
         tracked.update(descendants())
         ids = ",".join(map(str, sorted(tracked | {sentinel.pid})))
         run("ps", "-p", ids, "-o", "pid,ppid,pgid,comm")
-        run(binary, "swarm", "stop", launch["swarm_id"])
-        after = run("ps", "-p", ids, "-o", "pid=,ppid=,pgid=,comm=")
+        try:
+            run(binary, "swarm", "stop", launch["swarm_id"])
+        finally:
+            after = run("ps", "-p", ids, "-o", "pid=,ppid=,pgid=,comm=")
+            remaining = tm("list-panes", "-a", check=False)
         assert {int(row.split()[0]) for row in after.splitlines()} == {sentinel.pid}
-        assert not tm("list-panes", "-a", check=False)
+        assert not remaining
         events(True)
     finally:
         try:
             if "launch" in locals():
-                for row in panes(False).splitlines() if tm("has-session", check=False) == "" and list(sockets.glob("tmux-*/*")) else []:
+                for row in tm("list-panes", "-a", "-F", "#{pane_id}", check=False, log=False).splitlines():
                     capture(row.split()[0])
         finally:
             try:
