@@ -398,7 +398,7 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
     let helper_script = tricky_dir.join("record;args.sh");
     fs::write(
         &helper_script,
-        "#!/bin/sh\nprintf '%s|%s|%s\n' \"$1\" \"$2\" \"$3\" > argv.txt\nprintf 'LANGSPAN_SWARM=%s\\nLANGSPAN_STATE_DIR=%s\\nPATH=%s\\nLANGSPAN_EXTRA_TEST=%s\\n' \"$LANGSPAN_SWARM\" \"$LANGSPAN_STATE_DIR\" \"$PATH\" \"$LANGSPAN_EXTRA_TEST\" > env.txt.tmp && mv env.txt.tmp env.txt\nexec sleep 30\n",
+        "#!/bin/sh\nprintf '%s|%s|%s\n' \"$1\" \"$2\" \"$3\" > argv.txt.tmp && mv argv.txt.tmp argv.txt\nprintf 'LANGSPAN_SWARM=%s\\nLANGSPAN_STATE_DIR=%s\\nPATH=%s\\nLANGSPAN_EXTRA_TEST=%s\\n' \"$LANGSPAN_SWARM\" \"$LANGSPAN_STATE_DIR\" \"$PATH\" \"$LANGSPAN_EXTRA_TEST\" > env.txt.tmp && mv env.txt.tmp env.txt\nexec sleep 30\n",
     )
     .unwrap();
     fs::set_permissions(&helper_script, fs::Permissions::from_mode(0o755)).unwrap();
