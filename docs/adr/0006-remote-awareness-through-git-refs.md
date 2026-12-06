@@ -39,8 +39,9 @@ the push and fetch).
 tool for it. An agent that can run shell commands can still run the CLI, as
 the owner can; what stands between it and that command is the host's own
 permission prompt, not LangSpan. One repository publishes through one
-workspace, which covers its worktrees. `langspan remote outbox
-WORKSPACE` prints exactly what is, or would be, published. Every publication
+workspace, which covers registered worktrees with the same canonical Git
+common directory. `langspan remote outbox WORKSPACE` prints exactly what is,
+or would be, published. Every publication
 that left is an event (`remote_published`) in the local log, holding the exact
 `state.json` pushed and the time of the push; `langspan remote sent WORKSPACE
 [--limit N]` lists them, newest first. The payload is kept in the event rather
@@ -53,9 +54,11 @@ kept are listed without one.
 directory; an identifier, not a secret), the name the owner chose, a sequence
 number, and for at most 8 local sessions in this repository: host kind, the
 first 8 characters of the session ID, branch, up to 8 paths being edited and
-up to 8 recently edited. The task line (the first line of the owner's prompt)
-is included only with `--share-task on`. No file content, no digests, no
-prompt beyond that line, nothing from other repositories.
+up to 8 edited in the past 30 minutes. Recent edits include successful tool
+observations and paths reported as written through MCP. The task line (the
+first line of the owner's prompt) is included only with `--share-task on`.
+No file content, no digests, no prompt beyond that line, nothing from other
+repositories.
 
 **Authority.** None crosses machines. A teammate's publication never admits,
 denies, holds or releases anything. It appears in briefings, labeled as

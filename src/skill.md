@@ -41,10 +41,9 @@ keeps Ember still. `langspan swarm stop` closes panes.
 - Format only your files: `rustfmt FILE...` or `prettier --write FILE...`.
   Never `cargo fmt` or `prettier --write .`; `cargo fmt --check` is safe.
   Update only your own tests' golden files.
-- For landing, restarts or adoption, Claude Code has `langspan-land`,
-  `langspan-recover` and `langspan-shared-commit`. On any host, run
-  `langspan --help` for the commands. Without hooks, call
-  `langspan_check_write` before each write.
+- Claude Code has `langspan-land`, `langspan-recover`, `langspan-shared-commit` (adoption).
+  See `langspan --help`. Without hooks, call `langspan_check_write` before writing.
+  Remote outboxes include MCP `written` paths across worktrees.
 
 ## What never to do
 

@@ -39,6 +39,8 @@ pub struct State {
     /// Workspaces the owner chose to publish, by workspace ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) remote_links: BTreeMap<String, RemoteLink>,
+    #[serde(skip)]
+    pub(crate) reported_writes: BTreeMap<String, Vec<crate::TouchedPath>>,
     /// Latest publication per teammate, keyed `workspace:participant`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) remote_peers: BTreeMap<String, RemotePeer>,
@@ -420,6 +422,8 @@ impl State {
 #[serde(deny_unknown_fields)]
 pub struct SnapshotRecord {
     state: State,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    reported_writes: BTreeMap<String, Vec<crate::TouchedPath>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clock_anchor: Option<ClockAnchor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -465,6 +469,7 @@ impl SnapshotRecord {
     pub fn of(state: &State) -> Self {
         Self {
             state: state.clone(),
+            reported_writes: state.reported_writes.clone(),
             clock_anchor: state.clock_anchor,
             refusals: state.refusals.clone(),
             path_refusals: state.path_refusals.clone(),
@@ -483,6 +488,7 @@ impl SnapshotRecord {
     }
     pub fn into_state(self) -> State {
         let mut state = self.state;
+        state.reported_writes = self.reported_writes;
         state.clock_anchor = self.clock_anchor;
         state.refusals = self.refusals;
         state.path_refusals = self.path_refusals;

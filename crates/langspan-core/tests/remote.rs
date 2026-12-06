@@ -232,6 +232,57 @@ fn presence_is_never_published() {
 }
 
 #[test]
+fn reported_writes_share_the_recent_path_limit_and_expire_even_after_a_read() {
+    use langspan_core::{BRIEF_HORIZON_MS, FileState, ObservedFile, SnapshotRecord, SourceOrigin};
+    let mut state = ready(false);
+    let session = "claude-code.alice-session";
+    let files: Vec<_> = (0..9)
+        .map(|n| ObservedFile {
+            path: format!("src/{n}.rs"),
+            state: FileState::Missing,
+        })
+        .collect();
+    let report = |files, origin| Command::ObserveSource {
+        session_id: session.into(),
+        files,
+        origin,
+    };
+    ok(run(
+        &mut state,
+        "written",
+        report(files.clone(), SourceOrigin::Write),
+        10,
+    ));
+    works(&mut state, session, "src/3.rs", "private", 20);
+    ok(run(
+        &mut state,
+        "rewrite",
+        report(vec![files[8].clone()], SourceOrigin::Write),
+        30,
+    ));
+    let saved = serde_json::to_vec(&SnapshotRecord::of(&state)).unwrap();
+    let mut state = serde_json::from_slice::<SnapshotRecord>(&saved)
+        .unwrap()
+        .into_state();
+    let publication = outbox(&mut state, 30).0;
+    assert_eq!(
+        publication.work[0].recent,
+        [
+            "src/8.rs", "src/3.rs", "src/0.rs", "src/1.rs", "src/2.rs", "src/4.rs", "src/5.rs",
+            "src/6.rs",
+        ]
+    );
+    let expired = 31 + BRIEF_HORIZON_MS;
+    ok(run(
+        &mut state,
+        "read",
+        report(files, SourceOrigin::Read),
+        expired,
+    ));
+    assert!(outbox(&mut state, expired).0.work.is_empty());
+}
+
+#[test]
 fn a_publication_carries_this_repositorys_work_and_no_task_line_unless_shared() {
     let mut state = ready(false);
     works(

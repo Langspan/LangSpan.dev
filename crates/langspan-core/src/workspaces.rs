@@ -336,6 +336,7 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         state.intents.remove(session);
         state.session_liveness.remove(session);
         state.activity.remove(session);
+        state.reported_writes.remove(session);
         state.check_notices.remove(session);
         state.retracted_notices.remove(session);
         state.presence.remove(session);

@@ -404,6 +404,17 @@ pub(crate) fn wrote_since_boundary(state: &State, session_id: &str) -> bool {
         .is_some_and(|activity| activity.wrote_since_boundary)
 }
 
+pub(crate) fn editing_paths(state: &State, id: &str, now_ms: u64) -> Vec<String> {
+    state
+        .leases
+        .values()
+        .filter(|lease| lease.session_id == id && live_lease(state, lease, now_ms))
+        .flat_map(|lease| lease.paths.iter().cloned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 /// What session `id` works on: the paths its live leases hold, the files it
 /// touched within the briefing horizon (with their ages), and those with the
 /// paths of its declared intent.
@@ -412,14 +423,7 @@ pub(crate) fn work_paths(
     id: &str,
     now_ms: u64,
 ) -> (Vec<String>, Vec<RecentPath>, BTreeSet<String>) {
-    let editing: Vec<String> = state
-        .leases
-        .values()
-        .filter(|lease| lease.session_id == id && live_lease(state, lease, now_ms))
-        .flat_map(|lease| lease.paths.iter().cloned())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    let editing = editing_paths(state, id, now_ms);
     let recent: Vec<RecentPath> = state
         .activity
         .get(id)

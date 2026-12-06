@@ -5,6 +5,48 @@
 use crate::observation::ensure;
 use crate::*;
 
+impl State {
+    pub(crate) fn record_written_versions(
+        &mut self,
+        session: &str,
+        files: &[ObservedFile],
+        at_ms: u64,
+    ) {
+        let writes = self.reported_writes.entry(session.to_owned()).or_default();
+        writes.retain(|old| !files.iter().any(|file| file.path == old.path));
+        writes.splice(
+            0..0,
+            files.iter().take(BRIEF_PATHS).map(|file| TouchedPath {
+                path: file.path.clone(),
+                at_ms,
+            }),
+        );
+        writes.truncate(BRIEF_PATHS);
+    }
+
+    fn publication_paths(&self, activity: &SessionActivity, now_ms: u64) -> Vec<String> {
+        let mut writes: Vec<_> = activity
+            .touched
+            .iter()
+            .chain(
+                self.reported_writes
+                    .get(&activity.session_id)
+                    .into_iter()
+                    .flatten(),
+            )
+            .filter(|touch| now_ms.saturating_sub(touch.at_ms) <= BRIEF_HORIZON_MS)
+            .collect();
+        writes.sort_by_key(|touch| core::cmp::Reverse(touch.at_ms));
+        let mut seen = BTreeSet::new();
+        writes
+            .into_iter()
+            .filter(|touch| seen.insert(&touch.path))
+            .take(BRIEF_PATHS)
+            .map(|touch| touch.path.clone())
+            .collect()
+    }
+}
+
 /// One session's work as its owner's daemon publishes it to teammates.
 /// Paths are repository-relative. Everything here crosses a machine boundary
 /// and is validated as untrusted input on receipt.
@@ -429,6 +471,7 @@ fn live_sent<'a>(state: &'a State, workspace: &str, now_ms: u64) -> Vec<&'a Remo
 /// anchor (a log from before anchors) the times stay as they are. The old
 /// anchor is cleared: the new generation's anchor, if any, is the next event.
 pub(crate) fn apply_booted(state: &mut State) {
+    state.reported_writes.clear();
     let Some(anchor) = state.clock_anchor.take() else {
         return;
     };
@@ -787,19 +830,18 @@ fn publication(state: &State, link: &RemoteLink, now_ms: u64) -> (Publication, S
         {
             continue;
         }
-        let (mut editing, recent_paths, _) = work_paths(state, &session.session_id, now_ms);
+        let mut editing = editing_paths(state, &session.session_id, now_ms);
         editing.truncate(BRIEF_PATHS);
-        let recent: Vec<String> = recent_paths
-            .into_iter()
-            .take(BRIEF_PATHS)
-            .map(|touch| touch.path)
-            .collect();
-        let summary = state
+        let activity = state
             .activity
             .get(&session.session_id)
+            .filter(|a| a.generation == state.generation);
+        let recent = activity
+            .map(|a| state.publication_paths(a, now_ms))
+            .unwrap_or_default();
+        let summary = activity
             .filter(|a| {
                 link.share_task
-                    && a.generation == state.generation
                     && !a.ended
                     && now_ms.saturating_sub(a.last_seen_ms()) <= BRIEF_HORIZON_MS
             })

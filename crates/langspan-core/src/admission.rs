@@ -1351,6 +1351,9 @@ pub(crate) fn apply_source_observed(
         "A source observation names sorted, unique files in the current generation",
     )?;
     let show_presence = *origin == SourceOrigin::Read && presence_setting(state, session_id).shown;
+    if *origin == SourceOrigin::Write {
+        state.record_written_versions(session_id, files, *at_ms);
+    }
     let activity = activity_mut(state, session_id);
     for file in files.iter().rev() {
         activity.known.retain(|version| version.path != file.path);
