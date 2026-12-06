@@ -14,9 +14,9 @@ use rmcp::transport::{async_rw::AsyncRwTransport, stdio};
 use rmcp::{ErrorData, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde_json::json;
 
-use crate::client;
 use crate::protocol::{MAX_FRAME_BYTES, Request, Response};
 pub use crate::tool_names::{HOOKED_HOSTS, TOOL_NAMES};
+use crate::{client, process::bounded::wait_for_deadline_async};
 
 mod activity;
 mod args;
@@ -93,7 +93,7 @@ impl McpAdapter {
             if peer.is_transport_closed() {
                 return;
             }
-            tokio::time::sleep(every).await;
+            wait_for_deadline_async(tokio::time::Instant::now() + every).await;
         }
     }
 

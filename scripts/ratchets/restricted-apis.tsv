@@ -14,7 +14,6 @@ sleep	src/hook/admit.rs	1
 sleep	src/integrate.rs	1
 sleep	src/integrate/catch_up.rs	1
 sleep	src/landing.rs	3
-sleep	src/mcp.rs	1
 sleep	src/mcp/channel.rs	1
 sleep	src/mcp/subscribe.rs	1
 sleep	src/notify.rs	1
