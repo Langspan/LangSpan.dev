@@ -20,8 +20,7 @@
 //! take it. Every other outcome is `{}`.
 
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
-use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
-pub(super) use crate::hosts::port::{context, joined};
+use crate::hosts::port::{Config, LifecycleKind, Phase, Reply, context, joined};
 use crate::ids::{file_key, valid_host_id};
 use crate::input::read_event;
 use langspan_core::ToolResult;

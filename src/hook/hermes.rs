@@ -14,11 +14,9 @@
 //! other outcome prints nothing, which the host reads as no directive. It
 //! never answers `approve` or `modify` and never exits 2.
 
-use crate::hook::antigravity::{context, joined};
-use crate::hook::cursor::host_id;
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
-use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
-use crate::ids::file_key;
+use crate::hosts::port::{Config, LifecycleKind, Phase, Reply, context, joined};
+use crate::ids::{file_key, host_id};
 use crate::input::read_event;
 use crate::regions::{Edit, Replacement, patch_edits, patch_paths};
 use langspan_core::ToolResult;
@@ -129,7 +127,8 @@ fn dispatch(mut event: HostEvent, config: &Config, deadline: Instant) -> Reply {
             "missing Hermes tool-call identity; no ID generated",
         );
     };
-    let config = match hook::resolve_workspace(config, event.directory(), deadline) {
+    let config = match crate::hook_workspace::resolve_workspace(config, event.directory(), deadline)
+    {
         Ok(config) => config,
         Err(reply) => return reply,
     };
@@ -279,7 +278,8 @@ fn write(
 /// start, then every turn is a prompt. Both go into the one context field,
 /// within one briefing limit.
 fn turn(event: &HostEvent, session: &str, config: &Config, deadline: Instant) -> Reply {
-    let config = match hook::resolve_workspace(config, event.directory(), deadline) {
+    let config = match crate::hook_workspace::resolve_workspace(config, event.directory(), deadline)
+    {
         Ok(config) => config,
         Err(reply) => return reply,
     };
@@ -403,7 +403,7 @@ mod tests {
         .filter(|name| name.ends_with(".json"))
         .map(|name| fixture(&name).hook_event_name)
         .collect();
-        let registered: std::collections::BTreeSet<String> = crate::install::Vendor::Hermes
+        let registered: std::collections::BTreeSet<String> = crate::hosts::vendor::Vendor::Hermes
             .hook_events()
             .into_iter()
             .map(str::to_owned)

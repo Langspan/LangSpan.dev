@@ -15,10 +15,9 @@
 
 use crate::hook::{self, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
-use crate::ids::file_key;
-pub(super) use crate::ids::host_id;
 #[cfg(test)]
 use crate::ids::valid_host_id;
+use crate::ids::{file_key, host_id};
 use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
