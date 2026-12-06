@@ -16,7 +16,7 @@ use std::path::Path;
 use langspan_core::{COUNT_KINDS, Command, Outcome, RefusalCount};
 use serde::Serialize;
 
-use crate::{client, local_day, protocol::Request};
+use crate::{client, protocol::Request, time};
 
 /// The line every count carries until refusals are tied to outcomes (H9)
 /// and a measurement.
@@ -151,7 +151,7 @@ impl Month {
             }
             // `local_midnight_ms` falls back to UTC or another sampled
             // offset when a lookup fails; `failed` refuses that fallback.
-            starts.push(local_day::local_midnight_ms(noon, &mut ask));
+            starts.push(time::local_midnight_ms(noon, &mut ask));
         }
         if failed {
             return None;
@@ -311,7 +311,7 @@ pub fn month(text: Option<&str>, now_ms: u64) -> Result<Month, String> {
     match text {
         Some(text) => Month::parse(text),
         None => {
-            let offset = local_day::offset_at(now_ms, None).ok_or_else(|| {
+            let offset = time::offset_at(now_ms, None).ok_or_else(|| {
                 "could not read the local time zone rules (check TZ and /etc/localtime); pass --month"
                     .to_owned()
             })?;
@@ -322,7 +322,7 @@ pub fn month(text: Option<&str>, now_ms: u64) -> Result<Month, String> {
 
 /// The month's local day starts, from the system's zone rules.
 pub fn day_starts(month: Month) -> Result<Vec<u64>, String> {
-    local_day::with_offsets(None, |offset_at| month.day_starts(offset_at)).ok_or_else(|| {
+    time::with_offsets(None, |offset_at| month.day_starts(offset_at)).ok_or_else(|| {
         format!(
             "could not read the local time zone rules for every day of {} (check TZ and /etc/localtime); no count is shown from a partial month",
             month.key()
@@ -452,7 +452,7 @@ mod tests {
             Some(december.day_starts(apia).unwrap()),
             // Unix only: Windows has no zone files to read Apia's change from.
             cfg!(unix).then(|| {
-                local_day::with_offsets(Some("Pacific/Apia"), |offset_at| {
+                time::with_offsets(Some("Pacific/Apia"), |offset_at| {
                     december.day_starts(offset_at)
                 })
                 .unwrap()

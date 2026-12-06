@@ -17,8 +17,7 @@ mod ids;
 
 // time
 mod clock;
-mod local_day;
-mod zone;
+mod time;
 
 // protocol
 pub mod protocol;

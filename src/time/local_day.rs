@@ -7,7 +7,7 @@
 //! offset now differs from the offset at midnight, and applying the current
 //! one to the whole day puts midnight an hour off.
 
-use crate::zone::Zone;
+use super::zone::Zone;
 
 const DAY_MS: i64 = 86_400_000;
 const HOUR_MS: i64 = 3_600_000;

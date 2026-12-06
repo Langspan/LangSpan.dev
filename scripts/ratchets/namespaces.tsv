@@ -11,16 +11,16 @@
 namespace	text	utility
 namespace	ids	utility
 namespace	clock	utility
-namespace	local_day	utility
-namespace	zone	utility
+namespace	time	utility
+role	time::local_day	feature
+role	time::zone	feature
 namespace	protocol	utility
 namespace	regions	utility
 namespace	breaks	utility
 namespace	hosts	utility
 allow	breaks	regions
 allow	breaks	text
-allow	local_day	zone
-allow	zone	clock
+allow	time	clock
 allow	regions	ids
 
 # infrastructure

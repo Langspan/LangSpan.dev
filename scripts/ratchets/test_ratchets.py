@@ -817,15 +817,17 @@ class Namespaces(unittest.TestCase):
         namespaces = ratchets.load_namespaces(self.ws.root)
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
-        readers = ["clock", "local_day", "zone"]
+        readers = ["clock", "time/local_day", "time/zone"]
         for reader in readers:
             source = f"src/{reader}.rs"
             self.ws.write(source, "")
             baseline = policy / "baseline" / (source + ".tsv")
             if baseline.exists():
                 self.ws.write("scripts/ratchets/" + str(baseline.relative_to(policy)), baseline.read_text())
+        self.ws.write("src/time.rs", (policy.parents[1] / "src/time.rs").read_text())
         self.assertEqual(self.failures(), [])
         for reader in readers:
+            node = reader.replace("/", "::")
             owner = reader.split("/")[0]
             source = f"src/{reader}.rs"
             self.ws.write("src/today.rs", f"use crate::{owner};\n")
@@ -839,7 +841,7 @@ class Namespaces(unittest.TestCase):
             ]:
                 with self.subTest(reader=reader, target=target):
                     self.ws.write(source, f"use crate::{target};\n")
-                    self.assertIn(f"module {owner} now depends on {target}, a new {reason} edge",
+                    self.assertIn(f"module {node} now depends on {target}, a new {reason} edge",
                                   "\n".join(self.failures()))
                     self.ws.write(source, "")
 

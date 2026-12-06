@@ -136,7 +136,7 @@ src/store/retention.rs	89.5
 src/store/scan.rs	96.3
 src/test_output.rs	98.3
 src/text/redact.rs	99.2
+src/time/zone.rs	94.5
 src/today.rs	86.8
 src/user_install.rs	97.1
 src/user_install/detect.rs	97.8
-src/zone.rs	94.5

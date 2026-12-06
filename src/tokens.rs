@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::index_file::{Line as RawLine, read_line};
 pub(crate) use crate::usage::Usage;
-use crate::{Error, git, today, zone::Zone};
+use crate::{Error, git, time::Zone, today};
 
 pub const DEFAULT_DAYS: i64 = 14;
 pub const MAX_DAYS: i64 = 90;
