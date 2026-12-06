@@ -294,6 +294,13 @@ impl RecordedGroup {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn has_member_pid(self, pid: u32) -> bool {
+        Self::from_pid(pid)
+            .is_some_and(|Self(pid)| pid != self.0 && proc_group(pid) == Some((self.0, self.0)))
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn has_member_pid(self, pid: u32) -> bool {
         Self::from_pid(pid).is_some_and(|Self(pid)| {
             pid != self.0
