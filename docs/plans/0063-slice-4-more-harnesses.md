@@ -67,7 +67,7 @@ Cursor and `agy` qualify for option 2 separately. For each, retain a launch that
 
 A host that registers at its first prompt still receives the brief before the model acts, so item 6 holds. The control pane's not-joined flag (`JOIN_WAIT_MS`, 20 s) would fire for every such idle member, so it is computed per host: `joins: AtLaunch | AtFirstPrompt`. An `AtFirstPrompt` member that has not joined shows "Starts when it gets its first message", not a waiting flag.
 
-**Starting a worker that joins at its first prompt.** Such a member does nothing until someone types into its pane. The launcher passes a fixed first prompt as the harness's own initial prompt argument (`codex [PROMPT]`, `cursor-agent [prompt...]`, `agy -i PROMPT`): "You are in a LangSpan swarm. Wait for a message from the lead." The text is fixed in LangSpan's source, like the brief. It makes the session start, register and read the brief at once. Owner question (a).
+**Starting a worker that joins at its first prompt.** Such a member does nothing until someone types into its pane. The launcher passes a fixed first prompt as the harness's own initial prompt argument (`codex [PROMPT]`, `cursor-agent [prompt...]`, `agy -i PROMPT`): "You are in a LangSpan swarm. Wait for a message from the lead." The text is fixed in LangSpan's source, like the brief. It makes the session start, register and read the brief at once. The launcher passes this argument only once retained evidence shows that the host joins at its first prompt. See the decision in section 5 (a).
 
 ### 2.2 Each host's pane command
 
@@ -153,7 +153,7 @@ Slice 3's Q2 and Q3 (end states and rebinding) precede R2. Codex can proceed ind
 | R6 Codex offered | `CODEX_HOST` in `SWARM_HOSTS`, evidence under `docs/evidence/swarm-codex/`, `IMPLEMENTATION_STATUS.md` row | protocol | R3, R4, R5, Codex evidence | R7, R8 |
 | R7 `cursor-agent` offered | `CURSOR_HOST`, Cursor `stop` hook added to its install once captured, evidence under `docs/evidence/swarm-cursor-cli/` | protocol | the same, Cursor evidence | R6, R8 |
 | R8 `agy` offered | `ANTIGRAVITY_HOST`, evidence under `docs/evidence/swarm-antigravity/` | protocol | the same, `agy` evidence | R6, R7 |
-| R9 docs | threat-model rows: the per-host flags never passed, the Codex socket allowance, the fixed first prompt; usage page per host | none | R6 | – |
+| R9 docs | threat-model rows: the per-host flags never passed, the Codex socket allowance, the fixed first prompt from LangSpan's source, passed only to hosts whose retained capture shows they join at their first prompt. No user or lead text in argv. Usage page per host | none | R6 | – |
 
 Waves:
 1. R1 and the independent parts of R2. Each host follows the dependencies in the table.
@@ -198,7 +198,7 @@ Waves:
 
 ## 5. Owner questions
 
-- **(a) A fixed first prompt for hosts that join at their first prompt.** Recommended: pass "You are in a LangSpan swarm. Wait for a message from the lead." as the host's own initial prompt, so the member registers and reads the brief at once. Without it, the member stays outside the swarm until someone types into its pane.
+- **(a) A fixed first prompt for hosts that join at their first prompt.** Decided 6 December 2026: pass the fixed text from LangSpan's source ("You are in a LangSpan swarm. Wait for a message from the lead.") as the host's own startup prompt. Use it only for hosts recorded as `joins: AtFirstPrompt` on retained evidence. Codex waits for its join timing capture. Never pass user or lead text in argv.
 - **(b) The Codex socket allowance in "Your settings".** Recommended: pass one `-c` override that allows only LangSpan's socket directory, and say so on the start screen. Alternative: pass nothing, and every `langspan` call from a Codex member asks the owner.
 - **(c) Inferred permission waits.** Recommended: show them, labeled "may be asking you", for hosts with no permission hook. Alternative: show no waiting flag for those hosts and say so in the picker.
 - **(d) `agy` without an idle signal.** Recommended: offer `agy` once its evidence passes, with the lane showing last activity instead of "idle". Alternative: hold `agy` until it has an idle event.
