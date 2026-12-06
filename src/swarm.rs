@@ -577,7 +577,7 @@ mod unix {
         }
     }
 
-    pub(crate) fn open_requested(
+    pub(crate) fn refresh_panes(
         state: &Path,
         workspace_id: &str,
         swarm_id: &str,
@@ -594,6 +594,36 @@ mod unix {
             return Ok(());
         }
         let tmux = Tmux::recorded(terminal, &env.tmux);
+        if swarm
+            .members
+            .iter()
+            .any(|m| m.state == langspan_core::SwarmMemberState::Requested)
+        {
+            open_requested(state, &swarm, terminal, &tmux, &env)?;
+        }
+        for name in tmux.closed_member_panes(terminal, &swarm)? {
+            call(
+                state,
+                Command::ObserveSwarm {
+                    swarm_id: swarm_id.into(),
+                    step: SwarmStep::PaneClosed {
+                        member: name.clone(),
+                    },
+                },
+                &[swarm_id, &name, "pane-closed"],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn open_requested(
+        state: &Path,
+        swarm: &langspan_core::Swarm,
+        terminal: &langspan_core::SwarmTerminal,
+        tmux: &Tmux,
+        env: &Env,
+    ) -> Result<(), crate::Error> {
+        let swarm_id = swarm.swarm_id.as_str();
         if tmux.control_pid(terminal, swarm_id)? != Some(std::process::id()) {
             return Ok(());
         }
@@ -601,7 +631,7 @@ mod unix {
         let exe = std::env::current_exe()?;
         let settings = swarm_dir(state).join(swarm_id).join(SETTINGS_FILE);
         let launcher = MemberLauncher {
-            tmux: &tmux,
+            tmux,
             state_dir: state,
             swarm_id,
             exe: &exe,
@@ -619,7 +649,7 @@ mod unix {
                 if reservation.host != CLAUDE_CODE_HOST {
                     return Err("Choose Claude Code for the new pane.".into());
                 }
-                hooked(state, &root, &env)?;
+                hooked(state, &root, env)?;
                 let program = tmux::resolve_program("claude", env.tmux.path.as_deref())
                     .ok_or("Claude Code is missing from PATH.")?;
                 launcher.open(&terminal.control_pane, &program, reservation)?;

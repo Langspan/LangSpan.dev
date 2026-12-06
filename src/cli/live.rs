@@ -1063,7 +1063,7 @@ fn interactive(
         match updates.try_recv() {
             Ok(result) => {
                 #[cfg(unix)]
-                swarm::queue_requested(control.as_deref(), &result, &jobs)?;
+                swarm::queue_refresh(control.as_deref(), &result, &jobs)?;
                 view.update(result);
                 next = Some(Instant::now() + REFRESH);
             }

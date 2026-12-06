@@ -128,6 +128,15 @@ toward the limit of 16 members over the run.
 
 ## Restart a member
 
+Closing a member's pane returns its claimed and blocked tasks to the open
+list. The same happens when its process exits and tmux keeps the pane for
+review. Keep the control pane running so it can observe either change.
+If the lead leaves, the control pane flags **The lead has left**.
+
+The lead's next briefing reports closed panes, requests that did not open
+and waits for held edits that expired. A notice that does not fit waits
+for a later briefing.
+
 Run `/clear` in the member's Claude Code pane, or resume there after a crash.
 The first session-start hook in the same workspace rejoins with the member's
 name and role. Its tasks keep their status, reason and evidence. Use the new

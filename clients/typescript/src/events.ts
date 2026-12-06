@@ -34,13 +34,19 @@ export interface SwarmMemberExited {
   member: string;
 }
 
+export interface SwarmPaneClosed {
+  type: "swarm_pane_closed";
+  swarm_id: string;
+  member: string;
+}
+
 export interface SwarmEnded {
   type: "swarm_ended";
   swarm_id: string;
   end: SwarmEnd;
 }
 
-type SwarmEvent = SwarmMemberRequested | SwarmMemberUnstarted | SwarmMemberRebound | SwarmMemberExited | SwarmEnded;
+type SwarmEvent = SwarmMemberRequested | SwarmMemberUnstarted | SwarmMemberRebound | SwarmMemberExited | SwarmPaneClosed | SwarmEnded;
 
 export function isSwarmEvent<T extends SwarmEvent["type"]>(
   event: Event,

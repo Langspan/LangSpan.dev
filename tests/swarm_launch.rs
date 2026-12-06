@@ -19,6 +19,8 @@ mod interruption;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
 mod support;
+#[path = "swarm_launch/watcher.rs"]
+mod watcher;
 #[path = "swarm_launch/workspace.rs"]
 mod workspace;
 
@@ -222,6 +224,7 @@ send session-start "$(cat "{base}/session-start.cmd")"
 while read -r line; do
   case "$line" in
     heartbeat) echo "$$" >> "{base}/heartbeat" ;;
+    exit) exit 0 ;;
     permission) send permission "$(cat "{base}/permission.cmd")" ;;
   esac
 done

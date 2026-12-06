@@ -4,8 +4,10 @@
 use crate::*;
 
 mod add;
+mod notices;
 mod rebind;
 pub(crate) use add::expired_requests;
+pub(crate) use notices::{confirm_notices, wait_notice};
 pub(crate) use rebind::check_replaced;
 
 pub const MAX_SWARM: usize = 4;
@@ -57,6 +59,7 @@ impl SwarmTerminal {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SwarmExitReason {
+    PaneClosed,
     ServerGone,
     SessionEnded,
 }
@@ -80,6 +83,9 @@ pub struct SwarmReservation {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SwarmStep {
+    PaneClosed {
+        member: String,
+    },
     Opened {
         terminal: SwarmTerminal,
     },
@@ -167,11 +173,17 @@ pub struct Swarm {
     pub ended: Option<SwarmEnd>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ledger: Vec<LedgerTask>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_notices: Vec<(u64, String)>,
+    #[serde(default, skip_serializing_if = "crate::is_zero_u64")]
+    notice_sequence: u64,
 }
 
 /// Only the reserved roster enters a member's brief.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SwarmBrief {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<(u64, String)>,
     pub swarm_id: String,
     pub members: Vec<SwarmReservation>,
     pub lead: String,
@@ -286,6 +298,8 @@ fn reserve(
         })
         .collect();
     Ok(Swarm {
+        pending_notices: Vec::new(),
+        notice_sequence: 0,
         swarm_id: swarm_id.into(),
         workspace_id: workspace.into(),
         started,
@@ -301,7 +315,7 @@ impl Swarm {
     fn dashboard_members(&self) -> impl Iterator<Item = &SwarmMember> {
         self.members
             .iter()
-            .filter(|m| self.members.len() <= MAX_SWARM || m.live())
+            .filter(|m| self.members.len() <= MAX_SWARM || m.live() || m.departed_lead())
     }
 
     fn running(&self) -> bool {
@@ -311,6 +325,8 @@ impl Swarm {
     /// Roster responses have their own byte budget. Members read tasks through TaskList.
     fn roster(&self) -> Self {
         Self {
+            pending_notices: Vec::new(),
+            notice_sequence: 0,
             swarm_id: self.swarm_id.clone(),
             workspace_id: self.workspace_id.clone(),
             members: self.members.clone(),
@@ -370,6 +386,7 @@ fn next(state: &State, event: &Event) -> Result<Swarm, CoreError> {
         | Event::SwarmMemberJoined { swarm_id, .. }
         | Event::SwarmMemberRebound { swarm_id, .. }
         | Event::SwarmMemberExited { swarm_id, .. }
+        | Event::SwarmPaneClosed { swarm_id, .. }
         | Event::SessionWaitingObserved { swarm_id, .. }
         | Event::SwarmStopped { swarm_id } => swarm_id,
         _ => return Err(error("invalid_event", "Expected a swarm event.")),
@@ -411,7 +428,7 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
                 ));
             }
             for task in &mut swarm.ledger {
-                task.release_on_server_loss();
+                task.release("server_gone");
             }
             swarm.ended = Some(*end);
         }
@@ -426,7 +443,7 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
             add::request(swarm, state, by, host, session_id, *at, *wall_ms)?;
         }
         Event::SwarmMemberUnstarted { member, reason, .. } => {
-            add::unstarted(swarm.member(member)?, reason)?;
+            swarm.unopened(member, reason)?;
         }
         Event::SwarmMemberStarted { member, pane, .. } => {
             if pane.pid == 0 || !tmux_id(&pane.pane_id, '%') {
@@ -480,25 +497,14 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
         } => {
             rebind::transfer(swarm, state, member, pane_id, from, to)?;
         }
+        Event::SwarmPaneClosed { member, .. } => {
+            if swarm.member(member)?.state != SwarmMemberState::Exited {
+                return Err(invalid("The session must already have exited."));
+            }
+            swarm.close_pane(member)?;
+        }
         Event::SwarmMemberExited { member, reason, .. } => {
-            if *reason == Some(SwarmExitReason::ServerGone) && swarm.terminal.is_none() {
-                return Err(invalid("Server loss requires a recorded terminal."));
-            }
-            let member = swarm.member(member)?;
-            if *reason == Some(SwarmExitReason::SessionEnded)
-                && (member.state == SwarmMemberState::Exited
-                    || !state
-                        .activity
-                        .get(&member.reservation.session_id)
-                        .is_some_and(|a| a.ended))
-            {
-                return Err(invalid(
-                    "A session-ended exit requires the bound session to have ended.",
-                ));
-            }
-            member.state = SwarmMemberState::Exited;
-            member.exit_reason = *reason;
-            member.waiting = None;
+            swarm.exit_member(state, member, *reason)?
         }
         Event::SessionWaitingObserved {
             session_id,
@@ -627,6 +633,23 @@ pub(crate) fn decide_swarm(
             pane_id.as_deref(),
         )?,
         Command::ObserveSwarm { swarm_id, step } => match step {
+            SwarmStep::PaneClosed { member }
+                if state.swarms.get(swarm_id).is_some_and(|s| {
+                    s.members.iter().any(|m| {
+                        m.reservation.name == *member && m.state == SwarmMemberState::Exited
+                    })
+                }) =>
+            {
+                Event::SwarmPaneClosed {
+                    swarm_id: swarm_id.clone(),
+                    member: member.clone(),
+                }
+            }
+            SwarmStep::PaneClosed { member } => Event::SwarmMemberExited {
+                swarm_id: swarm_id.clone(),
+                member: member.clone(),
+                reason: Some(SwarmExitReason::PaneClosed),
+            },
             SwarmStep::Unstarted { member, reason } => Event::SwarmMemberUnstarted {
                 swarm_id: swarm_id.clone(),
                 member: member.clone(),
@@ -724,6 +747,11 @@ pub(crate) fn brief(state: &State, session: &Session) -> Option<SwarmBrief> {
     })?;
     let lead = swarm.members.iter().find(|m| m.reservation.lead)?;
     Some(SwarmBrief {
+        notices: if me.reservation.lead {
+            swarm.pending_notices.iter().take(8).cloned().collect()
+        } else {
+            Vec::new()
+        },
         swarm_id: swarm.swarm_id.clone(),
         members: swarm
             .members
@@ -738,7 +766,17 @@ pub(crate) fn brief(state: &State, session: &Session) -> Option<SwarmBrief> {
 }
 
 impl SwarmMember {
+    fn departed_lead(&self) -> bool {
+        self.reservation.lead && self.exit_reason == Some(SwarmExitReason::PaneClosed)
+    }
+
     fn wait(&self, state: &State, now: u64) -> Option<SwarmWait> {
+        if self.departed_lead() {
+            return Some(SwarmWait {
+                kind: WaitKind::Question,
+                since: self.pane.as_ref()?.started,
+            });
+        }
         if self.state != SwarmMemberState::Started {
             return self.waiting;
         }
@@ -809,7 +847,7 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
             // Each lane shows its own wait, the derived not-joined included.
             let mut roster = swarm.roster();
             if roster.members.len() > MAX_SWARM {
-                roster.members.retain(SwarmMember::live);
+                roster.members.retain(|m| m.live() || m.departed_lead());
             }
             let more_members = (swarm.members.len() - roster.members.len()) as u32;
             for member in &mut roster.members {

@@ -47,7 +47,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
     }
 }
 
-pub(crate) fn apply(state: &State, event: &Event) -> Result<(), CoreError> {
+pub(crate) fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
     match event {
         Event::WriteWaited {
             session_id,
@@ -56,14 +56,18 @@ pub(crate) fn apply(state: &State, event: &Event) -> Result<(), CoreError> {
             holder_session_id,
             waited_ms,
             ..
-        } => policy::validate_waited(
-            state,
-            &SessionId::from(session_id.as_str()),
-            &WorkspaceId::from(workspace_id.as_str()),
-            paths,
-            holder_session_id.as_ref(),
-            *waited_ms,
-        ),
+        } => {
+            policy::validate_waited(
+                state,
+                &SessionId::from(session_id.as_str()),
+                &WorkspaceId::from(workspace_id.as_str()),
+                paths,
+                holder_session_id.as_ref(),
+                *waited_ms,
+            )?;
+            crate::swarm::wait_notice(state, event);
+            Ok(())
+        }
         Event::UsageRecorded { model, .. } => usage::apply_usage_recorded(model.as_deref()),
         _ => Ok(()),
     }

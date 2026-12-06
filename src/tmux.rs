@@ -545,6 +545,66 @@ impl Tmux {
         Ok(())
     }
 
+    pub(crate) fn closed_member_panes(
+        &self,
+        terminal: &langspan_core::SwarmTerminal,
+        swarm: &langspan_core::Swarm,
+    ) -> Result<Vec<String>, TmuxError> {
+        // Compare the tag inside tmux so arbitrary option bytes cannot create extra rows.
+        let format = format!(
+            "#{{pane_id}} #{{pane_dead}} #{{pane_pid}} #{{window_id}} #{{==:#{{@langspan-swarm}},{}}}",
+            swarm.swarm_id
+        );
+        let output = self.output("list-panes", self.timeout, COMPLETE, |command| {
+            command.args([
+                "list-panes",
+                "-s",
+                "-t",
+                &terminal.control_pane,
+                "-F",
+                &format,
+            ]);
+        })?;
+        let mut panes = std::collections::BTreeMap::new();
+        let mut own_control = false;
+        for row in output.lines() {
+            // tmux leaves pane_pid empty after a retained pane dies.
+            let fields: Vec<_> = row.split(' ').collect();
+            let [pane, dead @ ("0" | "1"), pid, window, tagged @ ("0" | "1")] = fields.as_slice()
+            else {
+                return Err(TmuxError::InvalidOutput {
+                    command: "list-panes".into(),
+                    output,
+                });
+            };
+            if *pane == terminal.control_pane
+                && *window == terminal.window_id
+                && *dead == "0"
+                && *tagged == "1"
+                && pid.parse().ok() == Some(std::process::id())
+            {
+                own_control = true;
+            }
+            panes.insert(*pane, *dead == "1" && *tagged == "1");
+        }
+        if !own_control {
+            return Ok(Vec::new());
+        }
+        Ok(swarm
+            .members
+            .iter()
+            .filter(|m| m.exit_reason != Some(langspan_core::SwarmExitReason::PaneClosed))
+            .filter_map(|m| {
+                let pane = m.pane.as_ref()?;
+                panes
+                    .get(pane.pane_id.as_str())
+                    .copied()
+                    .unwrap_or(true)
+                    .then(|| m.reservation.name.clone())
+            })
+            .collect())
+    }
+
     pub(crate) fn control_pid(
         &self,
         terminal: &langspan_core::SwarmTerminal,

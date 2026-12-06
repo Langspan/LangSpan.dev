@@ -9,6 +9,59 @@ mod add_tests;
 #[path = "swarms/rebind.rs"]
 mod rebind;
 
+#[test]
+fn a_pane_closing_after_session_end_confirms_one_exit_and_one_placed_notice() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 0, 1);
+    for n in 1..=2 {
+        r.register(n, "w");
+        r.ok(started(n), 1, 1);
+        r.ok(attach(n), 2, 1);
+    }
+    let ended = r.send(json!({"op":"session_end","session_id":id(2)}), 3);
+    assert!(
+        ended
+            .events
+            .iter()
+            .any(|e| matches!(e, Event::SwarmMemberExited { .. }))
+    );
+    let close = json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"pane_closed","member":"claude-2"}});
+    assert!(matches!(
+        &r.send(close.clone(), 4).events[..],
+        [Event::SwarmPaneClosed { .. }]
+    ));
+    r.ok(close, 5, 0);
+    let mut deliver = brief(1);
+    deliver["deliver"] = true.into();
+    deliver["confirm"] = true.into();
+    deliver["changes_only"] = true.into();
+    let first = serde_json::to_value(r.send(deliver.clone(), 6).outcome).unwrap();
+    let notices = &first["briefing"]["swarm"]["notices"];
+    assert_eq!(notices[0][1], "claude-2 left the swarm: its pane closed.");
+    // The first delivery placed nothing. Restart the reducer from the log.
+    let mut replay = State::default();
+    for e in &r.log {
+        apply(&mut replay, e).unwrap();
+    }
+    assert_eq!(r.state, replay);
+    r.state = replay;
+    assert_eq!(
+        r.ok(brief(1), 7, 0)["briefing"]["swarm"]["notices"],
+        *notices
+    );
+    r.ok(
+        json!({"op":"confirm_told","session_id":id(1),"keys":[notices[0][0]]}),
+        8,
+        1,
+    );
+    assert!(
+        r.ok(brief(1), 9, 0)["briefing"]["swarm"]
+            .get("notices")
+            .is_none()
+    );
+}
+
 #[derive(Default)]
 struct Run {
     state: State,

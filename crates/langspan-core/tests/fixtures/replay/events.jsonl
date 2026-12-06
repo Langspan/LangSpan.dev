@@ -161,3 +161,6 @@
 {"type":"swarm_member_rebound","swarm_id":"s3","member":"claude-1","pane_id":"%3","from":"claude-code.swarm3","to":"claude-code.restart"}
 {"type":"swarm_member_requested","swarm_id":"s3","by":"claude-code.restart","host":"claude-code","session_id":"claude-code.poststart","at":{"at_ms":60416,"generation":2},"wall_ms":1795000160416}
 {"type":"swarm_member_unstarted","swarm_id":"s3","member":"claude-2","reason":"split_failed"}
+{"type":"session_ended","session_id":"claude-code.restart"}
+{"type":"swarm_member_exited","reason":"session_ended","swarm_id":"s3","member":"claude-1"}
+{"type":"swarm_pane_closed","swarm_id":"s3","member":"claude-1"}

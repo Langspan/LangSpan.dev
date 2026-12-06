@@ -38,7 +38,8 @@ pub(super) enum Pick {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Job {
     #[cfg(unix)]
-    OpenRequested {
+    RefreshPanes {
+        queued: Instant,
         swarm_id: String,
         workspace_id: Option<String>,
     },
@@ -77,6 +78,9 @@ pub(super) fn why(kind: WaitKind) -> &'static str {
 /// Narrow, the word is shorter; it is never left out.
 fn state(lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
     match (lane.wait, lane.state) {
+        (Some(WaitKind::Question), SwarmMemberState::Exited) if lane.lead => {
+            ("⚑", "The lead has left".into(), true)
+        }
         (Some(WaitKind::NotJoined), _) => ("⚑", "hasn't joined".into(), true),
         (Some(WaitKind::Idle), _) if narrow => ("◇", "idle".into(), true),
         (Some(WaitKind::Idle), _) => ("◇", "idle at its input".into(), true),
@@ -116,6 +120,9 @@ fn progress(tasks: Option<Tasks>) -> String {
 /// The flag: who waits on the owner and why, or that nobody does.
 fn flag(swarm: &SwarmLive) -> Option<String> {
     let lane = swarm.members.get(swarm.waiting?)?;
+    if lane.lead && lane.state == SwarmMemberState::Exited {
+        return Some("The lead has left".into());
+    }
     // A name past 24 characters is cut, as in its lane.
     let mut name: String = lane.name.chars().take(24).collect();
     if name.len() < lane.name.len() {
@@ -673,7 +680,7 @@ impl View {
 }
 
 #[cfg(unix)]
-pub(super) fn queue_requested(
+pub(super) fn queue_refresh(
     control: Option<&str>,
     result: &Result<super::Live, crate::Error>,
     jobs: &Jobs,
@@ -685,17 +692,12 @@ pub(super) fn queue_requested(
         return Ok(());
     }
     let workspace_id = match live.swarms.iter().find(|s| s.swarm_id == id) {
-        Some(s)
-            if s.members
-                .iter()
-                .any(|m| m.state == SwarmMemberState::Requested) =>
-        {
-            Some(s.workspace_id.clone())
-        }
+        Some(s) => Some(s.workspace_id.clone()),
         None if live.more_swarms > 0 => None,
         _ => return Ok(()),
     };
-    jobs.send(Job::OpenRequested {
+    jobs.send(Job::RefreshPanes {
+        queued: Instant::now(),
         swarm_id: id.into(),
         workspace_id,
     })?;
@@ -714,7 +716,18 @@ pub(super) fn worker(state: std::path::PathBuf) -> std::io::Result<(Jobs, Done)>
     std::thread::Builder::new()
         .name("langspan-live-swarm".into())
         .spawn(move || {
+            #[cfg(unix)]
+            let mut last_poll = None;
             while let Ok(job) = jobs.recv() {
+                #[cfg(unix)]
+                if let Job::RefreshPanes { queued, .. } = &job {
+                    if last_poll.is_some_and(|last: Instant| {
+                        queued.saturating_duration_since(last) < super::REFRESH
+                    }) {
+                        continue;
+                    }
+                    last_poll = Some(Instant::now());
+                }
                 if let Some(said) = run(&state, job)
                     && tell.send(said).is_err()
                 {
@@ -729,18 +742,19 @@ fn run(state: &std::path::Path, job: Job) -> Option<(String, Tone)> {
     let failed = |what: &str, error: crate::Error| Some((format!("{what}: {error}"), Tone::Bad));
     match job {
         #[cfg(unix)]
-        Job::OpenRequested {
+        Job::RefreshPanes {
             swarm_id,
             workspace_id,
+            ..
         } => {
             let workspace = match workspace_id {
                 Some(id) => Ok(id),
                 None => crate::cli::swarm_workspace(state).map(|w| w.workspace_id),
             };
             workspace
-                .and_then(|id| crate::swarm::open_requested(state, &id, &swarm_id))
+                .and_then(|id| crate::swarm::refresh_panes(state, &id, &swarm_id))
                 .err()
-                .and_then(|e| failed("Could not open the requested member", e))
+                .and_then(|e| failed("Could not refresh the swarm panes", e))
         }
         Job::Focus {
             swarm_id,

@@ -1128,6 +1128,11 @@ operation from a trusted writer outside the worker's sandbox.
 
 ## Starting a swarm
 
+| Pane watcher threat | Control |
+| --- | --- |
+| A slow or oversized tmux response looks like missing panes | The control pane polls its session every two seconds. It accepts a complete listing within three seconds and 4 KiB before reporting a recorded pane absent. |
+| An unrelated dead pane or a forged option value causes an exit | The watcher checks the control pane ID, window, tag and process ID. It compares member pane IDs against the listing and checks a retained pane's swarm tag before reporting its death. The watcher sends no signals. |
+
 This section covers [ADR 0063](../adr/0063-start-a-crew-from-langspan.md)
 and the [swarm launch guide](../usage/start-a-swarm.md).
 

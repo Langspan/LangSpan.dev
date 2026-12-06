@@ -90,6 +90,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("standing_decisions", None),
     ("subscriptions", None),
     ("swarm_add", None),
+    ("swarm_pane_watcher", None),
     ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("task_ledger", None),
@@ -461,6 +462,19 @@ pub fn encode_record_with(
 /// from those reshaped before it is a value (`without_outline_reads`,
 /// `without_briefing_memory`, a briefing's `inflight_partial`).
 fn earlier_shape(granted: Capabilities, value: &mut Value) {
+    if !granted.has("swarm_pane_watcher") {
+        strip(
+            value,
+            |f| f.get("exit_reason").and_then(Value::as_str) == Some("pane_closed"),
+            &["exit_reason"],
+        );
+        strip(value, |f| f.contains_key("is_lead"), &["notices"]);
+        strip(
+            value,
+            |f| f.contains_key("swarm_id") && f.contains_key("members"),
+            &["pending_notices", "notice_sequence"],
+        );
+    }
     if !granted.has("inflight_output") {
         strip(
             value,
@@ -631,13 +645,14 @@ fn event_needs(event: &Event) -> Needs {
         E::SwarmMemberRequested { .. } | E::SwarmMemberUnstarted { .. } => {
             Needs::Capability("swarm_add")
         }
+        E::SwarmPaneClosed { .. } => Needs::Capability("swarm_pane_watcher"),
+        E::SwarmMemberExited { reason, .. } => exit_needs(*reason),
         E::SwarmStarted { .. }
         | E::SwarmMemberStarted { .. }
         | E::SwarmMemberJoined { .. }
         | E::SwarmMemberRebound { .. }
         | E::SwarmOpened { .. }
         | E::SwarmEnded { .. }
-        | E::SwarmMemberExited { .. }
         | E::SwarmStopped { .. }
         | E::SessionWaitingObserved { .. } => Needs::Capability("swarms"),
         E::WakeEnabled { .. }
@@ -738,6 +753,14 @@ fn event_needs(event: &Event) -> Needs {
         | E::CheckoutChanged { .. }
         | E::HostNotInstalled { .. }
         | E::HostCleared { .. } => Needs::Version(OLDEST_PROTOCOL_VERSION),
+    }
+}
+
+fn exit_needs(reason: Option<langspan_core::SwarmExitReason>) -> Needs {
+    if reason == Some(langspan_core::SwarmExitReason::PaneClosed) {
+        Needs::Capability("swarm_pane_watcher")
+    } else {
+        Needs::Capability("swarms")
     }
 }
 
@@ -911,6 +934,10 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::TaskAdd { .. } | Command::TaskUpdate { .. } | Command::TaskList { .. } => {
             granted.has("task_ledger")
         }
+        Command::ObserveSwarm {
+            step: langspan_core::SwarmStep::PaneClosed { .. },
+            ..
+        } => granted.has("swarms") && granted.has("swarm_pane_watcher"),
         Command::SwarmAdd { .. }
         | Command::ObserveSwarm {
             step: langspan_core::SwarmStep::Unstarted { .. },

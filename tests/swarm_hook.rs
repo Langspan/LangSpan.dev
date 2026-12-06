@@ -48,6 +48,7 @@ fn roster() -> Vec<SwarmReservation> {
 
 fn brief(is_lead: bool) -> SwarmBrief {
     SwarmBrief {
+        notices: Vec::new(),
         swarm_id: SWARM.into(),
         members: roster(),
         lead: LEAD.into(),
@@ -149,6 +150,7 @@ fn a_full_swarm_brief_fits_its_room() {
         .collect();
     let lead = members[0].session_id.clone();
     let full = SwarmBrief {
+        notices: Vec::new(),
         swarm_id: SWARM.into(),
         lead: lead.clone(),
         members,

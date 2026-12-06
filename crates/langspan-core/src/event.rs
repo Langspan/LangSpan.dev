@@ -494,6 +494,11 @@ pub enum Event {
         swarm_id: String,
         member: String,
     },
+    /// A pane finally closed after its host had already reported SessionEnd.
+    SwarmPaneClosed {
+        swarm_id: String,
+        member: String,
+    },
     SwarmStopped {
         swarm_id: String,
     },

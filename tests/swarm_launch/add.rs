@@ -61,6 +61,14 @@ exec {} "$@"
         },
     );
     assert!(before.elapsed() >= Duration::from_secs(30));
+    let notice = include_str!("../golden/briefing/swarm-lead-notices.txt")
+        .trim_end()
+        .split_once("\n\n")
+        .unwrap()
+        .1;
+    let first = super::watcher::prompt(&f, &run, "unopened");
+    assert!(first.contains(notice), "{first}");
+    assert!(!super::watcher::prompt(&f, &run, "after-unopened").contains(notice));
     f.tmux_text(&["wait-for", "-S", "allow-control"]);
     let out = request("after-expiry");
     assert!(out.status.success(), "{out:?}");
@@ -121,7 +129,7 @@ fn add(
         .unwrap()
 }
 
-fn joined(f: &Fixture, count: usize) -> Swarm {
+pub(super) fn joined(f: &Fixture, count: usize) -> Swarm {
     support::wait_for(
         "all members join through SessionStart",
         Duration::from_secs(15),

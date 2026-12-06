@@ -1,6 +1,8 @@
 //! Briefing text: the core's `Briefing` and source-index answers rendered
 //! as the words a hook places in the model's context, within byte budgets.
 mod messages;
+mod placement;
+use placement::{keep_placed, none_placed};
 mod tasks;
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub(crate) use crate::text::session_label;
@@ -783,32 +785,6 @@ fn remote_message_line(view: &langspan_core::RemoteMessageView) -> String {
     line
 }
 
-/// `briefing` without the items `briefing_keys` keys: what a text that
-/// shows none of them placed.
-fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::Briefing {
-    let mut placed = briefing.clone();
-    placed.messages.clear();
-    placed.inflight.clear();
-    placed.stale_reads.clear();
-    placed.checkout_changes.clear();
-    placed.notes.clear();
-    placed.interface_changes.clear();
-    placed.peers.clear();
-    placed.remote.clear();
-    placed.reserved.clear();
-    placed.tasks.clear();
-    placed
-}
-
-/// Keep the items of `items` whose entry in `placed` is true.
-fn keep_placed<T>(items: &mut Vec<T>, placed: &[bool]) {
-    let mut index = 0;
-    items.retain(|_| {
-        index += 1;
-        placed.get(index - 1).copied().unwrap_or(false)
-    });
-}
-
 /// The peer briefing's text within `limit`, and the briefing cut to the
 /// items that text shows in full (review comment 4711375989): a line left
 /// out or cut short, a path past a cut, and presence that did not fit are
@@ -886,7 +862,7 @@ pub(crate) fn render_peers_placed(
             text.push('\n');
         }
     }
-    skipped += tasks::place(briefing, &mut placed, &mut text, footer.len() + 96, limit);
+    skipped += placement::swarm_items(briefing, &mut placed, &mut text, footer.len() + 96, limit);
     // What changed recently (roadmap C3), at a session's start only: its
     // room is set aside here, after the messages, and it is placed after
     // the peer lines. What does not fit is counted. 160 bytes stay free for
@@ -1708,7 +1684,11 @@ pub(crate) fn has_content(briefing: &langspan_core::Briefing) -> bool {
 }
 
 pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
-    !briefing.peers.is_empty()
+    briefing
+        .swarm
+        .as_ref()
+        .is_some_and(|s| !s.notices.is_empty())
+        || !briefing.peers.is_empty()
         || !briefing.stale_reads.is_empty()
         || !briefing.remote.is_empty()
         || !briefing.interface_changes.is_empty()

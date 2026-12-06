@@ -1087,6 +1087,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::SwarmOpened { .. }
         | Event::SwarmEnded { .. }
         | Event::SwarmMemberExited { .. }
+        | Event::SwarmPaneClosed { .. }
         | Event::SwarmStopped { .. }
         | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
         Event::WakeEnabled { .. }

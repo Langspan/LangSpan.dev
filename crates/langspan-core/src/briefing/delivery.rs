@@ -1,6 +1,20 @@
 //! Events for the items in a delivering briefing.
 use crate::*;
 
+pub(super) fn has_pending_items(briefing: &Briefing) -> bool {
+    briefing
+        .swarm
+        .as_ref()
+        .is_some_and(|s| !s.notices.is_empty())
+        || !briefing.messages.is_empty()
+        || !briefing.remote_messages.is_empty()
+        || !briefing.uncoordinated.is_empty()
+        || !briefing.retracted.is_empty()
+        || !briefing.checks.is_empty()
+        || !briefing.left_work.is_empty()
+        || briefing.trail.is_some()
+}
+
 pub(super) fn record_items(
     events: &mut Vec<Event>,
     briefing: &Briefing,
@@ -79,5 +93,6 @@ pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Resu
     if let Some(at_ms) = told_at_ms {
         activity.told_at_ms = *at_ms;
     }
+    crate::swarm::confirm_notices(state, session_id, told);
     Ok(())
 }

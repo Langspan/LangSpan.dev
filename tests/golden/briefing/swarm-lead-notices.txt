@@ -1,0 +1,4 @@
+claude-2's wait for src/auth/session.ts ended after <duration> without the edit.
+claude-2 left the swarm: its pane closed. Its 2 claimed tasks are open again.
+
+The agent you asked for did not open: the control pane did not open it within 30 seconds.
