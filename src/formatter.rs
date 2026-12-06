@@ -15,11 +15,9 @@
 //! naming them and saying how to scope the command to the session's own
 //! files. The same command again runs.
 
-pub(crate) use crate::ownership::uncommitted::still_changed;
 use crate::{
-    commit::is_live,
     hosts::port::{Config, REASON_LIMIT, ShellCall},
-    ids::is_own,
+    ownership::rewrite_hold::{self, Assessment},
     shell::{Formatting, Reach, Snapshot},
     text::{clean, truncate},
 };
@@ -80,66 +78,28 @@ pub(crate) fn notice(
             .iter()
             .any(|(prefixes, run)| in_reach(path, prefixes.as_deref(), run.extensions))
     };
-    // Another session's journaled write of a file that still differs from
-    // `HEAD`: perhaps its uncommitted change.
-    let entries = crate::journal::entries(&config.state_dir, &config.root);
-    let mut candidates: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for entry in &entries {
-        if !is_own(me, &entry.session_id)
-            && before.files.contains_key(&entry.path)
-            && reached(&entry.path)
-        {
-            candidates
-                .entry(entry.session_id.clone())
-                .or_default()
-                .insert(entry.path.clone());
+    let candidates = match rewrite_hold::assess(config, me, before, reached, deadline) {
+        Assessment::NoOtherWriters => {
+            return Some(Notice::quiet(
+                "no other session's uncommitted file is in its reach",
+            ));
         }
-    }
-    if candidates.is_empty() {
-        return Some(Notice::quiet(
-            "no other session's uncommitted file is in its reach",
-        ));
-    }
-    let live = match crate::commit::live_sessions(config, deadline) {
-        Ok(live) => live,
-        Err(error) => return Some(Notice::quiet(format!("no decision ({error})"))),
+        Assessment::NoLiveWriters => {
+            return Some(Notice::quiet(
+                "no live session's uncommitted file is in its reach",
+            ));
+        }
+        Assessment::Unavailable(error) => {
+            return Some(Notice::quiet(format!("no decision ({error})")));
+        }
+        Assessment::AlreadyHeld(files) => {
+            return Some(Notice::quiet(format!(
+                "{files} other session file(s) in its reach, held once already; not held again"
+            )));
+        }
+        Assessment::Hold(candidates) => candidates,
     };
-    candidates.retain(|session, _| is_live(&live, session));
-    // The journal keeps writes a commit through Git has since taken: a
-    // session is named for a file only while its lines are still among the
-    // file's changes from `HEAD` (the review of #142).
-    let mut changes = BTreeMap::new();
-    for (session, paths) in &mut candidates {
-        paths.retain(|path| {
-            let changed = changes.entry(path.clone()).or_insert_with(|| {
-                crate::journal::uncommitted_lines(
-                    &config.root,
-                    path,
-                    before.head.as_deref(),
-                    deadline,
-                )
-            });
-            still_changed(me, session, path, &entries, changed.as_ref())
-        });
-    }
-    candidates.retain(|_, paths| !paths.is_empty());
-    if candidates.is_empty() {
-        return Some(Notice::quiet(
-            "no live session's uncommitted file is in its reach",
-        ));
-    }
-    let mut fields = vec![me.to_owned()];
-    for (session, paths) in &candidates {
-        fields.extend(paths.iter().map(|path| format!("{session}\0{path}")));
-    }
-    let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
-    let fingerprint = crate::ids::wire_id("rewrite-held", &fields);
     let files: usize = candidates.values().map(BTreeSet::len).sum();
-    if crate::journal::told(&config.state_dir, me, &fingerprint) {
-        return Some(Notice::quiet(format!(
-            "{files} other session file(s) in its reach, held once already; not held again"
-        )));
-    }
     Some(Notice {
         reason: Some(text(&candidates, &runs)),
         detail: format!(
