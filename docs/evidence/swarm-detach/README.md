@@ -96,3 +96,8 @@ The focused run used `LANGSPAN_REQUIRE_TOOLS=1` on the same product tree.
 All 64 CLI, launcher, control, hook and tmux tests passed. All 27 core
 swarm and architecture tests passed, including the refusal of member 17.
 Neither invocation skipped a test. [Commands and test results](q8-focused.txt)
+
+At 14:32:49 UTC the first `python3 -I -B scripts/land-precheck.py HEAD`
+on `3bb97271` failed the Python comment ratchet (1,250 lines, cap 1,248).
+The follow-up removed the two driver comment lines. The native invocation
+and focused test results above belong to the original run.

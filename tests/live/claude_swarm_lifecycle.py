@@ -75,8 +75,6 @@ def exercise(binary, evidence, root):
         run(*cmd)
     line(journal, dict(binary=str(binary), sha256=hashlib.sha256(binary.read_bytes()).hexdigest()))
     run(binary, "hooks", "install", "claude-code", "--workspace", "demo", "--root", work, "--apply")
-    # Interpose only on the scratch project's installed commands. Forward both
-    # streams and the exit status. Never store a hook input or host environment.
     wrapper = root / "record-hook"
     wrapper.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-IB", str(Path(__file__).resolve()),
                        "--hook", str(binary), str(evidence)]) + ' "$@"\n')
