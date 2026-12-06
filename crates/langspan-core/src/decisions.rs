@@ -189,10 +189,10 @@ pub struct RecordedDecision {
     pub recorded_ms: u64,
 }
 
-#[allow(clippy::too_many_arguments, clippy::ptr_arg)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decide_decide(
     state: &State,
-    workspace_id: &String,
+    workspace_id: &crate::WorkspaceId,
     author: &Option<String>,
     text: &str,
     paths: &[String],
@@ -201,13 +201,13 @@ pub(crate) fn decide_decide(
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id)?;
+    validate_known_workspace(state, workspace_id.as_str())?;
     if let Some(author) = author {
         known_session(state, author)?;
     }
     let decision = StandingDecision {
         decision_id: request_id.into(),
-        workspace_id: workspace_id.into(),
+        workspace_id: workspace_id.as_str().into(),
         author: author.clone(),
         text: text.into(),
         paths: normalized_paths(paths)?,
@@ -232,18 +232,17 @@ pub(crate) fn decide_decide(
     })
 }
 
-#[allow(clippy::ptr_arg)]
 pub(crate) fn decide_decisions(
     state: &State,
-    workspace_id: &String,
+    workspace_id: &crate::WorkspaceId,
 ) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id)?;
+    validate_known_workspace(state, workspace_id.as_str())?;
     Ok(Decision {
         events: Vec::new(),
         outcome: Outcome::Decisions {
             decisions: state
                 .decisions
-                .get(workspace_id)
+                .get(workspace_id.as_str())
                 .cloned()
                 .unwrap_or_default(),
         },
@@ -274,11 +273,17 @@ pub(crate) fn apply_decided(
 }
 
 /// Drop decision `id`; whether one was held.
-#[allow(clippy::ptr_arg)]
-pub(crate) fn forget_decision(state: &mut State, workspace_id: &String, id: &String) -> bool {
-    state.decisions.get_mut(workspace_id).is_some_and(|held| {
-        let before = held.len();
-        held.retain(|kept| kept.decision.decision_id != *id);
-        held.len() != before
-    })
+pub(crate) fn forget_decision(
+    state: &mut State,
+    workspace_id: &crate::WorkspaceId,
+    id: &str,
+) -> bool {
+    state
+        .decisions
+        .get_mut(workspace_id.as_str())
+        .is_some_and(|held| {
+            let before = held.len();
+            held.retain(|kept| kept.decision.decision_id != id);
+            held.len() != before
+        })
 }

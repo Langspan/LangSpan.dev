@@ -311,6 +311,10 @@ pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -
     }
 }
 
+fn ws_id(id: &str) -> WorkspaceId {
+    WorkspaceId::from(id)
+}
+
 fn decide_checked(
     state: &State,
     command: &Command,
@@ -399,7 +403,7 @@ fn decide_checked(
             avoid,
         } => decisions::decide_decide(
             state,
-            workspace_id,
+            &ws_id(workspace_id),
             author,
             text,
             paths,
@@ -408,7 +412,7 @@ fn decide_checked(
             request_id,
             now_ms,
         ),
-        Command::Decisions { workspace_id } => decisions::decide_decisions(state, workspace_id),
+        Command::Decisions { workspace_id: w } => decisions::decide_decisions(state, &ws_id(w)),
         Command::Recap {
             workspace_id,
             tag,
@@ -1014,7 +1018,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             workspace_id,
             decision_id,
         } => {
-            decisions::forget_decision(state, workspace_id, decision_id);
+            decisions::forget_decision(state, &ws_id(workspace_id), decision_id);
         }
         // Read back from the log by the collision list; no state holds it.
         Event::CollisionResolved { .. } => {}

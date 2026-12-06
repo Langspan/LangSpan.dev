@@ -1118,8 +1118,15 @@ class StrIds(unittest.TestCase):
         self.ws.write("crates/core/src/lib.rs", self.SOURCE + "fn four(session_id: &str) {}\n")
         failures, _ = self.ws.check()
         self.assertEqual(len(failures), 1)
-        self.assertIn("crate core: 4 signatures with a `&str` ID parameter, baseline 3", failures[0])
+        self.assertIn("crate core: 4 signatures with a `&str` or `&String` ID parameter, baseline 3", failures[0])
         self.assertIn("crates/core/src/lib.rs 4", failures[0])
+        self.assertIn("&WorkspaceId or &SessionId", failures[0])
+
+    def test_a_ref_string_id_parameter_cannot_bypass_the_ceiling(self):
+        self.ws.write("crates/core/src/lib.rs", self.SOURCE + "fn four(workspace_id: &String) {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1)
+        self.assertIn("crate core: 4 signatures with a `&str` or `&String` ID parameter, baseline 3", failures[0])
         self.assertIn("&WorkspaceId or &SessionId", failures[0])
 
     def test_a_crate_without_a_row_is_not_measured(self):
@@ -1131,7 +1138,7 @@ class StrIds(unittest.TestCase):
         failures, improvements = self.ws.check()
         self.assertEqual(failures, [])
         self.assertEqual(len(improvements), 1)
-        self.assertIn("crate core: 1 signatures with a `&str` ID parameter, baseline 3", improvements[0])
+        self.assertIn("crate core: 1 signatures with a `&str` or `&String` ID parameter, baseline 3", improvements[0])
         self.assertIn(f"set its row in {ratchets.STR_IDS} to 1", improvements[0])
 
     def test_a_malformed_row_names_the_line(self):

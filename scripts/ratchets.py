@@ -238,7 +238,7 @@ _PUB = re.compile(
 # string literal and a `\x01` a comment (see strip's mark); rustfmt keeps a comment
 # between an operand and its `[`, so the operand is matched across one.
 _RESULT = re.compile(r"->\s*(?:\w+::)*Result\s*<")
-_STR_ID = re.compile(r"(?<!\w)(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b")
+_STR_ID = re.compile(r"(?<!\w)(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?(?:str|String)\b")
 # One run of spacing and comment, so a long comment is read once, not backtracked over;
 # `indexing` drops a run with no comment in it.
 _INDEX = re.compile(r"(\w+|[)\]?\"])([\s\x01]*)\[")
@@ -409,7 +409,7 @@ class Source:
         return count
 
     def str_ids(self):
-        """Production fn signatures with a `workspace_id: &str` or `session_id: &str` parameter."""
+        """Production fn signatures with a `&str` or `&String` workspace/session ID parameter."""
         count, s = 0, self.text
         for m in _FN.finditer(s):
             start = s.find("(", m.end())
@@ -933,7 +933,7 @@ def load_crate_rows(root, name=STRING_ERRORS):
 # Per-crate ceilings: (file, Source method, what, fix, whether a crate without a row allows none).
 CEILINGS = (
     (STRING_ERRORS, "string_errors", "`Result<_, String>` signatures", "Return a typed error instead of String", True),
-    (STR_IDS, "str_ids", "signatures with a `&str` ID parameter", "Take &WorkspaceId or &SessionId instead", False),
+    (STR_IDS, "str_ids", "signatures with a `&str` or `&String` ID parameter", "Take &WorkspaceId or &SessionId instead", bool(0)),
 )
 
 
