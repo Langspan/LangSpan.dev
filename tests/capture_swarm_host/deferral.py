@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,48 @@ def coordinator(env, repo):
 
 
 class CaptureHooks(unittest.TestCase):
+    def check_recorder_contention(self, work, env):
+        out = work / "contention"
+        out.mkdir()
+        command = [sys.executable, "-I", "-B", work / "record.py", out]
+        hooks = out / "hooks.jsonl"
+        marker = out / "recording-error.txt"
+        payloads = [{"sequence": i} for i in range(2)]
+        with contextlib.ExitStack() as children:
+            processes = []
+            with hooks.open("a") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                for payload in payloads:
+                    process = children.enter_context(subprocess.Popen(
+                        command, cwd=work, env=env, stdin=subprocess.PIPE, text=True))
+                    processes.append(process)
+                    process.stdin.write(json.dumps(payload))
+                    process.stdin.close()
+                time.sleep(0.25)
+            for process in processes:
+                self.assertEqual(process.wait(timeout=3), 0)
+        self.assertCountEqual([json.loads(row) for row in hooks.read_text().splitlines()], payloads)
+        names = (out / "hook-env-names.jsonl").read_text().splitlines()
+        self.assertEqual(len(names), 2)
+        for row in names:
+            keys = json.loads(row)
+            self.assertEqual(keys, sorted(set(keys)))
+            self.assertTrue(env.keys() <= set(keys))
+        self.assertFalse(marker.exists())
+
+        with hooks.open("a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            start = time.monotonic()
+            result = subprocess.run(command, cwd=work, env=env, input="{}", text=True,
+                                    capture_output=True, timeout=3)
+            elapsed = time.monotonic() - start
+        print(f"Held-lock recorder exited after {elapsed:.3f} s", flush=True)
+        self.assertGreaterEqual(elapsed, 2)
+        self.assertLess(elapsed, 3)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, "Could not record hook. Capture is incomplete.\n")
+        self.assertTrue(marker.is_file())
+
     def test_capture_hooks_defer_to_the_private_coordinator(self):
         for vendor in ("cursor", "antigravity"):
             with self.subTest(vendor=vendor), tempfile.TemporaryDirectory(dir="/tmp") as directory:
@@ -77,6 +120,8 @@ class CaptureHooks(unittest.TestCase):
             installed = json.loads((repo / project).read_text())[table]
             run("bash", "-c", 'source "$1"; shift; prepare_hooks "$@"', "prepare",
                 SCRIPT, vendor, project, work, out, repo, "fixture")
+            if vendor == "cursor":
+                self.check_recorder_contention(work, env)
             before = outcome("events", owner)["events"]
             for path in (home / user, repo / project):
                 entries = json.loads(path.read_text())[table][event]

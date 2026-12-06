@@ -6,7 +6,7 @@ prepare_hooks() {
     local vendor=$1 config=$2 work=$3 out=$4 repo=$5 id=$6
     langspan hooks install "$vendor" --workspace "capture-$id" --root "$repo" --apply >/dev/null
     cat > "$work/record.py" <<'PY'
-import contextlib, fcntl, json, os, sys
+import contextlib, fcntl, json, os, sys, time
 from pathlib import Path
 
 directory = Path(sys.argv[1])
@@ -16,7 +16,15 @@ try:
         event['user_email'] = None
     payload = json.dumps(event, ensure_ascii=False).replace(str(Path.home()), '~')
     with (directory / 'hooks.jsonl').open('a') as hooks:
-        fcntl.flock(hooks, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                fcntl.flock(hooks, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(max(0, min(0.05, deadline - time.monotonic())))
+        else:
+            raise TimeoutError("capture log lock")
         hooks.write(payload + '\n')
         hooks.flush()
         with (directory / 'hook-env-names.jsonl').open('a') as names:
