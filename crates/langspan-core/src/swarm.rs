@@ -611,6 +611,13 @@ fn get(
     })
 }
 
+fn wall_time(state: &State, at: Stamp) -> Option<u64> {
+    state
+        .clock_anchor
+        .filter(|a| a.generation == at.generation)
+        .map(|a| a.wall(at.at_ms))
+}
+
 pub(crate) fn decide_swarm(
     state: &State,
     command: &Command,
@@ -650,10 +657,7 @@ pub(crate) fn decide_swarm(
             host: host.clone(),
             session_id: session_id.as_str().into(),
             at,
-            wall_ms: state
-                .clock_anchor
-                .filter(|a| a.generation == at.generation)
-                .map(|a| a.wall(now_ms)),
+            wall_ms: wall_time(state, at),
         },
         Command::SwarmStart {
             swarm_id,
@@ -717,10 +721,7 @@ pub(crate) fn decide_swarm(
                     pane_id: pane_id.clone(),
                     pid: *pid,
                     started: at,
-                    started_wall_ms: state
-                        .clock_anchor
-                        .filter(|a| a.generation == at.generation)
-                        .map(|a| a.wall(now_ms)),
+                    started_wall_ms: wall_time(state, at),
                 },
             },
             SwarmStep::Exited { member } => Event::SwarmMemberExited {
