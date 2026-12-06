@@ -393,7 +393,6 @@ struct Workspace {
 /// its outcome, or `None` when the owner could not be reached. With a
 /// registration, the owner refuses the command unless the workspace still
 /// has that registration. Every run is counted in `runs` while it goes.
-#[allow(clippy::too_many_lines)]
 pub fn worker(
     sender: mpsc::SyncSender<Message>,
     messages: mpsc::Receiver<Message>,

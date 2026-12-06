@@ -52,7 +52,19 @@ LAYER_MARK = re.compile(r"^//\s*layer:\s*(\S*)\s*$", re.M)
 NAMESPACES = "scripts/ratchets/namespaces.tsv"
 STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
+ALLOWS = "scripts/ratchets/allows.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
+FORBIDDEN_ALLOWS = {
+    "clippy::unwrap_used",
+    "clippy::expect_used",
+    "clippy::panic",
+    "clippy::unreachable",
+    "clippy::unimplemented",
+}
+PANIC_ALLOW_OWNERS = {
+    "src/daemon.rs": 1,
+    "src/daemon/remote_worker.rs": 1,
+}
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
 HARD_BANS = {"sql", "git"}
 RESTRICTED_APIS = {
@@ -239,6 +251,8 @@ _PUB = re.compile(
 # between an operand and its `[`, so the operand is matched across one.
 _RESULT = re.compile(r"->\s*(?:\w+::)*Result\s*<")
 _STR_ID = re.compile(r"(?<!\w)(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b")
+_ALLOW_ATTR = re.compile(r"#!?\s*\[\s*(?:allow|expect)\s*\(([^)]*)\)\s*\]")
+_CFG_ALLOW = re.compile(r"#!?\s*\[\s*cfg_attr\s*\([^)]*,\s*(?:allow|expect)\s*\(([^)]*)\)\s*\)\s*\]")
 # One run of spacing and comment, so a long comment is read once, not backtracked over;
 # `indexing` drops a run with no comment in it.
 _INDEX = re.compile(r"(\w+|[)\]?\"])([\s\x01]*)\[")
@@ -424,6 +438,22 @@ class Source:
             if _STR_ID.search(s, start, j):
                 count += 1
         return count
+
+    def lint_allows(self):
+        """[(line, lint)] for production #[allow(...)] / #[expect(...)] attributes."""
+        out, s = [], self.text
+        for pattern in (_ALLOW_ATTR, _CFG_ALLOW):
+            for m in pattern.finditer(s):
+                line = bisect_right(self._starts, m.start())
+                for part in m.group(1).split(","):
+                    item = part.strip()
+                    if not item or item.startswith("reason"):
+                        continue
+                    out.append((line, re.sub(r"\s+", "", item)))
+        return sorted(out)
+
+    def allow_count(self):
+        return len(self.lint_allows())
 
     def count(self, metric):
         """The production number a crate-wide ratchet sums: pub, index or slice."""
@@ -934,7 +964,32 @@ def load_crate_rows(root, name=STRING_ERRORS):
 CEILINGS = (
     (STRING_ERRORS, "string_errors", "`Result<_, String>` signatures", "Return a typed error instead of String", True),
     (STR_IDS, "str_ids", "signatures with a `&str` ID parameter", "Take &WorkspaceId or &SessionId instead", False),
+    (ALLOWS, "allow_count", "lint suppressions", "Fix the lint instead of adding #[allow(...)] (group parameters into a struct, add a type alias, or accept a slice)", bool(1)),
 )
+
+
+def forbidden_allow_failures(ws):
+    failures = []
+    for path, source in sorted(ws.sources.items()):
+        panic_hits = []
+        for line, lint in source.lint_allows():
+            if lint not in FORBIDDEN_ALLOWS:
+                continue
+            if lint == "clippy::panic" and path in PANIC_ALLOW_OWNERS:
+                panic_hits.append(line)
+                continue
+            failures.append(
+                f"{path}:{line}: production code suppresses `{lint}`. "
+                "Return a typed error instead of panicking (see scripts/check.sh)."
+            )
+        allowed = PANIC_ALLOW_OWNERS.get(path, 0)
+        if len(panic_hits) > allowed:
+            sites = ", ".join(f"{path}:{line}" for line in panic_hits)
+            failures.append(
+                f"{sites}: production code suppresses `clippy::panic` {len(panic_hits)} times, "
+                f"exceeding the {allowed} test-fault switch(es). Return a typed error instead of panicking."
+            )
+    return failures
 
 
 def _ceiling(ws, allowed, name, method, what, how, all_crates):
@@ -1421,6 +1476,7 @@ def check(root):
                                 + TIGHTEN.format(path=path))
     failures += ws.layout()
     failures += restricted_failures(ws)
+    failures += forbidden_allow_failures(ws)
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)
         failures, improvements = failures + grown, improvements + shrunk

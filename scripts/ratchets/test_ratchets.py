@@ -1270,6 +1270,58 @@ class Comments(unittest.TestCase):
         self.assertEqual(self.ws.check(), ([], []))
 
 
+class LintAllows(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace(self)
+
+    def test_new_production_allow_fails_and_test_module_allows_do_not_count(self):
+        self.ws.write(
+            "src/a.rs",
+            "#[allow(clippy::too_many_arguments, clippy::type_complexity)]\n"
+            "fn a() {}\n"
+            "#[cfg(test)]\nmod tests {\n    #[allow(clippy::unwrap_used)]\n    fn t() {}\n}\n",
+        )
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("crate langspan: 2 lint suppressions, baseline 0, 2 more", failures[0])
+        self.assertIn("Fix the lint instead of adding #[allow(...)]", failures[0])
+
+    def test_inner_expect_and_cfg_attr_allow_are_counted_and_shrinking_suggests_tightening(self):
+        self.ws.write(ratchets.ALLOWS, "langspan\t3\n")
+        self.ws.write(
+            "src/a.rs",
+            "#![allow(clippy::ptr_arg)]\n"
+            "#[expect(clippy::too_many_arguments)]\n"
+            "#[cfg_attr(unix, allow(clippy::unnecessary_cast))]\n"
+            "fn a() {}\n",
+        )
+        self.assertEqual(self.ws.check(), ([], []))
+        self.ws.write("src/a.rs", "fn a() {}\n")
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1)
+        self.assertIn("0 lint suppressions, baseline 3", improvements[0])
+
+    def test_panic_lint_suppressions_are_forbidden_outside_test_fault_switches(self):
+        self.ws.write(ratchets.ALLOWS, "langspan\t5\n")
+        self.ws.write("src/a.rs", "#[allow(clippy::unwrap_used)]\nfn a() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:1: production code suppresses `clippy::unwrap_used`", failures[0])
+        self.assertIn("Return a typed error instead of panicking", failures[0])
+        self.ws.write("src/a.rs", "fn a() {}\n")
+        self.ws.write("src/daemon.rs", "#[allow(clippy::panic, reason = \"fault\")]\nfn f() {}\n")
+        self.ws.write("src/lib.rs", "mod a;\nmod b;\nmod daemon;\n")
+        self.assertEqual(self.ws.check()[0], [])
+        self.ws.write(
+            "src/daemon.rs",
+            "#[allow(clippy::panic)]\nfn f() {}\n#[allow(clippy::panic)]\nfn g() {}\n",
+        )
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("exceeding the 1 test-fault switch(es)", failures[0])
+
+
 class Interface(unittest.TestCase):
     def setUp(self):
         self.ws = Workspace(self)
