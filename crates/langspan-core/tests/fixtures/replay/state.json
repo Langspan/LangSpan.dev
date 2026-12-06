@@ -120,6 +120,7 @@
     "activity": {
       "alice": {
         "briefed": "e570324e363bbf76+0000000000000000000400000000080400200000000000",
+        "edits_observed_unadmitted": 0,
         "ended": true,
         "generation": 1,
         "known": [
@@ -171,6 +172,7 @@
         ]
       },
       "bob": {
+        "edits_observed_unadmitted": 0,
         "generation": 2,
         "known": [
           {
@@ -193,6 +195,7 @@
       },
       "codex.0198c0de-0000-7000-8000-000000000001": {
         "briefed": "2dfeca274ee17b00+0000000000000000000400000000080400200000000000",
+        "edits_observed_unadmitted": 0,
         "generation": 1,
         "last_ms": 0,
         "session_id": "codex.0198c0de-0000-7000-8000-000000000001",
@@ -211,6 +214,7 @@
       },
       "dana": {
         "briefed": "a2b75e7ee297f4da+0000000000000000000400000000080400200000000000",
+        "edits_observed_unadmitted": 0,
         "generation": 1,
         "last_ms": 0,
         "session_id": "dana",
@@ -230,6 +234,7 @@
         "alerted": [
           "iface"
         ],
+        "edits_observed_unadmitted": 0,
         "generation": 1,
         "inflight_told": [
           "d9fe8ae0e686acb5"

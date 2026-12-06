@@ -46,6 +46,7 @@
           "turn_bytes": 327,
           "turns": 7
         },
+        "edits_observed_unadmitted": 0,
         "ended": true,
         "generation": 1,
         "known": [
@@ -154,6 +155,7 @@
           "turn_bytes": 1421,
           "turns": 2
         },
+        "edits_observed_unadmitted": 0,
         "generation": 1,
         "known": [
           {

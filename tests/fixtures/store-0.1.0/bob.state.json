@@ -6,6 +6,7 @@
     "activity": {
       "codex.codex-9": {
         "briefed": "0c3b0f4f977f86c0",
+        "edits_observed_unadmitted": 0,
         "generation": 1,
         "known": [
           {

@@ -7,6 +7,7 @@
     "activity": {
       "claude-code.claude-1": {
         "briefed": "28fe31fd2735a94e",
+        "edits_observed_unadmitted": 0,
         "ended": true,
         "generation": 1,
         "known": [
@@ -75,6 +76,7 @@
       },
       "codex.codex-1": {
         "briefed": "3de87e4a3ecb8f79",
+        "edits_observed_unadmitted": 0,
         "generation": 1,
         "known": [
           {
