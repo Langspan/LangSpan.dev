@@ -1,6 +1,6 @@
 # Product positioning
 
-The public messaging contract for LangSpan, updated 2 December 2026.
+The public messaging contract for LangSpan, updated 6 December 2026.
 Use it for the website, GitHub About descriptions, READMEs, organization profile,
 and public project references. The [mission](mission.md) owns the product hypothesis.
 [Implementation status](IMPLEMENTATION_STATUS.md), the published release, and
@@ -37,11 +37,14 @@ relevant briefings into supported events, checks supported local edits,
 tracks session-attributed changes and records check evidence against an exact
 tree. People choose priorities and review the result.
 
-The proposed swarm launcher would let an owner pick a lead and the other
-agents and open each agent's own interface in a terminal pane. The agents
-would plan the work themselves. Keep this separate from claims
-about released coordination or issue dispatch until a swarm launch is
-verified and released. [Swarm launcher proposal](adr/0063-start-a-crew-from-langspan.md)
+The terminal interface lets an owner pick a lead and up to three other
+agents, then opens each agent's own interface in a `tmux` pane. Version
+0.52.0 ships the launcher for Claude Code and Codex. The lead plans and
+delegates the work; LangSpan coordinates edits, messages and the task
+ledger. See [starting a swarm](usage/start-a-swarm.md) and the retained
+[Claude Code keyboard recordings](evidence/swarm-claude-code/README.md).
+Keep this separate from issue dispatch and from unshipped additions to
+the launcher.
 
 The [technical guide](https://langspan.dev/technical.html) includes a clean
 Git merge that fails a combined check. Its briefing-assisted recovery is an
@@ -57,7 +60,7 @@ illustration, not an observed customer outcome.
 | lead | The agent you give the task to. |
 | briefing | A summary LangSpan gives an agent about relevant work in other sessions. |
 | held edit | An edit a hook stops or delays because another session holds the file. |
-| task ledger | A swarm's record of its tasks: who has each one and the evidence that it is done. Part of the proposed swarm launcher. |
+| task ledger | A swarm's record of its tasks: who has each one and the evidence for its status. |
 | landing | The process of checking the combined changes and pushing them to the target branch once they pass. |
 
 Avoid "hive mind" because each agent keeps its own harness and context. Avoid calling LangSpan an "orchestrator" because the lead orchestrates the work and LangSpan coordinates it.
@@ -95,8 +98,9 @@ symbol publication is not a released capability. See
 
 ## Claim boundaries
 
-- The coordinator, hooks, CLI, MCP and SQLite run locally. LangSpan Live is
-  a read-only dashboard. No LangSpan hosted account is required. The released
+- The coordinator, hooks, CLI, MCP, terminal interface and SQLite run locally.
+  The terminal interface starts and controls swarms; the browser dashboard
+  is read-only. No LangSpan hosted account is required. The released
   `langspan setup` command connects detected hosts, starts the coordinator
   and installs a login service where supported. The install script, the
   Homebrew tap and the npm package are published.
