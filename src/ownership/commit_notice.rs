@@ -1,5 +1,6 @@
-use super::commit::{live_in, workspace_at};
+use super::commit::workspace_at;
 use super::commit_mine::MineReport;
+use super::liveness::live_in;
 use crate::ids::is_own;
 use crate::protocol::Request;
 use langspan_core::{Command, Outcome};

@@ -290,7 +290,7 @@ pub(crate) fn detect_strict(
     prefix: &[String],
     deadline: Instant,
 ) -> Result<Vec<Revert>, crate::Error> {
-    let live = super::commit::live_in(state_dir, workspace_id, deadline)?;
+    let live = super::liveness::live_in(state_dir, workspace_id, deadline)?;
     detect_strict_with_live(state_dir, root, me, staged, &live, prefix, deadline)
 }
 
