@@ -725,14 +725,26 @@ class Namespaces(unittest.TestCase):
     def test_ownership_reads_the_journal_and_the_journal_cannot_call_commit(self):
         with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
             self.ws.write(ratchets.NAMESPACES, policy.read())
-        self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        self.ws.write("src/lib.rs", "mod ownership;\nmod journal;\nmod reformat;\n")
         self.ws.write("src/ownership.rs", "use crate::{journal::entries_for, reformat::authors};\n")
-        self.ws.write("src/journal.rs", "")
-        self.ws.write("src/reformat.rs", "")
         self.assertEqual(ratchets.Workspace(self.ws.root).debt(), {})
-        self.ws.write("src/journal.rs", "use crate::commit::is_own;\n")
+        baseline = "baseline/src/journal.rs.tsv"
+        path = os.path.join(HERE, baseline)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as source:
+                self.ws.write("scripts/ratchets/" + baseline, source.read())
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
+        self.ws.write("src/journal.rs", "use crate::commit::live_sessions;\n")
         debt = ratchets.Workspace(self.ws.root).debt()
         self.assertEqual(debt["journal"], {"ownership": "cycle"})
+        self.assertIn("module journal now depends on ownership, a new cycle edge",
+                      "\n".join(self.failures()))
 
     def test_hook_adapters_keep_their_own_dependency_edges(self):
         self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
