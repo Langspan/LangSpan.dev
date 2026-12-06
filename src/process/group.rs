@@ -287,9 +287,31 @@ impl RecordedGroup {
     }
 
     pub(crate) fn exists(self) -> io::Result<bool> {
-        match rustix::process::test_kill_process_group(self.0) {
+        self.signal_result(rustix::process::test_kill_process_group(self.0))
+    }
+
+    fn signal_result(self, result: rustix::io::Result<()>) -> io::Result<bool> {
+        match result {
             Ok(()) => Ok(true),
             Err(rustix::io::Errno::SRCH) => Ok(false),
+            #[cfg(target_os = "macos")]
+            Err(rustix::io::Errno::PERM) => {
+                let pgid = self.0.as_raw_nonzero().to_string();
+                let states =
+                    super::macos::listing("/bin/ps", &["-x", "-g", &pgid, "-o", "state="])?;
+                let exited = if states.is_empty() {
+                    rustix::process::test_kill_process_group(self.0) == Err(rustix::io::Errno::SRCH)
+                } else {
+                    states
+                        .lines()
+                        .all(|line| line.trim_start().starts_with('Z'))
+                };
+                if exited {
+                    Ok(false)
+                } else {
+                    Err(rustix::io::Errno::PERM.into())
+                }
+            }
             Err(error) => Err(error.into()),
         }
     }
@@ -345,10 +367,8 @@ impl RecordedGroup {
     }
 
     fn signal(self, signal: Signal) -> io::Result<()> {
-        match rustix::process::kill_process_group(self.0, signal) {
-            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        self.signal_result(rustix::process::kill_process_group(self.0, signal))
+            .map(|_| ())
     }
 
     pub(crate) fn terminate(self) -> io::Result<()> {
@@ -392,4 +412,32 @@ fn recorded_group_tracks_only_its_session_members_and_stops_them() {
     group.kill().unwrap();
     assert!(RecordedGroup::from_pid(0).is_none());
     assert!(RecordedGroup::from_pid(1).is_none());
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn stopping_an_unreaped_group_succeeds() {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+    use std::os::unix::process::CommandExt;
+
+    let mut child = Command::new("/usr/bin/true")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = Pid::from_child(&child);
+    waitid(
+        WaitId::Pid(pid),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    )
+    .unwrap();
+    let group = RecordedGroup(pid);
+    let terminated = group.terminate();
+    let killed = group.kill();
+    let existed = group.exists();
+    assert!(child.wait().unwrap().success());
+    terminated.unwrap();
+    killed.unwrap();
+    assert!(!existed.unwrap());
+    group.kill().unwrap();
+    assert!(!group.exists().unwrap());
 }
