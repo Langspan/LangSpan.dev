@@ -159,10 +159,19 @@ pub struct SwarmWait {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SwarmJoin {
+    pub(crate) at: Stamp,
+    pub(crate) event: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SwarmMember {
     #[serde(flatten)]
     pub reservation: SwarmReservation,
     pub state: SwarmMemberState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) joined: Option<SwarmJoin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested: Option<Stamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -315,6 +324,7 @@ fn reserve(
             unstarted_reason: None,
             exit_reason: None,
             pane: None,
+            joined: None,
             waiting: None,
         })
         .collect();
@@ -406,6 +416,7 @@ fn next(state: &State, event: &Event) -> Result<Swarm, CoreError> {
         | Event::SwarmMemberRequested { swarm_id, .. }
         | Event::SwarmMemberUnstarted { swarm_id, .. }
         | Event::SwarmMemberStarted { swarm_id, .. }
+        | Event::SwarmJoinObserved { swarm_id, .. }
         | Event::SwarmMemberJoined { swarm_id, .. }
         | Event::SwarmMemberRebound { swarm_id, .. }
         | Event::SwarmMemberExited { swarm_id, .. }
@@ -491,6 +502,16 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
                 }
             }
         }
+        Event::SwarmJoinObserved {
+            session_id,
+            host_event,
+            at,
+            ..
+        } => {
+            swarm
+                .session(state, session_id)?
+                .observe_join(state.generation, host_event, *at)?;
+        }
         Event::SwarmMemberJoined { session_id, .. } => {
             let member = swarm.session(state, session_id)?;
             if matches!(
@@ -512,6 +533,7 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
             ..
         } => {
             rebind::transfer(swarm, state, member, pane_id, from, to)?;
+            swarm.member(member)?.joined = None;
         }
         Event::SwarmPaneClosed { member, .. } => {
             if swarm.member(member)?.state != SwarmMemberState::Exited {
@@ -694,6 +716,7 @@ pub(crate) fn decide_swarm(
             session_id,
             member,
             pane_id,
+            ..
         } => rebind::attach(
             state,
             swarm_id,
@@ -770,9 +793,35 @@ pub(crate) fn decide_swarm(
         },
         _ => return Err(error("invalid_command", "Expected a swarm command.")),
     };
+    member_decision(state, command, event, at)
+}
+
+fn member_decision(
+    state: &State,
+    command: &Command,
+    event: Event,
+    at: Stamp,
+) -> Result<Decision, CoreError> {
     let mut after = next(state, &event)?;
     let changed = state.swarms.get(&after.swarm_id) != Some(&after);
     let mut events: Vec<_> = changed.then_some(event).into_iter().collect();
+    if changed
+        && let Command::SwarmAttach {
+            swarm_id,
+            session_id,
+            join_event: Some(host_event),
+            ..
+        } = command
+    {
+        let observed = Event::SwarmJoinObserved {
+            swarm_id: swarm_id.clone(),
+            session_id: session_id.as_str().into(),
+            host_event: host_event.clone(),
+            at,
+        };
+        transition(&mut after, state, &observed)?;
+        events.push(observed);
+    }
     if changed && let Some(event) = after.all_left(at) {
         transition(&mut after, state, &event)?;
         events.push(event);
@@ -860,6 +909,29 @@ pub(crate) fn brief(state: &State, session: &Session) -> Option<SwarmBrief> {
 }
 
 impl SwarmMember {
+    fn observe_join(
+        &mut self,
+        generation: u64,
+        host_event: &str,
+        at: Stamp,
+    ) -> Result<(), CoreError> {
+        if self.state != SwarmMemberState::Joined
+            || self.joined.is_some()
+            || at.generation != generation
+            || !matches!(
+                (self.reservation.host.as_str(), host_event),
+                (CLAUDE_CODE_HOST | CODEX_HOST, "SessionStart")
+            )
+        {
+            return Err(invalid("Expected the joined session's first start hook."));
+        }
+        self.joined = Some(SwarmJoin {
+            at,
+            event: host_event.into(),
+        });
+        Ok(())
+    }
+
     fn departed_lead(&self) -> bool {
         self.reservation.lead && self.exit_reason == Some(SwarmExitReason::PaneClosed)
     }
@@ -933,7 +1005,8 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
             + s.workspace_id.len()
             + s.dashboard_members()
                 .map(|m| {
-                    370 + m.unstarted_reason.as_ref().map_or(0, |r| 6 * r.len())
+                    370 + m.joined.as_ref().map_or(0, |_| 105)
+                        + m.unstarted_reason.as_ref().map_or(0, |r| 6 * r.len())
                         + m.requested.map_or(0, |_| 105)
                         + m.reservation.name.len()
                         + m.reservation.session_id.len()

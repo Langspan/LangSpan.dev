@@ -18,6 +18,9 @@ fn swarm_wait_source_requires_the_observations_capability() {
     wire["outcome"]["swarm"]["members"][0]["waiting"] = serde_json::json!({
         "kind": "idle", "since": {"at_ms": 9, "generation": 1}, "wait_source": "hooks"
     });
+    wire["outcome"]["swarm"]["members"][0]["joined"] = serde_json::json!({
+        "at":{"at_ms":5,"generation":1},"event":"SessionStart"
+    });
     let roster: Response = serde_json::from_value(wire).unwrap();
     for (name, caps) in [
         ("without", vec!["swarms".into()]),
@@ -31,6 +34,12 @@ fn swarm_wait_source_requires_the_observations_capability() {
                 .pointer("/outcome/swarm/members/0/waiting/wait_source")
                 .and_then(|v| v.as_str()),
             (name == "with").then_some("hooks")
+        );
+        assert_eq!(
+            value
+                .pointer("/outcome/swarm/members/0/joined/event")
+                .and_then(|v| v.as_str()),
+            (name == "with").then_some("SessionStart")
         );
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
             "fixtures/capabilities/swarm_observations/{name}.json"

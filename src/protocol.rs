@@ -1,6 +1,7 @@
 //! Version 10 of the local IPC contract, with named capabilities (ADR 0037).
 //! One bounded JSON line per connection.
 
+use langspan_core::Event as E;
 use langspan_core::{
     Command, ContextUse, Event, Outcome, RecordedEvent, SessionActivity, StatusRecord,
 };
@@ -490,6 +491,11 @@ pub fn encode_record_with(
 fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("swarm_observations") {
         strip(value, |f| has_all(f, &["kind", "since"]), &["wait_source"]);
+        strip(
+            value,
+            |f| has_all(f, &["state", "session_id", "host", "lead"]),
+            &["joined"],
+        );
     }
     if !granted.has("swarm_pane_watcher") {
         strip(
@@ -643,7 +649,6 @@ enum Needs {
 /// compile until it has an entry. `fixtures/event-types/` holds the types
 /// each release reads.
 fn event_needs(event: &Event) -> Needs {
-    use Event as E;
     match event {
         E::ContextAdded { .. } | E::ToldForgotten { .. } => Needs::Capability("briefing_memory"),
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
@@ -682,6 +687,7 @@ fn event_needs(event: &Event) -> Needs {
         E::SwarmEnded { end, .. } if end.reason != langspan_core::SwarmExitReason::ServerGone => {
             Needs::Capability("swarm_end")
         }
+        E::SwarmJoinObserved { .. } => Needs::Capability("swarm_observations"),
         E::SwarmPaneClosed { .. } => Needs::Capability("swarm_pane_watcher"),
         E::SwarmMemberExited { reason, .. } => exit_needs(*reason),
         E::SwarmStarted { .. }
@@ -984,6 +990,10 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
             step: langspan_core::SwarmStep::Unstarted { .. },
             ..
         } => granted.has("swarms") && granted.has("swarm_add"),
+        Command::SwarmAttach {
+            join_event: Some(_),
+            ..
+        } => granted.has("swarms") && granted.has("swarm_observations"),
         Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
@@ -1014,6 +1024,11 @@ pub fn fits(version: u16, command: &Command) -> bool {
 /// (issue #213). A hook's briefing is asked of a daemon without
 /// `confirmed_briefings` as before: told when decided (issue #531).
 pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
+    if !granted.has("swarm_observations")
+        && let Command::SwarmAttach { join_event, .. } = command
+    {
+        *join_event = None;
+    }
     if let Command::ObserveCheckoutRun {
         finished_clock_ms, ..
     } = command

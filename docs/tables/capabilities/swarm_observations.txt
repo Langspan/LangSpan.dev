@@ -1,1 +1,1 @@
-the source of a swarm member’s wait ([ADR 0063](0063-start-a-crew-from-langspan.md))
+a swarm attach’s optional `join_event`, the `swarm_join_observed` event, a member’s `joined` hook and time, and its wait’s `wait_source` ([ADR 0063](0063-start-a-crew-from-langspan.md))

@@ -477,6 +477,12 @@ pub enum Event {
         member: String,
         pane: crate::SwarmPane,
     },
+    SwarmJoinObserved {
+        swarm_id: String,
+        session_id: String,
+        host_event: String,
+        at: crate::Stamp,
+    },
     SwarmMemberJoined {
         swarm_id: String,
         session_id: String,

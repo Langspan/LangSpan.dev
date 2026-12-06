@@ -81,8 +81,14 @@ export interface SwarmWait {
   wait_source?: WaitSource;
 }
 
+export interface SwarmJoin {
+  at: Stamp;
+  event: string;
+}
+
 export type SwarmMember = SwarmReservation & {
   state: SwarmMemberState;
+  joined?: SwarmJoin;
   requested?: Stamp;
   requested_wall_ms?: U64;
   unstarted_reason?: string;

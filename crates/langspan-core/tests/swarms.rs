@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 #[path = "swarms/add.rs"]
 mod add_tests;
 
+#[path = "swarms/join_observation.rs"]
+mod join_observation;
+
 #[path = "swarms/rebind.rs"]
 mod rebind;
 
@@ -626,8 +629,8 @@ fn legacy_swarm_snapshot_and_log_agree_on_the_next_decision() {
     let old: State = serde_json::from_value(snapshot).unwrap();
     let mut replay = State::default();
     for event in r.log {
-        let mut wire = serde_json::to_value(event).unwrap();
-        wire.as_object_mut().unwrap().remove("joined");
+        let wire = serde_json::to_value(event).unwrap();
+        assert_ne!(wire["type"], "swarm_join_observed");
         apply(&mut replay, &serde_json::from_value(wire).unwrap()).unwrap();
     }
     assert_eq!(replay, old);

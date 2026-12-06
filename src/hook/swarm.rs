@@ -111,6 +111,7 @@ pub(super) fn attach<T>(
                 let member = std::env::var("LANGSPAN_SWARM_MEMBER").ok();
                 let named = member.is_some();
                 let join = Command::SwarmAttach {
+                    join_event: Some("SessionStart".into()),
                     swarm_id,
                     member,
                     pane_id: std::env::var("TMUX_PANE").ok(),

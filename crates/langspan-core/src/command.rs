@@ -465,6 +465,8 @@ pub enum Command {
         member: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        join_event: Option<String>,
     },
     SwarmStop {
         swarm_id: String,

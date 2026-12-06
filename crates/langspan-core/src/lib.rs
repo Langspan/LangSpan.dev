@@ -1081,6 +1081,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::SwarmMemberUnstarted { .. }
         | Event::SwarmStarted { .. }
         | Event::SwarmMemberStarted { .. }
+        | Event::SwarmJoinObserved { .. }
         | Event::SwarmMemberJoined { .. }
         | Event::SwarmMemberRebound { .. }
         | Event::SwarmOpened { .. }

@@ -407,6 +407,7 @@ fn a_swarm_pane_joins_at_its_start_and_reports_each_wait() {
     let f = Fixture::new(&FILES);
     f.start_swarm();
     let (_, start) = f.send("session-start", Some(SWARM));
+    assert!(f.events().iter().any(|event| matches!(event, Event::SwarmJoinObserved { session_id, host_event, .. } if session_id == LEAD && host_event == "SessionStart")));
     assert_eq!(f.joined(), 1, "the start joined the swarm");
     assert_brief_opens(context(&start));
     // A redelivered start is the same member: nothing new is recorded.
@@ -457,6 +458,7 @@ fn without_the_variable_no_hook_joins_or_reports_a_wait() {
     let attached = f.call(
         "attach",
         Command::SwarmAttach {
+            join_event: None,
             swarm_id: SWARM.into(),
             session_id: LEAD.into(),
             member: None,
@@ -614,6 +616,7 @@ fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
         f.call(
             "attach-member",
             Command::SwarmAttach {
+                join_event: None,
                 swarm_id: SWARM.into(),
                 session_id: MEMBER.into(),
                 member: None,

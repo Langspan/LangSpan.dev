@@ -60,6 +60,7 @@ export interface SwarmAttachCommand {
   swarm_id: string;
   member?: string;
   pane_id?: string;
+  join_event?: string;
 }
 
 export interface SwarmGetCommand {

@@ -130,6 +130,7 @@ pub(super) fn request(
         unstarted_reason: None,
         exit_reason: None,
         pane: None,
+        joined: None,
         waiting: None,
     });
     Ok(())

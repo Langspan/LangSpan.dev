@@ -70,7 +70,7 @@ test("every outcome is typed field by field as Outcome encodes it", () => {
 
 test("swarm lifecycle events are typed as Event records them", () => {
   const events = rustEnum(sources, /^pub enum Event \{$/)!;
-  const tags = ["swarm_member_requested", "swarm_member_unstarted", "swarm_member_rebound", "swarm_member_exited", "swarm_pane_closed", "swarm_ended"];
+  const tags = ["swarm_join_observed", "swarm_member_requested", "swarm_member_unstarted", "swarm_member_rebound", "swarm_member_exited", "swarm_pane_closed", "swarm_ended"];
   const expected = new Map(tags.map((tag) => [tag, events.variants.get(tag)!]));
   assertSameVariants("event", expected, byTag(files(src, ["events"]), "type"));
 });

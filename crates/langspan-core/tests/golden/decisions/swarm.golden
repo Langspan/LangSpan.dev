@@ -160,6 +160,16 @@
       "type": "swarm_member_joined",
       "swarm_id": "s1",
       "session_id": "claude-code.swarm1"
+    },
+    {
+      "type": "swarm_join_observed",
+      "swarm_id": "s1",
+      "session_id": "claude-code.swarm1",
+      "host_event": "SessionStart",
+      "at": {
+        "at_ms": 5,
+        "generation": 1
+      }
     }
   ],
   "outcome": {
@@ -174,6 +184,13 @@
           "session_id": "claude-code.swarm1",
           "lead": true,
           "state": "joined",
+          "joined": {
+            "at": {
+              "at_ms": 5,
+              "generation": 1
+            },
+            "event": "SessionStart"
+          },
           "pane": {
             "pane_id": "%1",
             "pid": 123,
@@ -218,6 +235,13 @@
           "session_id": "claude-code.swarm1",
           "lead": true,
           "state": "joined",
+          "joined": {
+            "at": {
+              "at_ms": 5,
+              "generation": 1
+            },
+            "event": "SessionStart"
+          },
           "pane": {
             "pane_id": "%1",
             "pid": 123,
@@ -357,6 +381,13 @@
           "session_id": "claude-code.swarm1",
           "lead": true,
           "state": "exited",
+          "joined": {
+            "at": {
+              "at_ms": 5,
+              "generation": 1
+            },
+            "event": "SessionStart"
+          },
           "pane": {
             "pane_id": "%1",
             "pid": 123,
@@ -402,6 +433,13 @@
           "session_id": "claude-code.swarm1",
           "lead": true,
           "state": "exited",
+          "joined": {
+            "at": {
+              "at_ms": 5,
+              "generation": 1
+            },
+            "event": "SessionStart"
+          },
           "pane": {
             "pane_id": "%1",
             "pid": 123,

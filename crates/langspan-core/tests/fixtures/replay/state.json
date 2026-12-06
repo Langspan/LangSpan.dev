@@ -856,6 +856,13 @@
           {
             "exit_reason": "pane_closed",
             "host": "claude-code",
+            "joined": {
+              "at": {
+                "at_ms": 60415,
+                "generation": 2
+              },
+              "event": "SessionStart"
+            },
             "lead": true,
             "name": "claude-1",
             "pane": {
