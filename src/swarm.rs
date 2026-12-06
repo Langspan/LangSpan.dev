@@ -606,6 +606,12 @@ mod unix {
             }
             runs.push(s.swarm_id);
         }
+        if dashboard.more_swarms > 0
+            && runs.len() == ended
+            && let Ok(swarm) = current_swarm(state, workspace)
+        {
+            runs.insert(0, swarm.swarm_id);
+        }
         Ok(runs)
     }
 

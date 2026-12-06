@@ -68,6 +68,68 @@ struct Run {
     log: Vec<Event>,
 }
 
+#[test]
+fn ended_run_clears_the_departed_leads_wait() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 0, 1);
+    r.ok(started(1), 1, 1);
+    r.ok(json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"pane_closed","member":"claude-1"}}), 2, 1);
+    assert_eq!(r.first(2)["kind"], "question");
+    r.ok(
+        json!({"op":"swarm_end","swarm_id":"s1","confirmed":true}),
+        3,
+        1,
+    );
+    let view = &r.dashboard(4)["swarms"][0];
+    assert!(view["waiting"].is_null());
+    assert!(view["members"][0]["waiting"].is_null());
+}
+
+#[test]
+fn ended_run_keeps_claimed_tasks_and_suppresses_exit_notices() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 3), 0, 1);
+    for n in [2, 3] {
+        r.register(n, "w");
+        r.ok(started(n), 1, 1);
+        r.ok(attach(n), 2, 1);
+    }
+    r.ok(
+        json!({"op":"task_add","session_id":id(2),"title":"Investigate"}),
+        3,
+        1,
+    );
+    r.ok(
+        json!({"op":"task_update","session_id":id(2),"task_id":"t1","action":"claim"}),
+        3,
+        1,
+    );
+    let close = |n| json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"pane_closed","member":format!("claude-{n}")}});
+    r.ok(close(3), 4, 1);
+    assert_eq!(r.dashboard(4)["swarms"][0]["notice_count"], 1);
+    r.ok(
+        json!({"op":"swarm_end","swarm_id":"s1","confirmed":true}),
+        5,
+        1,
+    );
+    let end = r.send(json!({"op":"session_end","session_id":id(2)}), 6);
+    r.ok(close(2), 7, 1);
+    let snapshot = serde_json::to_value(langspan_core::SnapshotRecord::of(&r.state)).unwrap();
+    let swarm = &snapshot["state"]["swarms"]["s1"];
+    assert_eq!(swarm["ledger"][0]["state"], "claimed");
+    assert_eq!(swarm["pending_notices"].as_array().unwrap().len(), 1);
+    assert!(end.events.iter().any(|e| matches!(
+        e,
+        Event::SwarmMemberExited {
+            notify_lead: false,
+            ..
+        }
+    )));
+    assert!(r.dashboard(7)["swarms"][0]["notice_count"].is_null());
+}
+
 impl Run {
     fn send(&mut self, command: Value, now: u64) -> Decision {
         let command: Command = serde_json::from_value(command).unwrap();

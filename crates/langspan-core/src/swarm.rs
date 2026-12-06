@@ -794,7 +794,7 @@ pub(crate) fn session_exit(state: &State, session: &Session, now: u64) -> Vec<Ev
             .find(|m| m.live() && m.reservation.session_id == session.session_id)
         {
             events.push(Event::SwarmMemberExited {
-                notify_lead: !member.reservation.lead,
+                notify_lead: swarm.running() && !member.reservation.lead,
                 reason: Some(SwarmExitReason::SessionEnded),
                 swarm_id: swarm.swarm_id.clone(),
                 member: member.reservation.name.clone(),
@@ -845,14 +845,14 @@ impl SwarmMember {
     }
 
     fn wait(&self, state: &State, now: u64, running: bool) -> Option<SwarmWait> {
+        if !running {
+            return None;
+        }
         if self.departed_lead() {
             return Some(SwarmWait {
                 kind: WaitKind::Question,
                 since: self.pane.as_ref()?.started,
             });
-        }
-        if !running {
-            return None;
         }
         if self.state != SwarmMemberState::Started {
             return self.waiting;
@@ -951,7 +951,11 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                 member.waiting = member.wait(state, now, swarm.running());
             }
             SwarmView {
-                notice_count: swarm.pending_notices.len() as u32,
+                notice_count: if swarm.running() {
+                    swarm.pending_notices.len() as u32
+                } else {
+                    0
+                },
                 swarm: roster,
                 more_members,
                 waiting,

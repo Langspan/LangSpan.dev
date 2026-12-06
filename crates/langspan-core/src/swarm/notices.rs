@@ -49,7 +49,7 @@ impl Swarm {
         member.state = SwarmMemberState::Exited;
         member.exit_reason = reason;
         member.waiting = None;
-        if notify_lead {
+        if notify_lead && self.running() {
             let key = self.notice(format!("{name} left the swarm: its session ended."));
             self.session_exit_notices.insert(name.into(), key);
         }
@@ -87,6 +87,9 @@ impl Swarm {
         member.exit_reason = Some(crate::SwarmExitReason::PaneClosed);
         member.waiting = None;
         let owner = member.reservation.session_id.clone();
+        if !self.running() {
+            return Ok(());
+        }
         let mut released = 0;
         for task in &mut self.ledger {
             if task.owner.as_deref() == Some(&owner) && task.release("owner left the swarm") {

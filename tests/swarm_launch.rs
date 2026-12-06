@@ -888,6 +888,47 @@ fn stop_finds_a_running_swarm_omitted_from_the_dashboard() {
     let fixture = Fixture::new();
     fixture.install_hooks();
     let launched = fixture.start(&[], &fixture.env()).unwrap();
+    omit_from_dashboard(&fixture, &launched.swarm_id);
+    let stopped = swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env()).unwrap();
+    assert_eq!(stopped.swarm_id, launched.swarm_id);
+    assert_eq!(stopped.killed.len(), 2);
+    assert!(!fixture.pane_exists(&launched.members[0].pane_id));
+}
+
+#[test]
+fn attach_finds_a_running_swarm_omitted_from_the_dashboard() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture.install_hooks();
+    let owner = fixture.tmux_text(&[
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-ds",
+        "owner",
+        "-P",
+        "-F",
+        "#{pane_id} #{socket_path},#{pid},0",
+        "sleep 90",
+    ]);
+    let (pane, socket) = owner.trim().split_once(' ').unwrap();
+    let mut env = fixture.env();
+    env.tmux.tmux = Some(socket.into());
+    env.tmux.tmux_pane = Some(pane.into());
+    let launched = fixture.start(&[], &env).unwrap();
+    omit_from_dashboard(&fixture, &launched.swarm_id);
+    let out = fixture.attach_cli().output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8(out.stdout).unwrap().contains("attach -t"));
+}
+
+fn omit_from_dashboard(fixture: &Fixture, swarm_id: &str) {
     for i in 0..5 {
         let id = format!("earlier-{i}");
         let root = fixture.base.join(&id);
@@ -926,12 +967,8 @@ fn stop_finds_a_running_swarm_omitted_from_the_dashboard() {
         dashboard
             .swarms
             .iter()
-            .all(|view| view.swarm.swarm_id != launched.swarm_id)
+            .all(|view| view.swarm.swarm_id != swarm_id)
     );
-    let stopped = swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env()).unwrap();
-    assert_eq!(stopped.swarm_id, launched.swarm_id);
-    assert_eq!(stopped.killed.len(), 2);
-    assert!(!fixture.pane_exists(&launched.members[0].pane_id));
 }
 
 impl Fixture {
