@@ -6,4 +6,3 @@ sleep	crates/langspan-windows/src/pipe_client.rs	1
 sleep	src/integrate.rs	1
 sleep	src/integrate/catch_up.rs	1
 sleep	src/landing.rs	3
-sleep	src/refactor/recipe.rs	1
