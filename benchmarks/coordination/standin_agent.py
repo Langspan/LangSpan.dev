@@ -142,7 +142,7 @@ def kill_group(process):
 
 def run_hook(command, payload, cwd):
     """Run one hook in a process group of its own, for up to HOOK_SECONDS.
-    Returns its stdout and exit code, or ("", None) when it was ended.
+    Returns stdout, stderr and exit code, with no code when it was ended.
     Every process left in the hook's group when it returns is ended too
     (see kill_group), so a background child the hook started cannot act
     after the call."""
@@ -157,12 +157,12 @@ def run_hook(command, payload, cwd):
         if PENDING:
             stop_on_signal(PENDING[0], None)
     try:
-        stdout, _ = process.communicate(payload, timeout=HOOK_SECONDS)
-        return stdout, process.returncode
+        stdout, stderr = process.communicate(payload, timeout=HOOK_SECONDS)
+        return stdout, stderr, process.returncode
     except subprocess.TimeoutExpired:
         kill_group(process)
-        process.communicate()
-        return "", None
+        stdout, stderr = process.communicate()
+        return stdout, stderr + "\nhook exceeded %d s" % HOOK_SECONDS, None
     finally:
         # The leader is reaped, but its group ID is not reused while any
         # member of the group is alive, so this reaches only the hook's own.
@@ -196,6 +196,7 @@ class Session:
         self.cwd = cwd or os.getcwd()
         self.session_id = str(uuid.uuid4())
         self.calls = 0
+        self.admission_deadline = None
         self.refusals = []
         self.context = []
         # Hooks that took longer than their host timeout.
@@ -209,10 +210,11 @@ class Session:
         if tool is not None:
             payload.update(tool_name=tool, tool_input=tool_input, tool_use_id=tool_use_id)
         denied, self.reason = False, None
+        self.admission_coverage, self.admission_detail = None, "no matching hook"
         for command, timeout in hook_commands(self.settings, event, tool):
             self.calls += 1
             started = time.monotonic()
-            stdout, code = run_hook(command, json.dumps(payload), self.cwd)
+            stdout, stderr, code = run_hook(command, json.dumps(payload), self.cwd)
             elapsed = time.monotonic() - started
             late = elapsed > timeout
             self.late_hooks += late
@@ -228,9 +230,25 @@ class Session:
             if decision == "deny" and isinstance(reason, str):
                 self.reason = reason
             denied |= decision == "deny" or code == 2
+            coverage, detail = "timeout" if code is None else "unknown", stderr.strip() or "hook exited %s without an admission report" % code
+            for line in stderr.splitlines():
+                try:
+                    reply = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(reply, dict) and reply.get("event") == "langspan_hook":
+                    coverage, detail = reply.get("coverage", "unknown"), reply.get("detail") or detail
+            if self.admission_coverage in (None, "admitted"):
+                self.admission_coverage, self.admission_detail = coverage or "unknown", detail
+                if code is None:
+                    self.admission_coverage, self.admission_detail = "timeout", stderr.strip()
+                elif code != 0 and coverage == "admitted":
+                    self.admission_coverage = "unknown"
             self.log.write(json.dumps({"event": event, "tool": tool, "tool_use_id": tool_use_id,
-                                       "exit_code": code, "decision": decision, "stdout": stdout[:4000],
+                                       "session_id": self.session_id, "coverage": coverage, "detail": detail,
+                                       "exit_code": code, "decision": decision, "stdout": stdout[:4000], "stderr": stderr,
                                        "elapsed_ms": round(elapsed * 1000, 1), "late": late}) + "\n")
+            self.log.flush()
         return denied
 
     def refused(self, tool, tool_input, tool_use_id):
@@ -243,6 +261,23 @@ class Session:
     def read(self, path):
         self.fire("PostToolUse", "Read", {"file_path": str(path.resolve())}, "read-" + uuid.uuid4().hex)
 
+    def edit_refused(self, tool, tool_input, call):
+        """Replay a fail-open pre-hook with identical input before applying its edit."""
+        while True:
+            denied = self.fire("PreToolUse", tool, tool_input, call)
+            if denied or self.admission_deadline is None or self.admission_coverage == "admitted":
+                return denied
+            remaining = self.admission_deadline - time.monotonic()
+            retry = self.admission_coverage in ("unknown", "unavailable", "timeout") and remaining > POLL_SECONDS
+            self.log.write(json.dumps({"event": "wait", "phase": "admission", "tool_use_id": call,
+                                       "session_id": self.session_id, "detail": self.admission_detail,
+                                       "outcome": "retry" if retry else "failed"}) + "\n")
+            self.log.flush()
+            if not retry:
+                raise RuntimeError("session %s missed admission for %s: %s" %
+                                   (self.session_id, tool_input["file_path"], self.admission_detail))
+            time.sleep(POLL_SECONDS)
+
     def edit(self, path, tool, tool_input, apply):
         """Make one edit through the hooks, printing its call and result as
         Claude Code's stream-json does: a refused call's result is an error."""
@@ -250,7 +285,7 @@ class Session:
             call = "edit-" + uuid.uuid4().hex
             print(json.dumps({"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "id": call, "name": tool, "input": tool_input}]}}), flush=True)
-            denied = self.fire("PreToolUse", tool, tool_input, call)
+            denied = self.edit_refused(tool, tool_input, call)
             if not denied:
                 apply()
             print(json.dumps({"type": "user", "message": {"content": [
@@ -631,6 +666,8 @@ def main(argv):
     with open(log_path, "a", encoding="utf-8") as log:
         session = Session(settings, log)
         session.session_id = session_id
+        if plan.get("arm") == "langspan":
+            session.admission_deadline = deadline
         broadcast_arm = plan.get("arm") == interface_arms.BROADCAST
         sharing = bool(settings) and not broadcast_arm and shutil.which("langspan") is not None
         start_session(session, prompt, sharing, deadline)
