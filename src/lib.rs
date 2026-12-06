@@ -137,7 +137,6 @@ pub mod task_skills;
 // Compatibility aliases: old paths kept until importers are repointed.
 pub use briefing::recent;
 pub use briefing::since;
-use briefing::trail;
 use fs::file_state;
 use fs::input;
 use fs::local;

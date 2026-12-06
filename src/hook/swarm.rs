@@ -127,7 +127,7 @@ pub(super) fn attach<T>(
                     })
                     .is_ok()
             });
-    (joined, if joined { render::SWARM_BRIEF_ROOM } else { 0 })
+    (joined, if joined { context::SWARM_BRIEF_ROOM } else { 0 })
 }
 
 /// The start context: the session's own ID line, then a joined member's
@@ -146,7 +146,7 @@ pub(crate) fn open(
     let brief = in_swarm
         .then(roster)
         .flatten()
-        .map(|swarm| render::render_swarm_brief(&swarm, &ids.session_id, &config.workspace_id));
+        .map(|swarm| context::render_swarm_brief(&swarm, &ids.session_id, &config.workspace_id));
     let told = brief.is_some();
     let context = super::lifecycle::joined(brief, context);
     let briefed = context.is_some();

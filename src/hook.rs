@@ -40,11 +40,11 @@ mod tool_call;
 mod usage;
 mod wip_limit;
 mod workspace;
-pub use crate::briefing::BRIEFING_LIMIT;
-use crate::briefing::preview::fits_whole;
+use crate::briefing::context;
+pub use crate::briefing::context::BRIEFING_LIMIT;
+use crate::briefing::context::fits_whole;
 #[cfg(test)]
-use crate::briefing::preview::shows_all_inflight;
-use crate::briefing::render;
+use crate::briefing::context::shows_all_inflight;
 use crate::file_state::{file_content, file_state};
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
@@ -56,6 +56,23 @@ use crate::ownership::worktree::located_files;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
 use admit::{BREAK_FILES, add_alert};
+#[cfg(test)]
+use context::interface_change_text;
+pub use context::{
+    BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing,
+    render_swarm_brief,
+};
+#[cfg(test)]
+use context::{
+    CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
+    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, definitions_text,
+    has_peer_content, inflight_line, render_checks, render_comparison, render_peers_placed,
+};
+use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
+use context::{compose_context_placed, reply_context_bytes};
+pub(crate) use context::{
+    interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
+};
 pub(crate) use deny::*;
 pub(crate) use git_trouble::{ShellResult, execute_shell};
 pub use lifecycle::*;
@@ -69,23 +86,6 @@ pub use prompt::{
 };
 pub(crate) use push_route::PUSH_ROUTED;
 pub use reads::*;
-#[cfg(test)]
-use render::interface_change_text;
-pub use render::{
-    BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing,
-    render_swarm_brief,
-};
-#[cfg(test)]
-use render::{
-    CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
-    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, definitions_text,
-    has_peer_content, inflight_line, render_checks, render_comparison, render_peers_placed,
-};
-use render::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
-use render::{compose_context_placed, reply_context_bytes};
-pub(crate) use render::{
-    interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
-};
 use shell_hooks::shell_looked_at;
 pub use shell_hooks::{SHELL_TOOL, shell_operation};
 pub use tool_call::*;

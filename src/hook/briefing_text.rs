@@ -584,7 +584,7 @@ fn presence_uncoordinated_changes_and_the_recent_section_all_count_and_show() {
         .find(r#"looking at "src/auth.rs";"#)
         .unwrap_or_else(|| panic!("{text}"));
     let section = text
-        .find(crate::recent::HEADING)
+        .find(context::RECENT_HEADING)
         .unwrap_or_else(|| panic!("{text}"));
     assert!(peer_line < section, "{text}");
     assert!(text.contains("src/store.rs"), "{text}");
@@ -629,7 +629,7 @@ fn left_work_and_the_recent_section_both_count_and_show() {
         .find("Session claude-code.alice ended and left uncommitted work in this checkout")
         .unwrap_or_else(|| panic!("{text}"));
     let section = text
-        .find(crate::recent::HEADING)
+        .find(context::RECENT_HEADING)
         .unwrap_or_else(|| panic!("{text}"));
     assert!(told < section, "{text}");
     assert!(text.contains("Fix the upload handler"), "{text}");

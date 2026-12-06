@@ -327,7 +327,7 @@ fn lifecycle(
             // with the end, marked partial.
             let now = Instant::now();
             let until = now + deadline.saturating_duration_since(now) / 2;
-            let trail = crate::trail::facts(
+            let trail = context::trail_facts(
                 &config.state_dir,
                 &config.root,
                 &ids.session_id,
@@ -613,7 +613,7 @@ fn since_section(
     room: usize,
     note: &mut String,
 ) -> Option<String> {
-    let after_ms = match crate::since::away_after_ms() {
+    let after_ms = match context::away_after_ms() {
         Ok(after_ms) => after_ms,
         Err(message) => {
             note.push_str(&format!("; since-away section left out: {message}"));
@@ -644,7 +644,7 @@ fn since_section(
             return None;
         }
     };
-    crate::briefing::context::away_section(&since, workspace_id, room, note)
+    context::away_section(&since, workspace_id, room, note)
 }
 
 /// The LangSpan host identity an event belongs to, and the parent's
@@ -1014,7 +1014,7 @@ impl Session<'_> {
         if let Some(recent) = briefing.recent.as_mut() {
             let share = (Instant::now() + self.config.budget / 4).min(self.deadline);
             if let Err(reason) =
-                crate::recent::confirm_left(&self.config.state_dir, session_id, recent, share)
+                context::confirm_left(&self.config.state_dir, session_id, recent, share)
             {
                 briefing.recent = None;
                 note.push_str(&format!("; recent changes left out: {reason}"));
