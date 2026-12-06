@@ -103,7 +103,7 @@ impl Session<'_> {
                 WaitEnd::NotWaited => {}
                 WaitEnd::Decided(reply) => return self.keep_refusal(ids, reply),
                 WaitEnd::Released(wait) => {
-                    admitted = admit(crate::wait::admission_id(&ids.admit));
+                    admitted = admit(crate::ids::admission_id(&ids.admit));
                     waited = Some(wait);
                 }
             }
@@ -414,7 +414,7 @@ impl Session<'_> {
         changed: Vec<langspan_core::ObservedFile>,
     ) {
         if let Err(failure) = self.call(
-            crate::wait::record_id(&ids.admit),
+            crate::ids::record_id(&ids.admit),
             Command::RecordWait {
                 session_id: ids.session_id.clone(),
                 paths: keys.to_vec(),

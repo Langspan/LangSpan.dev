@@ -67,8 +67,8 @@ impl Store {
                    OR (request_id = ?2
                        AND json_extract(command_json, '$.result') != 'refused_conflict'))",
                 params![
-                    crate::wait::admission_id(&first),
-                    crate::wait::record_id(&first)
+                    crate::ids::admission_id(&first),
+                    crate::ids::record_id(&first)
                 ],
                 |found| found.get(0),
             )?;
