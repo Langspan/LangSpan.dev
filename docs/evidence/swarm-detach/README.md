@@ -101,3 +101,8 @@ At 14:32:49 UTC the first `python3 -I -B scripts/land-precheck.py HEAD`
 on `3bb97271` failed the Python comment ratchet (1,250 lines, cap 1,248).
 The follow-up removed the two driver comment lines. The native invocation
 and focused test results above belong to the original run.
+
+The second precheck on `17678b20` passed the comment ratchet and reported
+92 content-check hits in the captures. The retained copies write the
+absolute home directory as `~`, following the [Claude Code wake evidence
+convention](../wake-claude-code/README.md#what-ran).

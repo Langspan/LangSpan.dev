@@ -73,7 +73,7 @@ info: experimental features enabled: wrapper-scripts
 exit 0
 2026-12-06 14:31:50.528092+00:00 cargo nextest run --locked -p langspan-core --test swarms --test architecture
 info: experimental features enabled: wrapper-scripts
-   Compiling langspan-core v0.52.0 (/Users/jonlange/claude-remote/lsd/feat-1151/crates/langspan-core)
+   Compiling langspan-core v0.52.0 (~/claude-remote/lsd/feat-1151/crates/langspan-core)
     Finished `test` profile [unoptimized + debuginfo] target(s) in 6.03s
 ────────────
  Nextest run ID bed0c593-060b-41a4-931f-a91ab210e669 with nextest profile: default
