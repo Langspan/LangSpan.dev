@@ -26,7 +26,7 @@ use std::{
 pub const ENV: &str = "LANGSPAN_AUTOSTART";
 /// The coordinator's log in the state directory, shared with the login
 /// service.
-pub const LOG: &str = "daemon.log";
+pub use crate::client::LOG;
 const LOCK: &str = "autostart.lock";
 /// How long after one start no caller starts another.
 pub const RETRY_AFTER_MS: u64 = 30_000;
@@ -419,10 +419,7 @@ pub fn prepare_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
     local::private_directory(state_dir)
 }
 
-/// The coordinator's log for `state_dir`.
-pub fn log_path(state_dir: &Path) -> PathBuf {
-    state_dir.join(LOG)
-}
+pub use crate::client::log_path;
 
 #[cfg(test)]
 mod tests {

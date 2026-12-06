@@ -1,6 +1,9 @@
 //! The hosts LangSpan installs hooks for, by name, and the shell quoting
 //! their installed commands use.
 
+/// What a refused Gemini CLI install says.
+pub const GEMINI_REMOVED: &str = "Gemini CLI support was removed: Google replaced Gemini CLI with the Antigravity CLI, which LangSpan supports as `antigravity`. `langspan uninstall --hosts gemini-cli --apply` and `langspan hooks remove gemini-cli --root DIR --apply` remove an earlier install. Nothing was changed";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vendor {
     ClaudeCode,

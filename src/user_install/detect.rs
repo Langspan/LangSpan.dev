@@ -314,7 +314,7 @@ pub(crate) fn lacks_project_install(vendor: Vendor, roots: &[PathBuf], state: &P
     proposed(vendor)
         && !roots
             .iter()
-            .any(|root| super::install_at(vendor, state, root).is_some())
+            .any(|root| install::install_at(vendor, state, root).is_some())
 }
 
 /// One daemon check: the hosts to hold as not installed, and why any host

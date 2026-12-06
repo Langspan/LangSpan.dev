@@ -10,6 +10,8 @@
 //! entry named `langspan` belongs to the user: install refuses rather than
 //! replace it, and uninstall leaves it alone.
 
+pub mod detect;
+
 use crate::vendor::Vendor;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
