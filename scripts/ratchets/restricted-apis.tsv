@@ -2,7 +2,6 @@ process	src/integrate.rs	1
 process	src/landing/follow.rs	1
 process	src/landing/quarantine.rs	1
 process	src/landing/submission.rs	1
-sleep	crates/langspan-windows/src/pipe_client.rs	1
 sleep	src/integrate.rs	1
 sleep	src/integrate/catch_up.rs	1
 sleep	src/landing.rs	3

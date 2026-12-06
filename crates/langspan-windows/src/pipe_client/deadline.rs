@@ -4,6 +4,14 @@ use std::{
 };
 use windows_sys::Win32::System::Threading::INFINITE;
 
+/// Wait between retries while every pipe instance is busy during an async open.
+const BUSY_RETRY: Duration = Duration::from_millis(20);
+
+pub(super) async fn wait_for_busy_pipe(deadline: Instant) -> io::Result<()> {
+    tokio::time::sleep(remaining(deadline)?.min(BUSY_RETRY)).await;
+    Ok(())
+}
+
 pub(super) fn timed_out() -> io::Error {
     io::Error::new(
         io::ErrorKind::TimedOut,

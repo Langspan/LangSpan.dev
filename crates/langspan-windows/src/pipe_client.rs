@@ -14,7 +14,7 @@ use std::{
     io::{self, Read, Write},
     os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
     ptr,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
@@ -41,9 +41,6 @@ mod deadline;
 
 use crate::{owner_only::wide, token::UserSid};
 use deadline::{remaining, remaining_ms, timed_out};
-
-/// Wait between retries while every pipe instance is busy during an async open.
-const BUSY_RETRY: Duration = Duration::from_millis(20);
 
 /// A connection to the coordinator. Each read and write stops at the
 /// deadline given to [`connect_pipe`], with an error of kind
@@ -118,14 +115,14 @@ pub fn connect_pipe(name: &str, deadline: Instant) -> io::Result<PipeStream> {
 /// isn't known to belong to the current user.
 pub async fn connect_pipe_async(name: &str, deadline: Instant) -> io::Result<NamedPipeClient> {
     let client = loop {
-        let left = remaining(deadline)?;
+        remaining(deadline)?;
         match ClientOptions::new()
             .security_qos_flags(SECURITY_IDENTIFICATION)
             .open(name)
         {
             Ok(client) => break client,
             Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
-                tokio::time::sleep(left.min(BUSY_RETRY)).await;
+                deadline::wait_for_busy_pipe(deadline).await?;
             }
             Err(error) if error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) => {
                 return Err(not_found(name));
