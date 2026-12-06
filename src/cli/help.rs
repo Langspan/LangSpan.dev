@@ -272,8 +272,11 @@ Usage: langspan --help
                                  prompt from the template (.langspan/dispatch.md).
                                  Off by default: "dispatch": true in config.json.
                                  --dry-run says what one pass would start
-  dispatch status                Whether dispatch is on, its loop, and the agents it
-                                 started that still run
+  dispatch status                Show the loop, running agents, parked issues and transient retries
+  dispatch record-failure ISSUE ATTEMPT deterministic|transient
+       --check FILE --definition BLOB --tree TREE --cause TEXT
+                                 Record the cause and inputs of a failed attempt
+  dispatch retry ISSUE           Release a parked attempt in this checkout
   dispatch worker-commit enable --branch BRANCH [--root DIR]
                                  Turn on the owner-only worker-commit policy for one
                                  canonical worktree root and exact local branch

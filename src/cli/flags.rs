@@ -235,6 +235,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| before.starts_with(&["dispatch", "record-failure"]),
+        values: &["--check", "--definition", "--tree", "--cause"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| before == ["dispatch", "run"],
         switches: &["--once", "--dry-run"],
         values: &[

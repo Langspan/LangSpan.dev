@@ -166,7 +166,7 @@ impl Host {
                 cursor_env(command, setup)?;
             }
         }
-        Ok(())
+        report_environment(command, setup, pick)
     }
 
     pub(super) fn ready(self, setup: &Setup) -> Result<(), Error> {
@@ -354,6 +354,14 @@ fn git_metadata_dirs(root: &Path) -> Result<Vec<String>, Error> {
     Ok(dirs)
 }
 
+fn report_environment(command: &mut Command, setup: &Setup, pick: &Pick) -> Result<(), Error> {
+    command
+        .env("LANGSPAN_STATE_DIR", std::path::absolute(&setup.state_dir)?)
+        .env("LANGSPAN_DISPATCH_ISSUE", pick.issue.to_string())
+        .env("LANGSPAN_DISPATCH_ATTEMPT", pick.attempt.to_string());
+    Ok(())
+}
+
 pub(super) fn configure_native_worker(
     command: &mut Command,
     setup: &Setup,
@@ -378,7 +386,7 @@ pub(super) fn configure_native_worker(
         .args(["--strict-config", "--model", &pick.model, "-c"])
         .arg(format!("model_reasoning_effort={:?}", pick.effort))
         .args(["app-server", "--listen", "stdio://"]);
-    Ok(())
+    report_environment(command, setup, pick)
 }
 
 fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Error> {

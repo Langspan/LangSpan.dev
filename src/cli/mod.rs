@@ -4,6 +4,7 @@
 //! driver) keep the argument dispatch and help text.
 
 pub mod conformance;
+mod dispatch_attempts;
 pub mod doctor;
 pub(crate) mod ember;
 #[cfg(unix)]
@@ -15,6 +16,7 @@ pub mod replay;
 mod review;
 pub mod setup;
 
+pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
 
 use crate::hook::{self, Config};
