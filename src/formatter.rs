@@ -16,8 +16,9 @@
 //! files. The same command again runs.
 
 use crate::{
-    commit::{is_live, is_own},
+    commit::is_live,
     hook::{Config, REASON_LIMIT, ShellCall},
+    ids::is_own,
     journal::{Entry, Lines},
     shell::{Formatting, Reach, Snapshot},
     text::{clean, truncate},

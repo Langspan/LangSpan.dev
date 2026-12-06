@@ -13,12 +13,7 @@
 //! cannot say which sessions are live gives no notice.
 
 use super::{Reply, add_alert, deny::written_text};
-use crate::{
-    commit::{is_live, is_own},
-    hook::Config,
-    shell::Snapshot,
-    text::truncate,
-};
+use crate::{commit::is_live, hook::Config, ids::is_own, shell::Snapshot, text::truncate};
 use langspan_core::{LINE_HORIZON_MS, MAX_WRITTEN, WrittenLines};
 use std::{collections::BTreeSet, time::Instant};
 

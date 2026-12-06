@@ -619,7 +619,7 @@ pub(crate) fn rewrites_others(
     let other = |sessions: &BTreeSet<&str>| {
         sessions
             .iter()
-            .any(|session| !crate::commit::is_own(session_id, session))
+            .any(|session| !crate::ids::is_own(session_id, session))
     };
     paths
         .iter()
@@ -736,7 +736,7 @@ pub(crate) fn reformat_authors(
                     .into_iter()
                     .flatten()
                     .map(|session| {
-                        if crate::commit::is_own(session_id, session) {
+                        if crate::ids::is_own(session_id, session) {
                             session_id
                         } else {
                             session
@@ -1162,10 +1162,10 @@ pub(crate) fn reassign(
         let Some(mut entry) = read_entry(&file) else {
             continue;
         };
-        if !crate::commit::is_own(from, &entry.session_id)
+        if !crate::ids::is_own(from, &entry.session_id)
             || live
                 .iter()
-                .any(|running| crate::commit::is_own(running, &entry.session_id))
+                .any(|running| crate::ids::is_own(running, &entry.session_id))
         {
             continue;
         }

@@ -1,11 +1,12 @@
 //! `commit --mine`: this session's lines staged in a private index and committed with the owner's hooks.
 
-use super::attribution::{Owner, Reading, file_owners, is_own, lines_of};
+use super::attribution::{Owner, Reading, file_owners, lines_of};
 use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, untracked};
 use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
 use super::commit_notice::notify_writers;
 use super::reverts::{self, Revert};
 use super::status_mine::{current_head, private_name};
+use crate::ids::is_own;
 use crate::journal::{self, Entry};
 use serde::Serialize;
 use std::{

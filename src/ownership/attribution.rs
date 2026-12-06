@@ -3,6 +3,7 @@
 use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, Piece, body_lines, old_first};
 use super::commit_mine::{git_bounded, splits_only_whole};
+use crate::ids::is_own;
 use crate::journal::{self, Entry};
 use langspan_core::FileState;
 use std::{
@@ -22,15 +23,6 @@ pub enum Owner {
     Nobody,
     /// Not known: why.
     Unknown(&'static str),
-}
-
-/// This session or one of its subagents (a subagent's ID is its parent's
-/// followed by `.` and the agent's own).
-pub(crate) fn is_own(me: &str, session: &str) -> bool {
-    session == me
-        || session
-            .strip_prefix(me)
-            .is_some_and(|rest| rest.starts_with('.'))
 }
 
 fn hunk_claims<'a, 'b>(

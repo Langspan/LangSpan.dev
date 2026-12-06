@@ -5,7 +5,7 @@
 //! the line journal: the session's files are those it journaled and those
 //! the branch's commits since the merge base changed, and its code in them
 //! is each symbol whose body differs from the merge base's.
-use crate::{commit::is_own, journal, local, sha256, text::clean};
+use crate::{ids::is_own, journal, local, sha256, text::clean};
 use langspan_graph::{FileGraph, Language, MAX_SOURCE_BYTES, Symbol, SymbolKind};
 use std::{io::Read, path::Path, time::Instant};
 

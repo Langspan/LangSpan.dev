@@ -3,10 +3,11 @@
 //! `commit --mine` holds such a commit once per peer; repeated, it goes
 //! through. Short lines (braces, blanks) are ignored.
 
-use super::attribution::{is_live, is_own, lines_of};
+use super::attribution::{is_live, lines_of};
 use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, body_lines};
 use super::commit_mine::{Choice, git_bounded};
+use crate::ids::is_own;
 use crate::journal::Entry;
 use serde::Serialize;
 use std::{

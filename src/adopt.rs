@@ -211,7 +211,7 @@ pub(crate) fn left_sessions(
     let writers = journal::writers(&entries);
     if writers
         .keys()
-        .all(|session| crate::commit::is_own(me, session))
+        .all(|session| crate::ids::is_own(me, session))
     {
         return Vec::new();
     }
@@ -227,7 +227,7 @@ pub(crate) fn left_sessions(
     let mut changes: BTreeMap<&str, Option<journal::Lines>> = BTreeMap::new();
     let mut left: BTreeSet<String> = BTreeSet::new();
     for (session, paths) in &writers {
-        if crate::commit::is_own(me, session) || left.len() >= MAX_LEFT {
+        if crate::ids::is_own(me, session) || left.len() >= MAX_LEFT {
             continue;
         }
         for path in paths {

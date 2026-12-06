@@ -45,6 +45,15 @@ pub(crate) fn record_id(first: &str) -> String {
     crate::ids::wire_id("waited", &[first])
 }
 
+/// This session or one of its subagents (a subagent's ID is its parent's
+/// followed by `.` and the agent's own).
+pub(crate) fn is_own(me: &str, session: &str) -> bool {
+    session == me
+        || session
+            .strip_prefix(me)
+            .is_some_and(|rest| rest.starts_with('.'))
+}
+
 /// A host's prompt or turn ID that LangSpan uses: a valid host ID of at
 /// most 64 bytes. It keys a redelivered prompt's requests, and binds a
 /// between-step watcher and a stop to their prompt (issue #214).

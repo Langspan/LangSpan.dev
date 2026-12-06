@@ -33,9 +33,10 @@
 //! file's whole diff from `HEAD`.
 
 pub use super::attribution::Owner;
+pub(crate) use super::attribution::is_live;
 use super::attribution::{Reading, file_owners, lines_of};
-pub(crate) use super::attribution::{is_live, is_own};
 pub use super::commit_diff::{FileDiff, Hunk, parse_diff};
+use crate::ids::is_own;
 /// The Git `pre-commit` hook (roadmap B8).
 pub mod git_hook {
     pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};

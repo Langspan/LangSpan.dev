@@ -5,7 +5,7 @@
 //! never a line's text.
 
 use crate::{
-    commit::is_own,
+    ids::is_own,
     journal,
     text::{age, clean, session_label, truncate},
 };
