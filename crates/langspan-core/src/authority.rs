@@ -37,6 +37,7 @@ pub fn authority(command: &Command) -> Authority {
         // Starts an agent for an owner message, and records what the
         // coordinator's own wake worker saw (ADR 0049).
         Command::WakeEnable { .. } | Command::ObserveWake { .. } => Authority::OwnerGrant,
+        Command::SwarmStop { .. } => Authority::Coordination,
         Command::WakeDisable { .. }
         | Command::TaskAdd { .. }
         | Command::TaskList { .. }
@@ -47,7 +48,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
         | Command::SwarmAttach { .. }
-        | Command::SwarmStop { .. }
         | Command::ObserveSessionWaiting { .. }
         | Command::WakeAttach { .. }
         | Command::WakeAnswer { .. }

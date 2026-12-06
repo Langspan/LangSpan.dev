@@ -816,8 +816,43 @@ mod unix {
         env: &Env,
     ) -> Result<Stopped, crate::Error> {
         let swarm_id = get_swarm(state_dir, workspace_id, id)?.swarm_id;
+        if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
+            return Err(
+                "Only the owner can stop a swarm. Use the control pane or your own terminal."
+                    .into(),
+            );
+        }
+        let caller = crate::process::ancestors(64)
+            .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
+        let bindings = crate::client::full_state(state_dir)?;
+        if let Some(binding) = bindings
+            .session_liveness()
+            .values()
+            .find(|b| caller.contains(&b.process))
+        {
+            let session = &binding.session_id;
+            return Err(format!(
+                "Only the owner can stop a swarm. Session {session} cannot stop it."
+            )
+            .into());
+        }
         let _panes = super::stop::lock_panes(state_dir, &swarm_id)?;
         let swarm = get_swarm(state_dir, workspace_id, Some(&swarm_id))?;
+        for member in &swarm.members {
+            if let Some(pane) = &member.pane
+                && super::stop::original(
+                    state_dir,
+                    &swarm_id,
+                    &pane.pane_id,
+                    &member.reservation.name,
+                )?
+                .is_some_and(|identity| caller.contains(&identity))
+            {
+                return Err(
+                    "Only the owner can stop a swarm. Run Stop outside the agent pane.".into(),
+                );
+            }
+        }
         let record: Option<LaunchRecord> = if swarm.terminal.is_some() {
             None
         } else {

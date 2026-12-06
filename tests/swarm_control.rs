@@ -301,3 +301,92 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
     let screen = fixture.tmux(&["capture-pane", "-p", "-t", &launched.control_pane]);
     assert!(screen.contains("claude-1"), "{screen}");
 }
+
+#[test]
+fn member_and_outside_session_cannot_stop_the_owners_panes() {
+    if !require_tmux() {
+        return;
+    }
+    for outside in [false, true] {
+        let f = Fixture::new();
+        f.install();
+        let workspace = langspan::hook::user_workspace_id(&f.root());
+        let run = swarm::start_with(
+            &StartRequest {
+                state_dir: &f.state(),
+                workspace_id: &workspace,
+                root: &f.root(),
+                exe: Path::new(env!("CARGO_BIN_EXE_langspan")),
+                lead: "claude-code",
+                with: &["claude-code".into()],
+                size: (160, 48),
+            },
+            &f.env(),
+        )
+        .unwrap();
+        support::wait_until("members join", Duration::from_secs(10), || {
+            f.swarm().is_some_and(|s| {
+                s.members
+                    .iter()
+                    .all(|m| m.state == SwarmMemberState::Joined)
+            })
+        });
+        let call = |id, cmd| {
+            let outcome = langspan::client::call(&f.state(), &Request::new(id, cmd))
+                .unwrap()
+                .outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        };
+        let session = if outside {
+            let id = "claude-code.outside";
+            call(
+                "outside",
+                Command::SessionRegister {
+                    session_id: id.into(),
+                    workspace_id: workspace.clone(),
+                    parent: None,
+                    headless: false,
+                },
+            );
+            id
+        } else {
+            &run.members[1].session_id
+        };
+        call(
+            "caller",
+            Command::ObserveSessionLiveness {
+                session_id: session.into(),
+                process: langspan::process::identify(std::process::id()).unwrap(),
+                status: langspan_core::LivenessStatus::Alive,
+            },
+        );
+        let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let result = support::in_home(&mut cli, &f.home())
+            .current_dir(f.root())
+            .env_remove("LANGSPAN_SWARM_MEMBER")
+            .arg("--state-dir")
+            .arg(f.state())
+            .args(["swarm", "stop", &run.swarm_id])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr)
+                .contains(&format!("Session {session} cannot stop it")),
+            "{result:?}"
+        );
+        assert_eq!(f.swarm().unwrap().swarm_id, run.swarm_id);
+        for member in &run.members {
+            assert_eq!(
+                f.tmux(&[
+                    "display-message",
+                    "-p",
+                    "-t",
+                    &member.pane_id,
+                    "#{pane_pid} #{pane_dead}"
+                ]),
+                format!("{} 0", member.pid)
+            );
+        }
+    }
+}
