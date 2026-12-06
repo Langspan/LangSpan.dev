@@ -940,43 +940,30 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
     sandbox.kill_and_assert_gone(&owner_socket);
 }
 
-#[test]
-fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
-    let sandbox = TmuxSandbox::new("ltt");
-    let bin_dir = sandbox.root.join("bin");
-    fs::create_dir_all(&bin_dir).unwrap();
-    let stub = bin_dir.join("tmux");
-    let child_pid_file = sandbox.root.join("grandchild.pid");
-    // A stub that spawns a sleeping child and waits, simulating a hung tmux.
-    fs::write(
-        &stub,
-        format!(
-            "#!/bin/sh\necho waiting-for-server >&2\nsleep 30 &\necho $! > '{}'\nwait\n",
-            child_pid_file.display()
-        ),
-    )
-    .unwrap();
+fn tmux_stub(sandbox: &TmuxSandbox, script: &str) -> Tmux {
+    let stub = sandbox.root.join("tmux");
+    fs::write(&stub, format!("#!/bin/sh\n{script}\n")).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
 
-    // Put bin_dir ahead of the inherited PATH so `tmux` resolves to our stub
-    // while `sleep` resolves portably on both Linux and macOS.
-    let mut paths = vec![bin_dir];
+    let mut paths = vec![sandbox.root.clone()];
     if let Some(existing) = std::env::var_os("PATH") {
         paths.extend(std::env::split_paths(&existing));
     }
     let mut env = sandbox.base_env();
     env.path = Some(std::env::join_paths(paths).unwrap());
 
-    let timeout = Duration::from_millis(250);
-    let tmux = Tmux::private_with_env(unique_tag("stub"), env).with_timeout(timeout);
+    Tmux::private_with_env(unique_tag("stub"), env)
+}
 
+#[test]
+fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
+    let sandbox = TmuxSandbox::new("ltt");
+    let timeout = Duration::from_millis(250);
+    let tmux = tmux_stub(&sandbox, "exec sleep 30").with_timeout(timeout);
     let started = Instant::now();
     let err = tmux.check_version().unwrap_err();
     let elapsed = started.elapsed();
-    assert!(
-        err.to_string().contains("tmux -V") && err.to_string().contains("waiting-for-server"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("tmux -V"), "{err}");
 
     assert!(
         matches!(err, TmuxError::TimedOut { .. }),
@@ -987,31 +974,60 @@ fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
         "timeout error should be clear: {err}"
     );
     assert!(
-        elapsed < Duration::from_secs(2),
-        "bounded call took too long: {elapsed:?}"
+        elapsed >= timeout && elapsed < Duration::from_secs(2),
+        "bounded call returned after {elapsed:?}"
     );
+}
 
-    // The recorded grandchild must also have exited.
+#[test]
+fn bounded_call_cuts_off_and_reports_stderr() {
+    let sandbox = TmuxSandbox::new("ltt");
+    let tmux = tmux_stub(
+        &sandbox,
+        "echo waiting-for-server >&2\n: > \"$HOME/stderr-written\"\nexec sleep 30",
+    )
+    .with_timeout(Duration::from_secs(3));
+    let err = tmux.check_version().unwrap_err();
+    assert!(matches!(err, TmuxError::TimedOut { .. }), "{err}");
+    assert!(err.to_string().contains("tmux -V"), "{err}");
+    assert!(
+        sandbox.home.join("stderr-written").is_file(),
+        "tmux stub did not reach the marker after writing stderr"
+    );
+    assert!(err.to_string().contains("waiting-for-server"), "{err}");
+}
+
+#[test]
+fn bounded_call_cuts_off_the_recorded_grandchild() {
+    let sandbox = TmuxSandbox::new("ltt");
+    let tmux = tmux_stub(
+        &sandbox,
+        "sleep 30 &\necho $! > \"$HOME/grandchild.pid\"\nwait",
+    )
+    .with_timeout(Duration::from_secs(3));
+    let err = tmux.check_version().unwrap_err();
+    // The stub can't write after the cutoff kills it, so a recorded PID
+    // shows the grandchild existed before the cutoff.
+    let pid: u32 = fs::read_to_string(sandbox.home.join("grandchild.pid"))
+        .expect("tmux stub must record its grandchild before the timeout")
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(matches!(err, TmuxError::TimedOut { .. }), "{err}");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("probe grandchild with kill -0")
+        .success()
     {
-        let pid: i32 = fs::read_to_string(&child_pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            assert!(
-                Instant::now() < deadline,
-                "grandchild sleep {pid} survived bounded-call timeout"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        assert!(
+            Instant::now() < deadline,
+            "grandchild sleep {pid} survived bounded-call timeout"
+        );
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
