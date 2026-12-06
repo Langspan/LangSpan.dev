@@ -400,7 +400,7 @@
           "where": ["Live terminal: Lanes (`5`)", "the dashboard's Live view canvas"],
           "commands": [],
           "live_sections": ["Lanes"],
-          "modules": ["src/cli/live/lanes.rs", "src/dashboard-live-view.js"],
+          "modules": ["src/cli/live/lanes.rs", "src/dashboard/dashboard-live-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md#live"],
           "tests": ["src/cli/live/tests.rs", "tests/live-view-render.test.mjs"],
           "verify": "in langspan live press 5; each session has one row"
@@ -437,7 +437,7 @@
           "where": ["`langspan dashboard --open`", "dashboard: Live view", "`W` in the Live terminal's key help", "`GET /api/events`"],
           "commands": ["dashboard"],
           "dashboard_views": ["Live"],
-          "modules": ["src/dashboard.rs", "src/dashboard", "src/dashboard.html", "src/dashboard-live.js", "src/dashboard-live-view.js"],
+          "modules": ["src/dashboard.rs", "src/dashboard", "src/dashboard/dashboard.html", "src/dashboard/dashboard-live.js", "src/dashboard/dashboard-live-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md"],
           "tests": ["tests/dashboard.rs", "tests/dashboard_page.rs", "tests/live_view.rs", "tests/live-view-model.test.mjs"],
           "verify": "node scripts/dashboard-browser-check.mjs --browser PATH checks the page at five widths in both themes"
@@ -597,7 +597,7 @@
           "commands": [],
           "live_sections": ["Value"],
           "dashboard_views": ["Value"],
-          "modules": ["src/value/mod.rs", "src/value", "src/dashboard-value.js", "src/dashboard-value-view.js", "src/cli/live/value.rs", "src/cli/live/value_detail.rs"],
+          "modules": ["src/value/mod.rs", "src/value", "src/dashboard/dashboard-value.js", "src/dashboard/dashboard-value-view.js", "src/cli/live/value.rs", "src/cli/live/value_detail.rs"],
           "docs": ["docs/concepts/value-view.md", "docs/usage/the-live-dashboard.md#value", "docs/usage/value-first-delivery.md"],
           "tests": ["tests/dashboard_value.rs", "tests/value-view.test.mjs", "src/cli/live/tests.rs"],
           "verify": "curl -H \"X-LangSpan-Token: TOKEN\" http://127.0.0.1:7311/api/value returns version 1 figures"
@@ -610,7 +610,7 @@
           "where": ["dashboard: Moments view"],
           "commands": [],
           "dashboard_views": ["Moments"],
-          "modules": ["src/dashboard-moments.js", "src/dashboard-moments-view.js"],
+          "modules": ["src/dashboard/dashboard-moments.js", "src/dashboard/dashboard-moments-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md#moments"],
           "tests": ["tests/moments.test.mjs", "tests/moments_landed.rs"],
           "verify": "langspan dashboard --open, then the Moments button; Left and Right move between scenes"
@@ -623,7 +623,7 @@
           "where": ["`langspan dashboard --replay DIR`", "dashboard: Replay view"],
           "commands": [],
           "dashboard_views": ["Replay"],
-          "modules": ["src/dashboard/replay.rs", "src/dashboard-replay.js", "src/dashboard-replay-view.js"],
+          "modules": ["src/dashboard/replay.rs", "src/dashboard/dashboard-replay.js", "src/dashboard/dashboard-replay-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md#replay", "benchmarks/coordination/README.md"],
           "tests": ["tests/dashboard_replay.rs", "tests/replay.test.mjs", "tests/replay-view.test.mjs"],
           "verify": "langspan dashboard --replay DIR --open shows the Replay button"

@@ -1,5 +1,5 @@
-//! The Live view's model, `src/dashboard-live.js`, and its renderer's pure
-//! part, `src/dashboard-live-view.js` (issue #491), are tested by
+//! The Live view's model, `src/dashboard/dashboard-live.js`, and its renderer's pure
+//! part, `src/dashboard/dashboard-live-view.js` (issue #491), are tested by
 //! `tests/live-view-model.test.mjs` and `tests/live-view-render.test.mjs`
 //! under `node --test`. This spawns a process only because node is the one
 //! runner for the page's scripts; what they test is pure, with no DOM,
@@ -12,7 +12,7 @@ use std::process::Command;
 /// a host tool missing there draws as a command and never saves a hold.
 #[test]
 fn the_live_view_names_every_adapters_edit_tools() {
-    let source = include_str!("../src/dashboard-live.js");
+    let source = include_str!("../src/dashboard/dashboard-live.js");
     let start = source.find("const EDIT_TOOLS = new Set([").unwrap();
     let list = &source[start..start + source[start..].find("]);").unwrap()];
     let cursor = langspan::hook::cursor::ADMITTED_TOOLS
@@ -26,7 +26,7 @@ fn the_live_view_names_every_adapters_edit_tools() {
     for tool in tools {
         assert!(
             list.contains(&format!("\"{tool}\"")),
-            "src/dashboard-live.js EDIT_TOOLS lacks {tool}; add it so its edits draw as edits"
+            "src/dashboard/dashboard-live.js EDIT_TOOLS lacks {tool}; add it so its edits draw as edits"
         );
     }
 }
@@ -51,12 +51,12 @@ fn the_live_view_model_passes_its_node_tests() {
         .arg("--test")
         .arg(root.join("tests/live-view-model.test.mjs"))
         .arg(root.join("tests/live-view-render.test.mjs"))
-        // The Value view's model, src/dashboard-value.js (issue #658).
+        // The Value view's model, src/dashboard/dashboard-value.js (issue #658).
         .arg(root.join("tests/value-view.test.mjs"))
-        // The side-by-side replay's model, src/dashboard-replay.js (issue #495).
+        // The side-by-side replay's model, src/dashboard/dashboard-replay.js (issue #495).
         .arg(root.join("tests/replay.test.mjs"))
         .arg(root.join("tests/replay-view.test.mjs"))
-        // The Moments and Scoreboard model, src/dashboard-moments.js (issue #492).
+        // The Moments and Scoreboard model, src/dashboard/dashboard-moments.js (issue #492).
         .arg(root.join("tests/moments.test.mjs"))
         .current_dir(root)
         .output()

@@ -1,5 +1,5 @@
 // The Value view's model (issue #658), run by tests/live_view.rs. It loads
-// src/dashboard-value.js as the page does, a plain script, and checks the
+// src/dashboard/dashboard-value.js as the page does, a plain script, and checks the
 // figures, arrows, trend lines and chart shapes it makes from the answer
 // `/api/value` is pinned to (fixtures/value-v1.json). Pure: no DOM, clock or
 // network. The drawn page is scripts/dashboard-browser-check.mjs's.
@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-vm.runInThisContext(readFileSync(new URL("../src/dashboard-value.js", import.meta.url), "utf8"));
+vm.runInThisContext(readFileSync(new URL("../src/dashboard/dashboard-value.js", import.meta.url), "utf8"));
 const Value = globalThis.LangSpanValue;
 const answer = () => JSON.parse(readFileSync(new URL("../fixtures/value-v1.json", import.meta.url), "utf8"));
 // Times in UTC, so the tests don't depend on the machine's zone.

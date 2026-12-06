@@ -17,7 +17,6 @@ MODEL_READMES = (
     "docs/evidence/models/lease-ownership/README.md", "docs/evidence/models/stale-agent-recovery/README.md",
     "docs/evidence/models/conflicting-edits/README.md", "docs/evidence/models/concurrent-landing-and-promotion/README.md",
 )
-DASHBOARD_PAGE = "src/dashboard/dashboard.html" if Path("src/dashboard/dashboard.html").is_file() else "src/dashboard.html"
 REQUIRED = {
     "generated-docs": GENERATED,
     "langspan::adr_numbers": ("docs/adr", "docs/adr/README.md"),
@@ -45,7 +44,7 @@ REQUIRED = {
         "docs/usage/set-up-in-one-command.md", "docs/engineering.md", "docs/engineering-standard.md",
     ),
     "langspan::tool_count_in_docs": GENERATED + (
-        "src/cli/run/option_table.rs", "src/cli/live.rs", DASHBOARD_PAGE, "docs/reference/cli.md",
+        "src/cli/run/option_table.rs", "src/cli/live.rs", "src/dashboard/dashboard.html", "docs/reference/cli.md",
         "scripts/gen-docs", "scripts/gen-docs/test_gen_docs.py",
     ),
     "langspan::versions_in_docs": (

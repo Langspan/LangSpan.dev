@@ -479,7 +479,7 @@ fn a_truncated_month_says_so_wherever_its_count_is_shown() {
         month["line"].as_str().unwrap_or("").contains(qualifier),
         "{month:#}"
     );
-    let page = include_str!("../src/dashboard.html");
+    let page = include_str!("../src/dashboard/dashboard.html");
     assert!(
         page.contains("m.line"),
         "the page renders the daemon's line"

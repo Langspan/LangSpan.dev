@@ -1,6 +1,6 @@
 // The Live view renderer's QA checks (issue #491), run by tests/live_view.rs.
 // They are the homepage hero's checks, as geometry on the renderer's pure
-// part (src/dashboard-live-view.js): no wire through a card, a chain between
+// part (src/dashboard/dashboard-live-view.js): no wire through a card, a chain between
 // a lane's consecutive cards, both ends of a held wire in view while it
 // draws, readable text under the framing scale, and labels that fit. Each
 // runs on the hero's own recording (fixtures/live-view-hero.json) and on
@@ -11,14 +11,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-for (const file of ["../src/dashboard-live.js", "../src/dashboard-live-view.js"]) {
+for (const file of ["../src/dashboard/dashboard-live.js", "../src/dashboard/dashboard-live-view.js"]) {
   vm.runInThisContext(readFileSync(new URL(file, import.meta.url), "utf8"));
 }
 const Live = globalThis.LangSpanLive;
 const View = globalThis.LangSpanLiveView;
 const HERO = JSON.parse(readFileSync(new URL("../fixtures/live-view-hero.json", import.meta.url), "utf8"));
 
-// The canvas sizes the CSS sets (src/dashboard-live-view.css, equal to the
+// The canvas sizes the CSS sets (src/dashboard/dashboard-live-view.css, equal to the
 // hero's), and the canvas the hero has at a 1440 px and a 390 px window.
 const WIDE = { W: 136, H: 80, HH: 108, row: 154, top: 56, G: 200, gap: 12, K: 72, Wc: 1358, Hc: 520, minText: 12, narrow: false };
 const NARROW = { W: 96, H: 100, HH: 150, row: 200, top: 48, G: 84, gap: 8, K: 46, Wc: 336, Hc: 640, minText: 12, narrow: true };
@@ -59,8 +59,8 @@ function liveEvents(lanes) {
 }
 const live = (lanes) => { const ev = liveEvents(lanes); return Live.pace(Live.model({ agents: [] }, ev), ev); };
 
-// The dashboard's own lane spacing (src/dashboard.html), wide then narrow.
-const PAGE = readFileSync(new URL("../src/dashboard.html", import.meta.url), "utf8");
+// The dashboard's own lane spacing (src/dashboard/dashboard.html), wide then narrow.
+const PAGE = readFileSync(new URL("../src/dashboard/dashboard.html", import.meta.url), "utf8");
 const [DASH_WIDE_ROW, DASH_NARROW_ROW] = [...PAGE.matchAll(/#live-view \.live-canvas \{ --row-h: (\d+)px; \}/g)].map((m) => +m[1]);
 const DASH = { "1440": { ...WIDE, row: DASH_WIDE_ROW }, "390": { ...NARROW, row: DASH_NARROW_ROW } };
 

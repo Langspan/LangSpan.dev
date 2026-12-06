@@ -378,7 +378,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 - **Status:** released
 - **Where you meet it:** Live terminal: Lanes (`5`), the dashboard's Live view canvas
-- **Code:** `src/cli/live/lanes.rs`, `src/dashboard-live-view.js`
+- **Code:** `src/cli/live/lanes.rs`, `src/dashboard/dashboard-live-view.js`
 - **Docs:** [docs/usage/the-live-dashboard.md#live](usage/the-live-dashboard.md#live)
 - **Tests:** `src/cli/live/tests.rs`, `tests/live-view-render.test.mjs`
 - **Verify:** in langspan live press 5; each session has one row
@@ -411,7 +411,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 - **Status:** released
 - **Where you meet it:** `langspan dashboard --open`, dashboard: Live view, `W` in the Live terminal's key help, `GET /api/events`
-- **Code:** `src/dashboard.rs`, `src/dashboard`, `src/dashboard.html`, `src/dashboard-live.js`, `src/dashboard-live-view.js`
+- **Code:** `src/dashboard.rs`, `src/dashboard`, `src/dashboard/dashboard.html`, `src/dashboard/dashboard-live.js`, `src/dashboard/dashboard-live-view.js`
 - **Docs:** [docs/usage/the-live-dashboard.md](usage/the-live-dashboard.md)
 - **Tests:** `tests/dashboard.rs`, `tests/dashboard_page.rs`, `tests/live_view.rs`, `tests/live-view-model.test.mjs`
 - **Verify:** node scripts/dashboard-browser-check.mjs --browser PATH checks the page at five widths in both themes
@@ -551,7 +551,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** dashboard: Value view, Live terminal: Value (`8`), `GET /api/value`
-- **Code:** `src/value/mod.rs`, `src/value`, `src/dashboard-value.js`, `src/dashboard-value-view.js`, `src/cli/live/value.rs`, `src/cli/live/value_detail.rs`
+- **Code:** `src/value/mod.rs`, `src/value`, `src/dashboard/dashboard-value.js`, `src/dashboard/dashboard-value-view.js`, `src/cli/live/value.rs`, `src/cli/live/value_detail.rs`
 - **Docs:** [docs/concepts/value-view.md](concepts/value-view.md), [docs/usage/the-live-dashboard.md#value](usage/the-live-dashboard.md#value), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
 - **Tests:** `tests/dashboard_value.rs`, `tests/value-view.test.mjs`, `src/cli/live/tests.rs`
 - **Verify:** curl -H "X-LangSpan-Token: TOKEN" http://127.0.0.1:7311/api/value returns version 1 figures
@@ -562,7 +562,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** dashboard: Moments view
-- **Code:** `src/dashboard-moments.js`, `src/dashboard-moments-view.js`
+- **Code:** `src/dashboard/dashboard-moments.js`, `src/dashboard/dashboard-moments-view.js`
 - **Docs:** [docs/usage/the-live-dashboard.md#moments](usage/the-live-dashboard.md#moments)
 - **Tests:** `tests/moments.test.mjs`, `tests/moments_landed.rs`
 - **Verify:** langspan dashboard --open, then the Moments button; Left and Right move between scenes
@@ -573,7 +573,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan dashboard --replay DIR`, dashboard: Replay view
-- **Code:** `src/dashboard/replay.rs`, `src/dashboard-replay.js`, `src/dashboard-replay-view.js`
+- **Code:** `src/dashboard/replay.rs`, `src/dashboard/dashboard-replay.js`, `src/dashboard/dashboard-replay-view.js`
 - **Docs:** [docs/usage/the-live-dashboard.md#replay](usage/the-live-dashboard.md#replay), [benchmarks/coordination/README.md](../benchmarks/coordination/README.md)
 - **Tests:** `tests/dashboard_replay.rs`, `tests/replay.test.mjs`, `tests/replay-view.test.mjs`
 - **Verify:** langspan dashboard --replay DIR --open shows the Replay button

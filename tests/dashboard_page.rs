@@ -3,11 +3,11 @@
 //! suite, and `scripts/dashboard-browser-check.mjs` checks the same page
 //! drawn. In-process only: no daemon, socket or process.
 
-const SHELL: &str = include_str!("../src/dashboard.html");
-const LIVE_CSS: &str = include_str!("../src/dashboard-live-view.css");
-const VALUE_CSS: &str = include_str!("../src/dashboard-value.css");
-const MOMENTS_CSS: &str = include_str!("../src/dashboard-moments.css");
-const VALUE_VIEW: &str = include_str!("../src/dashboard-value-view.js");
+const SHELL: &str = include_str!("../src/dashboard/dashboard.html");
+const LIVE_CSS: &str = include_str!("../src/dashboard/dashboard-live-view.css");
+const VALUE_CSS: &str = include_str!("../src/dashboard/dashboard-value.css");
+const MOMENTS_CSS: &str = include_str!("../src/dashboard/dashboard-moments.css");
+const VALUE_VIEW: &str = include_str!("../src/dashboard/dashboard-value-view.js");
 
 /// The page's one style block, with the Live and Value views' rules where
 /// the page includes them.

@@ -121,7 +121,7 @@ mode: no selected incident, scene tour, caption or panel that opens by
 itself. One renderer serves both the dashboard and the homepage hero (site PR
 Langspan/langspan.github.io#41): the site passes its recorded fixture, and
 the dashboard passes the model of `/api/state` and `/api/events`. The model,
-`src/dashboard-live.js`, is pure functions with no DOM, clock or network,
+`src/dashboard/dashboard-live.js`, is pure functions with no DOM, clock or network,
 tested under `node --test`, and returns the hero's data shape without its
 playback fields (`fixtures/live-view-model.json` pins it):
 
@@ -150,7 +150,7 @@ reads until a page comes back empty, at most a bounded number of pages per
 poll. Path text from the feed is data; the renderer places it with
 `textContent`.
 
-The renderer, `src/dashboard-live-view.js` with `src/dashboard-live-view.css`,
+The renderer, `src/dashboard/dashboard-live-view.js` with `src/dashboard/dashboard-live-view.css`,
 is the hero's (`assets/product-first.js` and `.css` at the PR's merged head)
 with its closure's timing and layout passed in. Its pure part (layout, frame
 state, camera, a held write's framing, a wire's route) is tested under
@@ -238,7 +238,7 @@ and a hold stays in the row of the checkout that admitted it. The fields are
 protocol version is unchanged.
 
 **A separate demonstration.** `langspan dashboard --demo` serves the same page
-and renderer with fictional scenes from `src/dashboard-demo.js`, labeled
+and renderer with fictional scenes from `src/dashboard/dashboard-demo.js`, labeled
 "Simulated data" in the header and a banner, behind the same token and policy;
 its `/api/state` answers 404. The live page is composed without those scenes,
 and a test checks that it never contains them.
