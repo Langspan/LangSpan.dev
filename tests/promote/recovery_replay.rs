@@ -291,3 +291,47 @@ fn replay_accounts_for_hosted_runs_after_reservation_on_either_side_of_enqueue()
         assert_eq!(effects(&replay.w, "enqueuePullRequest(input"), 1);
     }
 }
+
+#[test]
+fn replay_replaces_the_stale_snapshot_after_a_competing_merge() {
+    let replay = Replay::new();
+    let w = &replay.w;
+    let work = w.work();
+    let hub = w.base.join("hub.git");
+    git(&work, &["config", "user.name", "Dev"]);
+    git(&work, &["config", "user.email", "dev@example.invalid"]);
+    replay.seed(Some(PR));
+    let mut before = read(&replay.journal).unwrap();
+    before["recovery"]["costs"]["close"] = json!(0);
+    replay.restore(&before);
+    git(&work, &["checkout", "-qb", "competitor", "origin/main"]);
+    w.commit("other.txt", "feat: competing change");
+    git(&work, &["checkout", "-qB", "main", "origin/main"]);
+    git(
+        &work,
+        &[
+            "merge",
+            "--no-ff",
+            "-qm",
+            "merge competing PR",
+            "competitor",
+        ],
+    );
+    git(&work, &["push", "-q", "origin", "main"]);
+    let winner = git(&hub, &["rev-parse", "main"]).trim().to_owned();
+    git(&work, &["checkout", "-q", "trunk"]);
+    let after = replay.resume();
+    assert_eq!(after["state"], "waiting", "{after}");
+    assert_eq!(after["deadline_ms"], before["deadline_ms"]);
+    let head = git(&hub, &["rev-parse", "trunk"]).trim().to_owned();
+    let opened = read(&w.base.join("bin/open.json")).unwrap();
+    assert_eq!(opened.as_array().unwrap().len(), 1);
+    assert_eq!(opened[0]["number"], 8);
+    assert_eq!(opened[0]["headRefOid"], head);
+    assert_eq!(after["recovery"]["pr"], opened[0]["url"]);
+    for parent in [&winner, &replay.head] {
+        git(&hub, &["merge-base", "--is-ancestor", parent, &head]);
+    }
+    assert_eq!(git(&hub, &["rev-parse", "main"]).trim(), winner);
+    assert_eq!(replay.accepted(), 0);
+}

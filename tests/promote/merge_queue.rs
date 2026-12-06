@@ -4,6 +4,9 @@ use std::{process::Output, time::Duration};
 #[path = "recovery_replay.rs"]
 mod recovery_replay;
 
+#[path = "composed.rs"]
+mod composed;
+
 fn ready() -> (World, String) {
     let w = enforced();
     let config = w.work().join(".langspan/land.json");
@@ -39,34 +42,37 @@ fn ready() -> (World, String) {
             &format!("{}:refs/heads/group", group.trim()),
         ],
     );
+    let checks = queue_rules(&w);
+    w.github("open", json!([{"number":7,"url":"https://github.com/acme/shop/pull/7","title":"snapshot","body":"","headRefName":format!("promote/{}", &head[..12]),"headRefOid":head,
+        "isCrossRepository":false,"statusCheckRollup":checks.map(|name|json!({"name":name,"status":"COMPLETED","conclusion":"SUCCESS"}))}]));
+    w.github("event", json!({"merge_group":{"base_ref":"refs/heads/main","head_sha":group.trim(),"base_sha":main.trim()}}));
+    (w, head)
+}
+
+fn queue_rules(w: &World) -> [&'static str; 4] {
     let checks = ["Linux", "Content", "Workflows", "Trunk hold"];
     w.github("rules", json!([{"type":"merge_queue","parameters":{"merge_method":"MERGE","grouping_strategy":"ALLGREEN","max_entries_to_build":1,"max_entries_to_merge":1}},
         {"type":"required_status_checks","parameters":{"required_status_checks":checks.map(|context| if context == "Trunk hold" { json!({"context":context,"integration_id":15368}) } else { json!({"context":context}) })}}]));
-    w.github("open", json!([{"number":7,"url":"https://github.com/acme/shop/pull/7","title":"snapshot","body":"","headRefName":format!("promote/{}", &head[..12]),"headRefOid":head,
-        "isCrossRepository":false,"statusCheckRollup":checks.map(|name|json!({"name":name,"status":"COMPLETED","conclusion":"SUCCESS"}))}]));
     w.github("queue-branch", json!("main"));
     w.github("entry", json!(null));
     w.github("merged", json!(null));
     w.github("race", json!(false));
     w.github("group-job", json!({}));
-    w.github("event", json!({"merge_group":{"base_ref":"refs/heads/main","head_sha":group.trim(),"base_sha":main.trim()}}));
-    (w, head)
+    checks
 }
 
 fn workflow(w: &World, mode: &str) -> Output {
     let group = git(&w.work(), &["rev-parse", "origin/group"])
         .trim()
         .to_owned();
+    let policy = std::env::current_dir().unwrap().join("scripts");
     Command::new("python3")
-        .args([
-            "-I",
-            "-B",
-            if mode == "watch" {
-                concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/watch-merge-queue.py")
-            } else {
-                concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/trunk-hold.py")
-            },
-        ])
+        .args(["-I", "-B"])
+        .arg(policy.join(if mode == "watch" {
+            "watch-merge-queue.py"
+        } else {
+            "trunk-hold.py"
+        }))
         .current_dir(w.work())
         .env(
             "PATH",
@@ -373,7 +379,7 @@ assert os.waitstatus_to_exitcode(status) == -signal.SIGHUP, status
         .args([
             "-c",
             script,
-            env!("CARGO_BIN_EXE_langspan"),
+            base.get_program().to_str().unwrap(),
             "promote",
             "--follow",
             "--json",
@@ -644,4 +650,35 @@ fn outstanding_admission_keeps_an_empty_queue_stopping_until_the_entry_is_reconc
     let closed = workflow(&w, "watch");
     ok(&closed);
     assert!(String::from_utf8_lossy(&closed.stdout).contains("hold_effective"));
+}
+
+#[test]
+fn moving_the_queued_head_or_base_invalidates_the_checked_group() {
+    for move_base in [false, true] {
+        let (w, head) = ready();
+        let hub = w.base.join("hub.git");
+        let base = git(&hub, &["rev-parse", "main"]);
+        let branch = format!("refs/heads/promote/{}", &head[..12]);
+        git(&hub, &["update-ref", &branch, &head]);
+        let (code, queued) = w.promote(&["--merge"]);
+        assert_eq!(code, 0, "{queued}");
+        ok(&workflow(&w, "check"));
+        let reason = if move_base {
+            git(&hub, &["update-ref", "refs/heads/main", &head, base.trim()]);
+            "merge group base moved"
+        } else {
+            let mut pull: Value =
+                serde_json::from_slice(&fs::read(w.base.join("bin/open.json")).unwrap()).unwrap();
+            git(&hub, &["update-ref", &branch, base.trim(), &head]);
+            pull[0]["headRefOid"] = json!(base.trim());
+            w.github("open", pull);
+            "queue tree differs from the verified snapshot"
+        };
+        let refused = workflow(&w, "check");
+        assert!(!refused.status.success());
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains(reason),
+            "{refused:?}"
+        );
+    }
 }

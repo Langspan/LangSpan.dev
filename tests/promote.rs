@@ -154,7 +154,7 @@ impl World {
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        let mut command = Command::new(support::langspan_executable());
         command
             .args(args)
             .current_dir(self.work())
