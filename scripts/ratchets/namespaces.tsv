@@ -27,8 +27,8 @@ allow	regions	ids
 namespace	fs	infrastructure
 role	fs::settings_file	feature
 namespace	git	infrastructure
-namespace	sha1	infrastructure
-namespace	observer	infrastructure
+role	git::sha1	module
+role	git::observer	module
 namespace	remote	infrastructure
 namespace	process	infrastructure
 namespace	client	infrastructure
@@ -46,8 +46,8 @@ role	install::service	module
 role	install::binary_version	module
 # Git constructs the command. The process adapter enforces its deadline and output bounds.
 allow	git	process
-allow	observer	git
-allow	observer	sha1
+allow	git::observer	git
+allow	git::observer	git::sha1
 allow	remote	git
 allow	remote	fs
 allow	client	fs
@@ -58,9 +58,9 @@ allow	shell	fs
 allow	shell	git
 allow	shell	process
 allow	tmux	process
-allow	store	observer
+allow	store	git::observer
 allow	graph	git
-allow	graph	observer
+allow	graph	git::observer
 allow	install	fs::settings_file
 allow	install::guidance	fs::settings_file
 allow	user_install	fs

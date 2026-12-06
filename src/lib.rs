@@ -35,9 +35,7 @@ mod fs;
 
 // git
 pub mod git;
-pub mod observer;
 pub mod remote;
-mod sha1;
 
 // process
 pub mod process;

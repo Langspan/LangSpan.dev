@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-use langspan::observer::{self, FileKind, Limits, Snapshot};
+use langspan::git::observer::{self, FileKind, Limits, Snapshot};
 use std::{
     collections::BTreeMap,
     fs,

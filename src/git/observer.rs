@@ -784,7 +784,7 @@ enum Reading {
 pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
     let header = format!("blob {}\0", bytes.len());
     match object_length {
-        40 => Some(crate::sha256::hex(&crate::sha1::digest(&[
+        40 => Some(crate::sha256::hex(&crate::git::sha1::digest(&[
             header.as_bytes(),
             bytes,
         ]))),

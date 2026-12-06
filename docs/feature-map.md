@@ -667,7 +667,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 
 - **Status:** released
 - **Where you meet it:** `langspan events [verify]`, `langspan replay [--at SEQ]`, `langspan changes WORKSPACE`, `langspan compact`
-- **Code:** `src/store.rs`, `src/store`, `src/cli/replay.rs`, `crates/langspan-core/src/event.rs`, `src/observer.rs`
+- **Code:** `src/store.rs`, `src/store`, `src/cli/replay.rs`, `crates/langspan-core/src/event.rs`, `src/git/observer.rs`
 - **Docs:** [docs/usage/retries-and-recovery.md](usage/retries-and-recovery.md)
 - **Tests:** `tests/event_chain.rs`, `tests/event_replay.rs`, `tests/retention.rs`, `tests/git_observer.rs`
 - **Verify:** langspan events verify prints ok and the head digest

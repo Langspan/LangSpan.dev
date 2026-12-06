@@ -1201,7 +1201,7 @@ pub fn last_checks(
         .take_while(|_| Instant::now() < deadline)
         .filter_map(|(path, digest)| {
             let bytes = read_exact_version(root, path, digest, MAX_SOURCE_BYTES)?;
-            let id = |len| crate::observer::blob_id(&bytes, len);
+            let id = |len| crate::git::observer::blob_id(&bytes, len);
             Some((path.as_str(), [id(40), id(64)]))
         })
         .collect();

@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-use langspan::{observer, store::Store};
+use langspan::{git::observer, store::Store};
 use langspan_core::{
     Command, DiskObservation, Event, FileKind, FileState, Outcome, RecordedEvent, ScanSummary,
 };

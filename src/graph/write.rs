@@ -960,12 +960,12 @@ pub(super) fn read_exact_version(
 
 /// The indexable part of a complete scan: regular files in a supported
 /// language, with the digest the scan recorded.
-pub fn indexable(snapshot: &crate::observer::Snapshot) -> BTreeMap<String, String> {
+pub fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, String> {
     snapshot
         .files
         .iter()
         .filter(|(path, v)| {
-            v.kind == crate::observer::FileKind::Regular && Language::for_path(path).is_some()
+            v.kind == crate::git::observer::FileKind::Regular && Language::for_path(path).is_some()
         })
         .filter_map(|(path, v)| Some((path.clone(), v.digest.clone()?)))
         .collect()
@@ -987,7 +987,7 @@ pub(super) const OTHER_SOURCE: &[&str] = &[
 pub struct ScanBlind {
     /// Supported-language files the scan did not read, the first `MAX_UNREAD`
     /// in path order.
-    pub unread: BTreeMap<String, crate::observer::Unread>,
+    pub unread: BTreeMap<String, crate::git::observer::Unread>,
     /// All of them, by reason.
     pub too_large: u32,
     pub unscanned: u32,
@@ -1010,8 +1010,8 @@ pub struct ScanView {
 }
 
 impl ScanView {
-    pub fn of(snapshot: &crate::observer::Snapshot) -> Self {
-        use crate::observer::{FileKind, Unread};
+    pub fn of(snapshot: &crate::git::observer::Snapshot) -> Self {
+        use crate::git::observer::{FileKind, Unread};
         let mut blind = ScanBlind::default();
         for (path, reason) in &snapshot.unread {
             if Language::for_path(path).is_none() {
@@ -1072,7 +1072,7 @@ pub(super) fn write_scan_blind(
     workspace_id: &str,
     blind: &ScanBlind,
 ) -> Result<(), Failure> {
-    use crate::observer::Unread;
+    use crate::git::observer::Unread;
     let reason = |r: &Unread| match r {
         Unread::TooLarge => "too_large",
         Unread::Omitted => "unscanned",

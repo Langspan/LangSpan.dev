@@ -527,8 +527,8 @@ fn observation_pages_fit_frames_and_the_cursor_loses_no_records() {
     );
 }
 
-fn scan_fixture(digest: char, dirty: bool) -> langspan::observer::Snapshot {
-    use langspan::observer::{BranchRecord, FileKind, FileVersion, Snapshot};
+fn scan_fixture(digest: char, dirty: bool) -> langspan::git::observer::Snapshot {
+    use langspan::git::observer::{BranchRecord, FileKind, FileVersion, Snapshot};
     Snapshot {
         root: "/test-workspace".into(),
         common_dir: "/test-workspace/.git".into(),
@@ -631,7 +631,7 @@ fn initial_dirty_file_has_unknown_before_and_symlink_identity_survives() {
     store.record_scan("workspace", &snapshot, 1).unwrap();
     let (events, _) = changes(&mut store);
     assert!(events.iter().any(|event| matches!(&event.event, langspan_core::Event::DiskObserved {observation} if observation.before.is_none())));
-    snapshot.files.get_mut("a.rs").unwrap().kind = langspan::observer::FileKind::Symlink;
+    snapshot.files.get_mut("a.rs").unwrap().kind = langspan::git::observer::FileKind::Symlink;
     assert_eq!(
         store.record_scan("workspace", &snapshot, 2).unwrap(),
         1,

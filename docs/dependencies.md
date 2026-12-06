@@ -32,7 +32,7 @@ from another coordination tool is copied.
 
 Hook retry identities, observed contents and the event chain use RustCrypto’s `sha2` 0.11.1 (MIT OR Apache-2.0). The released MCP server already links the same version through `rmcp`. The direct dependency enables no additional features. FIPS 180-4 examples and independently computed retry IDs check the persisted byte format.
 
-The observer also uses a hand-written SHA-1 (`src/sha1.rs`, about 70 lines) for one purpose: computing the Git blob ID of a working file in a SHA-1 repository, to tell whether it equals the indexed blob without starting a Git process per file. It is not used for authentication, secrecy or integrity against an adversary. It's pinned to FIPS 180-4 test vectors and to a blob ID checked against `git hash-object`. It can be replaced by any SHA-1 crate without changing behaviour.
+The observer also uses a hand-written SHA-1 (`src/git/sha1.rs`, about 70 lines) for one purpose: computing the Git blob ID of a working file in a SHA-1 repository, to tell whether it equals the indexed blob without starting a Git process per file. It is not used for authentication, secrecy or integrity against an adversary. It's pinned to FIPS 180-4 test vectors and to a blob ID checked against `git hash-object`. It can be replaced by any SHA-1 crate without changing behaviour.
 
 The dashboard (ADR 0013) adds no dependency. Its HTTP server is the standard
 library's `TcpListener` serving two fixed `GET` routes with bounded request

@@ -186,7 +186,7 @@ fn a_worktree_joins_its_repository_as_it_registers() {
     let tree_git = git_of(&store, "tree").expect("tree's repository is recorded");
     // The ID the scan records, from the shared common directory.
     let common = fs::canonicalize(main.join(".git")).unwrap();
-    let repository = crate::observer::repository_id(common.to_str().unwrap());
+    let repository = crate::git::observer::repository_id(common.to_str().unwrap());
     assert_eq!(
         (main_git.repository_id, tree_git.repository_id),
         (repository.clone(), repository)

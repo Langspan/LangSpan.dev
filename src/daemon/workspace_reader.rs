@@ -89,7 +89,7 @@ impl Read {
                     && let Some(existing) = state.workspaces().values().find(|existing| {
                         existing.workspace_id != *workspace_id
                             && (Path::new(&existing.root) == canonical
-                                || crate::observer::same_root(
+                                || crate::git::observer::same_root(
                                     Path::new(&existing.root),
                                     &canonical,
                                 ))

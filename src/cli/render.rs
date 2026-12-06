@@ -57,7 +57,7 @@ pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
         parts.push(format!(
             "{} file(s) not versioned because they are over {} MiB: {}",
             coverage.too_large,
-            crate::observer::Limits::default().max_file_bytes / (1024 * 1024),
+            crate::git::observer::Limits::default().max_file_bytes / (1024 * 1024),
             named(&coverage.too_large_paths, coverage.too_large)
         ));
     }

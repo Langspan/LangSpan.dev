@@ -6,8 +6,8 @@ use crate::{
     cli::ask,
     fs::local::{private_directory, replace_file},
     git,
+    git::observer::same_root,
     journal::{self, Entry},
-    observer::same_root,
     ownership::{
         attribution::is_live,
         commit_diff::{FileDiff, body_lines, parse_diff},

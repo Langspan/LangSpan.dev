@@ -2015,7 +2015,7 @@ proptest! {
 /// bounded while preserving exact counts.
 #[test]
 fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
-    use langspan::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
+    use langspan::git::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
     use langspan_core::{ScanCoverage, ScanSummary};
 
     let scratch = Scratch::new("s11-scan");

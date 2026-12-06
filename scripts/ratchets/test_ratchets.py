@@ -819,6 +819,11 @@ class Namespaces(unittest.TestCase):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"install::{name}", "daemon")
 
+    def test_moved_git_modules_reject_unrelated_dependencies(self):
+        for name in ("observer", "sha1"):
+            with self.subTest(name=name):
+                self.assert_repository_edge_rejected(f"git::{name}", "daemon")
+
     def test_private_files_cannot_import_application_or_host_adapters(self):
         self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
 

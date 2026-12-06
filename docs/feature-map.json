@@ -739,7 +739,7 @@
           "summary": "Every event in order, a hash chain you can verify without the coordinator, the state at any event, disk observations, and compaction.",
           "where": ["`langspan events [verify]`", "`langspan replay [--at SEQ]`", "`langspan changes WORKSPACE`", "`langspan compact`"],
           "commands": ["events", "replay", "changes", "compact"],
-          "modules": ["src/store.rs", "src/store", "src/cli/replay.rs", "crates/langspan-core/src/event.rs", "src/observer.rs"],
+          "modules": ["src/store.rs", "src/store", "src/cli/replay.rs", "crates/langspan-core/src/event.rs", "src/git/observer.rs"],
           "docs": ["docs/usage/retries-and-recovery.md"],
           "tests": ["tests/event_chain.rs", "tests/event_replay.rs", "tests/retention.rs", "tests/git_observer.rs"],
           "verify": "langspan events verify prints ok and the head digest"

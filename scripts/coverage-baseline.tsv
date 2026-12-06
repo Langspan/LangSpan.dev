@@ -106,7 +106,7 @@ src/main.rs	84.8
 src/mcp.rs	84.5
 src/mcp/frame.rs	95.7
 src/notify.rs	88.4
-src/observer.rs	92.1
+src/git/observer.rs	92.1
 src/ownership/attribution.rs	88.8
 src/ownership/commit.rs	91.5
 src/ownership/commit_diff.rs	98.0
