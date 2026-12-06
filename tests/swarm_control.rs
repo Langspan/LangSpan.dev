@@ -161,6 +161,7 @@ impl Fixture {
         let base = self.base.to_str().unwrap();
         let script = format!(
             r#"#!/bin/sh
+[ "$1" = --version ] && {{ echo '2.1.337 (Claude Code)'; exit; }}
 session=""
 settings=""
 while [ $# -gt 0 ]; do

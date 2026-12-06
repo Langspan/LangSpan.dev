@@ -204,6 +204,12 @@ impl Fixture {
         .unwrap();
         let script = format!(
             r#"#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo probed >> "{base}/version-calls"
+  if [ -f "{base}/version.sh" ]; then exec /bin/sh "{base}/version.sh"; fi
+  echo '2.1.337 (Claude Code)'
+  exit 0
+fi
 log="{base}/claude-$$.log"
 {{
   printf 'cwd=%s\n' "$(pwd -P)"
@@ -1379,4 +1385,68 @@ fn return_without_a_recorded_location_explains_recovery() {
         "{out:?}"
     );
     assert!(f.live().is_some());
+}
+
+fn assert_version_launch(answer: &str, notice: Option<&str>) {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    fs::write(f.base.join("version.sh"), answer).unwrap();
+    let start = std::time::Instant::now();
+    let launched = f.start(&["claude-code".into()], &f.env()).unwrap();
+    assert!(
+        start.elapsed() < Duration::from_secs(19),
+        "launch took {:?}",
+        start.elapsed()
+    );
+    assert_eq!(launched.members.len(), 2);
+    assert_eq!(
+        fs::read_to_string(f.base.join("version-calls")).unwrap_or_default(),
+        "probed\n"
+    );
+    let json = serde_json::to_value(launched).unwrap();
+    let notices = json["notices"].as_array().cloned().unwrap_or_default();
+    assert_eq!(
+        notices,
+        notice.into_iter().map(Value::from).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn version_launch_verified() {
+    assert_version_launch("echo '2.1.337 (Claude Code)'", None);
+}
+
+#[test]
+fn version_launch_unverified() {
+    assert_version_launch(
+        "echo '9.9.9 (Claude Code)'",
+        Some("not verified with Claude Code 9.9.9"),
+    );
+}
+
+#[test]
+fn version_launch_timeout() {
+    assert_version_launch(
+        "exec /bin/sleep 60",
+        Some("could not read the Claude Code version"),
+    );
+}
+
+#[test]
+fn version_launch_nonzero() {
+    assert_version_launch(
+        "echo '2.1.337 (Claude Code)'; exit 1",
+        Some("could not read the Claude Code version"),
+    );
+}
+
+#[test]
+fn version_launch_garbage() {
+    assert_version_launch(
+        "echo nonsense",
+        Some("could not read the Claude Code version"),
+    );
 }

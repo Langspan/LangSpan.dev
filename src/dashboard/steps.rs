@@ -98,17 +98,7 @@ fn kind(e: &DashboardEvent, edits: fn(&str) -> bool) -> Option<Step> {
     }
 }
 
-/// A host's name as people know it.
-pub(crate) fn agent(host: &str) -> String {
-    match host {
-        "claude-code" => "Claude Code".into(),
-        "codex" => "Codex".into(),
-        "cursor" => "Cursor".into(),
-        "antigravity" => "Antigravity".into(),
-        "gemini-cli" => "Gemini CLI".into(),
-        other => other.into(),
-    }
-}
+pub(crate) use crate::hosts::display_name as agent;
 
 /// The lanes of the sessions with timed work in `events`, in order of their
 /// first step. `wall` turns an event's daemon time into wall-clock time, or

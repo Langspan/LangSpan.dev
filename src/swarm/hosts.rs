@@ -30,6 +30,7 @@ pub(super) struct Host {
     pub(super) binary: &'static str,
     pub(super) member_prefix: &'static str,
     pub(super) session_prefix: &'static str,
+    verified_versions: &'static [&'static str],
     joins: Joins,
     preflight: Preflight,
     argv: fn(&Path, &str, &Path) -> Vec<OsString>,
@@ -40,6 +41,7 @@ pub(super) const CLAUDE: Host = Host {
     binary: "claude",
     member_prefix: "claude-",
     session_prefix: "claude-code.",
+    verified_versions: &["2.1.337"],
     joins: Joins::AtLaunch,
     preflight: |binary, state, root, _, env| {
         hooked(state, root, env)?;
@@ -63,6 +65,7 @@ const HOSTS: &[Host] = &[
         binary: "codex",
         member_prefix: "codex-",
         session_prefix: "codex.",
+        verified_versions: &["0.174.0"],
         joins: Joins::AtLaunch,
         preflight: |binary, state, root, workspace, env| {
             let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
@@ -88,7 +91,51 @@ pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
     })
 }
 
+fn probe_version(program: &Path) -> Option<String> {
+    use crate::process::{
+        bounded::{self, BoundedOutput},
+        group::GroupCommand,
+    };
+
+    const OUTPUT_LIMIT: usize = 512;
+    let command = GroupCommand::configured(program, |command| {
+        command.arg("--version");
+    });
+    let deadline = Instant::now() + std::time::Duration::from_secs(15);
+    let BoundedOutput::Exited {
+        status,
+        stdout,
+        stderr,
+    } = bounded::probe(command, deadline, OUTPUT_LIMIT, OUTPUT_LIMIT).ok()?
+    else {
+        return None;
+    };
+    if !status.success() {
+        return None;
+    }
+    [stdout, stderr].iter().find_map(|bytes| {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let text = if bytes.len() == OUTPUT_LIMIT {
+            text.get(..text.rfind(|c: char| c.is_ascii_whitespace())?)?
+        } else {
+            text
+        };
+        text.split_ascii_whitespace()
+            .find(|word| semver::Version::parse(word).is_ok())
+            .map(str::to_owned)
+    })
+}
+
 impl Host {
+    pub(super) fn version_notice(&self, program: Option<&Path>) -> Option<String> {
+        let name = crate::hosts::display_name(self.id);
+        match program.and_then(probe_version) {
+            Some(version) if self.verified_versions.contains(&version.as_str()) => None,
+            Some(version) => Some(format!("not verified with {name} {version}")),
+            None => Some(format!("could not read the {name} version")),
+        }
+    }
+
     pub(super) fn program(
         &self,
         state: &Path,

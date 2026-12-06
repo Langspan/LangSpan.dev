@@ -41,6 +41,31 @@ pub(super) fn command(command: &mut Command, state: &Path, choice: &Choice) {
 }
 
 impl View {
+    #[cfg(unix)]
+    pub(super) fn probe_start_versions<'a>(&mut self, scope: &'a std::thread::Scope<'a, '_>) {
+        let Mode::Start(choice, _) = &self.mode else {
+            self.versions.retain(|_, answer| answer.get().is_none());
+            return;
+        };
+        for id in std::iter::once(&choice.lead).chain(&choice.with) {
+            if !self.versions.contains_key(id) {
+                let answer = std::sync::Arc::<std::sync::OnceLock<_>>::default();
+                let result = answer.clone();
+                let host = id.clone();
+                if std::thread::Builder::new()
+                    .spawn_scoped(scope, move || {
+                        result.get_or_init(|| crate::swarm::installed_version_notice(&host));
+                    })
+                    .is_err()
+                {
+                    let name = crate::hosts::display_name(id);
+                    let _ = answer.set(Some(format!("could not read the {name} version")));
+                }
+                self.versions.insert(id.clone(), answer);
+            }
+        }
+    }
+
     pub(super) fn start_selected(&self) -> bool {
         cfg!(unix)
             && self.section == 0
@@ -99,6 +124,7 @@ impl View {
     ) {
         let text = self.tmux_error.clone().unwrap_or_else(|| {
             let mut rows = Vec::new();
+            let mut notices = Vec::new();
             for (i, host) in std::iter::once(&choice.lead)
                 .chain(&choice.with)
                 .enumerate()
@@ -108,14 +134,16 @@ impl View {
                 } else {
                     format!("Member {i}")
                 };
-                let name = if host == CODEX_HOST {
-                    "Codex"
-                } else {
-                    "Claude Code"
-                };
+                let name = crate::hosts::display_name(host);
+                if let Some(Some(notice)) = self.versions.get(host).and_then(|v| v.get())
+                    && !notices.contains(&notice.as_str())
+                {
+                    notices.push(notice.as_str());
+                }
                 let cursor = if i == selected { "›" } else { " " };
                 rows.push(format!("{cursor} {role}: {name}"));
             }
+            rows.extend(notices.into_iter().map(str::to_owned));
             format!(
                 "{}\n\nHow far: until checks pass\nMode: Your settings",
                 rows.join("\n")

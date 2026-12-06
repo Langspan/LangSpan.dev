@@ -68,6 +68,8 @@ pub struct Launched {
     pub swarm_id: String,
     pub workspace_id: String,
     pub members: Vec<LaunchedMember>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
     /// The extra hooks each member's `claude --settings` reads.
     pub settings: PathBuf,
     pub window_id: String,
@@ -212,6 +214,13 @@ mod codex_hooks;
 #[cfg(unix)]
 mod hosts;
 #[cfg(unix)]
+pub(crate) fn installed_version_notice(id: &str) -> Option<String> {
+    let host = hosts::get(id).ok()?;
+    let program = crate::tmux::resolve_program(host.binary, std::env::var_os("PATH").as_deref());
+    host.version_notice(program.as_deref())
+}
+
+#[cfg(unix)]
 pub use unix::*;
 
 #[cfg(unix)]
@@ -288,6 +297,7 @@ mod unix {
             .map(hosts::get)
             .collect::<Result<Vec<_>, _>>()?;
         let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)?;
+        let mut notices = Vec::new();
         let mut programs = std::collections::BTreeMap::new();
         for &host in &hosts {
             if programs.contains_key(host.id) {
@@ -301,6 +311,7 @@ mod unix {
                         host.binary, host.id
                     )
                 })?;
+            notices.extend(host.version_notice(Some(&program)));
             programs.insert(host.id, program);
         }
         let exe = std::path::absolute(request.exe)?;
@@ -348,6 +359,7 @@ mod unix {
             (&exe, &programs, &root),
             (&swarm_id, &roster),
             &mut opened,
+            notices,
         );
         launched.inspect_err(|_| {
             // Undo what was opened, so the workspace is not left busy.
@@ -371,6 +383,7 @@ mod unix {
         (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
         (swarm_id, roster): (&str, &[SwarmReservation]),
         opened: &mut Vec<String>,
+        notices: Vec<String>,
     ) -> Result<Launched, crate::Error> {
         let dir = swarm_dir(state_dir).join(swarm_id);
         crate::fs::local::private_directory(&swarm_dir(state_dir))?;
@@ -438,6 +451,7 @@ mod unix {
             swarm_id: swarm_id.to_owned(),
             workspace_id: request.workspace_id.to_owned(),
             members,
+            notices,
             settings,
             window_id: control.window_id,
             control_pane: control.pane_id,

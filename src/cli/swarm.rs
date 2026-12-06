@@ -40,6 +40,9 @@ pub(super) fn run(
             if json {
                 println!("{}", serde_json::to_string(&launched)?);
             } else {
+                for notice in &launched.notices {
+                    eprintln!("{notice}");
+                }
                 println!(
                     "Started swarm {} with {} agent(s).",
                     launched.swarm_id,

@@ -88,6 +88,9 @@ class Wait(unittest.TestCase):
         fake.write_text("#!/bin/sh\nexec " + shlex.join(
             [sys.executable, str(Path(__file__).resolve()), "--host"]) + ' "$@"\n')
         fake.chmod(0o700)
+        claude = base / "bin/claude"
+        claude.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.337 (Claude Code)'\n")
+        claude.chmod(0o700)
         env = dict(PATH=str(fake.parent) + ":" + os.environ["PATH"], HOME=str(base / "home"),
                    TERM="xterm-256color", TMUX_TMPDIR=str(base / "tmux"),
                    LANGSPAN_STATE_DIR=str(base / "state"), LANGSPAN_AUTOSTART="off")
@@ -133,6 +136,22 @@ class Wait(unittest.TestCase):
         self.assertTrue(until(self.joined), "The installed Codex hook must join its reservation")
         context = json.loads((self.root / "start-reply").read_text())["hookSpecificOutput"]["additionalContext"]
         self.assertIn(f'LangSpan swarm {self.launch["swarm_id"]}. You are codex-1', context)
+
+    def test_version_warning_keeps_both_hosts_in_the_picker(self):
+        pane = self.tmux("new-window", "-dP", "-F", "#{pane_id}", "-c", str(self.root),
+                         BINARY, "live")
+        self.addCleanup(self.tmux, "kill-pane", "-t", pane)
+        screen = lambda: self.tmux("capture-pane", "-pt", pane)
+        self.assertTrue(until(lambda: "Overview" in screen()), screen())
+        self.tmux("send-keys", "-t", pane, "n")
+        self.assertTrue(until(lambda: "Lead: Codex" in screen()), screen())
+        self.assertTrue(until(lambda: "not verified with Codex 9.9.9" in screen()), screen())
+        self.tmux("send-keys", "-t", pane, "Space")
+        self.assertTrue(until(lambda: "Lead: Claude Code" in screen()), screen())
+        self.assertNotIn("not verified", screen())
+        self.tmux("send-keys", "-t", pane, "Space")
+        self.assertTrue(until(lambda: "Lead: Codex" in screen()), screen())
+        self.assertEqual(self.launch.get("notices"), ["not verified with Codex 9.9.9"])
 
     def test_pane_command(self):
         member, = self.launch["members"]
@@ -201,6 +220,8 @@ class Wait(unittest.TestCase):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--host", "--no-daemon", "app-server", "--listen", "stdio://"]:
         inspect_hooks()
+    elif sys.argv[1:] == ["--host", "--version"]:
+        print("codex-cli 9.9.9")
     elif sys.argv[1:] == ["--host", "--no-daemon"]:
         member()
     elif sys.argv[1:2] == ["--host"]:
