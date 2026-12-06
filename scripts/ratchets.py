@@ -77,6 +77,7 @@ RESTRICTED_APIS = {
     "sleep": ("wait on an observed event or a caller-owned deadline, "
               "or hold a setup animation frame with pace::hold_frame", {
         "src/process/bounded.rs": "Polls child exit until the caller's deadline.",
+        "crates/langspan-windows/src/pipe_client/deadline.rs": "Bounds busy pipe retries by the connection deadline.",
         "src/cli/setup/pace.rs": "Holds a terminal animation frame for a fixed duration.",
     }),
 }

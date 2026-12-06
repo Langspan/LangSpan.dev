@@ -850,6 +850,19 @@ class RestrictedApis(unittest.TestCase):
             with self.subTest(call=call):
                 self.check_api("sleep", call, "src/process/bounded.rs", "caller-owned deadline")
 
+    def test_only_the_windows_pipe_deadline_owner_can_wait_for_a_busy_pipe(self):
+        ws = Workspace(self)
+        root = "crates/langspan-windows"
+        ws.write(f"{root}/Cargo.toml", '[package]\nname = "langspan-windows"\n')
+        ws.write(f"{root}/src/lib.rs", "mod pipe_client;\n")
+        call = "async fn retry() { tokio::time::sleep(delay).await; }\n"
+        ws.write(f"{root}/src/pipe_client.rs", "mod deadline;\n" + call)
+        ws.write(f"{root}/src/pipe_client/deadline.rs", call)
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn(f"{root}/src/pipe_client.rs:2", failures[0])
+        self.assertIn("caller-owned deadline", failures[0])
+
     def test_only_the_setup_frame_pacer_can_sleep_for_a_blink(self):
         ws = Workspace(self)
         ws.write("src/cli/mod.rs", "mod setup;\n")
