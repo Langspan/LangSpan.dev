@@ -1,5 +1,66 @@
 # Changelog
 
+## [0.52.0](https://github.com/Langspan/LangSpan.dev/compare/v0.51.0...v0.52.0) (2026-12-06)
+
+
+### Features
+
+* **delivery:** check landing policy before review ([6681fd5](https://github.com/Langspan/LangSpan.dev/commit/6681fd5e278b5b2d746f4d669434da90dc72df44))
+* **gate:** enforce documentation test read sets on macOS ([c92f698](https://github.com/Langspan/LangSpan.dev/commit/c92f698b4ac268fe4ff7d948ee8202e48f87d007)), closes [#1185](https://github.com/Langspan/LangSpan.dev/issues/1185)
+* **landing:** submit reviewed worker commits on acceptance ([9537c5e](https://github.com/Langspan/LangSpan.dev/commit/9537c5eda9f966a46df7a55aad96bbbf260fdc2d)), closes [#1241](https://github.com/Langspan/LangSpan.dev/issues/1241)
+* **promote:** disarm red snapshots and verify the repaired tree ([959169a](https://github.com/Langspan/LangSpan.dev/commit/959169afc0b5190cee466d4aa342f6303245a059))
+* **promote:** qualify and reconcile main merge queue entries ([11fafbf](https://github.com/Langspan/LangSpan.dev/commit/11fafbf7d91cb2591a7307789b2fdc27c9f04394))
+* report where changes wait between submission and merge ([62f6220](https://github.com/Langspan/LangSpan.dev/commit/62f6220cc22a203d4efda48cf244e41c547537f3)), closes [#1199](https://github.com/Langspan/LangSpan.dev/issues/1199)
+* start Claude Code swarms from the terminal interface ([7250df3](https://github.com/Langspan/LangSpan.dev/commit/7250df391a2d6ab183fb94029ce446f4e8777ced)), closes [#1146](https://github.com/Langspan/LangSpan.dev/issues/1146)
+* **swarm:** keep a restarted member's role and tasks ([7d4bc12](https://github.com/Langspan/LangSpan.dev/commit/7d4bc12d6408f6a476bbac24976a886ad6d54ba5))
+* **swarm:** register and preflight interactive Codex panes ([a87a959](https://github.com/Langspan/LangSpan.dev/commit/a87a9590e5ca9003b87b6d174670d3e9fe6c16a0))
+* **swarm:** return to the recorded terminal session ([13f1190](https://github.com/Langspan/LangSpan.dev/commit/13f119006482e04ca184b672670d59a33d9ef7de))
+* **tui:** choose a swarm host for each pane ([ff60e5f](https://github.com/Langspan/LangSpan.dev/commit/ff60e5f71ed9928f91ed75a32f153d56115b9a18))
+
+
+### Bug fixes
+
+* align shipped agent guidance with host setup and CLI outcomes ([c811538](https://github.com/Langspan/LangSpan.dev/commit/c8115381903a1ddf49427deca4117d73fb1482d8))
+* check model references on every tier 1 invocation ([3efe61c](https://github.com/Langspan/LangSpan.dev/commit/3efe61cb89f08b25e7590744e6d7ed8858db2bee))
+* **ci:** authenticate frozen decision oracle fetches ([d43ef86](https://github.com/Langspan/LangSpan.dev/commit/d43ef86ffa00eaefa5153a95d07b22739ad3f69a))
+* **ci:** reserve the hold check name for queue admission ([00bcd68](https://github.com/Langspan/LangSpan.dev/commit/00bcd688dcb6618134c6e7ad6b1c2fc6c91c19fd))
+* **cli:** keep Ember’s state visible in compact setup headers ([5a1972f](https://github.com/Langspan/LangSpan.dev/commit/5a1972f55880c80cc592779151606a62cc8902e7)), closes [#1150](https://github.com/Langspan/LangSpan.dev/issues/1150)
+* **codex:** report permission requests from swarm panes ([899564f](https://github.com/Langspan/LangSpan.dev/commit/899564f78f19eda86bb262eed8171392fefa60bd))
+* **conformance:** keep the reply timeout private to the CLI ([34c2303](https://github.com/Langspan/LangSpan.dev/commit/34c2303f85e2c528c969bb184f0162a50c26620b))
+* derive sandbox reads from formal model references ([63c9dfe](https://github.com/Langspan/LangSpan.dev/commit/63c9dfeb9bf2cd4ffa0f1b1041b92ec3d758f975))
+* **docs:** name the merge-back gate's current function in the landing model ([3adbf6d](https://github.com/Langspan/LangSpan.dev/commit/3adbf6dd195d614862e03823b76634d403ad3c10))
+* **gate:** check wire contracts and skill size before landing ([97ca025](https://github.com/Langspan/LangSpan.dev/commit/97ca025ebbc76417075b0c4b7b0fc8333c4bad3b))
+* **gate:** keep the first ratchet failure and time each step ([3dfdded](https://github.com/Langspan/LangSpan.dev/commit/3dfdded2df01da30e3ea80d38b97b7e19292d413))
+* **gate:** keep the frozen-decisions target and the landing skill as they were ([186e1b6](https://github.com/Langspan/LangSpan.dev/commit/186e1b633fd23a0189c6c7495d9598c5cc47c922))
+* **git:** stream commit hooks and reconcile uncertain updates ([97724b8](https://github.com/Langspan/LangSpan.dev/commit/97724b811cccacaeefe778ad60ebd07eae8b8766))
+* **landing:** read exact-base full results and report quarantined tests ([6d89c03](https://github.com/Langspan/LangSpan.dev/commit/6d89c037bbcc919624840226984380e0b72c6c2f))
+* **landing:** reconcile outstanding queue entries against the base ([aef867a](https://github.com/Langspan/LangSpan.dev/commit/aef867af34dce964f40e638ca5199997dc946691))
+* **landing:** recover supervised submissions from transient failures ([039a591](https://github.com/Langspan/LangSpan.dev/commit/039a5917a8d05e7b23ba36d02e27952563f313f3)), closes [#1283](https://github.com/Langspan/LangSpan.dev/issues/1283)
+* **landing:** report the retained merge-back gate log ([ed8f8ee](https://github.com/Langspan/LangSpan.dev/commit/ed8f8ee9caf3d64665e7b6f6d6b065066bb870b1))
+* **landing:** resume interrupted promotions within their original bounds ([f6af0f7](https://github.com/Langspan/LangSpan.dev/commit/f6af0f77dfc4caab7ca6959308351cb12b7a4139))
+* **landing:** retain the log and failure details for each gate run ([f4bc0ac](https://github.com/Langspan/LangSpan.dev/commit/f4bc0acf405673d12960075c310e5d0d48991fd7))
+* **land:** run the fetched base policy against the candidate ([4981493](https://github.com/Langspan/LangSpan.dev/commit/498149394362652cb517ef83f59a49bca19464d6))
+* **live:** restore stderr only after the terminal is dropped ([7f35da8](https://github.com/Langspan/LangSpan.dev/commit/7f35da86dec4e935de63d9c1c50bf2d1ae54d171))
+* **process:** own demo and replay children in the bounded adapter ([35b6f31](https://github.com/Langspan/LangSpan.dev/commit/35b6f31e79b30f894ce4c437a913f0bb9ff5f6bf))
+* **promote:** apply merge policy to requests and release notes ([5fed11c](https://github.com/Langspan/LangSpan.dev/commit/5fed11cdec83ceb09b551aa4f8ee5d60e006f115))
+* **promote:** keep checked commits in default branch history ([f982f42](https://github.com/Langspan/LangSpan.dev/commit/f982f4256e14fbb39a01cbe1df4ca96b16d17429))
+* **promote:** release repair holds on verified delivery ([9f86f35](https://github.com/Langspan/LangSpan.dev/commit/9f86f35183ae02993ec506f8888e2165d1db1573))
+* **promote:** resume cross-platform repairs from exact hosted proof ([ae84e3c](https://github.com/Langspan/LangSpan.dev/commit/ae84e3c2df87dacf1476888f402ac51db93735fc))
+* **promote:** stop on failed enrollment and GitHub reads ([43aaf9f](https://github.com/Langspan/LangSpan.dev/commit/43aaf9ffc53e617c59c0e92da738b301236e95ee))
+* **ratchets:** count the terminal handoff where it now lives ([7ecc0ea](https://github.com/Langspan/LangSpan.dev/commit/7ecc0ea4c80ca29765a6013fdbe2e12d8b8831c0))
+* resolve live adopter and name ended session on adopt refusal ([e16879d](https://github.com/Langspan/LangSpan.dev/commit/e16879dbd5609590be370b6b1bc7395737c751a2))
+* retain promotion follower history across invocations ([d21a12b](https://github.com/Langspan/LangSpan.dev/commit/d21a12b225a0a6bbb006a9cb4a7dfe4ae0e7b05b))
+* separate workflow dispatch from time to verdict ([c6d25ec](https://github.com/Langspan/LangSpan.dev/commit/c6d25ec17b8f750702a4853c4eba349817ac71bf))
+* **skills:** keep the landing skill under its size limit ([98bda18](https://github.com/Langspan/LangSpan.dev/commit/98bda18bebd61e10c2224eeefab0480af92910d1))
+* submit the full reviewed range from a handoff ([44b275d](https://github.com/Langspan/LangSpan.dev/commit/44b275dc92349c69605f1a4c36546dce4d030aad))
+* **swarm:** complete the wire contract for returning to a swarm ([7771eaa](https://github.com/Langspan/LangSpan.dev/commit/7771eaae8ea173a48d6f7c51dd76f0fc313b29d9))
+* **swarm:** record the pane before starting its host ([9ec48c0](https://github.com/Langspan/LangSpan.dev/commit/9ec48c03cfa6749442a5d1c24c1b11d19a8d0053))
+* **swarm:** resolve the workspace from applicable host hooks ([84abd4e](https://github.com/Langspan/LangSpan.dev/commit/84abd4e85fd49ecd7f2d530bbd91684b84208df7))
+* **swarm:** type and verify the member rebind wire contract ([ad37b73](https://github.com/Langspan/LangSpan.dev/commit/ad37b73ada7c6b927b6406e01113e6e72957a543))
+* **test:** keep the orphan fixture waiting on its pipe under dash ([c095704](https://github.com/Langspan/LangSpan.dev/commit/c095704809e12cbf12470ad88b666c620a195349))
+* **test:** keep the orphan fixture waiting on its pipe under dash ([14860de](https://github.com/Langspan/LangSpan.dev/commit/14860de76794e3c41fd850d3214a94401338a3a3))
+* wait for browser and database fixture events ([ecf1eb3](https://github.com/Langspan/LangSpan.dev/commit/ecf1eb30b876551202852253baebf059d227c0a4))
+
 ## [0.51.0](https://github.com/Langspan/LangSpan.dev/compare/v0.50.0...v0.51.0) (2026-12-04)
 
 
