@@ -262,6 +262,7 @@ time:
 | `not_holder` | No | Only the session holding the lease can do that. |
 | `not_queued` | No | The landing is no longer waiting for the push turn. |
 | `not_sender` | No | Only the sender, or the owner, can withdraw a message. |
+| `not_swarm_lead` | New ID | Ask the joined lead to add the member. |
 | `not_swarm_member` | New ID | Join a running swarm before using its task ledger. |
 | `old_root_exists` | No | A move without `--switch` names an old root that still exists. |
 | `old_root_missing` | No | A move with `--switch` names an old root that no longer exists. |

@@ -5,7 +5,7 @@ use langspan::swarm::{self, StartRequest};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm attach [SWARM], swarm stop or swarm view [SWARM]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm add --session SESSION --host claude-code --request-id ID, swarm attach [SWARM], swarm stop or swarm view [SWARM]";
 
 pub(super) fn run(
     state: &Path,
@@ -14,6 +14,7 @@ pub(super) fn run(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     match words {
+        ["add"] => return add(state, options, json),
         ["start"] => {
             let lead = options
                 .remove("--lead")
@@ -79,6 +80,63 @@ pub(super) fn run(
         _ => return Err(USAGE.into()),
     }
     Ok(0)
+}
+
+fn add(
+    state: &Path,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let by = options
+        .remove("--session")
+        .ok_or("swarm add requires --session SESSION")?;
+    let host = options
+        .remove("--host")
+        .ok_or("swarm add requires --host claude-code")?;
+    let id = options
+        .remove("--request-id")
+        .ok_or("swarm add requires --request-id ID")?;
+    no_unused_options(options)?;
+    let swarm_id = std::env::var("LANGSPAN_SWARM")
+        .map_err(|_| "Run swarm add from the joined lead's pane.")?;
+    let session_id = swarm::prepare_added_session(
+        state,
+        &workspace(state)?.workspace_id,
+        &swarm_id,
+        &host,
+        &id,
+    )?;
+    let request = langspan::protocol::Request::new(
+        id,
+        langspan_core::Command::SwarmAdd {
+            swarm_id,
+            by: by.into(),
+            host,
+            session_id: session_id.clone(),
+        },
+    );
+    let response = langspan::client::call(state, &request)?;
+    if json {
+        println!("{}", serde_json::to_string(&response)?);
+    } else if let langspan_core::Outcome::Error { code, message } = &response.outcome {
+        return Err(format!("{code}: {message}").into());
+    } else if let langspan_core::Outcome::Swarm { swarm } = &response.outcome {
+        let member = swarm
+            .members
+            .iter()
+            .find(|m| m.reservation.session_id == session_id)
+            .ok_or("The coordinator did not return the requested member.")?;
+        println!(
+            "Requested {} in swarm {}.",
+            member.reservation.name, swarm.swarm_id
+        );
+    } else {
+        langspan::cli::render::print_human(&response, state)?;
+    }
+    Ok(u8::from(matches!(
+        response.outcome,
+        langspan_core::Outcome::Error { .. }
+    )))
 }
 
 fn show_return(state: &Path, workspace: &str, id: Option<&str>) -> Result<(), langspan::Error> {

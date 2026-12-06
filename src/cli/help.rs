@@ -36,6 +36,8 @@ Usage: langspan --help
                                  workspace. Choose claude-code or codex per pane.
                                  Give the task to the lead in its pane. With
                                  --json, print the pane details and stay in the shell
+  swarm add --session SESSION --host claude-code --request-id ID
+                                 Ask the control pane to open another member as the joined lead
   swarm attach [SWARM]           Return to the recorded swarm in this workspace
   swarm stop                     Stop this workspace's swarm and close its panes
   swarm view [SWARM]             Open the terminal interface on the Swarm section

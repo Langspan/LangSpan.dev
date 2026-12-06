@@ -847,6 +847,19 @@
             },
             "session_id": "claude-code.restart",
             "state": "joined"
+          },
+          {
+            "host": "claude-code",
+            "lead": false,
+            "name": "claude-2",
+            "requested": {
+              "at_ms": 60416,
+              "generation": 2
+            },
+            "requested_wall_ms": 1795000160416,
+            "session_id": "claude-code.poststart",
+            "state": "unstarted",
+            "unstarted_reason": "split_failed"
           }
         ],
         "started": {

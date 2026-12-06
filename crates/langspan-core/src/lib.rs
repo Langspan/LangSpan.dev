@@ -318,9 +318,8 @@ fn decide_checked(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     validate_request_id(request_id)?;
-    match command.route() {
-        Route::Store | Route::Index | Route::Internal => return Err(route::answered_elsewhere()),
-        Route::Decide | Route::Read => {}
+    if !matches!(command.route(), Route::Decide | Route::Read) {
+        return Err(route::answered_elsewhere());
     }
     match command {
         Command::SendMessage { .. } => push::decide_send(state, command, request_id, now_ms),
@@ -533,7 +532,8 @@ fn decide_checked(
         Command::TaskAdd { .. } | Command::TaskList { .. } | Command::TaskUpdate { .. } => {
             ledger::decide_task(state, command, now_ms)
         }
-        Command::SwarmStart { .. }
+        Command::SwarmAdd { .. }
+        | Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
         | Command::SwarmAttach { .. }
@@ -1078,7 +1078,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             checks::apply_auto_check_disabled(state, workspace_id)?
         }
         Event::TaskAdded { .. } | Event::TaskChanged { .. } => ledger::apply_task(state, event)?,
-        Event::SwarmStarted { .. }
+        Event::SwarmMemberRequested { .. }
+        | Event::SwarmMemberUnstarted { .. }
+        | Event::SwarmStarted { .. }
         | Event::SwarmMemberStarted { .. }
         | Event::SwarmMemberJoined { .. }
         | Event::SwarmMemberRebound { .. }
@@ -1391,20 +1393,23 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
         Event::Booted { generation } => apply_boot(state, *generation)?,
-        Event::ClockAnchored { anchor } => {
-            if anchor.generation != state.generation {
-                return Err(error(
-                    "invalid_event",
-                    "A clock anchor names the generation that is starting",
-                ));
-            }
-            state.clock_anchor = Some(*anchor);
-            remote::apply_clock_anchored(state, anchor);
-        }
+        Event::ClockAnchored { anchor } => apply_clock_anchor(state, anchor)?,
         Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     replying::apply(state, event);
     wake::follow(state, event);
+    Ok(())
+}
+
+fn apply_clock_anchor(state: &mut State, anchor: &ClockAnchor) -> Result<(), CoreError> {
+    if anchor.generation != state.generation {
+        return Err(error(
+            "invalid_event",
+            "A clock anchor names the generation that is starting",
+        ));
+    }
+    state.clock_anchor = Some(*anchor);
+    remote::apply_clock_anchored(state, anchor);
     Ok(())
 }
 
@@ -1484,5 +1489,6 @@ pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
                     },
                 }),
         )
+        .chain(swarm::expired_requests(state, now_ms))
         .collect()
 }

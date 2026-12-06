@@ -319,6 +319,8 @@ fn covering_line(event: &Event) -> usize {
         Event::AutoCheckEnabled { .. } => 67,
         Event::AutoCheckDisabled { .. } => 75,
         Event::SwarmStarted { .. } => 143,
+        Event::SwarmMemberRequested { .. } => 162,
+        Event::SwarmMemberUnstarted { .. } => 163,
         Event::SwarmMemberStarted { .. } => 144,
         Event::SwarmMemberJoined { .. } => 146,
         Event::TaskAdded { .. } => 148,

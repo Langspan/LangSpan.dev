@@ -12,6 +12,8 @@
 //! tmux runs with `TMUX_TMPDIR` in the test's own directory and `TMUX`
 //! unset; a guard kills the private server.
 
+#[path = "swarm_launch/add.rs"]
+mod add;
 #[path = "swarm_launch/interruption.rs"]
 mod interruption;
 #[path = "swarm_launch/start_order.rs"]

@@ -120,6 +120,7 @@ impl Command {
             | Command::AutoCheckDisable { .. }
             | Command::TaskAdd { .. }
             | Command::TaskUpdate { .. }
+            | Command::SwarmAdd { .. }
             | Command::SwarmStart { .. }
             | Command::ObserveSwarm { .. }
             | Command::SwarmAttach { .. }

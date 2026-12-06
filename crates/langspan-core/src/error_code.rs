@@ -129,6 +129,7 @@ error_codes! {
     NotHolder = "not_holder",
     NotQueued = "not_queued",
     NotSender = "not_sender",
+    NotSwarmLead = "not_swarm_lead",
     NotSwarmMember = "not_swarm_member",
     OldRootExists = "old_root_exists",
     OldRootMissing = "old_root_missing",

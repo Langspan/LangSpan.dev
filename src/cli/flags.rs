@@ -76,6 +76,11 @@ const INSTALL_VALUES: &[&str] = &[
 /// does; the first match wins.
 const COMMANDS: &[Flags] = &[
     Flags {
+        form: |words, _| words == ["swarm", "add"],
+        values: &["--session", "--host"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words == ["swarm", "start"],
         values: &["--lead", "--with"],
         ..Flags::NONE

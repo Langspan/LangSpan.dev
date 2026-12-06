@@ -89,6 +89,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("session_resume", None),
     ("standing_decisions", None),
     ("subscriptions", None),
+    ("swarm_add", None),
     ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("task_ledger", None),
@@ -321,6 +322,18 @@ pub(crate) fn encode_chained(
             _ => {}
         }
     }
+    if !granted.has("swarm_add") {
+        match &mut earlier.outcome {
+            Outcome::Swarm { swarm } => without_swarm_add(swarm),
+            Outcome::Dashboard { dashboard } => {
+                for view in &mut dashboard.swarms {
+                    without_swarm_add(&mut view.swarm);
+                    view.more_members = 0;
+                }
+            }
+            _ => {}
+        }
+    }
     if !granted.has("task_ledger")
         && let Outcome::Briefing { briefing } = &mut earlier.outcome
     {
@@ -348,6 +361,20 @@ pub(crate) fn encode_chained(
         with_links(&mut value, links);
     }
     encode(&value)
+}
+
+fn without_swarm_add(swarm: &mut langspan_core::Swarm) {
+    use langspan_core::SwarmMemberState;
+    for member in &mut swarm.members {
+        member.requested = None;
+        member.requested_wall_ms = None;
+        member.unstarted_reason = None;
+        member.state = match member.state {
+            SwarmMemberState::Requested => SwarmMemberState::Reserved,
+            SwarmMemberState::Unstarted => SwarmMemberState::Exited,
+            state => state,
+        };
+    }
 }
 
 /// Each event of the page `value` holds, with the fields of its link.
@@ -601,6 +628,9 @@ fn event_needs(event: &Event) -> Needs {
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
         E::TaskAdded { .. } | E::TaskChanged { .. } => Needs::Capability("task_ledger"),
+        E::SwarmMemberRequested { .. } | E::SwarmMemberUnstarted { .. } => {
+            Needs::Capability("swarm_add")
+        }
         E::SwarmStarted { .. }
         | E::SwarmMemberStarted { .. }
         | E::SwarmMemberJoined { .. }
@@ -881,6 +911,11 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::TaskAdd { .. } | Command::TaskUpdate { .. } | Command::TaskList { .. } => {
             granted.has("task_ledger")
         }
+        Command::SwarmAdd { .. }
+        | Command::ObserveSwarm {
+            step: langspan_core::SwarmStep::Unstarted { .. },
+            ..
+        } => granted.has("swarms") && granted.has("swarm_add"),
         Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }

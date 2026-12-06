@@ -17,6 +17,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "setup --interactive",
     "live",
     "swarm start --lead claude-code",
+    "swarm add --session s1 --host claude-code --request-id r1",
     "swarm attach",
     "swarm stop",
     "swarm view",

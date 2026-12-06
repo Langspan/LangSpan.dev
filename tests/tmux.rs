@@ -351,6 +351,57 @@ fn install_command_table_matches_os_release_samples() {
 }
 
 #[test]
+fn four_member_panes_tile_below_120_columns_and_keep_control_above_at_120() {
+    if !require_tmux() {
+        return;
+    }
+    let mut sandbox = TmuxSandbox::new("ltn");
+    let socket = sandbox.track_socket(private_socket_name(&sandbox.state_dir));
+    let tmux = Tmux::detect_with_env(&sandbox.state_dir, &sandbox.base_env()).unwrap();
+    let pane = PaneSpec {
+        cwd: sandbox.root.clone(),
+        title: "member".into(),
+        argv: vec!["sleep".into(), "60".into()],
+        env: Vec::new(),
+    };
+    let swarm = "snarrow";
+    let control = tmux
+        .open_swarm_window(swarm, &sandbox.state_dir, (119, 45), &pane)
+        .unwrap();
+    for _ in 0..4 {
+        tmux.split_pane(&control.pane_id, swarm, &sandbox.state_dir, &pane)
+            .unwrap();
+        tmux.apply_swarm_layout(&control.window_id).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let result = sandbox.raw_tmux(&socket, args);
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let geometry = || {
+        run(&[
+            "display-message",
+            "-p",
+            "-t",
+            &control.pane_id,
+            "#{window_layout}",
+        ])
+    };
+    for (width, expected_layout) in [("119", "tiled"), ("120", "main-horizontal")] {
+        run(&["resize-window", "-t", &control.window_id, "-x", width]);
+        tmux.apply_swarm_layout(&control.window_id).unwrap();
+        let observed = geometry();
+        run(&["select-layout", "-t", &control.window_id, expected_layout]);
+        assert_eq!(
+            observed,
+            geometry(),
+            "{width} columns need {expected_layout}"
+        );
+    }
+    sandbox.kill_and_assert_gone(&socket);
+}
+
+#[test]
 fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_panes() {
     if !require_tmux() {
         return;

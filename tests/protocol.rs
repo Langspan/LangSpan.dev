@@ -9,6 +9,98 @@ use langspan_core::Command;
 #[path = "support/releases.rs"]
 mod releases;
 
+#[test]
+fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
+    let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    let current = Capabilities::negotiate(
+        PROTOCOL_VERSION,
+        Some(&["swarms".into(), "swarm_add".into()]),
+    );
+    let with = include_bytes!("../fixtures/capabilities/swarm_add/with.json");
+    let without = include_bytes!("../fixtures/capabilities/swarm_add/without.json");
+    let roster: Response = serde_json::from_slice(with).unwrap();
+    assert_eq!(encode_with(current, None, &roster).unwrap(), with);
+    assert_eq!(encode_with(legacy, None, &roster).unwrap(), without);
+
+    let mut report: Response =
+        serde_json::from_slice(include_bytes!("../fixtures/dashboard-outcome-v10.json")).unwrap();
+    let langspan_core::Outcome::Dashboard { dashboard } = &mut report.outcome else {
+        panic!("dashboard fixture")
+    };
+    let langspan_core::Outcome::Swarm { swarm } = roster.outcome else {
+        panic!("swarm fixture")
+    };
+    dashboard.swarms = vec![langspan_core::SwarmView {
+        swarm: *swarm,
+        more_members: 5,
+        waiting: None,
+    }];
+    let expected: serde_json::Value = serde_json::from_slice(without).unwrap();
+    let encoded: serde_json::Value =
+        serde_json::from_slice(&encode_with(legacy, None, &report).unwrap()).unwrap();
+    assert_eq!(
+        encoded["outcome"]["dashboard"]["swarms"][0],
+        expected["outcome"]["swarm"]
+    );
+    let encoded: serde_json::Value =
+        serde_json::from_slice(&encode_with(current, None, &report).unwrap()).unwrap();
+    assert_eq!(
+        encoded["outcome"]["dashboard"]["swarms"][0]["more_members"],
+        5
+    );
+}
+
+#[test]
+fn swarm_add_commands_and_event_pages_require_the_new_capability() {
+    let legacy = Capabilities::negotiate(
+        PROTOCOL_VERSION,
+        Some(&["swarms".into(), "withheld_events".into()]),
+    );
+    let current = Capabilities::negotiate(
+        PROTOCOL_VERSION,
+        Some(&["swarms".into(), "swarm_add".into()]),
+    );
+    let add: Request =
+        serde_json::from_slice(include_bytes!("../fixtures/swarm-add-command-v10.json")).unwrap();
+    let failure = Command::ObserveSwarm {
+        swarm_id: "s1".into(),
+        step: langspan_core::SwarmStep::Unstarted {
+            member: "claude-2".into(),
+            reason: "The pane did not open.".into(),
+        },
+    };
+    for command in [&add.command, &failure] {
+        assert!(!fits_with(legacy, command));
+        assert!(fits_with(current, command));
+    }
+    let events = [
+        include_str!("../fixtures/swarm-member-requested-event-v10.json"),
+        include_str!("../fixtures/swarm-member-unstarted-event-v10.json"),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(index, wire)| langspan_core::RecordedEvent {
+        seq: 1 + index as u64,
+        event: serde_json::from_str(wire).unwrap(),
+    })
+    .collect();
+    let page = answer(langspan_core::Outcome::Events { events });
+    let old: serde_json::Value =
+        serde_json::from_slice(&encode_with(legacy, None, &page).unwrap()).unwrap();
+    assert!(event_types(&old).is_empty());
+    assert_eq!(old["withheld"], 2);
+    let new: serde_json::Value =
+        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    assert_eq!(
+        event_types(&new),
+        [
+            "swarm_member_requested".to_owned(),
+            "swarm_member_unstarted".to_owned()
+        ]
+        .into()
+    );
+}
+
 // V1 fixtures are archived parsing/replay vectors. Their continued readability
 // does not imply that the live V2 daemon accepts V1 IPC requests.
 #[test]

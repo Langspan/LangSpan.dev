@@ -1,0 +1,1 @@
+the `swarm_add` command, the `unstarted` observation and the `swarm_member_requested` and `swarm_member_unstarted` events. Swarm rosters include the `requested` and `unstarted` states and their request times and failure reason. Dashboard views report `more_members` ([ADR 0063](0063-start-a-crew-from-langspan.md))

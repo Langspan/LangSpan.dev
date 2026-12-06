@@ -69,6 +69,7 @@ export const CAPABILITIES = [
   "session_resume",
   "standing_decisions",
   "subscriptions",
+  "swarm_add",
   "swarms",
   "symbol_findings",
   "task_ledger",

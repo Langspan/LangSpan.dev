@@ -181,3 +181,5 @@
 {"at_ms":60413,"command":{"op":"observe_swarm","swarm_id":"s3","step":{"step":"started","member":"claude-1","pane_id":"%3","pid":123}}}
 {"at_ms":60414,"command":{"op":"session_register","session_id":"claude-code.restart","workspace_id":"work"}}
 {"at_ms":60415,"command":{"op":"swarm_attach","swarm_id":"s3","session_id":"claude-code.restart","member":"claude-1","pane_id":"%3"}}
+{"at_ms":60416,"command":{"op":"swarm_add","swarm_id":"s3","by":"claude-code.restart","host":"claude-code","session_id":"claude-code.poststart"}}
+{"at_ms":60417,"command":{"op":"observe_swarm","swarm_id":"s3","step":{"step":"unstarted","member":"claude-2","reason":"split_failed"}}}

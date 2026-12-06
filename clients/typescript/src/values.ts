@@ -45,12 +45,13 @@ export interface SwarmTerminal {
 export type SwarmStep =
   | { step: "opened"; terminal: SwarmTerminal }
   | { step: "server_gone" }
+  | { step: "unstarted"; member: string; reason: string }
   | { step: "started"; member: string; pane_id: string; pid: number }
   | { step: "exited"; member: string };
 
 export type WaitKind = "permission" | "question" | "not_joined" | "idle";
 
-export type SwarmMemberState = "requested" | "reserved" | "started" | "joined" | "exited";
+export type SwarmMemberState = "requested" | "unstarted" | "reserved" | "started" | "joined" | "exited";
 export type SwarmExitReason = "server_gone" | "session_ended";
 
 export interface Stamp {
@@ -77,6 +78,9 @@ export interface SwarmWait {
 
 export type SwarmMember = SwarmReservation & {
   state: SwarmMemberState;
+  requested?: Stamp;
+  requested_wall_ms?: U64;
+  unstarted_reason?: string;
   exit_reason?: SwarmExitReason;
   pane?: SwarmPane;
   waiting?: SwarmWait;

@@ -37,6 +37,11 @@ pub(super) enum Pick {
 /// done off the input thread.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Job {
+    #[cfg(unix)]
+    OpenRequested {
+        swarm_id: String,
+        workspace_id: Option<String>,
+    },
     Focus {
         swarm_id: String,
         pane_id: String,
@@ -81,6 +86,7 @@ fn state(lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
         (None, SwarmMemberState::Joined) => ("●", "working".into(), false),
         (None, SwarmMemberState::Started) => ("◌", "starting".into(), false),
         (None, SwarmMemberState::Requested) => ("◌", "requested".into(), false),
+        (None, SwarmMemberState::Unstarted) => ("✗", "did not start".into(), false),
         (None, SwarmMemberState::Reserved) => ("◌", "reserved".into(), false),
         (None, SwarmMemberState::Exited) => ("✗", "exited".into(), false),
     }
@@ -666,6 +672,36 @@ impl View {
     }
 }
 
+#[cfg(unix)]
+pub(super) fn queue_requested(
+    control: Option<&str>,
+    result: &Result<super::Live, crate::Error>,
+    jobs: &Jobs,
+) -> Result<(), crate::Error> {
+    let (Some(id), Ok(live)) = (control, result) else {
+        return Ok(());
+    };
+    if std::env::var("LANGSPAN_SWARM").as_deref() != Ok(id) {
+        return Ok(());
+    }
+    let workspace_id = match live.swarms.iter().find(|s| s.swarm_id == id) {
+        Some(s)
+            if s.members
+                .iter()
+                .any(|m| m.state == SwarmMemberState::Requested) =>
+        {
+            Some(s.workspace_id.clone())
+        }
+        None if live.more_swarms > 0 => None,
+        _ => return Ok(()),
+    };
+    jobs.send(Job::OpenRequested {
+        swarm_id: id.into(),
+        workspace_id,
+    })?;
+    Ok(())
+}
+
 type Jobs = std::sync::mpsc::Sender<Job>;
 type Done = std::sync::mpsc::Receiver<(String, Tone)>;
 
@@ -692,6 +728,20 @@ pub(super) fn worker(state: std::path::PathBuf) -> std::io::Result<(Jobs, Done)>
 fn run(state: &std::path::Path, job: Job) -> Option<(String, Tone)> {
     let failed = |what: &str, error: crate::Error| Some((format!("{what}: {error}"), Tone::Bad));
     match job {
+        #[cfg(unix)]
+        Job::OpenRequested {
+            swarm_id,
+            workspace_id,
+        } => {
+            let workspace = match workspace_id {
+                Some(id) => Ok(id),
+                None => crate::cli::swarm_workspace(state).map(|w| w.workspace_id),
+            };
+            workspace
+                .and_then(|id| crate::swarm::open_requested(state, &id, &swarm_id))
+                .err()
+                .and_then(|e| failed("Could not open the requested member", e))
+        }
         Job::Focus {
             swarm_id,
             pane_id,
