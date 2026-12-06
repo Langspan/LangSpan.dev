@@ -833,7 +833,7 @@ WORKSPACE --out FILE` writes what the index holds for the workspace's
 current registration as JSON Lines; `langspan graph import WORKSPACE --in
 FILE [--apply]` reads one back, as a dry run unless `--apply` is given. Both
 are CLI-only, with no MCP tool, because they read or write a file the owner
-chose. The format is `crate::index_file`: a header (`format`
+chose. The format is `crate::graph::index_file`: a header (`format`
 `langspan-source-index`, `schema` 5, `workspace_root` as the root's last
 component, `created_at` in Unix milliseconds) and one line per file indexed
 at some version (`path`, `digest`, `partial`, `symbols`, `refs`, `imports`
@@ -863,9 +863,9 @@ interface notice. All loads commit in one transaction at the end, so an
 error or the time limit leaves the index unchanged. An imported row is
 trusted as far as its digest goes: a crafted export can claim other names
 for content whose digest it knows, which misleads answers until the file
-changes (see the threat model). Tests: `src/index_file.rs` (bounds, field
-rules, header refusal, bounded line reading and a 20,000-case property test
-of the parser), `an_import_never_replaces_a_version_this_index_parsed_and_sets_the_baseline`
+changes (see the threat model). Tests: `src/text/bounded_line.rs` (bounded line reading),
+`src/graph/index_file.rs` (bounds, field rules, header refusal and a
+20,000-case property test of the parser), `an_import_never_replaces_a_version_this_index_parsed_and_sets_the_baseline`
 and `a_path_missing_from_the_scan_is_not_imported` in `src/graph.rs`, and
 `an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_parse`
 and `only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_from_disk`

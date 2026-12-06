@@ -84,7 +84,7 @@ fn follower_stops_outside_a_repository() {
     let root = support::scratch_path("follow-outside-repo");
     support::private_dir(&root);
     let state = root.join("state");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = Command::new(support::langspan_executable());
     command
         .current_dir(&root)
         .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())

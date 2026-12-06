@@ -3,7 +3,8 @@
 use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::client;
-use crate::{install::detect::UserHome, protocol::PROTOCOL_VERSION};
+use crate::diagnostics::findings_json;
+use crate::{protocol::PROTOCOL_VERSION, user_install::detect::UserHome};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
@@ -68,7 +69,7 @@ fn status_failure(
 
 /// What `doctor` found, each as whether it is fine and what it says. Reads
 /// only; `langspan_doctor` returns it over MCP (ADR 0025).
-pub(crate) fn findings(
+pub fn findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
@@ -518,16 +519,6 @@ fn workspace_status_findings(
         }
     }
     out
-}
-
-/// The `--json` form of `findings`, which `langspan_doctor` returns too.
-pub(crate) fn findings_json(findings: &[(bool, String)]) -> serde_json::Value {
-    let problems = findings.iter().filter(|(ok, _)| !ok).count();
-    let items: Vec<serde_json::Value> = findings
-        .iter()
-        .map(|(ok, text)| serde_json::json!({"ok": ok, "detail": text}))
-        .collect();
-    serde_json::json!({"problems": problems, "findings": items})
 }
 
 /// Print `doctor`'s findings, as text or `--json`, and its exit code: 1
@@ -1012,7 +1003,7 @@ fn user_level_findings(
     for vendor in Vendor::ALL {
         let name = vendor.name();
         let files = home.files(vendor);
-        let native = match install::detect::native_present(vendor, home) {
+        let native = match user_install::detect::native_present(vendor, home) {
             Ok(found) => found,
             Err(error) => {
                 findings.push((false, format!("{name}: {error}")));
@@ -1087,14 +1078,14 @@ fn user_level_findings(
             let uncovered = in_use.filter(|in_use| {
                 in_use.hosts.iter().any(|host| host != name)
                     && readable
-                    && install::detect::lacks_project_install(vendor, &in_use.roots, state_dir)
+                    && user_install::detect::lacks_project_install(vendor, &in_use.roots, state_dir)
             });
             findings.push((
                 uncovered.is_none(),
                 format!(
                     "{name}: no user-level install under {}; repositories need a project install, or run `{}`.{}",
                     home.home.display(),
-                    crate::install::detect::install_command(vendor, home, state_dir),
+                    crate::user_install::detect::install_command(vendor, home, state_dir),
                     if uncovered.is_some() {
                         " Sessions of another host use this coordinator and no registered workspace has a project install for this one, so its edits are not coordinated."
                     } else {

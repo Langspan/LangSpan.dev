@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Allowance {
     remaining_hosted_runs: Option<u64>,
@@ -17,11 +17,28 @@ struct Allowance {
     costs: BTreeMap<String, u64>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Recovery {
-    root: PathBuf,
+impl Allowance {
+    fn configured() -> Result<Self, Error> {
+        let Some(raw) = std::env::var_os("LANGSPAN_PROMOTION_BUDGET") else {
+            return Ok(Self::default());
+        };
+        let plan: Self =
+            serde_json::from_str(raw.to_str().ok_or("invalid UTF-8 in promotion budget")?)?;
+        plan.remaining_hosted_runs
+            .ok_or("promotion budget needs remaining_hosted_runs")?;
+        Ok(plan)
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(in crate::landing) struct Recovery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) push_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pushed_oid: Option<String>,
+    pub(super) root: PathBuf,
     destination: Option<[String; 3]>,
-    deadline_ms: u64,
+    pub(super) deadline_ms: u64,
     attempts: usize,
     candidate: Option<String>,
     tree: Option<String>,
@@ -93,6 +110,11 @@ pub(super) fn unfinished(state: &Map<String, Value>) -> bool {
 
 pub(super) fn pending(dir: &Path) -> Result<Option<PathBuf>, Error> {
     let state = latest(dir)?;
+    if (!unfinished(&state) || state.get("recovery").is_none_or(Value::is_null))
+        && let Some(push) = super::push::next(dir)?
+    {
+        return Ok(Some(push.root));
+    }
     let due = state
         .get("next_check_at_ms")
         .and_then(Value::as_u64)
@@ -115,33 +137,6 @@ pub(super) fn pending(dir: &Path) -> Result<Option<PathBuf>, Error> {
     .flatten())
 }
 
-pub(super) fn submit(dir: &Path, root: &Path) -> Result<(), Error> {
-    let startup = local::private_file(&dir.join("startup.lock"), true)?;
-    startup.lock()?;
-    let lock = local::private_file(&dir.join("lock"), true)?;
-    match lock.try_lock() {
-        Err(std::fs::TryLockError::WouldBlock) => {
-            local::private_file(&dir.join("again"), true)?;
-            return Ok(());
-        }
-        result => result?,
-    }
-    let previous = latest(dir)?;
-    if unfinished(&previous) && previous.get("recovery").is_some_and(|r| !r.is_null()) {
-        local::private_file(&dir.join("again"), true)?;
-        return Ok(());
-    }
-    let mut journal = super::journal::Journal::new(dir)?;
-    journal.checkpoint = Some(Checkpoint::open(dir, root, false, &journal.run_id)?);
-    journal.record(
-        "submitted",
-        "landing requested promotion",
-        None,
-        None,
-        "reconcile promotion evidence",
-    )
-}
-
 impl<'a> Checkpoint<'a> {
     pub(super) fn open(
         dir: &'a Path,
@@ -153,7 +148,6 @@ impl<'a> Checkpoint<'a> {
         let prior = state
             .get("recovery")
             .filter(|r| !r.is_null() && unfinished(&state));
-        let replay = prior.is_some();
         let root = match root.canonicalize() {
             Err(e)
                 if supervisor && e.kind() == std::io::ErrorKind::NotFound && root.is_absolute() =>
@@ -170,17 +164,7 @@ impl<'a> Checkpoint<'a> {
             {
                 serde_json::from_value::<Recovery>(previous.clone())?.allowance
             } else {
-                match std::env::var_os("LANGSPAN_PROMOTION_BUDGET") {
-                    None => Allowance::default(),
-                    Some(raw) => {
-                        let plan: Allowance = serde_json::from_str(
-                            raw.to_str().ok_or("invalid UTF-8 in promotion budget")?,
-                        )?;
-                        plan.remaining_hosted_runs
-                            .ok_or("promotion budget needs remaining_hosted_runs")?;
-                        plan
-                    }
-                }
+                Allowance::configured()?
             };
             let (deadline_ms, attempts) =
                 super::journal::unfinished_bounds(&state).unwrap_or_else(|| {
@@ -189,26 +173,12 @@ impl<'a> Checkpoint<'a> {
                         0,
                     )
                 });
-            Recovery {
-                root: root.clone(),
-                destination: None,
-                deadline_ms,
-                attempts,
-                candidate: None,
-                tree: None,
-                pr: None,
-                enqueue_intent: None,
-                queue_entry_id: None,
-                failure_reason: None,
-                inventory_error: None,
-                workflow_attempts: BTreeSet::new(),
-                initial_hosted_runs: allowance.remaining_hosted_runs,
-                allowance,
-            }
+            Recovery::new(root.clone(), deadline_ms, attempts, allowance)
         };
         if data.root != root {
             return Err("promotion journal belongs to another checkout".into());
         }
+        let replay = prior.is_some() && (data.push_key.is_none() || data.attempts > 0);
         Ok(Self {
             dir,
             run_id: run_id.to_owned(),
@@ -305,7 +275,7 @@ impl<'a> Checkpoint<'a> {
     pub(super) fn begin(&self) -> Result<(), Error> {
         let fresh = self.data.borrow().attempts == 0 && !self.replay.get();
         self.data.borrow_mut().attempts += 1;
-        if fresh {
+        if fresh && self.data.borrow().push_key.is_none() {
             return Ok(());
         }
         self.start_probe()
@@ -356,6 +326,10 @@ impl<'a> Checkpoint<'a> {
 
     pub(in crate::landing) fn needs_candidate(&self) -> bool {
         self.data.borrow().candidate.is_none()
+    }
+
+    pub(in crate::landing) fn pushed_oid(&self) -> Option<String> {
+        self.data.borrow().pushed_oid.clone()
     }
 
     pub(in crate::landing) fn unconfirmed_pr_head(&self) -> Option<String> {
@@ -434,5 +408,48 @@ impl<'a> Checkpoint<'a> {
         }
         drop(data);
         self.save(action)
+    }
+}
+
+impl Recovery {
+    fn new(root: PathBuf, deadline_ms: u64, attempts: usize, allowance: Allowance) -> Self {
+        Self {
+            root,
+            deadline_ms,
+            attempts,
+            initial_hosted_runs: allowance.remaining_hosted_runs,
+            allowance,
+            push_key: None,
+            pushed_oid: None,
+            destination: None,
+            candidate: None,
+            tree: None,
+            pr: None,
+            enqueue_intent: None,
+            queue_entry_id: None,
+            failure_reason: None,
+            inventory_error: None,
+            workflow_attempts: BTreeSet::new(),
+        }
+    }
+
+    pub(in crate::landing) fn for_push(
+        root: &Path,
+        key: String,
+        candidate: &str,
+        tree: &str,
+        at: u64,
+    ) -> Result<Self, Error> {
+        let mut data = Self::new(
+            root.canonicalize()?,
+            at.saturating_add(LIMIT.as_millis() as u64),
+            0,
+            Allowance::configured()?,
+        );
+        data.push_key = Some(key);
+        data.pushed_oid = Some(candidate.to_owned());
+        data.candidate = Some(candidate.to_owned());
+        data.tree = Some(tree.to_owned());
+        Ok(data)
     }
 }

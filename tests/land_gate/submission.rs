@@ -68,6 +68,7 @@ fn killed_gate_owner_recovers_the_accepted_submission_once() {
     support::wait_until("the gate to execute", Duration::from_secs(15), || {
         started.exists()
     });
+    let worktrees = git(&w.work(), &["worktree", "list", "--porcelain", "-z"]);
     let pid = read(&receipt)["owner_pid"].as_u64().unwrap().to_string();
     assert!(
         Process::new("kill")
@@ -81,12 +82,24 @@ fn killed_gate_owner_recovers_the_accepted_submission_once() {
     assert_eq!(r["result"], "landed", "{r}");
     assert_eq!(w.hub_trunk(), r["commit_oid"].as_str().unwrap());
     assert_eq!(git(&w.hub(), &["rev-list", "--count", "trunk"]).trim(), "2");
+    let paths = worktrees
+        .split('\0')
+        .filter_map(|field| field.strip_prefix("worktree "));
+    for path in paths.clone() {
+        assert!(Path::new(path).starts_with(&w.base), "{path}");
+    }
+    support::process_gone(r["owner_pid"].as_u64().unwrap().try_into().unwrap());
+    drop(w);
+    for path in paths {
+        assert!(
+            !Path::new(path).try_exists().unwrap(),
+            "checkout survived fixture cleanup: {path}"
+        );
+    }
 }
 
-#[test]
-fn lost_push_reply_recovers_the_record_once_from_the_remote() {
+fn interrupt_after_push(w: &World, env: &[(&str, &Path)]) -> (PathBuf, Value, u64) {
     use std::os::unix::fs::PermissionsExt;
-    let w = World::new();
     let hook = w.hub().join("hooks/post-receive");
     fs::write(
         &hook,
@@ -94,17 +107,17 @@ fn lost_push_reply_recovers_the_record_once_from_the_remote() {
     )
     .unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-    let receipt = submit(
-        &w,
-        &w.commit("Alice", "accepted", "once"),
-        &[(TURN_TTL, Path::new("600"))],
-    );
+    let receipt = submit(w, &w.commit("Alice", "accepted", "once"), env);
     support::wait_until(
         "remote ref updated before the push reply",
         Duration::from_secs(15),
         || w.hub().join("pushed").exists(),
     );
-    let pid = read(&receipt)["owner_pid"].as_u64().unwrap().to_string();
+    let pending = read(&receipt);
+    assert_eq!(pending["commit_oid"], w.hub_trunk());
+    assert!(pending["confirmed_push_ms"].is_null());
+    let pushed_by = langspan::shell::now_ms();
+    let pid = pending["owner_pid"].as_u64().unwrap().to_string();
     assert!(
         Process::new("kill")
             .args(["-KILL", &pid])
@@ -113,11 +126,85 @@ fn lost_push_reply_recovers_the_record_once_from_the_remote() {
             .success()
     );
     fs::write(w.hub().join("release"), "").unwrap();
+    (receipt, pending, pushed_by)
+}
+
+#[test]
+fn lost_push_reply_recovers_the_record_once_from_the_remote() {
+    let w = World::new();
+    let (receipt, _, _) = interrupt_after_push(&w, &[(TURN_TTL, Path::new("600"))]);
     let r = terminal(&receipt);
     assert_eq!(r["result"], "landed", "{r}");
     assert_eq!(r["commit_oid"], w.hub_trunk());
     assert!(r["detail"]["landing"]["landing_id"].is_string(), "{r}");
     assert_eq!(git(&w.hub(), &["rev-list", "--count", "trunk"]).trim(), "2");
+}
+
+#[test]
+fn recovered_push_advances_one_promotion_with_its_original_bounds() {
+    let w = World::new();
+    w.commit(
+        "Policy",
+        ".langspan/land.json",
+        &CONFIG.replace('}', r#", "promote":true}"#),
+    );
+    git(&w.work(), &["push", "origin", "trunk"]);
+    let budget = r#"{"remaining_hosted_runs":7,"costs":{"enqueue":3}}"#;
+    let (receipt, mut pending, pushed_by) = interrupt_after_push(
+        &w,
+        &[
+            (TURN_TTL, Path::new("600")),
+            ("LANGSPAN_PROMOTION_BUDGET", Path::new(budget)),
+        ],
+    );
+    let landed = terminal(&receipt);
+    assert_eq!(landed["detail"]["reconciled"], true, "{landed}");
+    let followers = w.base.join("state/promote-follow");
+    assert!(
+        followers.is_dir(),
+        "recovery confirmed the push without recording a promotion obligation"
+    );
+    let dir = fs::read_dir(&followers)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let journal = dir.join("state.json");
+    support::wait_until(
+        "follower to probe the local remote",
+        Duration::from_secs(15),
+        || journal.is_file() && read(&journal)["terminal"] == true,
+    );
+    let end = read(&journal);
+    let recovery = &end["recovery"];
+    assert_eq!(recovery["candidate"], pending["commit_oid"]);
+    let start = recovery["deadline_ms"].as_u64().unwrap() - 4 * 3600 * 1000;
+    assert!((pending["gate_end_ms"].as_u64().unwrap()..=pushed_by).contains(&start));
+    assert_eq!(recovery["remaining_hosted_runs"], 7);
+    assert_eq!(recovery["costs"]["enqueue"], 3);
+    assert_eq!(recovery["attempts"], 1);
+    let runs = || {
+        fs::read_dir(dir.join("runs"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .count()
+    };
+    let first = runs();
+    pending["result"] = "push_unknown".into();
+    fs::write(&receipt, serde_json::to_vec(&pending).unwrap()).unwrap();
+    assert_eq!(
+        submit(&w, pending["commits"][0].as_str().unwrap(), &[]),
+        receipt
+    );
+    support::wait_until(
+        "the unknown receipt to reconcile",
+        Duration::from_secs(15),
+        || read(&receipt)["detail"]["reconciled"] == true,
+    );
+    assert_eq!(read(&journal), end);
+    assert_eq!(runs(), first);
 }
 
 #[test]

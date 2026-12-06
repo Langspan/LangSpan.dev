@@ -1,0 +1,1 @@
+`edits_observed_unadmitted` in report counts and session activity (issue #1294)

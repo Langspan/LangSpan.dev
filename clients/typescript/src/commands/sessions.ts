@@ -32,6 +32,14 @@ export interface SwarmStartCommand {
   members: SwarmReservation[];
 }
 
+export interface SwarmAddCommand {
+  op: "swarm_add";
+  swarm_id: string;
+  by: string;
+  host: string;
+  session_id: string;
+}
+
 export interface ObserveSwarmCommand {
   op: "observe_swarm";
   swarm_id: string;

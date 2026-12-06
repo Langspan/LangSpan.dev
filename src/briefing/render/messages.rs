@@ -55,7 +55,7 @@ pub(super) fn place(
             text.push_str(&message_line(message));
             text.push('\n');
         }
-        text.push_str(&crate::trail::text(view));
+        text.push_str(&super::super::trail::text(view));
         text.push('\n');
     }
     // An uncoordinated change first: it is delivered once, the core sends

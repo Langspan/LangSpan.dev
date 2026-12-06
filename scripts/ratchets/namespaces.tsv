@@ -7,28 +7,25 @@
 #   role NAMESPACE::FILE ROLE    src/NAMESPACE/FILE.rs is its own node: adapter or feature
 # An edge that breaks these rows, or a cycle, needs an `edge` row in its module's baseline.
 #
-# Today's top-level modules carry the layer of the namespace they move into. The edges that
-# layering exposes and the target layout forbids are debt rows in their modules' baselines:
-# report and today -> briefing, and store -> wait. Each allow row below is an
-# edge inside one target namespace, or one the target layout allows (regions -> ids,
-# shell -> fs, ipc -> fs, cli -> mcp and so on).
-
 # utility
 namespace	text	utility
 namespace	ids	utility
 namespace	clock	utility
-namespace	local_day	utility
-namespace	zone	utility
+namespace	time	utility
+role	time::local_day	feature
+role	time::zone	feature
 namespace	protocol	utility
 namespace	regions	utility
 namespace	breaks	utility
 namespace	hosts	utility
 allow	breaks	regions
 allow	breaks	text
+allow	time	clock
 allow	regions	ids
 
 # infrastructure
 namespace	fs	infrastructure
+role	fs::settings_file	feature
 namespace	git	infrastructure
 namespace	sha1	infrastructure
 namespace	observer	infrastructure
@@ -38,7 +35,7 @@ namespace	client	infrastructure
 namespace	autostart	infrastructure
 namespace	store	infrastructure
 namespace	graph	infrastructure
-namespace	index_file	infrastructure
+role	graph::index_file	feature
 namespace	shell	infrastructure
 namespace	tmux	infrastructure
 namespace	install	infrastructure
@@ -46,6 +43,8 @@ namespace	user_install	infrastructure
 namespace	guidance	infrastructure
 namespace	service	infrastructure
 namespace	binary_version	infrastructure
+# Git constructs the command. The process adapter enforces its deadline and output bounds.
+allow	git	process
 allow	observer	git
 allow	observer	sha1
 allow	remote	git
@@ -60,8 +59,12 @@ allow	shell	process
 allow	tmux	process
 allow	store	observer
 allow	graph	git
-allow	graph	index_file
 allow	graph	observer
+allow	install	fs::settings_file
+allow	guidance	fs::settings_file
+allow	user_install	fs
+allow	service	client
+allow	service	user_install
 allow	user_install	install
 allow	guidance	install
 allow	service	install
@@ -74,6 +77,8 @@ namespace	reformat	application
 namespace	formatter	application
 namespace	adopt	application
 namespace	ownership	application
+role	ownership::rewrite_hold	feature
+role	ownership::worktree	feature
 namespace	integrate	application
 namespace	landing	application
 namespace	rewrite	application
@@ -81,6 +86,7 @@ namespace	auto_check	application
 namespace	test_output	application
 namespace	definitions	application
 namespace	briefing	application
+role	briefing::context	feature
 namespace	today	application
 namespace	briefing_stats	application
 namespace	count	application
@@ -91,10 +97,12 @@ namespace	usage	application
 namespace	value	application
 namespace	issue_areas	application
 namespace	report	application
+namespace	diagnostics	application
 namespace	status_line	application
 namespace	notify	application
 namespace	dashboard	application
 namespace	hook	application
+namespace	hook_workspace	application
 role	hook::claude_code	adapter
 role	hook::codex	adapter
 role	hook::cursor	adapter
@@ -107,6 +115,13 @@ namespace	wait	application
 namespace	refactor	application
 namespace	dispatch	application
 namespace	swarm	application
+allow	ownership	journal
+allow	ownership	lines
+allow	ownership	formatter
+allow	adopt	ownership
+allow	briefing	ownership
+allow	formatter	ownership
+allow	ownership	reformat
 allow	auto_check	integrate
 allow	auto_check	landing
 allow	auto_check	test_output
@@ -127,6 +142,12 @@ allow	dashboard	value
 allow	value	today
 allow	value	tokens
 allow	report	today
+allow	swarm	hook_workspace
+allow	between_steps	hook_workspace
+allow	between_steps	briefing
+allow	hook	hook_workspace
+allow	hook	ownership
+allow	hook	briefing
 allow	hook	spool
 allow	hook	wait
 allow	hook	usage
@@ -148,14 +169,14 @@ namespace	cli	interface
 namespace	demo	interface
 namespace	skill	interface
 namespace	task_skills	interface
-allow	cli	mcp
+allow	cli	demo
 allow	cli	skill
 allow	cli	task_skills
 
 # Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself
 # (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
-only	hook	between_steps	cli	formatter	refactor	skill
+only	hook	cli	refactor	skill
 only	graph	daemon
 only	daemon	cli	main
-only	mcp	cli	main
+only	mcp	main

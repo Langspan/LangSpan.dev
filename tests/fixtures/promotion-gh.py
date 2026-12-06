@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -21,7 +22,9 @@ def ref(name):
 
 
 def write(name, value):
-    (directory / (name + ".json")).write_text(json.dumps(value))
+    temporary = directory / f"{name}.{os.getpid()}.tmp"
+    temporary.write_text(json.dumps(value))
+    temporary.replace(directory / (name + ".json"))
 
 
 def interrupt_at(phase):
@@ -30,6 +33,7 @@ def interrupt_at(phase):
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as release:
             release.bind(str(directory / "replay.sock"))
             release.settimeout(30)
+            write("request-parent", os.getppid())
             write("interrupted", json.loads(journal.read_bytes()))
             release.recv(16)
         sys.exit(1)
@@ -38,48 +42,84 @@ def interrupt_at(phase):
 def finish():
     if read("entry") is None:
         sys.exit(1)
-    subprocess.run(["git", "-C", remote, "update-ref", "refs/heads/main", ref("group"), ref("main")], check=True)
+    subprocess.run(["git", "-C", remote, "update-ref", "refs/heads/main", ref("group"), ref("group^1")], check=True)
     write("merged", ref("group"))
+    if (directory / "created.json").exists():
+        pull, = read("open")
+        write("merged-list", [dict(pull, mergedAt="2026-12-04T23:00:00Z",
+              headRepository={"nameWithOwner":"acme/shop"}, mergeCommit={"oid":ref("group")})])
+        write("open", [])
     write("entry", None)
+
+
+def promotion():
+    rows = read("open")
+    if not rows and (directory / "created.json").exists() and read("merged"):
+        rows = read("merged-list")
+    return next(iter(rows), {})
+
+
+def create_group(pull):
+    assert pull["baseRefName"] == "main"
+    assert ref("refs/heads/" + pull["headRefName"]) == pull["headRefOid"]
+    assert all(check["conclusion"] == "SUCCESS" for check in pull["statusCheckRollup"])
+    assert {c["name"] for c in pull["statusCheckRollup"]} == {"Linux", "Content", "Workflows", "Trunk hold"}
+    base = ref("main")
+    tree = subprocess.check_output(["git", "-C", remote, "merge-tree", "--write-tree", base, pull["headRefOid"]], text=True).strip()
+    group = subprocess.check_output(["git", "-C", remote, "-c", "user.name=Queue",
+        "-c", "user.email=queue@example.invalid", "commit-tree",
+        tree, "-p", base, "-p", pull["headRefOid"],
+        "-m", "queue candidate"], text=True).strip()
+    subprocess.run(["git", "-C", remote, "update-ref", "refs/heads/group", group, "0" * 40], check=True)
+    write("event", {"merge_group":{"base_ref":"refs/heads/main","base_sha":base,"head_sha":group}})
 
 
 def graphql():
     query = next(arg for arg in args if arg.startswith("query="))
-    open_pr = next(iter(read("open")), {})
-    pr = dict(id="PR7", number=7, isCrossRepository=False, headRefOid=open_pr.get("headRefOid"), headRefName=open_pr.get("headRefName"))
-    row = dict(id="ENTRY", baseCommit={"oid": ref("main")}, headCommit={"oid":ref("group")}, pullRequest=pr)
+    open_pr = promotion()
+    number = open_pr.get("number", 7)
+    pr = dict(id=f"PR{number}", number=number, isCrossRepository=False, headRefOid=open_pr.get("headRefOid"), headRefName=open_pr.get("headRefName"))
+    def row():
+        return dict(id="ENTRY", baseCommit={"oid":ref("group^1")}, headCommit={"oid":ref("group")}, pullRequest=pr)
     entry = read("entry")
     state = dict(**pr, baseRefOid=ref("main"), baseRefName="main",
                  mergeQueueEntry=entry, state="MERGED" if read("merged") else "OPEN",
                  mergedAt="2026-12-04T23:00:00Z" if read("merged") else None,
                  mergeCommit={"oid":read("merged")} if read("merged") else None)
     if "pullRequest(number:$n)" in query:
-        assert "n=7" in args and "repo=shop" in args and "owner=acme" in args
-        state["commits"] = {"nodes":[{"commit":{"oid":pr["headRefOid"],"statusCheckRollup":{"state":"SUCCESS"}}}]}
+        assert f"n={number}" in args and "repo=shop" in args and "owner=acme" in args
+        if not open_pr:
+            return {"repository":{"pullRequest":None}}
+        checks = open_pr.get("statusCheckRollup", [])
+        green = checks and all(c.get("conclusion") == "SUCCESS" for c in checks)
+        rollup = {"state":"SUCCESS" if green else "PENDING"}
+        state["commits"] = {"nodes":[{"commit":{"oid":pr["headRefOid"],"statusCheckRollup":rollup}}]}
         return {"repository":{"pullRequest":state}}
     if "enqueuePullRequest(input" in query:
-        assert not entry and "pr=PR7" in args and "head="+pr["headRefOid"] in args
+        assert not entry and f"pr=PR{number}" in args and "head="+pr["headRefOid"] in args
         assert "expectedHeadOid:$head" in query and not read("merged")
         interrupt_at("before enqueue")
+        if (directory / "created.json").exists():
+            create_group(open_pr)
         write("entry", {"id":"ENTRY"})
         write("enqueue-count", (read("enqueue-count") if (directory / "enqueue-count.json").exists() else 0) + 1)
         interrupt_at("after enqueue")
         if (directory / "lose-enqueue-reply").exists():
             sys.exit(1)
-        return {"enqueuePullRequest":{"mergeQueueEntry":row}}
+        return {"enqueuePullRequest":{"mergeQueueEntry":row()}}
     if "entries(first:" in query:
         assert "branch=main" in args
-        return {"repository":{"mergeQueue":{"entries":{"nodes":[row] if entry else [],
+        return {"repository":{"mergeQueue":{"entries":{"nodes":[row()] if entry else [],
                 "pageInfo":{"hasNextPage":False, "endCursor":None}}}}}
     if "dequeuePullRequest(input" in query:
-        assert "id:$pr" in query and "pr=PR7" in args
+        assert "id:$pr" in query and f"pr=PR{number}" in args
         if read("race"):
             finish()
             sys.exit(1)
         write("entry",None)
         if (directory / "readback-offline").exists():
             sys.exit(1)
-        return {"dequeuePullRequest":{"mergeQueueEntry":row}}
+        return {"dequeuePullRequest":{"mergeQueueEntry":row()}}
     if "node(id:$pr)" in query:
         if (directory / "readback-offline").exists():
             sys.exit(1)
@@ -119,7 +159,7 @@ def github():
         return read("issues")
     if args[0] == "api" and args[1].endswith("/pulls/7"):
         return dict(number=7, state="closed" if read("merged") else "open",
-                    head={"sha":read("open")[0]["headRefOid"]}, merged_at=read("merged"),
+                    head={"sha":promotion()["headRefOid"]}, merged_at=read("merged"),
                     merge_commit_sha=read("merged"))
     if args[0] == "api" and "/pulls?" in args[1]:
         if "state=open" in args[1]:
@@ -139,13 +179,16 @@ def github():
     if args[:2] == ["pr", "list"]:
         if args[args.index("--json") + 1] == "number,headRefName,isCrossRepository,autoMergeRequest":
             return read("armed")
-        if args[args.index("--state") + 1] == "merged":
+        state = args[args.index("--state") + 1]
+        if state == "merged":
             rows = read("merged-list") if (directory / "merged-list.json").exists() else []
         else:
             rows = [] if (directory / "merged-list.json").exists() and read("merged") else read("open")
+            if state == "all" and (directory / "merged-list.json").exists():
+                rows = rows + read("merged-list")
             if (directory / "other-open.json").exists():
                 rows = read("other-open") + rows
-        if "--head" in args and (directory / "other-open.json").exists():
+        if "--head" in args and ((directory / "other-open.json").exists() or (directory / "created.json").exists()):
             rows = [pr for pr in rows if not pr.get("isCrossRepository") and
                     pr.get("headRefName") == args[args.index("--head") + 1]]
         return rows[:int(args[args.index("-L") + 1])] if "-L" in args else rows
@@ -153,13 +196,30 @@ def github():
         (directory / "armed.json").write_text("[]")
         return None
     if args[:2] == ["pr", "close"]:
+        write("closed", read("open"))
         (directory / "open.json").write_text("[]")
         return None
     if args[:2] == ["pr", "create"]:
-        print("https://github.com/acme/shop/pull/8")
+        assert not read("open")
+        branch = args[args.index("--head") + 1]
+        closed = read("closed") if (directory / "closed.json").exists() else []
+        number = max((p["number"] for p in closed), default=6) + 1
+        pull = dict(number=number, url=f"https://github.com/acme/shop/pull/{number}", headRefName=branch,
+                    headRefOid=ref("refs/heads/" + branch), baseRefName=args[args.index("--base") + 1],
+                    title=args[args.index("--title") + 1], body=args[args.index("--body") + 1],
+                    isCrossRepository=False, statusCheckRollup=[])
+        write("created", pull)
+        write("open", [pull])
+        print(pull["url"])
         return None
     if args[:2] == ["pr", "edit"]:
-        return None
+        rows = read("open")
+        for pull in rows:
+            if str(pull["number"]) == args[2]:
+                pull.update(title=args[args.index("--title") + 1], body=args[args.index("--body") + 1])
+                write("open", rows)
+                return None
+        raise ValueError(args)
     if args[0] == "api" and "/rules/branches/" in args[1]:
         return read("rules")
     if args[0] == "api" and "/actions/workflows/" in args[1]:
@@ -170,7 +230,7 @@ def github():
         run.update(head_sha=requested)
         run.update(read("run"))
         if requested != head:
-            if (directory / "entry.json").exists() and requested == read("open")[0]["headRefOid"]:
+            if (directory / "entry.json").exists() and requested == promotion().get("headRefOid"):
                 run.update(id=44)
             else:
                 run.update(conclusion="failure")
@@ -185,7 +245,7 @@ def github():
         for job in jobs:
             job.update(read("job"))
             if "/runs/44/" in args[1]:
-                job.update(run_id=44,head_sha=read("open")[0]["headRefOid"])
+                job.update(run_id=44,head_sha=promotion()["headRefOid"])
             if "/runs/43/" in args[1]:
                 job.update(run_id=43,head_sha=ref("group"))
                 job.update(read("group-job"))

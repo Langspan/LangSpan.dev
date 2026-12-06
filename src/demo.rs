@@ -10,7 +10,6 @@
 
 use crate::{
     autostart, client,
-    hook::claude_code,
     hosts::port,
     process::{bounded::poll_until, demo_daemon::DemoDaemon},
 };
@@ -154,6 +153,7 @@ impl Drop for Scratch {
 struct Session<'a> {
     name: &'static str,
     config: &'a port::Config,
+    hook: fn(&[u8], &port::Config) -> port::Reply,
 }
 
 /// One edit of `HELD`: the text it replaces and the text that replaces it.
@@ -173,7 +173,7 @@ impl Session<'_> {
             "tool_input": input,
             "tool_use_id": tool_use_id,
         });
-        claude_code::run(event.to_string().as_bytes(), self.config)
+        (self.hook)(event.to_string().as_bytes(), self.config)
     }
     fn edit(&self, phase: &str, tool_use_id: &str, (old, new): Change) -> port::Reply {
         let input = json!({
@@ -227,7 +227,11 @@ fn unexpected(name: &str, expected: &str, reply: &port::Reply) -> crate::Error {
 
 /// Runs the demo, writing what happens to `out`. `executable` is the
 /// `langspan` binary whose coordinator the demo starts.
-pub fn run(executable: &Path, out: &mut dyn Write) -> Result<(), crate::Error> {
+pub(crate) fn run(
+    executable: &Path,
+    out: &mut dyn Write,
+    hook: fn(&[u8], &port::Config) -> port::Reply,
+) -> Result<(), crate::Error> {
     let mut scratch = Scratch::create()?;
     scratch.start(executable)?;
     let config = port::Config {
@@ -242,16 +246,18 @@ pub fn run(executable: &Path, out: &mut dyn Write) -> Result<(), crate::Error> {
         presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
         outline_reads: false,
         usage: false,
-        vendor: crate::install::Vendor::ClaudeCode,
+        vendor: crate::hosts::vendor::Vendor::ClaudeCode,
         user_level: false,
     };
     let alice = Session {
         name: "alice",
         config: &config,
+        hook,
     };
     let bob = Session {
         name: "bob",
         config: &config,
+        hook,
     };
     writeln!(
         out,
@@ -340,7 +346,7 @@ mod tests {
     #[test]
     fn a_coordinator_that_cannot_start_or_exits_leaves_nothing_behind() {
         let mut out = Vec::new();
-        let error = run(Path::new("/nonexistent/langspan"), &mut out).unwrap_err();
+        let error = crate::cli::run_demo(Path::new("/nonexistent/langspan"), &mut out).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -349,7 +355,7 @@ mod tests {
         );
         // `false` exits at once and logs nothing, as a coordinator that
         // fails early would.
-        let error = run(Path::new("false"), &mut out).unwrap_err();
+        let error = crate::cli::run_demo(Path::new("false"), &mut out).unwrap_err();
         assert_eq!(
             error.to_string(),
             "the demo's coordinator exited before it accepted connections"
@@ -363,7 +369,7 @@ mod tests {
         )
         .unwrap();
         fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-        let error = run(&script, &mut out).unwrap_err();
+        let error = crate::cli::run_demo(&script, &mut out).unwrap_err();
         let _ = fs::remove_file(&script);
         assert_eq!(
             error.to_string(),

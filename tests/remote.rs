@@ -17,6 +17,8 @@ use std::{
 #[path = "support/secret_shape.rs"]
 mod secret_shape;
 mod support;
+#[path = "remote/worktrees.rs"]
+mod worktrees;
 use secret_shape::secret_shape;
 use support::git;
 

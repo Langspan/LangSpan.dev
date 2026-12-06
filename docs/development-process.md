@@ -53,8 +53,8 @@ Limit open work so that each pull request merges quickly:
   - `briefing`: `src/briefing.rs` and `src/briefing/`;
   - `install`: `src/install.rs`, `src/install/` and `src/user_install.rs`;
   - `cli`, its argument list and flags table: `src/main.rs` and `src/cli/`;
-  - `graph`, the source graph: `src/graph.rs`, `src/graph/`,
-    `src/index_file.rs` and `crates/langspan-graph`.
+  - `graph`, the source graph: `src/graph.rs`, `src/graph/`
+    and `crates/langspan-graph`.
 - Give at least one of the 5 slots to bugs, review follow-ups or flaky
   tests. This slot is the debt slot.
 - Aim to merge each pull request within an hour of opening it. If a pull
@@ -562,7 +562,9 @@ numbers, each against `scripts/ratchets/baseline/<source path>.tsv`:
   unless the module's root file lists it as an `edge` row. Each module's
   layer, and the edges allowed within a layer, are rows of
   `scripts/ratchets/namespaces.tsv` (the
-  [module map](architecture.md#module-map)). A module whose row says `-`
+  [module map](architecture.md#module-map)). An `allow` row may name a
+  declared role as its target. That role then has its own set of allowed
+  same-layer importers, independent of its parent namespace. A module whose row says `-`
   can state its layer with a
   `// layer: utility|infrastructure|application|interface` comment in its
   root file; edges between modules without a layer are checked for cycles

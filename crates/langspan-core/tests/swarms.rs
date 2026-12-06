@@ -3,6 +3,9 @@ use langspan_core::{Command, Decision, Event, State, apply, decide};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
+#[path = "swarms/add.rs"]
+mod add_tests;
+
 #[path = "swarms/rebind.rs"]
 mod rebind;
 
@@ -367,4 +370,32 @@ proptest! {
             previous = kind;
         }
     }
+}
+
+fn add(by: usize, new_member: usize) -> Value {
+    json!({"op":"swarm_add","swarm_id":"s1","by":id(by),"host":"claude-code","session_id":id(new_member)})
+}
+
+#[test]
+fn only_the_joined_lead_can_request_a_member() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 1, 1);
+    for n in 1..=3 {
+        r.register(n, "w");
+    }
+    let command = serde_json::from_value(add(1, 4)).unwrap();
+    assert_eq!(
+        langspan_core::authority(&command),
+        langspan_core::Authority::Coordination
+    );
+    assert_eq!(r.refuse(add(1, 4))["code"], "not_swarm_lead");
+    r.ok(attach(1), 2, 1);
+    r.ok(attach(2), 2, 1);
+    assert_eq!(r.refuse(add(2, 4))["code"], "not_swarm_lead");
+    assert_eq!(r.refuse(add(3, 4))["code"], "not_swarm_lead");
+    assert_eq!(
+        r.ok(add(1, 4), 3, 1)["swarm"]["members"][2]["state"],
+        "requested"
+    );
 }

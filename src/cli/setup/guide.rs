@@ -6,7 +6,7 @@ mod native;
 pub use native::interactive;
 #[path = "repository.rs"]
 mod repository;
-use crate::install::{Vendor, detect};
+use crate::{install::Vendor, user_install::detect};
 pub(super) use brand::heading;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
@@ -382,8 +382,8 @@ type HostFiles = (Option<Vec<u8>>, Option<Vec<u8>>);
 fn host_files(home: &UserHome, host: Vendor) -> Result<HostFiles, crate::Error> {
     let paths = home.files(host);
     Ok((
-        crate::install::read_bytes(&paths.hooks)?,
-        crate::install::read_bytes(&paths.mcp)?,
+        crate::fs::settings_file::read_bytes(&paths.hooks)?,
+        crate::fs::settings_file::read_bytes(&paths.mcp)?,
     ))
 }
 

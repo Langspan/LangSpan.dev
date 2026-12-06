@@ -5,7 +5,7 @@
 //! the line journal: the session's files are those it journaled and those
 //! the branch's commits since the merge base changed, and its code in them
 //! is each symbol whose body differs from the merge base's.
-use crate::{commit::is_own, journal, local, sha256, text::clean};
+use crate::{local, ownership::worktree, sha256, text::clean};
 use langspan_graph::{FileGraph, Language, MAX_SOURCE_BYTES, Symbol, SymbolKind};
 use std::{io::Read, path::Path, time::Instant};
 
@@ -91,7 +91,7 @@ fn section(
     let (name, tip, base) = upstream_base(&git)?;
     // The session's files: those it journaled, then those the branch's own
     // commits changed, which `langspan commit --mine` drops from the journal.
-    let (entries, _) = journal::entries_until(state_dir, root, deadline);
+    let journaled = worktree::session_paths(state_dir, root, session_id, deadline);
     let committed = git(&[
         "diff",
         "--no-ext-diff",
@@ -102,10 +102,10 @@ fn section(
         &base,
         "HEAD",
     ]);
-    let journaled = entries.iter().filter(|e| is_own(session_id, &e.session_id));
     let mut own: Vec<&str> = Vec::new();
     for path in journaled
-        .map(|e| e.path.as_str())
+        .iter()
+        .map(String::as_str)
         .chain(committed.as_deref().unwrap_or_default().split('\0'))
     {
         if !path.is_empty() && !own.contains(&path) && own.len() < MAX_FILES {
@@ -163,7 +163,7 @@ fn section(
                 let Some(after) = to.map_or(Some(Vec::new()), |_| blob(&tip, old)) else {
                     continue;
                 };
-                let now = journal::read_file(root, old).flatten().unwrap_or_default();
+                let now = worktree::read_file(root, old).flatten().unwrap_or_default();
                 compare(old, &before, &now, &after, &|name, kind| {
                     moved_to(old, name, kind)
                 })

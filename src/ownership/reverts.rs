@@ -3,10 +3,11 @@
 //! `commit --mine` holds such a commit once per peer; repeated, it goes
 //! through. Short lines (braces, blanks) are ignored.
 
-use super::attribution::{is_live, is_own, lines_of};
+use super::attribution::{is_live, lines_of};
 use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, body_lines};
 use super::commit_mine::{Choice, git_bounded};
+use crate::ids::is_own;
 use crate::journal::Entry;
 use serde::Serialize;
 use std::{
@@ -289,7 +290,7 @@ pub(crate) fn detect_strict(
     prefix: &[String],
     deadline: Instant,
 ) -> Result<Vec<Revert>, crate::Error> {
-    let live = super::commit::live_in(state_dir, workspace_id, deadline)?;
+    let live = super::liveness::live_in(state_dir, workspace_id, deadline)?;
     detect_strict_with_live(state_dir, root, me, staged, &live, prefix, deadline)
 }
 
@@ -322,7 +323,7 @@ pub(crate) fn detect_strict_with_live(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::line_key;
+    use crate::regions::line_keys::line_key;
 
     const ALICE: &str = "claude-code.alice";
     const BOB: &str = "claude-code.bob";

@@ -22,6 +22,9 @@ use rmcp::{ServiceExt, model::ContentBlock};
 
 mod support;
 
+#[path = "report/observed_unadmitted.rs"]
+mod observed_unadmitted;
+
 fn recorded(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
 }

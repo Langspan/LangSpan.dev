@@ -1,0 +1,30 @@
+143,145c143,153
+<     outputs:
+<       code: ${{ steps.changes.outputs.code }}
+<     steps:
+---
+>     outputs:
+>       code: ${{ steps.changes.outputs.code }}
+>     steps:
+>       - name: Measure runner resources and free space for Linux test binaries
+>         if: runner.environment == 'github-hosted'
+>         run: |
+>           df -h /
+>           free -h
+>           nproc
+>           sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc
+>           df -h /
+381,383c389,397
+<       matrix:
+<         shard: [1, 2, 3, 4, 5, 6]
+<     steps:
+---
+>       matrix:
+>         shard: [1, 2, 3, 4, 5, 6]
+>     steps:
+>       - name: Free space for the Linux test archive and its extracted binaries
+>         if: runner.environment == 'github-hosted'
+>         run: |
+>           df -h /
+>           sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc
+>           df -h /

@@ -9,7 +9,7 @@
 //! the host delivers twice finds the same admission; marks a day old are
 //! removed at a later mark.
 
-pub(crate) use crate::ids::{admission_id, record_id};
+use crate::ids::admission_id;
 use std::path::{Path, PathBuf};
 
 const DIR: &str = "waited";

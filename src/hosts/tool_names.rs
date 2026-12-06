@@ -59,4 +59,4 @@ pub const TOOL_NAMES: &[&str] = &[
 /// Hosts whose hooks report reliably enough for `--tools hooked`. Cursor
 /// follows once its adapter is verified on a real host, and Antigravity
 /// once `--tools hooked` is checked there.
-pub const HOOKED_HOSTS: &[&str] = &["claude-code", "codex"];
+pub(crate) const HOOKED_HOSTS: &[&str] = &["claude-code", "codex"];

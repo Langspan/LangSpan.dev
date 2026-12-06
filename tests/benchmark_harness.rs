@@ -166,6 +166,14 @@ fn a_pre_tool_hook_that_starts_late_refuses_nothing() {
 }
 
 #[test]
+fn replaying_an_edit_grants_one_lease() {
+    python_suite(
+        "test_driver.py",
+        Some("RefusalCollection.test_same_pre_tool_request"),
+    );
+}
+
+#[test]
 fn standin_hooks() {
     python_suite("test_driver.py", Some("StandinHooks"));
 }

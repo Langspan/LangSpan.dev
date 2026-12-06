@@ -102,6 +102,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         retracted_notices: _,
         dropped_messages: _,
         remote_sent: _,
+        reported_writes: _,
         remote_delivered: _,
         reservations: _,
         clock_anchor: _,

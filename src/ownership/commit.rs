@@ -33,9 +33,11 @@
 //! file's whole diff from `HEAD`.
 
 pub use super::attribution::Owner;
+use super::attribution::is_live;
 use super::attribution::{Reading, file_owners, lines_of};
-pub(crate) use super::attribution::{is_live, is_own};
 pub use super::commit_diff::{FileDiff, Hunk, parse_diff};
+use crate::ids::is_own;
+use crate::regions::line_keys::line_keys;
 /// The Git `pre-commit` hook (roadmap B8).
 pub mod git_hook {
     pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
@@ -43,6 +45,7 @@ pub mod git_hook {
 use super::commit_mine::git_in;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
 pub(crate) use super::commit_mine::{mine_reflog, mine_session_from_reflog};
+use super::liveness::live_in;
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};
 #[cfg(test)]
 use super::{attribution::*, commit_diff::*, commit_mine::*, status_mine::*};
@@ -194,7 +197,7 @@ fn untracked_with_prefix(
             mode_change: false,
         };
         if let Some(content) = content {
-            let added = journal::line_keys(&content);
+            let added = line_keys(&content);
             file.hunks.push(Hunk {
                 old_start: 0,
                 old_len: 0,
@@ -285,35 +288,6 @@ pub(crate) fn live_sessions(
     deadline: Instant,
 ) -> Result<BTreeSet<String>, String> {
     live_in(&config.state_dir, &config.workspace_id, deadline).map_err(|error| error.to_string())
-}
-
-/// `live_sessions` for a workspace named by its ID.
-pub(super) fn live_in(
-    state_dir: &Path,
-    workspace_id: &str,
-    deadline: Instant,
-) -> Result<BTreeSet<String>, crate::Error> {
-    let request = crate::protocol::Request::new(
-        "read",
-        Command::Recap {
-            workspace_id: workspace_id.into(),
-            tag: None,
-            since: None,
-        },
-    );
-    let response = crate::client::call_until(state_dir, &request, deadline)
-        .map_err(|e| format!("coordinator: {e}"))?;
-    match response.outcome {
-        Outcome::Recap { recap } => Ok(recap
-            .sessions
-            .into_iter()
-            .filter(|session| {
-                !session.ended && session.liveness != Some(langspan_core::LivenessStatus::Exited)
-            })
-            .map(|session| session.session_id)
-            .collect()),
-        other => Err(format!("coordinator answered {other:?}").into()),
-    }
 }
 
 /// The live sessions of the workspace registered at checkout `top`; `None`
@@ -555,6 +529,7 @@ fn truncate(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::regions::line_keys::{Lines, line_key};
 
     const DIFF_TEXT: &str = "diff --git a/f.txt b/f.txt\nindex 1111111..2222222 100644\n--- a/f.txt\n+++ b/f.txt\n@@ -2 +2 @@ x\n-line 2\n+line 2, mine\n@@ -18,0 +19,2 @@\n+theirs\n+more\n@@ -20 +21 @@\n-end\n+end\n\\ No newline at end of file\ndiff --git a/a b c b/a b c\nnew file mode 100644\nindex 0000000..3333333\nBinary files /dev/null and b/a b c differ\n";
 
@@ -566,11 +541,11 @@ mod tests {
         assert_eq!(f.path, "f.txt");
         assert_eq!(f.hunks.len(), 3);
         assert_eq!((f.hunks[1].old_start, f.hunks[1].old_len), (18, 0));
-        assert_eq!(f.hunks[0].removed, vec![journal::line_key(b"line 2\n")]);
-        assert_eq!(f.hunks[0].added, vec![journal::line_key(b"line 2, mine\n")]);
+        assert_eq!(f.hunks[0].removed, vec![line_key(b"line 2\n")]);
+        assert_eq!(f.hunks[0].added, vec![line_key(b"line 2, mine\n")]);
         // The last line lost its newline: a changed line, keyed without it.
-        assert_eq!(f.hunks[2].added, vec![journal::line_key(b"end")]);
-        assert_eq!(f.hunks[2].removed, vec![journal::line_key(b"end\n")]);
+        assert_eq!(f.hunks[2].added, vec![line_key(b"end")]);
+        assert_eq!(f.hunks[2].removed, vec![line_key(b"end\n")]);
         assert_eq!(files[1].path, "a b c");
         assert!(files[1].whole && files[1].created);
         assert!(parse_diff(b"diff --git \"a/q\\tx\" \"b/q\\tx\"\n").is_err());
@@ -596,9 +571,9 @@ mod tests {
             path: "f.txt".into(),
             at_ms: 1,
             after: FileState::Missing,
-            lines: Some(journal::Lines {
-                added: added.iter().map(|l| journal::line_key(l)).collect(),
-                removed: removed.iter().map(|l| journal::line_key(l)).collect(),
+            lines: Some(Lines {
+                added: added.iter().map(|l| line_key(l)).collect(),
+                removed: removed.iter().map(|l| line_key(l)).collect(),
             }),
             partial: false,
             adopted_from: None,

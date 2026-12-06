@@ -1,0 +1,501 @@
+{
+  "issue": 1179,
+  "repository": "Langspan/langspan-queue-drill-r2",
+  "acceptance": "The follower opens and enqueues a promotion PR. GitHub merges the submitted tree on scratch main without intervention. Keep first attempts, record all runs and runner assignments, stop on failure, and stop before an unaffordable action or the 50-run ceiling.",
+  "setup": {
+    "owner_decision": "Hosted Ubuntu for Linux build, lint and test shards. The previous self-hosted build timed out uploading the archive. The earlier hosted SIGBUS had an unverified cause.",
+    "variable_deleted_by_lead_utc": "2026-12-06T04:12:33Z",
+    "preflight_started_utc": "2026-12-06T04:13:58Z",
+    "variables_present": [
+      "LANGSPAN_QUEUE_BRANCH"
+    ],
+    "runners_before": [
+      {
+        "busy": false,
+        "id": 21,
+        "labels": [
+          "self-hosted",
+          "Linux",
+          "X64",
+          "langspan-scratch"
+        ],
+        "name": "<runner-1>",
+        "status": "online"
+      },
+      {
+        "busy": false,
+        "id": 22,
+        "labels": [
+          "self-hosted",
+          "Linux",
+          "X64",
+          "langspan-scratch"
+        ],
+        "name": "<runner-2>",
+        "status": "online"
+      }
+    ],
+    "previous_actions": {
+      "enabled": false,
+      "sha_pinning_required": false
+    },
+    "journal_path": "<state>/promote-follow/<workspace-key>/state.json",
+    "before": {
+      "state": "holding",
+      "reason": "promotion held: waiting for trunk-red issue https://github.com/Langspan/langspan-queue-drill-r2/issues/5 to close",
+      "at_ms": 1796529314522,
+      "actor": "supervisor",
+      "run_id": "38",
+      "candidate": "6219afa1f7b78828a4d52e33e4d81905c3b24dc8",
+      "terminal": false
+    },
+    "budget_before": {
+      "initial_hosted_runs": 14,
+      "remaining_hosted_runs": 12,
+      "costs": {
+        "close": 0,
+        "disarm": 0,
+        "edit": 0,
+        "enqueue": 7,
+        "merge": 2,
+        "open": 3,
+        "push": 2
+      },
+      "workflow_attempts": [
+        [
+          47600819343,
+          1
+        ],
+        [
+          47603163598,
+          1
+        ]
+      ]
+    },
+    "actions_enabled_utc": "2026-12-06T04:14:24Z",
+    "actions_readback": {
+      "enabled": true,
+      "allowed_actions": "all",
+      "sha_pinning_required": false
+    },
+    "service": {
+      "label": "dev.langspan.qualification.d43ef86f",
+      "plist": "<service-dir>/dev.langspan.qualification.d43ef86f.plist",
+      "bootstrap_utc": "2026-12-06T04:14:25Z",
+      "command": "launchctl print gui/<uid>/dev.langspan.qualification.d43ef86f",
+      "print_excerpt": [
+        "gui/<uid>/dev.langspan.qualification.d43ef86f = {",
+        "\tpath = <service-dir>/dev.langspan.qualification.d43ef86f.plist",
+        "\tstate = running",
+        "\truns = 1",
+        "\tpid = 56738",
+        "\tlast exit code = (never exited)"
+      ],
+      "binary_sha256": "a72c5f37e0fb48b90e10723f190e492fffaf8e9eb87eaa3ad2158a6edeee3ccd",
+      "build_commit": "d43ef86f",
+      "identity_evidence": "<service-dir>/identity.log",
+      "first_observed_supervisor": {
+        "actor": "supervisor",
+        "state": "holding",
+        "reason": "promotion held: waiting for trunk-red issue https://github.com/Langspan/langspan-queue-drill-r2/issues/5 to close",
+        "candidate": "6219afa1f7b78828a4d52e33e4d81905c3b24dc8",
+        "at_ms": 1796530478959,
+        "run_id": "39",
+        "terminal": false
+      }
+    },
+    "routing": {
+      "source": "https://github.com/Langspan/langspan-queue-drill-r2/blob/d45fd3603ef4dc62da88890a4c4f59db2052568d/.github/workflows/check.yml",
+      "lines": [
+        139,
+        300,
+        375
+      ],
+      "fallback": "ubuntu-24.04"
+    }
+  },
+  "submission": {
+    "started_utc": "2026-12-06T04:14:25Z",
+    "acknowledged_utc": "2026-12-06T04:14:27Z",
+    "method": "One fast-forward scratch trunk push with the previous submission’s tree.",
+    "candidate": "421e1effb0f8f6dd659a41bfb21c7b9361f73436",
+    "parent": "d45fd3603ef4dc62da88890a4c4f59db2052568d",
+    "tree": "615693a620a4ca1f3720a37700ce31fd6062dd49"
+  },
+  "workflows": [
+    {
+      "id": 47607213483,
+      "name": "Rust checks",
+      "run_attempt": 1,
+      "status": "completed",
+      "event": "push",
+      "conclusion": "failure",
+      "head_sha": "421e1effb0f8f6dd659a41bfb21c7b9361f73436",
+      "head_branch": "trunk",
+      "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483",
+      "created_at": "2026-12-06T04:14:28Z",
+      "run_started_at": "2026-12-06T04:14:28Z",
+      "updated_at": "2026-12-06T04:19:34Z",
+      "jobs": [
+        {
+          "id": 145948466936,
+          "name": "Workflows",
+          "runner_name": "<hosted-runner-19>",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-06T04:14:31Z",
+          "completed_at": "2026-12-06T04:14:41Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948466936"
+        },
+        {
+          "id": 145948467047,
+          "name": "Linux build",
+          "runner_name": "<hosted-runner-20>",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "failure",
+          "started_at": "2026-12-06T04:14:31Z",
+          "completed_at": "2026-12-06T04:19:16Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948467047"
+        },
+        {
+          "id": 145948467146,
+          "name": "Linux lint",
+          "runner_name": "<hosted-runner-21>",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-06T04:14:31Z",
+          "completed_at": "2026-12-06T04:16:31Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948467146"
+        },
+        {
+          "id": 145948467191,
+          "name": "trunk-decisions / Frozen core decisions",
+          "runner_name": "<hosted-runner-23>",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-06T04:14:31Z",
+          "completed_at": "2026-12-06T04:15:33Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948467191"
+        },
+        {
+          "id": 145948467203,
+          "name": "trunk-typescript / TypeScript client tests",
+          "runner_name": "<hosted-runner-22>",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-06T04:14:31Z",
+          "completed_at": "2026-12-06T04:16:45Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948467203"
+        },
+        {
+          "id": 145948467955,
+          "name": "macOS build",
+          "runner_name": null,
+          "labels": [
+            "macos-26"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-06T04:14:29Z",
+          "completed_at": "2026-12-06T04:14:29Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948467955"
+        },
+        {
+          "id": 145948468434,
+          "name": "macOS tests ${{ matrix.shard }}",
+          "runner_name": null,
+          "labels": [
+            "macos-26"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-06T04:14:30Z",
+          "completed_at": "2026-12-06T04:14:29Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948468434"
+        },
+        {
+          "id": 145948468607,
+          "name": "macOS",
+          "runner_name": null,
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-06T04:14:30Z",
+          "completed_at": "2026-12-06T04:14:29Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948468607"
+        },
+        {
+          "id": 145949750046,
+          "name": "Linux",
+          "runner_name": "<hosted-runner-24>",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "failure",
+          "started_at": "2026-12-06T04:19:18Z",
+          "completed_at": "2026-12-06T04:19:26Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145949750046",
+          "failed_steps": [
+            {
+              "name": "Pass only when the build and every shard passed",
+              "conclusion": "failure",
+              "started_at": "2026-12-06T04:19:23Z",
+              "completed_at": "2026-12-06T04:19:23Z"
+            }
+          ]
+        },
+        {
+          "id": 145949750792,
+          "name": "Linux tests ${{ matrix.shard }}",
+          "runner_name": null,
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-06T04:19:17Z",
+          "completed_at": "2026-12-06T04:19:16Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145949750792"
+        },
+        {
+          "id": 145949789378,
+          "name": "trunk-red",
+          "runner_name": "<hosted-runner-25>",
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-06T04:19:28Z",
+          "completed_at": "2026-12-06T04:19:33Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145949789378"
+        },
+        {
+          "id": 145949790245,
+          "name": "main-red ${{ matrix.platform }}",
+          "runner_name": null,
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-06T04:19:26Z",
+          "completed_at": "2026-12-06T04:19:26Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145949790245"
+        },
+        {
+          "id": 145949790349,
+          "name": "(github.event_name == 'merge_group' || github.event_name == 'pull_request') && 'Trunk hold' || 'Queue admission inactive'",
+          "runner_name": null,
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-06T04:19:26Z",
+          "completed_at": "2026-12-06T04:19:26Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145949790349"
+        },
+        {
+          "id": 145949791089,
+          "name": "Nightly failure report",
+          "runner_name": null,
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-06T04:19:26Z",
+          "completed_at": "2026-12-06T04:19:26Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145949791089"
+        },
+        {
+          "id": 145949791111,
+          "name": "Flaky test report",
+          "runner_name": null,
+          "labels": [
+            "ubuntu-24.04"
+          ],
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-06T04:19:26Z",
+          "completed_at": "2026-12-06T04:19:26Z",
+          "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145949791111"
+        }
+      ]
+    }
+  ],
+  "budget": {
+    "baseline_evidence": "provisioned-qualification.json",
+    "prior_used": 37,
+    "initial_run_ids": 33,
+    "new_attempts": [
+      [
+        47607213483,
+        1
+      ]
+    ],
+    "used": 38,
+    "cap": 50,
+    "journal_at_final_readback": {
+      "initial_hosted_runs": 14,
+      "remaining_hosted_runs": 11,
+      "costs": {
+        "close": 0,
+        "disarm": 0,
+        "edit": 0,
+        "enqueue": 7,
+        "merge": 2,
+        "open": 3,
+        "push": 2
+      },
+      "workflow_attempts": [
+        [
+          47600819343,
+          1
+        ],
+        [
+          47603163598,
+          1
+        ],
+        [
+          47607213483,
+          1
+        ]
+      ]
+    }
+  },
+  "outcome": {
+    "readback_utc": "2026-12-06T04:19:54.811976+00:00",
+    "main": "cb13fd2bcb401415de8c0b371a6e5e6678df93d9",
+    "trunk": "421e1effb0f8f6dd659a41bfb21c7b9361f73436",
+    "prs": [],
+    "merge_commit": null,
+    "follower": {
+      "state": "reconciling",
+      "reason": "promotion held: waiting for trunk-red issue https://github.com/Langspan/langspan-queue-drill-r2/issues/5 to close",
+      "at_ms": 1796530767469,
+      "actor": "supervisor",
+      "run_id": "43",
+      "candidate": "6219afa1f7b78828a4d52e33e4d81905c3b24dc8",
+      "terminal": false
+    },
+    "actions": {
+      "enabled": false,
+      "sha_pinning_required": false
+    },
+    "launchctl_print_exit": 113,
+    "launchctl_print_result": "Bad request.\nCould not find service \"dev.langspan.qualification.d43ef86f\" in domain for user gui: <uid>",
+    "issue": {
+      "html_url": "https://github.com/Langspan/langspan-queue-drill-r2/issues/5",
+      "state": "open",
+      "title": "Trunk postsubmit failed"
+    },
+    "runners_after": [
+      {
+        "id": 21,
+        "name": "<runner-1>",
+        "status": "online",
+        "busy": false
+      },
+      {
+        "id": 22,
+        "name": "<runner-2>",
+        "status": "online",
+        "busy": false
+      }
+    ],
+    "after_failure": {
+      "bootout": {
+        "utc": "2026-12-06T04:19:28.169348+00:00",
+        "exit": 0,
+        "output": ""
+      },
+      "pause_actions": {
+        "utc": "2026-12-06T04:19:28.678814+00:00",
+        "exit": 0,
+        "output": ""
+      }
+    },
+    "unattended_promotion": false,
+    "interventions_during_attempt": [],
+    "self_hosted_jobs": 0,
+    "disposition": "The attempt ran without intervention until the Linux build failed. The only subsequent actions on the drill were the follower shutdown and Actions pause. No rerun.",
+    "next_condition": "The owner selects a scratch Linux configuration with enough disk to pass a full first-attempt postsubmit. The owner can then close scratch issue #5. The journal has 11 left against 12 in listed open, enqueue and merge costs."
+  },
+  "failure": {
+    "classification": "Hosted runner disk exhaustion during Linux build. The worker failed while writing its diagnostic log.",
+    "job_url": "https://github.com/Langspan/langspan-queue-drill-r2/actions/runs/47607213483/job/145948467047",
+    "runner_name": "<hosted-runner-20>",
+    "runner_labels": [
+      "ubuntu-24.04"
+    ],
+    "annotation_url": "https://api.github.com/repos/Langspan/langspan-queue-drill-r2/check-runs/145948467047/annotations",
+    "annotation_excerpt": "System.IO.IOException: No space left on device : '<runner-home>/actions-runner/cached/2.338.2/_diag/Worker_20261206-041431-utc.log'",
+    "last_active_step": {
+      "name": "Check formatting, dependencies, lint, real integration tests and the demonstration",
+      "started_at": "2026-12-06T04:14:57Z",
+      "status": "in_progress"
+    },
+    "archive_upload_final_status": "pending",
+    "artifacts": 0,
+    "log_availability": "GitHub returned HTTP 404 for the build log. The run log archive has 51 entries and omits Linux build. A linker SIGBUS, the identity of a failing binary, and the build image version could not be established.",
+    "sibling_job_only": {
+      "name": "Linux lint",
+      "job": 145948467146,
+      "setup_excerpt": [
+        "2026-12-06T04:14:32.6361426Z Image: ubuntu-24.04",
+        "2026-12-06T04:14:32.6362385Z Version: 20261129.29.1"
+      ]
+    },
+    "hold_report": "https://github.com/Langspan/langspan-queue-drill-r2/issues/5#issuecomment-7451403384"
+  },
+  "test_evidence": {
+    "new_tests": 0,
+    "linux_shards_executed": 0,
+    "frozen_decisions": {
+      "job": 145948467191,
+      "summaries": 2,
+      "passed": 2,
+      "failed": 0,
+      "log_excerpt": [
+        "2026-12-06T04:14:35.0904973Z  * branch            421e1effb0f8f6dd659a41bfb21c7b9361f73436 -> FETCH_HEAD",
+        "2026-12-06T04:14:37.3159848Z  * branch            d45fd3603ef4dc62da88890a4c4f59db2052568d -> FETCH_HEAD",
+        "2026-12-06T04:15:31.4830769Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.01s",
+        "2026-12-06T04:15:31.4918315Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s"
+      ]
+    },
+    "typescript": {
+      "job": 145948467203,
+      "summaries": 2,
+      "passed": 37,
+      "failed": 0,
+      "log_excerpt": [
+        "2026-12-06T04:16:38.7042531Z # tests 36",
+        "2026-12-06T04:16:38.7043632Z # pass 36",
+        "2026-12-06T04:16:38.7044054Z # fail 0",
+        "2026-12-06T04:16:42.8073832Z # tests 1",
+        "2026-12-06T04:16:42.8075188Z # pass 1",
+        "2026-12-06T04:16:42.8076386Z # fail 0"
+      ]
+    }
+  }
+}

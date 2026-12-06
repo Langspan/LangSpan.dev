@@ -45,16 +45,7 @@ pub(crate) fn execute_shell(
     );
     let (source, parent) = (operation.source.clone(), operation.parent.clone());
     let mut reply = execute(operation, config, deadline);
-    let session = Session {
-        config,
-        deadline,
-        root: &config.root,
-        source: &source,
-        parent: parent.as_deref(),
-        headless: headless_host(&source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(config, deadline, &source, parent.as_deref(), false);
     reply.detail = format!(
         "{}{}",
         reply.detail,

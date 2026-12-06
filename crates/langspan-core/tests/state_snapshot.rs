@@ -31,6 +31,20 @@ fn a_stored_snapshot_restores_every_derived_field_of_the_replay() {
 }
 
 #[test]
+fn a_snapshot_distinguishes_zero_unadmitted_edits_from_an_unknown_count() {
+    let mut stored: Value = serde_json::from_str(&fixture("state.json")).expect("JSON");
+    let bob = stored["state"]["activity"]["bob"]
+        .as_object_mut()
+        .expect("Bob has recorded activity");
+    assert_eq!(bob.remove("edits_observed_unadmitted"), Some(json!(0)));
+    let older: SnapshotRecord = serde_json::from_value(stored).expect("read the older snapshot");
+    assert_eq!(
+        older.into_state().activity()["bob"].edits_observed_unadmitted,
+        None
+    );
+}
+
+#[test]
 fn a_snapshot_of_a_state_writes_back_what_it_read() {
     let mut stored: Value = serde_json::from_str(&fixture("state.json")).expect("JSON");
     // The replay settles every refusal; one left open is carried too.

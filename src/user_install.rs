@@ -10,6 +10,8 @@
 //! entry named `langspan` belongs to the user: install refuses rather than
 //! replace it, and uninstall leaves it alone.
 
+pub mod detect;
+
 use crate::vendor::Vendor;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -245,7 +247,7 @@ pub fn plan_claude(existing: Value, server: Option<&McpServer>) -> Result<Value,
 /// the same exact shape as Claude Code's.
 pub fn plan_gemini(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
     if server.is_some() {
-        return Err(crate::install::GEMINI_REMOVED.into());
+        return Err(crate::vendor::GEMINI_REMOVED.into());
     }
     plan_json(Vendor::Gemini, existing, None)
 }

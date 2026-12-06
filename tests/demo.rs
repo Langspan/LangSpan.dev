@@ -217,7 +217,7 @@ fn demo_reaps_its_daemon_and_stops_its_helper_on_output_failure() {
     let base = Base::new();
     let script = daemon_wrapper(&base);
     let mut read_only = fs::File::open(&script).unwrap();
-    let error = langspan::demo::run(&script, &mut read_only).unwrap_err();
+    let error = langspan::cli::run_demo(&script, &mut read_only).unwrap_err();
     assert!(error.is::<std::io::Error>(), "{error}");
     let pids = fs::read_to_string(base.0.join("pids")).unwrap();
     let (daemon, helper) = pids.trim().split_once(' ').unwrap();
@@ -241,7 +241,7 @@ fn demo_panic() {
     }
     let base = Base::new();
     let script = daemon_wrapper(&base);
-    let panic = std::panic::catch_unwind(|| langspan::demo::run(&script, &mut PanickingOutput))
+    let panic = std::panic::catch_unwind(|| langspan::cli::run_demo(&script, &mut PanickingOutput))
         .unwrap_err();
     let start = panic.downcast::<std::time::Instant>().unwrap();
     let pids = fs::read_to_string(base.0.join("pids")).unwrap();
@@ -260,7 +260,7 @@ fn demo_parent_kill() {
     use rustix::process::Signal;
     use std::os::unix::fs::PermissionsExt;
     if let Some(script) = std::env::var_os("LANGSPAN_TEST_STALLED_DAEMON") {
-        langspan::demo::run(Path::new(&script), &mut std::io::sink()).unwrap();
+        langspan::cli::run_demo(Path::new(&script), &mut std::io::sink()).unwrap();
         return;
     }
     for signal in [Signal::KILL, Signal::TERM, Signal::INT] {

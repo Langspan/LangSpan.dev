@@ -1260,13 +1260,6 @@ pub fn cancel(
     }
 }
 
-fn record_pushed(state: &Path, id: &str, record: Command) -> Result<Landing, crate::Error> {
-    match ask(state, id.into(), record)?.outcome {
-        Outcome::Landed { landing } => Ok(landing),
-        other => Err(format!("unexpected reply to recording the landing: {other:?}").into()),
-    }
-}
-
 fn record(
     attempts: &mut Vec<LandingAttempt>,
     tip: &str,
@@ -1394,7 +1387,7 @@ fn attempt(
         if let Some(held) = batch.held(state_dir, root, target, &tip)? {
             return Ok(held);
         }
-        batch.pushing(&tip, &merged.commit, request_id, &record_landing)?;
+        let push = batch.pushing(root, &tip, &merged.commit, request_id, record_landing)?;
         let refusal = match integrate::push_candidate(
             root,
             &target.remote,
@@ -1449,9 +1442,8 @@ fn attempt(
             },
         };
         let Some(error) = refusal else {
-            batch.confirmed()?;
             record(attempts, &tip, commit, AttemptResult::Landed {});
-            let recorded = record_pushed(state_dir, request_id, record_landing);
+            let recorded = batch.confirmed(state_dir, root, &push);
             return Ok(match recorded {
                 Ok(landing) => Landed::Landed {
                     landing,

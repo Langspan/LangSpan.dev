@@ -422,7 +422,7 @@ pub fn try_git(root: &std::path::Path, args: &[&str]) -> (bool, String) {
 #[track_caller]
 pub fn coordinator(state_dir: &std::path::Path) -> Owned {
     let mut daemon = Owned::spawn(
-        std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+        std::process::Command::new(langspan_executable())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(state_dir)
@@ -595,4 +595,11 @@ pub fn next_wall_second() {
         std::time::Duration::from_secs(5),
         || second() > start,
     );
+}
+
+#[allow(dead_code)]
+pub fn langspan_executable() -> std::path::PathBuf {
+    std::env::var_os("NEXTEST_BIN_EXE_langspan")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_langspan").into())
+        .into()
 }

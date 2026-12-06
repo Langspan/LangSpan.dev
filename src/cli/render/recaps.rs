@@ -76,7 +76,7 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
         if session.limited.is_some() {
             println!(
                 "  Limited{}; its intent stays set.",
-                crate::briefing::render::limited_text(session.limited.as_ref())
+                crate::text::limited::text(session.limited.as_ref())
             );
         }
         print_usage(session.usage.as_ref());

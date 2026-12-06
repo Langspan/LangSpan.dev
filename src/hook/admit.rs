@@ -103,7 +103,7 @@ impl Session<'_> {
                 WaitEnd::NotWaited => {}
                 WaitEnd::Decided(reply) => return self.keep_refusal(ids, reply),
                 WaitEnd::Released(wait) => {
-                    admitted = admit(crate::wait::admission_id(&ids.admit));
+                    admitted = admit(crate::ids::admission_id(&ids.admit));
                     waited = Some(wait);
                 }
             }
@@ -414,7 +414,7 @@ impl Session<'_> {
         changed: Vec<langspan_core::ObservedFile>,
     ) {
         if let Err(failure) = self.call(
-            crate::wait::record_id(&ids.admit),
+            crate::ids::record_id(&ids.admit),
             Command::RecordWait {
                 session_id: ids.session_id.clone(),
                 paths: keys.to_vec(),
@@ -669,152 +669,4 @@ fn changed_while_waiting(
         }
     }
     (changed, unreadable)
-}
-
-type Located = (
-    Vec<langspan_core::ObservedFile>,
-    Vec<langspan_core::PathRegions>,
-    Vec<langspan_core::WrittenLines>,
-);
-
-/// Each file's version on disk; for a file with a stated edit, where the
-/// edit falls in that same version; and, given the state directory and this
-/// session's ID, the lines the edit would change that other sessions wrote
-/// recently ([ADR 0028](../docs/adr/0028-line-ownership.md)), from the line
-/// journal's entries for these files only (ADR 0026). Each file
-/// is read once, so all three describe the same bytes. For a file that
-/// cannot be placed there are no regions (it is held whole) and the edit may
-/// change any line. From `locate_until` on there are no regions and no
-/// written lines: with too little time left the lines go unchecked, and a
-/// check that cannot finish never refuses.
-pub(crate) fn located_files(
-    root: &Path,
-    keys: &[String],
-    edits: &[(String, crate::regions::Edit)],
-    locate_until: Instant,
-    journal: Option<(&Path, &str)>,
-) -> Located {
-    let journal = journal.filter(|_| Instant::now() < locate_until);
-    let journal = journal.map(|(state_dir, session_id)| {
-        (
-            crate::journal::entries_for(state_dir, root, keys),
-            session_id,
-        )
-    });
-    let mut base = Vec::new();
-    let mut regions = Vec::new();
-    let mut overwrites: Vec<langspan_core::WrittenLines> = Vec::new();
-    let now_ms = crate::shell::now_ms();
-    for key in keys {
-        let Some(content) = file_content(root, key) else {
-            continue;
-        };
-        base.push(langspan_core::ObservedFile {
-            path: key.clone(),
-            state: version_of(content.as_deref()),
-        });
-        let in_time = Instant::now() < locate_until;
-        let edit = edits
-            .iter()
-            .find(|(path, _)| path == key)
-            .map(|(_, edit)| edit)
-            .filter(|_| in_time);
-        if let (Some(bytes), Some(edit)) = (&content, edit)
-            && let Some(located) = crate::regions::locate(key, bytes, edit)
-        {
-            regions.push(located);
-        }
-        if let (Some(bytes), Some((entries, session_id)), true) = (&content, &journal, in_time) {
-            let changed = edit
-                .and_then(|edit| crate::lines::changes(Some(bytes), edit))
-                .map(|changes| crate::lines::changed_ranges(&changes));
-            overwrites.extend(crate::lines::overwritten(
-                entries,
-                session_id,
-                key,
-                bytes,
-                changed.as_deref(),
-                now_ms,
-            ));
-        }
-    }
-    overwrites.truncate(langspan_core::MAX_WRITTEN);
-    (base, regions, overwrites)
-}
-
-#[cfg(test)]
-mod journal_lookup {
-    use super::*;
-
-    #[test]
-    fn a_writes_admission_reads_no_journal_entry_of_another_path() {
-        let base = std::env::temp_dir().join(format!("ls-hook-journal-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        let (state, root) = (base.join("state"), base.join("root"));
-        fs::create_dir_all(&root).unwrap();
-        crate::local::private_directory(&state).unwrap();
-        let others: Vec<String> = (0..20).map(|i| format!("m{i}.rs")).collect();
-        for path in &others {
-            fs::write(root.join(path), "x\n").unwrap();
-        }
-        for op in 0..10 {
-            crate::journal::record(
-                &state,
-                &root,
-                "peer",
-                &others,
-                crate::journal::Origin::Edit {
-                    operation_id: &format!("op-{op}"),
-                },
-            )
-            .unwrap();
-        }
-        assert_eq!(crate::journal::entries(&state, &root).len(), 200);
-        crate::journal::entry_reads();
-        fs::write(root.join("fresh.rs"), "y\n").unwrap();
-        let keys = ["fresh.rs".to_owned()];
-        let (base_files, _, overwrites) =
-            located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
-        assert_eq!(base_files.len(), 1);
-        assert!(overwrites.is_empty());
-        assert_eq!(crate::journal::entry_reads(), 0);
-        // A peer's file: its ten entries, no more.
-        let later = Instant::now() + Duration::from_secs(60);
-        located_files(&root, &others[..1], &[], later, Some((&state, "me")));
-        assert_eq!(crate::journal::entry_reads(), 10);
-        let _ = fs::remove_dir_all(&base);
-    }
-
-    /// Less than half the hook budget left: the lines are not looked up, so
-    /// the admission is decided without them and never refused for them.
-    #[test]
-    fn past_the_locating_deadline_no_written_lines_are_sent() {
-        let base = std::env::temp_dir().join(format!("ls-hook-late-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        let (state, root) = (base.join("state"), base.join("root"));
-        fs::create_dir_all(&root).unwrap();
-        crate::local::private_directory(&state).unwrap();
-        let keys = ["a.txt".to_owned()];
-        fs::write(root.join("a.txt"), "old line\n").unwrap();
-        crate::journal::before_edit(&state, "op-1", &root, &keys);
-        fs::write(root.join("a.txt"), "peer's fresh line\n").unwrap();
-        crate::journal::record(
-            &state,
-            &root,
-            "peer",
-            &keys,
-            crate::journal::Origin::Edit {
-                operation_id: "op-1",
-            },
-        )
-        .unwrap();
-        let later = Instant::now() + Duration::from_secs(60);
-        let (_, _, overwrites) = located_files(&root, &keys, &[], later, Some((&state, "me")));
-        assert_eq!(overwrites.len(), 1, "in time, the peer's line is found");
-        let (files, _, overwrites) =
-            located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
-        assert_eq!(files.len(), 1, "the version is still sent");
-        assert!(overwrites.is_empty(), "{overwrites:?}");
-        let _ = fs::remove_dir_all(&base);
-    }
 }

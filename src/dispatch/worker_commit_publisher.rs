@@ -1097,8 +1097,7 @@ fn finalize_committed_publish(
     let own_sessions: BTreeSet<String> = entries
         .iter()
         .filter(|entry| {
-            entry.adopted_from.is_none()
-                && crate::ownership::commit::is_own(&job.session_id, &entry.session_id)
+            entry.adopted_from.is_none() && crate::ids::is_own(&job.session_id, &entry.session_id)
         })
         .map(|entry| entry.session_id.clone())
         .collect();

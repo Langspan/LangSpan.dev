@@ -197,7 +197,7 @@ fn transfer(
             if !metadata.is_file() {
                 return Err(refused(format!("{path} is not a regular file")));
             }
-            let max = crate::index_file::MAX_FILE_BYTES;
+            let max = crate::graph::index_file::MAX_FILE_BYTES;
             if metadata.len() > max {
                 return Err(refused(format!(
                     "{path} is {} bytes; an import reads at most {} MiB",

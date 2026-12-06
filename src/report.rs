@@ -12,7 +12,7 @@ use langspan_core::{REPORT_HISTORY_EVENTS, Report, ReportCounts, TODAY_EVENTS};
 use crate::today::{cut_line, utc};
 
 /// The MCP result's size, the same cap as a hook briefing.
-pub(crate) const MCP_BYTES: usize = crate::briefing::BRIEFING_LIMIT;
+pub(crate) const MCP_BYTES: usize = crate::text::CONTEXT_BYTES;
 /// The longest session ID shown, in characters, before its ellipsis.
 const SESSION_CHARS: usize = 48;
 /// What a cell shows for a field the host cannot report.
@@ -38,7 +38,7 @@ fn of(part: u32, whole: u32) -> String {
 /// The cells after a row's name (and, for a host, its session count).
 fn cells(counts: &ReportCounts, reads_reported: bool) -> Vec<String> {
     let refusals = counts.refusals_total();
-    vec![
+    let mut cells = vec![
         counts.edits_admitted.to_string(),
         of(counts.edits_base_unknown, counts.edits_admitted),
         counts.shell_writes_after.to_string(),
@@ -54,7 +54,11 @@ fn cells(counts: &ReportCounts, reads_reported: bool) -> Vec<String> {
         refusals.to_string(),
         of(counts.retried_unchanged, refusals),
         counts.briefings_delivered.to_string(),
-    ]
+    ];
+    if let Some(count) = counts.edits_observed_unadmitted {
+        cells.push(count.to_string());
+    }
+    cells
 }
 
 /// Columns padded to their widest cell, two spaces apart.
@@ -111,7 +115,15 @@ pub(crate) fn lines(report: &Report) -> Vec<String> {
             .any(|row| row.host == host && row.not_reported.iter().any(|f| f == "reads_reported"))
     };
     if !report.hosts.is_empty() {
-        let mut rows = vec![HOST_HEADER.iter().map(|cell| (*cell).to_owned()).collect()];
+        let mut header: Vec<String> = HOST_HEADER.iter().map(|cell| (*cell).to_owned()).collect();
+        if report
+            .hosts
+            .iter()
+            .any(|r| r.counts.edits_observed_unadmitted.is_some())
+        {
+            header.push("observed without admission".into());
+        }
+        let mut rows = vec![header];
         for host in &report.hosts {
             let mut row = vec![host.host.clone(), host.sessions.to_string()];
             row.extend(cells(&host.counts, reports_reads(&host.host)));
@@ -157,6 +169,13 @@ pub(crate) fn lines(report: &Report) -> Vec<String> {
     if !report.sessions.is_empty() {
         let mut header: Vec<String> = vec!["session".into()];
         header.extend(HOST_HEADER[2..].iter().map(|cell| (*cell).to_owned()));
+        if report
+            .sessions
+            .iter()
+            .any(|r| r.counts.edits_observed_unadmitted.is_some())
+        {
+            header.push("observed without admission".into());
+        }
         let mut rows = vec![header];
         for session in &report.sessions {
             let mut row = vec![short(&session.session_id)];
@@ -230,10 +249,39 @@ mod tests {
     use langspan_core::{ReportHost, ReportSession, TodayWindow};
     use std::collections::BTreeMap;
 
+    #[test]
+    fn observed_unadmitted_is_absent_on_old_daemons_and_visible_at_zero() {
+        let old =
+            include_bytes!("../fixtures/capabilities/observed_unadmitted/without.json").as_slice();
+        let current =
+            include_bytes!("../fixtures/capabilities/observed_unadmitted/with.json").as_slice();
+        for (frame, known) in [(old, false), (current, true)] {
+            let response: crate::protocol::Response = serde_json::from_slice(frame).unwrap();
+            let langspan_core::Outcome::Report { report } = response.outcome else {
+                panic!()
+            };
+            for output in [text(&report), mcp_text(&report)] {
+                assert_eq!(
+                    output.contains("observed without admission"),
+                    known,
+                    "{output}"
+                );
+            }
+            let value = serde_json::to_value(&report).unwrap();
+            for rows in ["hosts", "sessions"] {
+                assert_eq!(
+                    value[rows][0]["counts"].get("edits_observed_unadmitted"),
+                    known.then_some(&serde_json::json!(0))
+                );
+            }
+        }
+    }
+
     fn counts(seed: u32) -> ReportCounts {
         ReportCounts {
             edits_admitted: 9 * seed,
             edits_base_unknown: 4 * seed,
+            edits_observed_unadmitted: Some(seed),
             shell_writes_after: seed,
             reads_reported: 3 * seed,
             intents_set: 2 * seed,

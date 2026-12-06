@@ -10,6 +10,7 @@
   "state": {
     "activity": {
       "codex.codex-9": {
+        "edits_observed_unadmitted": 0,
         "generation": 2,
         "known": [
           {

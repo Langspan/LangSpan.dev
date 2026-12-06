@@ -16,6 +16,7 @@ mod journal;
 #[cfg(test)]
 mod model_tests;
 mod monitor;
+mod push;
 pub(super) mod recovery;
 #[cfg(test)]
 mod recovery_tests;
@@ -114,17 +115,27 @@ fn directory(state_dir: &Path, root: &Path) -> PathBuf {
 
 /// Follow promotions for the checkout at `root` until nothing waits.
 pub fn follow(state_dir: &Path, root: &Path) -> Result<Followed, crate::Error> {
-    follow_checkout(state_dir, root, false)
+    let mode = if std::env::var_os(SUBMITTED).is_some() {
+        Mode::Submitted
+    } else {
+        Mode::Manual
+    };
+    follow_checkout(state_dir, root, mode)
 }
 
-fn follow_checkout(
-    state_dir: &Path,
-    root: &Path,
-    supervisor: bool,
-) -> Result<Followed, crate::Error> {
+const SUBMITTED: &str = "LANGSPAN_FOLLOW_SUBMITTED_PUSH";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Manual,
+    Submitted,
+    Supervisor,
+}
+
+fn follow_checkout(state_dir: &Path, root: &Path, mode: Mode) -> Result<Followed, crate::Error> {
     drive(
         &directory(state_dir, root),
-        Some((root, supervisor)),
+        Some((root, mode)),
         |checkpoint| promote::with_checkpoint(state_dir, root, true, false, checkpoint),
         std::thread::sleep,
         Instant::now,
@@ -224,7 +235,7 @@ fn follow_until(
 
 fn drive(
     dir: &Path,
-    checkout: Option<(&Path, bool)>,
+    checkout: Option<(&Path, Mode)>,
     mut run: impl FnMut(Option<&recovery::Checkpoint<'_>>) -> Result<Promotion, crate::Error>,
     mut sleep: impl FnMut(Duration),
     now: impl Fn() -> Instant,
@@ -234,15 +245,16 @@ fn drive(
     let startup = local::private_file(&dir.join("startup.lock"), true)?;
     startup.lock()?;
     let mark = dir.join("again");
-    let supervisor = checkout.is_some_and(|(_, resume)| resume);
+    let supervisor = checkout.is_some_and(|(_, mode)| mode == Mode::Supervisor);
+    let only_pending = checkout.is_some_and(|(_, mode)| mode != Mode::Manual);
     let lock = local::private_file(&dir.join("lock"), true)?;
     let busy = match lock.try_lock() {
         Ok(()) => false,
         Err(std::fs::TryLockError::WouldBlock) => true,
         Err(error) => return Err(error.into()),
     };
-    if busy || (supervisor && recovery::pending(dir)?.is_none()) {
-        if !supervisor {
+    if busy || (only_pending && recovery::pending(dir)?.is_none()) {
+        if !only_pending {
             local::private_file(&mark, true)?;
             journal::record_handoff(dir)?;
         }
@@ -257,6 +269,8 @@ fn drive(
     let started = now();
     let mut attempts = 0;
     let mut runs = Vec::new();
+    let checkout = checkout.map(|(root, _)| (root, supervisor));
+    push::activate(dir, checkout.map(|(root, _)| root))?;
     let mut journal = journal::Journal::new(dir)?;
     let mut delay = journal.recheck_delay();
     if let Some(error) = journal.resume(checkout, &mark)? {
@@ -372,23 +386,38 @@ fn drive(
 
 /// Start a follower for the checkout at `root` in the background, its output
 /// in the returned log. It outlives the landing that started it.
-pub(crate) fn start(state_dir: &Path, root: &Path) -> Result<PathBuf, crate::Error> {
+pub(super) fn start(
+    state_dir: &Path,
+    root: &Path,
+    push: &recovery::Recovery,
+) -> Result<super::gate::AfterLand, crate::Error> {
     let dir = directory(state_dir, root);
     local::private_directory(&dir)?;
     let log = dir.join("follow.log");
-    let out = local::private_file(&log, true)?;
-    recovery::submit(&dir, root)?;
+    if push::submit(&dir, push)?
+        && let Err(error) = spawn(state_dir, root, &log)
+    {
+        return Ok(super::gate::AfterLand::NotPromoted {
+            error: error.to_string(),
+        });
+    }
+    Ok(super::gate::AfterLand::Following { log })
+}
+
+fn spawn(state_dir: &Path, root: &Path, log: &Path) -> Result<(), crate::Error> {
+    let out = local::private_file(log, true)?;
     let mut command = std::process::Command::new(std::env::current_exe()?);
     command
         .arg("--state-dir")
         .arg(state_dir)
+        .env(SUBMITTED, "1")
         .args(["promote", "--follow", "--json", "--root"])
         .arg(root)
         .stdin(std::process::Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out);
     crate::process::group::spawn_detached(&mut command)?;
-    Ok(log)
+    Ok(())
 }
 
 #[cfg(test)]

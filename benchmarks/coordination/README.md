@@ -692,8 +692,13 @@ checks as it checks Claude Code's.
 
 Unlike a host, the stand-in waits for each hook's decision past the hook's
 configured timeout, for up to 30 seconds, and then ends the hook with every
-process it started. A slow machine therefore cannot change a dry run's
-result. A hook slower than its configured timeout is logged as `late`. Each
+process it started. Dry runs check the infrastructure and oracle. The LangSpan
+stand-in requires confirmed admission before each scripted edit attempt. The
+admission loop replays the same request only when coverage is unknown or
+unavailable, or the hook times out. An explicit refusal ends the loop. The
+stand-in then reads the file again and retries the edit once. Real hosts keep
+their fail-open behavior and can edit without confirmation.
+A hook slower than its configured timeout is logged as `late`. Each
 hook runs in a process group of its own, so when the runner stops the
 stand-in with SIGTERM, SIGINT or SIGHUP, the stand-in first ends the running
 hook's group. A SIGKILL sent to the stand-in alone can leave that hook

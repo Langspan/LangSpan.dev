@@ -36,6 +36,8 @@ Usage: langspan --help
                                  workspace. Choose claude-code or codex per pane.
                                  Give the task to the lead in its pane. With
                                  --json, print the pane details and stay in the shell
+  swarm add --session SESSION --host claude-code --request-id ID
+                                 Ask the control pane to open another member as the joined lead
   swarm attach [SWARM]           Return to the recorded swarm in this workspace
   swarm stop                     Stop this workspace's swarm and close its panes
   swarm view [SWARM]             Open the terminal interface on the Swarm section
@@ -272,8 +274,11 @@ Usage: langspan --help
                                  prompt from the template (.langspan/dispatch.md).
                                  Off by default: "dispatch": true in config.json.
                                  --dry-run says what one pass would start
-  dispatch status                Whether dispatch is on, its loop, and the agents it
-                                 started that still run
+  dispatch status                Show the loop, running agents, parked issues and transient retries
+  dispatch record-failure ISSUE ATTEMPT deterministic|transient
+       --check FILE --definition BLOB --tree TREE --cause TEXT
+                                 Record the cause and inputs of a failed attempt
+  dispatch retry ISSUE           Release a parked attempt in this checkout
   dispatch worker-commit enable --branch BRANCH [--root DIR]
                                  Turn on the owner-only worker-commit policy for one
                                  canonical worktree root and exact local branch
@@ -404,8 +409,9 @@ Usage: langspan --help
                                  and says it is computed from that file
   report WORKSPACE [--since RFC3339]
                                  Per session and per host kind: edits admitted, those
-                                 not compared with a read, shell writes seen only
-                                 after, reads, intents set/ended/left open, refusals,
+                                 not compared with a read, edits observed without
+                                 admission, shell writes seen only after the command,
+                                 reads, intents set/ended/left open, refusals,
                                  unchanged retries, briefings. Counts of recorded
                                  events (all of them without --since). Reads only
   count [--month YYYY-MM]        Refusals in one local month (default: this one), by

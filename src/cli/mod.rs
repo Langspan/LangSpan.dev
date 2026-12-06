@@ -4,6 +4,7 @@
 //! driver) keep the argument dispatch and help text.
 
 pub mod conformance;
+mod dispatch_attempts;
 pub mod doctor;
 pub(crate) mod ember;
 #[cfg(unix)]
@@ -15,6 +16,7 @@ pub mod replay;
 mod review;
 pub mod setup;
 
+pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
 
 use crate::hook::{self, Config};
@@ -22,6 +24,12 @@ use crate::install::Vendor;
 use langspan_core::{Command, Outcome};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+pub fn run_demo(executable: &Path, out: &mut dyn std::io::Write) -> Result<(), crate::Error> {
+    crate::demo::run(executable, out, |input, config| {
+        hook::claude_code::run(input, config)
+    })
+}
 
 pub fn ask(
     state_dir: &std::path::Path,
@@ -62,7 +70,7 @@ pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
         .and_then(|git| git.common_dir.parent());
     let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
     let resolve = |config: Config| {
-        hook::resolve_workspace(&config, Some(cwd_text), deadline)
+        crate::hook_workspace::resolve_workspace(&config, Some(cwd_text), deadline)
             .map_err(|reply| crate::Error::from(reply.detail))
     };
     let project = |vendor: Vendor| {

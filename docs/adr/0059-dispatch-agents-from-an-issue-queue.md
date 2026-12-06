@@ -98,6 +98,22 @@ Resume when the cause changes. Keep transient retries in the attempt record.
 Revisit if dispatch repeats a known failure or leaves a repaired issue parked.
 [Permanent defense](../engineering-standard.md#every-failure-leaves-a-permanent-defense)
 
+**Amended 6 December 2026.** Each new start also records its repository,
+checkout root and a digest of the issue title and body. A check or its
+supervisor uses `dispatch record-failure` to identify a terminal failure
+by issue and attempt. It supplies the checked working tree, the check
+definition file and blob ID, the cause, and whether that cause is
+deterministic or transient. Host exit codes and log text cannot supply
+that classification. Earlier starts and attempts without a report keep
+their retry behavior.
+
+Dispatch keeps these reports in the private local `dispatch/failures.json`
+file. A deterministic report parks only the latest attempt in that checkout
+and repository while all three inputs match. A different report for that
+attempt or `dispatch retry ISSUE` releases it. Replaying the original
+report preserves the release. Status keeps transient failures in the
+attempt history after another worker starts.
+
 ## Consequences
 
 - The dispatcher's rules are the product's, tested with real Git, a real

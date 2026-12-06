@@ -603,7 +603,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 println!("({omitted} older trail(s) left out: they did not fit in one reply.)");
             }
             for view in trails {
-                println!("{}", crate::trail::text(view));
+                println!("{}", crate::briefing::trail::text(view));
                 match &view.trail.taken_by {
                     Some(session) => println!("  Told to session {session}."),
                     None => println!("  Not told to any session yet."),

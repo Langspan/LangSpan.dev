@@ -373,6 +373,7 @@ mod tests {
         let session = Session {
             config: &config,
             deadline,
+            pre_tool: true,
             root: &root,
             source: "claude-code",
             parent: None,

@@ -1,0 +1,217 @@
+{
+  "repository": "Langspan/langspan-queue-drill-r2",
+  "rulesets_list": [
+    {
+      "id": 28802817,
+      "name": "main",
+      "target": "branch",
+      "source_type": "Repository",
+      "source": "Langspan/langspan-queue-drill-r2",
+      "enforcement": "active",
+      "node_id": "RRS_lACqUmVwb3NpdG9yec5YeFmAzgG3fwE",
+      "_links": {
+        "self": {
+          "href": "https://api.github.com/repos/Langspan/langspan-queue-drill-r2/rulesets/28802817"
+        },
+        "html": {
+          "href": "https://github.com/Langspan/langspan-queue-drill-r2/rules/28802817"
+        }
+      },
+      "created_at": "2026-12-04T22:08:02.301-06:00",
+      "updated_at": "2026-12-05T11:19:14.767-06:00"
+    }
+  ],
+  "rulesets": [
+    {
+      "id": 28802817,
+      "name": "main",
+      "target": "branch",
+      "source_type": "Repository",
+      "source": "Langspan/langspan-queue-drill-r2",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "~DEFAULT_BRANCH"
+          ]
+        }
+      },
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "type": "pull_request",
+          "parameters": {
+            "required_approving_review_count": 0,
+            "dismiss_stale_reviews_on_push": false,
+            "required_reviewers": [],
+            "require_code_owner_review": false,
+            "dismissal_restriction": {
+              "enabled": false,
+              "allowed_actors": []
+            },
+            "require_last_push_approval": false,
+            "required_review_thread_resolution": false,
+            "require_extra_approval_for_unattributed_changes": true,
+            "allowed_merge_methods": [
+              "merge",
+              "squash"
+            ]
+          }
+        },
+        {
+          "type": "required_status_checks",
+          "parameters": {
+            "strict_required_status_checks_policy": false,
+            "do_not_enforce_on_create": false,
+            "required_status_checks": [
+              {
+                "context": "Linux"
+              },
+              {
+                "context": "Workflows"
+              },
+              {
+                "context": "Content"
+              },
+              {
+                "context": "Trunk hold",
+                "integration_id": 15368
+              },
+              {
+                "context": "Qualification latch"
+              }
+            ]
+          }
+        },
+        {
+          "type": "merge_queue",
+          "parameters": {
+            "merge_method": "MERGE",
+            "max_entries_to_build": 1,
+            "min_entries_to_merge": 1,
+            "max_entries_to_merge": 1,
+            "min_entries_to_merge_wait_minutes": 0,
+            "grouping_strategy": "ALLGREEN",
+            "check_response_timeout_minutes": 60
+          }
+        }
+      ],
+      "node_id": "RRS_lACqUmVwb3NpdG9yec5YeFmAzgG3fwE",
+      "created_at": "2026-12-04T22:08:02.301-06:00",
+      "updated_at": "2026-12-05T11:19:14.767-06:00",
+      "bypass_actors": [],
+      "current_user_can_bypass": "never",
+      "_links": {
+        "self": {
+          "href": "https://api.github.com/repos/Langspan/langspan-queue-drill-r2/rulesets/28802817"
+        },
+        "html": {
+          "href": "https://github.com/Langspan/langspan-queue-drill-r2/rules/28802817"
+        }
+      }
+    }
+  ],
+  "branches": {
+    "main": {
+      "protection": {
+        "message": "Branch not protected",
+        "documentation_url": "https://docs.github.com/rest/branches/branch-protection#get-branch-protection",
+        "status": "404"
+      },
+      "effective_rules": [
+        {
+          "type": "deletion",
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "Langspan/langspan-queue-drill-r2",
+          "ruleset_id": 28802817
+        },
+        {
+          "type": "non_fast_forward",
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "Langspan/langspan-queue-drill-r2",
+          "ruleset_id": 28802817
+        },
+        {
+          "type": "pull_request",
+          "parameters": {
+            "required_approving_review_count": 0,
+            "dismiss_stale_reviews_on_push": false,
+            "required_reviewers": [],
+            "require_code_owner_review": false,
+            "dismissal_restriction": {
+              "enabled": false,
+              "allowed_actors": []
+            },
+            "require_last_push_approval": false,
+            "required_review_thread_resolution": false,
+            "require_extra_approval_for_unattributed_changes": true,
+            "allowed_merge_methods": [
+              "merge",
+              "squash"
+            ]
+          },
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "Langspan/langspan-queue-drill-r2",
+          "ruleset_id": 28802817
+        },
+        {
+          "type": "required_status_checks",
+          "parameters": {
+            "strict_required_status_checks_policy": false,
+            "do_not_enforce_on_create": false,
+            "required_status_checks": [
+              {
+                "context": "Linux"
+              },
+              {
+                "context": "Workflows"
+              },
+              {
+                "context": "Content"
+              },
+              {
+                "context": "Trunk hold",
+                "integration_id": 15368
+              },
+              {
+                "context": "Qualification latch"
+              }
+            ]
+          },
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "Langspan/langspan-queue-drill-r2",
+          "ruleset_id": 28802817
+        },
+        {
+          "type": "merge_queue",
+          "parameters": {
+            "merge_method": "MERGE",
+            "max_entries_to_build": 1,
+            "min_entries_to_merge": 1,
+            "max_entries_to_merge": 1,
+            "min_entries_to_merge_wait_minutes": 0,
+            "grouping_strategy": "ALLGREEN",
+            "check_response_timeout_minutes": 60
+          },
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "Langspan/langspan-queue-drill-r2",
+          "ruleset_id": 28802817
+        }
+      ]
+    },
+    "trunk": {
+      "protection": {
+        "message": "Branch not protected",
+        "documentation_url": "https://docs.github.com/rest/branches/branch-protection#get-branch-protection",
+        "status": "404"
+      },
+      "effective_rules": []
+    }
+  }
+}

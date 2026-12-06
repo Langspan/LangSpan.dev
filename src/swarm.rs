@@ -107,6 +107,40 @@ pub fn save_choice(state_dir: &Path, choice: &Choice) -> Result<(), crate::Error
     crate::fs::local::replace_private(&swarm_dir(state_dir), CHOICE_FILE, &bytes)
 }
 
+fn session_uuid(bytes: &[u8], version: u8) -> String {
+    let mut text = String::with_capacity(36);
+    for (i, byte) in bytes.iter().take(16).enumerate() {
+        let byte = match i {
+            6 => (byte & 0x0f) | version,
+            8 => (byte & 0x3f) | 0x80,
+            _ => *byte,
+        };
+        if matches!(i, 4 | 6 | 8 | 10) {
+            text.push('-');
+        }
+        text.push_str(&format!("{byte:02x}"));
+    }
+    text
+}
+
+pub fn prepare_added_session(
+    state: &Path,
+    workspace: &str,
+    swarm_id: &str,
+    host: &str,
+    request_id: &str,
+) -> Result<String, crate::Error> {
+    check_add_control(state, workspace, swarm_id)?;
+    let key = crate::ids::wire_id("swarm-add-session", &[host, swarm_id, request_id]);
+    let digest = crate::sha256::digest(key.as_bytes());
+    Ok(format!("{host}.{}", session_uuid(&digest, 0x80)))
+}
+
+#[cfg(not(unix))]
+fn check_add_control(_state: &Path, _workspace: &str, _swarm_id: &str) -> Result<(), crate::Error> {
+    Err(NOT_ON_WINDOWS.into())
+}
+
 /// Native Windows has no tmux (ADR 0055): sessions are started by hand there.
 #[cfg(not(unix))]
 const NOT_ON_WINDOWS: &str = "Swarms run on macOS, Linux and WSL. On native Windows, start each agent by hand; tmux is not native there (ADR 0055).";
@@ -159,18 +193,18 @@ impl Control {
 }
 
 #[cfg(unix)]
+mod codex_hooks;
+#[cfg(unix)]
 pub use unix::*;
 
 #[cfg(unix)]
 mod unix {
     use super::*;
     use crate::{
-        install::{
-            self, Vendor,
-            detect::{self, UserHome},
-        },
+        install::{self, Vendor},
         protocol::Request,
         tmux::{self, PaneSpec, Target, Tmux, TmuxEnv, TmuxError},
+        user_install::detect::{self, UserHome},
     };
     use langspan_core::{
         CLAUDE_CODE_HOST, CODEX_HOST, Command, MAX_SWARM, Outcome, SWARM_HOSTS, SwarmReservation,
@@ -245,7 +279,7 @@ mod unix {
                 continue;
             }
             if host == CLAUDE_CODE_HOST {
-                hooked(request, env)?;
+                hooked(request.state_dir, request.root, env)?;
             }
             let binary = executable_name(host);
             let program =
@@ -253,7 +287,7 @@ mod unix {
                     format!("{binary} is not on PATH: install {host} to start a swarm.")
                 })?;
             if host == CODEX_HOST {
-                crate::hook::codex::swarm_hooks::preflight(
+                super::codex_hooks::preflight(
                     &program,
                     env.home.as_deref(),
                     request.root,
@@ -277,7 +311,7 @@ mod unix {
             .map(|(n, (host, bytes))| SwarmReservation {
                 name: format!("{}-{}", executable_name(host), n + 1),
                 host: (*host).to_owned(),
-                session_id: format!("{host}.{}", uuid_v4(bytes)),
+                session_id: format!("{host}.{}", session_uuid(bytes, 0x40)),
                 lead: n == 0,
             })
             .collect();
@@ -374,46 +408,23 @@ mod unix {
             &[swarm_id, "opened"],
         )?;
 
+        let launcher = MemberLauncher {
+            tmux,
+            state_dir,
+            swarm_id,
+            exe,
+            root,
+            settings: &settings,
+            window: &control.window_id,
+        };
         let mut members = Vec::new();
         let mut last = control.pane_id.clone();
         for member in roster {
-            let uuid = member
-                .session_id
-                .strip_prefix(&format!("{}.", member.host))
-                .ok_or("A reserved session ID lost its host.")?;
             let program = programs
                 .get(member.host.as_str())
                 .ok_or("Missing swarm executable.")?;
-            let argv = if member.host == CODEX_HOST {
-                vec![program.into(), "--no-daemon".into()]
-            } else {
-                vec![
-                    program.into(),
-                    "--session-id".into(),
-                    uuid.into(),
-                    "--settings".into(),
-                    settings.clone().into(),
-                ]
-            };
-            let held = tmux.hold_pane(
-                &last,
-                swarm_id,
-                state_dir,
-                exe,
-                uuid,
-                PaneSpec {
-                    cwd: root.to_owned(),
-                    title: member.name.clone(),
-                    argv,
-                    env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
-                },
-            )?;
-            let pane = &held.pane;
+            let pane = launcher.open(&last, program, member)?;
             opened.push(pane.pane_id.clone());
-            // Lay out after each split, so the next split has room.
-            tmux.apply_swarm_layout(&control.window_id)?;
-            record_started(state_dir, swarm_id, member, pane)?;
-            let pane = tmux.release(held)?;
             last = pane.pane_id.clone();
             members.push(LaunchedMember {
                 name: member.name.clone(),
@@ -437,6 +448,63 @@ mod unix {
                 Target::Enclosing { .. } => None,
             },
         })
+    }
+
+    struct MemberLauncher<'a> {
+        tmux: &'a Tmux,
+        state_dir: &'a Path,
+        swarm_id: &'a str,
+        exe: &'a Path,
+        root: &'a Path,
+        settings: &'a Path,
+        window: &'a str,
+    }
+
+    impl MemberLauncher<'_> {
+        fn open(
+            &self,
+            target: &str,
+            program: &Path,
+            member: &SwarmReservation,
+        ) -> Result<tmux::CreatedPane, crate::Error> {
+            let uuid = member
+                .session_id
+                .strip_prefix(&format!("{}.", member.host))
+                .ok_or("A reserved session ID lost its host.")?;
+            let argv = if member.host == CODEX_HOST {
+                vec![program.into(), "--no-daemon".into()]
+            } else {
+                vec![
+                    program.into(),
+                    "--session-id".into(),
+                    uuid.into(),
+                    "--settings".into(),
+                    self.settings.into(),
+                ]
+            };
+            let held = self.tmux.hold_pane(
+                target,
+                self.swarm_id,
+                self.state_dir,
+                self.exe,
+                uuid,
+                PaneSpec {
+                    cwd: self.root.to_owned(),
+                    title: member.name.clone(),
+                    argv,
+                    env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
+                },
+            )?;
+            let pane_id = held.pane.pane_id.clone();
+            (|| -> Result<tmux::CreatedPane, crate::Error> {
+                self.tmux.apply_swarm_layout(self.window)?;
+                record_started(self.state_dir, self.swarm_id, member, &held.pane)?;
+                Ok(self.tmux.release(held)?)
+            })()
+            .inspect_err(|_| {
+                let _ = self.tmux.kill_swarm_pane(&pane_id, self.swarm_id);
+            })
+        }
     }
 
     fn record_started(
@@ -487,6 +555,92 @@ mod unix {
             Outcome::Swarm { swarm } => Ok(*swarm),
             other => Err(format!("unexpected reply: {other:?}").into()),
         }
+    }
+
+    pub(super) fn check_add_control(
+        state: &Path,
+        workspace: &str,
+        swarm_id: &str,
+    ) -> Result<(), crate::Error> {
+        const CLOSED: &str = "The control pane is closed; reattach with `langspan` to add agents.";
+        let swarm = current_swarm(state, workspace)?;
+        if swarm.swarm_id != swarm_id {
+            return Err(format!("This workspace is running swarm {}.", swarm.swarm_id).into());
+        }
+        let terminal = swarm.terminal.as_ref().ok_or(CLOSED)?;
+        let tmux = Tmux::recorded(terminal, &TmuxEnv::current());
+        match tmux.control_pid(terminal, swarm_id) {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(CLOSED.into()),
+            Err(e) if target_gone(&e) => Err(CLOSED.into()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub(crate) fn open_requested(
+        state: &Path,
+        workspace_id: &str,
+        swarm_id: &str,
+    ) -> Result<(), crate::Error> {
+        let swarm = current_swarm(state, workspace_id)?;
+        let Some(terminal) = &swarm.terminal else {
+            return Ok(());
+        };
+        let env = Env::current();
+        if swarm.swarm_id != swarm_id
+            || env.swarm.as_deref() != Some(swarm_id.as_ref())
+            || env.tmux.tmux_pane.as_deref() != Some(terminal.control_pane.as_ref())
+        {
+            return Ok(());
+        }
+        let tmux = Tmux::recorded(terminal, &env.tmux);
+        if tmux.control_pid(terminal, swarm_id)? != Some(std::process::id()) {
+            return Ok(());
+        }
+        let root = std::env::current_dir()?;
+        let exe = std::env::current_exe()?;
+        let settings = swarm_dir(state).join(swarm_id).join(SETTINGS_FILE);
+        let launcher = MemberLauncher {
+            tmux: &tmux,
+            state_dir: state,
+            swarm_id,
+            exe: &exe,
+            root: &root,
+            settings: &settings,
+            window: &terminal.window_id,
+        };
+        for member in swarm
+            .members
+            .iter()
+            .filter(|m| m.state == langspan_core::SwarmMemberState::Requested)
+        {
+            let reservation = &member.reservation;
+            let opened = (|| -> Result<(), crate::Error> {
+                if reservation.host != CLAUDE_CODE_HOST {
+                    return Err("Choose Claude Code for the new pane.".into());
+                }
+                hooked(state, &root, &env)?;
+                let program = tmux::resolve_program("claude", env.tmux.path.as_deref())
+                    .ok_or("Claude Code is missing from PATH.")?;
+                launcher.open(&terminal.control_pane, &program, reservation)?;
+                Ok(())
+            })();
+            if let Err(error) = opened {
+                call(
+                    state,
+                    Command::ObserveSwarm {
+                        swarm_id: swarm_id.into(),
+                        step: SwarmStep::Unstarted {
+                            member: reservation.name.clone(),
+                            reason: "The control pane could not start the agent.".into(),
+                        },
+                    },
+                    &[swarm_id, &reservation.name, "unstarted"],
+                )?;
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     fn server_gone<T>(state: &Path, swarm_id: &str) -> Result<T, crate::Error> {
@@ -724,10 +878,10 @@ mod unix {
 
     /// Inspect the settings Claude reads at the pane cwd (ADR 0010). A linked
     /// worktree inherits the main checkout's local file, but starts its own session.
-    fn hooked(request: &StartRequest, env: &Env) -> Result<(), crate::Error> {
+    fn hooked(state_dir: &Path, root: &Path, env: &Env) -> Result<(), crate::Error> {
         let vendor = Vendor::ClaudeCode;
         let home = UserHome::new(env.home.clone())?;
-        let root = std::fs::canonicalize(request.root)?;
+        let root = std::fs::canonicalize(root)?;
         let mut local_root = root.clone();
         if root.ancestors().any(|dir| dir.join(".git").exists()) {
             let git = crate::git::identity(&root, std::time::Instant::now() + tmux::CALL_TIMEOUT)?;
@@ -756,7 +910,7 @@ mod unix {
             .into());
         }
         let runnable = |exe: &Path, state: &Path| {
-            install::same_directory(state, request.state_dir)
+            install::same_directory(state, state_dir)
                 && exe
                     .metadata()
                     .is_ok_and(|m| crate::fs::local::is_executable(&m))
@@ -787,10 +941,10 @@ mod unix {
         }) {
             return Ok(());
         }
-        let report = detect::inspect(vendor, &home, request.state_dir);
+        let report = detect::inspect(vendor, &home, state_dir);
         Err(format!(
             "Claude Code's LangSpan hooks don't cover this workspace, so its agents could not join a swarm. Run `{}` first.",
-            report.next_step.unwrap_or_else(|| detect::install_command(vendor, &home, request.state_dir))
+            report.next_step.unwrap_or_else(|| detect::install_command(vendor, &home, state_dir))
         )
         .into())
     }
@@ -873,23 +1027,6 @@ mod unix {
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
-
-    /// A version 4 UUID from 16 random bytes (RFC 9562).
-    pub(super) fn uuid_v4(bytes: &[u8; 16]) -> String {
-        let mut text = String::with_capacity(36);
-        for (i, byte) in bytes.iter().enumerate() {
-            let byte = match i {
-                6 => (byte & 0x0f) | 0x40,
-                8 => (byte & 0x3f) | 0x80,
-                _ => *byte,
-            };
-            if matches!(i, 4 | 6 | 8 | 10) {
-                text.push('-');
-            }
-            text.push_str(&format!("{byte:02x}"));
-        }
-        text
-    }
 }
 
 #[cfg(test)]
@@ -899,9 +1036,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_uuid_has_version_4_and_the_rfc_variant() {
-        let id = unix::uuid_v4(&[0xff; 16]);
+        let id = session_uuid(&[0xff; 16], 0x40);
         assert_eq!(id, "ffffffff-ffff-4fff-bfff-ffffffffffff");
-        let id = unix::uuid_v4(&[0; 16]);
+        let id = session_uuid(&[0; 16], 0x40);
         assert_eq!(id, "00000000-0000-4000-8000-000000000000");
     }
 

@@ -12,6 +12,8 @@
 //! holds or exits as the test asks. The checkout's `origin` names a GitHub
 //! URL that Git rewrites to a bare repository beside it.
 
+#[path = "dispatch/failures.rs"]
+mod failures;
 mod support;
 
 use serde_json::{Value, json};

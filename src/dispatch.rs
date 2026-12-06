@@ -14,6 +14,7 @@
 
 // layer: application
 
+pub(crate) mod failures;
 mod host;
 pub(crate) mod worker_commit_channel;
 mod worker_commit_evidence;
@@ -81,6 +82,7 @@ enum Class {
 /// What a pass keeps of an open issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Issue {
+    text_digest: String,
     labels: Vec<String>,
     class: Class,
     epic: bool,
@@ -88,7 +90,7 @@ struct Issue {
 
 impl Issue {
     /// From GitHub's label names and title; the title is not kept.
-    fn new(labels: Vec<String>, title: &str) -> Self {
+    fn new(labels: Vec<String>, title: &str, body: &str) -> Self {
         let has = |name: &str| labels.iter().any(|label| label == name);
         let has_word = |words: &[&str]| {
             title
@@ -108,6 +110,7 @@ impl Issue {
         };
         let epic = has("type: epic") || has_word(&["epic"]);
         Self {
+            text_digest: crate::ids::wire_id("issue-text", &[title, body]),
             labels,
             class,
             epic,
@@ -329,6 +332,8 @@ fn refill(open: &BTreeMap<u64, Issue>, present: &BTreeSet<u64>, count: usize) ->
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Started {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) offer: Option<failures::Offer>,
     #[serde(default)]
     pub host: Host,
     pub issue: u64,
@@ -517,6 +522,7 @@ type WorkerCleanup = Box<dyn FnOnce() -> Vec<String> + Send>;
 pub fn pass(
     setup: &Setup,
     dry_run: bool,
+    candidate_tree: impl FnOnce(Instant) -> Result<String, Error>,
 ) -> Result<(Pass, Vec<(Child, Option<WorkerCleanup>)>), Error> {
     let deadline = Instant::now() + PASS_LIMIT;
     let config = crate::landing::gate::read(&setup.root, "HEAD", deadline)?;
@@ -543,14 +549,30 @@ pub fn pass(
     let landed = landed(&setup.root, &branch, deadline)?;
     let queue_text = read_text(&setup.queue, QUEUE_LIMIT)?;
     let queue = parse_queue(&queue_text)?;
-    let parked: BTreeSet<u64> = match &setup.parked {
+    let mut parked: BTreeSet<u64> = match &setup.parked {
         Some(path) => parse_queue(&read_text(path, QUEUE_LIMIT)?)?
             .into_iter()
             .map(|e| e.issue)
             .collect(),
         None => BTreeSet::new(),
     };
+    let _decision = if dry_run {
+        None
+    } else {
+        Some(failures::decision_lock(&setup.state_dir)?)
+    };
     let records = records(&setup.state_dir)?;
+    let root = setup.root.canonicalize()?;
+    let blocked = failures::History::matching(
+        setup,
+        &repository,
+        &records,
+        &open,
+        candidate_tree,
+        deadline,
+        dry_run,
+    )?;
+    parked.extend(blocked.keys().copied());
     let mut attempts: BTreeMap<u64, u32> = BTreeMap::new();
     for record in &records {
         let count = attempts.entry(record.issue).or_default();
@@ -585,13 +607,22 @@ pub fn pass(
             Ok(pick) => {
                 if !dry_run {
                     let last = records.iter().rev().find(|r| r.issue == issue);
-                    let (started, child, cleanup) = start(setup, &pick, &repository, last)?;
+                    let offer = failures::Offer {
+                        root: root.clone(),
+                        repository: repository.clone(),
+                        issue_text: open
+                            .get(&issue)
+                            .ok_or("selected issue is no longer open")?
+                            .text_digest
+                            .clone(),
+                    };
+                    let (started, child, cleanup) = start(setup, &pick, offer, last)?;
                     pass.started.push(started);
                     children.push((child, cleanup));
                 }
                 (Some(pick), None)
             }
-            Err(why) => (None, Some(why)),
+            Err(why) => (None, Some(blocked.get(&issue).cloned().unwrap_or(why))),
         };
         pass.verdicts.push(Verdict {
             issue,
@@ -641,6 +672,7 @@ fn repository(root: &Path, remote: &str, deadline: Instant) -> Result<String, Er
 struct GhIssue {
     number: u64,
     title: String,
+    body: Option<String>,
     labels: Vec<GhLabel>,
     pull_request: Option<serde::de::IgnoredAny>,
 }
@@ -670,7 +702,14 @@ fn open_issues(repository: &str, deadline: Instant) -> Result<BTreeMap<u64, Issu
         let count = items.len();
         for item in items.into_iter().filter(|item| item.pull_request.is_none()) {
             let labels = item.labels.into_iter().map(|label| label.name).collect();
-            open.insert(item.number, Issue::new(labels, &item.title));
+            open.insert(
+                item.number,
+                Issue::new(
+                    labels,
+                    &item.title,
+                    item.body.as_deref().unwrap_or_default(),
+                ),
+            );
         }
         if count < 100 {
             break;
@@ -760,7 +799,7 @@ fn registered_workspace_id(state_dir: &Path, canonical_root: &Path) -> Result<St
 fn start(
     setup: &Setup,
     pick: &Pick,
-    repository: &str,
+    offer: failures::Offer,
     last: Option<&Started>,
 ) -> Result<(Started, Child, Option<WorkerCleanup>), Error> {
     let mut template = String::new();
@@ -771,7 +810,7 @@ fn start(
         template.push_str(&read_text(path, PROMPT_LIMIT)?);
     }
     let previous = last.map_or("", |record| record.log.as_str());
-    let prompt = render(&template, pick, repository, previous);
+    let prompt = render(&template, pick, &offer.repository, previous);
     if setup.models.host == Host::Cursor && prompt.len() > CURSOR_ARG_LIMIT {
         return Err(format!(
             "the Cursor prompt is {} bytes; print mode takes it as an argument, so keep the template under {CURSOR_ARG_LIMIT} bytes",
@@ -820,6 +859,7 @@ fn start(
     };
     let channel_env = channel.as_ref().map(|ch| ch.env());
     let started = Started {
+        offer: Some(offer),
         host: setup.models.host,
         issue: pick.issue,
         attempt: pick.attempt,
@@ -1123,7 +1163,7 @@ mod tests {
     use super::*;
 
     fn issue(labels: &[&str], title: &str) -> Issue {
-        Issue::new(labels.iter().map(|l| (*l).to_owned()).collect(), title)
+        Issue::new(labels.iter().map(|l| (*l).to_owned()).collect(), title, "")
     }
 
     fn entry(issue: u64, needs: &[u64]) -> Entry {

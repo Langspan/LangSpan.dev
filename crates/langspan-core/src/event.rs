@@ -459,6 +459,19 @@ pub enum Event {
         swarm_id: String,
         end: crate::SwarmEnd,
     },
+    SwarmMemberRequested {
+        swarm_id: String,
+        by: crate::SessionId,
+        host: String,
+        session_id: crate::SessionId,
+        at: crate::Stamp,
+        wall_ms: Option<u64>,
+    },
+    SwarmMemberUnstarted {
+        swarm_id: String,
+        member: String,
+        reason: String,
+    },
     SwarmMemberStarted {
         swarm_id: String,
         member: String,

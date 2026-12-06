@@ -350,17 +350,33 @@ fn the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one() {
             .map(|(seq, _)| seq.parse().unwrap())
             .expect(&said);
         assert!(first > before, "{said}");
-        // The daemon records events of its own (a workspace scan) at any
-        // time, so the run's start is somewhere after `before`: everything
-        // from the first saved event on is saved, and nothing this run wrote
-        // comes before it.
+        // Compare every saved line, including scans interleaved with the run.
         let everything = all_events(&state);
-        let expected: Vec<&str> = everything
+        let mut from_first = everything
             .iter()
             .filter(|event| event.0 >= first)
-            .map(|event| event.1.as_str())
-            .collect();
+            .map(|event| event.1.as_str());
+        let expected: Vec<&str> = from_first.by_ref().take(saved.len()).collect();
         assert_eq!(saved, expected, "{said}");
+        // A workspace scan can finish after the script reads its last page.
+        for line in from_first {
+            use langspan_core::Event;
+            let (_, json) = line.split_once(' ').unwrap();
+            assert!(
+                matches!(
+                    serde_json::from_str::<Event>(json).unwrap(),
+                    Event::DiskObserved { .. }
+                        | Event::BranchObserved { .. }
+                        | Event::WorkspaceGitObserved { .. }
+                        | Event::CheckoutChanged { .. }
+                        | Event::UncoordinatedChanged { .. }
+                        | Event::ScanFailed { .. }
+                        | Event::ScanRecovered { .. }
+                        | Event::ScanCoverageObserved { .. }
+                ),
+                "capture omitted an event: {line}"
+            );
+        }
         for (_, line) in everything.iter().filter(|e| e.0 > before && e.0 < first) {
             assert!(
                 !line.contains("capture-") && !line.contains("\"standin.t"),

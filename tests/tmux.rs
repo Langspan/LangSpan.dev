@@ -351,6 +351,57 @@ fn install_command_table_matches_os_release_samples() {
 }
 
 #[test]
+fn four_member_panes_tile_below_120_columns_and_keep_control_above_at_120() {
+    if !require_tmux() {
+        return;
+    }
+    let mut sandbox = TmuxSandbox::new("ltn");
+    let socket = sandbox.track_socket(private_socket_name(&sandbox.state_dir));
+    let tmux = Tmux::detect_with_env(&sandbox.state_dir, &sandbox.base_env()).unwrap();
+    let pane = PaneSpec {
+        cwd: sandbox.root.clone(),
+        title: "member".into(),
+        argv: vec!["sleep".into(), "60".into()],
+        env: Vec::new(),
+    };
+    let swarm = "snarrow";
+    let control = tmux
+        .open_swarm_window(swarm, &sandbox.state_dir, (119, 45), &pane)
+        .unwrap();
+    for _ in 0..4 {
+        tmux.split_pane(&control.pane_id, swarm, &sandbox.state_dir, &pane)
+            .unwrap();
+        tmux.apply_swarm_layout(&control.window_id).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let result = sandbox.raw_tmux(&socket, args);
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let geometry = || {
+        run(&[
+            "display-message",
+            "-p",
+            "-t",
+            &control.pane_id,
+            "#{window_layout}",
+        ])
+    };
+    for (width, expected_layout) in [("119", "tiled"), ("120", "main-horizontal")] {
+        run(&["resize-window", "-t", &control.window_id, "-x", width]);
+        tmux.apply_swarm_layout(&control.window_id).unwrap();
+        let observed = geometry();
+        run(&["select-layout", "-t", &control.window_id, expected_layout]);
+        assert_eq!(
+            observed,
+            geometry(),
+            "{width} columns need {expected_layout}"
+        );
+    }
+    sandbox.kill_and_assert_gone(&socket);
+}
+
+#[test]
 fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_panes() {
     if !require_tmux() {
         return;
@@ -398,7 +449,7 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
     let helper_script = tricky_dir.join("record;args.sh");
     fs::write(
         &helper_script,
-        "#!/bin/sh\nprintf '%s|%s|%s\n' \"$1\" \"$2\" \"$3\" > argv.txt\nprintf 'LANGSPAN_SWARM=%s\\nLANGSPAN_STATE_DIR=%s\\nPATH=%s\\nLANGSPAN_EXTRA_TEST=%s\\n' \"$LANGSPAN_SWARM\" \"$LANGSPAN_STATE_DIR\" \"$PATH\" \"$LANGSPAN_EXTRA_TEST\" > env.txt\nexec sleep 30\n",
+        "#!/bin/sh\nprintf '%s|%s|%s\n' \"$1\" \"$2\" \"$3\" > argv.txt.tmp && mv argv.txt.tmp argv.txt\nprintf 'LANGSPAN_SWARM=%s\\nLANGSPAN_STATE_DIR=%s\\nPATH=%s\\nLANGSPAN_EXTRA_TEST=%s\\n' \"$LANGSPAN_SWARM\" \"$LANGSPAN_STATE_DIR\" \"$PATH\" \"$LANGSPAN_EXTRA_TEST\" > env.txt.tmp && mv env.txt.tmp env.txt\nexec sleep 30\n",
     )
     .unwrap();
     fs::set_permissions(&helper_script, fs::Permissions::from_mode(0o755)).unwrap();
@@ -940,43 +991,30 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
     sandbox.kill_and_assert_gone(&owner_socket);
 }
 
-#[test]
-fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
-    let sandbox = TmuxSandbox::new("ltt");
-    let bin_dir = sandbox.root.join("bin");
-    fs::create_dir_all(&bin_dir).unwrap();
-    let stub = bin_dir.join("tmux");
-    let child_pid_file = sandbox.root.join("grandchild.pid");
-    // A stub that spawns a sleeping child and waits, simulating a hung tmux.
-    fs::write(
-        &stub,
-        format!(
-            "#!/bin/sh\necho waiting-for-server >&2\nsleep 30 &\necho $! > '{}'\nwait\n",
-            child_pid_file.display()
-        ),
-    )
-    .unwrap();
+fn tmux_stub(sandbox: &TmuxSandbox, script: &str) -> Tmux {
+    let stub = sandbox.root.join("tmux");
+    fs::write(&stub, format!("#!/bin/sh\n{script}\n")).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
 
-    // Put bin_dir ahead of the inherited PATH so `tmux` resolves to our stub
-    // while `sleep` resolves portably on both Linux and macOS.
-    let mut paths = vec![bin_dir];
+    let mut paths = vec![sandbox.root.clone()];
     if let Some(existing) = std::env::var_os("PATH") {
         paths.extend(std::env::split_paths(&existing));
     }
     let mut env = sandbox.base_env();
     env.path = Some(std::env::join_paths(paths).unwrap());
 
-    let timeout = Duration::from_millis(250);
-    let tmux = Tmux::private_with_env(unique_tag("stub"), env).with_timeout(timeout);
+    Tmux::private_with_env(unique_tag("stub"), env)
+}
 
+#[test]
+fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
+    let sandbox = TmuxSandbox::new("ltt");
+    let timeout = Duration::from_millis(250);
+    let tmux = tmux_stub(&sandbox, "exec sleep 30").with_timeout(timeout);
     let started = Instant::now();
     let err = tmux.check_version().unwrap_err();
     let elapsed = started.elapsed();
-    assert!(
-        err.to_string().contains("tmux -V") && err.to_string().contains("waiting-for-server"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("tmux -V"), "{err}");
 
     assert!(
         matches!(err, TmuxError::TimedOut { .. }),
@@ -987,31 +1025,60 @@ fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
         "timeout error should be clear: {err}"
     );
     assert!(
-        elapsed < Duration::from_secs(2),
-        "bounded call took too long: {elapsed:?}"
+        elapsed >= timeout && elapsed < Duration::from_secs(2),
+        "bounded call returned after {elapsed:?}"
     );
+}
 
-    // The recorded grandchild must also have exited.
+#[test]
+fn bounded_call_cuts_off_and_reports_stderr() {
+    let sandbox = TmuxSandbox::new("ltt");
+    let tmux = tmux_stub(
+        &sandbox,
+        "echo waiting-for-server >&2\n: > \"$HOME/stderr-written\"\nexec sleep 30",
+    )
+    .with_timeout(Duration::from_secs(3));
+    let err = tmux.check_version().unwrap_err();
+    assert!(matches!(err, TmuxError::TimedOut { .. }), "{err}");
+    assert!(err.to_string().contains("tmux -V"), "{err}");
+    assert!(
+        sandbox.home.join("stderr-written").is_file(),
+        "tmux stub did not reach the marker after writing stderr"
+    );
+    assert!(err.to_string().contains("waiting-for-server"), "{err}");
+}
+
+#[test]
+fn bounded_call_cuts_off_the_recorded_grandchild() {
+    let sandbox = TmuxSandbox::new("ltt");
+    let tmux = tmux_stub(
+        &sandbox,
+        "sleep 30 &\necho $! > \"$HOME/grandchild.pid\"\nwait",
+    )
+    .with_timeout(Duration::from_secs(3));
+    let err = tmux.check_version().unwrap_err();
+    // The stub can't write after the cutoff kills it, so a recorded PID
+    // shows the grandchild existed before the cutoff.
+    let pid: u32 = fs::read_to_string(sandbox.home.join("grandchild.pid"))
+        .expect("tmux stub must record its grandchild before the timeout")
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(matches!(err, TmuxError::TimedOut { .. }), "{err}");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("probe grandchild with kill -0")
+        .success()
     {
-        let pid: i32 = fs::read_to_string(&child_pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            assert!(
-                Instant::now() < deadline,
-                "grandchild sleep {pid} survived bounded-call timeout"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        assert!(
+            Instant::now() < deadline,
+            "grandchild sleep {pid} survived bounded-call timeout"
+        );
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 

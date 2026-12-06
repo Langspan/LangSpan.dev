@@ -284,7 +284,7 @@ impl FilePlan {
         if self.original.is_none() {
             return Ok(());
         }
-        if install::read_bytes(path)? != self.original {
+        if crate::fs::settings_file::read_bytes(path)? != self.original {
             return Err(format!(
                 "{} changed while LangSpan was removing its block; nothing was removed. Run this again",
                 path.display()
@@ -309,7 +309,7 @@ pub(crate) fn plan_file(
         )
         .into());
     }
-    let original = install::read_bytes(path)?;
+    let original = crate::fs::settings_file::read_bytes(path)?;
     if install && original.is_none() && !create {
         return Err(format!(
             "{} does not exist; add --create to create it with only LangSpan's block. Nothing was changed",

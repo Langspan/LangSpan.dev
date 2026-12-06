@@ -3,7 +3,9 @@
 //! its launcher reports the pane, and either report can arrive twice.
 use crate::*;
 
+mod add;
 mod rebind;
+pub(crate) use add::expired_requests;
 pub(crate) use rebind::check_replaced;
 
 pub const MAX_SWARM: usize = 4;
@@ -82,6 +84,10 @@ pub enum SwarmStep {
         terminal: SwarmTerminal,
     },
     ServerGone,
+    Unstarted {
+        member: String,
+        reason: String,
+    },
     Started {
         member: String,
         pane_id: String,
@@ -105,6 +111,7 @@ pub enum WaitKind {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SwarmMemberState {
     Requested,
+    Unstarted,
     Reserved,
     Started,
     Joined,
@@ -133,6 +140,12 @@ pub struct SwarmMember {
     #[serde(flatten)]
     pub reservation: SwarmReservation,
     pub state: SwarmMemberState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_wall_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unstarted_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_reason: Option<SwarmExitReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,6 +189,8 @@ pub struct SwarmWaitingMember {
 pub struct SwarmView {
     #[serde(flatten)]
     pub swarm: Swarm,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_members: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<SwarmWaitingMember>,
 }
@@ -196,6 +211,36 @@ pub(crate) fn workspace_busy() -> CoreError {
 
 fn invalid(message: &str) -> CoreError {
     error("invalid_swarm", message)
+}
+
+fn validate_reservation(state: &State, r: &SwarmReservation) -> Result<(), CoreError> {
+    if !SWARM_HOSTS.contains(&r.host.as_str()) {
+        return Err(error(
+            "host_not_offered",
+            "Choose Claude Code or Codex for this swarm.",
+        ));
+    }
+    validate_id(&r.name, "member name")?;
+    validate_id(&r.session_id, "reserved session ID")?;
+    check_replaced(state, &r.session_id)?;
+    if r.session_id
+        .split_once('.')
+        .is_none_or(|(host, id)| host != r.host || id.is_empty())
+    {
+        return Err(invalid(
+            "A reserved session ID must start with its host name and a dot.",
+        ));
+    }
+    if state.sessions.contains_key(r.session_id.as_str())
+        || state.swarms.values().filter(|s| s.running()).any(|s| {
+            s.members
+                .iter()
+                .any(|m| m.reservation.session_id == r.session_id)
+        })
+    {
+        return Err(invalid("That session is already registered or reserved."));
+    }
+    Ok(())
 }
 
 fn reserve(
@@ -221,34 +266,9 @@ fn reserve(
     let mut names = BTreeSet::new();
     let mut sessions = BTreeSet::new();
     for r in roster {
-        if !SWARM_HOSTS.contains(&r.host.as_str()) {
-            return Err(error(
-                "host_not_offered",
-                "Choose Claude Code or Codex for this swarm.",
-            ));
-        }
-        validate_id(&r.name, "member name")?;
-        validate_id(&r.session_id, "reserved session ID")?;
-        check_replaced(state, &r.session_id)?;
-        if r.session_id
-            .split_once('.')
-            .is_none_or(|(host, id)| host != r.host || id.is_empty())
-        {
-            return Err(invalid(
-                "A reserved session ID must start with its host name and a dot.",
-            ));
-        }
+        validate_reservation(state, r)?;
         if !names.insert(&r.name) || !sessions.insert(&r.session_id) {
             return Err(invalid("Each member needs a distinct name and session ID."));
-        }
-        if state.sessions.contains_key(r.session_id.as_str())
-            || state.swarms.values().filter(|s| s.running()).any(|s| {
-                s.members
-                    .iter()
-                    .any(|m| m.reservation.session_id == r.session_id)
-            })
-        {
-            return Err(invalid("That session is already registered or reserved."));
         }
     }
     let members = roster
@@ -257,6 +277,9 @@ fn reserve(
         .map(|reservation| SwarmMember {
             reservation,
             state: SwarmMemberState::Reserved,
+            requested: None,
+            requested_wall_ms: None,
+            unstarted_reason: None,
             exit_reason: None,
             pane: None,
             waiting: None,
@@ -275,6 +298,12 @@ fn reserve(
 }
 
 impl Swarm {
+    fn dashboard_members(&self) -> impl Iterator<Item = &SwarmMember> {
+        self.members
+            .iter()
+            .filter(|m| self.members.len() <= MAX_SWARM || m.live())
+    }
+
     fn running(&self) -> bool {
         !self.stopped && self.ended.is_none()
     }
@@ -323,7 +352,7 @@ impl Swarm {
     }
 }
 
-/// Compute the next record from at most four members. Decisions and replay
+/// Compute the next roster. Decisions and replay
 /// use the same transitions. An invalid event cannot partly change a swarm.
 fn next(state: &State, event: &Event) -> Result<Swarm, CoreError> {
     let id = match event {
@@ -335,6 +364,8 @@ fn next(state: &State, event: &Event) -> Result<Swarm, CoreError> {
         } => return reserve(state, swarm_id, workspace_id, members, *at),
         Event::SwarmOpened { swarm_id, .. }
         | Event::SwarmEnded { swarm_id, .. }
+        | Event::SwarmMemberRequested { swarm_id, .. }
+        | Event::SwarmMemberUnstarted { swarm_id, .. }
         | Event::SwarmMemberStarted { swarm_id, .. }
         | Event::SwarmMemberJoined { swarm_id, .. }
         | Event::SwarmMemberRebound { swarm_id, .. }
@@ -384,6 +415,19 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
             }
             swarm.ended = Some(*end);
         }
+        Event::SwarmMemberRequested {
+            by,
+            host,
+            session_id,
+            at,
+            wall_ms,
+            ..
+        } => {
+            add::request(swarm, state, by, host, session_id, *at, *wall_ms)?;
+        }
+        Event::SwarmMemberUnstarted { member, reason, .. } => {
+            add::unstarted(swarm.member(member)?, reason)?;
+        }
         Event::SwarmMemberStarted { member, pane, .. } => {
             if pane.pid == 0 || !tmux_id(&pane.pane_id, '%') {
                 return Err(invalid(
@@ -391,6 +435,13 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
                 ));
             }
             let member = swarm.member(member)?;
+            if member.state == SwarmMemberState::Unstarted
+                || member.request_expired(state, pane.started.at_ms)
+            {
+                return Err(invalid(
+                    "This request has expired or failed. Ask the lead to add another member.",
+                ));
+            }
             if let Some(first) = &member.pane {
                 if first.pane_id != pane.pane_id || first.pid != pane.pid {
                     return Err(invalid(
@@ -409,7 +460,10 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
         }
         Event::SwarmMemberJoined { session_id, .. } => {
             let member = swarm.session(state, session_id)?;
-            if member.state == SwarmMemberState::Requested {
+            if matches!(
+                member.state,
+                SwarmMemberState::Requested | SwarmMemberState::Unstarted
+            ) {
                 return Err(invalid("That requested member has no started pane."));
             }
             if member.state == SwarmMemberState::Exited {
@@ -534,6 +588,22 @@ pub(crate) fn decide_swarm(
                 },
             });
         }
+        Command::SwarmAdd {
+            swarm_id,
+            by,
+            host,
+            session_id,
+        } => Event::SwarmMemberRequested {
+            swarm_id: swarm_id.clone(),
+            by: by.clone(),
+            host: host.clone(),
+            session_id: session_id.as_str().into(),
+            at,
+            wall_ms: state
+                .clock_anchor
+                .filter(|a| a.generation == at.generation)
+                .map(|a| a.wall(now_ms)),
+        },
         Command::SwarmStart {
             swarm_id,
             workspace_id,
@@ -557,6 +627,11 @@ pub(crate) fn decide_swarm(
             pane_id.as_deref(),
         )?,
         Command::ObserveSwarm { swarm_id, step } => match step {
+            SwarmStep::Unstarted { member, reason } => Event::SwarmMemberUnstarted {
+                swarm_id: swarm_id.clone(),
+                member: member.clone(),
+                reason: reason.clone(),
+            },
             SwarmStep::Opened { terminal } => Event::SwarmOpened {
                 swarm_id: swarm_id.clone(),
                 terminal: terminal.clone(),
@@ -653,6 +728,7 @@ pub(crate) fn brief(state: &State, session: &Session) -> Option<SwarmBrief> {
         members: swarm
             .members
             .iter()
+            .filter(|m| m.live())
             .map(|m| m.reservation.clone())
             .collect(),
         is_lead: me.reservation.lead,
@@ -698,10 +774,11 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
             .map_or(0, |t| 360 + 2 * t.socket_path.len() + s.swarm_id.len())
             + s.swarm_id.len()
             + s.workspace_id.len()
-            + s.members
-                .iter()
+            + s.dashboard_members()
                 .map(|m| {
-                    345 + m.reservation.name.len()
+                    345 + m.unstarted_reason.as_ref().map_or(0, |r| 6 * r.len())
+                        + m.requested.map_or(0, |_| 105)
+                        + m.reservation.name.len()
                         + m.reservation.session_id.len()
                         + m.reservation.host.len()
                 })
@@ -731,11 +808,16 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                 });
             // Each lane shows its own wait, the derived not-joined included.
             let mut roster = swarm.roster();
-            for (shown, member) in roster.members.iter_mut().zip(&swarm.members) {
-                shown.waiting = member.wait(state, now);
+            if roster.members.len() > MAX_SWARM {
+                roster.members.retain(SwarmMember::live);
+            }
+            let more_members = (swarm.members.len() - roster.members.len()) as u32;
+            for member in &mut roster.members {
+                member.waiting = member.wait(state, now);
             }
             SwarmView {
                 swarm: roster,
+                more_members,
                 waiting,
             }
         })

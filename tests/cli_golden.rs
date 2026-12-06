@@ -130,6 +130,9 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
     &["swarm", "start"],
+    &["swarm", "add"],
+    &["swarm", "add", "--session", "s1"],
+    &["swarm", "add", "--session", "s1", "--host", "claude-code"],
     &["swarm", "attach", "--json"],
     &["swarm", "attach", "s1", "s2"],
     &["swarm", "view", "--json"],
@@ -348,6 +351,7 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
 /// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
     "swarm start --lead claude-code",
+    "swarm add --session s1 --host claude-code --request-id r1",
     "swarm attach",
     "swarm stop",
     "swarm view",

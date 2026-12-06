@@ -392,3 +392,12 @@
     }
   }
 }
+## swarm_add
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_swarm",
+    "message": "That swarm has stopped."
+  }
+}

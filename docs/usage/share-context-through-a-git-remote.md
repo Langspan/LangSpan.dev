@@ -32,7 +32,7 @@ briefings as advice.*
 | Age | Measured from receipt on this machine. |
 | Expiry | Work disappears from briefings after ten minutes without a new publication. |
 | Failures | A remote failure leaves local coordination running. |
-| Scope | One publishing workspace covers its related worktrees. |
+| Scope | One publishing workspace covers all registered worktrees that share its Git common directory. Separate clones have their own common directories. |
 | Verified | Two daemons and two clones on one machine. Hosted remotes and two-machine use remain unverified. |
 
 ## Start sharing
@@ -68,6 +68,13 @@ without a flag turns that choice off.
 | The participant name and ID | Source contents |
 | Session prefixes and host kinds | The prompt, unless `--share-task on` (first line only) |
 | Branches, and current and recent file paths | |
+
+The outbox lists up to eight sessions registered in the current daemon run.
+It skips sessions whose process has exited. Each entry has a path held by a
+live admission, an edit reported within 30 minutes, or a recent task line the
+owner chose to share. A successful edit counts even without an admission or
+declared intent. A client without hooks can report the paths it wrote in the
+`written` field of `langspan_complete`.
 
 ## Messages to sessions on other machines
 

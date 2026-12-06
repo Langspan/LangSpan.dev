@@ -5,6 +5,7 @@
 use super::Registration;
 use super::unix::{OUTLINE_MIN, OUTLINE_MIN_BYTES, OUTLINE_MIN_LINES, error, now_ms, relayed};
 use crate::{
+    ownership::overwritten,
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
 };
@@ -1660,9 +1661,7 @@ pub(super) fn check_write(
                 current: found.map(|(version, _)| version.clone()),
                 written: found
                     .and_then(|(_, content)| content.as_deref())
-                    .map(|content| {
-                        crate::lines::overwritten(&entries, session_id, path, content, None, wall)
-                    })
+                    .map(|content| overwritten(&entries, session_id, path, content, None, wall))
                     .unwrap_or_default(),
             }
         })
@@ -1689,7 +1688,7 @@ pub(super) fn check_write(
                 }];
                 DefinitionFacts {
                     body_writers: content.map(|content| {
-                        crate::lines::overwritten(
+                        overwritten(
                             &entries,
                             session_id,
                             &symbol.path,

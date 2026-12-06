@@ -59,7 +59,8 @@ an existing swarm (`LANGSPAN_SWARM` set) is also refused.
   current session without setting global options, key bindings or sourcing
   files.
 
-The control pane appears at the top with the agent panes side by side below it.
+At 120 columns or wider, the control pane appears at the top with the
+agent panes side by side below it. Narrower windows use the tiled layout.
 Give the lead your task in the lead's pane.
 
 ## Registration, the brief and waiting on you
@@ -103,6 +104,27 @@ A member can claim an open task, mark a claimed task `blocked` (with a reason)
 or `verified` (with evidence), or release it back to `open`. Only the lead can
 mark a `verified` task `done` or reopen a task. See the
 [task commands](../reference/cli.md#swarms-and-their-tasks) for each transition.
+
+## Add a member
+
+This command is in development and is unavailable in version 0.52.0.
+
+From the joined lead's pane, use the lead's session ID from its brief to
+request a Claude Code member. Use a new request ID for each member. To retry
+the same request, repeat the command with the same ID.
+
+```sh
+langspan swarm add --session SESSION --host claude-code --request-id add-reviewer
+```
+
+Keep the control pane open. It opens the new pane in the swarm's window
+and the member joins through its session-start hook. A request that stays
+unopened for 30 seconds becomes `unstarted`.
+
+The lead counts toward the limit of four live members. Requested, reserved,
+started and joined members each occupy one slot. An exited or unstarted
+member frees its slot. The initial roster and every accepted addition count
+toward the limit of 16 members over the run.
 
 ## Restart a member
 

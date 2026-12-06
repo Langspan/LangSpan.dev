@@ -607,7 +607,7 @@ impl Index {
         )
     }
 
-    /// Write what the index holds for `of` to `out` in `crate::index_file`
+    /// Write what the index holds for `of` to `out` in `crate::graph::index_file`
     /// format. Stops with an error past `index_file::MAX_FILE_BYTES` or at
     /// `deadline`.
     pub(crate) fn export(
@@ -617,7 +617,7 @@ impl Index {
         now_ms: u64,
         deadline: Instant,
     ) -> Result<Exported, Failure> {
-        use crate::index_file::{CallRow, FileRecord, Header, ImportRow, NameLine, SymbolRow};
+        use super::index_file::{CallRow, FileRecord, Header, ImportRow, NameLine, SymbolRow};
         let ws = of.workspace_id.as_str();
         let snapshot = self.connection.unchecked_transaction()?;
         if !self.indexed_as(ws, &of.root, of.revision)? {
@@ -635,7 +635,7 @@ impl Index {
             out,
             &mut exported.bytes,
             &Header {
-                format: crate::index_file::FORMAT.into(),
+                format: super::index_file::FORMAT.into(),
                 schema: SCHEMA,
                 workspace_root: of
                     .root
@@ -731,17 +731,18 @@ impl Index {
         now_ms: u64,
         deadline: Instant,
     ) -> Result<Imported, Failure> {
-        use crate::index_file::{
-            Line, MAX_LINE_BYTES, Seen, Skip, parse_header, parse_record, read_line,
-        };
+        use super::index_file::{MAX_LINE_BYTES, Seen, Skip, parse_header, parse_record};
+        use crate::text::{BoundedLine, read_bounded_line};
         let ws = of.workspace_id.as_str();
         let mut line = Vec::new();
-        match read_line(input, &mut line, MAX_LINE_BYTES)? {
-            Line::Read => parse_header(&line, SCHEMA)?,
-            Line::TooLong => {
+        match read_bounded_line(input, &mut line, MAX_LINE_BYTES)? {
+            BoundedLine::Read => parse_header(&line, SCHEMA)?,
+            BoundedLine::TooLong => {
                 return Err("the first line is not an index export header: it is too long".into());
             }
-            Line::End => return Err("the file is empty: it has no index export header".into()),
+            BoundedLine::End => {
+                return Err("the file is empty: it has no index export header".into());
+            }
         };
         if apply {
             self.start_again_at(ws, &of.root, of.revision)?;
@@ -762,14 +763,14 @@ impl Index {
             if Instant::now() >= deadline {
                 return Err("the import did not finish in time; the index is unchanged".into());
             }
-            let record = match read_line(input, &mut line, MAX_LINE_BYTES)? {
-                Line::End => break,
-                Line::TooLong => {
+            let record = match read_bounded_line(input, &mut line, MAX_LINE_BYTES)? {
+                BoundedLine::End => break,
+                BoundedLine::TooLong => {
                     counts.over_limits += 1;
                     continue;
                 }
-                Line::Read if line.iter().all(u8::is_ascii_whitespace) => continue,
-                Line::Read => match parse_record(&line) {
+                BoundedLine::Read if line.iter().all(u8::is_ascii_whitespace) => continue,
+                BoundedLine::Read => match parse_record(&line) {
                     Ok(record) => record,
                     Err(Skip::OverLimits(_)) => {
                         counts.over_limits += 1;
@@ -850,10 +851,10 @@ fn write_line(
     let mut line = serde_json::to_vec(value)?;
     line.push(b'\n');
     *bytes += line.len() as u64;
-    if *bytes > crate::index_file::MAX_FILE_BYTES {
+    if *bytes > super::index_file::MAX_FILE_BYTES {
         return Err(format!(
             "the export would be larger than {} MiB, the most an import reads",
-            crate::index_file::MAX_FILE_BYTES / (1024 * 1024)
+            super::index_file::MAX_FILE_BYTES / (1024 * 1024)
         )
         .into());
     }
@@ -866,7 +867,7 @@ fn load(
     tx: &Transaction<'_>,
     ws: &str,
     scanned: &str,
-    record: &crate::index_file::FileRecord,
+    record: &super::index_file::FileRecord,
     now_ms: u64,
 ) -> Result<(), Failure> {
     let path = record.path.as_str();

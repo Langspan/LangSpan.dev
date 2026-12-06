@@ -45,6 +45,38 @@ pub(crate) fn record_id(first: &str) -> String {
     crate::ids::wire_id("waited", &[first])
 }
 
+/// This session or one of its subagents (a subagent's ID is its parent's
+/// followed by `.` and the agent's own).
+pub(crate) fn is_own(me: &str, session: &str) -> bool {
+    session == me
+        || session
+            .strip_prefix(me)
+            .is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// A host's prompt or turn ID that LangSpan uses: a valid host ID of at
+/// most 64 bytes. It keys a redelivered prompt's requests, and binds a
+/// between-step watcher and a stop to their prompt (issue #214).
+pub(crate) fn prompt_event_id(id: Option<&str>) -> Option<&str> {
+    id.filter(|id| valid_host_id(id) && id.len() <= 64)
+}
+
+/// A host identity inside the hook ID grammar. Cursor does not document the
+/// format of its IDs, so one outside the grammar is replaced by a digest
+/// rather than dropped; distinct IDs keep distinct digests.
+pub(crate) fn host_id(id: &str) -> Option<String> {
+    if valid_host_id(id) {
+        return Some(id.to_owned());
+    }
+    if id.is_empty() || id.len() > 4096 {
+        return None;
+    }
+    Some(format!(
+        "h{}",
+        &sha256::hex(&sha256::digest(id.as_bytes()))[..32]
+    ))
+}
+
 pub(crate) fn valid_host_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 100

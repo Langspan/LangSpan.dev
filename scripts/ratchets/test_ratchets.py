@@ -722,6 +722,192 @@ class Namespaces(unittest.TestCase):
         self.ws.record("src/b/x.rs")
         self.assertEqual(self.ws.baseline("src/b/x.rs"), "edge\tb::y\n")
 
+    def test_ownership_reads_the_journal_and_the_journal_cannot_call_commit(self):
+        with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
+            self.ws.write(ratchets.NAMESPACES, policy.read())
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        self.ws.write("src/lib.rs", "mod ownership;\nmod journal;\nmod reformat;\n")
+        self.ws.write("src/ownership.rs", "use crate::{journal::entries_for, reformat::authors};\n")
+        self.assertEqual(ratchets.Workspace(self.ws.root).debt(), {})
+        baseline = "baseline/src/journal.rs.tsv"
+        path = os.path.join(HERE, baseline)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as source:
+                self.ws.write("scripts/ratchets/" + baseline, source.read())
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
+        self.ws.write("src/journal.rs", "use crate::commit::live_sessions;\n")
+        debt = ratchets.Workspace(self.ws.root).debt()
+        self.assertEqual(debt["journal"], {"ownership": "cycle"})
+        self.assertIn("module journal now depends on ownership, a new cycle edge",
+                      "\n".join(self.failures()))
+
+    def test_ownership_readers_reject_retired_imports_with_the_repository_baselines(self):
+        with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
+            self.ws.write(ratchets.NAMESPACES, policy.read())
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        cases = {
+            "adopt": ("formatter", "journal"),
+            "briefing": ("formatter", "journal"),
+            "briefing/recent": ("formatter", "journal"),
+            "briefing/trail": ("journal",),
+            "formatter": ("commit", "ownership::commit", "journal", "hook"),
+            "hook": ("adopt", "commit", "formatter", "journal", "lines", "recent", "since",
+                     "trail", "ownership::commit", "briefing::recent", "briefing::since", "briefing::trail"),
+        }
+        for reader in cases:
+            self.ws.write(f"src/{reader}.rs", "")
+            baseline = f"baseline/src/{reader}.rs.tsv"
+            path = os.path.join(HERE, baseline)
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as source:
+                    self.ws.write("scripts/ratchets/" + baseline, source.read())
+        aliases = {"commit": "ownership", "recent": "briefing", "since": "briefing", "trail": "briefing"}
+        self.ws.write("src/lib.rs", "".join(f"pub use {owner}::{name};\n" for name, owner in aliases.items()))
+        self.ws.write("src/cli.rs", "use crate::{commit, recent, since, trail};\n")
+        self.ws.write("src/hook.rs", "use crate::{ownership::worktree::guard_commit, briefing::context::away_section};\n")
+        self.ws.write("src/formatter.rs", "use crate::ownership::rewrite_hold::assess;\n")
+        self.assertEqual(self.failures(), [])
+        for reader, targets in cases.items():
+            for target in targets:
+                with self.subTest(reader=reader, target=target):
+                    path = f"src/{reader}.rs"
+                    self.ws.write(path, f"use crate::{target};\n")
+                    failures = self.failures()
+                    self.assertEqual(len(failures), 1, failures)
+                    node = aliases.get(target, target.split("::")[0])
+                    self.assertIn(f"module {reader.split('/')[0]} now depends on {node}, a new ", failures[0])
+                    self.ws.write(path, "")
+
+    def assert_repository_edge_rejected(self, reader, *targets):
+        from pathlib import Path
+
+        policy = Path(HERE)
+        self.ws.write(ratchets.NAMESPACES, (policy / "namespaces.tsv").read_text())
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        source = "src/" + reader.replace("::", "/") + ".rs"
+        baseline = policy / "baseline" / (source + ".tsv")
+        if baseline.exists():
+            self.ws.write(ratchets._baseline_path(self.ws.root, source), baseline.read_text())
+        self.assertEqual(self.failures(), [])
+        for target in targets:
+            with self.subTest(reader=reader, target=target):
+                self.ws.write(source, f"use crate::{target};\n")
+                failures = self.failures()
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f"module {reader} now depends on {target}, a new ", failures[0])
+
+    def test_private_files_cannot_import_application_or_host_adapters(self):
+        self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
+
+    def test_settings_files_cannot_import_application_or_host_adapters(self):
+        self.assert_repository_edge_rejected("fs::settings_file", "ownership", "hook::codex")
+
+    def test_client_cannot_import_settings_files(self):
+        self.assert_repository_edge_rejected("client", "fs::settings_file")
+
+    def test_index_format_cannot_import_index_storage_or_other_adapters(self):
+        self.assert_repository_edge_rejected("graph::index_file", "graph", "git", "ownership")
+
+    def test_tokens_cannot_import_the_index_format(self):
+        self.assert_repository_edge_rejected("tokens", "graph::index_file")
+
+    def test_same_layer_access_to_a_feature_can_be_granted_separately(self):
+        self.namespaces("namespace a infrastructure", "namespace b infrastructure",
+                        "namespace c infrastructure", "role b::settings feature",
+                        "allow a b::settings", "allow c b")
+        self.ws.write("src/b/settings.rs", "")
+        self.ws.write("src/a.rs", "use crate::b::settings;\n")
+        self.ws.write("src/c.rs", "use crate::b;\n")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/a.rs", "use crate::b;\n")
+        self.ws.write("src/c.rs", "use crate::b::settings;\n")
+        failures = self.failures()
+        self.assertEqual(len(failures), 2, failures)
+        self.assertIn("module a now depends on b, a new same-layer", failures[0])
+        self.assertIn("module c now depends on b::settings, a new same-layer", failures[1])
+
+    def test_time_children_cannot_import_other_capabilities(self):
+        from pathlib import Path
+
+        policy = Path(HERE)
+        self.ws.write(ratchets.NAMESPACES, (policy / "namespaces.tsv").read_text())
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        readers = ["clock", "time/local_day", "time/zone"]
+        for reader in readers:
+            source = f"src/{reader}.rs"
+            self.ws.write(source, "")
+            baseline = policy / "baseline" / (source + ".tsv")
+            if baseline.exists():
+                self.ws.write("scripts/ratchets/" + str(baseline.relative_to(policy)), baseline.read_text())
+        self.ws.write("src/time.rs", (policy.parents[1] / "src/time.rs").read_text())
+        self.assertEqual(self.failures(), [])
+        for reader in readers:
+            node = reader.replace("/", "::")
+            owner = reader.split("/")[0]
+            source = f"src/{reader}.rs"
+            self.ws.write("src/today.rs", f"use crate::{owner};\n")
+            for target, reason in [
+                ("today", "cycle"),
+                ("briefing", "outward (utility -> application)"),
+                ("report", "outward (utility -> application)"),
+                ("fs", "outward (utility -> infrastructure)"),
+                ("cli", "outward (utility -> interface)"),
+                ("text", f"same-layer (utility, no `allow {owner} text` row)"),
+            ]:
+                with self.subTest(reader=reader, target=target):
+                    self.ws.write(source, f"use crate::{target};\n")
+                    self.assertIn(f"module {node} now depends on {target}, a new {reason} edge",
+                                  "\n".join(self.failures()))
+                    self.ws.write(source, "")
+
+    def test_autostart_cannot_read_host_directories_from_service(self):
+        self.assert_repository_edge_rejected("autostart", "service")
+
+    def test_hook_install_cannot_use_user_installation(self):
+        self.assert_repository_edge_rejected("install", "user_install")
+
+    def test_hook_install_cannot_open_private_files_directly(self):
+        self.assert_repository_edge_rejected("install", "fs")
+
+    def test_mcp_cannot_call_the_cli_doctor(self):
+        self.assert_repository_edge_rejected("mcp", "cli")
+
+    def test_store_cannot_read_request_ids_from_the_wait_hook(self):
+        self.assert_repository_edge_rejected("store", "wait")
+
+    def test_hook_calls_a_capability_operation_without_access_to_its_internals(self):
+        self.namespaces("namespace\ta\t-", "namespace\tb\t-", "namespace\thook\tapplication",
+                        "namespace\townership\tapplication", "role\townership::worktree\tfeature",
+                        "allow\thook\townership")
+        self.ws.write("src/ownership.rs", "mod worktree;\nmod commit;\n")
+        self.ws.write("src/ownership/worktree.rs", "")
+        self.ws.write("src/ownership/commit.rs", "")
+        self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
+        self.ws.write("tests/commit.rs", "use langspan::commit;\n")
+        self.ws.write("src/hook.rs", "use crate::ownership::worktree::guard_commit;\n")
+        self.assertEqual(self.failures(), [])
+        for path in ("commit", "ownership::commit"):
+            with self.subTest(path=path):
+                self.ws.write("src/hook.rs", f"use crate::{path}::guard_hook;\n")
+                self.assertIn("use ownership::worktree", "\n".join(self.failures()))
+
     def test_hook_adapters_keep_their_own_dependency_edges(self):
         self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
                         "role\thook::x\tadapter", "role\thook::y\tadapter")
@@ -732,6 +918,19 @@ class Namespaces(unittest.TestCase):
         failures = self.failures()
         self.assertEqual(len(failures), 2, failures)
         self.assertTrue(all("hook adapter" in failure for failure in failures))
+
+    def test_hook_adapter_resolves_workspace_without_installer_access(self):
+        self.namespaces("namespace\thook\tapplication", "namespace\thook_workspace\tapplication",
+                        "namespace\tinstall\tinfrastructure", "namespace\ta\tutility",
+                        "namespace\tb\tutility", "role\thook::x\tadapter",
+                        "allow\thook\thook_workspace")
+        self.ws.write("src/hook.rs", "mod x;\n")
+        self.ws.write("src/hook_workspace.rs", "")
+        self.ws.write("src/install.rs", "")
+        self.ws.write("src/hook/x.rs", "use crate::hook_workspace::resolve_workspace;\n")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/hook/x.rs", "use crate::install::read;\n")
+        self.assertIn("hook adapter", self.failures()[0])
 
     def test_hook_adapter_cannot_parse_patch_sections(self):
         self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
@@ -749,6 +948,7 @@ class Namespaces(unittest.TestCase):
         for row, what in [("namespace\ta\tdomain", "unknown layer 'domain'"),
                           ("role\tb::x\tport", "unknown role 'port'"),
                           ("allow\tb\tnope", "nope is not a namespace"),
+                          ("allow\tb\tb::missing", "b::missing has no role"),
                           ("namespace\ta", "expected `namespace NAME LAYER`")]:
             self.namespaces("namespace\tb\t-", row)
             with self.assertRaisesRegex(ratchets.RatchetError, "namespaces.tsv:3: .*" + re.escape(what)):
@@ -844,6 +1044,15 @@ class RestrictedApis(unittest.TestCase):
                             ('rusqlite::Connection::open(path)', "src/hook/hermes/state.rs")]:
             with self.subTest(call=call):
                 self.check_api("sql", call, owner, "crate::store", hard_ban=True)
+
+    def test_the_index_format_cannot_open_a_database(self):
+        ws = Workspace(self)
+        path = "src/graph/index_file.rs"
+        ws.write("src/graph.rs", "mod index_file;\n")
+        ws.write(path, "fn open() { rusqlite::Connection::open(path); }\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn(f"{path}:1: direct sql outside its owner", failures[0])
 
     def test_sleep(self):
         for call in ["std::thread::sleep(delay)", "tokio::time::sleep(delay).await"]:

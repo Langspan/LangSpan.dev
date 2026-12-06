@@ -1,0 +1,34 @@
+round	repository	run_id	attempt	created	workflow	conclusion	purpose
+2	Langspan/langspan-queue-drill	47467568779	1	2026-12-05T02:26:46Z	Rust checks	failure	baseline repair
+2	Langspan/langspan-queue-drill	47469940510	1	2026-12-05T02:51:11Z	Rust checks	success	repaired baseline on 54292b57
+2	Langspan/langspan-queue-drill-r2	47477050976	1	2026-12-05T04:08:49Z	Reconcile the main merge queue	failure	workflow_dispatch cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47477056332	1	2026-12-05T04:08:53Z	Rust checks	success	push f073067abb6cb7848e31c974bcecc3003c8bd73d
+2	Langspan/langspan-queue-drill-r2	47477183562	1	2026-12-05T04:10:18Z	Content	success	pull_request 117db9b527b1abb27dbd638d297c8822e6829eab
+2	Langspan/langspan-queue-drill-r2	47477183641	1	2026-12-05T04:10:18Z	Rust checks	success	pull_request 117db9b527b1abb27dbd638d297c8822e6829eab
+2	Langspan/langspan-queue-drill-r2	47477183902	1	2026-12-05T04:10:18Z	Frozen core decisions	success	pull_request 117db9b527b1abb27dbd638d297c8822e6829eab
+2	Langspan/langspan-queue-drill-r2	47477366618	1	2026-12-05T04:12:17Z	Reconcile the main merge queue	success	issues cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47477366756	1	2026-12-05T04:12:17Z	Reconcile the main merge queue	success	issues cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47477411833	1	2026-12-05T04:12:47Z	Reconcile the main merge queue	failure	workflow_dispatch 1df281b9252cbfa3ba6b77153e1dafe7be4aede9
+2	Langspan/langspan-queue-drill-r2	47477431713	1	2026-12-05T04:12:59Z	Reconcile the main merge queue	success	pull_request_target 117db9b527b1abb27dbd638d297c8822e6829eab
+2	Langspan/langspan-queue-drill-r2	47479825482	1	2026-12-05T04:39:43Z	Reconcile the main merge queue	success	workflow_run cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47483010727	1	2026-12-05T05:16:53Z	Rust checks	success	pull_request f073067abb6cb7848e31c974bcecc3003c8bd73d
+2	Langspan/langspan-queue-drill-r2	47483010729	1	2026-12-05T05:16:53Z	Content	success	pull_request f073067abb6cb7848e31c974bcecc3003c8bd73d
+2	Langspan/langspan-queue-drill-r2	47483010865	1	2026-12-05T05:16:54Z	Frozen core decisions	success	pull_request f073067abb6cb7848e31c974bcecc3003c8bd73d
+2	Langspan/langspan-queue-drill-r2	47485843760	1	2026-12-05T05:50:20Z	Reconcile the main merge queue	success	pull_request_target f073067abb6cb7848e31c974bcecc3003c8bd73d
+2	Langspan/langspan-queue-drill-r2	47485866140	1	2026-12-05T05:50:34Z	Frozen core decisions	success	merge_group 5f5754b1d097bf8e488a4bc8897ab2636cefc793
+2	Langspan/langspan-queue-drill-r2	47485866181	1	2026-12-05T05:50:34Z	Content	success	merge_group 5f5754b1d097bf8e488a4bc8897ab2636cefc793
+2	Langspan/langspan-queue-drill-r2	47485866302	1	2026-12-05T05:50:34Z	Rust checks	cancelled	merge_group 5f5754b1d097bf8e488a4bc8897ab2636cefc793
+2	Langspan/langspan-queue-drill-r2	47487523199	1	2026-12-05T06:10:15Z	Rust checks	success	workflow_dispatch cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47489347276	1	2026-12-05T06:31:11Z	Reconcile the main merge queue	success	pull_request_target f073067abb6cb7848e31c974bcecc3003c8bd73d
+2	Langspan/langspan-queue-drill-r2	47489370907	1	2026-12-05T06:31:26Z	Frozen core decisions	success	merge_group 69507c8b071ec4f71af67c87e57e8149628288f0
+2	Langspan/langspan-queue-drill-r2	47489370998	1	2026-12-05T06:31:27Z	Rust checks	success	merge_group 69507c8b071ec4f71af67c87e57e8149628288f0
+2	Langspan/langspan-queue-drill-r2	47489371036	1	2026-12-05T06:31:27Z	Content	success	merge_group 69507c8b071ec4f71af67c87e57e8149628288f0
+2	Langspan/langspan-queue-drill-r2	47491632726	1	2026-12-05T06:58:18Z	Rust checks	failure	push 8ed4021ebe2afc33a09aab26575a755b539c2afc
+2	Langspan/langspan-queue-drill-r2	47492013127	1	2026-12-05T07:02:42Z	Reconcile the main merge queue	success	workflow_run cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47492069339	1	2026-12-05T07:03:20Z	Rust checks	success	push dd71d3aed5a44e445fa6b0f223d008ac4b524b6d
+2	Langspan/langspan-queue-drill-r2	47494028072	1	2026-12-05T07:26:03Z	Reconcile the main merge queue	success	workflow_run cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47494263734	1	2026-12-05T07:29:02Z	Rust checks	success	push da020ffd09c0ed81c84ff3e6a96b8ea960a03677
+2	Langspan/langspan-queue-drill-r2	47496303298	1	2026-12-05T07:53:29Z	Reconcile the main merge queue	success	workflow_run cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47524081299	1	2026-12-05T13:16:13Z	Reconcile the main merge queue	success	schedule cb07b9edf5b8f29843d83dc651111305edb3f9d9
+2	Langspan/langspan-queue-drill-r2	47547404041	1	2026-12-05T17:21:51Z	Rust checks	failure	push 6219afa1f7b78828a4d52e33e4d81905c3b24dc8
+2	Langspan/langspan-queue-drill-r2	47547848776	1	2026-12-05T17:26:24Z	Reconcile the main merge queue	success	workflow_run cb13fd2bcb401415de8c0b371a6e5e6678df93d9

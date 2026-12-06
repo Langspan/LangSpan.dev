@@ -513,6 +513,19 @@ impl Tmux {
     /// height (`main-pane-height 30%`) with agent panes side by side below
     /// (`main-horizontal`). Uses window-local `-w` so global options stay untouched.
     pub fn apply_swarm_layout(&self, window_id: &str) -> Result<(), TmuxError> {
+        let width = self.run(
+            "display-message",
+            &["display-message", "-p", "-t", window_id, "#{window_width}"],
+        )?;
+        let width: u32 = width.trim().parse().map_err(|_| TmuxError::InvalidOutput {
+            command: "display-message".into(),
+            output: width,
+        })?;
+        let layout = if width < 120 {
+            "tiled"
+        } else {
+            "main-horizontal"
+        };
         self.run(
             "select-layout",
             &[
@@ -526,10 +539,43 @@ impl Tmux {
                 "select-layout",
                 "-t",
                 window_id,
-                "main-horizontal",
+                layout,
             ],
         )?;
         Ok(())
+    }
+
+    pub(crate) fn control_pid(
+        &self,
+        terminal: &langspan_core::SwarmTerminal,
+        swarm_id: &str,
+    ) -> Result<Option<u32>, TmuxError> {
+        let pane = &terminal.control_pane;
+        let found = self.run(
+            "display-message",
+            &[
+                "display-message",
+                "-p",
+                "-t",
+                pane,
+                "#{pane_id} #{window_id} #{pane_dead} #{pane_pid}",
+            ],
+        )?;
+        let mut fields = found.split_whitespace();
+        if fields.next() != Some(pane)
+            || fields.next() != Some(&terminal.window_id)
+            || fields.next() != Some("0")
+        {
+            return Ok(None);
+        }
+        let pid = fields
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            .ok_or_else(|| TmuxError::InvalidOutput {
+                command: "display-message".into(),
+                output: found.clone(),
+            })?;
+        Ok((self.pane_swarm_tag(pane)?.as_deref() == Some(swarm_id)).then_some(pid))
     }
 
     /// Reads the pane-local `@langspan-swarm` option on `pane_id`.

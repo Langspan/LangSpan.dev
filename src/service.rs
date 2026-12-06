@@ -7,8 +7,8 @@
 //! in that state directory. LangSpan recognizes its own file by the marker
 //! line it writes and leaves any other file at the same path alone.
 
-use crate::install::detect::UserHome;
 use crate::process::bounded::{self, BoundedOutput, Capture, Environment, RunError};
+use crate::user_install::detect::UserHome;
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -24,7 +24,7 @@ pub(crate) const MARKER: &str =
     "Written by `langspan setup`; `langspan uninstall --apply` removes it.";
 /// The bound on one service-manager command.
 pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
-pub(crate) use crate::hosts::HOST_DIRS;
+use crate::hosts::HOST_DIRS;
 /// The largest service file read.
 const MAX_FILE_BYTES: u64 = 64 << 10;
 
@@ -133,7 +133,7 @@ fn launch_agent(
 ) -> Result<String, crate::Error> {
     let exe = xml_escape(text_of(executable)?);
     let dir = xml_escape(text_of(state_dir)?);
-    let log = xml_escape(text_of(&state_dir.join(crate::autostart::LOG))?);
+    let log = xml_escape(text_of(&crate::client::log_path(state_dir))?);
     let environment = if environment.is_empty() {
         String::new()
     } else {
@@ -191,7 +191,7 @@ fn systemd_unit(
 ) -> Result<String, crate::Error> {
     let exe = unit_word(executable)?;
     let dir = unit_word(state_dir)?;
-    let log_path = state_dir.join(crate::autostart::LOG);
+    let log_path = crate::client::log_path(state_dir);
     let log = unit_word(&log_path)?;
     let environment: String = environment
         .iter()

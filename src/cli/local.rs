@@ -366,7 +366,7 @@ pub(crate) fn tokens(
     }
     let root = root_dir(options)?;
     no_unused_options(options)?;
-    let claude = langspan::install::detect::UserHome::new(None)?
+    let claude = langspan::user_install::detect::UserHome::new(None)?
         .files(langspan::install::Vendor::ClaudeCode)
         .config_dir;
     let trend = tokens::measure(
@@ -512,6 +512,6 @@ pub(crate) fn demo(options: &BTreeMap<String, String>, json: bool) -> Result<u8,
     }
     no_unused_options(options)?;
     let executable = std::env::current_exe()?;
-    langspan::demo::run(&executable, &mut std::io::stdout().lock())?;
+    langspan::cli::run_demo(&executable, &mut std::io::stdout().lock())?;
     Ok(0)
 }

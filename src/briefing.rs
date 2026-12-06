@@ -1,6 +1,7 @@
 //! Briefings: peer work, the trail and what changed, as text within byte budgets.
 pub(crate) mod blame;
 pub(crate) mod closing;
+pub(crate) mod context;
 mod contracts;
 pub(crate) mod inflight;
 mod limited;
@@ -12,5 +13,3 @@ pub mod since;
 pub(crate) mod trail;
 mod typed;
 pub(crate) mod worktree;
-
-pub const BRIEFING_LIMIT: usize = 2400;

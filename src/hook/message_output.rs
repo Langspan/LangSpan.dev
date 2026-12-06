@@ -13,7 +13,7 @@ impl MessageOutput {
         session: &str,
         brief_id: String,
     ) -> Result<Self, crate::Error> {
-        let lock = crate::briefing::output::try_lock(dir, session)?
+        let lock = context::try_lock_output(dir, session)?
             .ok_or("another hook is delivering this session's briefing")?;
         Ok(Self {
             session_id: session.to_owned(),

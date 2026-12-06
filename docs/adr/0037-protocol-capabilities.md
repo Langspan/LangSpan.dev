@@ -61,6 +61,7 @@ order. The table below is generated: each row's fields are
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) | 6 |
 | `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) | none |
 | `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) | none |
+| `observed_unadmitted` | `edits_observed_unadmitted` in report counts and session activity (issue #1294) | none |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) | none |
 | `outline_reads` | a session activity's `outlined` and the `read_outlined` event (roadmap A11) | 10 |
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) | none |
@@ -80,6 +81,7 @@ order. The table below is generated: each row's fields are
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness | none |
 | `standing_decisions` | the `decide` and `decisions` commands, their `decided` and `decisions` outcomes and the `decided` and `decision_forgotten` events: a recorded decision that a write should not reverse, kept until forgotten (issue #30) | none |
 | `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection on the socket or the opt-in loopback WebSocket ([ADR 0043](0043-coordination-protocol.md#transport), issues #628 and #653) | none |
+| `swarm_add` | the `swarm_add` command, the `unstarted` observation and the `swarm_member_requested` and `swarm_member_unstarted` events. Swarm rosters include the `requested` and `unstarted` states and their request times and failure reason. Dashboard views report `more_members` ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |
 | `swarms` | the `swarm_start`, `swarm_get`, `observe_swarm`, `swarm_attach`, `swarm_stop` and `observe_session_waiting` commands, the `swarm` outcome, the `swarm_started`, `swarm_opened`, `swarm_ended`, `swarm_member_started`, `swarm_member_joined`, `swarm_member_rebound`, `swarm_member_exited`, `swarm_stopped` and `session_waiting_observed` events, the briefing’s `swarm` and the dashboard’s `swarms` and `more_swarms` ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) | 6 |
 | `task_ledger` | the `task_add`, `task_update` and `task_list` commands, the `task_ledger` outcome and the `task_added` and `task_changed` events ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |

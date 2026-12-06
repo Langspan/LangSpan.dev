@@ -23,7 +23,7 @@ use crate::{
     validate_prompt_summary, validate_request_id, validate_session_registration, validate_summary,
     validate_workspace, validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
-use crate::{IntentPart, SessionId, WorkspaceId};
+use crate::{IntentPart, SessionId, TouchedPath, WorkspaceId};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -112,13 +112,6 @@ pub struct ToolIdentity {
     pub input_digest: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct TouchedPath {
-    pub path: String,
-    pub at_ms: u64,
-}
-
 /// What one session was last seen doing. Derived from recorded events only;
 /// times are meaningful within `generation`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -127,6 +120,8 @@ pub struct SessionActivity {
     pub session_id: String,
     pub generation: u64,
     pub last_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits_observed_unadmitted: Option<u32>,
     /// The last recorded hook run of any kind that reached the daemon for
     /// this session (a read, a failed call, a batch, a stop): at most one
     /// `SessionSeen` per `SESSION_SEEN_INTERVAL_MS`. Zero when none was.

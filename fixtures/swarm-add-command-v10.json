@@ -1,0 +1,1 @@
+{"version":10,"request_id":"add-reviewer","command":{"op":"swarm_add","swarm_id":"s1","by":"claude-code.swarm1","host":"claude-code","session_id":"claude-code.swarm2"},"capabilities":["swarm_add","swarms"]}

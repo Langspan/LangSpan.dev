@@ -27,6 +27,9 @@
 //! keeping their names and modification times.
 
 use crate::file_state::version_of;
+#[cfg(test)]
+use crate::regions::line_keys::line_keys;
+use crate::regions::line_keys::{Lines, diff_lines, line_key};
 use crate::sha256;
 use crate::shell::now_ms;
 use langspan_core::FileState;
@@ -40,9 +43,6 @@ use std::{
 
 /// A larger file's lines are not journaled; it is attributed whole.
 pub(crate) const MAX_FILE_BYTES: u64 = 512 * 1024;
-/// Line keys kept per side of one write; a write that changes more is
-/// recorded with its lines unknown.
-pub(crate) const MAX_KEYS: usize = 8192;
 /// Entries kept per workspace, and file versions kept in all.
 const MAX_ENTRIES: usize = 4096;
 const MAX_BLOBS: usize = 4096;
@@ -50,35 +50,11 @@ const ENTRY_LIMIT_BYTES: u64 = 512 * 1024;
 const WEEK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// A write of more files than this is not journaled.
-const MAX_PATHS_PER_WRITE: usize = 64;
+pub(crate) const MAX_PATHS_PER_WRITE: usize = 64;
 /// Pruning runs at most this often.
 const PRUNE_EVERY_MS: u64 = 60 * 1000;
 /// File versions a shell command's pre-tool hook keeps, at most, in bytes.
 const SHELL_KEEP_BYTES: u64 = 4 * 1024 * 1024;
-
-/// The key of one line, terminator included, so that a last line that gains
-/// a newline is a changed line.
-pub(crate) fn line_key(line: &[u8]) -> String {
-    let mut hex = sha256::hex(&sha256::digest(line));
-    hex.truncate(16);
-    hex
-}
-
-/// The keys of a file's lines, in order.
-pub(crate) fn line_keys(content: &[u8]) -> Vec<String> {
-    content
-        .split_inclusive(|byte| *byte == b'\n')
-        .map(line_key)
-        .collect()
-}
-
-/// The lines one write added and removed, by key, counted as multisets: a
-/// line moved within the file is neither.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Lines {
-    pub(crate) added: Vec<String>,
-    pub(crate) removed: Vec<String>,
-}
 
 /// One session's write of one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,30 +164,6 @@ pub(crate) fn written_lines(entries: &[Entry], path: &str, content: &[u8]) -> Ve
                 })
         })
         .collect()
-}
-
-/// The lines `after` has that `before` does not, and the reverse.
-pub(crate) fn diff_lines(before: &[u8], after: &[u8]) -> Option<Lines> {
-    let mut counts: BTreeMap<String, i64> = BTreeMap::new();
-    for line in before.split_inclusive(|byte| *byte == b'\n') {
-        *counts.entry(line_key(line)).or_default() -= 1;
-    }
-    for line in after.split_inclusive(|byte| *byte == b'\n') {
-        *counts.entry(line_key(line)).or_default() += 1;
-    }
-    let mut lines = Lines {
-        added: Vec::new(),
-        removed: Vec::new(),
-    };
-    for (key, count) in counts {
-        let side = if count > 0 {
-            &mut lines.added
-        } else {
-            &mut lines.removed
-        };
-        side.extend(std::iter::repeat_n(key, count.unsigned_abs() as usize));
-    }
-    (lines.added.len() <= MAX_KEYS && lines.removed.len() <= MAX_KEYS).then_some(lines)
 }
 
 fn root(state_dir: &Path) -> PathBuf {
@@ -619,7 +571,7 @@ pub(crate) fn rewrites_others(
     let other = |sessions: &BTreeSet<&str>| {
         sessions
             .iter()
-            .any(|session| !crate::commit::is_own(session_id, session))
+            .any(|session| !crate::ids::is_own(session_id, session))
     };
     paths
         .iter()
@@ -650,118 +602,6 @@ pub(crate) fn rewrites_others(
         })
         .cloned()
         .collect()
-}
-
-/// Of the files a shell command changed, who keeps the lines it only
-/// reformatted (issues #124 and #141): files whose whole change is the
-/// command's session's, and the credited lines of the rest, by session.
-#[derive(Debug, Default)]
-pub(crate) struct Reformats {
-    pub(crate) whole: Vec<String>,
-    /// Path, session, and the lines credited to that session.
-    pub(crate) partial: Vec<(String, String, Lines)>,
-}
-
-/// One file a shell command changed that it is not simply credited with.
-pub(crate) struct Candidate {
-    pub(crate) path: String,
-    /// Another session's command could also have written it.
-    pub(crate) overlapped: bool,
-}
-
-/// Of `candidates`, files `session_id`'s shell command changed that are not
-/// simply its own (another session's overlapping command could also have
-/// written them, or the command rewrote another session's uncommitted
-/// lines), who is credited with each part of the change
-/// (`crate::reformat::authors`). A line of the file before the command is a
-/// session's when every copy of it the file holds was gained since `HEAD`
-/// and journaled writes of that session alone added it (a subagent's count
-/// as its parent's, the command's session); it is committed when no copy
-/// was. A file with a write whose lines are not known, or whose content
-/// before the command, now or in `HEAD` is not known, has none.
-pub(crate) fn reformat_authors(
-    state_dir: &Path,
-    root: &Path,
-    session_id: &str,
-    candidates: &[Candidate],
-    snapshot: &crate::shell::Snapshot,
-    deadline: Instant,
-) -> Reformats {
-    let mut found = Reformats::default();
-    // A write of more files is not journaled, nor credited (`record`).
-    if candidates.len() > MAX_PATHS_PER_WRITE {
-        return found;
-    }
-    let paths: Vec<String> = candidates.iter().map(|c| c.path.clone()).collect();
-    let entries = entries_for(state_dir, root, &paths);
-    let files = by_file(&entries);
-    for candidate in candidates {
-        if Instant::now() >= deadline {
-            break;
-        }
-        let path = &candidate.path;
-        let Some(file) = files.get(path.as_str()).filter(|f| f.unknown.is_empty()) else {
-            continue;
-        };
-        let credited = || -> Option<crate::reformat::Credited> {
-            let before = shell_before(state_dir, root, snapshot, path, deadline)?;
-            let now = read_file(root, path)??;
-            let head = head_content(root, path, snapshot.head.as_deref(), deadline)?;
-            let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-            for line in before.split_inclusive(|byte| *byte == b'\n') {
-                counts.entry(line_key(line)).or_default().0 += 1;
-            }
-            for key in diff_lines(&head, &before)?.added {
-                counts.entry(key).or_default().1 += 1;
-            }
-            let change = crate::reformat::Change {
-                before: &before,
-                after: &now,
-                language: crate::text::source_tokens::language(path),
-                command: session_id,
-                overlapped: candidate.overlapped,
-            };
-            crate::reformat::authors(&change, |key| {
-                use crate::reformat::Author;
-                let (copies, uncommitted) = counts.get(key).copied().unwrap_or_default();
-                if uncommitted == 0 {
-                    return Author::Committed;
-                }
-                if uncommitted < copies {
-                    return Author::Unknown;
-                }
-                let writers: BTreeSet<&str> = file
-                    .added
-                    .get(key)
-                    .into_iter()
-                    .flatten()
-                    .map(|session| {
-                        if crate::commit::is_own(session_id, session) {
-                            session_id
-                        } else {
-                            session
-                        }
-                    })
-                    .collect();
-                let mut writers = writers.into_iter();
-                match (writers.next(), writers.next()) {
-                    (Some(writer), None) => Author::Session(writer.to_owned()),
-                    _ => Author::Unknown,
-                }
-            })
-        };
-        match credited() {
-            Some(credited) if credited.whole => found.whole.push(path.clone()),
-            Some(credited) => found.partial.extend(
-                credited
-                    .sessions
-                    .into_iter()
-                    .map(|(session, lines)| (path.clone(), session, lines)),
-            ),
-            None => {}
-        }
-    }
-    found
 }
 
 /// Record each credited part of a shell write of the command started at
@@ -1162,10 +1002,10 @@ pub(crate) fn reassign(
         let Some(mut entry) = read_entry(&file) else {
             continue;
         };
-        if !crate::commit::is_own(from, &entry.session_id)
+        if !crate::ids::is_own(from, &entry.session_id)
             || live
                 .iter()
-                .any(|running| crate::commit::is_own(running, &entry.session_id))
+                .any(|running| crate::ids::is_own(running, &entry.session_id))
         {
             continue;
         }

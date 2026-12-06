@@ -43,7 +43,7 @@ pub(super) fn host_worker(
     every: Duration,
 ) {
     panic_in_thread_for_test();
-    let home = match crate::install::detect::UserHome::new(None) {
+    let home = match crate::user_install::detect::UserHome::new(None) {
         Ok(home) => home,
         Err(error) => {
             eprintln!(
@@ -74,11 +74,11 @@ pub(super) fn host_worker(
             // The owner is busy or stopping: the next check counts.
             None => Some("the state owner did not answer".to_owned()),
             Some((roots, held)) => {
-                let reports = crate::install::detect::report(&home, &directory);
+                let reports = crate::user_install::detect::report(&home, &directory);
                 // A host that could not be inspected keeps the notice
                 // it has, and the reason is logged.
                 let observation =
-                    crate::install::detect::observe(&reports, &roots, &directory, &held);
+                    crate::user_install::detect::observe(&reports, &roots, &directory, &held);
                 let answer = match ask(
                     &sender,
                     super::internal_request_id("hosts", generation, now_ms()),

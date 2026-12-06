@@ -17,6 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "hook/retry.rs"]
+mod retry;
 mod support;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -130,15 +132,27 @@ impl Fixture {
         event
     }
     fn hook(&self, event: &Value) -> HookRun {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        self.hook_at(event, &self.state_dir(), 4000, false)
+    }
+    fn hook_at(
+        &self,
+        event: &Value,
+        state: &std::path::Path,
+        budget_ms: u64,
+        user_level: bool,
+    ) -> HookRun {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state_dir())
-            .args(["--workspace", "demo", "--root"])
-            .arg(self.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
+            .arg(state);
+        if !user_level {
+            command
+                .args(["--workspace", "demo", "--root"])
+                .arg(self.root());
+        }
+        let mut child = command
+            .args(["--budget-ms", &budget_ms.to_string()])
             .args(["--ttl-ms", &self.ttl_ms.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

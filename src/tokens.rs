@@ -15,9 +15,9 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::index_file::{Line as RawLine, read_line};
+use crate::text::{BoundedLine, read_bounded_line};
 pub(crate) use crate::usage::Usage;
-use crate::{Error, git, today, zone::Zone};
+use crate::{Error, git, time::Zone, today};
 
 pub const DEFAULT_DAYS: i64 = 14;
 pub const MAX_DAYS: i64 = 90;
@@ -104,10 +104,10 @@ impl Tally {
     fn read_from(&mut self, mut reader: impl BufRead) -> io::Result<()> {
         let mut buf = Vec::new();
         loop {
-            match read_line(&mut reader, &mut buf, LINE_LIMIT)? {
-                RawLine::End => return Ok(()),
-                RawLine::TooLong => self.add(None),
-                RawLine::Read => self.add(Some(&buf)),
+            match read_bounded_line(&mut reader, &mut buf, LINE_LIMIT)? {
+                BoundedLine::End => return Ok(()),
+                BoundedLine::TooLong => self.add(None),
+                BoundedLine::Read => self.add(Some(&buf)),
             }
         }
     }
@@ -198,7 +198,7 @@ fn trend(
                 output: sum.output_tokens,
             };
             let (merged, process) = changes.remove(&day).unwrap_or_default();
-            let (year, month, date) = today::civil_from_days(day);
+            let (year, month, date) = crate::clock::civil_from_days(day);
             Day {
                 day: format!("{year:04}-{month:02}-{date:02}"),
                 merged,
@@ -418,7 +418,7 @@ mod tests {
     const SLICE: &str = include_str!("../tests/fixtures/tokens/claude-transcript-slice.jsonl");
 
     fn nov_25() -> i64 {
-        today::days_from_civil(2026, 11, 25)
+        crate::clock::days_from_civil(2026, 11, 25)
     }
     fn noon(day: i64) -> u64 {
         u64::try_from(day * DAY_MS + DAY_MS / 2).unwrap()

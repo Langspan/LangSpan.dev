@@ -68,9 +68,9 @@ test("every outcome is typed field by field as Outcome encodes it", () => {
   assert.deepEqual([...OUTCOME_TYPES], [...outcome.variants.keys()].sort());
 });
 
-test("member rebind events are typed as Event records them", () => {
+test("swarm lifecycle events are typed as Event records them", () => {
   const events = rustEnum(sources, /^pub enum Event \{$/)!;
-  const tags = ["swarm_member_rebound", "swarm_member_exited", "swarm_ended"];
+  const tags = ["swarm_member_requested", "swarm_member_unstarted", "swarm_member_rebound", "swarm_member_exited", "swarm_ended"];
   const expected = new Map(tags.map((tag) => [tag, events.variants.get(tag)!]));
   assertSameVariants("event", expected, byTag(files(src, ["events"]), "type"));
 });

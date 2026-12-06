@@ -17,8 +17,7 @@ mod ids;
 
 // time
 mod clock;
-mod local_day;
-mod zone;
+mod time;
 
 // protocol
 pub mod protocol;
@@ -54,7 +53,6 @@ use client::setup_connection;
 
 // graph
 pub mod graph;
-pub mod index_file;
 
 // shell
 pub mod shell;
@@ -97,6 +95,7 @@ pub mod briefing_stats;
 mod collisions;
 pub mod count;
 pub mod dashboard;
+mod diagnostics;
 pub mod dispatch;
 pub mod git_trouble;
 pub mod notify;
@@ -110,6 +109,7 @@ mod value;
 // hook
 pub mod between_steps;
 pub mod hook;
+mod hook_workspace;
 mod spool;
 mod wait;
 
@@ -129,14 +129,13 @@ pub mod mcp;
 
 // cli
 pub mod cli;
-pub mod demo;
+mod demo;
 pub mod skill;
 pub mod task_skills;
 
 // Compatibility aliases: old paths kept until importers are repointed.
 pub use briefing::recent;
 pub use briefing::since;
-use briefing::trail;
 use fs::file_state;
 use fs::input;
 use fs::local;

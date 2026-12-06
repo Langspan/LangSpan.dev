@@ -1,4 +1,6 @@
 use super::*;
+use crate::ownership::worktree;
+mod edit_mark;
 
 /// The host identity of a subagent: the parent's host session joined to the
 /// subagent's ID, so each subagent is its own LangSpan session with its own
@@ -29,6 +31,15 @@ pub fn headless_host(source: &str) -> bool {
     Vendor::from_name(source).is_some_and(Vendor::headless)
 }
 
+fn coordination_deadline(phase: Phase, deadline: Instant) -> Instant {
+    if matches!(phase, Phase::Pre) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        deadline - (remaining / 2).min(Duration::from_millis(50))
+    } else {
+        deadline
+    }
+}
+
 pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Reply {
     if !valid_host_id(&operation.host_session) || !valid_host_id(&operation.tool_use_id) {
         return Reply::none("unsupported", "missing or unusable native tool identity");
@@ -52,15 +63,10 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     // one, what it left. Both are read here, on entry and before any daemon
     // call, so that a shell write landing while this hook waits on the
     // daemon is not taken for the edit's result.
-    let versions = |paths: &[String]| -> std::collections::BTreeMap<_, _> {
-        paths
-            .iter()
-            .map(|path| (path.clone(), file_state(&config.root, path)))
-            .collect()
-    };
-    let marked_before = matches!(operation.phase, Phase::Pre).then(|| versions(&operation.paths));
-    let marked_after =
-        matches!(operation.phase, Phase::Post(_)).then(|| versions(&operation.paths));
+    let preparing = matches!(operation.phase, Phase::Pre)
+        .then(|| edit_mark::EditStart::prepare(config, &ids, &operation.paths));
+    let marked_after = matches!(operation.phase, Phase::Post(_))
+        .then(|| edit_mark::versions(&config.root, &operation.paths));
     // The versions a completed edit or read left on disk, read now: they are
     // what is recorded, now or when a report that fails is sent again.
     let files = match operation.phase {
@@ -98,39 +104,43 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             ),
         },
     );
-    let mut session = Session {
+    let mut session = Session::new(
         config,
-        deadline,
-        root: &config.root,
-        source: &identity.source,
-        parent: operation.parent.as_deref(),
-        headless: headless_host(&identity.source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+        coordination_deadline(operation.phase, deadline),
+        &identity.source,
+        operation.parent.as_deref(),
+        matches!(operation.phase, Phase::Pre | Phase::ShellPre { .. }),
+    );
     // The line journal (ADR 0026): the files an edit starts from, and what
     // it changed in them. Kept on this machine whatever the daemon answers.
     let mut journaled = None;
     match operation.phase {
-        Phase::Pre => crate::journal::before_edit(
+        Phase::Pre => worktree::before_edit(
             &config.state_dir,
             &ids.operation_id,
             &config.root,
             &operation.paths,
         ),
         Phase::Post(ToolResult::Succeeded) => {
-            journaled = Some(crate::journal::record(
+            journaled = Some(worktree::record(
                 &config.state_dir,
                 &config.root,
                 &ids.session_id,
                 &operation.paths,
-                crate::journal::Origin::Edit {
+                worktree::Origin::Edit {
                     operation_id: &ids.operation_id,
                 },
             ));
         }
         _ => {}
     }
+    let prepared = match preparing
+        .map(|work| work.ready(session.deadline))
+        .transpose()
+    {
+        Ok(result) => result,
+        Err(reply) => return reply,
+    };
     let mut reply = match operation.phase {
         Phase::Pre => session.pre(
             &ids,
@@ -195,16 +205,11 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         reply.detail = format!("{}; line journal: {error}", reply.detail);
     }
     // An edit that is refused does not run, so it is not marked.
-    let marked = match (operation.phase, marked_before, marked_after) {
-        (Phase::Pre, Some(before), _) if !reply.coverage.starts_with("denied") => {
-            Some(crate::shell::edit_started(
-                &config.state_dir,
-                &ids.operation_id,
-                &ids.session_id,
-                &config.root,
-                before,
-            ))
-        }
+    let marked = match (operation.phase, prepared, marked_after) {
+        (Phase::Pre, Some(edit), _) if !reply.coverage.starts_with("denied") => Some(
+            edit.and_then(|mark| mark.publish(Some(deadline)))
+                .map_err(|e| e.to_string()),
+        ),
         (Phase::Post(_), _, Some(after)) => Some(crate::shell::edit_finished(
             &config.state_dir,
             &ids.operation_id,
@@ -367,16 +372,13 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
         tool: entry.tool.clone(),
         input_digest: entry.input_digest.clone(),
     };
-    let mut session = Session {
-        config: &config,
-        deadline: until,
-        root: &config.root,
-        source: &entry.source,
-        parent: entry.parent.as_deref(),
-        headless: headless_host(&entry.source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let mut session = Session::new(
+        &config,
+        until,
+        &entry.source,
+        entry.parent.as_deref(),
+        false,
+    );
     match &entry.report {
         crate::spool::Report::Post {
             result,

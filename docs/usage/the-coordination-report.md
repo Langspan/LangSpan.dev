@@ -23,9 +23,9 @@ The text looks like this (the figures are an example, not a measurement):
 
 ```text
 Coordination report for demo, since 2027-03-01T00:00:00Z
-host         sessions  edits  base_unknown  shell_after  reads  intents set/ended/open  refusals  retried_unchanged  briefings
-claude-code  6         88     0 of 88       5            61     12/11/1                 7         1 of 7             40
-codex        4         41     9 of 41       14           -      3/3/0                   5         3 of 5             22
+host         sessions  edits  base_unknown  shell_after  reads  intents set/ended/open  refusals  retried_unchanged  briefings  observed without admission
+claude-code  6         88     0 of 88       5            61     12/11/1                 7         1 of 7             40         2
+codex        4         41     9 of 41       14           -      3/3/0                   5         3 of 5             22         0
 Refusals by kind: claude-code 5 conflict, 2 stale_base; codex 5 stale_base
 Refusal outcomes: claude-code 3 adapted, 2 waited, 1 abandoned; codex 2 adapted, 3 unknown_read
 ```
@@ -49,6 +49,7 @@ Each row counts recorded events in the window.
 | --- | --- |
 | `edits_admitted` | Tool calls a hook had admitted before they ran. |
 | `edits_base_unknown` | Of those, admissions with a file whose version was not compared, because no read or earlier version of it was recorded. A Codex session's first edit of an existing file is one, since Codex reports no reads. |
+| `edits_observed_unadmitted` | Successful non-shell edits whose observation names at least one changed path and has no matching admission (`NotAdmitted`). Each edit counts once, however many paths it changed. |
 | `shell_writes_after` | Shell runs whose changed files were seen only after the command ran, because no admission covered them first ([ADR 0011](../adr/0011-shell-writes.md)). |
 | `reads_reported` | Completed reads the host reported. |
 | `intents_set`, `intents_ended`, `intents_left_open` | Intents declared and ended; `intents_left_open` counts sessions that ended with an intent still set, including an intent set before the events read. |
@@ -96,6 +97,13 @@ admission carries no time of its own, so it is placed at the timed event before
 it, normally the session's previous hook event or prompt.
 
 ## How to read the figures
+
+`langspan status` shows the edits observed without admission for each listed
+session with recorded activity in the current daemon generation. The report
+counts them across its requested window. An older daemon omits the field.
+A missing callback or a failure to save the observation can hide an edit.
+The count cannot tell you why the edit lacked admission or what share of
+all edits had admission.
 
 A share is always shown beside the count it is out of (`9 of 41`); no field is
 a bare rate. A field a host cannot report is shown as `-` and listed under

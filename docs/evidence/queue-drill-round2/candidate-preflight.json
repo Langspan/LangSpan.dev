@@ -1,0 +1,555 @@
+{
+  "recorded_utc": "2026-12-05T16:43:49.555296+00:00",
+  "issue": 1179,
+  "repository": "Langspan/langspan-queue-drill-r2",
+  "private": true,
+  "default_branch": "main",
+  "candidate": "d43ef86ffa00eaefa5153a95d07b22739ad3f69a",
+  "candidate_tree": "faa66052c29905c5fe87a64c589aa3e6b3c94e12",
+  "previous_build_source": "00bcd688dcb6618134c6e7ad6b1c2fc6c91c19fd",
+  "diff_stat": [
+    ".github/workflows/decision-oracle.yml    |  22 ++--",
+    " docs/plans/1152-first-additional-host.md |   6 +-",
+    " docs/usage/start-a-swarm.md              |   5 +",
+    " src/main.rs                              |   8 ++",
+    " src/swarm.rs                             |  55 +++++++---",
+    " src/tmux.rs                              | 104 ++++++++++++++++--",
+    " tests/ci_workflows.rs                    |  44 ++++++++",
+    " tests/swarm_launch.rs                    |   4 +",
+    " tests/swarm_launch/interruption.rs       | 178 +++++++++++++++++++++++++++++++",
+    " tests/swarm_launch/start_order.rs        | 122 +++++++++++++++++++++",
+    " tests/tmux.rs                            |  78 ++++++++++++++",
+    " 11 files changed, 596 insertions(+), 30 deletions(-)"
+  ],
+  "requires_new_binary": [
+    "src/main.rs",
+    "src/swarm.rs",
+    "src/tmux.rs"
+  ],
+  "acceptance": [
+    "Before submission, both scratch refs carry the reviewed policy, the installed executable corresponds to the candidate, and Actions is enabled.",
+    "Use one ordinary docs submission. Record the base fetch with the job token and the fallback if used. Record the actual enqueue, watcher or scheduled sweep, and exact group and merge tree.",
+    "End the initiating session and observe a later decision under the registered launchd service with the same binary. Record every corrective action separately.",
+    "Count every hosted attempt including retries. Reserve 14 for the first chain and history and 12 for an independent repeat. Stop for a defect or insufficient budget."
+  ],
+  "observed_scratch_refs": {
+    "main": "cb07b9edf5b8f29843d83dc651111305edb3f9d9",
+    "trunk": "da020ffd09c0ed81c84ff3e6a96b8ea960a03677"
+  },
+  "local_proposed_refs": {
+    "main": "cb13fd2bcb401415de8c0b371a6e5e6678df93d9",
+    "trunk": "f38cdac2b1ba5df15cced33b6b5646829455c2ec"
+  },
+  "prepared_tree_differs_from_candidate": false,
+  "file_comparison": [
+    {
+      "path": ".config/nextest.toml",
+      "deployed_blob": "f171dc889508bf9054cbbce7f6709b73da1daac8",
+      "candidate_and_both_prepared_blobs": "6df62c7f8547802d60c903e2257e916c38d9363b"
+    },
+    {
+      "path": ".github/main-merge-queue.proposed.json",
+      "deployed_blob": "732fbeb60e5100750c2b099db201e30545fe0aac",
+      "candidate_and_both_prepared_blobs": "732fbeb60e5100750c2b099db201e30545fe0aac"
+    },
+    {
+      "path": ".github/workflows/agentic-wiki-writer.lock.yml",
+      "deployed_blob": "530b851dd17a8ee243f98c50af19b76d4171bd87",
+      "candidate_and_both_prepared_blobs": "530b851dd17a8ee243f98c50af19b76d4171bd87"
+    },
+    {
+      "path": ".github/workflows/agentic-wiki-writer.md",
+      "deployed_blob": "9f1bcb686caa22ca0187280fd6ee2410f2fa83cf",
+      "candidate_and_both_prepared_blobs": "9f1bcb686caa22ca0187280fd6ee2410f2fa83cf"
+    },
+    {
+      "path": ".github/workflows/bench.yml",
+      "deployed_blob": "343637321ddc70424888c235f47ffd3d7701fc5b",
+      "candidate_and_both_prepared_blobs": "343637321ddc70424888c235f47ffd3d7701fc5b"
+    },
+    {
+      "path": ".github/workflows/check.yml",
+      "deployed_blob": "925e77f388205e39a3db46435772b5fb2302a67c",
+      "candidate_and_both_prepared_blobs": "8c49903e92bdde831859cd5377789b6b0ed956c6"
+    },
+    {
+      "path": ".github/workflows/ci-doctor.lock.yml",
+      "deployed_blob": "979802138a684e1e2d7e735b5845d1b3eacb230f",
+      "candidate_and_both_prepared_blobs": "979802138a684e1e2d7e735b5845d1b3eacb230f"
+    },
+    {
+      "path": ".github/workflows/ci-doctor.md",
+      "deployed_blob": "71e644fb7800497c0c59277f317d0ea5ee087eb2",
+      "candidate_and_both_prepared_blobs": "71e644fb7800497c0c59277f317d0ea5ee087eb2"
+    },
+    {
+      "path": ".github/workflows/cla.yml",
+      "deployed_blob": "f628feb5d263714ce7d1b9629fd060944716cd1d",
+      "candidate_and_both_prepared_blobs": "f628feb5d263714ce7d1b9629fd060944716cd1d"
+    },
+    {
+      "path": ".github/workflows/codeql.yml",
+      "deployed_blob": "df87b03e3605d038efcdcd8de18847509506db3c",
+      "candidate_and_both_prepared_blobs": "df87b03e3605d038efcdcd8de18847509506db3c"
+    },
+    {
+      "path": ".github/workflows/content.yml",
+      "deployed_blob": "d47183e6197e20c08f00eb48e426a54adbfa9453",
+      "candidate_and_both_prepared_blobs": "d47183e6197e20c08f00eb48e426a54adbfa9453"
+    },
+    {
+      "path": ".github/workflows/coverage.yml",
+      "deployed_blob": "cbbb40dc7fd5ab541f3be72895984c376c70488b",
+      "candidate_and_both_prepared_blobs": "cbbb40dc7fd5ab541f3be72895984c376c70488b"
+    },
+    {
+      "path": ".github/workflows/decision-oracle.yml",
+      "deployed_blob": "897799a335b3a62acb1bb5d964724a2dad32a35f",
+      "candidate_and_both_prepared_blobs": "4704de1a4cd8226d6de995ed58d71667e8c33e85"
+    },
+    {
+      "path": ".github/workflows/fuzz.yml",
+      "deployed_blob": "653c8958f137977df495378f0db388cda56ad2a3",
+      "candidate_and_both_prepared_blobs": "653c8958f137977df495378f0db388cda56ad2a3"
+    },
+    {
+      "path": ".github/workflows/npm-publish.yml",
+      "deployed_blob": "5b20e679df26deeee426a38d78dc888e3ad50eb3",
+      "candidate_and_both_prepared_blobs": "5b20e679df26deeee426a38d78dc888e3ad50eb3"
+    },
+    {
+      "path": ".github/workflows/release.yml",
+      "deployed_blob": "26bc2c724f5c70f9b5c177754b8a63e277820f99",
+      "candidate_and_both_prepared_blobs": "26bc2c724f5c70f9b5c177754b8a63e277820f99"
+    },
+    {
+      "path": ".github/workflows/rerun-failed.yml",
+      "deployed_blob": "e940e3a30c3335663a7e9a15ebbb15b1ef2f7927",
+      "candidate_and_both_prepared_blobs": "e940e3a30c3335663a7e9a15ebbb15b1ef2f7927"
+    },
+    {
+      "path": ".github/workflows/scorecard.yml",
+      "deployed_blob": "d66cc9bf9386dcbae59395bf939e090547e8b590",
+      "candidate_and_both_prepared_blobs": "d66cc9bf9386dcbae59395bf939e090547e8b590"
+    },
+    {
+      "path": ".github/workflows/trunk-hold-watch.yml",
+      "deployed_blob": "1338f359e74256a9f3efa96f2aa9ba2e3370f177",
+      "candidate_and_both_prepared_blobs": "1338f359e74256a9f3efa96f2aa9ba2e3370f177"
+    },
+    {
+      "path": ".github/workflows/trunk-sync.yml",
+      "deployed_blob": "6ffe6a60f763ecbc467754676ce8403bc4bd6059",
+      "candidate_and_both_prepared_blobs": "6ffe6a60f763ecbc467754676ce8403bc4bd6059"
+    },
+    {
+      "path": ".github/workflows/typescript-client.yml",
+      "deployed_blob": "46066c099112613935b3e55bbafee06620550dc1",
+      "candidate_and_both_prepared_blobs": "46066c099112613935b3e55bbafee06620550dc1"
+    },
+    {
+      "path": ".github/workflows/windows.yml",
+      "deployed_blob": "7bfc0036539b29f025a9d2b00ad075a459723ec0",
+      "candidate_and_both_prepared_blobs": "7bfc0036539b29f025a9d2b00ad075a459723ec0"
+    },
+    {
+      "path": ".langspan/promotion.json",
+      "deployed_blob": "22bfa7dcfe2d8a546ee401291be5e29428e7e864",
+      "candidate_and_both_prepared_blobs": "22bfa7dcfe2d8a546ee401291be5e29428e7e864"
+    },
+    {
+      "path": "scripts/advisory-ignores.py",
+      "deployed_blob": "6527f7c20c9c4af9dd3699f3e93cd778006c4bfa",
+      "candidate_and_both_prepared_blobs": "6527f7c20c9c4af9dd3699f3e93cd778006c4bfa"
+    },
+    {
+      "path": "scripts/check.sh",
+      "deployed_blob": "409e3dcf1712d0927c1bbfebe8a2a8e297f1ab19",
+      "candidate_and_both_prepared_blobs": "409e3dcf1712d0927c1bbfebe8a2a8e297f1ab19"
+    },
+    {
+      "path": "scripts/ci-cache-prune.sh",
+      "deployed_blob": "e248f83f7b905f89a07f0081e3b86f6449f42a29",
+      "candidate_and_both_prepared_blobs": "e248f83f7b905f89a07f0081e3b86f6449f42a29"
+    },
+    {
+      "path": "scripts/ci-changes.sh",
+      "deployed_blob": "4f96d910933e621fdcf6498fa4a4690c2c79d048",
+      "candidate_and_both_prepared_blobs": "4f96d910933e621fdcf6498fa4a4690c2c79d048"
+    },
+    {
+      "path": "scripts/ci-shard-results.sh",
+      "deployed_blob": "23cde624b0cbbfd8c35302853d3647e2429b8e2b",
+      "candidate_and_both_prepared_blobs": "23cde624b0cbbfd8c35302853d3647e2429b8e2b"
+    },
+    {
+      "path": "scripts/ci-shards.py",
+      "deployed_blob": "008570754ceb199b250fd9e39d46eccc88ca01b5",
+      "candidate_and_both_prepared_blobs": "008570754ceb199b250fd9e39d46eccc88ca01b5"
+    },
+    {
+      "path": "scripts/ci-test-times.tsv",
+      "deployed_blob": "d968d81b0b1daccdfbec9b80dfbc17732777315c",
+      "candidate_and_both_prepared_blobs": "d968d81b0b1daccdfbec9b80dfbc17732777315c"
+    },
+    {
+      "path": "scripts/demo-two-developers.sh",
+      "deployed_blob": "c61aba9d657f109c0c2710b7f6572569501ca785",
+      "candidate_and_both_prepared_blobs": "c61aba9d657f109c0c2710b7f6572569501ca785"
+    },
+    {
+      "path": "scripts/fixed-sleeps.py",
+      "deployed_blob": "593a74c92221d49d19df1a247ad5e6a9d71288b3",
+      "candidate_and_both_prepared_blobs": "593a74c92221d49d19df1a247ad5e6a9d71288b3"
+    },
+    {
+      "path": "scripts/fixed-sleeps.tsv",
+      "deployed_blob": "e9c60e4c4d5652eed9d633a9bec83ab88ddcf1f9",
+      "candidate_and_both_prepared_blobs": "e9c60e4c4d5652eed9d633a9bec83ab88ddcf1f9"
+    },
+    {
+      "path": "scripts/frozen-decision-oracle.sh",
+      "deployed_blob": "9ed2c8b5ff72885dc429b818cec470a6de6a4400",
+      "candidate_and_both_prepared_blobs": "9ed2c8b5ff72885dc429b818cec470a6de6a4400"
+    },
+    {
+      "path": "scripts/install-ci-tools.sh",
+      "deployed_blob": "5d6fa515ec048edf0582116e1189d3fca3cb075a",
+      "candidate_and_both_prepared_blobs": "5d6fa515ec048edf0582116e1189d3fca3cb075a"
+    },
+    {
+      "path": "scripts/land-gate.sh",
+      "deployed_blob": "49f192a912e0cb6232244150edc518c948c8b035",
+      "candidate_and_both_prepared_blobs": "dac1e88354550aca27e9c5c68df6cf26ade07918"
+    },
+    {
+      "path": "scripts/land-tier1.py",
+      "deployed_blob": "b31f80558370379ae979145d0dd9953b39ca3844",
+      "candidate_and_both_prepared_blobs": "69bc695a9e4a6d8236ded96247fba71e58bf38e7"
+    },
+    {
+      "path": "scripts/measure-ci.sh",
+      "deployed_blob": "61260b84ac5cdbe26dd98c0d339c4c7c0a8643ec",
+      "candidate_and_both_prepared_blobs": "61260b84ac5cdbe26dd98c0d339c4c7c0a8643ec"
+    },
+    {
+      "path": "scripts/queue-receipts.py",
+      "deployed_blob": "eefb46d6ceb64706187ff8657882145d5e20332f",
+      "candidate_and_both_prepared_blobs": "eefb46d6ceb64706187ff8657882145d5e20332f"
+    },
+    {
+      "path": "scripts/test-foreign-home.sh",
+      "deployed_blob": "53ca44cf9a6c9e451fec1f8cb5a8974db5114929",
+      "candidate_and_both_prepared_blobs": "08128dec4c4fdf3304f1af29f06e8b404c20c8c4"
+    },
+    {
+      "path": "scripts/trunk-hold.py",
+      "deployed_blob": "26d02ef31954b15915e86872e11d4998c959a647",
+      "candidate_and_both_prepared_blobs": "26d02ef31954b15915e86872e11d4998c959a647"
+    },
+    {
+      "path": "scripts/verify-promotion.sh",
+      "deployed_blob": "dcd5566d52240eb3e14233a48208226d8b6fae5a",
+      "candidate_and_both_prepared_blobs": "dcd5566d52240eb3e14233a48208226d8b6fae5a"
+    },
+    {
+      "path": "scripts/watch-merge-queue.py",
+      "deployed_blob": "89c449ff31d8ecc5bd517c26bf720012f17ddb1a",
+      "candidate_and_both_prepared_blobs": "89c449ff31d8ecc5bd517c26bf720012f17ddb1a"
+    }
+  ],
+  "existing_ruleset": {
+    "id": 28802817,
+    "name": "main",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "Langspan/langspan-queue-drill-r2",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "~DEFAULT_BRANCH"
+        ]
+      }
+    },
+    "rules": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      },
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 0,
+          "dismiss_stale_reviews_on_push": false,
+          "required_reviewers": [],
+          "require_code_owner_review": false,
+          "dismissal_restriction": {
+            "enabled": false,
+            "allowed_actors": []
+          },
+          "require_last_push_approval": false,
+          "required_review_thread_resolution": false,
+          "require_extra_approval_for_unattributed_changes": true,
+          "allowed_merge_methods": [
+            "merge",
+            "squash"
+          ]
+        }
+      },
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "strict_required_status_checks_policy": false,
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "Linux"
+            },
+            {
+              "context": "Workflows"
+            },
+            {
+              "context": "Content"
+            },
+            {
+              "context": "Trunk hold",
+              "integration_id": 15368
+            },
+            {
+              "context": "Qualification latch"
+            }
+          ]
+        }
+      },
+      {
+        "type": "merge_queue",
+        "parameters": {
+          "merge_method": "MERGE",
+          "max_entries_to_build": 1,
+          "min_entries_to_merge": 1,
+          "max_entries_to_merge": 1,
+          "min_entries_to_merge_wait_minutes": 0,
+          "grouping_strategy": "ALLGREEN",
+          "check_response_timeout_minutes": 60
+        }
+      }
+    ],
+    "node_id": "RRS_lACqUmVwb3NpdG9yec5YeFmAzgG3fwE",
+    "created_at": "2026-12-04T22:08:02.301-06:00",
+    "updated_at": "2026-12-04T22:08:02.457-06:00",
+    "bypass_actors": [],
+    "current_user_can_bypass": "never",
+    "_links": {
+      "self": {
+        "href": "https://api.github.com/repos/Langspan/langspan-queue-drill-r2/rulesets/28802817"
+      },
+      "html": {
+        "href": "https://github.com/Langspan/langspan-queue-drill-r2/rules/28802817"
+      }
+    }
+  },
+  "candidate_ruleset_diff": [
+    {
+      "added": {
+        "context": "Qualification latch"
+      },
+      "reason": "The scratch qualification plan holds each group until its checks and exact tree have been verified."
+    }
+  ],
+  "scratch_settings": {
+    "variables": [
+      {
+        "name": "LANGSPAN_QUEUE_BRANCH",
+        "value": "main",
+        "created_at": "2026-12-05T04:08:05Z",
+        "updated_at": "2026-12-05T04:08:05Z"
+      }
+    ],
+    "reason": "The scratch repository uses main as its queue destination. The repository name comes from the GitHub event.",
+    "actions": {
+      "enabled": false,
+      "sha_pinning_required": false
+    },
+    "workflow_states": {
+      ".github/workflows/agentic-wiki-writer.lock.yml": "disabled_manually",
+      ".github/workflows/bench.yml": "disabled_manually",
+      ".github/workflows/check.yml": "active",
+      ".github/workflows/ci-doctor.lock.yml": "disabled_manually",
+      ".github/workflows/cla.yml": "disabled_manually",
+      ".github/workflows/codeql.yml": "disabled_manually",
+      ".github/workflows/content.yml": "active",
+      ".github/workflows/coverage.yml": "disabled_manually",
+      ".github/workflows/decision-oracle.yml": "active",
+      ".github/workflows/fuzz.yml": "disabled_manually",
+      ".github/workflows/npm-publish.yml": "disabled_manually",
+      ".github/workflows/release.yml": "disabled_manually",
+      ".github/workflows/rerun-failed.yml": "disabled_manually",
+      ".github/workflows/scorecard.yml": "disabled_manually",
+      ".github/workflows/trunk-hold-watch.yml": "active",
+      ".github/workflows/trunk-sync.yml": "disabled_manually",
+      ".github/workflows/typescript-client.yml": "active",
+      ".github/workflows/windows.yml": "disabled_manually"
+    },
+    "workflow_state_reason": "The original drill enabled the promotion checks, oracle, TypeScript client, content check and watcher. Other workflows are outside the round-two run allocation."
+  },
+  "budget": {
+    "ceiling": 50,
+    "attempts": 31,
+    "remaining": 19,
+    "conclusions": {
+      "success": 26,
+      "failure": 4,
+      "cancelled": 1
+    },
+    "matches": "hosted-attempts.tsv"
+  },
+  "ordinary_submissions": 0,
+  "interventions": [],
+  "new_hosted_attempts": [],
+  "milestones": {
+    "first": "pending",
+    "repeat": "pending"
+  },
+  "scratch_staging_refs": {
+    "qualification/d43ef86f-main": {
+      "sha": "cb13fd2bcb401415de8c0b371a6e5e6678df93d9",
+      "tree": "faa66052c29905c5fe87a64c589aa3e6b3c94e12",
+      "parents": [
+        "cb07b9edf5b8f29843d83dc651111305edb3f9d9",
+        "d43ef86ffa00eaefa5153a95d07b22739ad3f69a"
+      ]
+    },
+    "qualification/d43ef86f-trunk": {
+      "sha": "f38cdac2b1ba5df15cced33b6b5646829455c2ec",
+      "tree": "faa66052c29905c5fe87a64c589aa3e6b3c94e12",
+      "parents": [
+        "da020ffd09c0ed81c84ff3e6a96b8ea960a03677",
+        "cb13fd2bcb401415de8c0b371a6e5e6678df93d9"
+      ]
+    }
+  },
+  "active_workflow_revision": "cb07b9edf5b8f29843d83dc651111305edb3f9d9",
+  "staging_readback_utc": "2026-12-05T16:47:54.911566+00:00",
+  "post_staging_actions": {
+    "enabled": false,
+    "sha_pinning_required": false
+  },
+  "post_staging_run_count": 29,
+  "policy_rollout": {
+    "active_ruleset": 28802817,
+    "required_check": "Trunk hold",
+    "implementation": "scripts/trunk-hold.py in cb07b9ed compares base to group and base to trunk with git --literal-pathspecs diff --quiet over the policy paths.",
+    "proposed_base_diff_exit": 1,
+    "existing_trunk_control_exit": 0,
+    "policy_path_differences": [
+      ".config/nextest.toml",
+      ".github/workflows/check.yml",
+      ".github/workflows/decision-oracle.yml",
+      "scripts/test-foreign-home.sh"
+    ],
+    "operator_changes_to_ruleset": 0,
+    "decision_needed": "Authorize a temporary scratch reseed window under paused Actions, or require continuous enforcement."
+  },
+  "prepared_submission": {
+    "published": false,
+    "head": "6219afa1f7b78828a4d52e33e4d81905c3b24dc8",
+    "tree": "615693a620a4ca1f3720a37700ce31fd6062dd49",
+    "base": "cb13fd2bcb401415de8c0b371a6e5e6678df93d9",
+    "changed_paths": [
+      "docs/qualification-scratch.md"
+    ]
+  },
+  "launchd_identity_probe": {
+    "record": "Separate one-shot job using the planned coordinator environment in gui/<uid>. No enqueue occurred.",
+    "label": "dev.langspan.qualification.d43ef86f.identity",
+    "output": [
+      "Sat Dec  5 16:47:30 UTC 2026",
+      "  \u2713 Logged in to github.com account <operator> (keyring)",
+      "  - Active account: true",
+      "  - Git operations protocol: https",
+      "  - Token scopes: 'gist', 'read:org', 'repo'",
+      "<operator>"
+    ],
+    "credential_type": "Keyring OAuth, corroborated by the previous receipt and the active account and OAuth scopes in this probe.",
+    "token_overrides": [],
+    "exit": 0
+  },
+  "installed_follower": {
+    "path": "<installation>/bin/langspan",
+    "version": "langspan 0.51.0",
+    "source_commit": "d43ef86ffa00eaefa5153a95d07b22739ad3f69a",
+    "source_tree": "faa66052c29905c5fe87a64c589aa3e6b3c94e12",
+    "sha256": "a72c5f37e0fb48b90e10723f190e492fffaf8e9eb87eaa3ad2158a6edeee3ccd",
+    "cargo_install_path": "<staging>/drill/followers/d43ef86f/bin/langspan",
+    "source_checkout": "<build-root>/drill/final-d43-source",
+    "clean_source": true,
+    "command": "<staging>/heavy.sh cargo install --debug --locked --path . --bin langspan --root <staging>/drill/followers/d43ef86f",
+    "compiled_packages": [
+      "langspan-core",
+      "langspan-graph",
+      "langspan"
+    ],
+    "build_exit": 0
+  },
+  "supervisor_setup": {
+    "observed_utc": "2026-12-05T16:56:17.592916+00:00",
+    "domain_service": "gui/<uid>/dev.langspan.qualification.d43ef86f",
+    "plist": "<service-dir>/dev.langspan.qualification.d43ef86f.plist",
+    "program_arguments": [
+      "<installation>/bin/langspan",
+      "daemon",
+      "--state-dir",
+      "<state>"
+    ],
+    "run_at_load": true,
+    "keep_alive": {
+      "SuccessfulExit": false
+    },
+    "throttle_seconds": 10,
+    "launchctl_print_excerpt": [
+      "\tpath = <service-dir>/dev.langspan.qualification.d43ef86f.plist",
+      "\tstate = running",
+      "\tprogram = <installation>/bin/langspan",
+      "\tminimum runtime = 10",
+      "\truns = 1",
+      "\tpid = 17605",
+      "\tlast exit code = (never exited)",
+      "\tproperties = runatload | inferred program",
+      "\targuments = {",
+      "\t\t<installation>/bin/langspan",
+      "\t\tdaemon",
+      "\t\t--state-dir",
+      "\t\t<state>",
+      "\t}"
+    ],
+    "readiness_probe": {
+      "version": 10,
+      "request_id": "read",
+      "replayed": false,
+      "generation": 1,
+      "lease_valid": null,
+      "outcome": {
+        "type": "workspaces",
+        "workspaces": []
+      }
+    },
+    "initial_load": "The first bootstrap at 16:55:09 UTC used the external-volume Cargo installation. The coordinator socket was absent. A one-second process sample found the main thread in dyld opening the on-disk binary. The operator unloaded that scratch service, installed identical bytes on the internal volume and bootstrapped the plist before submission.",
+    "after_initiator_exit": null
+  },
+  "qualification_status": {
+    "first_unattended_promotion": "pending",
+    "repeated_success": "pending",
+    "authenticated_hosted_base_fetch": null,
+    "fallback_fetch": null,
+    "actual_enqueue_actor": null,
+    "enqueue_watcher": null,
+    "scheduled_reconciliation": null,
+    "post_session_progress": null,
+    "actions_reenabled_at": null,
+    "current_disposition": "Awaiting scratch protection decision. Both proposed policy refs are staged on scratch. The active refs still use the previous workflow. No qualification submission or hosted run began."
+  }
+}

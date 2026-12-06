@@ -7,28 +7,9 @@
 //!
 //! [ADR 0028]: ../docs/adr/0028-line-ownership.md
 
-use crate::journal::{Entry, written_lines};
+use crate::regions::line_diff::{LineChange, compared, joined, push_runs};
 use crate::regions::{Edit, HunkLine, MAX_LOCATED_BYTES, Replacement, file_lines, hunk_places};
-use langspan_core::{
-    LINE_HORIZON_MS, LineRange, MAX_REGIONS, MAX_WRITTEN, MAX_WRITTEN_RANGES, WrittenLines,
-};
-use std::collections::BTreeMap;
-
-/// Edit distance traced before a comparison calls the rest one change.
-const MAX_DISTANCE: usize = 256;
-/// Lines compared times distance traced, at most.
-const MAX_WORK: usize = 4_000_000;
-/// Bytes of compared lines times distance traced, at most.
-const MAX_BYTE_WORK: usize = 64 * 1024 * 1024;
-
-/// One run of changed lines: `removed` lines from 1-based `start` became
-/// `added` lines (`removed == 0` inserts before `start`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LineChange {
-    pub start: u32,
-    pub removed: u32,
-    pub added: u32,
-}
+use langspan_core::{LineRange, MAX_REGIONS};
 
 /// The lines a change set removes or replaces, in the version before it,
 /// joined. An insertion changes no existing line.
@@ -43,123 +24,6 @@ pub(crate) fn changed_ranges(changes: &[LineChange]) -> Vec<LineRange> {
             })
             .collect(),
     )
-}
-
-/// Sorted, touching ranges joined, capped at `MAX_WRITTEN_RANGES` (past that,
-/// one covering span).
-fn joined(mut ranges: Vec<LineRange>) -> Vec<LineRange> {
-    ranges.sort();
-    let mut out: Vec<LineRange> = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        match out.last_mut() {
-            Some(last) if range.start_line <= last.end_line.saturating_add(1) => {
-                last.end_line = last.end_line.max(range.end_line);
-            }
-            _ => out.push(range),
-        }
-    }
-    if out.len() > MAX_WRITTEN_RANGES
-        && let (Some(first), Some(last)) = (out.first(), out.last())
-    {
-        out = vec![LineRange {
-            start_line: first.start_line,
-            end_line: last.end_line,
-        }];
-    }
-    out
-}
-
-/// Lines of `base` that `changed` (`None`: any) removes/replaces and another
-/// session's journaled write added within `LINE_HORIZON_MS` of `now_ms`,
-/// newest writer first. A writer with unknown lines is named empty if any
-/// line changes.
-pub(crate) fn overwritten(
-    entries: &[Entry],
-    session_id: &str,
-    path: &str,
-    base: &[u8],
-    changed: Option<&[LineRange]>,
-    now_ms: u64,
-) -> Vec<WrittenLines> {
-    let recent: Vec<Entry> = entries
-        .iter()
-        .filter(|e| {
-            e.path == path
-                && e.session_id != session_id
-                && now_ms.saturating_sub(e.at_ms) <= LINE_HORIZON_MS
-        })
-        .cloned()
-        .collect();
-    let lines: Vec<&[u8]> = base.split_inclusive(|&b| b == b'\n').collect();
-    let changes = |line: usize| {
-        changed.is_none_or(|ranges| {
-            ranges
-                .iter()
-                .any(|r| r.start_line as usize <= line && line <= r.end_line as usize)
-        })
-    };
-    let mut found: BTreeMap<String, (Vec<LineRange>, u64)> = BTreeMap::new();
-    for written in written_lines(&recent, path, base) {
-        let trivial = written
-            .line
-            .checked_sub(1)
-            .and_then(|i| lines.get(i))
-            .is_none_or(|line| line.iter().filter(|b| b.is_ascii_alphanumeric()).count() < 3);
-        if !changes(written.line) || trivial {
-            continue;
-        }
-        let number = u32::try_from(written.line).unwrap_or(u32::MAX);
-        let slot = found.entry(written.session_id).or_default();
-        slot.0.push(LineRange {
-            start_line: number,
-            end_line: number,
-        });
-        slot.1 = slot.1.max(written.at_ms);
-    }
-    if (1..=lines.len()).any(changes) {
-        for entry in recent.iter().filter(|e| e.lines.is_none()) {
-            let slot = found.entry(entry.session_id.clone()).or_default();
-            slot.1 = slot.1.max(entry.at_ms);
-        }
-    }
-    let mut out: Vec<WrittenLines> = found
-        .into_iter()
-        .map(|(session_id, (ranges, at))| WrittenLines {
-            path: path.to_owned(),
-            session_id,
-            lines: joined(ranges),
-            age_ms: now_ms.saturating_sub(at),
-        })
-        .collect();
-    out.sort_by_key(|entry| entry.age_ms);
-    out.truncate(MAX_WRITTEN);
-    out
-}
-
-/// Group context/removed/added steps starting at 0-based `base` into
-/// `LineChange` runs.
-fn push_runs(steps: impl IntoIterator<Item = HunkLine>, base: usize, out: &mut Vec<LineChange>) {
-    let mut position = base;
-    let mut open: Option<(usize, u32, u32)> = None;
-    let flush = |run: (usize, u32, u32)| LineChange {
-        start: u32::try_from(run.0 + 1).unwrap_or(u32::MAX),
-        removed: run.1,
-        added: run.2,
-    };
-    for kind in steps {
-        match kind {
-            HunkLine::Context => {
-                out.extend(open.take().map(flush));
-                position += 1;
-            }
-            HunkLine::Removed => {
-                open.get_or_insert((position, 0, 0)).1 += 1;
-                position += 1;
-            }
-            HunkLine::Added => open.get_or_insert((position, 0, 0)).2 += 1,
-        }
-    }
-    out.extend(open.map(flush));
 }
 
 /// The line changes `edit` makes to `before` (`None`: file absent), in file
@@ -231,109 +95,13 @@ fn replaced_size(len: usize, count: usize, old: usize, new: usize) -> Option<usi
         .filter(|size| *size <= MAX_LOCATED_BYTES)
 }
 
-/// Runs of differing lines between two versions (with terminators). Common
-/// head and tail are stripped first; past `MAX_DISTANCE` or the work bound,
-/// the middle is one change.
-pub(crate) fn compared(before: &str, after: &str) -> Option<Vec<LineChange>> {
-    let a: Vec<&str> = before.split_inclusive('\n').collect();
-    let b: Vec<&str> = after.split_inclusive('\n').collect();
-    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let (a_rest, b_rest) = (a.get(head..).unwrap_or(&[]), b.get(head..).unwrap_or(&[]));
-    let tail = a_rest
-        .iter()
-        .rev()
-        .zip(b_rest.iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    let a = a_rest.get(..a_rest.len() - tail).unwrap_or(&[]);
-    let b = b_rest.get(..b_rest.len() - tail).unwrap_or(&[]);
-    let whole = || -> Option<Vec<LineChange>> {
-        Some(vec![LineChange {
-            start: u32::try_from(head + 1).ok()?,
-            removed: u32::try_from(a.len()).ok()?,
-            added: u32::try_from(b.len()).ok()?,
-        }])
-    };
-    if a.is_empty() && b.is_empty() {
-        return Some(Vec::new());
-    }
-    if a.is_empty() || b.is_empty() {
-        return whole();
-    }
-    let bytes: usize = a.iter().chain(b).map(|line| line.len()).sum();
-    let distance = MAX_DISTANCE
-        .min(MAX_WORK / (a.len() + b.len()))
-        .min(MAX_BYTE_WORK / bytes.max(1));
-    let Some(script) = shortest_edit(a, b, distance) else {
-        return whole();
-    };
-    let mut changes = Vec::new();
-    push_runs(script, head, &mut changes);
-    Some(changes)
-}
-
-/// Myers' greedy shortest edit script from `a` to `b`, or `None` past `limit`.
-fn shortest_edit(a: &[&str], b: &[&str], limit: usize) -> Option<Vec<HunkLine>> {
-    let (n, m) = (a.len() as isize, b.len() as isize);
-    let offset = limit as isize + 1;
-    let get = |v: &[isize], k: isize| v.get((k + offset) as usize).copied().unwrap_or(0);
-    let move_down =
-        |v: &[isize], d: isize, k: isize| k == -d || (k != d && get(v, k - 1) < get(v, k + 1));
-    let mut furthest = vec![0isize; 2 * limit + 3];
-    let mut trace: Vec<Vec<isize>> = Vec::new();
-    for d in 0..=limit as isize {
-        trace.push(furthest.clone());
-        let mut k = -d;
-        while k <= d {
-            let mut x = if move_down(&furthest, d, k) {
-                get(&furthest, k + 1)
-            } else {
-                get(&furthest, k - 1) + 1
-            };
-            let mut y = x - k;
-            while x < n && y < m && a.get(x as usize) == b.get(y as usize) {
-                x += 1;
-                y += 1;
-            }
-            if let Some(slot) = furthest.get_mut((k + offset) as usize) {
-                *slot = x;
-            }
-            if x >= n && y >= m {
-                let (mut x, mut y) = (n, m);
-                let mut steps = Vec::new();
-                for (d, prev) in trace.iter().enumerate().rev() {
-                    let d = d as isize;
-                    let k = x - y;
-                    let prev_k = if move_down(prev, d, k) { k + 1 } else { k - 1 };
-                    let prev_x = get(prev, prev_k);
-                    let prev_y = prev_x - prev_k;
-                    while x > prev_x && y > prev_y {
-                        steps.push(HunkLine::Context);
-                        x -= 1;
-                        y -= 1;
-                    }
-                    if d > 0 {
-                        steps.push(if x == prev_x {
-                            HunkLine::Added
-                        } else {
-                            HunkLine::Removed
-                        });
-                    }
-                    (x, y) = (prev_x, prev_y);
-                }
-                steps.reverse();
-                return Some(steps);
-            }
-            k += 2;
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::journal::Entry;
+    use crate::ownership::overwritten;
     use crate::regions::Hunk;
+    use langspan_core::{LINE_HORIZON_MS, MAX_WRITTEN, WrittenLines};
 
     fn c(start: u32, removed: u32, added: u32) -> LineChange {
         LineChange {
@@ -359,10 +127,10 @@ mod tests {
             path: "a.txt".into(),
             at_ms,
             after: langspan_core::FileState::Missing,
-            lines: added.map(|added| crate::journal::Lines {
+            lines: added.map(|added| crate::regions::line_keys::Lines {
                 added: added
                     .iter()
-                    .map(|line| crate::journal::line_key(line.as_bytes()))
+                    .map(|line| crate::regions::line_keys::line_key(line.as_bytes()))
                     .collect(),
                 removed: Vec::new(),
             }),

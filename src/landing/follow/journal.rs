@@ -280,6 +280,7 @@ impl<'a> Journal<'a> {
         let next_check = wait.map(|d| now.saturating_add(d.as_millis() as u64).min(deadline));
         let expired = state == "deadline";
         let terminal = expired
+            || state == "synchronised"
             || (state == "failed"
                 && (self.checkpoint.is_some() || self.hold.as_ref().is_some_and(|h| h.terminal)));
         let held = state == "holding"

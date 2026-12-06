@@ -441,6 +441,12 @@ pub enum Command {
         swarm_id: String,
         step: SwarmStep,
     },
+    SwarmAdd {
+        swarm_id: String,
+        by: crate::SessionId,
+        host: String,
+        session_id: String,
+    },
     SwarmAttach {
         session_id: crate::SessionId,
         swarm_id: String,

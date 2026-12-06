@@ -1,12 +1,14 @@
 //! `commit --mine`: this session's lines staged in a private index and committed with the owner's hooks.
 
-use super::attribution::{Owner, Reading, file_owners, is_own, lines_of};
+use super::attribution::{Owner, Reading, file_owners, lines_of};
 use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, untracked};
 use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
 use super::commit_notice::notify_writers;
 use super::reverts::{self, Revert};
 use super::status_mine::{current_head, private_name};
+use crate::ids::is_own;
 use crate::journal::{self, Entry};
+use crate::regions::line_keys::Lines;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1306,7 +1308,7 @@ pub fn commit_mine(
 pub(crate) type Committed = BTreeMap<String, BTreeSet<String>>;
 
 /// The lines the commit took of each file it took only some hunks of.
-pub(crate) fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, journal::Lines> {
+pub(crate) fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, Lines> {
     staged
         .iter()
         .filter_map(|(file, choice)| match choice {
@@ -1317,7 +1319,7 @@ pub(crate) fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, jou
                     added.extend(hunk.added.iter().cloned());
                     removed.extend(hunk.removed.iter().cloned());
                 }
-                Some((file.path.clone(), journal::Lines { added, removed }))
+                Some((file.path.clone(), Lines { added, removed }))
             }
             Choice::Whole => None,
         })

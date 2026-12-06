@@ -175,9 +175,38 @@ An issue starts when all of these hold:
 The model is the issue's `model: NAME` label on a first attempt. A retry,
 an issue labeled `security`, a `size: L` feature and a
 `P1` bug get `--strong-model` (`opus`) at effort `high`; every other issue
-gets `--model` (`sonnet`) at effort `medium`. An issue keeps getting new
-sessions while it stays open, with no limit; a retry waits once a commit on
-the integration branch fixes it.
+gets `--model` (`sonnet`) at effort `medium`. Dispatch retries an eligible
+open issue until it lands or a deterministic failure parks it.
+
+### Record a failed attempt
+
+When a check ends an attempt, report the cause from the checkout root.
+Dispatch gives the host `LANGSPAN_DISPATCH_ISSUE`, `LANGSPAN_DISPATCH_ATTEMPT`
+and `LANGSPAN_STATE_DIR` for this purpose. Use the exact tree
+the check ran on and the Git blob ID of its definition when it ran.
+For example, capture the definition with
+`git hash-object --no-filters -- scripts/verify` before running the check.
+`langspan check run WORKSPACE --name verify --json -- scripts/verify`
+returns the checked tree in its record.
+
+```sh
+langspan dispatch record-failure 12 1 deterministic --check scripts/verify \
+  --definition "$definition" --tree "$tree" --cause "Manifest lacks a package name"
+```
+
+Have the check or its supervisor report before the worker exits. Use
+`deterministic` when the recorded cause will recur with the same inputs.
+For a temporary outage, use `transient` and name the outage. If the cause
+is unknown, leave the attempt unclassified. When a worker's sandbox limits
+access to dispatch state, run the reporting command from its supervisor.
+
+`langspan dispatch status` shows parked issues and transient retries.
+Dispatch compares the working tree, the check definition and the issue's
+title and body on its next pass. A change to any of them makes the issue
+eligible again. Reporting a changed cause for a parked attempt also
+releases it. To release a parked issue on the original inputs, run
+`langspan dispatch retry ISSUE` from the checkout root. The queue's usual
+eligibility rules still apply.
 
 ## Options
 

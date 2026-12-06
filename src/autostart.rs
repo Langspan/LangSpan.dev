@@ -17,16 +17,13 @@ use std::{
     ffi::OsString,
     fs,
     io::{Read, Seek, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::Stdio,
     time::{Duration, Instant},
 };
 
 /// Turns the on-demand start off when set to `off`.
 pub const ENV: &str = "LANGSPAN_AUTOSTART";
-/// The coordinator's log in the state directory, shared with the login
-/// service.
-pub const LOG: &str = "daemon.log";
 const LOCK: &str = "autostart.lock";
 /// How long after one start no caller starts another.
 pub const RETRY_AFTER_MS: u64 = 30_000;
@@ -74,7 +71,7 @@ const HOME_OVERRIDES: [&str; 6] = [
 /// `home`, an explicit `--home`, `HOME` is that directory and the variables
 /// in `HOME_OVERRIDES` are dropped, so the coordinator's
 /// `UserHome::new(None)` finds the same directories as `UserHome::new(home)`.
-/// A relative override in `service::HOST_DIRS` is made absolute against this
+/// A relative override in `hosts::HOST_DIRS` is made absolute against this
 /// process's working directory, since the coordinator runs in `/`.
 pub fn child_environment(
     vars: impl IntoIterator<Item = (OsString, OsString)>,
@@ -95,7 +92,7 @@ pub fn child_environment(
             // cannot be resolved is kept as written.
             let relative = !value.is_empty() && !Path::new(&value).is_absolute();
             if relative
-                && crate::service::HOST_DIRS.iter().any(|dir| name == *dir)
+                && crate::hosts::HOST_DIRS.iter().any(|dir| name == *dir)
                 && let Ok(absolute) = std::path::absolute(&value)
             {
                 return (name, absolute.into_os_string());
@@ -134,7 +131,7 @@ impl Outcome {
                 "pid": pid,
                 "ready": ready,
                 "state_dir": state_dir,
-                "log": state_dir.join(LOG),
+                "log": crate::client::log_path(state_dir),
             }),
             Outcome::Skipped(reason) => serde_json::json!({
                 "level": "info",
@@ -400,9 +397,9 @@ fn start(
 /// grown past `LOG_LIMIT` is moved aside first, so it stays bounded across
 /// starts.
 pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
-    let path = directory.join(LOG);
+    let path = crate::client::log_path(directory);
     if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.len() > LOG_LIMIT) {
-        fs::rename(&path, directory.join(format!("{LOG}.1")))?;
+        fs::rename(&path, path.with_added_extension("1"))?;
     }
     local::open_to_append(&path)
 }
@@ -417,11 +414,6 @@ pub fn check_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
 /// not owner-only.
 pub fn prepare_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
     local::private_directory(state_dir)
-}
-
-/// The coordinator's log for `state_dir`.
-pub fn log_path(state_dir: &Path) -> PathBuf {
-    state_dir.join(LOG)
 }
 
 #[cfg(test)]

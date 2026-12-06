@@ -76,8 +76,8 @@ pub fn week_start(at_s: i64) -> i64 {
 /// Thursday, and that Thursday's week of that year.
 pub fn week_label(monday_s: i64) -> String {
     let thursday = monday_s.div_euclid(DAY_S) + 3;
-    let (year, _, _) = crate::today::civil_from_days(thursday);
-    let week = (thursday - crate::today::days_from_civil(year, 1, 1)) / 7 + 1;
+    let (year, _, _) = crate::clock::civil_from_days(thursday);
+    let week = (thursday - crate::clock::days_from_civil(year, 1, 1)) / 7 + 1;
     format!("{year}-W{week:02}")
 }
 
@@ -202,7 +202,7 @@ pub fn live_line(live: &LiveTrouble) -> String {
 
 /// `2027-03-01`, the UTC day of `at_s`.
 fn day(at_s: i64) -> String {
-    let (year, month, date) = crate::today::civil_from_days(at_s.div_euclid(DAY_S));
+    let (year, month, date) = crate::clock::civil_from_days(at_s.div_euclid(DAY_S));
     format!("{year}-{month:02}-{date:02}")
 }
 

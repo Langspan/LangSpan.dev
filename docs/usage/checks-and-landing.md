@@ -239,7 +239,10 @@ issue, a missing full result or an unreadable response holds promotion.
 A one-shot `promote` reports the hold. If it cannot read or disarm outstanding
 auto-merges, it returns that error before requesting more evidence.
 The follower records retryable holds in `last-hold` beside its log and checks
-again. Outside a Git checkout it reports the missing landing configuration and exits.
+again. After a followed push fails postsubmit, the follower can promote a
+repaired integration tip that contains the push and passes its own first-attempt
+checks. The promotion candidate still needs its own proof.
+Outside a Git checkout the follower reports the missing landing configuration and exits.
 Read `state.json` beside the log for the latest decision and its `run_id`.
 Read `runs/RUN_ID.json` in the same directory for that run's decisions,
 evidence and outcome without starting a follower. The follower keeps the
@@ -256,8 +259,10 @@ lock and continues the pending promotion. Its service needs Git, the same
 repository access through `gh`, and the configured verifier. It checks the
 destination refs, PR, queue membership and check evidence before advancing.
 The journal records the actor, candidate tree, PR, observed workflow run IDs
-and attempts, next action, deadline and remaining probes. If the checkout
-disappears, the coordinator records its path and stops the obligation.
+and attempts, next action, deadline and remaining probes. When the follower
+finishes in the `synchronised` state, its receipt records `terminal: true`.
+If the checkout disappears, the coordinator records its path and stops
+the obligation.
 If an enqueue is uncertain or its confirmed entry disappears, the repository
 owner must reconcile the PR and queue before starting a new follower.
 The coordinator can record expiry for journals created by older versions.
@@ -379,7 +384,9 @@ goes in `owner.log` beside the receipt. If the budget runs out before a push,
 the receipt records the cause, attempt count and next action.
 After a machine restart, repeat the submission with the same session and IDs.
 The owner checks the saved push candidate against the fetched destination
-before another attempt. A `push_unknown` receipt needs reconciliation.
+before another attempt. For a `push_unknown` receipt, resubmitting the same
+IDs checks the destination again. With `"promote": true`, confirming the
+push starts or resumes its promotion with the original deadline and budget.
 Submitting the same IDs and producer again returns the current receipt.
 If its result is `failed`, the command starts a new submission and returns
 its new receipt path. The earlier receipt and log stay at their original paths.
@@ -723,15 +730,17 @@ An agent's push may name remotes and refspecs and use only `-u`, `-q`, `-v`,
 Force with `+SRC:DST` and delete with `:DST`, and set anything else with `git
 config` (not `git -c`).
 
-The hook refuses a push it cannot check this way. The message names the word
-and says what to run instead.
+You can mention `git push` in a worker brief, an echoed message or a heredoc
+you write to a file. The hook refuses push text piped into a shell or run
+through `source`, `.` or `builtin eval`. If the hook cannot check a push,
+its refusal names the word and says what to run instead.
 
 | Refused | Example |
 | --- | --- |
 | Combined with another command | `git add -A && git push` |
 | An expansion in its words | |
 | Any other option, `--` or `git -c` | |
-| Any other command that names `git` and `push` | `bash -c 'git push'`, `xargs git push` |
+| A command that can run the push through an interpreter, wrapper or expanded command name | `bash -c 'git push'`, `xargs git push`, `g=git; $g push` |
 | A push in a substitution | `git log --format="$(git push)"`, a backquote, `<(…)` or an unquoted heredoc |
 | Its dry run fails, lists no refs or does not finish in the hook's time | |
 | It names no remote and goes to a URL that two remotes share once their logins are left out | `alice@host:repo.git`, `bob@host:repo.git`; name the remote. |

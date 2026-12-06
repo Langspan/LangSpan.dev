@@ -77,6 +77,7 @@ pub(super) fn transfer(
             "That session already belongs to another swarm member.",
         ));
     }
+    let has_room = super::add::has_room(swarm);
     let member = swarm.member(name)?;
     if member.reservation.session_id != from
         || to
@@ -96,6 +97,9 @@ pub(super) fn transfer(
         member.state,
         SwarmMemberState::Started | SwarmMemberState::Joined
     );
+    if session_ended && !has_room {
+        return Err(invalid("This swarm already has four live members."));
+    }
     if !(session_ended || live && from != to) {
         return Err(invalid("Only a member with a surviving pane can rejoin."));
     }

@@ -16,18 +16,13 @@
 //! coordinator keeps those nobody adopted, and the briefing suggests
 //! `langspan adopt` once.
 
-use crate::{journal, protocol::Request};
-use langspan_core::{AdoptReason, Command, MAX_LEFT, Outcome};
-use serde::Serialize;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::{Path, PathBuf},
-    time::Instant,
+use crate::{
+    ownership::{uncommitted, worktree::left_sessions},
+    protocol::Request,
 };
-
-/// Distinct files whose uncommitted change `left_sessions` reads, at most:
-/// two bounded Git reads each.
-const LEFT_PATHS: usize = 32;
+use langspan_core::{AdoptReason, Command, Outcome};
+use serde::Serialize;
+use std::{path::Path, time::Instant};
 
 /// What `langspan adopt` did.
 #[derive(Debug, Clone, Serialize)]
@@ -168,20 +163,14 @@ fn adopt_if(
         Outcome::Error { code, message } => return Ok(Err((code, message))),
         other => return Err(format!("the coordinator answered {other:?}").into()),
     };
-    // Lines an earlier adopter never credited are still under the session
-    // it adopted: credit those as well. A live subagent's lines, and those
-    // of a subagent another session adopted, stay where they are.
     let stay: Vec<String> = live.iter().chain(&kept).cloned().collect();
-    let mut moved = BTreeSet::new();
-    for source in std::iter::once(from).chain(earlier.iter().map(String::as_str)) {
-        let paths = journal::reassign(state_dir, &PathBuf::from(&root), source, &stay, session_id)
-            .map_err(|error| {
-                format!(
-                    "the adoption is recorded, but its lines could not all be credited ({error}); run `langspan adopt {from}` again"
-                )
-            })?;
-        moved.extend(paths);
-    }
+    let sources = std::iter::once(from).chain(earlier.iter().map(String::as_str));
+    let paths = uncommitted::credit_adopted(state_dir, Path::new(&root), sources, &stay, session_id)
+        .map_err(|error| {
+            format!(
+                "the adoption is recorded, but its lines could not all be credited ({error}); run `langspan adopt {from}` again"
+            )
+        })?;
     Ok(Ok(AdoptReport {
         result: if recorded {
             "adopted"
@@ -191,59 +180,7 @@ fn adopt_if(
         session_id: adoption.session_id,
         from: adoption.from,
         reason: adoption.reason,
-        paths: moved.into_iter().collect(),
+        paths,
         live,
     }))
-}
-
-/// The sessions other than `me` whose journaled lines are still among the
-/// uncommitted changes of the checkout at `root`, at most `MAX_LEFT`. The
-/// coordinator decides which of them have ended. Bounded by `LEFT_PATHS`
-/// files read and by `deadline`; a file that cannot be read in time counts
-/// as still changed.
-pub(crate) fn left_sessions(
-    state_dir: &Path,
-    root: &Path,
-    me: &str,
-    deadline: Instant,
-) -> Vec<String> {
-    let entries = journal::entries(state_dir, root);
-    let writers = journal::writers(&entries);
-    if writers
-        .keys()
-        .all(|session| crate::commit::is_own(me, session))
-    {
-        return Vec::new();
-    }
-    let head = crate::git::output(
-        root,
-        &["rev-parse", "--verify", "-q", "HEAD"],
-        deadline,
-        256,
-    )
-    .ok()
-    .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
-    .filter(|head| !head.is_empty());
-    let mut changes: BTreeMap<&str, Option<journal::Lines>> = BTreeMap::new();
-    let mut left: BTreeSet<String> = BTreeSet::new();
-    for (session, paths) in &writers {
-        if crate::commit::is_own(me, session) || left.len() >= MAX_LEFT {
-            continue;
-        }
-        for path in paths {
-            if !changes.contains_key(path) {
-                if changes.len() >= LEFT_PATHS || Instant::now() >= deadline {
-                    break;
-                }
-                let lines = journal::uncommitted_lines(root, path, head.as_deref(), deadline);
-                changes.insert(path, lines);
-            }
-            let changed = changes.get(path).and_then(Option::as_ref);
-            if crate::formatter::still_changed(me, session, path, &entries, changed) {
-                left.insert((*session).to_owned());
-                break;
-            }
-        }
-    }
-    left.into_iter().collect()
 }

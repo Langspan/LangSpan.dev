@@ -685,6 +685,7 @@ fn land_in_batch(
     };
     let held_out = || held_now(commits);
     let keep = |entry: &super::batch::Entry| matches!(held_now(&entry.commits), Ok(None));
+    let mut promotion = None;
     let batched = super::land_batched(
         state_dir,
         request_id,
@@ -703,6 +704,13 @@ fn land_in_batch(
                 .try_exists()?,
         }),
         |run| {
+            let mut confirm = |target: &Target, id: &str, batch: &super::submission::BatchRun| {
+                let result = run(target, id, batch)?;
+                if let Some(after) = batch.promotion.take() {
+                    promotion = Some(after);
+                }
+                Ok(result)
+            };
             if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
                 return Ok((None, Some(earlier), None));
             }
@@ -712,8 +720,14 @@ fn land_in_batch(
             // Oldest first, a batch at a time, until this landing's.
             let mut settled = Vec::new();
             for _ in 0..super::batch::BATCHES {
-                let more =
-                    super::batch::settle(state_dir, root, &template, request_id, run, &keep)?;
+                let more = super::batch::settle(
+                    state_dir,
+                    root,
+                    &template,
+                    request_id,
+                    &mut confirm,
+                    &keep,
+                )?;
                 super::batch::report(state_dir, workspace_id, &more, &key, log);
                 let found = more.iter().any(|(entry, _)| entry.key == key);
                 settled.extend(more);
@@ -768,17 +782,6 @@ fn land_in_batch(
         "this landing's record left the batch queue before a batch ran it; nothing of it was pushed by this run: land again",
     )?;
     let (closed, not_closed) = close_batch(root, config, &settled, &key, issues, log);
-    // The holder promotes once for the whole batch.
-    let landed = settled
-        .iter()
-        .any(|(_, landed)| matches!(landed, Landed::Landed { .. }));
-    let promotion =
-        (config.promote && landed).then(|| match super::follow::start(state_dir, root) {
-            Ok(log) => AfterLand::Following { log },
-            Err(error) => AfterLand::NotPromoted {
-                error: error.to_string(),
-            },
-        });
     Ok((landing, closed, not_closed, promotion))
 }
 

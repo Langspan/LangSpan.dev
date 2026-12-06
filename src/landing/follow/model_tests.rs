@@ -49,7 +49,7 @@ impl Obligation {
     ) -> Result<Followed, crate::Error> {
         drive(
             &self.dir,
-            Some((&self.root, true)),
+            Some((&self.root, Mode::Supervisor)),
             run,
             |_| panic!("the supervisor must yield after each probe"),
             Instant::now,
@@ -106,7 +106,7 @@ fn upgrading_a_waiting_follower_retains_its_first_hundred_decisions() {
     write(&fixture.dir.join("runs"), "1.json", &prior);
     drive(
         &fixture.dir,
-        Some((&fixture.root, false)),
+        Some((&fixture.root, Mode::Manual)),
         |_| Ok(promote::tests::promotion(Promoted::NothingToPromote)),
         |_| unreachable!(),
         Instant::now,
@@ -214,7 +214,15 @@ fn a_landing_submitted_during_a_failing_probe_gets_a_fresh_obligation() {
         .resume(|_| {
             if handoff {
                 handoff = false;
-                recovery::submit(&fixture.dir, &fixture.root)?;
+                let key = crate::ids::wire_id("push", &["second"]);
+                let push = recovery::Recovery::for_push(
+                    &fixture.root,
+                    key,
+                    "second",
+                    "tree",
+                    crate::shell::now_ms(),
+                )?;
+                assert!(push::submit(&fixture.dir, &push)?);
                 return Err("first candidate failed".into());
             }
             fresh_attempts.set(fresh_attempts.get() + 1);
@@ -232,6 +240,7 @@ fn a_landing_submitted_during_a_failing_probe_gets_a_fresh_obligation() {
     let record = fixture.record();
     assert_eq!(fresh_attempts.get(), 1, "{record}");
     assert_eq!(record["state"], "synchronised");
+    assert_eq!(record["terminal"], true);
     assert_eq!(record["recovery"]["attempts"], 1);
     assert_ne!(record["deadline_ms"], fixture.deadline);
     assert!(!fixture.dir.join("again").exists());

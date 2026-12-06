@@ -10,6 +10,7 @@ tests fail.
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -47,6 +48,15 @@ def langspan_binary():
     if not value:
         raise AssertionError("set LANGSPAN_BENCH_LANGSPAN to the langspan binary built from this checkout")
     return Path(value)
+
+
+def edit_identity(session, call):
+    fields = ("langspan-hook-id", "v1", "op", "claude-code", session, call)
+    digest = hashlib.sha256()
+    for field in fields:
+        data = field.encode()
+        digest.update(len(data).to_bytes(8, "big") + data)
+    return "claude-code." + session, "lsh1-op-" + digest.hexdigest()[:32]
 
 
 def task_line(prompt):
@@ -1943,6 +1953,68 @@ class StandinHooks(HookProcesses):
     """How the stand-in runs a hook: to completion within its own bound,
     whatever the host timeout, and never leaving one running."""
 
+    def test_edit_replays_its_call_until_the_hook_confirms_admission(self):
+        hook = """cat >> calls; echo >> calls
+if [ -f busy ]; then rm busy; coverage=unavailable; else coverage=admitted; fi
+printf '{"event":"langspan_hook","coverage":"%s","detail":"reader busy"}\n' "$coverage" >&2"""
+        (self.root / "busy").touch()
+        session, _ = self.session(hook, 5)
+        session.admission_deadline = time.monotonic() + 10
+        applied = []
+        calls = self.root / "calls"
+        session.edit(self.root / "x", "Write", {"file_path": "x"}, lambda: applied.append(calls.read_text()))
+        payloads = [json.loads(line) for line in calls.read_text().splitlines()]
+        self.assertEqual(len(payloads), 2)
+        self.assertEqual(payloads[0], payloads[1])
+        self.assertEqual(applied, [calls.read_text()])
+        attempts = [json.loads(line) for line in (self.root / "standin.jsonl").read_text().splitlines()]
+        self.assertEqual([(e["coverage"], e["detail"], e["exit_code"]) for e in attempts if e["event"] == "PreToolUse"],
+                         [("unavailable", "reader busy", 0), ("admitted", "reader busy", 0)])
+
+    def test_refusal_ends_admission_and_the_edit_retries_once_after_reading(self):
+        deny = json.dumps({"hookSpecificOutput": {"permissionDecision": "deny"}})
+        session, _ = self.session("echo %s; exit 2" % shlex.quote(deny), 5)
+        session.settings["hooks"]["PostToolUse"] = [{"matcher": "Read", "hooks": [
+            {"type": "command", "command": "cat >/dev/null", "timeout": 5}]}]
+        session.admission_deadline = time.monotonic() + 10
+        self.assertFalse(session.edit(self.root / "x", "Write", {"file_path": "x"},
+                                      lambda: self.fail("denied edit")))
+        events = [json.loads(line) for line in (self.root / "standin.jsonl").read_text().splitlines()]
+        self.assertEqual([event["tool"] for event in events], ["Write", "Read", "Write", "Read"])
+        self.assertNotEqual(events[0]["tool_use_id"], events[2]["tool_use_id"])
+        self.assertEqual([r["attempt"] for r in session.refusals], [1, 2])
+
+    def test_unknown_coverage_replays_the_same_request(self):
+        hook = """cat >> calls; echo >> calls
+if [ -f busy ]; then rm busy; else echo '{"event":"langspan_hook","coverage":"admitted"}' >&2; fi"""
+        (self.root / "busy").touch()
+        session, _ = self.session(hook, 5)
+        session.admission_deadline = time.monotonic() + 10
+        applied = []
+        self.assertTrue(session.edit(self.root / "x", "Write", {"file_path": "x"},
+                                     lambda: applied.append(session.admission_coverage)))
+        calls = (self.root / "calls").read_text().splitlines()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0], calls[1])
+        self.assertEqual(applied, ["admitted"])
+
+    def test_an_unsuccessful_hook_cannot_confirm_admission(self):
+        hook = """echo '{"event":"langspan_hook","coverage":"admitted","detail":"partial reply"}' >&2; exit 1"""
+        session, _ = self.session(hook, 5)
+        session.admission_deadline = time.monotonic()
+        with self.assertRaisesRegex(RuntimeError, "partial reply"):
+            session.edit(self.root / "x", "Write", {"file_path": "x"}, lambda: self.fail("unconfirmed edit"))
+        entry = json.loads((self.root / "standin.jsonl").read_text().splitlines()[0])
+        self.assertEqual((entry["coverage"], entry["detail"], entry["exit_code"]), ("admitted", "partial reply", 1))
+        self.assertEqual(session.calls, 1)
+
+    def test_a_missing_admission_names_the_session_and_keeps_the_edit_from_running(self):
+        hook = """echo '{"event":"langspan_hook","coverage":"unavailable","detail":"reader busy"}' >&2"""
+        session, _ = self.session(hook, 5)
+        session.admission_deadline = time.monotonic()
+        with self.assertRaisesRegex(RuntimeError, session.session_id + ".*reader busy"):
+            session.edit(self.root / "x", "Write", {"file_path": "x"}, lambda: self.fail("unadmitted edit"))
+
     def test_a_following_wait_lasts_until_just_before_the_session_limit(self):
         # A fixed wait ran out on a loaded machine before LangSpan's notice
         # arrived, and the session ended uninformed. Every wait now shares
@@ -2114,6 +2186,28 @@ class StandinHookBound(HookProcesses):
 
 
 class RefusalCollection(Temporary):
+    def test_same_pre_tool_request_grants_one_lease(self):
+        work = self.root / "work"
+        work.mkdir()
+        _, _, clones = driver.prepare_fixture(work, 1, "langspan")
+        state = Path(tempfile.mkdtemp(prefix="lsb-", dir="/tmp"))
+        self.addCleanup(shutil.rmtree, state, True)
+        driver.install_hooks(langspan_binary(), state, 1, clones[0], self.root / "hook-log.jsonl")
+        coordinator = driver.Coordinator(langspan_binary(), state, self.root / "coordinator.log")
+        self.addCleanup(coordinator.stop)
+        settings = json.loads((clones[0] / ".claude/settings.local.json").read_text())
+        with (self.root / "hooks.jsonl").open("w") as log:
+            session = standin_agent.Session(settings, log, str(clones[0].resolve()))
+            session.fire("SessionStart", source="startup")
+            session.admission_deadline = time.monotonic() + 10
+            payload = {"file_path": str(clones[0].resolve() / "replay.py"), "content": "x = 1"}
+            for _ in range(2):
+                self.assertFalse(session.fire("PreToolUse", "Write", payload, "edit-replay"))
+                self.assertEqual(session.admission_coverage, "admitted", session.admission_detail)
+                grants = [r["event"]["lease"] for r in coordinator.events() if r["event"]["type"] == "lease_granted"]
+                self.assertEqual([(g["session_id"], g["operation"]["operation_id"]) for g in grants],
+                                 [edit_identity(session.session_id, "edit-replay")])
+
     def test_a_real_refusal_is_collected_with_what_followed(self):
         """Two stand-in sessions in one clone: B edits a file after A read
         it, so LangSpan refuses A's edit as stale; A reads again and is
@@ -2342,7 +2436,7 @@ class DryRun(Temporary):
         timed_out = [line for log in output.rglob("standin-s*.jsonl")
                      for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
                      if '"outcome": "timed_out"' in line]
-        self.assertEqual(timed_out, [], "a stand-in's wait ran out")
+        self.assertFalse(timed_out, "a stand-in's wait ran out:\n" + "\n".join(timed_out))
         record_path = output / "record.json"
         self.assertTrue(record_path.is_file(), done.stdout + done.stderr)
         record = json.loads(record_path.read_text())
@@ -2651,6 +2745,24 @@ class DryRun(Temporary):
         self.assertEqual([t["accepted"] for t in record["tasks"]], [False if r == "changer" else None for r in roles])
         self.assertTrue(all(t["detail"].startswith("change_not_made") for t in record["tasks"]), record["tasks"])
 
+    def check_edit_grants(self, output, record):
+        expected = []
+        sessions = set()
+        for task in record["tasks"]:
+            stream = driver.transcript_events((output / task["transcript"]).read_text())
+            session = next(event["session_id"] for event in stream if event.get("subtype") == "init")
+            self.assertNotIn(session, sessions)
+            sessions.add(session)
+            calls = [block["id"] for event in stream if event.get("type") == "assistant"
+                     for block in event["message"]["content"] if block.get("type") == "tool_use"
+                     and block.get("name") in ("Edit", "Write")]
+            self.assertTrue(calls, "no scripted edit for session " + session)
+            self.assertEqual(len(calls), len(set(calls)), session)
+            expected.extend(edit_identity(session, call) for call in calls)
+        events = [json.loads(line)["event"] for line in (output / "events.jsonl").read_text().splitlines()]
+        grants = [event["lease"] for event in events if event["type"] == "lease_granted"]
+        self.assertCountEqual([(g["session_id"], g["operation"]["operation_id"]) for g in grants], expected)
+
     def check_arm(self, arm, sizes, modes=("ignore", "follow")):
         # push_contention's sessions land by pushing: test_shared.py runs its
         # dry runs. The duplicate and same-file families have tests of their own.
@@ -2662,6 +2774,9 @@ class DryRun(Temporary):
                 for mode in modes:
                     with self.subTest(family=family, n=n, mode=mode):
                         record = self.run_driver(arm, family, n, mode)
+                        if arm == "langspan" and mode in ("follow", "ignore"):
+                            output = self.root / ("%s-%s-%d-%s" % (arm, family, n, mode))
+                            self.check_edit_grants(output, record)
                         if mode != "hedge":
                             self.assertEqual(record["interface_change"],
                                              "made" if family == "discovered_change" else "not_applicable")
@@ -2826,7 +2941,7 @@ class DryRun(Temporary):
         timed_out = [line for log in output.rglob("standin-s*.jsonl")
                      for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
                      if '"outcome": "timed_out"' in line]
-        self.assertEqual(timed_out, [], "a stand-in's wait ran out")
+        self.assertFalse(timed_out, "a stand-in's wait ran out:\n" + "\n".join(timed_out))
         record = json.loads((output / "record.json").read_text())
         driver.validate(record, driver.load_schema())
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

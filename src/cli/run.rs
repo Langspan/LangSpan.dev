@@ -13,7 +13,7 @@ use crate::serve::{daemon, dashboard, mcp};
 use langspan::cli::doctor::{doctor, restore as doctor_restore};
 use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_install};
-use langspan::install::detect::UserHome;
+use langspan::user_install::detect::UserHome;
 use std::path::PathBuf;
 
 fn run_doctor(

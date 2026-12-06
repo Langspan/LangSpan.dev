@@ -21,7 +21,13 @@ pub(crate) async fn dispatch(
 ) -> Result<u8, langspan::Error> {
     match rest {
         ["run"] => run(state_dir, options, json).await,
-        ["status"] => status(state_dir, options, json),
+        ["status"] => {
+            no_unused_options(options)?;
+            langspan::cli::dispatch_status(state_dir, granted(state_dir)?, json)
+        }
+        ["record-failure" | "retry", ..] => {
+            langspan::cli::dispatch_attempt(state_dir, rest, options, json)
+        }
         ["worker-commit", action @ ("enable" | "disable" | "status")] => {
             worker_commit(state_dir, action, &[], options, json)
         }
@@ -29,7 +35,7 @@ pub(crate) async fn dispatch(
             worker_commit(state_dir, "request", extra_paths, options, json)
         }
         _ => Err(
-            "usage: langspan dispatch run|status, dispatch worker-commit enable|disable|status [--root DIR] [--branch BRANCH], or dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]..."
+            "Use langspan dispatch run, status, record-failure, retry or worker-commit. See langspan --help."
                 .into(),
         ),
     }
@@ -116,7 +122,9 @@ async fn run(
         if !dry_run && !granted(state_dir)? {
             eprintln!("{}", off(state_dir));
         } else {
-            match dispatch::pass(&setup, dry_run) {
+            match dispatch::pass(&setup, dry_run, |deadline| {
+                Ok(langspan::integrate::working_tree(&setup.root, deadline)?.1)
+            }) {
                 Ok((mut pass, mut started)) => {
                     if once {
                         for (index, (child, cleanup)) in started.iter_mut().enumerate() {
@@ -250,43 +258,4 @@ fn print(pass: &Pass, dry_run: bool, json: bool) -> Result<(), langspan::Error> 
         );
     }
     Ok(())
-}
-
-/// `dispatch status`: the switch, the loop holding the lock, and the agents
-/// started here whose host still runs.
-fn status(
-    state_dir: &std::path::Path,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
-    let on = granted(state_dir)?;
-    let records = dispatch::records(state_dir)?;
-    let running = dispatch::running(&records);
-    let loop_pid = dispatch::loop_holder(state_dir);
-    if json {
-        let value = serde_json::json!({"on": on, "loop": loop_pid, "started": records.len(), "running": running});
-        println!("{value}");
-        return Ok(0);
-    }
-    println!(
-        "Dispatch is {}; {}; {} start(s) recorded",
-        if on { "on" } else { "off" },
-        loop_pid.map_or("no loop runs".into(), |pid| format!(
-            "its loop is process {pid}"
-        )),
-        records.len()
-    );
-    for record in running {
-        let pid = record.process.as_ref().map_or(0, |p| p.pid);
-        println!(
-            "Working: #{} ({} {}, attempt {}, process {pid}); output in {}",
-            record.issue,
-            record.host.program(),
-            record.model,
-            record.attempt,
-            record.log
-        );
-    }
-    Ok(0)
 }

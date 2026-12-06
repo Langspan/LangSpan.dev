@@ -76,6 +76,11 @@ const INSTALL_VALUES: &[&str] = &[
 /// does; the first match wins.
 const COMMANDS: &[Flags] = &[
     Flags {
+        form: |words, _| words == ["swarm", "add"],
+        values: &["--session", "--host"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words == ["swarm", "start"],
         values: &["--lead", "--with"],
         ..Flags::NONE
@@ -232,6 +237,11 @@ const COMMANDS: &[Flags] = &[
         form: |_, before| matches!(before, ["ship", _, ..]),
         switches: &["--sync"],
         values: &["--remote", "--root"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |_, before| before.starts_with(&["dispatch", "record-failure"]),
+        values: &["--check", "--definition", "--tree", "--cause"],
         ..Flags::NONE
     },
     Flags {

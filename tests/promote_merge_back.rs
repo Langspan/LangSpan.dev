@@ -126,7 +126,7 @@ impl World {
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        Command::new(env!("CARGO_BIN_EXE_langspan"))
+        Command::new(support::langspan_executable())
             .arg("--state-dir")
             .arg(self.base.join("state"))
             .args(args)

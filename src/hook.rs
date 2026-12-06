@@ -8,7 +8,7 @@ use langspan_core::{Command, Conflict, ErrorCode, Outcome, ToolResult};
 use serde_json::{Value, json};
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 mod admit;
@@ -40,21 +40,39 @@ mod tool_call;
 mod usage;
 mod wip_limit;
 mod workspace;
-pub use crate::briefing::BRIEFING_LIMIT;
-use crate::briefing::preview::fits_whole;
+use crate::briefing::context;
+use crate::briefing::context::fits_whole;
 #[cfg(test)]
-use crate::briefing::preview::shows_all_inflight;
-use crate::briefing::render;
-use crate::file_state::{file_content, file_state, version_of};
+use crate::briefing::context::shows_all_inflight;
+use crate::file_state::{file_content, file_state};
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
 use crate::hosts::vendor::Vendor;
-use crate::ids::{file_key, valid_host_id};
+use crate::ids::{file_key, prompt_event_id, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
 pub use crate::input::read_stdin_until;
+use crate::ownership::worktree::located_files;
+pub use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
-pub(crate) use admit::*;
+use admit::{BREAK_FILES, add_alert};
+#[cfg(test)]
+use context::interface_change_text;
+pub use context::{
+    BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing,
+    render_swarm_brief,
+};
+#[cfg(test)]
+use context::{
+    CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
+    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, definitions_text,
+    has_peer_content, inflight_line, render_checks, render_comparison, render_peers_placed,
+};
+use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
+use context::{compose_context_placed, reply_context_bytes};
+pub(crate) use context::{
+    interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
+};
 pub(crate) use deny::*;
 pub(crate) use git_trouble::{ShellResult, execute_shell};
 pub use lifecycle::*;
@@ -68,23 +86,6 @@ pub use prompt::{
 };
 pub(crate) use push_route::PUSH_ROUTED;
 pub use reads::*;
-#[cfg(test)]
-use render::interface_change_text;
-pub use render::{
-    BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing,
-    render_swarm_brief,
-};
-#[cfg(test)]
-use render::{
-    CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
-    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, definitions_text,
-    has_peer_content, inflight_line, render_checks, render_comparison, render_peers_placed,
-};
-use render::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
-use render::{compose_context_placed, reply_context_bytes};
-pub(crate) use render::{
-    interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
-};
 use shell_hooks::shell_looked_at;
 pub use shell_hooks::{SHELL_TOOL, shell_operation};
 pub use tool_call::*;
@@ -99,13 +100,6 @@ pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Id
         admit: wire_id("admit", &fields),
         complete: wire_id("complete", &fields),
     }
-}
-
-/// A host's prompt or turn ID that LangSpan uses: a valid host ID of at
-/// most 64 bytes. It keys a redelivered prompt's requests, and binds a
-/// between-step watcher and a stop to their prompt (issue #214).
-pub(crate) fn prompt_event_id(id: Option<&str>) -> Option<&str> {
-    id.filter(|id| valid_host_id(id) && id.len() <= 64)
 }
 
 /// What a write states about each file: its edits, and whole contents.
@@ -156,6 +150,7 @@ enum BreakCheck {
 struct Session<'a> {
     config: &'a Config,
     deadline: Instant,
+    pre_tool: bool,
     root: &'a Path,
     source: &'a str,
     parent: Option<&'a str>,
@@ -173,7 +168,27 @@ enum Failure {
     Rejected(String),
 }
 
-impl Session<'_> {
+impl<'a> Session<'a> {
+    fn new(
+        config: &'a Config,
+        deadline: Instant,
+        source: &'a str,
+        parent: Option<&'a str>,
+        pre_tool: bool,
+    ) -> Self {
+        Self {
+            config,
+            deadline,
+            pre_tool,
+            root: &config.root,
+            source,
+            parent,
+            headless: headless_host(source),
+            unreachable: Default::default(),
+            reached: Default::default(),
+        }
+    }
+
     fn call(&self, request_id: String, command: Command) -> Result<Response, Failure> {
         self.call_by(request_id, command, self.deadline)
     }
@@ -181,8 +196,9 @@ impl Session<'_> {
     /// `call`, answered `by` then: a step before the admission leaves it time.
     fn call_by(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
         let request = Request::new(id, command);
-        let response =
-            client::call_until(&self.config.state_dir, &request, by).map_err(|error| {
+        let response = crate::hook_workspace::HookDeadline::new(by, self.pre_tool)
+            .call(&self.config.state_dir, &request)
+            .map_err(|error| {
                 self.unreachable.set(true);
                 Failure::Transport(coverage(&error), error.to_string())
             })?;

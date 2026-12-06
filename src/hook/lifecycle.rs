@@ -1,4 +1,6 @@
 use super::*;
+use crate::hook_workspace::resolve_workspace;
+use crate::ownership::worktree::left_sessions;
 
 /// The context the hooks may add to a typical session per turn, on average
 /// over its turns (issue #222): about 64 tokens. `langspan status` reports
@@ -281,16 +283,7 @@ fn lifecycle(
         String::new()
     };
     let derived_parent = derived_parent(source, host_session);
-    let session = Session {
-        config,
-        deadline,
-        root: &config.root,
-        source,
-        parent: derived_parent.as_deref(),
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(config, deadline, source, derived_parent.as_deref(), false);
     let failed = |failure| {
         let mut reply = failure_reply(failure);
         reply.detail.push_str(&closed);
@@ -325,7 +318,7 @@ fn lifecycle(
             // with the end, marked partial.
             let now = Instant::now();
             let until = now + deadline.saturating_duration_since(now) / 2;
-            let trail = crate::trail::facts(
+            let trail = context::trail_facts(
                 &config.state_dir,
                 &config.root,
                 &ids.session_id,
@@ -404,7 +397,7 @@ fn lifecycle(
     let left = if starting {
         let now = Instant::now();
         let until = now + deadline.saturating_duration_since(now) / 2;
-        crate::adopt::left_sessions(&config.state_dir, &config.root, &ids.session_id, until)
+        left_sessions(&config.state_dir, &config.root, &ids.session_id, until)
     } else {
         Vec::new()
     };
@@ -611,7 +604,7 @@ fn since_section(
     room: usize,
     note: &mut String,
 ) -> Option<String> {
-    let after_ms = match crate::since::away_after_ms() {
+    let after_ms = match context::away_after_ms() {
         Ok(after_ms) => after_ms,
         Err(message) => {
             note.push_str(&format!("; since-away section left out: {message}"));
@@ -642,19 +635,7 @@ fn since_section(
             return None;
         }
     };
-    if !since.ongoing {
-        return None;
-    }
-    let section = crate::since::section(&since, workspace_id, room.saturating_sub(2));
-    if section.is_none()
-        && crate::since::section(&since, workspace_id, crate::since::SECTION_BYTES).is_some()
-    {
-        note.push_str(&format!(
-            "; since-away section deferred: no room left in this reply; {}",
-            crate::since::full_command(workspace_id)
-        ));
-    }
-    section
+    context::away_section(&since, workspace_id, room, note)
 }
 
 /// The LangSpan host identity an event belongs to, and the parent's
@@ -783,16 +764,7 @@ fn turn_event(
     if Instant::now() >= deadline {
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
-    let session = Session {
-        config: &config,
-        deadline,
-        root: &config.root,
-        source,
-        parent: parent.as_deref(),
-        headless: headless_host(source),
-        unreachable: Default::default(),
-        reached: Default::default(),
-    };
+    let session = Session::new(&config, deadline, source, parent.as_deref(), false);
     // The prompt whose reply finished, which ends a between-step watcher
     // started for it (issue #214). A subagent's stop ends no prompt.
     let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);
@@ -1024,7 +996,7 @@ impl Session<'_> {
         if let Some(recent) = briefing.recent.as_mut() {
             let share = (Instant::now() + self.config.budget / 4).min(self.deadline);
             if let Err(reason) =
-                crate::recent::confirm_left(&self.config.state_dir, session_id, recent, share)
+                context::confirm_left(&self.config.state_dir, session_id, recent, share)
             {
                 briefing.recent = None;
                 note.push_str(&format!("; recent changes left out: {reason}"));

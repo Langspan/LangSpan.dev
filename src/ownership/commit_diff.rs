@@ -1,7 +1,7 @@
 //! Git diffs of a shared checkout, parsed into hunks, and partial patches built from them.
 
 use super::attribution::{Side, pieces};
-use crate::journal;
+use crate::regions::line_keys::line_key;
 use std::collections::BTreeSet;
 
 /// One hunk of a zero-context diff: the lines it removes and adds, by key.
@@ -132,7 +132,7 @@ pub fn parse_diff(bytes: &[u8]) -> Result<Vec<FileDiff>, String> {
         match line.chars().next() {
             Some(sign @ ('+' | '-')) => {
                 let content = &line[1..];
-                let key = journal::line_key(content.as_bytes());
+                let key = line_key(content.as_bytes());
                 if sign == '+' {
                     hunk.added.push(key);
                 } else {
@@ -143,7 +143,7 @@ pub fn parse_diff(bytes: &[u8]) -> Result<Vec<FileDiff>, String> {
             Some('\\') => {
                 // The line before has no terminator: its key is without it.
                 let (sign, content) = last.take().ok_or("a misplaced no-newline marker")?;
-                let key = journal::line_key(content.trim_end_matches('\n').as_bytes());
+                let key = line_key(content.trim_end_matches('\n').as_bytes());
                 let side = if sign == '+' {
                     &mut hunk.added
                 } else {

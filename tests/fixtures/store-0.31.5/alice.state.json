@@ -36,6 +36,36 @@
       "workspace_id": "app"
     }
   ],
+  "reported_writes": {
+    "claude-code.claude-1": [
+      {
+        "at_ms": 352460,
+        "path": "src/main.rs"
+      },
+      {
+        "at_ms": 352423,
+        "path": "src/upload.rs"
+      },
+      {
+        "at_ms": 352343,
+        "path": "GUIDE.md"
+      },
+      {
+        "at_ms": 352278,
+        "path": "NOTES.md"
+      }
+    ],
+    "codex.codex-1": [
+      {
+        "at_ms": 355798,
+        "path": "OUTAGE.md"
+      },
+      {
+        "at_ms": 352497,
+        "path": "src/upload.rs"
+      }
+    ]
+  },
   "state": {
     "activity": {
       "claude-code.claude-1": {
@@ -46,6 +76,7 @@
           "turn_bytes": 327,
           "turns": 11
         },
+        "edits_observed_unadmitted": 0,
         "ended": true,
         "generation": 1,
         "known": [
@@ -154,6 +185,7 @@
           "turn_bytes": 1479,
           "turns": 2
         },
+        "edits_observed_unadmitted": 0,
         "generation": 1,
         "known": [
           {

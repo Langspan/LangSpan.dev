@@ -20,6 +20,22 @@ use support::git;
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 
+fn wait_for_graph_daemon(state: &Path, child: &mut Child) {
+    let status = langspan::protocol::Request::new("read", langspan_core::Command::Status);
+    let deadline = Instant::now() + WAIT;
+    support::wait_for("the graph daemon to answer status", WAIT, || {
+        if let Some(exit) = child.try_wait().unwrap() {
+            panic!(
+                "graph daemon at {} exited during startup: {exit}",
+                state.display()
+            );
+        }
+        langspan::client::call_until(state, &status, deadline)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    });
+}
+
 struct World {
     base: PathBuf,
     daemon: Option<Child>,
@@ -108,11 +124,7 @@ impl World {
     }
     fn start_daemon(&mut self) {
         self.spawn_daemon();
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while self.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_for_graph_daemon(&self.base.join("state"), self.daemon.as_mut().unwrap());
         // Export, import and removal are owner grants; the owner allows them.
         support::owner_grants(&self.base.join("state"), true);
     }
@@ -3552,15 +3564,11 @@ impl Second {
         if let Some(files) = files_per_pass {
             daemon.env("LANGSPAN_TEST_INDEX_FILES_PER_PASS", files.to_string());
         }
-        let second = Self {
+        let mut second = Self {
             state,
             daemon: Some(daemon.spawn().unwrap()),
         };
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while second.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_for_graph_daemon(&second.state, second.daemon.as_mut().unwrap());
         let root = w.work();
         let (code, text, _) = second.cli(&[
             "workspace",
@@ -3707,11 +3715,12 @@ fn an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_par
 
 #[test]
 fn only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_from_disk() {
-    let w = World::new();
+    let mut w = World::new();
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
     let file = export(&w, "index.jsonl");
+    w.stop_daemon();
     // One line over the symbol bound, one malformed line.
     let text = fs::read_to_string(&file).unwrap();
     let mut over: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();

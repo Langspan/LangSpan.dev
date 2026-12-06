@@ -10,12 +10,13 @@
 
 use langspan_core::{Today, TodaySession};
 
-use crate::local_day;
+use crate::clock::days_from_civil;
+use crate::time;
 
 /// Lines the text shows at most, its last saying what was left out.
 pub const TEXT_LINES: usize = 40;
 /// The MCP result's size, the same cap as a hook briefing.
-pub const MCP_BYTES: usize = crate::briefing::BRIEFING_LIMIT;
+pub const MCP_BYTES: usize = crate::text::CONTEXT_BYTES;
 /// One line's size at most, so no single path can fill the result.
 const LINE_BYTES: usize = 240;
 
@@ -38,7 +39,7 @@ fn window_start_in(since: Option<&str>, now_ms: u64, tz: Option<&str>) -> Result
     match since {
         Some(text) => parse_rfc3339(text),
         None => {
-            let offset = local_day::offset_at(now_ms, tz).ok_or_else(|| {
+            let offset = time::offset_at(now_ms, tz).ok_or_else(|| {
                 "could not read the local time zone rules (check TZ and /etc/localtime); pass --since"
                     .to_owned()
             })?;
@@ -50,8 +51,8 @@ fn window_start_in(since: Option<&str>, now_ms: u64, tz: Option<&str>) -> Result
 /// The local midnight before `now_ms`, from the zone's rules for that date:
 /// `offset` (minutes east of UTC at `now_ms`) is not always midnight's.
 fn midnight_in(now_ms: u64, offset: i32, tz: Option<&str>) -> u64 {
-    local_day::with_offsets(tz, |offset_at| {
-        local_day::local_midnight_ms(now_ms, |at| {
+    time::with_offsets(tz, |offset_at| {
+        time::local_midnight_ms(now_ms, |at| {
             if at == now_ms {
                 Some(offset)
             } else {
@@ -68,27 +69,16 @@ pub fn shown(window: &langspan_core::TodayWindow) -> Since {
 }
 
 fn shown_in(window: &langspan_core::TodayWindow, tz: Option<&str>) -> Since {
-    let offset = local_day::offset_at(window.to_ms, tz);
+    let offset = time::offset_at(window.to_ms, tz);
     Since {
         from_ms: window.from_ms,
         offset_minutes: offset.unwrap_or(0),
         midnight: window.from_ms
             == match offset {
                 Some(offset) => midnight_in(window.to_ms, offset, tz),
-                None => local_day::local_midnight_ms(window.to_ms, |_| None),
+                None => time::local_midnight_ms(window.to_ms, |_| None),
             },
     }
-}
-
-/// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
-pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let month_index = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
 }
 
 /// An RFC 3339 time (`2026-11-25T09:00:00Z`, `2026-11-25T09:00:00.5+01:00`)
@@ -163,7 +153,8 @@ pub fn parse_rfc3339(text: &str) -> Result<u64, String> {
     let offset_minutes = match rest {
         "Z" | "z" => 0,
         _ if rest.len() == 6 && rest.as_bytes()[3] == b':' => {
-            local_day::parse_offset(&format!("{}{}", &rest[..3], &rest[4..])).ok_or_else(invalid)?
+            crate::clock::parse_offset(&format!("{}{}", &rest[..3], &rest[4..]))
+                .ok_or_else(invalid)?
         }
         _ => return Err(invalid()),
     };
@@ -329,7 +320,7 @@ pub fn lines(today: &Today, since: &Since, month: Option<&str>) -> Vec<String> {
         lines.push(format!(
             "Open: session {}{}; its intent stays set",
             limited.session_id,
-            crate::briefing::render::limited_text(Some(&limited.limited))
+            crate::text::limited::text(Some(&limited.limited))
         ));
     }
     if open.omitted > 0 {

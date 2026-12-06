@@ -218,6 +218,21 @@ fn host<'a>(report: &'a Report, host: &str) -> &'a langspan_core::ReportHost {
 }
 
 #[test]
+fn observed_unadmitted_requires_changed_paths() {
+    let session = "codex.writer";
+    let mut log = Log::ready(&[session]);
+    log.shell_wrote(session, "a.rs", START);
+    let Event::OperationObserved { observation } = &mut log.events.last_mut().unwrap().event else {
+        panic!()
+    };
+    observation.tool = "Edit".into();
+    observation.paths.clear();
+    let report = log.report_from(0, false);
+    let counts = serde_json::to_value(row(&report, session)).unwrap();
+    assert_eq!(counts["edits_observed_unadmitted"], 0);
+}
+
+#[test]
 fn a_codex_sessions_first_edit_of_an_existing_file_is_base_unknown() {
     let codex = "codex.bob";
     let mut log = Log::ready(&[codex]);

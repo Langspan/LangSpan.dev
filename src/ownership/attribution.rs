@@ -3,7 +3,9 @@
 use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, Piece, body_lines, old_first};
 use super::commit_mine::{git_bounded, splits_only_whole};
+use crate::ids::is_own;
 use crate::journal::{self, Entry};
+use crate::regions::line_keys::diff_lines;
 use langspan_core::FileState;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,15 +24,6 @@ pub enum Owner {
     Nobody,
     /// Not known: why.
     Unknown(&'static str),
-}
-
-/// This session or one of its subagents (a subagent's ID is its parent's
-/// followed by `.` and the agent's own).
-pub(crate) fn is_own(me: &str, session: &str) -> bool {
-    session == me
-        || session
-            .strip_prefix(me)
-            .is_some_and(|rest| rest.starts_with('.'))
 }
 
 fn hunk_claims<'a, 'b>(
@@ -710,7 +703,7 @@ fn committed_since(
             None => Vec::new(),
         };
         let after = journal::head_content(root, path, Some(commit), deadline)?;
-        let lines = journal::diff_lines(&before, &after)?;
+        let lines = diff_lines(&before, &after)?;
         found.extend(lines.added.into_iter().filter(|k| added.contains(k)));
         found.extend(lines.removed.into_iter().filter(|k| removed.contains(k)));
     }

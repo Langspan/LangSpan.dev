@@ -15,7 +15,9 @@
 
 use crate::hook::{self, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
-use crate::ids::{file_key, valid_host_id};
+#[cfg(test)]
+use crate::ids::valid_host_id;
+use crate::ids::{file_key, host_id};
 use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
@@ -80,22 +82,6 @@ impl HostEvent {
     }
 }
 
-/// A host identity inside the hook ID grammar. Cursor does not document the
-/// format of its IDs, so one outside the grammar is replaced by a digest
-/// rather than dropped; distinct IDs keep distinct digests.
-pub fn host_id(id: &str) -> Option<String> {
-    if valid_host_id(id) {
-        return Some(id.to_owned());
-    }
-    if id.is_empty() || id.len() > 4096 {
-        return None;
-    }
-    Some(format!(
-        "h{}",
-        &crate::sha256::hex(&crate::sha256::digest(id.as_bytes()))[..32]
-    ))
-}
-
 pub fn run(input: impl Read, config: &Config) -> Reply {
     let Some(deadline) = Instant::now().checked_add(config.budget) else {
         return Reply::none("unknown", "invalid hook deadline");
@@ -137,7 +123,7 @@ fn own(
         event.directory(),
         target,
         (host_session, parent),
-        deadline,
+        crate::hook_workspace::HookDeadline::new(deadline, event.hook_event_name == "preToolUse"),
     )
 }
 

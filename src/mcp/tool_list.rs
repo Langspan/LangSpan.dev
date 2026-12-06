@@ -1,6 +1,6 @@
 //! Which tools the server lists, and whether the host's hooks report.
 
-use super::{HOOKED_HOSTS, TOOL_NAMES};
+use crate::tool_names::{HOOKED_HOSTS, TOOL_NAMES};
 
 /// The tools `--tools hooked` leaves out of the list while the host's hooks
 /// report: the hooks call them for the agent (roadmap I11, ADR 0018). Each

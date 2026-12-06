@@ -107,6 +107,7 @@ export const ERROR_CODES = [
   "not_holder",
   "not_queued",
   "not_sender",
+  "not_swarm_lead",
   "not_swarm_member",
   "old_root_exists",
   "old_root_missing",
