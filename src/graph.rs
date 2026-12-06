@@ -68,6 +68,7 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 mod compact;
 mod head;
+pub mod index_file;
 mod query;
 mod write;
 

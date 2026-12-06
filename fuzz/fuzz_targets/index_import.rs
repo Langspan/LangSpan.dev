@@ -2,7 +2,8 @@
 //! import` reads a file someone else wrote: the header, then file records.
 #![no_main]
 
-use langspan::index_file::{Line, MAX_LINE_BYTES, Seen, parse_header, parse_record, read_line};
+use langspan::graph::index_file::{MAX_LINE_BYTES, Seen, parse_header, parse_record};
+use langspan::text::{BoundedLine, read_bounded_line};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -12,14 +13,14 @@ fuzz_target!(|data: &[u8]| {
     let mut first = true;
     // Records are parsed whatever the header says, so a schema change in
     // the main crate doesn't stop this target reaching them.
-    while let Ok(read) = read_line(&mut input, &mut line, MAX_LINE_BYTES) {
+    while let Ok(read) = read_bounded_line(&mut input, &mut line, MAX_LINE_BYTES) {
         match read {
-            Line::End => break,
-            Line::TooLong => {}
-            Line::Read if first => {
+            BoundedLine::End => break,
+            BoundedLine::TooLong => {}
+            BoundedLine::Read if first => {
                 let _ = parse_header(&line, 4);
             }
-            Line::Read => {
+            BoundedLine::Read => {
                 if let Ok(record) = parse_record(&line) {
                     seen.first(&record.path);
                 }

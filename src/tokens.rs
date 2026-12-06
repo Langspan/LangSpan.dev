@@ -15,7 +15,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::index_file::{Line as RawLine, read_line};
+use crate::text::{BoundedLine, read_bounded_line};
 pub(crate) use crate::usage::Usage;
 use crate::{Error, git, time::Zone, today};
 
@@ -104,10 +104,10 @@ impl Tally {
     fn read_from(&mut self, mut reader: impl BufRead) -> io::Result<()> {
         let mut buf = Vec::new();
         loop {
-            match read_line(&mut reader, &mut buf, LINE_LIMIT)? {
-                RawLine::End => return Ok(()),
-                RawLine::TooLong => self.add(None),
-                RawLine::Read => self.add(Some(&buf)),
+            match read_bounded_line(&mut reader, &mut buf, LINE_LIMIT)? {
+                BoundedLine::End => return Ok(()),
+                BoundedLine::TooLong => self.add(None),
+                BoundedLine::Read => self.add(Some(&buf)),
             }
         }
     }

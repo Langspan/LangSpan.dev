@@ -71,7 +71,10 @@ RESTRICTED_APIS = {
         "src/store.rs": "Owns the SQLite store and its single write path.",
         "src/store/": "Implements the store.",
         "src/graph.rs": "Owns the SQLite source index.",
-        "src/graph/": "Implements the source index.",
+        "src/graph/compact.rs": "Compacts the source index.",
+        "src/graph/head.rs": "Indexes the Git head.",
+        "src/graph/query.rs": "Queries the source index.",
+        "src/graph/write.rs": "Reads and writes source index rows.",
         "src/hook/hermes/state.rs": "Reads the Hermes host's database.",
     }),
     "sleep": ("wait on an observed event or a caller-owned deadline, "
@@ -586,6 +589,8 @@ class Workspace:
         la, lb = self.layer(na), self.layer(nb)
         if component[a] == component[b]:
             return "cycle"
+        if a == "graph::index_file" and lb == "infrastructure":
+            return "index format boundary (keep storage and adapter calls in the caller)"
         if a == "hook" and nb in {"adopt", "commit", "formatter", "journal", "lines", "ownership"} and b != "ownership::worktree":
             return "ownership boundary (use ownership::worktree)"
         if a == "hook" and nb in {"briefing", "recent", "since", "trail"} and b != "briefing::context":

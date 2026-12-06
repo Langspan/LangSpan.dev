@@ -35,7 +35,7 @@ namespace	client	infrastructure
 namespace	autostart	infrastructure
 namespace	store	infrastructure
 namespace	graph	infrastructure
-namespace	index_file	infrastructure
+role	graph::index_file	feature
 namespace	shell	infrastructure
 namespace	tmux	infrastructure
 namespace	install	infrastructure
@@ -59,7 +59,6 @@ allow	shell	process
 allow	tmux	process
 allow	store	observer
 allow	graph	git
-allow	graph	index_file
 allow	graph	observer
 allow	install	fs::settings_file
 allow	guidance	fs::settings_file

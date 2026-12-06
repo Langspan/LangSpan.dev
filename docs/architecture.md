@@ -86,6 +86,9 @@ its old path as a re-export in the compatibility block at the end of
 | | `mcp` | the MCP adapter |
 | | `cli` | the CLI, `demo`, `skill` |
 
+The graph export format lives in `graph::index_file`. Graph imports and token
+transcripts both use the bounded line reader in `text`.
+
 `user_install::detect` reads user MCP registrations and project hook
 registrations from `install`. The host catalog owns directory overrides and
 the removed-host diagnostic. Both startup paths get the daemon log location
@@ -224,7 +227,7 @@ report and hook work in #1294 also keeps those moves out of the time slice.
 | `src/hook_workspace.rs` | `src/hook/hook_workspace.rs` | implementation | `src/between_steps.rs:27` |
 | `src/hosts.rs` | Keep | implementation | `src/autostart.rs:95` |
 | `src/ids.rs` | Keep | implementation | `src/hook.rs:51` |
-| `src/index_file.rs` | `src/graph/index_file.rs` | implementation | `src/tokens.rs:18` |
+| `src/index_file.rs` | Moved to [`src/graph/index_file.rs`](../src/graph/index_file.rs) | implementation | `src/tokens.rs:18` |
 | `src/install.rs` | Keep | implementation | `src/task_skills.rs:12` |
 | `src/integrate.rs` | `src/checks/integrate.rs` | implementation | `src/rewrite.rs:11` |
 | `src/issue_areas.rs` | `src/ownership/issue_areas.rs` | implementation | `src/dispatch.rs:722` |

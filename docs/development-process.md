@@ -53,8 +53,8 @@ Limit open work so that each pull request merges quickly:
   - `briefing`: `src/briefing.rs` and `src/briefing/`;
   - `install`: `src/install.rs`, `src/install/` and `src/user_install.rs`;
   - `cli`, its argument list and flags table: `src/main.rs` and `src/cli/`;
-  - `graph`, the source graph: `src/graph.rs`, `src/graph/`,
-    `src/index_file.rs` and `crates/langspan-graph`.
+  - `graph`, the source graph: `src/graph.rs`, `src/graph/`
+    and `crates/langspan-graph`.
 - Give at least one of the 5 slots to bugs, review follow-ups or flaky
   tests. This slot is the debt slot.
 - Aim to merge each pull request within an hour of opening it. If a pull

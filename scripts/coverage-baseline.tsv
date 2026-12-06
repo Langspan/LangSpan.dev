@@ -77,6 +77,7 @@ src/fs/settings_file.rs	94.9
 src/git.rs	95.0
 src/graph.rs	96.9
 src/graph/head.rs	92.8
+src/graph/index_file.rs	98.8
 src/graph/query.rs	94.2
 src/graph/write.rs	95.2
 src/guidance.rs	85.7
@@ -94,7 +95,6 @@ src/hook/rename_hold.rs	92.8
 src/hook/shell_hooks.rs	91.7
 src/hook/tool_call.rs	97.2
 src/hook/workspace.rs	90.9
-src/index_file.rs	98.8
 src/install.rs	97.9
 src/install/plan.rs	98.7
 src/install/settings.rs	94.9
@@ -135,6 +135,7 @@ src/store/reads.rs	95.4
 src/store/retention.rs	89.5
 src/store/scan.rs	96.3
 src/test_output.rs	98.3
+src/text/bounded_line.rs	98.8
 src/text/redact.rs	99.2
 src/time/zone.rs	94.5
 src/today.rs	86.8

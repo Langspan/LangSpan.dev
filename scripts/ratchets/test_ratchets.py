@@ -818,6 +818,12 @@ class Namespaces(unittest.TestCase):
     def test_client_cannot_import_settings_files(self):
         self.assert_repository_edge_rejected("client", "fs::settings_file")
 
+    def test_index_format_cannot_import_index_storage_or_other_adapters(self):
+        self.assert_repository_edge_rejected("graph::index_file", "graph", "git", "ownership")
+
+    def test_tokens_cannot_import_the_index_format(self):
+        self.assert_repository_edge_rejected("tokens", "graph::index_file")
+
     def test_same_layer_access_to_a_feature_can_be_granted_separately(self):
         self.namespaces("namespace a infrastructure", "namespace b infrastructure",
                         "namespace c infrastructure", "role b::settings feature",
@@ -1038,6 +1044,15 @@ class RestrictedApis(unittest.TestCase):
                             ('rusqlite::Connection::open(path)', "src/hook/hermes/state.rs")]:
             with self.subTest(call=call):
                 self.check_api("sql", call, owner, "crate::store", hard_ban=True)
+
+    def test_the_index_format_cannot_open_a_database(self):
+        ws = Workspace(self)
+        path = "src/graph/index_file.rs"
+        ws.write("src/graph.rs", "mod index_file;\n")
+        ws.write(path, "fn open() { rusqlite::Connection::open(path); }\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn(f"{path}:1: direct sql outside its owner", failures[0])
 
     def test_sleep(self):
         for call in ["std::thread::sleep(delay)", "tokio::time::sleep(delay).await"]:

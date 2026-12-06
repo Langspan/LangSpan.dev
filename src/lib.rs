@@ -53,7 +53,6 @@ use client::setup_connection;
 
 // graph
 pub mod graph;
-pub mod index_file;
 
 // shell
 pub mod shell;
