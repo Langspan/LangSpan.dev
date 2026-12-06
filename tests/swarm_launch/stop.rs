@@ -207,3 +207,74 @@ fn stop_never_signals_a_pane_whose_tag_is_only_inherited() {
     assert_eq!(group(run.members[2].pid), None);
     f.tmux_text(&["kill-pane", "-t", &forged.pane_id]);
 }
+
+#[test]
+fn member_dead_at_second_inspection_is_closed() {
+    stop_during_inspection("dead");
+}
+
+#[test]
+fn member_gone_at_second_inspection_is_finished() {
+    stop_during_inspection("gone");
+}
+
+#[test]
+fn control_gone_after_tag_check_is_finished() {
+    stop_during_inspection("control");
+}
+
+fn stop_during_inspection(change: &str) {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let run = f.start(&[], &f.env()).unwrap();
+    super::add::joined(&f, 1);
+    let pane = if change == "control" {
+        &run.control_pane
+    } else {
+        &run.members[0].pane_id
+    };
+    let wrapper = f.base.join("bin/tmux");
+    fs::write(&wrapper, format!(r#"#!/bin/sh
+set -eu
+tmux='{base}/tools/tmux'
+pane='{pane}'
+for last do :; done
+case " $* " in
+  *" -t $pane "*) if [ "$last" = '#{{pane_id}} #{{pane_dead}} #{{pane_pid}}' ] && [ ! -f '{base}/changed' ]; then
+    if [ '{change}' != control ] && [ ! -f '{base}/seen' ]; then
+      touch '{base}/seen'
+    else
+      if [ '{change}' = dead ]; then
+        "$tmux" -L '{socket}' send-keys -t "$pane" exit Enter
+        while [ "$("$tmux" -L '{socket}' display-message -pt "$pane" '#{{pane_dead}}')" != 1 ]; do sleep 0.01; done
+      else
+        "$tmux" -L '{socket}' kill-pane -t "$pane"
+      fi
+      touch '{base}/changed'
+    fi
+  fi ;;
+esac
+exec "$tmux" "$@"
+"#, base=f.base.display(), socket=f.socket())).unwrap();
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let stopped = stop(&f, &run.swarm_id);
+    assert!(f.base.join("changed").exists(), "{stopped:?}");
+    assert!(
+        stopped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    let report: Value = serde_json::from_slice(&stopped.stdout).unwrap();
+    assert!(
+        !report["left"]
+            .as_array()
+            .unwrap()
+            .contains(&Value::from(pane.clone())),
+        "{change} pane listed in left: {}",
+        report["left"]
+    );
+    assert!(!f.pane_exists(pane));
+}
