@@ -108,6 +108,11 @@ confirm recent changes, collect trail facts and render what changed while a
 session was away. The hook interprets the host event and delivers the reply.
 Its dependencies on both capabilities go through these operations.
 
+`clock` owns both directions of civil-date conversion. `zone` uses that
+calendar to interpret offset transitions, and `local_day` reads those offsets
+to find midnight. Reports call the time utilities. Briefings, reports and
+today share a byte budget and stopped-session wording from `text`.
+
 `text::source_tokens` classifies paths and splits source bytes into per-line or
 flat tokens for ownership and the graph index using only the standard library.
 `text::signature::arity` takes a language and signature and returns optional

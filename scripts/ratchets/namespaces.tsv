@@ -25,6 +25,8 @@ namespace	breaks	utility
 namespace	hosts	utility
 allow	breaks	regions
 allow	breaks	text
+allow	local_day	zone
+allow	zone	clock
 allow	regions	ids
 
 # infrastructure
