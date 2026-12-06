@@ -46,6 +46,7 @@ use crate::briefing::preview::fits_whole;
 use crate::briefing::preview::shows_all_inflight;
 use crate::briefing::render;
 use crate::file_state::{file_content, file_state, version_of};
+pub(crate) use crate::hook_workspace::{resolve_workspace, user_hook_root};
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
 use crate::hosts::vendor::Vendor;
