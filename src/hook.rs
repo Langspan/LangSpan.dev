@@ -8,7 +8,7 @@ use langspan_core::{Command, Conflict, ErrorCode, Outcome, ToolResult};
 use serde_json::{Value, json};
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 mod admit;
@@ -46,7 +46,6 @@ use crate::briefing::preview::fits_whole;
 use crate::briefing::preview::shows_all_inflight;
 use crate::briefing::render;
 use crate::file_state::{file_content, file_state, version_of};
-pub(crate) use crate::hook_workspace::resolve_workspace;
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
 use crate::hosts::vendor::Vendor;

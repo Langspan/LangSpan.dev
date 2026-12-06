@@ -1,4 +1,5 @@
 use super::*;
+use crate::hook_workspace::resolve_workspace;
 
 /// The workspace key of an existing path a tool looked at, if it is one.
 pub(super) fn looked_key(root: &Path, cwd: Option<&str>, path: &str) -> Option<String> {

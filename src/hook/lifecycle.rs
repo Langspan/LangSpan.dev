@@ -1,4 +1,5 @@
 use super::*;
+use crate::hook_workspace::resolve_workspace;
 
 /// The context the hooks may add to a typical session per turn, on average
 /// over its turns (issue #222): about 64 tokens. `langspan status` reports

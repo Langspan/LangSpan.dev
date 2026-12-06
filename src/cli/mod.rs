@@ -68,7 +68,7 @@ pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
         .and_then(|git| git.common_dir.parent());
     let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
     let resolve = |config: Config| {
-        hook::resolve_workspace(&config, Some(cwd_text), deadline)
+        crate::hook_workspace::resolve_workspace(&config, Some(cwd_text), deadline)
             .map_err(|reply| crate::Error::from(reply.detail))
     };
     let project = |vendor: Vendor| {

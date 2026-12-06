@@ -1,7 +1,7 @@
 use super::*;
 pub use crate::install::install_at;
 
-use crate::hook_workspace::resolve_user_workspace;
+use crate::hook_workspace::{resolve_user_workspace, resolve_workspace};
 
 /// Returns the base host session if `host_session` is derived (`<base>.w<8 hex>`).
 fn derived_from(host_session: &str) -> Option<&str> {
