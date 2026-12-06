@@ -787,6 +787,29 @@ class Namespaces(unittest.TestCase):
                     self.assertIn(f"module {reader.split('/')[0]} now depends on {node}, a new ", failures[0])
                     self.ws.write(path, "")
 
+    def assert_repository_edge_rejected(self, reader, target):
+        from pathlib import Path
+
+        policy = Path(HERE)
+        self.ws.write(ratchets.NAMESPACES, (policy / "namespaces.tsv").read_text())
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        source = f"src/{reader}.rs"
+        baseline = policy / "baseline" / (source + ".tsv")
+        if baseline.exists():
+            self.ws.write(ratchets._baseline_path(self.ws.root, source), baseline.read_text())
+        self.assertEqual(self.failures(), [])
+        self.ws.write(source, f"use crate::{target};\n")
+        failures = self.failures()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn(f"module {reader} now depends on {target}", failures[0])
+
+    def test_zone_cannot_take_its_calendar_from_today(self):
+        self.assert_repository_edge_rejected("zone", "today")
+
     def test_hook_calls_a_capability_operation_without_access_to_its_internals(self):
         self.namespaces("namespace\ta\t-", "namespace\tb\t-", "namespace\thook\tapplication",
                         "namespace\townership\tapplication", "role\townership::worktree\tfeature",
