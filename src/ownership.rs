@@ -15,6 +15,7 @@ pub(crate) mod status_mine;
 pub(crate) use shell_credit::{Candidate, reformat_authors};
 mod trail;
 pub(crate) mod uncommitted;
+pub(crate) mod worktree;
 #[cfg(test)]
 pub(crate) use trail::ranges;
 pub(crate) use trail::trail_facts;

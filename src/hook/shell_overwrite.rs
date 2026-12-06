@@ -13,88 +13,14 @@
 //! cannot say which sessions are live gives no notice.
 
 use super::{Reply, add_alert, deny::written_text};
-use crate::{commit::is_live, hook::Config, ids::is_own, shell::Snapshot, text::truncate};
-use langspan_core::{LINE_HORIZON_MS, MAX_WRITTEN, WrittenLines};
-use std::{collections::BTreeSet, time::Instant};
+use crate::text::truncate;
+use langspan_core::{LINE_HORIZON_MS, WrittenLines};
+use std::collections::BTreeSet;
 
 /// The notice's opening words.
 pub(crate) const OVERWROTE: &str = "LangSpan replaced lines.";
 /// The whole notice, at most.
 pub(crate) const NOTICE_LIMIT: usize = 1_200;
-
-/// Of `paths`, which `session_id`'s command changed from the versions in
-/// `before`, the lines it removed or replaced that another live session
-/// wrote within `LINE_HORIZON_MS`, newest writer first.
-pub(super) fn replaced_lines(
-    config: &Config,
-    session_id: &str,
-    before: &Snapshot,
-    paths: &[String],
-    deadline: Instant,
-) -> Result<Vec<WrittenLines>, crate::Error> {
-    let entries = crate::journal::entries_for(&config.state_dir, &config.root, paths);
-    let now_ms = crate::shell::now_ms();
-    let mut found = Vec::new();
-    for path in paths {
-        if Instant::now() >= deadline {
-            break;
-        }
-        if !entries
-            .iter()
-            .any(|entry| &entry.path == path && !is_own(session_id, &entry.session_id))
-        {
-            continue;
-        }
-        let Some(base) =
-            crate::journal::shell_before(&config.state_dir, &config.root, before, path, deadline)
-        else {
-            continue;
-        };
-        let Some(now) = crate::journal::read_file(&config.root, path) else {
-            continue;
-        };
-        let now = now.unwrap_or_default();
-        let (Ok(old), Ok(new)) = (std::str::from_utf8(&base), std::str::from_utf8(&now)) else {
-            continue;
-        };
-        let Some(changes) = crate::regions::line_diff::compared(old, new) else {
-            continue;
-        };
-        let ranges = crate::lines::changed_ranges(&changes);
-        found.extend(
-            crate::ownership::overwritten(&entries, session_id, path, &base, Some(&ranges), now_ms)
-                .into_iter()
-                .filter(|written| !is_own(session_id, &written.session_id)),
-        );
-    }
-    if found.is_empty() {
-        return Ok(found);
-    }
-    let live = crate::commit::live_sessions(config, deadline).map_err(crate::Error::from)?;
-    found.retain(|written| is_live(&live, &written.session_id));
-    found.sort_by_key(|written| written.age_ms);
-    found.truncate(MAX_WRITTEN);
-    Ok(found)
-}
-
-/// `replaced_lines` for the files a shell run `changed`, less those in
-/// `skipped` (another session's own edit while it ran, a file it only
-/// reformatted).
-pub(super) fn replaced_in(
-    config: &Config,
-    session_id: &str,
-    before: &Snapshot,
-    changed: &[String],
-    skipped: [&[String]; 2],
-    deadline: Instant,
-) -> Result<Vec<WrittenLines>, crate::Error> {
-    let paths: Vec<String> = changed
-        .iter()
-        .filter(|path| !skipped.iter().any(|skip| skip.contains(path)))
-        .cloned()
-        .collect();
-    replaced_lines(config, session_id, before, &paths, deadline)
-}
 
 /// `reply` with the notice for `replaced` in the model's context, when the
 /// host's post-tool reply takes context (`context`), and a note of it in
@@ -142,7 +68,7 @@ pub(super) fn notice(found: &[WrittenLines]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use langspan_core::LineRange;
+    use langspan_core::{LineRange, MAX_WRITTEN};
 
     fn written(path: &str, session: &str, start_line: u32, end_line: u32) -> WrittenLines {
         WrittenLines {

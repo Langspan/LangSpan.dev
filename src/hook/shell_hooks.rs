@@ -514,7 +514,7 @@ impl Session<'_> {
                                 // Now this session's, so this command's change.
                                 noted.extend(reformats.whole.iter().cloned());
                                 partial = reformats.partial;
-                                replaced = Some(super::shell_overwrite::replaced_in(
+                                replaced = Some(crate::ownership::worktree::replaced_in(
                                     self.config,
                                     &ids.session_id,
                                     before,

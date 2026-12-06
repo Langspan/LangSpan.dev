@@ -16,14 +16,13 @@
 //! coordinator keeps those nobody adopted, and the briefing suggests
 //! `langspan adopt` once.
 
-use crate::{ownership::uncommitted, protocol::Request};
-use langspan_core::{AdoptReason, Command, MAX_LEFT, Outcome};
+use crate::{
+    ownership::{uncommitted, worktree::left_sessions},
+    protocol::Request,
+};
+use langspan_core::{AdoptReason, Command, Outcome};
 use serde::Serialize;
 use std::{path::Path, time::Instant};
-
-/// Distinct files whose uncommitted change `left_sessions` reads, at most:
-/// two bounded Git reads each.
-const LEFT_PATHS: usize = 32;
 
 /// What `langspan adopt` did.
 #[derive(Debug, Clone, Serialize)]
@@ -184,18 +183,4 @@ fn adopt_if(
         paths,
         live,
     }))
-}
-
-/// The sessions other than `me` whose journaled lines are still among the
-/// uncommitted changes of the checkout at `root`, at most `MAX_LEFT`. The
-/// coordinator decides which of them have ended. Bounded by `LEFT_PATHS`
-/// files read and by `deadline`; a file that cannot be read in time counts
-/// as still changed.
-pub(crate) fn left_sessions(
-    state_dir: &Path,
-    root: &Path,
-    me: &str,
-    deadline: Instant,
-) -> Vec<String> {
-    uncommitted::sessions_with_changes(state_dir, root, me, deadline, MAX_LEFT, LEFT_PATHS)
 }

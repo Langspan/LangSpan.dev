@@ -45,13 +45,14 @@ use crate::briefing::preview::fits_whole;
 #[cfg(test)]
 use crate::briefing::preview::shows_all_inflight;
 use crate::briefing::render;
-use crate::file_state::{file_content, file_state, version_of};
+use crate::file_state::{file_content, file_state};
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
 use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, prompt_event_id, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
 pub use crate::input::read_stdin_until;
+use crate::ownership::worktree::located_files;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
 pub(crate) use admit::*;

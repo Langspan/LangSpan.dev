@@ -1,5 +1,6 @@
 use super::*;
 use crate::hook_workspace::resolve_workspace;
+use crate::ownership::worktree::left_sessions;
 
 /// The context the hooks may add to a typical session per turn, on average
 /// over its turns (issue #222): about 64 tokens. `langspan status` reports
@@ -405,7 +406,7 @@ fn lifecycle(
     let left = if starting {
         let now = Instant::now();
         let until = now + deadline.saturating_duration_since(now) / 2;
-        crate::adopt::left_sessions(&config.state_dir, &config.root, &ids.session_id, until)
+        left_sessions(&config.state_dir, &config.root, &ids.session_id, until)
     } else {
         Vec::new()
     };
