@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.53.0](https://github.com/Langspan/LangSpan.dev/compare/v0.52.0...v0.53.0) (2026-12-06)
+
+
+### Features
+
+* **dispatch:** park repeated failures on matching inputs ([cd07e26](https://github.com/Langspan/LangSpan.dev/commit/cd07e26a2a954307a7595fa4a20e91e55c0d6733)), closes [#1231](https://github.com/Langspan/LangSpan.dev/issues/1231)
+* **ratchets:** allow same-layer access to a specific role ([f23c673](https://github.com/Langspan/LangSpan.dev/commit/f23c67328997c3e1e9a6e81124d96a536403c2e5))
+* **report:** count edits observed without admission ([27080f1](https://github.com/Langspan/LangSpan.dev/commit/27080f10531ba3e8b3f80558e2a2ead4f79c0ce4))
+* **swarm:** add members to a running swarm ([27597ce](https://github.com/Langspan/LangSpan.dev/commit/27597cea556f65760b20723ab855830b51fb36ed)), closes [#1151](https://github.com/Langspan/LangSpan.dev/issues/1151)
+
+
+### Bug fixes
+
+* allow literal prose in push routing ([b1e2c96](https://github.com/Langspan/LangSpan.dev/commit/b1e2c9605207aab89e0993d1e4801c63dd77e754)), closes [#1316](https://github.com/Langspan/LangSpan.dev/issues/1316)
+* **bench:** require confirmed admission before stand-in edits ([a67dcc9](https://github.com/Langspan/LangSpan.dev/commit/a67dcc98eee1141cdc2cd82098e8bb470a138151)), closes [#1292](https://github.com/Langspan/LangSpan.dev/issues/1292)
+* bound daemon readiness in the graph import test ([6380857](https://github.com/Langspan/LangSpan.dev/commit/63808571210566510681a966e140c8db6d822d65)), closes [#1287](https://github.com/Langspan/LangSpan.dev/issues/1287)
+* **dispatch:** park deterministic failures after transient reports ([08e93be](https://github.com/Langspan/LangSpan.dev/commit/08e93beeb8829e48eb51250cfc12a97ec34868f1)), closes [#1231](https://github.com/Langspan/LangSpan.dev/issues/1231)
+* **hook:** reserve time to publish the shell edit mark ([e048594](https://github.com/Langspan/LangSpan.dev/commit/e0485944ada81cb008737aef2b637a70214c16e7))
+* **hook:** retry transient pre-tool refusals within the original deadline ([c53d8c6](https://github.com/Langspan/LangSpan.dev/commit/c53d8c635c2846f26931e11e06b17b7c68d91ddd))
+* **hook:** skip backoff when another attempt cannot start ([7b03320](https://github.com/Langspan/LangSpan.dev/commit/7b03320dcfc78c8a8c18b814bb336166395366e5))
+* **landing:** accept a verified repair of a followed push ([a43abcd](https://github.com/Langspan/LangSpan.dev/commit/a43abcdb2e328c8ac18c382508a0311fe7a0b7d3))
+* **landing:** dispatch promotion when a push is confirmed ([178b15d](https://github.com/Langspan/LangSpan.dev/commit/178b15d3bc2ef993e647934b72c5137f7d1fe227))
+* **landing:** mark a synchronised follower receipt terminal ([316a811](https://github.com/Langspan/LangSpan.dev/commit/316a811cd4bf23393f8cfbce31999696cd720de1))
+* refuse push text executed through shell input and builtins ([53b63d9](https://github.com/Langspan/LangSpan.dev/commit/53b63d91596cdceccb21272b86ce183f9891d674)), closes [#1316](https://github.com/Langspan/LangSpan.dev/issues/1316)
+* **remote:** publish completed writes across registered worktrees ([b4debad](https://github.com/Langspan/LangSpan.dev/commit/b4debadb201ebe8ebe05b9198e7e804007c08e46)), closes [#1308](https://github.com/Langspan/LangSpan.dev/issues/1308)
+* **replay:** record known unadmitted edit counts in snapshots ([e48f637](https://github.com/Langspan/LangSpan.dev/commit/e48f637a0f36751c4e0be16953c663fa42249b86))
+* **skill:** restore the shipped instructions for agents ([e4df307](https://github.com/Langspan/LangSpan.dev/commit/e4df30775e21fd5b57396f9fe6fe0a107275fdc5))
+* **test:** isolate land gate checkouts per fixture ([3fba913](https://github.com/Langspan/LangSpan.dev/commit/3fba9137b553680f479911a3563c9a45ca40a156)), closes [#1293](https://github.com/Langspan/LangSpan.dev/issues/1293)
+* **test:** skip occupied land gate fixture directories ([dbe0eea](https://github.com/Langspan/LangSpan.dev/commit/dbe0eead77ae0ea0738d0fb62e99cb9fa57fad8a))
+* **test:** wait for the recovery owner before fixture cleanup ([f6a5f98](https://github.com/Langspan/LangSpan.dev/commit/f6a5f980db735cb0dfdb0cd007e8a1d71faec14b)), closes [#1293](https://github.com/Langspan/LangSpan.dev/issues/1293)
+
+
+### Reverts
+
+* restore the shipped agent skill ([4285bf2](https://github.com/Langspan/LangSpan.dev/commit/4285bf2d0041c73b0c3d974228939936473efd91))
+
 ## [0.52.0](https://github.com/Langspan/LangSpan.dev/compare/v0.51.0...v0.52.0) (2026-12-06)
 
 
