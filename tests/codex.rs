@@ -26,6 +26,7 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const CODEX_SESSION: &str = "00000000-0000-4000-8000-000000000001";
 const CLAUDE_SESSION: &str = "00000000-0000-4000-8000-000000000002";
+const HOOK_BUDGET_MS: u64 = 4000;
 
 struct Fixture {
     base: PathBuf,
@@ -116,7 +117,7 @@ impl Fixture {
             .args(["--ttl-ms", &ttl.to_string()])
             // The largest budget the hook allows: the default 1.5 s runs
             // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
+            .args(["--budget-ms", &HOOK_BUDGET_MS.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -322,12 +323,10 @@ fn a_late_codex_post_cannot_complete_another_current_operation() {
     let mut f = Fixture::new();
     f.start();
     let pre = f.codex("PreToolUse", "slow", &patch("a.txt"));
-    assert_eq!(
-        f.hook_at("codex", &pre, &f.root(), 100).0["coverage"],
-        "admitted"
-    );
+    let (admission, _) = f.hook_at("codex", &pre, &f.root(), HOOK_BUDGET_MS);
+    assert_eq!(admission["coverage"], "admitted", "{admission}");
     support::wait_until(
-        "the 100 ms Codex admission to expire",
+        "the Codex admission to expire",
         Duration::from_secs(10),
         || {
             f.events()
