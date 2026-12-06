@@ -10,12 +10,13 @@
 
 use langspan_core::{Today, TodaySession};
 
+use crate::clock::days_from_civil;
 use crate::local_day;
 
 /// Lines the text shows at most, its last saying what was left out.
 pub const TEXT_LINES: usize = 40;
 /// The MCP result's size, the same cap as a hook briefing.
-pub const MCP_BYTES: usize = crate::briefing::BRIEFING_LIMIT;
+pub const MCP_BYTES: usize = crate::text::CONTEXT_BYTES;
 /// One line's size at most, so no single path can fill the result.
 const LINE_BYTES: usize = 240;
 
@@ -79,8 +80,6 @@ fn shown_in(window: &langspan_core::TodayWindow, tz: Option<&str>) -> Since {
             },
     }
 }
-
-pub use crate::clock::days_from_civil;
 
 /// An RFC 3339 time (`2026-11-25T09:00:00Z`, `2026-11-25T09:00:00.5+01:00`)
 /// as Unix milliseconds. A time before 1970 is 0: it starts before every
@@ -154,7 +153,8 @@ pub fn parse_rfc3339(text: &str) -> Result<u64, String> {
     let offset_minutes = match rest {
         "Z" | "z" => 0,
         _ if rest.len() == 6 && rest.as_bytes()[3] == b':' => {
-            local_day::parse_offset(&format!("{}{}", &rest[..3], &rest[4..])).ok_or_else(invalid)?
+            crate::clock::parse_offset(&format!("{}{}", &rest[..3], &rest[4..]))
+                .ok_or_else(invalid)?
         }
         _ => return Err(invalid()),
     };
@@ -320,7 +320,7 @@ pub fn lines(today: &Today, since: &Since, month: Option<&str>) -> Vec<String> {
         lines.push(format!(
             "Open: session {}{}; its intent stays set",
             limited.session_id,
-            crate::briefing::render::limited_text(Some(&limited.limited))
+            crate::text::limited::text(Some(&limited.limited))
         ));
     }
     if open.omitted > 0 {

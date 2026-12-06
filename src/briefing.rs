@@ -13,5 +13,3 @@ pub mod since;
 pub(crate) mod trail;
 mod typed;
 pub(crate) mod worktree;
-
-pub use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;

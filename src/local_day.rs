@@ -88,21 +88,6 @@ pub(crate) fn with_offsets<T>(
     run(&mut |at| zone.as_ref().map(|zone| zone.offset_minutes(at)))
 }
 
-/// `+HHMM` or `-HHMM` as minutes east of UTC.
-pub(crate) fn parse_offset(text: &str) -> Option<i32> {
-    let (sign, digits) = match text.as_bytes().first()? {
-        b'+' => (1, &text[1..]),
-        b'-' => (-1, &text[1..]),
-        _ => return None,
-    };
-    if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let hours: i32 = digits[..2].parse().ok()?;
-    let minutes: i32 = digits[2..].parse().ok()?;
-    (hours <= 23 && minutes <= 59).then_some(sign * (hours * 60 + minutes))
-}
-
 fn minutes_ms(offset_minutes: i32) -> i64 {
     i64::from(offset_minutes) * 60_000
 }
@@ -242,15 +227,5 @@ mod tests {
             with_offsets(Some("No/Such_Zone"), |offset_at| offset_at(MARCH_8)),
             None
         );
-    }
-
-    #[test]
-    fn offsets_parse() {
-        assert_eq!(parse_offset("+0100"), Some(60));
-        assert_eq!(parse_offset("-0530"), Some(-330));
-        assert_eq!(parse_offset("+0000"), Some(0));
-        for bad in ["", "0100", "+01", "+01000", "+2460", "+0160", "+01a0"] {
-            assert_eq!(parse_offset(bad), None, "{bad:?}");
-        }
     }
 }

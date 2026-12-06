@@ -1,7 +1,7 @@
 //! The spans every figure is counted over: four-hour windows, aligned to UTC,
 //! ending with the one that holds now, and the last and previous 24 hours.
 
-use crate::today;
+use crate::clock;
 
 pub(super) const HOUR_MS: u64 = 3_600_000;
 pub(super) const WINDOW_MS: u64 = 4 * HOUR_MS;
@@ -90,7 +90,7 @@ pub(super) fn hours(ms: u64) -> f64 {
 /// `2026-11-28T12:00Z`.
 pub(super) fn minute(ms: u64) -> String {
     let (date, of_day) = (ms / DAY_MS, ms % DAY_MS);
-    let (year, month, day) = today::civil_from_days(date as i64);
+    let (year, month, day) = clock::civil_from_days(date as i64);
     let (hour, min) = (of_day / HOUR_MS, of_day % HOUR_MS / 60_000);
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}Z")
 }

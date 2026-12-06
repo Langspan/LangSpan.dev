@@ -41,7 +41,6 @@ mod usage;
 mod wip_limit;
 mod workspace;
 use crate::briefing::context;
-pub use crate::briefing::context::BRIEFING_LIMIT;
 use crate::briefing::context::fits_whole;
 #[cfg(test)]
 use crate::briefing::context::shows_all_inflight;
@@ -53,6 +52,7 @@ use crate::ids::{file_key, prompt_event_id, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
 pub use crate::input::read_stdin_until;
 use crate::ownership::worktree::located_files;
+pub use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
 use admit::{BREAK_FILES, add_alert};

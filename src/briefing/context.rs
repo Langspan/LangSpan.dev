@@ -1,4 +1,3 @@
-pub use super::BRIEFING_LIMIT;
 pub(crate) use super::output::try_lock as try_lock_output;
 pub(crate) use super::preview::fits_whole;
 #[cfg(test)]

@@ -293,7 +293,7 @@ impl Rule {
             return self.std_offset;
         };
         let local = at.saturating_add(i64::from(self.std_offset));
-        let (year, _, _) = crate::today::civil_from_days(local.div_euclid(DAY));
+        let (year, _, _) = crate::clock::civil_from_days(local.div_euclid(DAY));
         let start =
             dst.start.0.day(year) * DAY + i64::from(dst.start.1) - i64::from(self.std_offset);
         let end = dst.end.0.day(year) * DAY + i64::from(dst.end.1) - i64::from(dst.offset);
@@ -309,19 +309,19 @@ impl Rule {
 impl Date {
     /// The date's days since 1970-01-01 in `year`.
     fn day(self, year: i64) -> i64 {
-        let jan_1 = crate::today::days_from_civil(year, 1, 1);
+        let jan_1 = crate::clock::days_from_civil(year, 1, 1);
         let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
         match self {
             Date::Julian(n) => jan_1 + n - 1 + i64::from(leap && n >= 60),
             Date::Ordinal(n) => jan_1 + n,
             Date::Month(month, week, weekday) => {
-                let first = crate::today::days_from_civil(year, month, 1);
+                let first = crate::clock::days_from_civil(year, month, 1);
                 let (next_year, next_month) = if month == 12 {
                     (year + 1, 1)
                 } else {
                     (year, month + 1)
                 };
-                let next = crate::today::days_from_civil(next_year, next_month, 1);
+                let next = crate::clock::days_from_civil(next_year, next_month, 1);
                 // 1970-01-01 was a Thursday.
                 let first_weekday = (first + 4).rem_euclid(7);
                 let mut day = first + (weekday - first_weekday).rem_euclid(7) + (week - 1) * 7;
@@ -511,11 +511,11 @@ mod tests {
         let julian = rule("XST3XDT,J60/0,300");
         assert_eq!(
             Date::Julian(60).day(2028),
-            crate::today::days_from_civil(2028, 3, 1)
+            crate::clock::days_from_civil(2028, 3, 1)
         );
         assert_eq!(
             Date::Ordinal(59).day(2028),
-            crate::today::days_from_civil(2028, 2, 29)
+            crate::clock::days_from_civil(2028, 2, 29)
         );
         assert_eq!(julian.dst.unwrap().offset, -2 * 3600);
         for bad in [
@@ -536,16 +536,16 @@ mod tests {
         // The last Sunday of March 2026 is the 29th; of October, the 25th.
         assert_eq!(
             Date::Month(3, 5, 0).day(2026),
-            crate::today::days_from_civil(2026, 3, 29)
+            crate::clock::days_from_civil(2026, 3, 29)
         );
         assert_eq!(
             Date::Month(10, 5, 0).day(2026),
-            crate::today::days_from_civil(2026, 10, 25)
+            crate::clock::days_from_civil(2026, 10, 25)
         );
         // The second Sunday of March 2026 is the 8th.
         assert_eq!(
             Date::Month(3, 2, 0).day(2026),
-            crate::today::days_from_civil(2026, 3, 8)
+            crate::clock::days_from_civil(2026, 3, 8)
         );
     }
 
@@ -685,7 +685,7 @@ mod tests {
             let text = String::from_utf8(output.stdout).unwrap();
             let expected: Vec<i32> = text
                 .lines()
-                .map(|line| crate::local_day::parse_offset(line).unwrap())
+                .map(|line| crate::clock::parse_offset(line).unwrap())
                 .collect();
             let actual: Vec<i32> = instants
                 .iter()

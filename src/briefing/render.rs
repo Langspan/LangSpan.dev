@@ -2,12 +2,12 @@
 //! as the words a hook places in the model's context, within byte budgets.
 mod messages;
 mod tasks;
-use super::BRIEFING_LIMIT;
+use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub(crate) use crate::text::session_label;
 use crate::text::{age, clean, kept_bytes, quoted, truncate};
 use serde_json::Value;
 
-pub(crate) use crate::text::limited::text as limited_text;
+use crate::text::limited::text as limited_text;
 
 /// One checkout change in words: the branch, the commit and how many files
 /// changed with them. Who made the change is not known and not said.

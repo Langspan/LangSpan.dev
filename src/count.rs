@@ -16,7 +16,7 @@ use std::path::Path;
 use langspan_core::{COUNT_KINDS, Command, Outcome, RefusalCount};
 use serde::Serialize;
 
-use crate::{client, local_day, protocol::Request, today};
+use crate::{client, local_day, protocol::Request};
 
 /// The line every count carries until refusals are tied to outcomes (H9)
 /// and a measurement.
@@ -72,7 +72,7 @@ impl Month {
     /// The month holding `at_ms` at the zone's offset then.
     pub fn of(at_ms: u64, offset_minutes: i32) -> Self {
         let local = i64::try_from(at_ms).unwrap_or(i64::MAX) / 60_000 + i64::from(offset_minutes);
-        let (year, month, _) = today::civil_from_days(local.div_euclid(1440));
+        let (year, month, _) = crate::clock::civil_from_days(local.div_euclid(1440));
         Self { year, month }
     }
 
@@ -91,8 +91,8 @@ impl Month {
     }
 
     fn days(self) -> i64 {
-        today::days_from_civil(self.next().year, self.next().month, 1)
-            - today::days_from_civil(self.year, self.month, 1)
+        crate::clock::days_from_civil(self.next().year, self.next().month, 1)
+            - crate::clock::days_from_civil(self.year, self.month, 1)
     }
 
     /// `2027-03`.
@@ -126,7 +126,7 @@ impl Month {
             asked.push((at, answer));
             answer
         };
-        let first = today::days_from_civil(self.year, self.month, 1);
+        let first = crate::clock::days_from_civil(self.year, self.month, 1);
         // Noon UTC of the first day at the offset found there: within that
         // local date for every zone (offsets are within 14 hours) and every
         // change of up to two hours.
@@ -205,7 +205,7 @@ impl MonthCount {
         }
         if let Some(since) = self.count.retained_since_ms {
             let minutes = i64::try_from(since / 60_000).unwrap_or(i64::MAX);
-            let (year, month, day) = today::civil_from_days(minutes.div_euclid(1440));
+            let (year, month, day) = crate::clock::civil_from_days(minutes.div_euclid(1440));
             let minute = minutes.rem_euclid(1440);
             qualifiers.push(format!(
                 "incomplete: retention removed the records from before {year:04}-{month:02}-{day:02} {:02}:{:02} UTC",

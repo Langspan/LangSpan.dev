@@ -198,7 +198,7 @@ fn trend(
                 output: sum.output_tokens,
             };
             let (merged, process) = changes.remove(&day).unwrap_or_default();
-            let (year, month, date) = today::civil_from_days(day);
+            let (year, month, date) = crate::clock::civil_from_days(day);
             Day {
                 day: format!("{year:04}-{month:02}-{date:02}"),
                 merged,
@@ -418,7 +418,7 @@ mod tests {
     const SLICE: &str = include_str!("../tests/fixtures/tokens/claude-transcript-slice.jsonl");
 
     fn nov_25() -> i64 {
-        today::days_from_civil(2026, 11, 25)
+        crate::clock::days_from_civil(2026, 11, 25)
     }
     fn noon(day: i64) -> u64 {
         u64::try_from(day * DAY_MS + DAY_MS / 2).unwrap()
