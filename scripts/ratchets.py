@@ -1316,7 +1316,7 @@ def _comment_ceiling(root):
             failures.append(f"comments: {kind}: {actual} comment lines, cap {cap}; "
                             f"{actual - cap} new comment lines{where}. {COMMENT_FIX}")
         elif actual < cap:
-            improvements.append(f"comments: {kind}: {actual} comment lines, cap {cap}; "
+            failures.append(f"comments: {kind}: {actual} comment lines, cap {cap}; "
                                 f"run `python3 -I -B scripts/ratchets.py --tighten {COMMENTS}`")
     return failures, improvements
 

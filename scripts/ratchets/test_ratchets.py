@@ -1250,10 +1250,10 @@ class Comments(unittest.TestCase):
     def test_removing_a_comment_tightens_the_cap_and_never_raises_it(self):
         self.ws.write("tools/run.py", "#!/usr/bin/env python3\nx = 1\n")
         failures, improvements = self.ws.check()
-        self.assertEqual(failures, [])
-        self.assertEqual(len(improvements), 1)
+        self.assertEqual(improvements, [])
+        self.assertEqual(len(failures), 1)
         self.assertIn(f"py: 0 comment lines, cap 1; run `python3 -I -B scripts/ratchets.py "
-                      f"--tighten {ratchets.COMMENTS}`", improvements[0])
+                      f"--tighten {ratchets.COMMENTS}`", failures[0])
         self.ws.tighten(ratchets.COMMENTS)
         with open(os.path.join(self.ws.root, ratchets.COMMENTS), encoding="utf-8") as f:
             self.assertIn("py\t0\n", f.read())
