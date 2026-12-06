@@ -61,7 +61,7 @@
           "summary": "One line in Claude Code's status line or your shell prompt: sessions in this repository and refusals today.",
           "where": ["`langspan statusline`", "Claude Code's status line after `install --statusline on`"],
           "commands": ["statusline"],
-          "modules": ["src/status_line.rs", "crates/langspan-core/src/status_line.rs"],
+          "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code"],
           "tests": ["tests/status_line.rs"],
           "verify": "langspan statusline --root . prints one line, or \"coordinator not running\" within 200 ms"
@@ -140,7 +140,7 @@
           "summary": "Refused writes and held commits still to reconcile, each naming both sessions, until the refused session's retry is admitted.",
           "where": ["`langspan collisions WORKSPACE`", "`langspan collision resolve WORKSPACE ID`"],
           "commands": ["collisions", "collision"],
-          "modules": ["src/collisions.rs", "crates/langspan-core/src/collisions.rs"],
+          "modules": ["src/person/collisions.rs", "crates/langspan-core/src/collisions.rs"],
           "docs": ["docs/usage/collisions.md"],
           "tests": ["tests/line_ownership.rs", "tests/landing.rs"],
           "verify": "after a refusal, langspan collisions WORKSPACE --open lists it with both sessions"
@@ -272,7 +272,7 @@
           "summary": "A desktop notice for a refusal, a failed automatic check or a handoff nobody took up; off by default.",
           "where": ["`langspan notify on|off|status`"],
           "commands": ["notify"],
-          "modules": ["src/notify.rs"],
+          "modules": ["src/person/notify.rs"],
           "docs": ["docs/usage/desktop-notices.md"],
           "tests": ["tests/notify.rs"],
           "verify": "langspan notify status says whether notices and sound are on"
@@ -461,7 +461,7 @@
           "summary": "What each session did since local midnight, refusals by kind, checks, landings and what is still open.",
           "where": ["`langspan today [WORKSPACE]`", "MCP `langspan_today`"],
           "commands": ["today"],
-          "modules": ["src/today.rs", "crates/langspan-core/src/today.rs"],
+          "modules": ["src/person/today.rs", "crates/langspan-core/src/today.rs"],
           "docs": ["docs/usage/the-day-so-far.md"],
           "tests": ["tests/today.rs"],
           "verify": "langspan today"
@@ -635,7 +635,7 @@
           "summary": "Per session and host: edits admitted, refusals, retries and briefings, and which briefed files sessions then used.",
           "where": ["`langspan report WORKSPACE`", "`langspan briefing stats WORKSPACE`"],
           "commands": ["report", "briefing"],
-          "modules": ["src/report.rs", "crates/langspan-core/src/report.rs", "src/briefing_stats.rs", "crates/langspan-core/src/briefing_stats.rs"],
+          "modules": ["src/person/report.rs", "crates/langspan-core/src/report.rs", "src/person/briefing_stats.rs", "crates/langspan-core/src/briefing_stats.rs"],
           "docs": ["docs/usage/the-coordination-report.md"],
           "tests": ["tests/report.rs"],
           "verify": "langspan report WORKSPACE"
@@ -647,7 +647,7 @@
           "summary": "Refusals in one month by kind and workspace, and how many were retried and let through.",
           "where": ["`langspan count [--month YYYY-MM]`"],
           "commands": ["count"],
-          "modules": ["src/count.rs", "crates/langspan-core/src/count.rs"],
+          "modules": ["src/person/count.rs", "crates/langspan-core/src/count.rs"],
           "docs": ["docs/usage/refusals-this-month.md"],
           "tests": ["tests/count.rs"],
           "verify": "langspan count"
@@ -659,7 +659,7 @@
           "summary": "Tokens per session, host and model from the hooks, and Claude Code tokens per merged change by day.",
           "where": ["`langspan usage [WORKSPACE]`", "`langspan tokens --onto BRANCH`"],
           "commands": ["usage", "tokens"],
-          "modules": ["src/usage.rs", "src/usage", "src/tokens.rs", "crates/langspan-core/src/usage.rs"],
+          "modules": ["src/usage.rs", "src/usage", "src/person/tokens.rs", "crates/langspan-core/src/usage.rs"],
           "docs": ["docs/usage/tokens-per-session.md", "docs/usage/tokens-per-merged-change.md"],
           "tests": ["tests/usage.rs", "tests/usage_hook.rs", "tests/tokens.rs"],
           "verify": "langspan tokens --onto main --days 7"
@@ -671,7 +671,7 @@
           "summary": "Conflicts, reverts and rejected pushes per week, from the history and from what hooks saw in agents' shells.",
           "where": ["`langspan git-trouble WORKSPACE`"],
           "commands": ["git-trouble"],
-          "modules": ["src/git_trouble.rs", "crates/langspan-core/src/git_trouble.rs", "src/hook/git_trouble.rs"],
+          "modules": ["src/person/git_trouble.rs", "crates/langspan-core/src/git_trouble.rs", "src/hook/git_trouble.rs"],
           "docs": ["docs/usage/git-trouble.md"],
           "tests": ["tests/git_trouble_cli.rs", "tests/git_trouble_hook.rs"],
           "verify": "langspan git-trouble WORKSPACE --weeks 4"

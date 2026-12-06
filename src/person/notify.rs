@@ -1,5 +1,5 @@
 //! Desktop notices for the person (roadmap H3,
-//! [ADR 0019](../docs/adr/0019-person-facing-surfaces-and-usage-accounting.md)).
+//! [ADR 0019](../../docs/adr/0019-person-facing-surfaces-and-usage-accounting.md)).
 //!
 //! The daemon raises a notice from events it already records: a refusal, an
 //! automatic check that failed, a handoff nobody has taken up. A notice is

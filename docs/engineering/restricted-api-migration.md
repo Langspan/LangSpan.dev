@@ -10,7 +10,7 @@ Short commands move to `process::bounded` with a caller-owned deadline and bound
 | --- | --- | --- |
 | `src/process.rs` | 1 short | The process-list adapter runs `ps` through `bounded`, with a complete listing or an overflow error. |
 | `src/value/gh.rs` | 1 short | Value runs `gh` through `bounded`. Keep the complete-answer limit and the status-only mode. |
-| `src/notify.rs` | 1 short | The notification adapter runs the system notifier through `bounded`, including its busy-executable retry. |
+| `src/person/notify.rs` | 1 short | The notification adapter runs the system notifier through `bounded`, including its busy-executable retry. |
 | `src/install/service.rs` | 1 short | The service adapter bounds the service-manager command. The installed service has its own lifetime. |
 | `src/ownership/commit_mine.rs` | 1 short | Migrated. Ownership selects the older-Git hook and interprets its result. `process::bounded::run_hook_executable` runs it in the repository with the supplied arguments, private-index environment and timeout. Both output streams go to stderr. |
 | `src/integrate.rs` | 1 short | The process adapter runs the owner's check to its deadline. Preserve live combined output or the landing log, the capture limit and cleanup of remaining group members on exit. |
@@ -39,7 +39,7 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | --- | --- | --- |
 | `src/process.rs` | 1 keep | Process adapter checks for listing exit within the listing deadline. |
 | `src/value/gh.rs` | 1 keep | Bounded process runner observes `gh` exit before the caller's deadline. |
-| `src/notify.rs` | 2 keep | Notification adapter retries an executable-busy spawn. The process runner observes exit within the notification deadline. |
+| `src/person/notify.rs` | 2 keep | Notification adapter retries an executable-busy spawn. The process runner observes exit within the notification deadline. |
 | `src/install/service.rs` | 1 keep | Process runner observes the service-manager command exit within its budget. |
 | `src/ownership/commit_mine.rs` | 1 keep | Process runner observes the fallback hook's exit within the hook deadline. |
 | `src/integrate.rs` | 1 keep | Process runner waits for the check group leader to exit within the gate budget. |

@@ -3,7 +3,7 @@
 use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::client;
-use crate::diagnostics::findings_json;
+use crate::person::diagnostics::findings_json;
 use crate::{protocol::PROTOCOL_VERSION, user_install::detect::UserHome};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};

@@ -138,7 +138,7 @@ needed and every host is covered:
   build refuses to start with these keys in its configuration, as for any
   key it does not know.
 
-Tests: `src/notify.rs` (limits on an injected clock, body length, path
+Tests: `src/person/notify.rs` (limits on an injected clock, body length, path
 and session shortening, notifier arguments) and `tests/notify.rs` (a real
 daemon and hook executables with a stand-in notifier first on the daemon's
 `PATH` that records its arguments: none started with notices off, exactly
@@ -259,7 +259,7 @@ holds the text against a list of words that would claim an outcome. Choices:
 
 Tests: `crates/langspan-core/tests/count.rs` (injected days and anchors,
 a New York day across a UTC midnight, the month's edges to the millisecond),
-`src/count.rs` (a month with a clock change, the word list), and
+`src/person/count.rs` (a month with a clock change, the word list), and
 `tests/count.rs` (a real daemon, Git and Claude Code hook events; the first
 run's anchor is moved so its refusals fall at 02:30 UTC on 1 April 2027,
 counted in April in UTC and in March in New York; the local page's total).

@@ -3,6 +3,7 @@
 //! The adapter owns no coordination state. The daemon remains responsible for
 //! validation, canonical paths, admission, idempotency, and persistent events.
 
+use crate::person::{briefing_stats, report, today};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -487,7 +488,7 @@ impl McpAdapter {
         let note = ". Nothing was changed.";
         let codes = ("briefing_stats_failed", "briefing_stats_task_failed");
         self.locally_as("read".into(), codes, note, move |dir| {
-            Ok((crate::briefing_stats::ask(&dir, &args.workspace_id)?, 0))
+            Ok((briefing_stats::ask(&dir, &args.workspace_id)?, 0))
         })
         .await
     }
@@ -1222,17 +1223,17 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<TodayArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let from_ms =
-            match crate::today::window_start(args.since.as_deref(), crate::store::wall_now_ms()) {
-                Ok(from_ms) => from_ms,
-                Err(message) => {
-                    return Ok(CallToolResult::structured_error(json!({
-                        "type": "adapter_error",
-                        "code": "invalid_since",
-                        "message": message,
-                    })));
-                }
-            };
+        let from_ms = match today::window_start(args.since.as_deref(), crate::store::wall_now_ms())
+        {
+            Ok(from_ms) => from_ms,
+            Err(message) => {
+                return Ok(CallToolResult::structured_error(json!({
+                    "type": "adapter_error",
+                    "code": "invalid_since",
+                    "message": message,
+                })));
+            }
+        };
         let command = Command::Today {
             workspace_id: args.workspace_id,
             from_ms,
@@ -1246,9 +1247,9 @@ impl McpAdapter {
         // as a tool result can be larger than a frame.
         match &response.outcome {
             Outcome::Today { today } => {
-                let shown = crate::today::shown(&today.window);
+                let shown = today::shown(&today.window);
                 Ok(CallToolResult::success(vec![ContentBlock::text(
-                    crate::today::mcp_text(today, &shown),
+                    today::mcp_text(today, &shown),
                 )]))
             }
             _ => bounded_result(response),
@@ -1263,7 +1264,7 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<ReportArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let from_ms = match args.since.as_deref().map(crate::today::parse_rfc3339) {
+        let from_ms = match args.since.as_deref().map(today::parse_rfc3339) {
             None => 0,
             Some(Ok(from_ms)) => from_ms,
             Some(Err(message)) => {
@@ -1286,7 +1287,7 @@ impl McpAdapter {
         // `--json` gives.
         match &response.outcome {
             Outcome::Report { report } => Ok(CallToolResult::success(vec![ContentBlock::text(
-                crate::report::mcp_text(report),
+                report::mcp_text(report),
             )])),
             _ => bounded_result(response),
         }

@@ -824,6 +824,12 @@ class Namespaces(unittest.TestCase):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"git::{name}", "daemon")
 
+    def test_moved_person_modules_reject_unrelated_dependencies(self):
+        for name in ("briefing_stats", "collisions", "count", "diagnostics", "git_trouble",
+                     "notify", "report", "status_line", "today", "tokens"):
+            with self.subTest(name=name):
+                self.assert_repository_edge_rejected(f"person::{name}", "daemon")
+
     def test_private_files_cannot_import_application_or_host_adapters(self):
         self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
 
@@ -837,7 +843,7 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("graph::index_file", "graph", "git", "ownership")
 
     def test_tokens_cannot_import_the_index_format(self):
-        self.assert_repository_edge_rejected("tokens", "graph::index_file")
+        self.assert_repository_edge_rejected("person::tokens", "graph::index_file")
 
     def test_same_layer_access_to_a_feature_can_be_granted_separately(self):
         self.namespaces("namespace a infrastructure", "namespace b infrastructure",
@@ -946,11 +952,11 @@ class Namespaces(unittest.TestCase):
             node = reader.replace("/", "::")
             owner = reader.split("/")[0]
             source = f"src/{reader}.rs"
-            self.ws.write("src/today.rs", f"use crate::{owner};\n")
+            self.ws.write("src/person/today.rs", f"use crate::{owner};\n")
             for target, reason in [
-                ("today", "cycle"),
+                ("person::today", "cycle"),
                 ("briefing", "outward (utility -> application)"),
-                ("report", "outward (utility -> application)"),
+                ("person::report", "outward (utility -> application)"),
                 ("fs", "outward (utility -> infrastructure)"),
                 ("cli", "outward (utility -> interface)"),
                 ("text", f"same-layer (utility, no `allow {owner} text` row)"),

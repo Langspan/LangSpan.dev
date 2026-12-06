@@ -189,7 +189,7 @@ pub(crate) fn status_line(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
+    use langspan::person::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
     let started = Instant::now();
     let root = options.remove("--root").map(PathBuf::from);
     let deadline_ms = number(options, "--deadline-ms", DEFAULT_DEADLINE_MS)?;
@@ -219,7 +219,7 @@ pub(crate) fn refusal_count(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::count;
+    use langspan::person::count;
     let month = count::month(
         options.remove("--month").as_deref(),
         langspan::store::wall_now_ms(),
@@ -239,7 +239,7 @@ pub(crate) fn git_trouble(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::git_trouble as trouble;
+    use langspan::person::git_trouble as trouble;
     let weeks = number(options, "--weeks", u64::from(trouble::DEFAULT_WEEKS))?;
     let weeks = u32::try_from(weeks)
         .ok()
@@ -273,8 +273,8 @@ pub(crate) fn briefing_stats(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     no_unused_options(options)?;
-    let stats = langspan::briefing_stats::ask(state_dir, workspace)?;
-    print_output(&stats, json, langspan::briefing_stats::text)?;
+    let stats = langspan::person::briefing_stats::ask(state_dir, workspace)?;
+    print_output(&stats, json, langspan::person::briefing_stats::text)?;
     Ok(0)
 }
 
@@ -356,7 +356,7 @@ pub(crate) fn tokens(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::tokens;
+    use langspan::person::tokens;
     let onto = options
         .remove("--onto")
         .ok_or("`tokens` needs --onto BRANCH, the branch changes merge onto")?;
@@ -389,7 +389,7 @@ pub(crate) fn notify(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::notify;
+    use langspan::person::notify;
     let sound = match options.remove("--sound").as_deref() {
         None => None,
         Some("on") => Some(true),

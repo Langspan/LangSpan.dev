@@ -8,6 +8,7 @@ use crate::refactor::refactor;
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
+use langspan::person::{count, today};
 use langspan::{
     client,
     protocol::{Request, with_tripwire},
@@ -322,7 +323,7 @@ pub(crate) fn request(
             }
             ["today", workspace @ ..] if workspace.len() <= 1 => Command::Today {
                 workspace_id: workspace.first().map(|id| (*id).into()),
-                from_ms: langspan::today::window_start(
+                from_ms: today::window_start(
                     options.remove("--since").as_deref(),
                     langspan::store::wall_now_ms(),
                 )?,
@@ -539,14 +540,14 @@ pub(crate) fn request(
         println!("{}", serde_json::to_string(&response)?);
     } else if let Outcome::Today { today } = &response.outcome {
         // The month's refusal count, one line, for the person only (H5).
-        let month = langspan::count::today_line(
+        let month = count::today_line(
             &state_dir,
             today.workspace_id.as_deref(),
             langspan::store::wall_now_ms(),
         );
         println!(
             "{}",
-            langspan::today::text(today, &langspan::today::shown(&today.window), Some(&month))
+            today::text(today, &today::shown(&today.window), Some(&month))
         );
     } else {
         print_human(&response, &state_dir)?;
@@ -668,7 +669,7 @@ fn usage(
 fn since(options: &mut BTreeMap<String, String>) -> Result<Option<u64>, langspan::Error> {
     let parsed = options
         .remove("--since")
-        .map(|time| langspan::today::parse_rfc3339(&time));
+        .map(|time| today::parse_rfc3339(&time));
     Ok(parsed.transpose()?)
 }
 

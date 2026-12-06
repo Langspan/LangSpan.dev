@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::text::{BoundedLine, read_bounded_line};
 pub(crate) use crate::usage::Usage;
-use crate::{Error, git, time::Zone, today};
+use crate::{Error, git, person::today, time::Zone};
 
 pub const DEFAULT_DAYS: i64 = 14;
 pub const MAX_DAYS: i64 = 90;
@@ -415,7 +415,7 @@ impl Trend {
 mod tests {
     use super::*;
 
-    const SLICE: &str = include_str!("../tests/fixtures/tokens/claude-transcript-slice.jsonl");
+    const SLICE: &str = include_str!("../../tests/fixtures/tokens/claude-transcript-slice.jsonl");
 
     fn nov_25() -> i64 {
         crate::clock::days_from_civil(2026, 11, 25)

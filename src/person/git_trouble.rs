@@ -1,5 +1,5 @@
 //! `langspan git-trouble` (issue #83,
-//! [ADR 0019](../docs/adr/0019-person-facing-surfaces-and-usage-accounting.md)):
+//! [ADR 0019](../../docs/adr/0019-person-facing-surfaces-and-usage-accounting.md)):
 //! a before-and-after baseline of Git trouble, computed on this machine.
 //!
 //! The history counts come from `git --no-optional-locks log` of the

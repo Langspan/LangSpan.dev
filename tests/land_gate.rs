@@ -515,8 +515,9 @@ fn quarantine_of_issue_7(test: &str, expires_in_days: i64) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let (year, month, day) =
-        langspan::today::civil_from_days(i64::try_from(now / 86_400).unwrap() + expires_in_days);
+    let (year, month, day) = langspan::person::today::civil_from_days(
+        i64::try_from(now / 86_400).unwrap() + expires_in_days,
+    );
     format!(
         r#"{{"version": 1, "tests": [{{"test": "{test}", "issue": 7, "expires": "{year:04}-{month:02}-{day:02}"}}]}}"#
     )

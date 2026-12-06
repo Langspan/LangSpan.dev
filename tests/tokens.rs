@@ -3,7 +3,7 @@
 //! on disk and a real Git repository, because what is verified here is the
 //! walk of the transcript tree (links not followed, copies counted once),
 //! the first-parent history Git reports and the exit status. The counting
-//! itself is tested in-process in `src/tokens.rs`.
+//! itself is tested in-process in `src/person/tokens.rs`.
 
 mod support;
 
@@ -37,7 +37,7 @@ fn today() -> String {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let (year, month, day) = langspan::today::civil_from_days((seconds / 86_400) as i64);
+    let (year, month, day) = langspan::person::today::civil_from_days((seconds / 86_400) as i64);
     format!("{year:04}-{month:02}-{day:02}")
 }
 
@@ -146,7 +146,8 @@ fn history_with_older_dates_renames_and_quoted_paths_is_read_whole() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let (year, month, day) = langspan::today::civil_from_days((seconds / 86_400) as i64 - 40);
+    let (year, month, day) =
+        langspan::person::today::civil_from_days((seconds / 86_400) as i64 - 40);
     let older = format!("{year:04}-{month:02}-{day:02}");
     support::git(&work, &["init", "-q", "-b", "main"]);
     commit(&work, "é/CLAUDE.md", &today);

@@ -7,7 +7,7 @@
 
 mod support;
 
-use langspan::git_trouble::{MAX_COMMITS, history, week_label, week_start};
+use langspan::person::git_trouble::{MAX_COMMITS, history, week_label, week_start};
 use langspan_core::Command;
 use serde_json::{Value, json};
 use std::{

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::history::kind as change_kind;
 use super::windows::{HOUR_MS, Span, median, min_opt, minute, minutes, percent};
-use crate::{Error, today};
+use crate::{Error, person::today};
 
 /// The backlog's kinds, in the order the page shows them.
 const KINDS: [&str; 5] = [

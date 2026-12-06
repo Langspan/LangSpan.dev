@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use langspan_core::{REPORT_HISTORY_EVENTS, Report, ReportCounts, TODAY_EVENTS};
 
-use crate::today::{cut_line, utc};
+use crate::person::today::{cut_line, utc};
 
 /// The MCP result's size, the same cap as a hook briefing.
 pub(crate) const MCP_BYTES: usize = crate::text::CONTEXT_BYTES;
@@ -251,10 +251,10 @@ mod tests {
 
     #[test]
     fn observed_unadmitted_is_absent_on_old_daemons_and_visible_at_zero() {
-        let old =
-            include_bytes!("../fixtures/capabilities/observed_unadmitted/without.json").as_slice();
+        let old = include_bytes!("../../fixtures/capabilities/observed_unadmitted/without.json")
+            .as_slice();
         let current =
-            include_bytes!("../fixtures/capabilities/observed_unadmitted/with.json").as_slice();
+            include_bytes!("../../fixtures/capabilities/observed_unadmitted/with.json").as_slice();
         for (frame, known) in [(old, false), (current, true)] {
             let response: crate::protocol::Response = serde_json::from_slice(frame).unwrap();
             let langspan_core::Outcome::Report { report } = response.outcome else {

@@ -345,7 +345,7 @@ pub(super) fn prepare(
             return prepare_resume(state, session_id, process);
         }
         Command::StatusLine { root, from_ms } => {
-            return Ok(crate::status_line::resolved(root, *from_ms));
+            return Ok(crate::person::status_line::resolved(root, *from_ms));
         }
         _ => {}
     }

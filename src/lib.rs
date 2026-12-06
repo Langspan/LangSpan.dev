@@ -85,18 +85,9 @@ pub mod test_output;
 mod briefing;
 
 // person
-pub mod briefing_stats;
-mod collisions;
-pub mod count;
 pub mod dashboard;
-mod diagnostics;
 pub mod dispatch;
-pub mod git_trouble;
-pub mod notify;
-mod report;
-pub mod status_line;
-pub mod today;
-pub mod tokens;
+pub mod person;
 pub mod usage;
 mod value;
 

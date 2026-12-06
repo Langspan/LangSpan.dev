@@ -92,7 +92,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan statusline`, Claude Code's status line after `install --statusline on`
-- **Code:** `src/status_line.rs`, `crates/langspan-core/src/status_line.rs`
+- **Code:** `src/person/status_line.rs`, `crates/langspan-core/src/status_line.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code](usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 - **Tests:** `tests/status_line.rs`
 - **Verify:** langspan statusline --root . prints one line, or "coordinator not running" within 200 ms
@@ -162,7 +162,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 - **Status:** released
 - **Where you meet it:** `langspan collisions WORKSPACE`, `langspan collision resolve WORKSPACE ID`
-- **Code:** `src/collisions.rs`, `crates/langspan-core/src/collisions.rs`
+- **Code:** `src/person/collisions.rs`, `crates/langspan-core/src/collisions.rs`
 - **Docs:** [docs/usage/collisions.md](usage/collisions.md)
 - **Tests:** `tests/line_ownership.rs`, `tests/landing.rs`
 - **Verify:** after a refusal, langspan collisions WORKSPACE --open lists it with both sessions
@@ -283,7 +283,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 - **Status:** released
 - **Where you meet it:** `langspan notify on|off|status`
-- **Code:** `src/notify.rs`
+- **Code:** `src/person/notify.rs`
 - **Docs:** [docs/usage/desktop-notices.md](usage/desktop-notices.md)
 - **Tests:** `tests/notify.rs`
 - **Verify:** langspan notify status says whether notices and sound are on
@@ -433,7 +433,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 - **Status:** released
 - **Where you meet it:** `langspan today [WORKSPACE]`, MCP `langspan_today`
-- **Code:** `src/today.rs`, `crates/langspan-core/src/today.rs`
+- **Code:** `src/person/today.rs`, `crates/langspan-core/src/today.rs`
 - **Docs:** [docs/usage/the-day-so-far.md](usage/the-day-so-far.md)
 - **Tests:** `tests/today.rs`
 - **Verify:** langspan today
@@ -584,7 +584,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan report WORKSPACE`, `langspan briefing stats WORKSPACE`
-- **Code:** `src/report.rs`, `crates/langspan-core/src/report.rs`, `src/briefing_stats.rs`, `crates/langspan-core/src/briefing_stats.rs`
+- **Code:** `src/person/report.rs`, `crates/langspan-core/src/report.rs`, `src/person/briefing_stats.rs`, `crates/langspan-core/src/briefing_stats.rs`
 - **Docs:** [docs/usage/the-coordination-report.md](usage/the-coordination-report.md)
 - **Tests:** `tests/report.rs`
 - **Verify:** langspan report WORKSPACE
@@ -595,7 +595,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan count [--month YYYY-MM]`
-- **Code:** `src/count.rs`, `crates/langspan-core/src/count.rs`
+- **Code:** `src/person/count.rs`, `crates/langspan-core/src/count.rs`
 - **Docs:** [docs/usage/refusals-this-month.md](usage/refusals-this-month.md)
 - **Tests:** `tests/count.rs`
 - **Verify:** langspan count
@@ -606,7 +606,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan usage [WORKSPACE]`, `langspan tokens --onto BRANCH`
-- **Code:** `src/usage.rs`, `src/usage`, `src/tokens.rs`, `crates/langspan-core/src/usage.rs`
+- **Code:** `src/usage.rs`, `src/usage`, `src/person/tokens.rs`, `crates/langspan-core/src/usage.rs`
 - **Docs:** [docs/usage/tokens-per-session.md](usage/tokens-per-session.md), [docs/usage/tokens-per-merged-change.md](usage/tokens-per-merged-change.md)
 - **Tests:** `tests/usage.rs`, `tests/usage_hook.rs`, `tests/tokens.rs`
 - **Verify:** langspan tokens --onto main --days 7
@@ -617,7 +617,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan git-trouble WORKSPACE`
-- **Code:** `src/git_trouble.rs`, `crates/langspan-core/src/git_trouble.rs`, `src/hook/git_trouble.rs`
+- **Code:** `src/person/git_trouble.rs`, `crates/langspan-core/src/git_trouble.rs`, `src/hook/git_trouble.rs`
 - **Docs:** [docs/usage/git-trouble.md](usage/git-trouble.md)
 - **Tests:** `tests/git_trouble_cli.rs`, `tests/git_trouble_hook.rs`
 - **Verify:** langspan git-trouble WORKSPACE --weeks 4
