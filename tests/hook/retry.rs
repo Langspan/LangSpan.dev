@@ -12,6 +12,8 @@ const BUDGET_MS: u64 = 1500;
 
 #[path = "retry/late_mark.rs"]
 mod late_mark;
+#[path = "retry/report.rs"]
+mod report;
 
 struct StopProxy(PathBuf);
 
