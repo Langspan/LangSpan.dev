@@ -1,5 +1,7 @@
 # Coordination benchmark harness
 
+See the [benchmark inventory by build and run date](../../docs/evidence/benchmark-inventory.md) for measured results, interrupted studies and the source of public cost figures.
+
 **Infrastructure, not a product-performance result.** It compares three
 conditions for N parallel agent sessions on seeded tasks
 ([issue #172](https://github.com/Langspan/LangSpan.dev/issues/172)). The first
