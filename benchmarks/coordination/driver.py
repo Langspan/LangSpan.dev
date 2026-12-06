@@ -105,7 +105,7 @@ BACKGROUND_MARGIN_SECONDS = 60
 # How long hook-log waits for a killed hook's output before it gives up on
 # a child that still holds its pipes.
 HOOK_LOG_DRAIN_SECONDS = 2
-# The files a Codex apply_patch names (src/codex.rs), as hook-log keeps them.
+# The files a Codex apply_patch names (src/hook/codex.rs), as hook-log keeps them.
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$", re.MULTILINE)
 MAX_PATCH_FILES = 64
 MAX_CONFIG_BYTES = 32 * 1024 * 1024

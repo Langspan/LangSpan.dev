@@ -174,6 +174,57 @@ fn block_reason(run: Run) -> String {
 }
 
 #[test]
+fn codex_and_hermes_admit_the_same_patch_fixture_paths_or_refuse_the_whole_patch() {
+    let codex: Value = serde_json::from_str(include_str!(
+        "../fixtures/codex-contract/pre-apply-patch.json"
+    ))
+    .unwrap();
+    let hermes: Value = serde_json::from_str(include_str!(
+        "../fixtures/hermes-constructed/pre-patch-v4a.json"
+    ))
+    .unwrap();
+    let moved = "*** Begin Patch\n*** Update File: old\n*** Move to: new\n-a\n+b\n*** Delete File: gone\n*** End Patch";
+    let malformed = "*** Begin Patch\n*** Delete File: gone\n*** Move to: new\n*** End Patch";
+    for (patch, paths) in [
+        (
+            codex["tool_input"]["command"].as_str().unwrap(),
+            &["a.txt", "new.txt"][..],
+        ),
+        (
+            hermes["tool_input"]["patch"].as_str().unwrap(),
+            &["a.txt"][..],
+        ),
+        (moved, &["gone", "new", "old"][..]),
+        (malformed, &[][..]),
+    ] {
+        for (host, envelope, field) in [("codex", &codex, "command"), ("hermes", &hermes, "patch")]
+        {
+            let f = Fixture::new();
+            fs::remove_file(f.root().join("a.txt")).unwrap();
+            let mut event = envelope.clone();
+            event["cwd"] = json!(f.root());
+            event["tool_input"][field] = json!(patch);
+            let result = f.run(host, &event);
+            let state = langspan::client::full_state(&f.base.join("state")).unwrap();
+            let leases: Vec<_> = state.leases().values().map(|lease| &lease.paths).collect();
+            if paths.is_empty() {
+                assert_eq!(result.coverage, "unsupported", "{host}: {result:?}");
+                assert!(
+                    result
+                        .stderr
+                        .contains("apply_patch move must precede the update body")
+                );
+                assert!(leases.is_empty(), "{host}: {leases:?}");
+            } else {
+                assert_eq!(result.coverage, "admitted", "{host}: {result:?}");
+                assert_eq!(leases.len(), 1, "{host}: {leases:?}");
+                assert_eq!(leases[0], paths, "{host}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_write_held_by_another_session_is_refused_with_langspans_labelled_reason() {
     let f = Fixture::new();
     f.bob_holds_a();

@@ -53,6 +53,8 @@ pub(super) struct Entry {
     pub session: Option<String>,
     pub commits: Vec<String>,
     pub queued_ms: u64,
+    #[serde(default)]
+    pub submitted: bool,
     /// The landing process that waits for it. A batch carries only the
     /// landings whose process still waits: one killed or stopped is
     /// canceled, as a single landing is.
@@ -66,6 +68,8 @@ pub(super) struct Done {
     pub landing_id: Option<String>,
     /// Why it did not land, for a person.
     pub failed: Option<String>,
+    #[serde(default)]
+    retryable: bool,
 }
 
 fn directory(state_dir: &Path, workspace_id: &str) -> PathBuf {
@@ -114,6 +118,12 @@ fn read_small<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 
 /// Record a landing of `commits` by `session` for the next batch, once.
 /// Returns its key.
+pub(super) fn key(session: Option<&str>, commits: &[String]) -> String {
+    let mut fields = vec![session.unwrap_or("")];
+    fields.extend(commits.iter().map(String::as_str));
+    crate::ids::wire_id("batched-landing", &fields)
+}
+
 pub(super) fn enqueue(
     state_dir: &Path,
     workspace_id: &str,
@@ -122,14 +132,17 @@ pub(super) fn enqueue(
 ) -> Result<String, crate::Error> {
     let directory = directory(state_dir, workspace_id);
     private_dir(&directory)?;
-    let mut fields = vec![session.unwrap_or("")];
-    fields.extend(commits.iter().map(String::as_str));
-    let key = crate::ids::wire_id("batched-landing", &fields);
+    let key = super::submission::current_key(state_dir, workspace_id, &key(session, commits))?;
+    let path = directory.join(format!("{key}.json"));
+    let previous = read_small::<Entry>(&path);
+    let queued_ms = previous.as_ref().map_or_else(now_ms, |e| e.queued_ms);
+    let receipt = super::submission::directory(state_dir, workspace_id, &key);
     let entry = Entry {
         key: key.clone(),
         session: session.map(str::to_owned),
         commits: commits.to_vec(),
-        queued_ms: now_ms(),
+        queued_ms,
+        submitted: super::submission::queued(&receipt, queued_ms)?,
         process: crate::process::identify(std::process::id()).ok(),
     };
     // An earlier run of the same landing that landed is read back, not
@@ -147,10 +160,12 @@ pub(super) fn enqueue(
         None => false,
     };
     if !landed_before {
-        create(
-            &directory.join(format!("{key}.json")),
-            &serde_json::to_vec(&entry)?,
-        )?;
+        let bytes = serde_json::to_vec(&entry)?;
+        if entry.submitted && previous.as_ref().is_none_or(|old| !waits(old)) {
+            crate::fs::local::replace_file(&path, &bytes, true)?;
+        } else {
+            create(&path, &bytes)?;
+        }
     }
     Ok(key)
 }
@@ -188,7 +203,9 @@ fn waiting(state_dir: &Path, workspace_id: &str, keep: &dyn Fn(&Entry) -> bool) 
             let key = path.file_stem()?.to_str()?.to_owned();
             let entry: Entry = read_small(&path)?;
             if !waits(&entry) {
-                let _ = fs::remove_file(&path);
+                if !entry.submitted {
+                    let _ = fs::remove_file(&path);
+                }
                 return None;
             }
             Some(Entry { key, ..entry })
@@ -270,7 +287,15 @@ pub(super) fn settle(
     run: &mut Run,
     keep: &dyn Fn(&Entry) -> bool,
 ) -> Result<Settled, crate::Error> {
-    let entries = waiting(state_dir, &template.workspace_id, keep);
+    let mut entries = Vec::new();
+    for entry in waiting(state_dir, &template.workspace_id, keep) {
+        if entry.submitted && !super::submission::pending(state_dir, root, template, &entry.key)? {
+            leave(state_dir, &template.workspace_id, &entry.key);
+        } else {
+            entries.push(entry);
+        }
+    }
+    super::submission::BatchRun::selected(state_dir, &template.workspace_id, &entries)?;
     let mut runs = 0u32;
     let mut settled = Vec::new();
     try_together(
@@ -366,7 +391,13 @@ fn try_together(
                 branches: vec![tip],
                 ..template.clone()
             };
-            run(&target, &format!("{request_id}-batch-{runs}"))?
+            let batch = super::submission::BatchRun::waiting(
+                state_dir,
+                &template.workspace_id,
+                &entries,
+                &replayed_map,
+            );
+            run(&target, &format!("{request_id}-batch-{runs}"), &batch)?
         }
         Picked::Conflict {
             commit,
@@ -381,6 +412,9 @@ fn try_together(
             attempts: Vec::new(),
         },
     };
+    if matches!(landed, Landed::LineStopped { .. }) {
+        return Ok(());
+    }
     let one_of_them = matches!(
         landed,
         Landed::CheckFailed { .. } | Landed::NotCombinable { .. } | Landed::NotRebased { .. }
@@ -398,6 +432,14 @@ fn try_together(
             &replayed_map,
             landing,
         );
+    }
+    for entry in entries.iter().filter(|entry| entry.submitted) {
+        let dir = super::submission::directory(state_dir, &template.workspace_id, &entry.key);
+        super::submission::settled(
+            &dir,
+            &landed,
+            &super::gate_log::latest(state_dir, &template.workspace_id),
+        )?;
     }
     settled.extend(entries.into_iter().map(|entry| (entry, landed.clone())));
     Ok(())
@@ -425,16 +467,24 @@ fn split(
 
 /// Record how each settled landing ended and tell its session, except
 /// `own`, which the caller reports itself.
-pub(super) fn report(state_dir: &Path, workspace_id: &str, settled: &Settled, own: &str) {
+pub(super) fn report(
+    state_dir: &Path,
+    workspace_id: &str,
+    settled: &Settled,
+    own: &str,
+    log: &Path,
+) {
     for (entry, landed) in settled {
         let result = match landed {
             Landed::Landed { landing, .. } => Done {
                 landing_id: Some(landing.landing_id.clone()),
                 failed: None,
+                retryable: false,
             },
             other => Done {
                 landing_id: None,
-                failed: Some(failure(other)),
+                failed: Some(failure(other, log)),
+                retryable: entry.submitted && matches!(other, Landed::NotPushed { .. }),
             },
         };
         finish(state_dir, workspace_id, entry, &result);
@@ -461,12 +511,32 @@ pub(super) fn report(state_dir: &Path, workspace_id: &str, settled: &Settled, ow
 }
 
 /// Why `landed` is not a landing, for a person.
-fn failure(landed: &Landed) -> String {
+pub(super) fn failure(landed: &Landed, log: &Path) -> String {
     match landed {
-        Landed::CheckFailed { combined, .. } => format!(
-            "the gate failed on it alone on top of the branch (tree {}); land it again to see the gate's output, fix it, commit with --mine and land again.",
-            combined.tree
+        Landed::GaveUp { attempts } => format!(
+            "The remote target moved on all {} push attempts.",
+            attempts.len()
         ),
+        Landed::NotPushed { error, .. }
+        | Landed::PushUnknown { error, .. }
+        | Landed::PushedNotRecorded { error, .. }
+        | Landed::Refused { error, .. } => error.clone(),
+        Landed::NotReady { reason, .. }
+        | Landed::NotAdapted { reason, .. }
+        | Landed::NotRebased { reason, .. } => reason.clone(),
+        Landed::LineStopped { red, fix_line, .. } => {
+            format!("The line stopped at {red}. {fix_line}")
+        }
+        Landed::Busy { reason, .. } => format!("could not take the push turn: {reason:?}"),
+        Landed::CheckFailed { combined, .. } => {
+            let details = super::gate_log::for_result(log, landed)
+                .map(|path| {
+                    super::gate_log::failure(&path)
+                        .unwrap_or_else(|err| format!("Cannot read {}: {err}", path.display()))
+                })
+                .unwrap_or_default();
+            format!("The gate failed on tree {}. {details}", combined.tree)
+        }
         Landed::NotCombinable { paths, .. } => format!(
             "it conflicts with the branch in {}; edit those files so it fits, commit with --mine and land again.",
             paths.join(", ")
@@ -491,6 +561,11 @@ pub(super) fn read_back(
     workspace_id: &str,
     done: &Done,
 ) -> Result<Landed, crate::Error> {
+    if done.retryable
+        && let Some(reason) = &done.failed
+    {
+        return Err(super::submission::Transient(reason.clone()).into());
+    }
     match (&done.landing_id, &done.failed) {
         (Some(id), _) => state
             .landings()
@@ -534,6 +609,7 @@ mod tests {
             session: None,
             commits: Vec::new(),
             queued_ms: 0,
+            submitted: false,
             process: crate::process::identify(child.id()).ok(),
         };
         assert!(entry.process.is_some() && waits(&entry));

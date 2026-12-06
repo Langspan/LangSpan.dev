@@ -37,7 +37,7 @@
           "summary": "Install LangSpan's hooks and MCP server for Claude Code, Codex, Cursor or Antigravity, per user or per project, and remove only what LangSpan wrote.",
           "where": ["`langspan install`", "`langspan uninstall`", "`langspan hosts`", "`langspan hooks install HOST`", "the hook each harness runs (`langspan hook HOST`)"],
           "commands": ["install", "uninstall", "hosts", "hooks", "hook"],
-          "modules": ["src/install.rs", "src/install", "src/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/claude_code.rs", "src/codex.rs", "src/cursor.rs", "src/antigravity.rs", "src/hermes.rs"],
+          "modules": ["src/install.rs", "src/install", "src/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/cursor.rs", "src/hook/antigravity.rs", "src/hook/hermes.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
           "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/cursor.rs", "tests/antigravity.rs", "tests/hermes.rs"],
           "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
@@ -288,13 +288,13 @@
           "name": "Start a swarm",
           "status": "on trunk",
           "issue": 1146,
-          "summary": "Start a lead and up to three other Claude Code agents in tmux panes in this workspace, watch them and stop them.",
-          "where": ["`langspan swarm start --lead claude-code [--with ...]`", "`langspan swarm stop`", "`langspan swarm view`", "Live terminal: Swarm (`9`)", "`w` jumps to the agent waiting on you"],
+          "summary": "Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.",
+          "where": ["Start a swarm on the Overview or press `n`", "`langspan swarm start --lead claude-code [--with ...]`", "Return to swarm or `langspan swarm attach [SWARM]`", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm view`", "Swarm (`9`): `w` focuses the waiting agent"],
           "commands": ["swarm"],
           "live_sections": ["Swarm"],
           "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/live/swarm.rs", "crates/langspan-core/src/swarm.rs"],
           "docs": ["docs/usage/start-a-swarm.md", "docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": ["tests/swarm_launch.rs", "tests/swarm_control.rs", "tests/tmux.rs"],
+          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs"],
           "verify": "langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop"
         },
         {

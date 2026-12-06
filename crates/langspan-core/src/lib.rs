@@ -1081,6 +1081,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::SwarmStarted { .. }
         | Event::SwarmMemberStarted { .. }
         | Event::SwarmMemberJoined { .. }
+        | Event::SwarmMemberRebound { .. }
+        | Event::SwarmOpened { .. }
+        | Event::SwarmEnded { .. }
         | Event::SwarmMemberExited { .. }
         | Event::SwarmStopped { .. }
         | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
@@ -1387,39 +1390,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
-        Event::Booted { generation } => {
-            if *generation <= state.generation {
-                return Err(error(
-                    "invalid_event",
-                    "A boot event must advance the daemon generation",
-                ));
-            }
-            state.generation = *generation;
-            remote::apply_booted(state);
-            // A refusal is settled within the run it was given in.
-            state.unsettled.clear();
-            for lease in state.leases.values_mut() {
-                if lease.status == LeaseStatus::Active {
-                    lease.status = LeaseStatus::Invalidated;
-                }
-            }
-            for liveness in state.session_liveness.values_mut() {
-                liveness.status = LivenessStatus::Unknown;
-            }
-            // Times do not carry across generations: any edit a peer reports
-            // from now on is after every read made before the restart.
-            for activity in state.activity.values_mut() {
-                for version in &mut activity.known {
-                    version.at_ms = 0;
-                }
-            }
-            // What teammates published is current only once received again.
-            state.remote_peers.clear();
-            // A landing that was under way is no longer known to be alive,
-            // nor is one that was waiting.
-            state.turns.clear();
-            state.turn_queues.clear();
-        }
+        Event::Booted { generation } => apply_boot(state, *generation)?,
         Event::ClockAnchored { anchor } => {
             if anchor.generation != state.generation {
                 return Err(error(
@@ -1434,6 +1405,41 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
     }
     replying::apply(state, event);
     wake::follow(state, event);
+    Ok(())
+}
+
+fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreError> {
+    if generation <= state.generation {
+        return Err(error(
+            "invalid_event",
+            "A boot event must advance the daemon generation",
+        ));
+    }
+    state.generation = generation;
+    remote::apply_booted(state);
+    // A refusal is settled within the run it was given in.
+    state.unsettled.clear();
+    for lease in state.leases.values_mut() {
+        if lease.status == LeaseStatus::Active {
+            lease.status = LeaseStatus::Invalidated;
+        }
+    }
+    for liveness in state.session_liveness.values_mut() {
+        liveness.status = LivenessStatus::Unknown;
+    }
+    // Times do not carry across generations: any edit a peer reports
+    // from now on is after every read made before the restart.
+    for activity in state.activity.values_mut() {
+        for version in &mut activity.known {
+            version.at_ms = 0;
+        }
+    }
+    // What teammates published is current only once received again.
+    state.remote_peers.clear();
+    // A landing that was under way is no longer known to be alive,
+    // nor is one that was waiting.
+    state.turns.clear();
+    state.turn_queues.clear();
     Ok(())
 }
 

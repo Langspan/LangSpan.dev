@@ -15,6 +15,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+#[path = "promote_repair/hosted.rs"]
+mod hosted;
 mod support;
 use support::{Owned, git};
 
@@ -39,6 +41,15 @@ dir=$(dirname "$0")
 mkdir -p "$dir/calls"
 printf '%s\0' "$@" > "$dir/calls/$(ls "$dir/calls" | wc -l | tr -d ' ')"
 if [ "$1" = api ]; then
+  case "$2" in
+    repos/acme/shop/actions/workflows/check.yml/runs\?*)
+      sha=${2#*head_sha=}
+      exec cat "$dir/run-${sha%%&*}.json" ;;
+    repos/acme/shop/actions/runs/42/attempts/1/jobs\?*)
+      exec cat "$dir/jobs.json" ;;
+    repos/acme/shop/actions/jobs/2)
+      exec cat "$dir/failed-job.json" ;;
+  esac
   exec cat "$dir/rules.json"
 fi
 if [ "$1 $2" = "run view" ]; then
@@ -49,10 +60,14 @@ if [ "$1 $2" = "run view" ]; then
   exit 1
 fi
 case "$1 $2" in
+  "issue list") cat "$dir/issues.json" 2>/dev/null || echo '[]' ;;
+  "pr view") exec cat "$dir/merged-checks.json" ;;
+  "repo view") echo '{"mergeCommitAllowed":false,"squashMergeAllowed":true}' ;;
   "pr list")
     while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
     cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
   "pr create")
+    if [ -f "$dir/new-open.json" ]; then cp "$dir/new-open.json" "$dir/open.json"; fi
     n=$(cat "$dir/next_pr" 2>/dev/null || echo 1039)
     echo $((n + 1)) > "$dir/next_pr"
     echo "https://github.com/acme/shop/pull/$n" ;;
@@ -253,13 +268,14 @@ impl World {
         calls
     }
 
-    fn run(&self, args: &[&str]) -> Output {
+    fn command(&self, args: &[&str]) -> Command {
         let path = format!(
             "{}:{}",
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        Command::new(env!("CARGO_BIN_EXE_langspan"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        command
             .arg("--state-dir")
             .arg(self.base.join("state"))
             .args(args)
@@ -267,9 +283,12 @@ impl World {
             .env("PATH", path)
             .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap()
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
     }
 
     fn promote(&self, flags: &[&str]) -> (i32, Value) {

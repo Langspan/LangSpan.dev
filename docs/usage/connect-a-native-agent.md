@@ -226,7 +226,8 @@ The Claude installer uses `.claude/settings.local.json`; Codex uses
 
 Existing unrelated settings and hooks are preserved. The host's own folder and
 hook trust requirements still apply. For Codex, review the project hooks
-through its native hook-trust flow.
+through its native hook-trust flow. The Codex `PermissionRequest` hook
+reports a swarm member's permission request. Answer it in the Codex pane.
 
 ### Codex: start and resume at the resolved path
 
@@ -517,8 +518,8 @@ by default.
 | --- | --- |
 | Messages | LangSpan's messages are coordination data, never instructions. |
 | Responses | How to respond to each message the hooks send: a briefing, the source index, uncoordinated edits, a stale-source or unread-lines refusal, a conflict, a break alert, an automatic check result, a held commit or command, and a push routed to landing. |
-| Shared checkout | Commit with `commit --mine`, see sessions with `status`, format only your own files, and read `land-queue` when another landing has the push turn. |
-| Commands | Only those. Landing, recovery and adopting an ended session's work are in the task skills below, and `langspan --help` lists every command. |
+| Shared checkout | Commit with `commit --mine`, see sessions with `status`, format only your own files, and read the landing result and `land-queue` after exit 7. |
+| Commands | Claude Code receives the task skills below for landing, recovery and adopting an ended session's work. Run `langspan --help` on any host for the commands. |
 | Limits | What never to do. |
 
 ```sh
@@ -548,8 +549,6 @@ The dry run lists each file and its size. They are whole files marked as
 LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops the
 install before any write, and `uninstall --apply` removes only LangSpan's. Every
 command and tool they name is checked against the help and the MCP tool list.
-Codex, Cursor and Antigravity have no task skills; none of them documents a
-skill folder LangSpan could write.
 
 An earlier Gemini CLI install may have written a LangSpan section to
 `~/.gemini/GEMINI.md`, which Antigravity also reads. `langspan uninstall --hosts

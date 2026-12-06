@@ -15,6 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(all(test, unix))]
+mod hook_tests;
+
 /// A file left out of the commit, and whose its changes are.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Left {
@@ -665,41 +668,6 @@ pub(crate) fn stage_safe(
     Ok(())
 }
 
-/// Run a child to completion within `COMMIT_TIMEOUT`, its output on stderr
-/// (stdout is kept for this command's own output).
-fn run_child(
-    mut command: std::process::Command,
-    what: &str,
-) -> Result<std::process::ExitStatus, String> {
-    use std::process::Stdio;
-    #[cfg(unix)]
-    let stdout = std::os::fd::AsFd::as_fd(&std::io::stderr()).try_clone_to_owned();
-    #[cfg(windows)]
-    let stdout = std::os::windows::io::AsHandle::as_handle(&std::io::stderr()).try_clone_to_owned();
-    let stdout = stdout.map_err(|e| format!("cannot pass output on: {e}"))?;
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(stdout))
-        .stderr(Stdio::inherit())
-        .spawn()
-        .map_err(|e| format!("cannot start {what}: {e}"))?;
-    let deadline = Instant::now() + COMMIT_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "{what} did not finish within 10 minutes and was stopped"
-                ));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(error) => return Err(format!("{what}: {error}")),
-        }
-    }
-}
-
 /// How the owner's Git hooks are run: by `git hook run` (Git 2.36 and
 /// later), or from the hooks directory, `core.hooksPath` respected.
 enum Hooks {
@@ -747,32 +715,76 @@ impl Hooks {
 
     /// Run hook `name` as `git commit` would, with the index being
     /// committed. `Ok(true)` when it is absent or succeeded.
-    fn run(&self, root: &Path, name: &str, args: &[&str], index: &Path) -> Result<bool, String> {
-        let mut command = match self {
-            Self::GitHookRun => {
-                let mut command = std::process::Command::new("git");
-                command
-                    .arg("-C")
-                    .arg(crate::git::plain(root.as_os_str()))
-                    .args(["hook", "run", "--ignore-missing", name, "--"])
-                    .args(args);
-                command
-            }
+    fn run(
+        &self,
+        root: &Path,
+        name: &str,
+        args: &[&str],
+        index: &Path,
+        timeout: Duration,
+    ) -> Result<bool, String> {
+        let index = crate::git::plain(index.as_os_str());
+        let env = [
+            ("GIT_INDEX_FILE", index.as_ref()),
+            ("GIT_EDITOR", ":".as_ref()),
+        ];
+        let status = match self {
+            Self::GitHookRun => crate::git::run_hook(root, name, args, &env, timeout),
             Self::Directory(dir) => {
                 let path = dir.join(name);
-                let executable = fs::metadata(&path).is_ok_and(|m| crate::local::is_executable(&m));
-                if !executable {
+                if !fs::metadata(&path).is_ok_and(|m| crate::local::is_executable(&m)) {
                     return Ok(true);
                 }
-                let mut command = std::process::Command::new(path);
-                command.args(args).current_dir(root);
-                command
+                crate::process::bounded::run_hook_executable(&path, root, args, &env, timeout)
             }
-        };
-        command
-            .env("GIT_INDEX_FILE", crate::git::plain(index.as_os_str()))
-            .env("GIT_EDITOR", ":");
-        Ok(run_child(command, &format!("the {name} hook"))?.success())
+        }
+        .map_err(|e| format!("cannot run the {name} hook: {e}"))?;
+        match status {
+            Some(status) if status.code().is_some() => Ok(status.success()),
+            Some(status) => Err(format!(
+                "the {name} hook ended without an exit code ({status})"
+            )),
+            None => Err(format!(
+                "the {name} hook did not finish within 10 minutes and was stopped"
+            )),
+        }
+    }
+
+    fn approve(
+        &self,
+        root: &Path,
+        index: &Path,
+        message_path: &str,
+        head: &str,
+        timeout: Duration,
+    ) -> Result<(), Attempt> {
+        for (hook, args) in [
+            ("pre-commit", vec![]),
+            ("prepare-commit-msg", vec![message_path, "message"]),
+            ("commit-msg", vec![message_path]),
+        ] {
+            match self.run(root, hook, &args, index, timeout) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Err(Attempt::Failed(format!(
+                        "the {hook} hook refused the commit"
+                    )));
+                }
+                Err(why) => {
+                    let deadline = Instant::now() + Duration::from_secs(60);
+                    return Err(match current_head(root, deadline) {
+                        Ok(now) if now == head => Attempt::Failed(why),
+                        Ok(now) => {
+                            Attempt::Uncertain(format!("{why}. HEAD moved from {head} to {now}"))
+                        }
+                        Err(error) => {
+                            Attempt::Uncertain(format!("{why}. Could not check HEAD: {error}"))
+                        }
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -798,10 +810,12 @@ pub(crate) fn clean_message(message: &str) -> String {
 }
 
 /// Why one attempt made no commit.
+#[derive(Debug)]
 enum Attempt {
     /// HEAD moved after it was read: nothing was changed.
     Moved,
     Failed(String),
+    Uncertain(String),
 }
 
 /// The reflog message of the branch move a commit by `session_id` makes:
@@ -851,15 +865,7 @@ fn commit_on(
             .map_err(|e| failed(write_failed("the commit message", &e)))?;
         let message_path = message_file.to_string_lossy().into_owned();
         let hooks = Hooks::find(root, deadline).map_err(failed)?;
-        for (hook, args) in [
-            ("pre-commit", vec![]),
-            ("prepare-commit-msg", vec![message_path.as_str(), "message"]),
-            ("commit-msg", vec![message_path.as_str()]),
-        ] {
-            if !hooks.run(root, hook, &args, &index).map_err(failed)? {
-                return Err(failed(format!("the {hook} hook refused the commit")));
-            }
-        }
+        hooks.approve(root, &index, &message_path, head, COMMIT_TIMEOUT)?;
         // Hooks may take minutes: what follows has its own time.
         let deadline = Instant::now() + Duration::from_secs(60);
         let cleaned = clean_message(
@@ -902,32 +908,76 @@ fn commit_on(
                 .filter(|(status, _)| status.success())
                 .map(|(_, bytes)| String::from_utf8_lossy(&bytes).trim().to_owned())
                 .unwrap_or_else(|| "HEAD".into());
-        let moved = git_in(
-            root,
-            &[
-                "update-ref",
-                "-m",
-                &mine_reflog(session_id),
-                &target,
-                &commit,
-                head,
-            ],
-            None,
-            deadline,
-        );
-        if moved.is_err() {
-            return Err(match current_head(root, deadline) {
-                Ok(now) if now != head => Attempt::Moved,
-                _ => failed(format!("could not move {target} to the new commit")),
-            });
-        }
+        publish_commit(root, &target, &commit, head, session_id, deadline)?;
         // As with `git commit`, the post-commit hook's result changes nothing.
-        let _ = hooks.run(root, "post-commit", &[], &index);
+        let _ = hooks.run(root, "post-commit", &[], &index, COMMIT_TIMEOUT);
         Ok(commit)
     })();
     let _ = fs::remove_file(&index);
     let _ = fs::remove_file(&message_file);
     result
+}
+
+fn publish_commit(
+    root: &Path,
+    target: &str,
+    commit: &str,
+    head: &str,
+    session_id: &str,
+    deadline: Instant,
+) -> Result<(), Attempt> {
+    let update = crate::git::run_with_env(
+        root,
+        &[
+            "update-ref",
+            "-m",
+            &mine_reflog(session_id),
+            target,
+            commit,
+            head,
+        ],
+        &[],
+        deadline,
+        MAX_DIFF_BYTES,
+    );
+    let refused = match update {
+        Ok((status, _)) if status.success() => return Ok(()),
+        Ok((status, _)) => status.code().is_some(),
+        Err(_) => false,
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let tip = git_in(root, &["rev-parse", "--verify", target], None, deadline).map_err(|why| {
+        Attempt::Uncertain(format!(
+            "Could not verify whether {target} contains {commit}: {why}"
+        ))
+    })?;
+    let tip = String::from_utf8_lossy(&tip);
+    let tip = tip.trim();
+    if tip == commit {
+        return Ok(());
+    }
+    if tip == head && refused {
+        return Err(Attempt::Failed(format!(
+            "could not move {target} to the new commit"
+        )));
+    }
+    if tip != head {
+        let ancestry = crate::git::run_with_env(
+            root,
+            &["merge-base", "--is-ancestor", commit, tip],
+            &[],
+            deadline,
+            4096,
+        );
+        match ancestry.map(|(status, _)| status.code()) {
+            Ok(Some(0)) => return Ok(()),
+            Ok(Some(1)) if refused => return Err(Attempt::Moved),
+            _ => {}
+        }
+    }
+    Err(Attempt::Uncertain(format!(
+        "The update of {target} to {commit} was not confirmed. {target} now points to {tip}"
+    )))
 }
 
 /// The session `langspan commit --mine` (or `status --mine`) was run by,
@@ -1188,6 +1238,11 @@ pub fn commit_mine(
             Err(Attempt::Failed(error)) => {
                 return Err(report.failure(format!(
                     "{error}; nothing was committed, and the index is as it was"
+                )));
+            }
+            Err(Attempt::Uncertain(error)) => {
+                return Err(report.failure(format!(
+                    "{error}. Inspect `git reflog` before running `commit --mine` again."
                 )));
             }
         }

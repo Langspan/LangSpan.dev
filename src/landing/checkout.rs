@@ -2,6 +2,100 @@ use super::{Check, GIT_BUDGET, Target};
 use crate::{Error, fs::local, git, integrate};
 use std::{fs, path::Path, time::Instant};
 
+pub(super) fn policy_tree(root: &Path, base: &str) -> Result<String, Error> {
+    let spec = format!("{base}^{{tree}}");
+    let bytes = git::output(
+        root,
+        &["rev-parse", "--verify", &spec],
+        Instant::now() + GIT_BUDGET,
+        128,
+    )?;
+    Ok(String::from_utf8(bytes)?.trim().to_owned())
+}
+
+pub(super) fn run_policy(
+    candidate: &Path,
+    base: &str,
+    argv: &[String],
+    limit: std::time::Duration,
+    log: &fs::File,
+    env: &[(&str, &Path)],
+) -> Result<(integrate::Ran, u64), Error> {
+    let deadline = Instant::now() + GIT_BUDGET;
+    integrate::with_checkout(candidate, base, deadline, |policy| {
+        if integrate::working_tree(policy, deadline)?.1 != policy_tree(candidate, base)? {
+            return Err("the checked-out gate policy differs from the fetched tree".into());
+        }
+        let mut argv = argv.to_vec();
+        let Some(program) = argv.first() else {
+            return Err("gate policy has no command".into());
+        };
+        let script = match Path::new(program)
+            .file_name()
+            .and_then(|name| name.to_str())
+        {
+            Some("sh" | "bash" | "python3") => argv
+                .iter_mut()
+                .skip(1)
+                .find(|arg| !matches!(arg.as_str(), "-I" | "-B" | "-E" | "-u" | "-e" | "-x" | "--"))
+                .filter(|arg| !arg.starts_with('-')),
+            _ if program.contains('/') => argv.first_mut(),
+            _ => None,
+        };
+        if let Some(script) = script
+            && Path::new(script).is_relative()
+        {
+            let path = policy.join(&*script).canonicalize()?;
+            if !path.starts_with(policy.canonicalize()?) {
+                return Err("gate script resolves outside the fetched policy".into());
+            }
+            *script = path
+                .to_str()
+                .ok_or("gate script path is not UTF-8")?
+                .to_owned();
+        }
+        let mut env = env.to_vec();
+        env.extend([
+            ("LANGSPAN_GATE_POLICY", policy),
+            ("LANGSPAN_GATE_BASE", Path::new(base)),
+        ]);
+        integrate::run_command_logged(candidate, &argv, limit, log, &env)
+    })
+}
+
+pub(super) fn execute(
+    dir: &Path,
+    merged: &integrate::Merged,
+    check: &Check,
+    before: &str,
+    failures: Option<&Path>,
+    quarantine: &super::quarantine::Quarantine,
+) -> Result<(integrate::Ran, u64), Error> {
+    let limit = std::time::Duration::from_secs(check.timeout_s);
+    let Some(path) = &check.log else {
+        return Ok(integrate::run_command(dir, &check.argv, limit)?);
+    };
+    if before != merged.tree {
+        super::baseline::empty(path)?;
+        return Ok((integrate::Ran::Unfinished, 0));
+    }
+    if !quarantine.problems.is_empty() {
+        return super::quarantine::refuse_before_the_gate(path, quarantine);
+    }
+    let env: Vec<(&str, &Path)> = failures
+        .into_iter()
+        .map(|failures| (super::baseline::FAILURES, failures))
+        .collect();
+    let log = crate::fs::local::private_file(path, true)?;
+    log.set_len(0)?;
+    if check.baseline {
+        let base = merged.inputs.first().ok_or("landing has no policy base")?;
+        run_policy(dir, base, &check.argv, limit, &log, &env)
+    } else {
+        integrate::run_command_logged(dir, &check.argv, limit, &log, &env)
+    }
+}
+
 pub(super) fn run<T>(
     state_dir: &Path,
     root: &Path,

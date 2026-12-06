@@ -36,6 +36,7 @@ code and docs/evidence/ (ADR 0064). `// SAFETY:` comments, shebangs, SPDX
 lines and tool directives with a reason don't count. `--tighten` on that file
 lowers each row to its count.
 """
+from bisect import bisect_right
 import io
 import os
 import re
@@ -52,6 +53,34 @@ NAMESPACES = "scripts/ratchets/namespaces.tsv"
 STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
+RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
+HARD_BANS = {"sql", "git"}
+RESTRICTED_APIS = {
+    "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
+        "src/git.rs": "Runs git with bounded output to the caller's deadline.",
+    }),
+    "process": ("use the process adapter for the child's lifecycle "
+                "(crate::process::bounded for short commands, "
+                "crate::process::group for long-running agents, "
+                "crate::process::terminal::open_dashboard for setup's dashboard handoff)", {
+        "src/process/bounded.rs": "Owns process-group deadlines and bounded output.",
+        "src/process/group.rs": "Starts agents in a group the dispatcher can observe and cancel.",
+        "src/process/terminal.rs": "Hands the setup terminal to the dashboard.",
+    }),
+    "sql": ("use crate::store for persisted state or crate::graph for the source index", {
+        "src/store.rs": "Owns the SQLite store and its single write path.",
+        "src/store/": "Implements the store.",
+        "src/graph.rs": "Owns the SQLite source index.",
+        "src/graph/": "Implements the source index.",
+        "src/hook/hermes/state.rs": "Reads the Hermes host's database.",
+    }),
+    "sleep": ("wait on an observed event or a caller-owned deadline, "
+              "or hold a setup animation frame with pace::hold_frame", {
+        "src/process/bounded.rs": "Polls child exit until the caller's deadline.",
+        "crates/langspan-windows/src/pipe_client/deadline.rs": "Bounds busy pipe retries by the connection deadline.",
+        "src/cli/setup/pace.rs": "Holds a terminal animation frame for a fixed duration.",
+    }),
+}
 ROLES = ("adapter", "feature")
 ROLE_MARK = re.compile(r"^//\s*role:\s*(\S*)\s*$", re.M)
 MAX_DEPTH = 3  # src/<namespace>/<sub>/<file>.rs
@@ -76,6 +105,21 @@ class RatchetError(Exception):
 
 _TOKEN = re.compile(r"//|/\*|b?r#*\"|b?\"|b?'")
 _RAW = re.compile(r"b?r(#*)\"")
+_GIT_LITERAL = re.compile(r'"git"|r(#*)"git"\1')
+_GIT_MARK = "\x02"
+_HOST_MARK = "\x03"
+_PATCH_MARK = "\x04"
+_PATCH_DIRECTIVE = re.compile(r'b?(?:r#*)?"\*\*\* (?:Begin Patch|End Patch|End of File|(?:Add|Update|Delete) File:|Move to:)')
+_HOST_LITERAL = re.compile(
+    r'(?:b?r(?P<hashes>#*)|b?)"(?:claude-code|codex|cursor|gemini(?:-cli)?|antigravity|hermes)\.?"'
+    r'(?(hashes)(?P=hashes))'
+)
+_HOST_IDENTITY = re.compile(
+    _HOST_MARK + r"|\b[A-Z]\w*\s*::\s*(?:ClaudeCode|Codex|Cursor|Gemini|Antigravity|Hermes)\b"
+    r"|\bVendor\s*::\s*[\{*]"
+    r"|\b(?:CLAUDE_CODE|CODEX|CURSOR|GEMINI|ANTIGRAVITY|HERMES)_(?:HOST|SOURCE)\b"
+    r"|\b(?:claude_code|codex|cursor|antigravity|hermes)\s*::\s*SOURCE\b"
+)
 _CHAR = re.compile(r"b?'(?:\\.[^']*|[^\\'])'")
 
 
@@ -96,7 +140,7 @@ def _block_comment_end(src, i):
     return j
 
 
-def strip(src, mark=False):
+def strip(src, mark=False, keep_git=False, keep_hosts=False, keep_patch=False):
     """Blank comments, strings and character literals, keeping every offset.
 
     With mark, a string literal keeps a closing `"` and a comment becomes `\\x01`s,
@@ -132,7 +176,13 @@ def strip(src, mark=False):
                 j += 2 if src[j] == "\\" else 1
             j = min(j + 1, n)
         blank = _blank(src[i:j])
-        if mark and tok.endswith('"') and blank.endswith(" "):
+        if keep_git and tok.endswith('"') and _GIT_LITERAL.fullmatch(src, i, j):
+            blank = _GIT_MARK + blank[1:]
+        elif keep_hosts and tok.endswith('"') and _HOST_LITERAL.fullmatch(src, i, j):
+            blank = _HOST_MARK + blank[1:]
+        elif keep_patch and tok.endswith('"') and _PATCH_DIRECTIVE.match(src, i, j):
+            blank = _PATCH_MARK + blank[1:]
+        elif mark and tok.endswith('"') and blank.endswith(" "):
             blank = blank[:-1] + '"'
         elif mark and tok in ("//", "/*"):
             blank = blank.replace(" ", "\x01")
@@ -233,11 +283,14 @@ class Source:
     """One Rust file reduced to its production code."""
 
     def __init__(self, text):
-        self.stripped = strip(text)
+        self.api_text = strip(text, keep_git=True)
+        self.stripped = self.api_text.replace(_GIT_MARK, " ")
         self.lines = self.stripped.split("\n")
         if text.endswith("\n"):
             self.lines.pop()
         self.test_modules = []  # `#[cfg(test)] mod name;`
+        self.test_module_dirs = []
+        self.test_path_attrs = []
         self.excluded = set()
         self._indexing = None
         starts = [0]
@@ -245,13 +298,26 @@ class Source:
             starts.append(starts[-1] + len(line) + 1)
         self._starts = starts
         s = self.stripped
+        scopes = None
         for attr in _TEST_ATTR.finditer(s):
             at = _MORE_ATTRS.match(s, attr.end()).end()
             item = _ITEM.match(s, at)
             if not item:
                 continue
+            module = _INLINE_MOD.match(s, item.start(1))
+            if item.group(2) or module:
+                if scopes is None:
+                    scopes = _inline_scopes(s)
+                scope = [name for start, end, name in scopes if start < at < end]
+                name = "/".join([*scope, item.group(2) or module.group(1)])
+                path = re.search(r'#\[path\s*=\s*"([^"]+)"\]', text[attr.end():at])
+                if item.group(2) and path:
+                    self.test_path_attrs.append((scope, path.group(1)))
+                else:
+                    self.test_module_dirs.append(name)
+                    if item.group(2):
+                        self.test_modules.append(name)
             if item.group(2):
-                self.test_modules.append(item.group(2))
                 end = item.end()
             else:
                 end = _block_end(s, at)
@@ -394,7 +460,7 @@ class Workspace:
         self.paths = []  # every .rs file of the root crate's src/, tests included
         self.roles = {}  # "namespace::file" -> adapter or feature
         tests = set()
-        inline = []
+        test_dirs = set()
         for d in dirs:
             crate = _crate_name(os.path.join(root, d, "Cargo.toml"))
             src = os.path.join(d, "src")
@@ -413,12 +479,15 @@ class Workspace:
                     self.sources[path] = source
                     self.crate_of[path] = crate
                     parent = path[:-3] if f not in ("lib.rs", "main.rs", "mod.rs") else os.path.dirname(path)
+                    for scope, name in source.test_path_attrs:
+                        base = parent if scope else os.path.dirname(path)
+                        tests.add(os.path.normpath(os.path.join(base, *scope, name)))
+                    test_dirs.update(f"{parent}/{name}/" for name in source.test_module_dirs)
                     for name in source.test_modules:
                         tests.update({f"{parent}/{name}.rs", f"{parent}/{name}/mod.rs"})
-                        # A test module declared inside an inline `mod x { }` lives one directory deeper.
-                        inline.append((parent + "/", f"/{name}.rs"))
+        test_dir_prefixes = tuple(test_dirs)
         for path in list(self.sources):
-            if path in tests or any(path.startswith(d) and path.endswith(n) for d, n in inline):
+            if path in tests or path.startswith(test_dir_prefixes):
                 self.sources.pop(path, None)
                 self.crate_of.pop(path, None)
         self.ns = load_namespaces(root)
@@ -517,6 +586,10 @@ class Workspace:
         la, lb = self.layer(na), self.layer(nb)
         if component[a] == component[b]:
             return "cycle"
+        if na == "hook" and self.roles.get(a) == "adapter" and b not in {
+            "hook", "hosts", "regions", "ids", "text", "fs",
+        }:
+            return "hook adapter (use the hook port or the host catalog)"
         if la and lb and LAYERS.index(la) < LAYERS.index(lb):
             return f"outward ({la} -> {lb})"
         if na == nb and self.roles.get(b) == "adapter" and self.roles.get(a) != "adapter":
@@ -546,6 +619,8 @@ class Workspace:
     def layout(self):
         """Failures of the layout: depth, top-level files and unused aliases."""
         failures, tops = [], {}
+        host_counts = load_crate_rows(self.root, "scripts/ratchets/hook-identities.tsv")
+        patch_counts = load_crate_rows(self.root, "scripts/ratchets/patch-directives.tsv")
         for path in self.paths:
             parts = path.split("/")
             if len(parts) > MAX_DEPTH + 1:
@@ -571,8 +646,31 @@ class Workspace:
         # included (where an alias is also a bare path head), and tests/.
         for path in self.paths:
             with open(os.path.join(self.root, path), encoding="utf-8") as fh:
-                text = strip(fh.read())
+                raw = fh.read()
+                text = strip(raw)
             module = _module_path(path)
+            if module[:1] == ["hook"] and path in self.sources and self.roles.get(self.module_of(path)) == "adapter":
+                marked = self.sources[path]._production(strip(raw, keep_patch=True).split("\n"))
+                if marked.count(_PATCH_MARK) > patch_counts.get(path, 0):
+                    sites = ", ".join(str(i) for i, line in enumerate(marked.split("\n"), 1) if _PATCH_MARK in line)
+                    failures.append(f"{path}:{sites}: parse patch text through crate::regions::patch")
+            if module[:1] == ["hook"] and path in self.sources and self.roles.get(self.module_of(path)) != "adapter":
+                source = self.sources[path]
+                marked = source._production(strip(raw, keep_hosts=True).split("\n"))
+                lines = [marked.count("\n", 0, m.start()) + 1 for m in _HOST_IDENTITY.finditer(marked)]
+                if len(lines) > host_counts.get(path, 0):
+                    sites = ", ".join(str(line) for line in lines)
+                    failures.append(f"{path}:{sites}: get host identity from the host catalog; "
+                                    "interpret host-specific events in the adapter")
+            if module and module[0] == "swarm" and re.search(r"\.\s*exec\s*\(", text):
+                failures.append(f"{path}: move interactive exec to the tmux adapter")
+            if path in ("src/cli/swarm.rs", "src/cli/setup/native.rs", "src/cli/live/swarm.rs"):
+                if any(p[0] == "tmux" for p in named_paths(text, module, (), ("crate", "langspan"))):
+                    failures.append(f"{path}: request terminal handoff through swarm")
+            if module and module[0] == "hook" and re.search(
+                r"\b(SwarmGet|ObserveSwarm|SwarmMemberState|SwarmMemberRebound)\b", text
+            ):
+                failures.append(f"{path}: report member and pane through SwarmAttach")
             if module == ["main"]:
                 paths = named_paths(text, None, (), ("crate", "langspan"))
             else:
@@ -629,6 +727,11 @@ def _use_tree(text, i):
     return [[m.group(1)]], rename.end() if rename else m.end()
 
 
+def _inline_scopes(text):
+    return [(m.end() - 1, _matching_brace(text, m.end() - 1), m.group(1))
+            for m in _INLINE_MOD.finditer(text)]
+
+
 def named_paths(text, module_path, children, prefixes=("crate",)):
     """The first two segments of each crate-absolute module path text names.
 
@@ -638,8 +741,7 @@ def named_paths(text, module_path, children, prefixes=("crate",)):
     in a group names its parent.
     """
     consumed = 0
-    scopes = [(m.end() - 1, _matching_brace(text, m.end() - 1), m.group(1))
-              for m in _INLINE_MOD.finditer(text)]
+    scopes = _inline_scopes(text)
     for m in _PATH_HEAD.finditer(text):
         head = m.group(1)
         if m.start() < consumed:
@@ -842,6 +944,95 @@ def _ceiling(ws, allowed, name, method, what, how, all_crates):
         elif actual < base:
             improvements.append(f"crate {crate}: {actual} {what}, baseline {base}; set its row in {name} to {actual}")
     return failures, improvements
+
+
+_GIT_ARGUMENT = re.compile(r"\s*" + _GIT_MARK + r"\s*[,)]")
+_COMMAND_ALIAS = re.compile(r"\bCommand\s+as\s+(\w+)")
+_SQL = re.compile(r"\brusqlite\b|\.\s*(execute|execute_batch|prepare|prepare_cached|query_row)\s*\(")
+_SLEEP_PATH = r"\b(?:thread|tokio\s*::\s*time)\s*::\s*sleep"
+_SLEEP_IMPORT = re.compile(r"\buse\s+(?:std\s*::\s*)?" + _SLEEP_PATH + r"(?:\s+as\s+(\w+))?\s*;")
+_CALL_DELIMITERS = re.compile(r"[][(){},]")
+
+
+def _sqlite_execute(text, start):
+    depth = commas = 0
+    for match in _CALL_DELIMITERS.finditer(text, start):
+        token = match.group()
+        if token == ")" and depth == 0:
+            break
+        if token == "," and depth == 0:
+            commas += 1
+            if commas == 3:
+                return False
+        elif token in "([{":
+            depth += 1
+        elif token in ")]}":
+            depth -= 1
+    return True
+
+
+def restricted_lines(source):
+    text = source.api_text
+    hits = {api: [] for api in RESTRICTED_APIS}
+    commands = ["Command", *_COMMAND_ALIAS.findall(source.text)]
+    constructor = re.compile(r"\b(?:" + "|".join(commands) + r")\s*::\s*new\s*\(")
+    sleep_names = [_SLEEP_PATH, *(r"\b" + (alias or "sleep") for alias in _SLEEP_IMPORT.findall(source.text))]
+    sleep = re.compile("(?:" + "|".join(sleep_names) + r")\s*\(")
+    for api, pattern in (("process", constructor), ("sql", _SQL), ("sleep", sleep)):
+        for match in pattern.finditer(text):
+            line = bisect_right(source._starts, match.start())
+            if line - 1 in source.excluded:
+                continue
+            if api == "sql" and match.group(1) == "execute" and not _sqlite_execute(text, match.end()):
+                continue
+            kind = "git" if api == "process" and _GIT_ARGUMENT.match(text, match.end()) else api
+            hits[kind].append(line)
+    return hits
+
+
+def load_restricted_counts(root):
+    rows = {}
+    table = os.path.join(root, RESTRICTED_COUNTS)
+    if os.path.isfile(table):
+        with open(table, encoding="utf-8") as f:
+            for number, line in enumerate(f, 1):
+                fields = line.rstrip("\n").split("\t")
+                at = f"{RESTRICTED_COUNTS}:{number}"
+                if len(fields) != 3 or fields[0] not in RESTRICTED_APIS or not fields[2].isdigit():
+                    raise RatchetError(f"{at}: expected API, file and positive count, tab-separated")
+                api, path, count = fields
+                if api in HARD_BANS:
+                    raise RatchetError(f"{at}: {api} does not allow a baseline. {RESTRICTED_APIS[api][0].capitalize()} (ORG-003)")
+                if int(count) <= 0 or (api, path) in rows:
+                    raise RatchetError(f"{at}: expected one positive count for {api} in {path}")
+                rows[api, path] = (int(count), at)
+    return rows
+
+
+def restricted_failures(ws):
+    rows = load_restricted_counts(ws.root)
+    uses = {}
+    for path, source in ws.sources.items():
+        for api, lines in restricted_lines(source).items():
+            exceptions = RESTRICTED_APIS[api][1]
+            if lines and path not in exceptions and not any(
+                path.startswith(p) for p in exceptions if p.endswith("/")
+            ):
+                uses[api, path] = lines
+    failures = []
+    for api, path in sorted(uses.keys() | rows.keys()):
+        lines = uses.get((api, path), [])
+        allowed, at = rows.get((api, path), (0, None))
+        if len(lines) > allowed:
+            sites = ", ".join(f"{path}:{line}" for line in lines)
+            fix = RESTRICTED_APIS[api][0]
+            rule = (f"direct {api} outside its owner" if api in HARD_BANS
+                    else f"{api} count {len(lines)} exceeds baseline {allowed}")
+            failures.append(f"{sites}: {rule}. {fix.capitalize()} (ORG-003)")
+        elif len(lines) < allowed:
+            action = f"lower the count to {len(lines)}" if lines else "remove the row (0 uses)"
+            failures.append(f"{at}: {path} has fewer direct {api} uses. {action}")
+    return failures
 
 
 def load_baselines(root):
@@ -1221,6 +1412,7 @@ def check(root):
             improvements.append(f"{path}: edge {module} -> {row} is no longer debt; "
                                 + TIGHTEN.format(path=path))
     failures += ws.layout()
+    failures += restricted_failures(ws)
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)
         failures, improvements = failures + grown, improvements + shrunk

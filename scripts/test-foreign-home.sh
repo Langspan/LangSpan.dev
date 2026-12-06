@@ -26,6 +26,7 @@
 # nextest metadata there, and `shard` runs from it, with nothing packed or
 # extracted.
 set -eu
+policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
 : "${CARGO_HOME:=${HOME}/.cargo}"
 : "${RUSTUP_HOME:=${HOME}/.rustup}"
 export CARGO_HOME RUSTUP_HOME
@@ -54,6 +55,9 @@ esac
 # build installs the foreign home, and the run below builds nothing more. A
 # shard extracts the build instead; the run then reads the extracted
 # metadata, so the archive is unpacked once.
+if [ -n "${LANGSPAN_GATE_POLICY:-}" ] && [ "$(uname -s)" = Darwin ]; then
+  set -- --config-file "$LANGSPAN_GATE_POLICY/.config/nextest.toml" "$@"
+fi
 case $stage in
   all)
     cargo nextest run --workspace --locked --no-run "$@"
@@ -98,12 +102,12 @@ case $stage in
     if [ "${LANGSPAN_BENCH_DRY_RUNS:-}" = skip ]; then skip=--skip-dry-runs; fi
     cargo nextest list "$@" --message-format json >"$nextest_dir/all-tests.json"
     # shellcheck disable=SC2086 # $skip is one flag or none
-    plan=$(python3 -I -B scripts/ci-shards.py assign $skip --shard "$LANGSPAN_TEST_SHARD" \
+    plan=$(python3 -I -B "$policy_scripts/ci-shards.py" assign $skip --shard "$LANGSPAN_TEST_SHARD" \
       "$nextest_dir/all-tests.json")
     expected=$(printf '%s\n' "$plan" | sed -n 1p)
     filter=$(printf '%s\n' "$plan" | sed -n 2p)
     cargo nextest list "$@" -E "$filter" --message-format json >"$nextest_dir/shard-tests.json"
-    selected=$(python3 -I -B scripts/ci-shards.py count "$nextest_dir/shard-tests.json")
+    selected=$(python3 -I -B "$policy_scripts/ci-shards.py" count "$nextest_dir/shard-tests.json")
     if [ "$selected" != "$expected" ]; then
       echo "test-foreign-home.sh: nextest selects $selected tests for shard $LANGSPAN_TEST_SHARD, but scripts/ci-shards.py assigned it $expected; its filterset doesn't mean what the script expects, so fix the script" >&2
       exit 1
@@ -145,7 +149,7 @@ if [ "$stage" != archive ] && [ -n "$failures" ]; then
     tee "$out"
   status=$(cat "$out.status")
   if [ "$status" != 0 ]; then
-    sh scripts/gate-tests.sh names "$out" >"$failures"
+    sh "$policy_scripts/gate-tests.sh" names "$out" >"$failures"
     if [ ! -s "$failures" ]; then
       rm -f "$out" "$out.status"
       exit "$status"

@@ -12,13 +12,13 @@
 //! coordinator that cannot start (a damaged store, a full disk) costs each
 //! hook a lock and a file read, not a process and a wait.
 
-use crate::local;
+use crate::{local, process::bounded::wait_for_deadline};
 use std::{
     ffi::OsString,
     fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -247,7 +247,7 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
             )
             .into());
         }
-        std::thread::sleep(Duration::from_millis(20));
+        wait_for_deadline(Instant::now() + Duration::from_millis(20));
     }
     let asked = crate::protocol::Request::new("uninstall", langspan_core::Command::Version);
     let pid = match crate::client::call_until(state_dir, &asked, deadline)?.outcome {
@@ -307,7 +307,7 @@ fn wait_for_exit(lock: &fs::File, pid: u32, deadline: Instant) -> Result<(), cra
             )
             .into());
         }
-        std::thread::sleep(Duration::from_millis(20));
+        wait_for_deadline(Instant::now() + Duration::from_millis(20));
     }
 }
 
@@ -335,7 +335,7 @@ fn start(
                 if Instant::now() >= deadline {
                     return Ok(Outcome::Skipped("another_caller_starting"));
                 }
-                std::thread::sleep(Duration::from_millis(5));
+                wait_for_deadline(Instant::now() + Duration::from_millis(5));
             }
             Err(fs::TryLockError::Error(error)) => return Err(error.into()),
         }
@@ -361,21 +361,20 @@ fn start(
     lock.write_all(now.to_string().as_bytes())?;
     let log = open_log(&directory)?;
     let mut note = log.try_clone()?;
-    let mut command = Command::new(executable);
-    command
-        .arg("daemon")
-        .arg("--state-dir")
-        .arg(&directory)
-        .env_clear()
-        .envs(child_environment(std::env::vars_os(), home))
-        .current_dir("/")
-        .stdin(Stdio::null())
-        // Never the hook's stdout: the host reads it until every writer
-        // closes it.
-        .stdout(Stdio::null())
-        .stderr(log);
-    let child = crate::process::group::spawn_detached(&mut command)
-        .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
+    let child = crate::process::group::GroupCommand::configured(executable, |command| {
+        command
+            .arg("daemon")
+            .arg("--state-dir")
+            .arg(&directory)
+            .env_clear()
+            .envs(child_environment(std::env::vars_os(), home))
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log);
+    })
+    .spawn_detached()
+    .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
     let pid = child.id();
     // Not waited for: it outlives this process, which leaves it to init.
     drop(child);
@@ -391,7 +390,8 @@ fn start(
         if Instant::now() >= deadline {
             break false;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        let next_probe = Instant::now() + Duration::from_millis(10);
+        wait_for_deadline(next_probe.min(deadline));
     };
     Ok(Outcome::Started { pid, ready })
 }
@@ -404,29 +404,7 @@ pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
     if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.len() > LOG_LIMIT) {
         fs::rename(&path, directory.join(format!("{LOG}.1")))?;
     }
-    local::check_existing_file(&path)?;
-    open_to_append(&path)
-}
-
-#[cfg(unix)]
-fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
-    use std::os::unix::fs::OpenOptionsExt;
-    Ok(fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .mode(0o600)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(path)?)
-}
-
-/// Windows has no owner-only append mode: the file is opened owner-only and
-/// positioned at its end, which serves its one writer, the coordinator.
-#[cfg(windows)]
-fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
-    use std::io::Seek;
-    let mut file = local::private_file(path, true)?;
-    file.seek(std::io::SeekFrom::End(0))?;
-    Ok(file)
+    local::open_to_append(&path)
 }
 
 /// Refuses a state directory too long for the coordinator's socket, before

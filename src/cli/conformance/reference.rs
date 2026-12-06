@@ -5,7 +5,7 @@
 //! its input, so it reads no clock, no file and no socket, and two runs
 //! given the same lines answer alike.
 
-use super::read_line;
+use crate::process::replay::read_line;
 use crate::protocol::{self, Capabilities, Request, Response};
 use langspan_core::{
     Command, ErrorCode, Event, Outcome, RecordedEvent, Route, State, apply, decide, expiry_events,

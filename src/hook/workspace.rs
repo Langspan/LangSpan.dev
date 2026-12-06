@@ -88,13 +88,26 @@ fn resolve_user_workspace(
     cwd: Option<&str>,
     deadline: Instant,
 ) -> Result<Config, Reply> {
+    let root = user_hook_root(config.vendor, cwd, deadline)?;
+    let mut resolved = config.clone();
+    resolved.workspace_id =
+        adopted_workspace_id(config, &root, deadline).unwrap_or_else(|| user_workspace_id(&root));
+    resolved.root = root;
+    Ok(resolved)
+}
+
+pub(crate) fn user_hook_root(
+    vendor: Vendor,
+    cwd: Option<&str>,
+    deadline: Instant,
+) -> Result<PathBuf, Reply> {
     let cwd = cwd
         .filter(|cwd| !cwd.is_empty())
         .ok_or_else(|| unsupported("a user-level hook needs the event's cwd"))?;
     let cwd = canonical_cwd(cwd)?;
     let git = crate::git::identity(&cwd, deadline)
         .map_err(|_| unsupported("host cwd is not inside a Git repository"))?;
-    if let Some(file) = project_install(config.vendor, &cwd, &git)? {
+    if let Some(file) = project_install(vendor, &cwd, &git)? {
         return Err(Reply::none(
             "deferred_to_project",
             format!(
@@ -103,11 +116,7 @@ fn resolve_user_workspace(
             ),
         ));
     }
-    let mut resolved = config.clone();
-    resolved.workspace_id = adopted_workspace_id(config, &git.root, deadline)
-        .unwrap_or_else(|| user_workspace_id(&git.root));
-    resolved.root = git.root;
-    Ok(resolved)
+    Ok(git.root)
 }
 
 /// Returns the ID this root is already registered under, if the coordinator has it under another.
@@ -135,12 +144,12 @@ fn adopted_workspace_id(config: &Config, root: &Path, deadline: Instant) -> Opti
 /// Returns the project file holding a LangSpan project-level hook for `vendor` that the host
 /// would also run here, if there is one. An unreadable file fails closed with no decision.
 fn project_install(
-    vendor: crate::install::Vendor,
+    vendor: Vendor,
     cwd: &Path,
     git: &crate::git::Identity,
 ) -> Result<Option<PathBuf>, Reply> {
     // Antigravity reads `.agents/hooks.json` at the workspace root, passed as `cwd`.
-    if vendor == crate::install::Vendor::Antigravity {
+    if vendor.project_hooks_at_cwd_only() {
         return vendor
             .project_hook_files()
             .first()
@@ -156,10 +165,8 @@ fn project_install(
     {
         roots.push(main.to_path_buf());
     }
-    if vendor == crate::install::Vendor::ClaudeCode
-        && let Some(dir) = std::env::var_os("CLAUDE_PROJECT_DIR")
-    {
-        roots.push(dir.into());
+    if let Some(dir) = vendor.extra_project_root() {
+        roots.push(dir);
     }
     for root in roots {
         for file in vendor.project_hook_files() {
@@ -172,7 +179,7 @@ fn project_install(
 }
 
 /// Returns `path` if it holds an active LangSpan project hook for `vendor`.
-fn covered(vendor: crate::install::Vendor, path: PathBuf) -> Result<Option<PathBuf>, Reply> {
+fn covered(vendor: Vendor, path: PathBuf) -> Result<Option<PathBuf>, Reply> {
     let settings = crate::install::read(&path).map_err(|error| {
         unsupported(format!(
             "cannot tell whether a project install covers this repository: {error}"

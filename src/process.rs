@@ -2,7 +2,12 @@
 use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
+pub(crate) mod demo_daemon;
 pub(crate) mod group;
+pub(crate) mod replay;
+pub(crate) mod terminal;
+
+pub use bounded::wait_for_deadline_async;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -82,8 +87,7 @@ mod macos {
     use super::*;
     use std::{
         collections::BTreeMap,
-        io::{self, Read},
-        process::{Command, Stdio},
+        io,
         time::{Duration, Instant},
     };
     pub(crate) struct Sample {
@@ -106,45 +110,30 @@ mod macos {
 
     /// Runs one listing program and returns its whole output.
     pub(super) fn listing(program: &str, args: &[&str]) -> io::Result<String> {
-        let mut child = Command::new(program)
-            .args(args)
-            .env_clear()
-            .env("LC_ALL", "C")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let mut stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("ps output pipe missing"))?;
-        // Read while it runs, so a long listing cannot fill the pipe.
-        let reader = std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            stdout
-                .by_ref()
-                .take(OUTPUT_LIMIT as u64 + 1)
-                .read_to_end(&mut bytes)
-                .map(|_| bytes)
-        });
-        let deadline = Instant::now() + PS_TIMEOUT;
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break Some(status);
+        use super::bounded::{self, BoundedOutput, Capture, Environment, RunError};
+        let output = bounded::run_program(
+            program,
+            args,
+            Environment {
+                clear: true,
+                set: &[("LC_ALL", "C")],
+            },
+            Instant::now() + PS_TIMEOUT,
+            Capture::Complete(OUTPUT_LIMIT),
+            Capture::Prefix(0),
+        )
+        .map_err(|error| match error {
+            RunError::Overflow => {
+                io::Error::new(io::ErrorKind::InvalidData, "process listing exceeds bound")
             }
-            if Instant::now() >= deadline {
-                break None;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        };
-        if status.is_none() {
-            let _ = child.kill();
-        }
-        let _ = child.wait();
-        let bytes = reader
-            .join()
-            .map_err(|_| io::Error::other("ps output reader failed"))??;
-        let Some(status) = status else {
+            other => other.into(),
+        })?;
+        let BoundedOutput::Exited {
+            status,
+            stdout: bytes,
+            ..
+        } = output
+        else {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "process listing timed out",
@@ -158,12 +147,6 @@ mod macos {
             return Err(io::Error::other(format!(
                 "process listing failed ({status})"
             )));
-        }
-        if bytes.len() > OUTPUT_LIMIT {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "process listing exceeds bound",
-            ));
         }
         String::from_utf8(bytes)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "process listing not UTF-8"))
@@ -602,6 +585,15 @@ mod macos_tests {
     }
 
     const LINE: &str = "4242 1 501 S Wed Nov 25 09:12:01 2026 sh";
+
+    #[test]
+    fn a_listing_is_complete_at_one_mib_and_refuses_one_more_byte() {
+        let listing = |size| macos::listing("/usr/bin/head", &["-c", size, "/dev/zero"]);
+        assert_eq!(listing("1048576").unwrap().as_bytes(), vec![0; 1 << 20]);
+        let error = listing("1048577").unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(error.to_string(), "process listing exceeds bound");
+    }
 
     /// A listing that fails or is killed part-way is no listing: its
     /// partial output must never read as "these processes are gone".

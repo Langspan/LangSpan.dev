@@ -1,7 +1,7 @@
 
-[38;5;174m ▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code[0m [38;5;246mv2.1.336[39m
-[38;5;174m▝▜[48;5;16m█████[49m█▀[39m  [38;5;246mOpus 5.5 · Claude Ultra[39m
-[38;5;174m ▝▝   ▝▝ [39m  [38;5;246m/Volumes/Data/claude-remote/lsd/shared[39m
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   /Volumes/Data/claude-remote/lsd/shared
 
 
 
@@ -22,9 +22,9 @@
 
 
 
-                                                            [38;5;246m◐ medium · /effort[39m
-[38;5;244m────────────────────────────────────────────────────────────────────────────────
-[39m❯ [2mTry "edit protocol.rs to…"[0m
-[38;5;244m────────────────────────────────────────────────────────────────────────────────
-[39m  [38;5;246mlangspan · 3 sessions here · 9 refusals today[39m
-  [38;5;220m⏵⏵ auto mode on[38;5;246m (shift+tab to cycle) · ← for agents[39m
+                                                            ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────
+❯ Try "refactor protocol.rs"
+────────────────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ auto mode on

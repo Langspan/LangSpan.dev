@@ -14,14 +14,79 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Who holds a target's push turn and who waits for it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct QueueView {
+    pub workspace_id: String,
+    pub onto: String,
+    pub holder: Option<Turn>,
+    pub held_ms: Option<u64>,
+    pub waiting: Vec<langspan_core::QueuedLanding>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_failures: Vec<String>,
+}
+
 /// One attempt at landing `target` while the push turn is held: the
 /// signature of [`attempt`] with the turn bound. `request_id` names the
 /// attempt's steps, so each run in one turn needs its own.
-pub(crate) type Run<'a> = dyn FnMut(&Target, &str) -> Result<Landed, crate::Error> + 'a;
+pub(super) type Run<'a> =
+    dyn FnMut(&Target, &str, &super::submission::BatchRun) -> Result<Landed, crate::Error> + 'a;
 
 /// What holds a waiting landing out of the push turn, if anything does,
 /// asked before each request for it.
-pub(super) type Held<'a> = Option<&'a dyn Fn() -> Result<Option<Landed>, crate::Error>>;
+pub(super) struct Waiting<'a> {
+    pub held: &'a dyn Fn() -> Result<Option<Landed>, crate::Error>,
+    pub overflow: bool,
+}
+
+pub(super) type Held<'a> = Option<&'a Waiting<'a>>;
+
+pub(super) fn take(
+    state: &Path,
+    target: &Target,
+    session: Option<&str>,
+    ttl_ms: u64,
+    queue: Option<langspan_core::TurnQueueing>,
+    id: String,
+) -> Result<langspan_core::Outcome, crate::Error> {
+    Ok(crate::client::call(
+        state,
+        &crate::protocol::Request::new(
+            id,
+            Command::TakeTurn {
+                workspace_id: target.workspace_id.clone(),
+                onto: target.onto.clone(),
+                session_id: session.map(Into::into),
+                ttl_ms,
+                turn_id: None,
+                queue,
+            },
+        ),
+    )?
+    .outcome)
+}
+
+pub(super) fn renew(
+    state: &Path,
+    request: &str,
+    turn: &Turn,
+    ttl_ms: u64,
+    step: &str,
+) -> Result<u16, crate::Error> {
+    ask(
+        state,
+        super::fresh_id(request, "renew", &[step]),
+        Command::TakeTurn {
+            workspace_id: turn.workspace_id.clone(),
+            onto: turn.onto.clone(),
+            session_id: turn.session_id.clone(),
+            ttl_ms,
+            turn_id: Some(turn.turn_id.clone()),
+            queue: None,
+        },
+    )
+    .map(|response| response.version)
+}
 
 /// The hold `held` answers for a landing waiting for `target`'s push turn,
 /// taking it out of line when it `joined` one, so a turn is never granted
@@ -33,7 +98,7 @@ pub(super) fn held_out(
     joined: bool,
     held: Held,
 ) -> Result<Option<Box<Landed>>, crate::Error> {
-    let Some(landed) = held.map_or(Ok(None), |held| held())? else {
+    let Some(landed) = held.map_or(Ok(None), |waiting| (waiting.held)())? else {
         return Ok(None);
     };
     if joined {
@@ -133,7 +198,7 @@ pub(super) fn with_turn<T>(
 /// each an [`attempt`] on a target of its choosing. `runs` bounds how many.
 /// `Err(Landed)`: the turn was not taken, or `held` held it out of line.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn land_batched<T>(
+pub(super) fn land_batched<T>(
     state_dir: &Path,
     request_id: &str,
     target: &Target,
@@ -162,7 +227,7 @@ pub(crate) fn land_batched<T>(
         runs,
         held,
         |root, turn, ttl_ms, attempts| {
-            let mut run = |target: &Target, id: &str| {
+            let mut run = |target: &Target, id: &str, batch: &super::submission::BatchRun| {
                 validate(id, target, Some(check))?;
                 attempt(
                     state_dir,
@@ -173,6 +238,7 @@ pub(crate) fn land_batched<T>(
                     turn,
                     ttl_ms,
                     attempts,
+                    batch,
                 )
             };
             work(&mut run)

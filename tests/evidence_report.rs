@@ -6,14 +6,23 @@ use std::process::Command;
 
 #[test]
 fn the_evidence_report_passes_its_own_tests() {
+    run_report_tests("scripts/evidence-report");
+}
+
+#[test]
+fn delivery_report_traces_observed_stages() {
+    run_report_tests("scripts/delivery_report");
+}
+
+fn run_report_tests(directory: &str) {
     let output = Command::new("python3")
         // -I: ignore the environment and the user's site packages; -B: write
         // no bytecode beside the scripts.
         .args(["-I", "-B", "-m", "unittest", "discover", "-v"])
-        .args(["-s", "scripts/evidence-report", "-p", "test_*.py"])
+        .args(["-s", directory, "-p", "test_*.py"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
-        .expect("the evidence report's tests need python3 on PATH");
+        .expect("report tests need python3 on PATH");
     let report = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),

@@ -656,6 +656,9 @@
         }
       ]
     },
+    "replaced_sessions": {
+      "claude-code.swarm3": "work"
+    },
     "reservations": {
       "repo": {
         "adr": {
@@ -715,6 +718,11 @@
       "bob": {
         "generation": 2,
         "session_id": "bob",
+        "workspace_id": "work"
+      },
+      "claude-code.restart": {
+        "generation": 2,
+        "session_id": "claude-code.restart",
         "workspace_id": "work"
       },
       "claude-code.swarm1": {
@@ -780,6 +788,68 @@
         },
         "stopped": true,
         "swarm_id": "s1",
+        "workspace_id": "work"
+      },
+      "s2": {
+        "ended": {
+          "at": {
+            "at_ms": 60411,
+            "generation": 2
+          },
+          "reason": "server_gone"
+        },
+        "members": [
+          {
+            "exit_reason": "server_gone",
+            "host": "claude-code",
+            "lead": true,
+            "name": "claude-1",
+            "session_id": "claude-code.swarm2",
+            "state": "exited"
+          }
+        ],
+        "started": {
+          "at_ms": 60409,
+          "generation": 2
+        },
+        "stopped": false,
+        "swarm_id": "s2",
+        "terminal": {
+          "control_pane": "%0",
+          "socket_path": "/tmp/tmux-501/demo",
+          "target": {
+            "kind": "enclosing",
+            "session_id": "$2"
+          },
+          "window_id": "@3"
+        },
+        "workspace_id": "work"
+      },
+      "s3": {
+        "members": [
+          {
+            "host": "claude-code",
+            "lead": true,
+            "name": "claude-1",
+            "pane": {
+              "pane_id": "%3",
+              "pid": 123,
+              "started": {
+                "at_ms": 60413,
+                "generation": 2
+              },
+              "started_wall_ms": 1795000160413
+            },
+            "session_id": "claude-code.restart",
+            "state": "joined"
+          }
+        ],
+        "started": {
+          "at_ms": 60412,
+          "generation": 2
+        },
+        "stopped": false,
+        "swarm_id": "s3",
         "workspace_id": "work"
       }
     },

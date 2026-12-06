@@ -11,12 +11,12 @@
 use crate::{client, count, protocol::Request, value};
 
 mod mobile;
+mod redirect;
 mod replay;
 pub(crate) mod steps;
 pub(crate) mod terminal;
 use langspan_core::{Command, DashboardEvent, DashboardEvents, Outcome};
 use std::{
-    fs,
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
@@ -38,10 +38,6 @@ const IO_TIMEOUT: Duration = Duration::from_secs(2);
 const REQUEST_DEADLINE: Duration = Duration::from_secs(5);
 /// The header a script sends the token in.
 const TOKEN_HEADER: &str = "x-langspan-token";
-/// The file `--open` hands the browser, so the token never appears in a
-/// process's arguments, which other users of the machine can list.
-const OPEN_FILE: &str = "dashboard-open.html";
-
 /// The page: one inline style block, one inline script block, and markers
 /// that `page` fills.
 const SHELL: &str = include_str!("dashboard.html");
@@ -175,6 +171,7 @@ struct Context {
     state_dir: PathBuf,
     token: String,
     persistent_token: bool,
+    launch: Option<redirect::Launch>,
     allowed_hosts: Vec<mobile::AllowedHost>,
     csp: String,
     page: String,
@@ -236,15 +233,19 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
             "allowed_hosts": allowed_names,
             "data": if options.demo { "simulated" } else { "coordinator" }})
     );
-    if options.open
-        && let Err(error) = open_browser(&state_dir, &url)
-    {
-        warn_log("dashboard_open_failed", &error);
-    }
+    let launch = options
+        .open
+        .then(|| open_browser(&state_dir, &url))
+        .and_then(|result| {
+            result
+                .inspect_err(|error| warn_log("dashboard_open_failed", &error))
+                .ok()
+        });
     let context = Arc::new(Context {
         state_dir: state_dir.clone(),
         token,
         persistent_token,
+        launch,
         allowed_hosts,
         csp,
         page,
@@ -268,7 +269,8 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
                 warn_log("dashboard_accept_failed", &error);
                 // A persistent failure such as running out of descriptors
                 // must not spin.
-                std::thread::sleep(Duration::from_millis(100));
+                let retry_at = Instant::now() + Duration::from_millis(100);
+                crate::process::bounded::wait_for_deadline(retry_at);
                 continue;
             }
         };
@@ -525,11 +527,18 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
         }
     }
     match request.path.as_str() {
-        "/" => Reply::new(
-            200,
-            "text/html; charset=utf-8",
-            context.page.as_bytes().to_vec(),
-        ),
+        "/" => {
+            if supplied.is_some()
+                && let Some(launch) = &context.launch
+            {
+                launch.observe(&request.query);
+            }
+            Reply::new(
+                200,
+                "text/html; charset=utf-8",
+                context.page.as_bytes().to_vec(),
+            )
+        }
         // Benchmark records, not the coordinator's: served with or without --demo.
         "/api/replay" => match &context.replay {
             Some(dir) => json_reply(200, &replay::read(dir)),
@@ -990,48 +999,25 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 pub(crate) fn random_token() -> Result<String, crate::Error> {
     let mut bytes = [0u8; 32];
     #[cfg(unix)]
-    let read = fs::File::open("/dev/urandom").and_then(|mut source| source.read_exact(&mut bytes));
+    let read =
+        std::fs::File::open("/dev/urandom").and_then(|mut source| source.read_exact(&mut bytes));
     #[cfg(windows)]
     let read = langspan_windows::fill_random(&mut bytes);
     read.map_err(|error| format!("cannot read randomness for the access token: {error}"))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Hand the browser an owner-only file that forwards to the URL, then
-/// remove the file once the browser has had time to read it.
-fn open_browser(state_dir: &Path, url: &str) -> Result<(), crate::Error> {
-    let path = crate::local::prepare_directory(state_dir)?.join(OPEN_FILE);
-    let mut file = crate::local::private_file(&path, true)?;
-    file.set_len(0)?;
-    file.write_all(
-        format!(
-            "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
-             <meta http-equiv=\"refresh\" content=\"0; url={url}\"><title>LangSpan dashboard</title>\
-             <a href=\"{url}\">Open the LangSpan dashboard</a>\n"
-        )
-        .as_bytes(),
-    )?;
-    drop(file);
+fn open_browser(state_dir: &Path, url: &str) -> Result<redirect::Launch, crate::Error> {
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else {
         "xdg-open"
     };
-    let mut child = std::process::Command::new(opener)
-        .arg(&path)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|error| format!("cannot run {opener}: {error}; open the printed URL yourself"))?;
-    std::thread::Builder::new()
-        .name("langspan-dashboard-open".into())
-        .spawn(move || {
-            let _ = child.wait();
-            std::thread::sleep(Duration::from_secs(30));
-            let _ = fs::remove_file(path);
-        })?;
-    Ok(())
+    redirect::open(state_dir, url, |path| {
+        crate::process::terminal::open_file(opener, path).map_err(|error| {
+            format!("cannot run {opener}: {error}; open the printed URL yourself").into()
+        })
+    })
 }
 
 #[cfg(test)]

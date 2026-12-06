@@ -74,6 +74,67 @@ fn the_brief_for_a_lead_and_a_member_is_fixed_text() {
     golden::check("briefing/swarm-member.txt", &format!("{member}\n"));
 }
 
+#[test]
+fn replaced_session_cannot_write_with_a_new_or_replayed_hook_attempt() {
+    use serde_json::json;
+    let f = Fixture::new(&FILES);
+    f.start_swarm();
+    f.send("session-start", Some(SWARM));
+    let run_write = |call: &str| {
+        let mut command =
+            support::hook_command(&f.state(), "claude-code", WORKSPACE, &f.root(), &[]);
+        support::in_home(&mut command, &f.base.join("home"));
+        let body = json!({"hook_event_name":"PreToolUse","tool_name":"Write","tool_use_id":call,
+            "session_id":LEAD.trim_start_matches("claude-code."),"cwd":f.root(),
+            "tool_input":{"file_path":f.root().join("marker.txt"),"content":"x"}});
+        let output = support::hook_output(&mut command, &body);
+        assert!(output.status.success());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap_or(Value::Null)
+    };
+    assert_ne!(
+        run_write("write-1")["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    assert!(
+        f.events()
+            .iter()
+            .any(|e| matches!(e,Event::LeaseGranted{lease} if lease.session_id == LEAD))
+    );
+    let new = "claude-code.restarted";
+    for (key, value) in [
+        (
+            "pane",
+            json!({"op":"observe_swarm","swarm_id":SWARM,"step":{"step":"started","member":"claude-1","pane_id":"%1","pid":1}}),
+        ),
+        (
+            "register",
+            json!({"op":"session_register","session_id":new,"workspace_id":WORKSPACE}),
+        ),
+        (
+            "bind",
+            json!({"op":"swarm_attach","session_id":new,"swarm_id":SWARM,"member":"claude-1","pane_id":"%1"}),
+        ),
+    ] {
+        assert!(!matches!(
+            f.call(key, serde_json::from_value(value).unwrap()),
+            Outcome::Error { .. }
+        ));
+    }
+    for call in ["write-2", "write-1"] {
+        let reply = run_write(call);
+        assert_eq!(
+            reply["hookSpecificOutput"]["permissionDecision"], "deny",
+            "{call}: {reply}"
+        );
+        assert!(
+            reply["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .contains("replaced")
+        );
+    }
+}
+
 /// Four members with UUID session IDs and a 64-byte workspace ID fit the
 /// room a start briefing keeps for the brief (`SWARM_BRIEF_ROOM`, 1100).
 #[test]
@@ -396,6 +457,8 @@ fn without_the_variable_no_hook_joins_or_reports_a_wait() {
         Command::SwarmAttach {
             swarm_id: SWARM.into(),
             session_id: LEAD.into(),
+            member: None,
+            pane_id: None,
         },
     );
     assert!(matches!(attached, Outcome::Swarm { .. }), "{attached:?}");
@@ -551,6 +614,8 @@ fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
             Command::SwarmAttach {
                 swarm_id: SWARM.into(),
                 session_id: MEMBER.into(),
+                member: None,
+                pane_id: None,
             },
         ),
         Outcome::Swarm { .. }

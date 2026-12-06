@@ -299,7 +299,7 @@ impl Index {
         (digest, after): (String, &FileGraph),
     ) -> Result<Option<Notice>, Failure> {
         let counts = |sig: &Option<String>| {
-            crate::definitions::arity(Language::for_path(path)?, sig.as_deref()?)
+            crate::text::signature::arity(Language::for_path(path)?, sig.as_deref()?)
         };
         let changes = langspan_graph::diff(&before, after)
             .into_iter()

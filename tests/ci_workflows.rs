@@ -43,6 +43,50 @@ fn job(text: &str, id: &str) -> String {
 }
 
 #[test]
+fn frozen_decisions_authenticate_both_fetches_before_running_candidate_code() {
+    let text = workflow("decision-oracle.yml");
+    assert!(text.contains("\npermissions:\n  contents: read\njobs:"));
+    assert_eq!(text.matches("permissions:").count(), 1);
+    let steps = steps(&job(&text, "decisions"));
+    let [checkout, prepare, compare] = steps.as_slice() else {
+        panic!("split checkout, authenticated fetches and oracle execution into separate steps");
+    };
+    assert!(checkout.contains("uses: actions/checkout@"));
+    assert!(checkout.contains("\n          persist-credentials: false"));
+    assert!(prepare.contains("\n        env:\n          FETCH_TOKEN: ${{ github.token }}"));
+    assert_eq!(text.to_lowercase().matches("github.token").count(), 1);
+    assert!(!text.to_lowercase().contains("secrets."));
+    assert!(!compare.contains("FETCH_TOKEN"));
+    assert!(!prepare.contains("GITHUB_ENV") && !prepare.contains("git config"));
+    assert!(prepare.contains("printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64"));
+    assert!(prepare.contains("export AUTH_HEADER"));
+    let fetches: Vec<_> = prepare
+        .lines()
+        .filter(|line| line.split_whitespace().any(|word| word == "fetch"))
+        .collect();
+    assert_eq!(
+        fetches.len(),
+        2,
+        "authenticate the base and fallback fetches"
+    );
+    assert_eq!(
+        text.split_whitespace()
+            .filter(|&word| word == "fetch")
+            .count(),
+        fetches.len()
+    );
+    for fetch in fetches {
+        assert!(fetch.contains("--config-env=") && fetch.contains(".extraheader=AUTH_HEADER"));
+    }
+    assert!(!prepare.contains("bash ") && !prepare.contains("cargo "));
+    assert!(
+        compare.contains(
+            "bash \"$RUNNER_TEMP/frozen-decision-oracle.sh\" \"$BASE_SHA\" \"$HEAD_SHA\""
+        )
+    );
+}
+
+#[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
     for name in ["check.yml", "content.yml"] {
         let text = workflow(name);
@@ -56,6 +100,19 @@ fn required_check_workflows_run_on_merge_queue_commits() {
             "{name} does not run on merge_group, so a merge queue would wait for its checks"
         );
     }
+}
+
+#[test]
+fn only_pull_requests_and_merge_groups_publish_the_required_trunk_hold_name() {
+    let hold = job(&workflow("check.yml"), "trunk-hold");
+    let events = "(github.event_name == 'merge_group' || github.event_name == 'pull_request')";
+    assert!(hold.contains(&format!("    if: always() && {events}\n")));
+    let name =
+        format!("    name: ${{{{ {events} && 'Trunk hold' || 'Queue admission inactive' }}}}");
+    assert!(
+        hold.lines().any(|line| line == name),
+        "a skipped trunk push must not publish the required PR check on the same head"
+    );
 }
 
 /// Windows and the TypeScript client are signal only: they must not join the
@@ -195,14 +252,14 @@ fn a_merge_group_decides_from_its_base_not_only_head_parent() {
 }
 
 #[test]
-fn a_merge_group_of_markdown_or_unrelated_code_skips_what_a_pull_request_skips() {
+fn even_a_markdown_only_merge_group_runs_the_full_suite() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
     repo.commit("docs/a.md");
     let head = repo.commit("README.md");
     assert_eq!(
         repo.decide("merge_group", &base, &head),
-        decided("false", "skip")
+        decided("true", "skip")
     );
     let head = repo.commit("src/cli.rs");
     assert_eq!(
@@ -2972,7 +3029,7 @@ fn cargo_audit_takes_its_ignores_from_deny_toml() {
     let check = read("scripts/check.sh");
     for line in [
         "cargo deny --locked check\n",
-        "audit_flags=$(python3 -I -B scripts/advisory-ignores.py --audit-flags)\n",
+        "audit_flags=$(python3 -I -B \"$policy_scripts/advisory-ignores.py\" --audit-flags)\n",
         "cargo audit --deny warnings $audit_flags\n",
     ] {
         assert!(check.contains(line), "check.sh lacks {line}");
@@ -3132,7 +3189,7 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
     // last line.
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
-        "  LANGSPAN_TEST_SHARD=${partition#time:} sh scripts/test-foreign-home.sh\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
+        "  LANGSPAN_TEST_SHARD=${partition#time:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
     ));
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }

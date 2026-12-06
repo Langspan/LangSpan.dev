@@ -151,3 +151,11 @@
 {"type":"swarm_stopped","swarm_id":"s1"}
 {"type":"session_liveness_observed","liveness":{"session_id":"bob","process":{"pid":4,"start_token":"old"},"status":"alive","observed_at_ms":60407,"generation":2}}
 {"type":"session_resumed","exited":{"pid":4,"start_token":"old"},"liveness":{"session_id":"bob","process":{"pid":4,"start_token":"new"},"status":"alive","observed_at_ms":60408,"generation":2}}
+{"type":"swarm_started","swarm_id":"s2","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm2","lead":true}],"at":{"at_ms":60409,"generation":2}}
+{"type":"swarm_opened","swarm_id":"s2","terminal":{"socket_path":"/tmp/tmux-501/demo","control_pane":"%0","window_id":"@3","target":{"kind":"enclosing","session_id":"$2"}}}
+{"type":"swarm_member_exited","reason":"server_gone","swarm_id":"s2","member":"claude-1"}
+{"type":"swarm_ended","swarm_id":"s2","end":{"reason":"server_gone","at":{"at_ms":60411,"generation":2}}}
+{"type":"swarm_started","swarm_id":"s3","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm3","lead":true}],"at":{"at_ms":60412,"generation":2}}
+{"type":"swarm_member_started","swarm_id":"s3","member":"claude-1","pane":{"pane_id":"%3","pid":123,"started":{"at_ms":60413,"generation":2},"started_wall_ms":1795000160413}}
+{"type":"session_registered","session":{"session_id":"claude-code.restart","workspace_id":"work","generation":2}}
+{"type":"swarm_member_rebound","swarm_id":"s3","member":"claude-1","pane_id":"%3","from":"claude-code.swarm3","to":"claude-code.restart"}

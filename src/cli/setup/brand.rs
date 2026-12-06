@@ -2,6 +2,7 @@
 use crate::cli::ember::{self, Ink, Light, Mood, Pose};
 use std::env;
 use std::io::{self, IsTerminal, Write};
+use std::time::Duration;
 
 pub(super) fn colors() -> bool {
     io::stdout().is_terminal()
@@ -106,11 +107,12 @@ pub(super) fn dim(text: &str) -> String {
 /// The one-line mark for a returning run or a short terminal.
 pub(super) fn mark_line(subtitle: &str) {
     let mark = glyph("◆", "*");
+    let subtitle = format!("{}  {subtitle}", Mood::Resting.word());
     if colors() {
         println!(
             "\n{}\x1b[1mLangSpan\x1b[0m  {}",
             primary(&format!("{mark} ")),
-            dim(subtitle)
+            dim(&subtitle)
         );
     } else {
         println!("\n{mark} LangSpan  {subtitle}");
@@ -140,7 +142,7 @@ fn redraw(out: &mut impl Write, rows: &[String], below: usize) -> io::Result<()>
 /// blink once, where colour and motion are on and there is room to redraw.
 pub(super) fn intro(blink: bool) -> io::Result<()> {
     if !unicode() || env::var("TERM").map_or(true, |term| term.is_empty() || term == "dumb") {
-        heading("LangSpan setup");
+        heading(&format!("LangSpan setup  {}", Mood::Resting.word()));
         return Ok(());
     }
     let color = colors();
@@ -188,10 +190,11 @@ fn blink_once(out: &mut impl Write, open: Pose, below: usize) -> io::Result<()> 
         blink: true,
         ..open
     };
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    redraw(out, &ember_rows(closed, true), below)?;
-    std::thread::sleep(std::time::Duration::from_millis(140));
-    redraw(out, &ember_rows(open, true), below)
+    for (hold_ms, next_pose) in [(300, closed), (140, open)] {
+        super::pace::hold_frame(Duration::from_millis(hold_ms));
+        redraw(out, &ember_rows(next_pose, true), below)?;
+    }
+    Ok(())
 }
 
 const TAGLINE: &str = "The shipping layer for AI coding agents";

@@ -436,11 +436,14 @@ pub fn session_seen_due(state: &State, session_id: &str, now_ms: u64) -> bool {
     if current_session(state, session_id).is_err() {
         return false;
     }
-    let last = state
+    let activity = state
         .activity
         .get(session_id)
-        .filter(|activity| activity.generation == state.generation)
-        .map_or(0, |activity| activity.last_hook_ms);
+        .filter(|activity| activity.generation == state.generation);
+    if activity.is_some_and(|activity| activity.ended) {
+        return true;
+    }
+    let last = activity.map_or(0, |activity| activity.last_hook_ms);
     last == 0 || now_ms.saturating_sub(last) >= SESSION_SEEN_INTERVAL_MS
 }
 

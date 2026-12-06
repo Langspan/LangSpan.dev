@@ -101,7 +101,7 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [Dispatch agents from an issue queue](usage/dispatch-agents.md)
 
-## [Start a swarm (planned)](usage/start-a-swarm.md)
+## [Start a swarm](usage/start-a-swarm.md)
 
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 
@@ -293,6 +293,7 @@ time:
 | `session_ended` | No | The session has ended. |
 | `session_live` | New ID | That session has not ended yet. |
 | `session_not_found` | No | The session is not registered. |
+| `session_replaced` | No | A restarted swarm member replaced this session. Continue in the member's current session. |
 | `snapshot_mismatch` | No | Compaction found a snapshot that does not match the daemon's state; nothing was deleted. |
 | `stale_lease` | No | The lease belongs to a previous daemon generation. |
 | `stale_liveness_observation` | No | A liveness observation is older than the evidence held. |

@@ -1,0 +1,269 @@
+{
+  "base": "1f4b4150f0c071b610e0d16ad8f4848a7c2376e7",
+  "qualification_patch_sha256": "b0559ac08edeeeb7cab949ed87c3e50803522f6cae7f0d47867be1f29ac9c8aa",
+  "binary_sha256": "7c5160c9a9c22702bce6922c317e4d204c26baabd2fea6a96d879c1740d08833",
+  "runs": [
+    {
+      "role": "member",
+      "swarm_id": "s3c58e816",
+      "events": [
+        {
+          "seq": 85,
+          "type": "swarm_started"
+        },
+        {
+          "seq": 87,
+          "type": "swarm_member_started",
+          "member": "claude-1",
+          "pane_id": "%1",
+          "pid": 73686
+        },
+        {
+          "seq": 88,
+          "type": "swarm_member_started",
+          "member": "codex-2",
+          "pane_id": "%2",
+          "pid": 73702
+        },
+        {
+          "seq": 92,
+          "type": "swarm_member_rebound",
+          "member": "codex-2",
+          "from": "codex.a7382909-89b9-4a1c-8d16-d7bf21a35655",
+          "to": "codex.01a246c6-8412-7823-93dc-e0f6ff8ea65f",
+          "pane_id": "%2"
+        },
+        {
+          "seq": 99,
+          "type": "session_waiting_observed",
+          "session_id": "codex.01a246c6-8412-7823-93dc-e0f6ff8ea65f",
+          "waiting": "idle"
+        },
+        {
+          "seq": 101,
+          "type": "task_added",
+          "task_id": "t1"
+        },
+        {
+          "seq": 102,
+          "type": "task_changed",
+          "to": "claimed",
+          "task_id": "t1",
+          "owner": "codex.01a246c6-8412-7823-93dc-e0f6ff8ea65f"
+        },
+        {
+          "seq": 108,
+          "type": "swarm_member_rebound",
+          "member": "codex-2",
+          "from": "codex.01a246c6-8412-7823-93dc-e0f6ff8ea65f",
+          "to": "codex.01a246c6-d49e-75a1-86fa-fe3d34e22ccf",
+          "pane_id": "%2"
+        },
+        {
+          "seq": 117,
+          "type": "session_waiting_observed",
+          "session_id": "codex.01a246c6-d49e-75a1-86fa-fe3d34e22ccf",
+          "waiting": "idle"
+        },
+        {
+          "seq": 124,
+          "type": "session_waiting_observed",
+          "session_id": "codex.01a246c6-d49e-75a1-86fa-fe3d34e22ccf",
+          "waiting": null
+        },
+        {
+          "seq": 135,
+          "type": "session_waiting_observed",
+          "session_id": "codex.01a246c6-d49e-75a1-86fa-fe3d34e22ccf",
+          "waiting": "idle"
+        },
+        {
+          "seq": 138,
+          "type": "swarm_stopped"
+        }
+      ],
+      "native_developer_messages": [
+        {
+          "session_id": "01a246c6-8412-7823-93dc-e0f6ff8ea65f",
+          "role": "developer",
+          "brief_first_line": "LangSpan swarm s3c58e816. You are codex-2, a member; claude-1 leads."
+        },
+        {
+          "session_id": "01a246c6-d49e-75a1-86fa-fe3d34e22ccf",
+          "role": "developer",
+          "brief_first_line": "LangSpan swarm s3c58e816. You are codex-2, a member; claude-1 leads."
+        }
+      ]
+    },
+    {
+      "role": "lead",
+      "swarm_id": "sa82ef916",
+      "events": [
+        {
+          "seq": 139,
+          "type": "swarm_started"
+        },
+        {
+          "seq": 143,
+          "type": "swarm_member_started",
+          "member": "codex-1",
+          "pane_id": "%1",
+          "pid": 77436
+        },
+        {
+          "seq": 144,
+          "type": "swarm_member_started",
+          "member": "claude-2",
+          "pane_id": "%2",
+          "pid": 77444
+        },
+        {
+          "seq": 148,
+          "type": "swarm_member_joined",
+          "session_id": "claude-code.38dcc19d-9ccc-4426-8606-299b2e129abc"
+        },
+        {
+          "seq": 159,
+          "type": "swarm_member_rebound",
+          "member": "codex-1",
+          "from": "codex.e6a3afed-62f4-4cb2-a1d9-e4626488b9b7",
+          "to": "codex.01a246c7-90b1-7db3-afa7-2eed1791c17d",
+          "pane_id": "%1"
+        },
+        {
+          "seq": 166,
+          "type": "session_waiting_observed",
+          "session_id": "codex.01a246c7-90b1-7db3-afa7-2eed1791c17d",
+          "waiting": "idle"
+        },
+        {
+          "seq": 171,
+          "type": "session_waiting_observed",
+          "session_id": "codex.01a246c7-90b1-7db3-afa7-2eed1791c17d",
+          "waiting": null
+        }
+      ],
+      "native_developer_messages": [
+        {
+          "session_id": "01a246c7-90b1-7db3-afa7-2eed1791c17d",
+          "role": "developer",
+          "brief_first_line": "LangSpan swarm sa82ef916. You are codex-1 and you lead it."
+        }
+      ]
+    }
+  ],
+  "task_after_new": [
+    {
+      "task_id": "t1",
+      "title": "Keep across new session",
+      "state": "claimed",
+      "owner": "codex.01a246c6-d49e-75a1-86fa-fe3d34e22ccf",
+      "evidence": null,
+      "reason": null
+    }
+  ],
+  "commit_tool_output": [
+    {
+      "exit_code": 128,
+      "output": "fatal: Unable to create '$FIXTURE/work/.git/index.lock': Operation not permitted\n"
+    }
+  ],
+  "permission_probe": {
+    "host_prompt": "Would you like to run the following command?",
+    "requested_operation": "Send Native ping to the real Claude Code peer in the isolated workspace",
+    "control_before": "No agent is waiting on you",
+    "native_pane": "%1",
+    "control_pane": "%0",
+    "active_after_w": "%0",
+    "control_processed_following_key": true
+  },
+  "old_session_task_list": {
+    "code": "not_swarm_member",
+    "message": "Join a running swarm before using its task ledger."
+  },
+  "live_claude_lead_run": {
+    "swarm_id": "s20875874",
+    "workspace": "second-member",
+    "join_events": [
+      {
+        "seq": 269,
+        "event": {
+          "type": "swarm_member_joined",
+          "swarm_id": "s20875874",
+          "session_id": "claude-code.53c77346-3de5-4c2a-a224-fb1600951910"
+        }
+      },
+      {
+        "seq": 277,
+        "event": {
+          "type": "swarm_member_rebound",
+          "swarm_id": "s20875874",
+          "member": "codex-2",
+          "pane_id": "%5",
+          "from": "codex.99b5a760-8bf0-40f7-8730-871278d141c8",
+          "to": "codex.01a246cd-a7be-7502-9dd7-d5f4117deefe"
+        }
+      }
+    ],
+    "native_member_reply": "\u2022 I\u2019m codex-2, a member of swarm s20875874.",
+    "message": {
+      "message_id": "native-worker-inbox",
+      "from": "claude-code.53c77346-3de5-4c2a-a224-fb1600951910",
+      "to": {
+        "kind": "session",
+        "session_id": "codex.01a246cd-a7be-7502-9dd7-d5f4117deefe"
+      },
+      "state": "done"
+    },
+    "delivered_via": "briefing",
+    "native_member_message_reply": "\u2022 \u201cWorker check 1152\u201d",
+    "driver_attach_refusals": [
+      {
+        "case": "different-pane",
+        "command": {
+          "op": "swarm_attach",
+          "session_id": "codex.01a246cd-a7be-7502-9dd7-d5f4117deefe",
+          "swarm_id": "s20875874",
+          "member": "codex-2",
+          "pane_id": "%4"
+        },
+        "code": "invalid_swarm",
+        "message": "The observed pane differs from the member's recorded pane."
+      },
+      {
+        "case": "other-workspace",
+        "command": {
+          "op": "swarm_attach",
+          "session_id": "codex.01a246c7-90b1-7db3-afa7-2eed1791c17d",
+          "swarm_id": "s20875874",
+          "member": "codex-2",
+          "pane_id": "%5"
+        },
+        "code": "invalid_swarm",
+        "message": "The session must be active and interactive in the swarm's workspace."
+      },
+      {
+        "case": "session-already-owned",
+        "command": {
+          "op": "swarm_attach",
+          "session_id": "codex.01a246cd-a7be-7502-9dd7-d5f4117deefe",
+          "swarm_id": "s20875874",
+          "member": "claude-1",
+          "pane_id": "%4"
+        },
+        "code": "invalid_swarm",
+        "message": "That session already belongs to another swarm member."
+      }
+    ],
+    "member_exit": {
+      "seq": 335,
+      "event": {
+        "type": "swarm_member_exited",
+        "reason": "session_ended",
+        "swarm_id": "s20875874",
+        "member": "codex-2"
+      },
+      "tmux_exit_status": "0"
+    }
+  }
+}

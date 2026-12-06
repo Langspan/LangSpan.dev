@@ -2,11 +2,15 @@
 //! tmux pane adapter for swarm runs (ADR 0063).
 //!
 //! Unix only: native Windows does not provide tmux (ADR 0055). Every tmux
-//! invocation passes argv directly without a shell, runs through the
-//! repository's bounded process runner (`crate::process::bounded::run`), and
-//! caps captured stdout and stderr at [`OUTPUT_LIMIT`] bytes.
+//! invocation passes argv directly without a shell.
 
-use crate::process::bounded::{self, BoundedOutput, Capture};
+mod handoff;
+pub(crate) use handoff::Visit;
+
+use crate::process::{
+    bounded::{self, BoundedOutput, Capture},
+    terminal,
+};
 use std::{
     ffi::{OsStr, OsString},
     fmt, fs,
@@ -22,6 +26,9 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Maximum bytes kept from stdout or stderr of one tmux invocation (4 KiB).
 pub const OUTPUT_LIMIT: usize = 4096;
+
+const PREFIX: Capture = Capture::Prefix(OUTPUT_LIMIT);
+const COMPLETE: Capture = Capture::Complete(OUTPUT_LIMIT);
 
 /// Minimum upstream tmux release version (`new-session -e` and stable `-p` options).
 pub const MIN_VERSION: (u32, u32) = (3, 2);
@@ -342,14 +349,20 @@ impl Tmux {
             && !tmux_var.is_empty()
             && !pane_var.is_empty()
         {
-            let mut command = Command::new(&program);
-            command
-                .args(["display-message", "-p", "-t"])
-                .arg(pane_var)
-                .arg("#{session_id}");
-            apply_common_env(&mut command, env);
-            command.env("TMUX", tmux_var);
-            let output = run_tmux(&mut command, "display-message", probe.timeout)?;
+            let output = tmux_output(
+                &program,
+                "display-message",
+                probe.timeout,
+                PREFIX,
+                |command| {
+                    apply_common_env(command, env);
+                    command
+                        .env("TMUX", tmux_var)
+                        .args(["display-message", "-p", "-t"])
+                        .arg(pane_var)
+                        .arg("#{session_id}");
+                },
+            )?;
             let session_id = output.trim();
             if !session_id.starts_with('$') || session_id.len() < 2 {
                 return Err(TmuxError::InvalidOutput {
@@ -397,11 +410,10 @@ impl Tmux {
 
     /// Runs `tmux -V` and checks that the installed version is at least 3.2.
     pub fn check_version(&self) -> Result<TmuxVersion, TmuxError> {
-        let mut command = Command::new(&self.program);
-        command.arg("-V");
-        apply_common_env(&mut command, &self.env);
-        command.env_remove("TMUX").env_remove("TMUX_PANE");
-        let output = match run_tmux(&mut command, "-V", self.timeout) {
+        let output = match tmux_output(&self.program, "-V", self.timeout, PREFIX, |command| {
+            apply_common_env(command, &self.env);
+            command.arg("-V").env_remove("TMUX").env_remove("TMUX_PANE");
+        }) {
             Ok(out) => out,
             Err(TmuxError::Io { .. }) => {
                 return Err(TmuxError::Missing {
@@ -438,36 +450,34 @@ impl Tmux {
         let env_pairs = pane_env_pairs(swarm_id, state_dir, &self.env, &control.env)?;
 
         let created = match &self.target {
-            Target::Private { socket_name } => {
-                let mut command = Command::new(&self.program);
-                apply_common_env(&mut command, &self.env);
-                command.env_remove("TMUX").env_remove("TMUX_PANE");
-                command
-                    .args(["-L", socket_name, "-f", "/dev/null", "start-server"])
-                    .args(private_option_chain_args());
-                command.args([
-                    ";",
-                    "new-session",
-                    "-d",
-                    "-s",
-                    &session_name(swarm_id),
-                    "-x",
-                    &size.0.max(1).to_string(),
-                    "-y",
-                    &size.1.max(1).to_string(),
-                ]);
-                push_pane_env_args(&mut command, &env_pairs);
-                push_pane_command(&mut command, control);
-                let out = run_tmux(&mut command, "new-session", self.timeout)?;
+            Target::Private { .. } => {
+                let out = self.output("new-session", self.timeout, PREFIX, |command| {
+                    command
+                        .args(["-f", "/dev/null", "start-server"])
+                        .args(private_option_chain_args());
+                    command.args([
+                        ";",
+                        "new-session",
+                        "-d",
+                        "-s",
+                        &session_name(swarm_id),
+                        "-x",
+                        &size.0.max(1).to_string(),
+                        "-y",
+                        &size.1.max(1).to_string(),
+                    ]);
+                    push_pane_env_args(command, &env_pairs);
+                    push_pane_command(command, control);
+                })?;
                 parse_created_pane("new-session", &out)?
             }
             Target::Enclosing { session_id } => {
-                let mut command = self.base_command();
-                let target_session = format!("{session_id}:");
-                command.args(["new-window", "-d", "-t", &target_session, "-n", "LangSpan"]);
-                push_pane_env_args(&mut command, &env_pairs);
-                push_pane_command(&mut command, control);
-                let out = run_tmux(&mut command, "new-window", self.timeout)?;
+                let out = self.output("new-window", self.timeout, PREFIX, |command| {
+                    let target_session = format!("{session_id}:");
+                    command.args(["new-window", "-d", "-t", &target_session, "-n", "LangSpan"]);
+                    push_pane_env_args(command, &env_pairs);
+                    push_pane_command(command, control);
+                })?;
                 parse_created_pane("new-window", &out)?
             }
         };
@@ -489,11 +499,11 @@ impl Tmux {
         validate_pane_spec(spec)?;
         let env_pairs = pane_env_pairs(swarm_id, state_dir, &self.env, &spec.env)?;
 
-        let mut command = self.base_command();
-        command.args(["split-window", "-d", "-t", target_pane]);
-        push_pane_env_args(&mut command, &env_pairs);
-        push_pane_command(&mut command, spec);
-        let out = run_tmux(&mut command, "split-window", self.timeout)?;
+        let out = self.output("split-window", self.timeout, PREFIX, |command| {
+            command.args(["split-window", "-d", "-t", target_pane]);
+            push_pane_env_args(command, &env_pairs);
+            push_pane_command(command, spec);
+        })?;
         let created = parse_created_pane("split-window", &out)?;
         self.configure_pane(&created.pane_id, swarm_id, &spec.title)?;
         Ok(created)
@@ -503,21 +513,22 @@ impl Tmux {
     /// height (`main-pane-height 30%`) with agent panes side by side below
     /// (`main-horizontal`). Uses window-local `-w` so global options stay untouched.
     pub fn apply_swarm_layout(&self, window_id: &str) -> Result<(), TmuxError> {
-        let mut command = self.base_command();
-        command.args([
-            "set-option",
-            "-w",
-            "-t",
-            window_id,
-            "main-pane-height",
-            "30%",
-            ";",
+        self.run(
             "select-layout",
-            "-t",
-            window_id,
-            "main-horizontal",
-        ]);
-        run_tmux(&mut command, "select-layout", self.timeout)?;
+            &[
+                "set-option",
+                "-w",
+                "-t",
+                window_id,
+                "main-pane-height",
+                "30%",
+                ";",
+                "select-layout",
+                "-t",
+                window_id,
+                "main-horizontal",
+            ],
+        )?;
         Ok(())
     }
 
@@ -527,21 +538,22 @@ impl Tmux {
     /// `Ok(None)` when the pane exists without a pane-local tag, and `Err`
     /// when the pane does not exist or tmux fails.
     pub fn pane_swarm_tag(&self, pane_id: &str) -> Result<Option<String>, TmuxError> {
-        let mut command = self.base_command();
-        command.args([
-            "display-message",
-            "-p",
-            "-t",
-            pane_id,
-            "#{pane_id}",
-            ";",
+        let output = self.run(
             "show-options",
-            "-pqv",
-            "-t",
-            pane_id,
-            SWARM_PANE_OPTION,
-        ]);
-        let output = run_tmux(&mut command, "show-options", self.timeout)?;
+            &[
+                "display-message",
+                "-p",
+                "-t",
+                pane_id,
+                "#{pane_id}",
+                ";",
+                "show-options",
+                "-pqv",
+                "-t",
+                pane_id,
+                SWARM_PANE_OPTION,
+            ],
+        )?;
         // -q hides missing targets as well as absent options.
         if let Some((found, value)) = output.split_once('\n')
             && found == pane_id
@@ -564,9 +576,7 @@ impl Tmux {
         if self.pane_swarm_tag(pane_id)?.as_deref() != Some(swarm_id) {
             return Ok(false);
         }
-        let mut command = self.base_command();
-        command.args(["kill-pane", "-t", pane_id]);
-        run_tmux(&mut command, "kill-pane", self.timeout)?;
+        self.run("kill-pane", &["kill-pane", "-t", pane_id])?;
         Ok(true)
     }
 
@@ -578,9 +588,7 @@ impl Tmux {
         if self.pane_swarm_tag(pane_id)?.as_deref() != Some(swarm_id) {
             return Ok(false);
         }
-        let mut command = self.base_command();
-        command.args(["select-pane", "-t", pane_id]);
-        run_tmux(&mut command, "select-pane", self.timeout)?;
+        self.run("select-pane", &["select-pane", "-t", pane_id])?;
         Ok(true)
     }
 
@@ -590,11 +598,11 @@ impl Tmux {
     /// Note: tmux's `rename-window` also turns `automatic-rename` off for that
     /// window only, leaving global and other windows' options unchanged.
     pub fn rename_window(&self, window_id: &str, name: &str) -> Result<(), TmuxError> {
-        let mut command = self.base_command();
-        command
-            .args(["rename-window", "-t", window_id, "--"])
-            .arg(escape_tmux_arg(OsStr::new(name)));
-        run_tmux(&mut command, "rename-window", self.timeout)?;
+        self.output("rename-window", self.timeout, PREFIX, |command| {
+            command
+                .args(["rename-window", "-t", window_id, "--"])
+                .arg(escape_tmux_arg(OsStr::new(name)));
+        })?;
         Ok(())
     }
 
@@ -604,19 +612,17 @@ impl Tmux {
         if matches!(self.target, Target::Enclosing { .. }) {
             return Err(TmuxError::RefusedOnEnclosing);
         }
-        let mut command = self.base_command();
-        command
-            .args(["set-option", "-t", target, TITLE_OPTION])
-            .arg(escape_tmux_arg(OsStr::new(title)));
-        run_tmux(&mut command, "set-option", self.timeout)?;
+        self.output("set-option", self.timeout, PREFIX, |command| {
+            command
+                .args(["set-option", "-t", target, TITLE_OPTION])
+                .arg(escape_tmux_arg(OsStr::new(title)));
+        })?;
         Ok(())
     }
 
     /// Selects `window_id` in the target tmux server.
     pub fn select_window(&self, window_id: &str) -> Result<(), TmuxError> {
-        let mut command = self.base_command();
-        command.args(["select-window", "-t", window_id]);
-        run_tmux(&mut command, "select-window", self.timeout)?;
+        self.run("select-window", &["select-window", "-t", window_id])?;
         Ok(())
     }
 
@@ -626,46 +632,60 @@ impl Tmux {
         if matches!(self.target, Target::Enclosing { .. }) {
             return Err(TmuxError::RefusedOnEnclosing);
         }
-        let mut command = self.base_command();
-        command.arg("kill-server");
-        run_tmux(&mut command, "kill-server", self.timeout)?;
+        self.run("kill-server", &["kill-server"])?;
         Ok(())
     }
 
     /// Sets pane-local `remain-on-exit`, `@langspan-swarm`, and pane title on `pane_id`.
     fn configure_pane(&self, pane_id: &str, swarm_id: &str, title: &str) -> Result<(), TmuxError> {
-        let mut command = self.base_command();
-        command
-            .args([
-                "set-option",
-                "-p",
-                "-t",
-                pane_id,
-                "remain-on-exit",
-                "on",
-                ";",
-                "set-option",
-                "-p",
-                "-t",
-                pane_id,
-                SWARM_PANE_OPTION,
-                swarm_id,
-                ";",
-                "select-pane",
-                "-t",
-                pane_id,
-                "-T",
-            ])
-            .arg(escape_tmux_arg(OsStr::new(title)));
-        run_tmux(&mut command, "set-option", self.timeout)?;
+        self.output("set-option", self.timeout, PREFIX, |command| {
+            command
+                .args([
+                    "set-option",
+                    "-p",
+                    "-t",
+                    pane_id,
+                    "remain-on-exit",
+                    "on",
+                    ";",
+                    "set-option",
+                    "-p",
+                    "-t",
+                    pane_id,
+                    SWARM_PANE_OPTION,
+                    swarm_id,
+                    ";",
+                    "select-pane",
+                    "-t",
+                    pane_id,
+                    "-T",
+                ])
+                .arg(escape_tmux_arg(OsStr::new(title)));
+        })?;
         Ok(())
     }
 
-    /// Builds a `Command` targeting either the private `-L` socket (with `TMUX`
-    /// removed) or the enclosing server (with the captured `TMUX` value).
-    fn base_command(&self) -> Command {
-        let mut command = Command::new(&self.program);
-        apply_common_env(&mut command, &self.env);
+    fn run(&self, name: &str, args: &[&str]) -> Result<String, TmuxError> {
+        self.output(name, self.timeout, PREFIX, |command| {
+            command.args(args);
+        })
+    }
+
+    fn output(
+        &self,
+        name: &str,
+        timeout: Duration,
+        limit: Capture,
+        configure: impl FnOnce(&mut Command),
+    ) -> Result<String, TmuxError> {
+        tmux_output(&self.program, name, timeout, limit, |command| {
+            self.configure_target(command);
+            configure(command);
+        })
+    }
+
+    fn configure_target(&self, command: &mut Command) {
+        apply_common_env(command, &self.env);
         match &self.target {
             Target::Private { socket_name } => {
                 command.env_remove("TMUX").env_remove("TMUX_PANE");
@@ -677,7 +697,103 @@ impl Tmux {
                 }
             }
         }
-        command
+    }
+}
+
+const START_TIMEOUT: Duration = Duration::from_secs(15);
+const START_OPTION: &str = "@langspan-start";
+
+pub(crate) struct HeldPane {
+    pub(crate) pane: CreatedPane,
+    permit: String,
+    deadline: Instant,
+}
+
+fn start_permit(attempt: &str, pane: &str, pid: u32) -> String {
+    format!("langspan-start-{attempt}-{pane}-{pid}")
+}
+
+impl Tmux {
+    pub(crate) fn hold_pane(
+        &self,
+        target: &str,
+        swarm: &str,
+        state: &Path,
+        exe: &Path,
+        attempt: &str,
+        mut spec: PaneSpec,
+    ) -> Result<HeldPane, TmuxError> {
+        validate_pane_spec(&spec)?;
+        spec.argv.splice(
+            ..0,
+            [
+                exe.into(),
+                "__swarm-pane".into(),
+                self.program.clone().into(),
+                attempt.into(),
+            ],
+        );
+        let deadline = Instant::now() + START_TIMEOUT;
+        let pane = self.split_pane(target, swarm, state, &spec)?;
+        let permit = start_permit(attempt, &pane.pane_id, pane.pid);
+        Ok(HeldPane {
+            pane,
+            permit,
+            deadline,
+        })
+    }
+
+    pub(crate) fn release(&self, held: HeldPane) -> Result<CreatedPane, TmuxError> {
+        let left = held.deadline.saturating_duration_since(Instant::now());
+        self.output("release pane", self.timeout.min(left), PREFIX, |command| {
+            command.args([
+                "set-option",
+                "-p",
+                "-t",
+                &held.pane.pane_id,
+                START_OPTION,
+                &held.permit,
+            ]);
+        })?;
+        Ok(held.pane)
+    }
+}
+
+pub fn wait_for_start(mut args: impl Iterator<Item = OsString>) -> crate::Error {
+    let (Some(tmux), Some(attempt), Some(host), Some(pane)) = (
+        args.next(),
+        args.next().and_then(|s| s.into_string().ok()),
+        args.next(),
+        std::env::var("TMUX_PANE").ok(),
+    ) else {
+        return io::Error::other("missing swarm pane startup arguments or TMUX_PANE").into();
+    };
+    let permit = start_permit(&attempt, &pane, std::process::id());
+    let deadline = Instant::now() + START_TIMEOUT;
+    eprintln!("Waiting for LangSpan to record this pane.");
+    let ready = bounded::poll_until(deadline, Duration::from_millis(50), || {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let value = tmux_output(
+            &tmux,
+            "read pane release",
+            CALL_TIMEOUT.min(left),
+            PREFIX,
+            |command| {
+                command.args(["show-options", "-pqv", "-t", &pane, START_OPTION]);
+            },
+        )
+        .map_err(io::Error::other)?;
+        Ok((value.trim_end() == permit).then_some(()))
+    });
+    match ready {
+        Ok(Some(())) => terminal::replace(host, |command| {
+            command.args(args);
+        })
+        .into(),
+        Ok(None) => {
+            io::Error::other("the launcher did not release this attempt within 15 seconds").into()
+        }
+        Err(error) => error.into(),
     }
 }
 
@@ -988,21 +1104,43 @@ fn parse_created_pane(cmd_name: &str, output: &str) -> Result<CreatedPane, TmuxE
     })
 }
 
-fn run_tmux(command: &mut Command, name: &str, timeout: Duration) -> Result<String, TmuxError> {
-    let limit = Capture::Prefix(OUTPUT_LIMIT);
-    match bounded::run(command, Instant::now() + timeout, limit, limit).map_err(io::Error::from) {
+fn tmux_output(
+    program: impl AsRef<OsStr>,
+    name: &str,
+    timeout: Duration,
+    limit: Capture,
+    configure: impl FnOnce(&mut Command),
+) -> Result<String, TmuxError> {
+    let decode = |bytes: Vec<u8>| match limit {
+        Capture::Complete(_) => String::from_utf8(bytes).map_err(|_| TmuxError::InvalidOutput {
+            command: name.into(),
+            output: "non-UTF-8 response".into(),
+        }),
+        _ => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+    };
+    match bounded::run_configured(program, Instant::now() + timeout, limit, limit, configure)
+        .map_err(io::Error::from)
+    {
         Ok(BoundedOutput::Exited {
             status,
             stdout,
             stderr,
         }) => {
+            if name == "has-session"
+                && (!stdout.is_empty() || status.success() && !stderr.is_empty())
+            {
+                return Err(TmuxError::InvalidOutput {
+                    command: name.into(),
+                    output: format!("stdout {:?}, stderr {:?}", decode(stdout)?, decode(stderr)?),
+                });
+            }
             if status.success() {
-                Ok(String::from_utf8_lossy(&stdout).into_owned())
+                decode(stdout)
             } else {
                 Err(TmuxError::CommandFailed {
                     command: name.into(),
                     code: status.code(),
-                    stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
+                    stderr: decode(stderr)?.trim().to_owned(),
                 })
             }
         }

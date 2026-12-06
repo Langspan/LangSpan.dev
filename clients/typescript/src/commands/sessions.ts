@@ -42,6 +42,8 @@ export interface SwarmAttachCommand {
   op: "swarm_attach";
   session_id: string;
   swarm_id: string;
+  member?: string;
+  pane_id?: string;
 }
 
 export interface SwarmGetCommand {

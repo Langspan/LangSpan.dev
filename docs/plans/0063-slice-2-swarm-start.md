@@ -1,6 +1,6 @@
 # Plan: ADR 0063 slice 2, starting a swarm in tmux panes (Claude Code only)
 
-Refs #1142 and #1146. Implements slice 2 of [ADR 0063](../adr/0063-start-a-crew-from-langspan.md). This plan describes planned behavior; swarms are not yet built or released.
+Refs #1142 and #1146. This is the implementation plan for slice 2 of [ADR 0063](../adr/0063-start-a-crew-from-langspan.md). See [Start a swarm](../usage/start-a-swarm.md) for current behavior.
 
 ## 0. What is in and out of scope
 
@@ -40,7 +40,7 @@ The layers follow [the architecture module map](../architecture.md#module-map) a
 | A swarm and its members, the lead, the cap of 4 | new `crates/langspan-core/src/swarm.rs`: `Swarm{swarm_id, workspace_id, members, started_at_ms}`, `Member{name, host, session_id, lead, state: Reserved/Started{pane, pid}/Joined/Exited}`; `MAX_SWARM = 4` | `src/swarm.rs` (application; the launcher) | `src/cli/swarm.rs` (`cli`) |
 | Registration before the first turn | `decide_swarm_start` reserves each member's `claude-code.<uuid>`; `decide_swarm_attach` checks that the session and workspace match the reservation | hook: `src/hook/lifecycle.rs` calls `attach_swarm` next to `attach_wake` | – |
 | The brief | `Briefing.swarm: Option<SwarmBrief>` (members with names and session IDs, the lead, whether this member is the lead, the cap). It is a response field only. | `src/briefing/render.rs` renders the fixed text; it already owns briefing text | – |
-| Waiting on the owner | `ObserveSessionWaiting{session_id, waiting: Option<WaitKind>}`, with `WaitKind` = `Permission`, `Question`, `Idle` or `NotJoined`. It records an event only when the value changes, like `decide_observe_session_liveness`. | `src/claude_code.rs` parses `Notification`; `src/hook/swarm.rs` (new) maps hook events to waiting changes | the control pane |
+| Waiting on the owner | `ObserveSessionWaiting{session_id, waiting: Option<WaitKind>}`, with `WaitKind` = `Permission`, `Question`, `Idle` or `NotJoined`. It records an event only when the value changes, like `decide_observe_session_liveness`. | `src/hook/claude_code.rs` parses `Notification`; `src/hook/swarm.rs` (new) maps hook events to waiting changes | the control pane |
 | Task ledger | new `crates/langspan-core/src/ledger.rs`: a state machine, `TaskAdd`/`TaskUpdate`/`TaskList`, events `TaskAdded`/`TaskChanged` | daemon routing only, which is generic | `langspan task …` in `src/cli/task.rs` |
 | The lead's task recorded | `SwarmTaskGiven{swarm_id, at_ms, summary: Option<String>}` on the lead's first `UserPromptSubmit`. The text is kept only when `share_prompt` is on, following the same rule as `record_prompt`. | hook prompt path | – |
 | Run view data | `Dashboard.swarms: Vec<SwarmView>`, a response field | `src/dashboard/terminal.rs` maps it into `Live.swarm` | `src/cli/live/swarm.rs` (new section and draw code) |

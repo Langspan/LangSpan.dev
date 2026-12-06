@@ -150,6 +150,181 @@ fn swarm_start_receipt_survives_restart_and_old_clients_keep_their_dashboard() {
 }
 
 #[test]
+fn member_rebind_replays_its_receipt_and_invalidates_the_old_grant() {
+    use serde_json::{Value, json};
+    let db = Database::new();
+    let mut store = Store::open(&db.path()).unwrap();
+    let old = "claude-code.first";
+    let new = "claude-code.second";
+    let register = |id| json!({"op":"session_register","workspace_id":"w","session_id":id});
+    let attach = |id| json!({"op":"swarm_attach","swarm_id":"s","session_id":id,"member":"worker","pane_id":"%1"});
+    let send = |store: &mut Store, key, value: Value| {
+        let cmd: Command = serde_json::from_value(value).unwrap();
+        store.execute(key, &cmd, &cmd, 1).unwrap()
+    };
+    for (key, cmd) in [
+        (
+            "workspace",
+            json!({"op":"workspace_register","workspace_id":"w","root":"/repo"}),
+        ),
+        (
+            "swarm",
+            json!({"op":"swarm_start","workspace_id":"w","swarm_id":"s","members":[{"name":"worker","host":"claude-code","lead":true,"session_id":old}]}),
+        ),
+        (
+            "pane",
+            json!({"op":"observe_swarm","swarm_id":"s","step":{"step":"started","member":"worker","pane_id":"%1","pid":1}}),
+        ),
+        ("old", register(old)),
+        ("join", attach(old)),
+        (
+            "add",
+            json!({"op":"task_add","session_id":old,"title":"Parser"}),
+        ),
+        (
+            "claim",
+            json!({"op":"task_update","session_id":old,"task_id":"t1","action":"claim"}),
+        ),
+        ("new", register(new)),
+    ] {
+        assert!(
+            !matches!(send(&mut store, key, cmd).outcome, Outcome::Error { .. }),
+            "{key}"
+        );
+    }
+    let grant = admission(old, "parser.rs", 1000);
+    assert_eq!(
+        store
+            .execute("grant", &grant, &grant, 1)
+            .unwrap()
+            .lease_valid,
+        Some(true)
+    );
+    let bound = send(&mut store, "bind", attach(new));
+    assert!(matches!(bound.outcome, Outcome::Swarm { .. }));
+    let old_grant = store.execute("grant", &grant, &grant, 2).unwrap();
+    assert!(old_grant.replayed);
+    assert_eq!(old_grant.lease_valid, Some(false));
+    drop(store);
+    let mut store = Store::open(&db.path()).unwrap();
+    let retry = send(&mut store, "bind", attach(new));
+    assert!(retry.replayed);
+    assert_eq!(retry.outcome, bound.outcome);
+    send(&mut store, "new-generation", register(new));
+    assert_eq!(
+        send(&mut store, "duplicate", attach(new)).outcome,
+        bound.outcome
+    );
+    let listed = send(
+        &mut store,
+        "list",
+        json!({"op":"task_list","session_id":new}),
+    )
+    .outcome;
+    assert!(
+        matches!(listed,Outcome::TaskLedger{tasks,..} if tasks.len()==1 && tasks[0].owner.as_deref()==Some(new))
+    );
+    let page = send(
+        &mut store,
+        "events",
+        json!({"op":"events","after":0,"limit":100}),
+    )
+    .outcome;
+    assert!(
+        matches!(page,Outcome::Events{events} if events.iter().filter(|r|matches!(r.event,langspan_core::Event::SwarmMemberRebound{..})).count()==1)
+    );
+}
+
+#[test]
+fn swarm_terminal_and_server_loss_receipts_replay_once_after_restart() {
+    use langspan::protocol::Request;
+    use langspan_core::{Event, SwarmEnd, SwarmExitReason, SwarmStep, SwarmTarget, SwarmTerminal};
+    let db = Database::new();
+    let mut store = Store::open(&db.path()).unwrap();
+    let request: Request =
+        serde_json::from_str(include_str!("../fixtures/swarm-start-command-v10.json")).unwrap();
+    execute(
+        &mut store,
+        "workspace",
+        Command::WorkspaceRegister {
+            workspace_id: "app".into(),
+            root: "/work/app".into(),
+        },
+        0,
+    );
+    let started = execute(&mut store, "start", request.command, 1);
+    assert!(matches!(started,Outcome::Swarm{swarm} if swarm.terminal.is_none()));
+    let observe = |step| Command::ObserveSwarm {
+        swarm_id: "s1".into(),
+        step,
+    };
+    let opened = observe(SwarmStep::Opened {
+        terminal: SwarmTerminal {
+            socket_path: "/tmp/owner".into(),
+            control_pane: "%4".into(),
+            window_id: "@3".into(),
+            target: SwarmTarget::Enclosing {
+                session_id: "$2".into(),
+            },
+        },
+    });
+    let original = execute(&mut store, "opened", opened.clone(), 2);
+    drop(store);
+    let mut store = Store::open(&db.path()).unwrap();
+    assert_eq!(
+        execute(
+            &mut store,
+            "read",
+            Command::SwarmGet {
+                workspace_id: "app".into()
+            },
+            3
+        ),
+        original
+    );
+    let retry = store.execute("opened", &opened, &opened, 4).unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.outcome, original);
+    let gone = observe(SwarmStep::ServerGone);
+    assert!(
+        matches!(execute(&mut store,"opened",gone.clone(),5),Outcome::Error{code,..} if code=="request_id_conflict")
+    );
+    let ended = execute(&mut store, "loss", gone.clone(), 6);
+    assert!(
+        matches!(&ended,Outcome::Swarm{swarm} if matches!(swarm.ended,Some(SwarmEnd{reason:SwarmExitReason::ServerGone,..})))
+    );
+    drop(store);
+    let mut store = Store::open(&db.path()).unwrap();
+    let retry = store.execute("loss", &gone, &gone, 7).unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.outcome, ended);
+    let Outcome::Events { events } = execute(
+        &mut store,
+        "events",
+        Command::Events {
+            after: 0,
+            limit: 100,
+        },
+        8,
+    ) else {
+        panic!("expected events");
+    };
+    let observations: Vec<_> = events
+        .iter()
+        .filter_map(|r| match &r.event {
+            Event::SwarmOpened { .. } => Some("opened"),
+            Event::SwarmMemberExited {
+                reason: Some(SwarmExitReason::ServerGone),
+                ..
+            } => Some("exited"),
+            Event::SwarmEnded { .. } => Some("ended"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(observations, ["opened", "exited", "ended"]);
+}
+
+#[test]
 fn task_retries_after_restart_keep_one_event_and_the_original_reply() {
     use langspan::protocol::{Capabilities, PROTOCOL_VERSION, Request, fits_with};
     use langspan_core::Event;

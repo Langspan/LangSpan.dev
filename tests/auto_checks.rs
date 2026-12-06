@@ -1491,9 +1491,10 @@ fn a_test_skipped_in_a_passing_run_between_two_failures_records_no_flip() {
 fn a_check_run_across_a_written_and_restored_file_is_not_compared_with_the_next() {
     let f = Fixture::new(100);
     let log = f.log();
-    // The first run fails after 3 s, long enough for a session to write the
-    // file and put it back; the second passes at once.
-    let script = scheduled_sleeping(&[0], &[0], "3");
+    let script = format!(
+        r#"trap 'while [ ! -f "$0.release" ]; do sleep 0.02; done' 0; {}"#,
+        scheduled(&[0], &[])
+    );
     let run = || {
         f.cli(&[
             "check",
@@ -1501,6 +1502,8 @@ fn a_check_run_across_a_written_and_restored_file_is_not_compared_with_the_next(
             "work",
             "--name",
             "tests",
+            "--timeout-s",
+            "60",
             "--",
             "sh",
             "-c",
@@ -1519,6 +1522,7 @@ fn a_check_run_across_a_written_and_restored_file_is_not_compared_with_the_next(
         // started on.
         f.write("call-1", "changed\n");
         f.write("call-2", "hello\n");
+        fs::write(f.base.join("runs.log.release"), "").unwrap();
         first.join().unwrap()
     });
     assert_eq!(code, 1, "{stdout}{stderr}");

@@ -70,7 +70,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hosts`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
-- **Code:** `src/install.rs`, `src/install`, `src/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/claude_code.rs`, `src/codex.rs`, `src/cursor.rs`, `src/antigravity.rs`, `src/hermes.rs`
+- **Code:** `src/install.rs`, `src/install`, `src/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/cursor.rs`, `src/hook/antigravity.rs`, `src/hook/hermes.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
 - **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/cursor.rs`, `tests/antigravity.rs`, `tests/hermes.rs`
 - **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run
@@ -294,13 +294,13 @@ Start agents together on one task, track their tasks and keep work moving while 
 
 ### Start a swarm
 
-`start-a-swarm`: Start a lead and up to three other Claude Code agents in tmux panes in this workspace, watch them and stop them.
+`start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
 
 - **Status:** on trunk ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** `langspan swarm start --lead claude-code [--with ...]`, `langspan swarm stop`, `langspan swarm view`, Live terminal: Swarm (`9`), `w` jumps to the agent waiting on you
+- **Where you meet it:** Start a swarm on the Overview or press `n`, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm (`9`): `w` focuses the waiting agent
 - **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/live/swarm.rs`, `crates/langspan-core/src/swarm.rs`
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
-- **Tests:** `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `tests/tmux.rs`
+- **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`
 - **Verify:** langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop
 
 ### Task ledger

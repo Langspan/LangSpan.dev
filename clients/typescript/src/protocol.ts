@@ -8,6 +8,7 @@ import type { ErrorOutcome, Outcome } from "./outcomes/index.ts";
 
 export * from "./commands/index.ts";
 export * from "./errors.ts";
+export * from "./events.ts";
 export * from "./outcomes/index.ts";
 export type * from "./records.ts";
 export type * from "./values.ts";

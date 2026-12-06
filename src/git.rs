@@ -190,6 +190,24 @@ pub fn run_with_errors(
     run(cwd, args, env, deadline, limit)
 }
 
+pub(crate) fn run_hook(
+    root: &Path,
+    name: &str,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    timeout: std::time::Duration,
+) -> io::Result<Option<std::process::ExitStatus>> {
+    crate::process::bounded::run_to_stderr(
+        Command::new("git")
+            .arg("-C")
+            .arg(plain(root.as_os_str()))
+            .args(["hook", "run", "--ignore-missing", name, "--"])
+            .args(args)
+            .envs(env.iter().copied()),
+        timeout,
+    )
+}
+
 /// The SSH command used for network Git when the owner has not chosen one:
 /// fail instead of asking for a passphrase or a host-key confirmation.
 /// Keys from an agent still work.

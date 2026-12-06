@@ -191,8 +191,14 @@ pub fn tools() -> Vec<&'static str> {
 mod tests {
     use super::*;
 
+    mod size;
+
     /// The most one task skill may hold.
     const MAX_BYTES: usize = 4 * 1024;
+
+    fn fits_size_limit(bytes: usize) -> bool {
+        bytes <= MAX_BYTES
+    }
 
     /// The messages the task skills quote, in double quotes.
     fn quotes() -> Vec<String> {
@@ -215,7 +221,7 @@ mod tests {
         for skill in &SKILLS {
             let text = render(skill);
             assert!(
-                text.len() <= MAX_BYTES,
+                fits_size_limit(text.len()),
                 "{}: {} bytes",
                 skill.name,
                 text.len()

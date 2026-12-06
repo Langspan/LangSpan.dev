@@ -311,19 +311,24 @@ fn inline_run(
     args: &[&str],
     steps: &[(&str, &str)],
 ) -> String {
-    let mut command = Process::new("python3");
-    support::in_home(&mut command, home);
+    run_at_size(home, cwd, args, steps, "xterm-256color", 32)
+}
+
+fn run_at_size(
+    home: &std::path::Path,
+    cwd: &std::path::Path,
+    args: &[&str],
+    steps: &[(&str, &str)],
+    term: &str,
+    rows: u16,
+) -> String {
+    let mut command = inline_terminal(home, cwd, steps, term, rows);
     if args.is_empty() {
         // The interface reads the coordinator; a test leaves none running.
         command.env("LANGSPAN_AUTOSTART", "off");
     }
     let output = command
-        .current_dir(cwd)
-        .env("TERM", "xterm-256color")
-        .env("NO_COLOR", "1")
-        .env("LC_ALL", "C.UTF-8")
-        .args(["-I", "-B", "-c", include_str!("inline.py")])
-        .arg(serde_json::to_string(steps).unwrap())
+        .arg("0")
         .arg(env!("CARGO_BIN_EXE_langspan"))
         .args(args)
         .arg("--home")
@@ -332,6 +337,192 @@ fn inline_run(
         .unwrap();
     assert!(output.status.success(), "{}", text(&output));
     text(&output)
+}
+
+fn inline_terminal(
+    home: &std::path::Path,
+    cwd: &std::path::Path,
+    steps: &[(&str, &str)],
+    term: &str,
+    rows: u16,
+) -> Process {
+    let mut command = Process::new("python3");
+    support::in_home(&mut command, home)
+        .current_dir(cwd)
+        .env("TERM", term)
+        .env("NO_COLOR", "1")
+        .env("LC_ALL", "C.UTF-8")
+        .args(["-I", "-B", "-c", include_str!("inline.py")])
+        .arg(rows.to_string())
+        .arg(serde_json::to_string(steps).unwrap());
+    command
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum DashboardOffer {
+    Decline,
+    ExplicitHome,
+    InheritedHome,
+}
+
+fn dashboard_offer(offer: DashboardOffer) {
+    use std::{os::unix::fs::PermissionsExt, path::Path};
+
+    let base = Base::new();
+    let home = base.home();
+    let config = base.0.join("claude config");
+    fs::create_dir(&config).unwrap();
+    let explicit = offer != DashboardOffer::InheritedHome;
+    let settings = if explicit {
+        home.join(".claude")
+    } else {
+        config.clone()
+    };
+    fs::write(
+        settings.join("settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+
+    let opener = base.0.join(if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    });
+    fs::write(
+        &opener,
+        r#"#!/bin/sh
+printf '%s\n' "$PPID" "$HOME" "${CLAUDE_CONFIG_DIR-unset}" "$1" > opened
+kill -INT "$PPID"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let decline = offer == DashboardOffer::Decline;
+    let steps = [
+        ("review", " \r"),
+        ("Open LangSpan", "j\r"),
+        ("browser", "\r"),
+        (
+            "Open the local dashboard now?",
+            if decline { "n\n" } else { "yes\n" },
+        ),
+    ];
+    let mut command = inline_terminal(&home, &base.0, &steps, "xterm-256color", 32);
+    let binary = env!("CARGO_BIN_EXE_langspan");
+    command
+        .env("CLAUDE_CONFIG_DIR", &config)
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg(
+            if decline {
+                0
+            } else {
+                -rustix::process::Signal::INT.as_raw()
+            }
+            .to_string(),
+        )
+        .args([
+            "/bin/sh",
+            "-c",
+            r#"echo $$ > setup.pid; PATH="$PWD" exec "$@""#,
+            "setup",
+            binary,
+            "setup",
+            "--interactive",
+        ]);
+    if explicit {
+        command
+            .env("HOME", &base.0)
+            .env("XDG_STATE_HOME", base.0.join("other state"))
+            .arg("--home")
+            .arg(&home);
+    }
+    let dashboard_port = fs::File::open(binary).unwrap();
+    dashboard_port.lock().unwrap();
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    let receipt = base.0.join("opened");
+    if decline {
+        assert!(!receipt.exists());
+        assert!(!text(&output).contains("dashboard_ready"));
+        return;
+    }
+    let opened = fs::read_to_string(receipt).unwrap();
+    let fields: Vec<_> = opened.lines().collect();
+    let [pid, observed_home, observed_config, redirect] = fields[..] else {
+        panic!("unexpected browser opener arguments and environment: {opened:?}");
+    };
+    assert_eq!(
+        pid,
+        fs::read_to_string(base.0.join("setup.pid")).unwrap().trim()
+    );
+    assert_eq!(Path::new(observed_home), home);
+    assert_eq!(
+        observed_config,
+        if explicit {
+            "unset"
+        } else {
+            config.to_str().unwrap()
+        }
+    );
+    assert_eq!(
+        Path::new(redirect).parent().unwrap(),
+        home.join(".local/state/langspan")
+    );
+}
+
+#[test]
+fn dashboard_handoff_decline_leaves_the_browser_closed() {
+    dashboard_offer(DashboardOffer::Decline);
+}
+
+#[test]
+fn dashboard_handoff_keeps_the_pid_and_uses_the_explicit_home_until_sigint() {
+    dashboard_offer(DashboardOffer::ExplicitHome);
+}
+
+#[test]
+fn dashboard_handoff_keeps_the_pid_and_inherited_environment_until_sigint() {
+    dashboard_offer(DashboardOffer::InheritedHome);
+}
+
+#[test]
+fn compact_setup_keeps_the_resting_word() {
+    let base = Base::new();
+    let shown = run_at_size(
+        &base.home(),
+        &base.0,
+        &["setup", "--interactive"],
+        &[("Choose agents", "q")],
+        "xterm-256color",
+        24,
+    );
+    let header = shown
+        .lines()
+        .find(|line| line.contains("LangSpan"))
+        .unwrap();
+    assert!(header.contains("Resting"), "{header}");
+    assert!(header.chars().count() <= 58, "{header}");
+}
+
+#[test]
+fn text_only_setup_keeps_the_resting_word() {
+    let base = Base::new();
+    let shown = run_at_size(
+        &base.home(),
+        &base.0,
+        &["setup", "--interactive"],
+        &[("to quit) >", "q\n")],
+        "dumb",
+        30,
+    );
+    let header = shown
+        .lines()
+        .find(|line| line.contains("LangSpan"))
+        .unwrap();
+    assert!(header.contains("Resting"), "{header}");
 }
 
 #[test]

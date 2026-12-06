@@ -9,11 +9,11 @@
 //!   `"cli"`.
 
 use crate::generators as g;
-use langspan::antigravity::{
-    NO_DECISION, run as antigravity_run, run_until as antigravity_run_until,
-};
 use langspan::between_steps::{POLL, WATCH_LIMIT, watch_within};
 use langspan::hook::Config;
+use langspan::hook::antigravity::{
+    NO_DECISION, run as antigravity_run, run_until as antigravity_run_until,
+};
 use langspan::install::Vendor;
 use proptest::prelude::*;
 use serde_json::{Value, json};

@@ -105,17 +105,16 @@ that wait for the same push turn
 The operating standard that keeps that benefit and raises throughput is
 [ADR 0060](adr/0060-land-throughput-under-a-fat-gate.md). In short:
 
-1. Push every land-ready tip to `origin` before you call it done.
-2. Queue `langspan land` while another gate may still be running.
+1. Give the reviewer the producer's session and the exact commits. For a separate clone, make the commits fetchable by the lander.
+2. Submit each accepted change in its [review handoff](usage/checks-and-landing.md#landings-in-batches), including while another gate runs.
 3. Prep the next tips during the current gate; leave no idle turn when
    ready tips exist.
 4. Treat PR CI as an early signal; only the land gate admits the
    integration branch.
 5. Promote when green; do not grow a promote batch on purpose.
 
-Producing sessions finish stories and publish tips. A land session absorbs
-them into the queue. Do not GitHub-merge feature tips onto the integration
-or default branch while `langspan land` owns that path.
+The supervisor owns each submission after handoff. Follow its receipt to the
+confirmed integration commit. Promotion owns the default branch update.
 
 ## Definition of Done
 
@@ -155,6 +154,15 @@ that compares it, then read `git diff` before committing: an unexplained
 refresh hides the regression the snapshot exists to catch.
 
 ## Integration
+
+Before requesting review or landing, fetch the intended base and check your
+committed tip. Run `git fetch origin trunk`, then
+`python3 -I -B scripts/land-precheck.py HEAD`. To check another branch and
+base, pass `TIP --base BASE`. The command merges the two revisions in a
+temporary checkout and runs the base's Tier 1 static checks on that tree.
+Land a new checker exception first. Fetch the updated base before checking
+the code that needs it. The landing gate repeats its checks on the base it
+fetches under the push turn.
 
 Work on `trunk` in the shared checkout. Commit your lines with
 `langspan commit --mine -m MESSAGE`, then run `langspan land`. It takes
@@ -290,6 +298,15 @@ exactly one `area:` label stops the run and changes nothing.
 
 ### Which tests run when
 
+On macOS, nextest runs documentation tests under `sandbox-exec`, including
+the documentation cases in the demo, installer and protocol suites. Tier 1
+uses the same runner for generated documentation. Each reader declares its required paths
+and directory patterns in [the read sets](../scripts/doc-read-set.py).
+The sandbox applies to child processes. If a required input moves or a test
+needs another file, update the reader and its declaration together.
+The tool-count test walks the whole tree for Markdown. It and the tests that
+check referenced paths depend on repository-wide directory or metadata reads.
+
 The Rust checks ([`check.yml`](../.github/workflows/check.yml)) run
 `scripts/check.sh` on Linux and macOS at the same time. The tests run under
 cargo-nextest, locally and in CI: `cargo nextest run --workspace --locked`
@@ -383,7 +400,7 @@ them on Linux and macOS for a pull request or push to `main` that touches
 one of the following paths, and otherwise passes at once and says why: `benchmarks/`, `tests/benchmark_harness.rs`, the
 daemon, hook and briefing code they drive (`src/daemon.rs`, `src/daemon/`,
 `src/hook.rs`, `src/hook/`, `src/briefing.rs`, `src/briefing/`,
-`src/text.rs`, `src/text/`, `src/claude_code.rs` and all of
+`src/text.rs`, `src/text/` and all of
 `crates/langspan-core/src/`, so code moved into a new module there still
 counts), or what builds and runs the suite
 (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.config/nextest.toml`,

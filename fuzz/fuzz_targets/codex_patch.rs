@@ -2,7 +2,7 @@
 //! agent sends before admission.
 #![no_main]
 
-use langspan::codex::{patch_edits, patch_paths};
+use langspan::regions::{patch_edits, patch_paths};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

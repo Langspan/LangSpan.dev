@@ -138,3 +138,41 @@ fn a_trunk_change_during_the_check_lookup_leaves_the_landing_queued() {
     assert_eq!(code, 7, "{held}");
     assert_eq!(held["landing"]["result"], "line_stopped", "{held}");
 }
+
+#[test]
+fn p0_green_merge_before_a_merge_back_releases_the_older_red_landing() {
+    let (w, promoted, _, mut checks) = merged_replacement();
+    let mut first = checks["statusCheckRollup"][0].clone();
+    first["detailsUrl"] = json!("https://github.com/acme/shop/actions/runs/42/job/123");
+    let mut second = first.clone();
+    second["detailsUrl"] = json!("https://github.com/acme/shop/actions/runs/43/job/456");
+    checks["statusCheckRollup"] = json!([first, second]);
+    response(&w, "checks.json", &checks);
+    let work = w.work();
+    let tree = git(&work, &["rev-parse", &format!("{promoted}^{{tree}}")]);
+    let tip = git(
+        &work,
+        &[
+            "commit-tree",
+            tree.trim(),
+            "-p",
+            &promoted,
+            "-m",
+            "sync main",
+        ],
+    );
+    git(
+        &work,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{}:refs/heads/trunk", tip.trim()),
+        ],
+    );
+    let (_, report) = w.json(&["promote"]);
+    assert_eq!(report["line"]["verdict"], "green", "{report}");
+    assert_ne!(w.hub_trunk(), tip.trim(), "deferred landing stayed held");
+    let (code, result) = w.land(&w.commit("after.txt", "feat: ordinary landing"));
+    assert_eq!(code, 0, "{result}");
+}

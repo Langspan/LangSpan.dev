@@ -32,6 +32,7 @@ mkdir -p "$dir/calls"
 printf '%s\0' "$@" > "$dir/calls/$(ls "$dir/calls" | wc -l | tr -d ' ')"
 [ "$1" = api ] && exec cat "$dir/rules.json"
 case "$1 $2" in
+  "repo view") cat "$dir/methods.json" 2>/dev/null || echo '{"mergeCommitAllowed":true,"squashMergeAllowed":true}' ;;
   "pr list")
     while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
     cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
@@ -145,19 +146,22 @@ impl World {
             .unwrap_or_else(|_| json!({"said": format!("{output:?}")}))
     }
     fn langspan(&self, args: &[&str]) -> std::process::Output {
+        self.command(args).output().unwrap()
+    }
+    fn command(&self, args: &[&str]) -> Command {
         let path = format!(
             "{}:{}",
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        Command::new(env!("CARGO_BIN_EXE_langspan"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        command
             .args(args)
             .current_dir(self.work())
             .env("PATH", path)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap()
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command
     }
     fn promote(&self, flags: &[&str]) -> (i32, Value) {
         let output = self.run(&[&["--json"], flags].concat());
@@ -168,6 +172,9 @@ impl World {
         (output.status.code().unwrap(), value)
     }
 }
+
+#[path = "promote/admission.rs"]
+mod admission;
 
 /// The value after `flag` in a call's words.
 fn after<'a>(call: &'a [String], flag: &str) -> &'a str {
@@ -464,6 +471,7 @@ fn merge_with_required_checks_running_asks_github_to_merge_at_the_head_once_they
         let merged = merges(world.calls());
         assert_eq!(merged.len(), 1, "{merged:?}");
         assert!(merged[0].iter().any(|word| word == "--auto"), "{merged:?}");
+        assert!(merged[0].iter().any(|word| word == "--merge"), "{merged:?}");
         assert_eq!(after(&merged[0], "--match-head-commit"), c);
     }
     open(json!([passed, failed]));
@@ -474,6 +482,55 @@ fn merge_with_required_checks_running_asks_github_to_merge_at_the_head_once_they
         "{said}"
     );
     assert!(merges(world.calls()).is_empty());
+}
+
+#[test]
+fn promotion_auto_merge_respects_repository_and_branch_merge_methods() {
+    let (world, _, head) = World::new();
+    let required = json!({"type":"required_status_checks","parameters":{
+        "required_status_checks":[{"context":"Linux"}]}});
+    for (merge, squash, branch_methods, expected) in [
+        (false, true, json!(["merge", "squash"]), Some("--squash")),
+        (true, true, json!(["squash"]), Some("--squash")),
+        (true, true, json!(["merge", "squash"]), Some("--merge")),
+        (true, false, json!(["squash"]), None),
+    ] {
+        world.github(
+            "methods",
+            json!({"mergeCommitAllowed":merge,"squashMergeAllowed":squash}),
+        );
+        world.github(
+            "rules",
+            json!([required,{"type":"pull_request","parameters":{
+            "allowed_merge_methods":branch_methods}}]),
+        );
+        let result = world.run(&["--merge"]);
+        let calls = world.calls();
+        let merged = calls.iter().find(|call| call[..2] == ["pr", "merge"]);
+        assert_eq!(result.status.success(), expected.is_some(), "{result:?}");
+        if let Some(flag) = expected {
+            let merged = merged.unwrap();
+            assert!(merged.iter().any(|arg| arg == flag), "{merged:?}");
+            assert!(merged.iter().any(|arg| arg == "--auto"), "{merged:?}");
+            assert_eq!(after(merged, "--match-head-commit"), head);
+            if flag == "--squash" {
+                assert!(
+                    !merged
+                        .iter()
+                        .any(|arg| arg == "--subject" || arg == "--body")
+                );
+                assert!(
+                    String::from_utf8_lossy(&result.stderr).contains("squash"),
+                    "{result:?}"
+                );
+            } else {
+                assert_eq!(after(merged, "--subject"), "Merge promotion into main");
+                assert_eq!(after(merged, "--body"), format!("Promoted head {head}"));
+            }
+        } else {
+            assert!(merged.is_none(), "{calls:?}");
+        }
+    }
 }
 
 /// Issue #740. Real Git, because the batch's oldest landing is Git's
@@ -576,6 +633,10 @@ fn nothing_is_opened_when_the_default_branch_has_every_change() {
 #[test]
 fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
     let (world, old, c) = World::new();
+    world.github(
+        "methods",
+        json!({"mergeCommitAllowed":false,"squashMergeAllowed":true}),
+    );
     let work = world.work();
     let config = json!({"version": 1, "onto": "trunk", "gate": ["true"],
         "snapshot": true, "commit_override": true});
@@ -607,6 +668,19 @@ fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
     assert!(
         body.ends_with("BEGIN_COMMIT_OVERRIDE\nfix: c\nfeat: b\nEND_COMMIT_OVERRIDE\n"),
         "{body}"
+    );
+    world.github(
+        "methods",
+        json!({"mergeCommitAllowed":true,"squashMergeAllowed":true}),
+    );
+    let (code, merge) = world.promote(&["--dry-run"]);
+    assert_eq!(code, 0, "{merge}");
+    assert!(
+        !merge["body"]
+            .as_str()
+            .unwrap()
+            .contains("BEGIN_COMMIT_OVERRIDE"),
+        "{merge}"
     );
 
     // Trunk moves on while the snapshot's checks run: nothing is pushed or

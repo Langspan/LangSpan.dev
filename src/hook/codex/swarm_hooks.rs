@@ -1,0 +1,169 @@
+use crate::{
+    hook,
+    install::{self, Vendor},
+    process::bounded,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    io::{BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+#[derive(Deserialize)]
+struct Listing {
+    cwd: PathBuf,
+    errors: Vec<Value>,
+    hooks: Vec<ReportedHook>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReportedHook {
+    event_name: String,
+    enabled: bool,
+    trust_status: String,
+    handler_type: String,
+    command: Option<String>,
+    matcher: Option<String>,
+}
+
+pub(crate) fn preflight(
+    program: &Path,
+    home: Option<&Path>,
+    cwd: &Path,
+    state: &Path,
+    workspace: &str,
+    deadline: Instant,
+) -> Result<(), crate::Error> {
+    let root = cwd.canonicalize()?;
+    let inspected = root.clone();
+    let hooks = bounded::exchange(
+        program,
+        |cmd| {
+            cmd.args(["--no-daemon", "app-server", "--listen", "stdio://"])
+                .current_dir(&root);
+            if let Some(home) = home {
+                cmd.env("HOME", home).env("CODEX_HOME", home.join(".codex"));
+            }
+        },
+        deadline,
+        move |writer, reader| list_hooks(writer, reader, &inspected),
+    )
+    .map_err(|error| {
+        format!(
+            "Could not inspect Codex hooks at {}: {error}",
+            root.display()
+        )
+    })?;
+    if covers(&hooks, state, workspace, &root, deadline) {
+        return Ok(());
+    }
+    Err(format!("Codex hooks do not cover {}. Install LangSpan's Codex hooks for this coordinator, enable features.hooks and review the hooks in Codex with /hooks at that path.", root.display()).into())
+}
+
+fn list_hooks(
+    mut writer: impl Write,
+    reader: impl Read,
+    cwd: &Path,
+) -> Result<Vec<ReportedHook>, crate::Error> {
+    let mut lines = BufReader::new(reader.take(1024 * 1024)).lines();
+    let mut ask = |id, method, params| -> Result<Value, crate::Error> {
+        writeln!(
+            writer,
+            "{}",
+            json!({"id":id,"method":method,"params":params})
+        )?;
+        writer.flush()?;
+        for line in &mut lines {
+            let reply: Value = serde_json::from_str(&line?)?;
+            if reply.get("id").and_then(Value::as_u64) == Some(id) {
+                return reply
+                    .get("result")
+                    .cloned()
+                    .ok_or_else(|| format!("Codex could not answer {method}.").into());
+            }
+        }
+        Err(format!("Codex did not return a complete {method} reply.").into())
+    };
+    ask(
+        1,
+        "initialize",
+        json!({"clientInfo":{"name":"langspan","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}),
+    )?;
+    let reply = ask(2, "hooks/list", json!({"cwds":[cwd]}))?;
+    let entries: Vec<Listing> =
+        serde_json::from_value(reply.get("data").cloned().unwrap_or_default())?;
+    entries
+        .into_iter()
+        .find(|e| e.cwd == cwd && e.errors.is_empty())
+        .map(|e| e.hooks)
+        .ok_or_else(|| "Codex could not load hooks for this checkout.".into())
+}
+
+fn covers(
+    hooks: &[ReportedHook],
+    state: &Path,
+    workspace: &str,
+    root: &Path,
+    deadline: Instant,
+) -> bool {
+    let vendor = Vendor::Codex;
+    let mut events = serde_json::Map::new();
+    let mut registrations = BTreeMap::new();
+    for event in vendor.hook_events() {
+        let mut groups = Vec::new();
+        for row in hooks.iter().filter(|row| {
+            row.event_name.eq_ignore_ascii_case(event)
+                && row.enabled
+                && matches!(row.trust_status.as_str(), "trusted" | "managed")
+                && row.handler_type == "command"
+        }) {
+            let Some(command) = row.command.as_deref() else {
+                continue;
+            };
+            let entry = json!({"type":"command","command":command});
+            if *registrations
+                .entry(command)
+                .or_insert_with(|| matches_workspace(&entry, state, workspace, root, deadline))
+            {
+                groups.push(json!({"hooks":[entry],"matcher":row.matcher}));
+            }
+        }
+        events.insert(event.into(), groups.into());
+    }
+    let settings = json!({"hooks":events});
+    install::missing_events(vendor, &settings, |_| true).is_empty()
+        && install::stale_matchers(vendor, &settings, |_| true).is_empty()
+}
+
+fn matches_workspace(
+    entry: &Value,
+    state: &Path,
+    workspace: &str,
+    root: &Path,
+    deadline: Instant,
+) -> bool {
+    let vendor = Vendor::Codex;
+    let runnable = |exe: &Path, registered: &Path| {
+        install::same_directory(registered, state)
+            && exe
+                .metadata()
+                .is_ok_and(|m| crate::fs::local::is_executable(&m))
+    };
+    if let Some(r) = install::parse_project_hook(vendor, entry) {
+        return runnable(&r.executable, &r.state_dir)
+            && hook::resolve_workspace(
+                &hook::Config::new(r.state_dir, r.workspace_id, r.root, vendor),
+                root.to_str(),
+                deadline,
+            )
+            .is_ok_and(|c| c.workspace_id == workspace && c.root == root);
+    }
+    install::parse_user_hook(vendor, entry).is_some_and(|r| {
+        runnable(&r.executable, &r.state_dir)
+            && hook::user_hook_root(vendor, root.to_str(), deadline).is_ok_and(|path| path == root)
+    })
+}

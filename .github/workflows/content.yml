@@ -21,8 +21,7 @@ jobs:
   # The job name is the check name a ruleset requires: keep it stable.
   content:
     name: Content
-    # Only the public repository runs it; elsewhere the job is skipped.
-    if: github.repository == 'Langspan/LangSpan.dev'
+    if: github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -1,0 +1,48 @@
+{
+  "codex": "codex-cli 0.174.0",
+  "tmux": "tmux 3.8",
+  "binary_sha256": "439599af970518f193eb8f100f29cd44e5ecd8c02b0969e5cacefe8046a03dad",
+  "initial_events": [
+    "booted",
+    "conflict_table_loaded",
+    "clock_anchored",
+    "host_not_installed"
+  ],
+  "refused_untrusted": 1,
+  "workspace": "codex-final-1152",
+  "swarm": "sb0e70ad5",
+  "session": {
+    "seq": 14,
+    "event": {
+      "type": "session_registered",
+      "session": {
+        "session_id": "codex.01a24756-8b4d-7b83-b0a3-26277a54f656",
+        "workspace_id": "codex-final-1152",
+        "generation": 1
+      }
+    }
+  },
+  "rebound": {
+    "seq": 17,
+    "event": {
+      "type": "swarm_member_rebound",
+      "swarm_id": "sb0e70ad5",
+      "member": "codex-2",
+      "pane_id": "%2",
+      "from": "codex.cebe997e-22d1-45eb-a36f-ab36695e043f",
+      "to": "codex.01a24756-8b4d-7b83-b0a3-26277a54f656"
+    }
+  },
+  "prompt": "Report your assigned role, member name, swarm ID and lead from your startup briefing. Use no tools.",
+  "stop": {
+    "swarm_id": "sb0e70ad5",
+    "killed": [
+      "%1",
+      "%2",
+      "%0"
+    ],
+    "left": []
+  },
+  "pane_excerpt": "I’m a member named codex-2 in swarm sb0e70ad5.",
+  "checkout_commit": "4a79428c"
+}

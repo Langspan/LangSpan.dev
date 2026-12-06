@@ -30,11 +30,11 @@ The flags below come from `--help` on this machine on 4 December 2026: `codex-cl
 | Each host's command line | – | new `src/swarm/hosts.rs`: one `fn argv(host, member, root, settings) -> Vec<OsString>` table, next to `src/dispatch/host.rs` and reusing its home and sign-in checks | – |
 | Each host's preflight | – | `src/swarm/hosts.rs::preflight`: installed hooks cover the workspace (`install::detect::inspect`), Codex hook trust, Cursor sign-in | start screen and `swarm start` errors |
 | Waiting detection | `WaitKind` gains nothing; a `SwarmView` member gets `wait_source: Hooks | Inferred | Unknown` | `src/hook/swarm.rs::change` gains host rows; `src/swarm.rs` pane watcher infers | the lane shows "may be asking you" for inferred waits |
-| The brief | unchanged `SwarmBrief` | `src/codex.rs`, `src/cursor.rs`, `src/antigravity.rs` already put start context in each host's field (`additionalContext`, `additional_context`, `injectSteps`) | – |
+| The brief | unchanged `SwarmBrief` | `src/hook/codex.rs`, `src/hook/cursor.rs`, `src/hook/antigravity.rs` already put start context in each host's field (`additionalContext`, `additional_context`, `injectSteps`) | – |
 | Reaching LangSpan from a sandboxed shell | – | Codex: a `-c` override that allows only the coordinator's socket directory (section 2.4) | – |
 
 **Single owners kept:**
-- Session IDs stay `{source}.{host_session}`, built by each adapter as today (`src/codex.rs` from `session_id`, `src/cursor.rs` from `conversation_id`, `src/antigravity.rs` from `conversationId`).
+- Session IDs stay `{source}.{host_session}`, built by each adapter as today (`src/hook/codex.rs` from `session_id`, `src/hook/cursor.rs` from `conversation_id`, `src/hook/antigravity.rs` from `conversationId`).
 - The installed hooks do admission. The swarm never adds admission hooks, for any host.
 - The fixed host command lines live in one table. `src/dispatch/host.rs` keeps headless command lines for `dispatch`; the swarm table holds interactive ones. They share `check_config_dir`, `cursor_home` and `cursor_signed_in` through a pure move into `src/hosts/` when the swarm table is their second user.
 
@@ -218,7 +218,7 @@ Waves:
 
 - `crates/langspan-core/src/swarm.rs` (`SWARM_HOSTS`, `reserve`, `SwarmReservation`, `brief`, `views`)
 - `src/hook/swarm.rs` (`attach`, `change`, `observe`) and `src/hook/lifecycle.rs`
-- `src/codex.rs`, `src/cursor.rs` (`translate`), `src/antigravity.rs` (`VERIFIED`)
+- `src/hook/codex.rs`, `src/hook/cursor.rs` (`translate`), `src/hook/antigravity.rs` (`VERIFIED`)
 - `src/install.rs` (each host's `lifecycle_events` and hook files) and `src/install/detect.rs`
 - `src/dispatch/host.rs` (`codex`, `cursor_home`, `cursor_signed_in`, `check_config_dir`)
 - `src/tmux.rs` (`resolve_program`, `PaneSpec`)

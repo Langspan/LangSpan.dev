@@ -1,5 +1,5 @@
  LangSpan          ✗ coordinator unavailable · coordination unavailable: no s…
- Overview  Refusals  Queue  Holds  Agents  Lanes  Workspaces  Activity  Value
+ Overview  Refusals Queue Holds Agents Lanes Workspaces Activity Value Swarm
 ╭ Overview ───────────────────────────────────────────────────────────────────╮
 │                                                                             │
 │                                                                             │
@@ -7,7 +7,7 @@
 │                                                                             │
 │                                                                             │
 │                                                                             │
-│           █     █    LangSpan  0.49.0                                       │
+│           █     █    LangSpan  0.51.0                                       │
 │            ▀▄ ▄▀     The shipping layer for AI coding agents                │
 │ ▄█████▄▄█████▀█▄     Resting                                                │
 │ ▀█████▀▀█████▄█▀                                                            │

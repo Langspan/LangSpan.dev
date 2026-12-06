@@ -7,15 +7,14 @@ slice 6 of epic #1142.
 
 ## How they were made
 
-On macOS arm64, tmux 3.x on a private server (`tmux -L ember-evidence`, no
-configuration file), the debug build of this tree, a fresh empty home and
-state directory per run:
+The captures use a debug build on macOS arm64 and a private tmux server
+with an empty configuration. For the split capture, run the script from a
+checkout where Claude Code already opens its welcome screen.
 
 ```sh
-export CARGO_TARGET_DIR=/Volumes/Data/claude-remote/lsd/tmp/ember-target
 cargo build --locked --bin langspan
 sh docs/evidence/ember-terminal/capture.sh \
-  "$CARGO_TARGET_DIR/debug/langspan" docs/evidence/ember-terminal/captures
+  "${CARGO_TARGET_DIR:-target}/debug/langspan" "$(mktemp -d)"
 ```
 
 [`capture.sh`](capture.sh) runs each screen with `env -i`, so only the
@@ -26,6 +25,8 @@ variables it names reach the binary:
 | `*-colour` | 100 × 30 and 40 × 30 | `TERM=xterm-256color COLORTERM=truecolor` |
 | `*-still` | 100 × 30 and 40 × 30 | the same, with `LANGSPAN_NO_ANIMATION=1` |
 | `*-no-color` | 100 × 30 and 40 × 30 | `TERM=xterm-256color NO_COLOR=1` |
+| `*-no-color-still` | 100 × 30 and 40 × 30 | `NO_COLOR=1 LANGSPAN_NO_ANIMATION=1` |
+| `setup-58x24-short`, `setup-40x30-dumb` | 58 × 24 and 40 × 30 | `NO_COLOR=1`, with `TERM=dumb` for the text-only guide |
 | `home-motion.frameN` | 100 × 30, 12 s | colour, motion on: every distinct frame, sampled every 40 ms |
 | `home-motion-still.frameN` | 100 × 30, 12 s | colour, `LANGSPAN_NO_ANIMATION=1` |
 | `beside-claude-code.{left,right}` | 160 × 30, split | a real Claude Code session (left), the interface (right) |
@@ -58,10 +59,21 @@ overview replaces the home.
 - `beside-claude-code`: Claude Code's own mascot in its welcome block, left,
   and Ember on the interface's home, right, in the same terminal.
 
-## Not shown here
+## Setup fallbacks and monochrome
 
-The run view's corner presence, the bridge pose, and the forming, working,
-shipped and waiting tips appear once slice 2's control pane draws them (#1146).
-Their poses and words are tested in `src/cli/live/tests.rs`
-(`ember_poses`). The website, favicon and docs are the second part of
-slice 6.
+At `186e1b63`, compact and text-only setup headers omitted the state.
+Compare the [compact baseline](captures/setup-58x24-short-before.txt) with
+the [compact header](captures/setup-58x24-short.txt), and the
+[text-only baseline](captures/setup-40x30-dumb-before.txt) with the
+[text-only header](captures/setup-40x30-dumb.txt). Both now say `Resting`
+before the first question. The follow-up setup and home captures use tmux
+3.8 in an empty Git repository with a temporary home. They omit empty rows
+below the last line of output. The four `*-no-color-still` captures
+complete the colour and motion combinations for home and setup.
+
+The [pose tests](../../../src/cli/live/tests.rs) check the five state words,
+antenna colours, raised sign, blink and shipped hop. The
+[control pane capture](../swarm-control-pane/captures/control-pane-120x40-waiting.txt)
+shows the waiting sign beside three unobstructed lanes. Its
+[capture notes](../swarm-control-pane/README.md) identify the replayed
+permission request.

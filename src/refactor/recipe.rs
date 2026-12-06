@@ -132,7 +132,7 @@ pub fn run(state_dir: &Path, name: &str, on: &On) -> Result<RecipeReport, crate:
             if number == 0 || planned.applied || !behind || Instant::now() >= deadline {
                 break planned;
             }
-            std::thread::sleep(Duration::from_millis(200));
+            crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_millis(200));
         };
         let applied = planned.applied;
         report.steps.push(planned);

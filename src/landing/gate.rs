@@ -17,6 +17,8 @@
 //! commits being landed, so a commit cannot change the gate it lands under.
 //! Its output goes to a log in the state directory, not to the caller.
 
+pub(crate) use super::submission::submit_reviewed;
+pub use super::submission::{resume as resume_submission, submit};
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
 use crate::git::landing_policy::{CONFIG_LIMIT, CONFIG_PATH, File};
 use crate::integrate::{
@@ -52,7 +54,7 @@ const CLOSING: &[&str] = &[
 const MAX_ISSUES: usize = 16;
 const CLOSE_LIMIT: Duration = Duration::from_secs(60);
 /// The largest reflog or `git cherry` listing read for the unlanded commits.
-const UNLANDED_LIMIT: usize = 4 * 1024 * 1024;
+pub(super) const UNLANDED_LIMIT: usize = 4 * 1024 * 1024;
 
 /// A repository's landing gate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -320,6 +322,60 @@ pub(crate) fn read(root: &Path, revision: &str, deadline: Instant) -> Result<Con
     config(File::read(root, revision, deadline)?)
 }
 
+pub(super) fn recorded_command(
+    root: &Path,
+    merged: &integrate::Merged,
+    check: &Check,
+) -> Result<String, crate::Error> {
+    let command = super::command_line(&check.argv);
+    if !check.baseline {
+        return Ok(command);
+    }
+    let base = merged.inputs.first().ok_or("landing has no policy base")?;
+    Ok(format!(
+        "{command} # policy-tree {}",
+        super::checkout::policy_tree(root, base)?
+    ))
+}
+
+pub(super) fn for_attempt(
+    root: &Path,
+    tip: &str,
+    check: Option<&Check>,
+) -> Result<Option<Check>, crate::Error> {
+    check
+        .filter(|c| c.baseline)
+        .map(|c| at_base(root, tip, c))
+        .transpose()
+}
+
+pub(super) fn current_proof(
+    state: &Path,
+    root: &Path,
+    target: &Target,
+    merged: &integrate::Merged,
+    policy: Option<&Check>,
+) -> Result<(String, Option<langspan_core::CheckRecord>), crate::Error> {
+    let (why, record) = super::readiness(state, target, &merged.tree)?;
+    let Some(check) = policy else {
+        return Ok((why, record));
+    };
+    let command = recorded_command(root, merged, check)?;
+    Ok((
+        why,
+        record.filter(|r| r.command == command && r.inputs.first() == merged.inputs.first()),
+    ))
+}
+
+pub(super) fn at_base(root: &Path, base: &str, check: &Check) -> Result<Check, crate::Error> {
+    let config = read(root, base, Instant::now() + BUDGET)?;
+    Ok(Check {
+        argv: config.gate,
+        timeout_s: config.timeout_s,
+        ..check.clone()
+    })
+}
+
 /// A gated landing's result, with what it ran.
 #[derive(Debug, Clone, Serialize)]
 pub struct GatedLanding {
@@ -331,6 +387,10 @@ pub struct GatedLanding {
     pub picked: Vec<String>,
     /// The gate's output from its last run, and `close_issue`'s after it.
     pub log: PathBuf,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub first_errors: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub quarantined: Vec<String>,
     pub landing: Landed,
     /// The issues the landed commits fix that `close_issue` closed, and
     /// those it failed to close or was not run for.
@@ -406,7 +466,9 @@ pub fn land_commits(
     // word of whether the line is stopped.
     let (state, _) =
         crate::client::status_from(state_dir, &["workspaces", "checks"]).map_err(|e| {
-            format!("no landing without the coordinator, which holds the push turn: {e}")
+            super::submission::Transient(format!(
+                "no landing without the coordinator, which holds the push turn: {e}"
+            ))
         })?;
     let (root, workspace_id) = registered(&state, root, deadline)?;
     // Named commits are checked before anything is fetched.
@@ -430,12 +492,14 @@ pub fn land_commits(
         Some(_) => issues_fixed(&root, commits, deadline)?,
         None => Vec::new(),
     };
-    let log = state_dir.join(format!("land-gate-{workspace_id}.log"));
+    let log = super::gate_log::latest(state_dir, &workspace_id);
     let done = |count, landing| GatedLanding {
         config: config.clone(),
         commits: count,
         picked: commits.clone(),
-        log: log.clone(),
+        log: super::gate_log::for_result(&log, &landing).unwrap_or_else(|| log.clone()),
+        first_errors: Vec::new(),
+        quarantined: Vec::new(),
         landing,
         closed: Vec::new(),
         not_closed: Vec::new(),
@@ -443,7 +507,15 @@ pub fn land_commits(
     };
     // Before the turn, so a held landing keeps no one else waiting.
     if let Some(held) = super::line::held(&state, &root, &base, commits, deadline)? {
-        let held = defer(state_dir, &root, session_id, held, commits, None);
+        let held = defer(
+            state_dir,
+            &root,
+            &workspace_id,
+            session_id,
+            held,
+            commits,
+            None,
+        );
         return Ok(done(0, held));
     }
     // Checked alone first, so a conflict or an empty landing is said at
@@ -499,6 +571,15 @@ pub fn land_commits(
         count
     };
     let mut result = done(count, landing);
+    if let Some(log) = super::gate_log::for_result(&log, &result.landing)
+        && let Some(notes) =
+            crate::fs::local::read_private(&log.with_extension("quarantine"), 1024 * 1024)?
+    {
+        result.quarantined = serde_json::from_slice(&notes)?;
+    }
+    if matches!(result.landing, Landed::CheckFailed { .. }) {
+        result.first_errors = super::gate_log::failure_lines(&result.log)?;
+    }
     (result.closed, result.not_closed) = (closed, not_closed);
     result.promotion = promotion;
     Ok(result)
@@ -510,6 +591,7 @@ pub fn land_commits(
 fn defer(
     state_dir: &Path,
     root: &Path,
+    workspace: &str,
     session_id: Option<&str>,
     mut held: Landed,
     commits: &[String],
@@ -525,7 +607,7 @@ fn defer(
         super::line::report(state_dir, root, session, undeclared);
         // Queued so the agent can take its next task; if the queue can't
         // be written the hold stands as it did before, and says so.
-        match super::deferred::enqueue(state_dir, session, commits, queued_ms) {
+        match super::deferred::enqueue(state_dir, workspace, session, commits, queued_ms) {
             Ok(()) => *queued = true,
             Err(e) => eprintln!(
                 "{}",
@@ -614,29 +696,37 @@ fn land_in_batch(
         session_id,
         wait_s,
         super::batch::RUNS,
-        Some(&held_out),
+        Some(&super::turn::Waiting {
+            held: &held_out,
+            overflow: super::submission::directory(state_dir, workspace_id, &key)
+                .join("receipt.json")
+                .try_exists()?,
+        }),
         |run| {
             if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
                 return Ok((None, Some(earlier), None));
             }
             // Held since it took the turn: the turn still lands the batch
             // that may, a fix first among it.
-            let held = held_out()?;
+            let mut held = held_out()?;
             // Oldest first, a batch at a time, until this landing's.
             let mut settled = Vec::new();
             for _ in 0..super::batch::BATCHES {
                 let more =
                     super::batch::settle(state_dir, root, &template, request_id, run, &keep)?;
-                super::batch::report(state_dir, workspace_id, &more, &key);
+                super::batch::report(state_dir, workspace_id, &more, &key, log);
                 let found = more.iter().any(|(entry, _)| entry.key == key);
-                let empty = more.is_empty();
                 settled.extend(more);
-                if found || empty || held.is_some() {
+                if found {
+                    held = None;
+                    break;
+                }
+                held = held_out()?.or(held);
+                if held.is_some() {
                     break;
                 }
             }
-            let own = settled.iter().any(|(entry, _)| entry.key == key);
-            Ok((Some(settled), None, held.filter(|_| !own)))
+            Ok((Some(settled), None, held))
         },
     );
     let (settled, earlier) = match batched {
@@ -648,9 +738,15 @@ fn land_in_batch(
             let queued_ms = super::batch::queued_ms(state_dir, workspace_id, &key);
             super::batch::leave(state_dir, workspace_id, &key);
             let busy = match busy {
-                held @ Landed::LineStopped { .. } => {
-                    defer(state_dir, root, session_id, held, commits, queued_ms)
-                }
+                held @ Landed::LineStopped { .. } => defer(
+                    state_dir,
+                    root,
+                    workspace_id,
+                    session_id,
+                    held,
+                    commits,
+                    queued_ms,
+                ),
                 busy => busy,
             };
             return Ok((busy, Vec::new(), Vec::new(), None));
@@ -710,7 +806,23 @@ fn close_batch(
                 issues_fixed(root, &entry.commits, Instant::now() + BUDGET).unwrap_or_default()
             }
         };
-        let (shut, open) = close_issues(root, command, &fixed, &landing.commit_oid, log);
+        if fixed.is_empty() {
+            continue;
+        }
+        let output = match super::gate_log::for_result(log, landed).filter(|path| path.is_file()) {
+            Some(path) => Ok(path),
+            None => super::gate_log::archive(log, &landing.tree_oid).map(|(_, path)| path),
+        };
+        let (shut, open) = match output {
+            Ok(path) => close_issues(root, command, &fixed, &landing.commit_oid, &path),
+            Err(error) => {
+                eprintln!(
+                    "Could not open the issue-close log for {}: {error}",
+                    landing.commit_oid
+                );
+                (Vec::new(), fixed)
+            }
+        };
         if entry.key == key {
             (closed, not_closed) = (shut, open);
         }

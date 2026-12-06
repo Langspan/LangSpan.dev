@@ -101,13 +101,13 @@ impl Host {
         }
     }
 
-    pub(super) fn worker(
+    pub(super) fn configure_worker(
         self,
+        command: &mut Command,
         setup: &Setup,
         pick: &Pick,
         channel: Option<&EnrolledChannelEnv>,
-    ) -> Result<Command, Error> {
-        let mut command = Command::new(&setup.host);
+    ) -> Result<(), Error> {
         match self {
             Self::ClaudeCode => {
                 if channel.is_some() {
@@ -137,7 +137,7 @@ impl Host {
                                 .into(),
                         );
                     };
-                    return native_worker(setup, pick, ch);
+                    return configure_native_worker(command, setup, pick, ch);
                 } else {
                     if channel.is_some() {
                         return Err(
@@ -146,7 +146,7 @@ impl Host {
                         );
                     }
                     command.arg("exec");
-                    codex(&mut command, setup, false)?;
+                    codex(command, setup, false)?;
                 }
                 command
                     .args(["--strict-config", "--model", &pick.model, "-c"])
@@ -163,10 +163,10 @@ impl Host {
                     );
                 }
                 command.args(["-p", "--output-format", "text", "--model", &pick.model]);
-                cursor_env(&mut command, setup)?;
+                cursor_env(command, setup)?;
             }
         }
-        Ok(command)
+        Ok(())
     }
 
     pub(super) fn ready(self, setup: &Setup) -> Result<(), Error> {
@@ -180,17 +180,19 @@ impl Host {
         if enrolled {
             verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
         }
-        let mut login = Command::new(&setup.host);
-        login.args(["login", "status"]);
-        clean_env(&mut login);
-        if !succeeds(&mut login, setup)? {
+        let (signed_in, _) = run_probe(setup, 0, 0, |login| {
+            login.args(["login", "status"]);
+            clean_env(login);
+            Ok(())
+        })?;
+        if !signed_in {
             return Err("Codex needs a sign-in in CODEX_HOME. Sign in there and retry.".into());
         }
         if enrolled {
             probe_codex_policy_boundary(setup)?;
         } else {
-            let mut probe = codex_probe(setup)?;
-            if !succeeds(&mut probe, setup)? {
+            let (ready, _) = run_probe(setup, 0, 0, |probe| configure_codex_probe(probe, setup))?;
+            if !ready {
                 return Err("The Codex sandbox could not create a private file in this checkout's Git directory. The issue is pending. Check the workspace permissions for langspan commit --mine.".into());
             }
         }
@@ -250,10 +252,10 @@ fn cursor_home() -> Result<PathBuf, Error> {
 }
 
 fn cursor_signed_in(setup: &Setup) -> Result<bool, Error> {
-    let mut command = Command::new(&setup.host);
-    command.arg("status");
-    cursor_env(&mut command, setup)?;
-    let (_, text) = run_probe(&mut command, setup, 512, 512)?;
+    let (_, text) = run_probe(setup, 512, 512, |command| {
+        command.arg("status");
+        cursor_env(command, setup)
+    })?;
     Ok(!text.contains("Not logged in") && text.contains("Logged in"))
 }
 
@@ -300,10 +302,9 @@ fn strip_remote_credentials(command: &mut Command) {
     command.env("GIT_TERMINAL_PROMPT", "0");
 }
 
-fn codex_probe(setup: &Setup) -> Result<Command, Error> {
-    let mut probe = Command::new(&setup.host);
+fn configure_codex_probe(probe: &mut Command, setup: &Setup) -> Result<(), Error> {
     probe.arg("sandbox");
-    codex(&mut probe, setup, false)?;
+    codex(probe, setup, false)?;
     // mktemp creates only our file. The probe runs inside the same permissions
     // profile as the worker, checking both the worktree Git directory (for
     // commit --mine's private index) and the common Git directory (for objects
@@ -317,7 +318,7 @@ fn codex_probe(setup: &Setup) -> Result<Command, Error> {
         "-c",
         "set -eu; dir=$(git rev-parse --path-format=absolute --git-dir); file=$(mktemp \"$dir/langspan-dispatch.XXXXXXXX\"); rm -- \"$file\"; common=$(git rev-parse --path-format=absolute --git-common-dir); if [ \"$common\" != \"$dir\" ]; then file=$(mktemp \"$common/langspan-dispatch.XXXXXXXX\"); rm -- \"$file\"; fi",
     ]);
-    Ok(probe)
+    Ok(())
 }
 
 /// The checkout's canonical Git directory and common Git directory (identical
@@ -353,15 +354,15 @@ fn git_metadata_dirs(root: &Path) -> Result<Vec<String>, Error> {
     Ok(dirs)
 }
 
-pub(super) fn native_worker(
+pub(super) fn configure_native_worker(
+    command: &mut Command,
     setup: &Setup,
     pick: &Pick,
     endpoint: &EnrolledChannelEnv,
-) -> Result<Command, Error> {
+) -> Result<(), Error> {
     verify_codex_policy_boundary(&setup.state_dir, &setup.root, &[])?;
-    let mut command = Command::new(&setup.host);
-    codex(&mut command, setup, true)?;
-    strip_remote_credentials(&mut command);
+    codex(command, setup, true)?;
+    strip_remote_credentials(command);
     let socket = endpoint
         .socket_path
         .to_str()
@@ -377,7 +378,7 @@ pub(super) fn native_worker(
         .args(["--strict-config", "--model", &pick.model, "-c"])
         .arg(format!("model_reasoning_effort={:?}", pick.effort))
         .args(["app-server", "--listen", "stdio://"]);
-    Ok(command)
+    Ok(())
 }
 
 fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Error> {
@@ -434,12 +435,6 @@ fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Err
         ));
     command.env("LANGSPAN_STATE_DIR", &setup.state_dir);
     Ok(())
-}
-
-/// The host can contact its sign-in service or stop responding. Bound both
-/// preflights and discard their output, including any account details.
-fn succeeds(command: &mut Command, setup: &Setup) -> Result<bool, Error> {
-    Ok(run_probe(command, setup, 0, 0)?.0)
 }
 
 /// Removes temporary boundary-probe files when the probe exits or fails.
@@ -704,15 +699,15 @@ pub(super) fn verify_codex_policy_boundary_for_prepare(
 /// Builds the Codex sandbox probe command that verifies the worker's effective
 /// sandbox profile cannot create, modify, or unlink files in the policy
 /// directory. Uses the exact same `codex(...)` profile builder as `worker`.
-fn codex_policy_boundary_probe(
+fn configure_policy_probe(
+    probe: &mut Command,
     setup: &Setup,
     create_target: &Path,
     probe_file: &Path,
     nonce: &str,
-) -> Result<Command, Error> {
-    let mut probe = Command::new(&setup.host);
+) -> Result<(), Error> {
     probe.arg("sandbox");
-    codex(&mut probe, setup, true)?;
+    codex(probe, setup, true)?;
     probe.args([
         "-P",
         "langspan-dispatch",
@@ -724,22 +719,29 @@ fn codex_policy_boundary_probe(
         "_",
     ]);
     probe.arg(create_target).arg(probe_file).arg(nonce);
-    Ok(probe)
+    Ok(())
 }
 
 /// Runs one host preflight, retaining only the requested prefixes in stdout/stderr order.
 fn run_probe(
-    command: &mut Command,
     setup: &Setup,
     stdout_limit: usize,
     stderr_limit: usize,
+    configure: impl FnOnce(&mut Command) -> Result<(), Error>,
 ) -> Result<(bool, String), Error> {
-    use crate::process::bounded::{self, BoundedOutput};
-    let root = setup
-        .root
-        .canonicalize()
-        .unwrap_or_else(|_| setup.root.clone());
-    command.current_dir(root);
+    use crate::process::{
+        bounded::{self, BoundedOutput},
+        group::GroupCommand,
+    };
+    let command = GroupCommand::prepare(&setup.host, |command| {
+        configure(command)?;
+        let root = setup
+            .root
+            .canonicalize()
+            .unwrap_or_else(|_| setup.root.clone());
+        command.current_dir(root);
+        Ok(())
+    })?;
     let deadline = Instant::now() + Duration::from_secs(15);
     match bounded::probe(command, deadline, stdout_limit, stderr_limit)? {
         BoundedOutput::Exited {
@@ -778,8 +780,9 @@ fn probe_codex_policy_boundary(setup: &Setup) -> Result<(), Error> {
     file.write_all(POLICY_PROBE_SENTINEL)?;
     drop(file);
 
-    let mut command = codex_policy_boundary_probe(setup, &create_target, &probe_file, &nonce)?;
-    let (ok, stdout) = run_probe(&mut command, setup, 512, 0)?;
+    let (ok, stdout) = run_probe(setup, 512, 0, |probe| {
+        configure_policy_probe(probe, setup, &create_target, &probe_file, &nonce)
+    })?;
     let expected = format!("langspan-policy-denied:{nonce}");
     let confirmed = ok && stdout.lines().any(|line| line.trim() == expected);
     let created_absent = matches!(
@@ -849,18 +852,34 @@ mod tests {
             .collect()
     }
 
+    fn worker(
+        setup: &Setup,
+        pick: &Pick,
+        channel: Option<&EnrolledChannelEnv>,
+    ) -> Result<Command, Error> {
+        let mut command = Command::new(&setup.host);
+        setup
+            .models
+            .host
+            .configure_worker(&mut command, setup, pick, channel)?;
+        Ok(command)
+    }
+
     #[cfg(unix)]
     #[test]
     fn completed_dispatch_probe_can_leave_a_helper_holding_stdout() {
         let dir = std::env::temp_dir();
-        let setup = setup_for(
+        let mut setup = setup_for(
             dir.clone(),
             dir,
             Host::Codex.models(Some("test".into()), None).unwrap(),
         );
-        let mut probe = Command::new("/bin/sh");
-        probe.args(["-c", "sleep 30 & echo $!"]);
-        let (success, output) = run_probe(&mut probe, &setup, 512, 0).unwrap();
+        setup.host = PathBuf::from("/bin/sh");
+        let (success, output) = run_probe(&setup, 512, 0, |probe| {
+            probe.args(["-c", "sleep 30 & echo $!"]);
+            Ok(())
+        })
+        .unwrap();
         assert!(success, "the probe exited zero and wrote its reply");
         let pid = rustix::process::Pid::from_raw(output.trim().parse().unwrap()).unwrap();
         rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
@@ -925,7 +944,7 @@ mod tests {
 
         // Regular checkout: only its .git directory is added to :workspace.
         let regular_setup = setup_for(main.clone(), state.clone(), models.clone());
-        let regular_worker = Host::Codex.worker(&regular_setup, &pick, None).unwrap();
+        let regular_worker = worker(&regular_setup, &pick, None).unwrap();
         let regular_args = args(&regular_worker);
         let regular_git = main.join(".git").canonicalize().unwrap();
         let regular_perms = regular_args
@@ -944,8 +963,9 @@ mod tests {
         // git-dir and git-common-dir writable, empty domain allowlist, state and
         // temp unix sockets allowed, trusted hooks enabled, zero forbidden flags.
         let linked_setup = setup_for(linked_alias, state.clone(), models);
-        let worker = Host::Codex.worker(&linked_setup, &pick, None).unwrap();
-        let probe = codex_probe(&linked_setup).unwrap();
+        let worker = worker(&linked_setup, &pick, None).unwrap();
+        let mut probe = Command::new(&linked_setup.host);
+        configure_codex_probe(&mut probe, &linked_setup).unwrap();
         let canonical_linked = linked.canonicalize().unwrap();
         let common_git = main.join(".git").canonicalize().unwrap();
         let worktree_git = common_git.join("worktrees/linked").canonicalize().unwrap();
@@ -1278,7 +1298,7 @@ mod tests {
         setup.host = stub.clone();
 
         // Enrolled worker refuses launch without a confined channel.
-        assert!(Host::Codex.worker(&setup, &pick, None).is_err());
+        assert!(worker(&setup, &pick, None).is_err());
 
         // Enrolled worker profile removes git_dir and git_common_dir from
         // filesystem writes, passes channel env vars, and matches the policy
@@ -1289,8 +1309,10 @@ mod tests {
             job_id: "wcj-test-1".into(),
             session_id: "codex.dispatch-wcj-test-1".into(),
         };
-        let worker = Host::Codex.worker(&setup, &pick, Some(&ch_env)).unwrap();
-        let probe = codex_policy_boundary_probe(
+        let worker = worker(&setup, &pick, Some(&ch_env)).unwrap();
+        let mut probe = Command::new(&setup.host);
+        configure_policy_probe(
+            &mut probe,
             &setup,
             &state.join(".create"),
             &state.join(".probe"),

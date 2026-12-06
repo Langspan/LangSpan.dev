@@ -91,7 +91,7 @@ impl World {
         );
         world
     }
-    fn start_daemon(&mut self) {
+    fn spawn_daemon(&mut self) {
         self.daemon = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .current_dir(&self.base)
@@ -105,6 +105,9 @@ impl World {
                 .spawn()
                 .unwrap(),
         );
+    }
+    fn start_daemon(&mut self) {
+        self.spawn_daemon();
         let deadline = Instant::now() + support::DAEMON_START_HANG;
         while self.cli(&["status"]).0 != 0 {
             assert!(Instant::now() < deadline, "daemon did not become ready");
@@ -117,6 +120,16 @@ impl World {
         if let Some(mut child) = self.daemon.take() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+    }
+    fn stop_with_empty_index(&mut self) {
+        self.stop_daemon();
+        let state = self.base.join("state");
+        for name in ["graph.sqlite3", "graph.sqlite3-shm", "graph.sqlite3-wal"] {
+            let path = state.join(name);
+            if path.exists() {
+                fs::remove_file(path).unwrap();
+            }
         }
     }
     fn work(&self) -> PathBuf {
@@ -392,9 +405,39 @@ fn paths(list: &Value) -> Vec<String> {
 /// threads and the SQLite file they share.
 #[test]
 fn a_lookup_as_soon_as_the_daemon_answers_finds_the_index_ready() {
-    let w = World::with_daemon_env(vec![("LANGSPAN_TEST_INDEX_OPEN_DELAY_MS", "1500".into())]);
-    let outcome = w.graph("symbol", "upload");
-    assert_ne!(outcome["type"], "error", "{outcome:#}");
+    use std::io::{BufRead, BufReader, ErrorKind, Read};
+    use std::os::unix::net::UnixStream;
+
+    let mut w = World::new();
+    w.stop_with_empty_index();
+    let state = w.base.join("state");
+    w.daemon_env
+        .push(("LANGSPAN_TEST_INDEX_OPEN_GATE", "1".into()));
+    w.spawn_daemon();
+    let gate = support::fixture_entered(&state, "index-open");
+    let mut stream = UnixStream::connect(state.join("daemon.sock")).unwrap();
+    let request = json!({"version": 3, "request_id": "first", "command":
+        {"op": "graph_symbol", "workspace_id": "app", "name": "upload", "limit": 10}});
+    writeln!(stream, "{request}").unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    let error = stream
+        .read(&mut [0])
+        .expect_err("lookup answered before index open");
+    assert!(
+        matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock),
+        "{error}"
+    );
+    support::release_fixture(&gate);
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).unwrap();
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["request_id"], "first");
+    assert!(reply["outcome"]["symbols"].is_array(), "{reply:#}");
 }
 
 #[test]
@@ -6618,24 +6661,27 @@ fn a_planned_file_held_by_a_live_admission_or_intent_is_listed_under_live() {
 
 #[test]
 fn a_plan_with_no_complete_scan_groups_by_shared_files_and_says_so() {
-    // The index opens late, so the first answer has no scan to read.
-    let w = World::with_daemon_env(vec![("LANGSPAN_TEST_INDEX_OPEN_DELAY_MS", "3000".into())]);
-    let planned = plan(
-        &w,
-        &json!([
-            {"id": "net", "paths": ["src/upload.rs"]},
-            {"id": "cli", "paths": ["src/main.rs"]},
-            {"id": "again", "paths": ["src/main.rs"]},
-        ]),
-    );
-    if planned["by_files_only"] == true {
-        assert_eq!(planned["groups"], json!([["net"], ["cli", "again"]]));
-        assert_eq!(planned["edges"][0]["reason"], "same_file");
-        assert_eq!(planned["coverage"]["scanned"], false);
-    } else {
-        // Scanned already on a fast machine: the mention joins all three.
-        assert_eq!(planned["groups"], json!([["net", "cli", "again"]]));
-    }
+    let mut w = World::new();
+    w.stop_with_empty_index();
+    let parked = w.base.join("parked");
+    fs::rename(w.work(), &parked).unwrap();
+    w.start_daemon();
+    let units = json!([
+        {"id": "net", "paths": ["src/upload.rs"]},
+        {"id": "cli", "paths": ["src/main.rs"]},
+        {"id": "again", "paths": ["src/main.rs"]},
+    ]);
+    let planned = plan(&w, &units);
+    assert_eq!(planned["by_files_only"], true);
+    assert_eq!(planned["groups"], json!([["net"], ["cli", "again"]]));
+    assert_eq!(planned["edges"][0]["reason"], "same_file");
+    assert_eq!(planned["coverage"]["scanned"], false);
+
+    fs::rename(parked, w.work()).unwrap();
+    w.wait_for("the complete scan", "symbol", "upload", |answer| {
+        answer["coverage"]["current_files"] == 3
+    });
+    assert_eq!(plan(&w, &units)["groups"], json!([["net", "cli", "again"]]));
 }
 
 #[test]

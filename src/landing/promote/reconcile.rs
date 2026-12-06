@@ -1,34 +1,7 @@
-//! A promotion can finish on GitHub between local runs. Clear a stopped
-//! line only for a verified merge of the integration branch's current tip.
-
-use super::{Check, Line, MERGED_READ, Promotion, call, not_passed, record_line, snapshot_branch};
+use super::{Check, Line, Merged, call, record_line, repair::Context, snapshot_branch};
 use crate::{Error, client, integrate, landing::line};
 use serde::Deserialize;
-use std::{collections::BTreeSet, path::Path, time::Instant};
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MergedPull {
-    number: u64,
-    merged_at: Option<String>,
-    head_ref_oid: String,
-    head_ref_name: String,
-    base_ref_name: String,
-    is_cross_repository: bool,
-    head_repository: Option<HeadRepository>,
-    merge_commit: Option<Commit>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HeadRepository {
-    name_with_owner: String,
-}
-
-#[derive(Deserialize)]
-struct Commit {
-    oid: String,
-}
+use std::collections::BTreeSet;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,119 +10,141 @@ struct Checks {
     status_check_rollup: Vec<Check>,
 }
 
-impl MergedPull {
-    fn matches(&self, promotion: &Promotion, repository: &str) -> bool {
-        self.merged_at.is_some()
-            && self.head_ref_oid == promotion.head
-            && self.base_ref_name == promotion.into
-            && !self.is_cross_repository
-            && self
-                .head_repository
-                .as_ref()
-                .is_some_and(|head| head.name_with_owner.eq_ignore_ascii_case(repository))
-            && (self.head_ref_name == promotion.onto
-                || self.head_ref_name == snapshot_branch(&promotion.head))
+fn passed(repository: &str, required: &BTreeSet<String>, checks: &[Check]) -> bool {
+    if !super::admission::required_passed(required, checks) {
+        return false;
     }
-}
-
-/// The rollup has check names but no issuing app identity. Leave app-bound
-/// or malformed rules undecided, and require one passing result per name.
-fn passed(required: &BTreeSet<String>, checks: &[Check]) -> bool {
+    let prefix = format!("https://github.com/{repository}/actions/runs/").to_ascii_lowercase();
     required.iter().all(|name| {
-        let mut found = checks
+        let matching: Vec<_> = checks
             .iter()
-            .filter(|check| check.name.as_ref().or(check.context.as_ref()) == Some(name));
-        let Some(check) = found.next() else {
-            return false;
-        };
-        let complete = match (
-            check.state.as_deref(),
-            check.status.as_deref(),
-            check.conclusion.as_deref(),
-        ) {
-            (Some(_), None, None) => check.context.is_some() && check.name.is_none(),
-            (None, Some("COMPLETED"), Some(_)) => check.name.is_some() && check.context.is_none(),
-            _ => false,
-        };
-        found.next().is_none() && complete && not_passed(std::slice::from_ref(check)).0.is_empty()
+            .filter(|c| c.name.as_ref().or(c.context.as_ref()) == Some(name))
+            .collect();
+        if matching.len() == 1 {
+            return true;
+        }
+        let mut runs = BTreeSet::new();
+        let mut jobs = BTreeSet::new();
+        matching.iter().all(|check| {
+            check
+                .details_url
+                .as_deref()
+                .filter(|url| url.to_ascii_lowercase().starts_with(&prefix))
+                .and_then(super::diagnostic::parse_actions_job)
+                .is_some_and(|(run, job)| runs.insert(run) && jobs.insert(job))
+        })
     })
 }
 
-pub(super) fn merged_verdict(
-    state_dir: &Path,
-    root: &Path,
-    remote: &str,
-    gh: &Path,
-    repository: &str,
-    promotion: &Promotion,
-    deadline: Instant,
-) -> Result<Option<Line>, Error> {
-    let held = || -> Result<Option<String>, Error> {
-        let (state, _) = client::status_from(state_dir, &["checks"])?;
-        line::red(&state, root, &promotion.head, deadline)
-    };
-    let Some(red) = held()? else { return Ok(None) };
-    if red == promotion.head {
-        return Ok(None);
+pub(super) fn green_merge<'a>(
+    ctx: &Context<'_>,
+    tip: &str,
+    failed: Option<&str>,
+    merged: &'a [Merged],
+    job: Option<&str>,
+) -> Result<Option<&'a Merged>, Error> {
+    let valid_oid = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let hub = &ctx.hub;
+    let mut candidates = Vec::new();
+    for pr in merged {
+        let head = &pr.head_ref_oid;
+        let Some(commit) = pr.merge_commit.as_ref() else {
+            continue;
+        };
+        if !pr.is_cross_repository
+            && pr.number.is_some()
+            && pr.merged_at.is_some()
+            && pr.base_ref_name.as_deref() == Some(hub.into)
+            && pr
+                .head_repository
+                .as_ref()
+                .is_some_and(|h| h.name_with_owner.eq_ignore_ascii_case(hub.repo))
+            && (pr.head_ref_name == hub.onto || pr.head_ref_name == snapshot_branch(head))
+            && valid_oid(head)
+            && valid_oid(&commit.oid)
+        {
+            candidates.push(pr);
+        }
     }
-    let fields = "number,mergedAt,headRefOid,headRefName,baseRefName,isCrossRepository,headRepository,mergeCommit";
-    let args = [
-        "pr",
-        "list",
-        "-R",
-        repository,
-        "--base",
-        &promotion.into,
-        "--state",
-        "merged",
-        "-L",
-        MERGED_READ,
-        "--json",
-        fields,
-    ];
-    let pulls: Vec<MergedPull> = serde_json::from_slice(&call(gh, &args, deadline)?)?;
-    let mut matching = pulls.iter().filter(|pr| pr.matches(promotion, repository));
-    let Some(pr) = matching.next() else {
+    candidates.sort_by(|a, b| b.merged_at.cmp(&a.merged_at));
+    let ancestor =
+        |a: &str, b: &str| integrate::is_ancestor(ctx.root, a, b, ctx.deadline).unwrap_or(false);
+    let Some(pr) = candidates.iter().copied().find(|pr| {
+        let head = &pr.head_ref_oid;
+        failed.is_none_or(|red| red != head && ancestor(red, head))
+            && ancestor(head, tip)
+            && pr
+                .merge_commit
+                .as_ref()
+                .is_some_and(|c| ancestor(&c.oid, ctx.main))
+    }) else {
         return Ok(None);
     };
-    let Some(commit) = &pr.merge_commit else {
-        return Ok(None);
-    };
-    let main = integrate::remote_tip(root, remote, &promotion.into, deadline)?;
-    if matching.next().is_some()
-        || commit.oid.len() != 40
-        || !commit.oid.bytes().all(|b| b.is_ascii_hexdigit())
-        || !integrate::is_ancestor(root, &commit.oid, &main, deadline)?
+    if candidates
+        .iter()
+        .filter(|other| other.head_ref_oid == pr.head_ref_oid)
+        .count()
+        != 1
     {
         return Ok(None);
     }
     let args = [
         "pr",
         "view",
-        &pr.number.to_string(),
+        &pr.number.ok_or("missing promotion number")?.to_string(),
         "-R",
-        repository,
+        hub.repo,
         "--json",
         "headRefOid,statusCheckRollup",
     ];
-    let checks: Checks = serde_json::from_slice(&call(gh, &args, deadline)?)?;
-    let Some(required) =
-        super::required_checks_for_reconciliation(gh, repository, &promotion.into, deadline)
+    let checks: Checks = serde_json::from_slice(&call(hub.gh, &args, ctx.deadline)?)?;
+    let Some(mut required) =
+        super::required_checks_for_reconciliation(hub.gh, hub.repo, hub.into, ctx.deadline)
     else {
         return Ok(None);
     };
-    if checks.head_ref_oid != promotion.head
-        || !passed(&required, &checks.status_check_rollup)
-        || integrate::remote_tip(root, remote, &promotion.onto, deadline)? != promotion.head
-        || held()?.as_deref() != Some(red.as_str())
-    {
+    required.extend(job.map(str::to_owned));
+    let accepted = checks.head_ref_oid == pr.head_ref_oid
+        && passed(hub.repo, &required, &checks.status_check_rollup);
+    hub.merged_checks(
+        &pr.head_ref_oid,
+        pr.number.ok_or("missing promotion number")?,
+        &checks.status_check_rollup,
+        &required,
+        accepted,
+    );
+    Ok((accepted && current(ctx, tip)?).then_some(pr))
+}
+
+pub(super) fn current(ctx: &Context<'_>, tip: &str) -> Result<bool, Error> {
+    let remote = &ctx.config.remote;
+    Ok(
+        integrate::remote_tip(ctx.root, remote, ctx.hub.onto, ctx.deadline)? == tip
+            && integrate::remote_tip(ctx.root, remote, ctx.hub.into, ctx.deadline)? == ctx.main,
+    )
+}
+
+pub(super) fn merged_verdict(
+    ctx: &Context<'_>,
+    tip: &str,
+    merged: &[Merged],
+) -> Result<Option<Line>, Error> {
+    let held = || {
+        let (state, _) = client::status_from(ctx.state_dir, &["checks"])?;
+        line::red(&state, ctx.root, tip, ctx.deadline)
+    };
+    let red = held()?;
+    let Some(pr) = green_merge(ctx, tip, red.as_deref(), merged, None)? else {
+        return Ok(None);
+    };
+    if held()? != red {
         return Ok(None);
     }
     Ok(Some(record_line(
-        state_dir,
-        root,
-        &promotion.head,
+        ctx.state_dir,
+        ctx.root,
+        &pr.head_ref_oid,
         false,
-        deadline,
+        ctx.deadline,
     )))
 }

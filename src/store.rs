@@ -47,6 +47,10 @@ mod sql;
 pub mod chain;
 mod collisions;
 mod event_reader;
+#[cfg(unix)]
+pub(crate) mod fixture_gate;
+#[cfg(unix)]
+use fixture_gate::configured as configured_gate;
 mod git_trouble;
 mod messages;
 mod paging;
@@ -146,9 +150,8 @@ pub struct Store {
     /// that retention can tell their age. Not the daemon's monotonic clock,
     /// which starts again at every boot.
     wall_ms: Box<dyn Fn() -> u64 + Send>,
-    /// A test-only pause inside the compaction transaction, before it
-    /// commits, so that a test can kill the daemon there.
-    compaction_pause: Option<Duration>,
+    #[cfg(unix)]
+    compaction_gate: Option<std::path::PathBuf>,
     tap: Option<Tap>,
     /// The digest the next event chains from, or the rows still to chain
     /// (`chain`).
@@ -362,7 +365,8 @@ impl Store {
             state: Arc::new(state),
             snapshot_seq,
             wall_ms,
-            compaction_pause: None,
+            #[cfg(unix)]
+            compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
             tap: None,
             head,
             today_events: TODAY_EVENTS,

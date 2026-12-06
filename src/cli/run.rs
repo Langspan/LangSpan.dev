@@ -72,6 +72,18 @@ fn setup_command(
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     use std::io::IsTerminal;
+    if let [flag, state, action, workspace, key] = input
+        && flag == "--state-dir"
+        && matches!(action.as_str(), "land-supervise" | "land-resume")
+    {
+        langspan::landing::gate::resume_submission(
+            std::path::Path::new(state),
+            workspace,
+            key,
+            action == "land-supervise",
+        )?;
+        return Ok(Some(0));
+    }
     if std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
@@ -201,7 +213,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         // `adopt SESSION` or `adopt -- SESSION`, for an ID that begins with
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["dispatch", rest @ ..] => {
-            return crate::dispatch::dispatch(&state_dir, rest, &mut options, json);
+            return crate::dispatch::dispatch(&state_dir, rest, &mut options, json).await;
         }
         // a hyphen.
         ["adopt"] | ["adopt", _] if words.len() == 2 => {

@@ -83,8 +83,15 @@ when and the lists dim until it answers again.
 
 Before the coordinator first answers, and while the Overview has nothing
 to show (no agents and nothing needing you), it opens on a home screen:
-the LangSpan mark, drawn in half-block pixels, beside its name, version and
-tagline, with what to do next. Otherwise the header carries the name alone.
+Ember, a deep-red pixel ant with dim antenna tips, and the word **Resting**.
+At 40 columns the word sits below Ember. In the swarm control pane, Ember
+appears beside the lanes when space permits. The antenna tips turn amber for
+**Swarm forming** and teal for **Working**. When a task moves to done, Ember
+hops and briefly shows **Shipped** in teal. **Waiting on you** shows amber
+tips and a raised sign. Ember stays still until the wait ends. Press `w` to
+reach the waiting member. With `NO_COLOR=1` or `LANGSPAN_NO_ANIMATION=1`,
+Ember stays still and the word identifies the state.
+
 Where the terminal shows 256 or more colours, the section list, the Now
 line, the inspector and anything opened over the screen are filled
 surfaces instead of boxes; the pane the keys move in has a warmer border;
@@ -99,7 +106,10 @@ with a mark or a word, so nothing depends on colour alone. Set
 
 `langspan dashboard` serves LangSpan Live, a read-only page of what this
 coordinator knows, on `127.0.0.1:7311`. It prints a URL with a token for this
-run; `--open` opens it in the browser.
+run. With `--open`, the browser receives a private redirect file. The dashboard
+removes it when it receives that launch’s authenticated page request. If no
+request arrives within 30 seconds, it removes the file and prints a warning.
+You can still open the printed URL.
 
 ```sh
 langspan dashboard --open

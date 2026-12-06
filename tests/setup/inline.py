@@ -14,7 +14,7 @@ import termios
 import time
 
 master, slave = pty.openpty()
-fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 96, 0, 0))
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", int(sys.argv[1]), 96, 0, 0))
 
 
 def terminal_settings():
@@ -26,12 +26,13 @@ def terminal_settings():
 
 
 initial = terminal_settings()
-steps = json.loads(sys.argv[1])
+steps = json.loads(sys.argv[2])
 tail = b""
 queries = b""
 
 
-with subprocess.Popen(sys.argv[2:], stdin=slave, stdout=slave, stderr=slave) as child:
+expected_status = int(sys.argv[3])
+with subprocess.Popen(sys.argv[4:], stdin=slave, stdout=slave, stderr=slave) as child:
     try:
         deadline = time.monotonic() + 25
         while child.poll() is None or select.select([master], [], [], 0)[0]:
@@ -69,4 +70,4 @@ with subprocess.Popen(sys.argv[2:], stdin=slave, stdout=slave, stderr=slave) as 
     assert terminal_settings() == initial, "terminal attributes changed"
     os.close(slave)
     os.close(master)
-    sys.exit(child.returncode)
+    assert child.returncode == expected_status, (child.returncode, expected_status)

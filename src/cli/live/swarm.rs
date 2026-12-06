@@ -80,6 +80,7 @@ fn state(lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
         (Some(kind), _) => ("⚑", format!("waiting: {}", why(kind)), true),
         (None, SwarmMemberState::Joined) => ("●", "working".into(), false),
         (None, SwarmMemberState::Started) => ("◌", "starting".into(), false),
+        (None, SwarmMemberState::Requested) => ("◌", "requested".into(), false),
         (None, SwarmMemberState::Reserved) => ("◌", "reserved".into(), false),
         (None, SwarmMemberState::Exited) => ("✗", "exited".into(), false),
     }
@@ -185,7 +186,9 @@ impl View {
         } else if lanes().any(|l| {
             matches!(
                 l.state,
-                SwarmMemberState::Reserved | SwarmMemberState::Started
+                SwarmMemberState::Requested
+                    | SwarmMemberState::Reserved
+                    | SwarmMemberState::Started
             )
         }) {
             Mood::Forming
@@ -508,8 +511,13 @@ impl View {
             _ => " Swarm ".into(),
         };
         let block = focused(&title, t);
-        let inside = block.inner(body);
-        frame.render_widget(block, body);
+        let inside = if body.height < 5 {
+            body
+        } else {
+            let inside = block.inner(body);
+            frame.render_widget(block, body);
+            inside
+        };
         let stale = !self.paused && self.status(Instant::now()) != "Up to date";
         let base = if stale {
             Style::new().add_modifier(Modifier::DIM)

@@ -35,9 +35,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
     path::Path,
-    process::{Command as Process, Stdio},
+    process::Stdio,
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
@@ -70,7 +70,13 @@ type Group = Arc<Mutex<Option<crate::process::group::ProcessGroup>>>;
 /// stops for idleness while a check runs nor exits leaving a check's
 /// command behind (issues #239 and #257).
 #[derive(Clone, Default)]
-pub struct Runs(Arc<Mutex<Entries>>);
+pub struct Runs(Arc<RunRegistry>);
+
+#[derive(Default)]
+struct RunRegistry {
+    entries: Mutex<Entries>,
+    drained: Condvar,
+}
 
 /// Each running check's cancel flag and process group slot, by run.
 type Entries = BTreeMap<u64, (Arc<AtomicBool>, Group)>;
@@ -110,25 +116,32 @@ impl Runs {
     /// that did not, such as one held in a working-tree snapshot, has the
     /// process group of the command it has going killed here.
     pub fn cancel_all(&self, limit: Duration) -> bool {
-        for (cancel, _) in self.lock().values() {
+        let mut entries = self.lock();
+        for (cancel, _) in entries.values() {
             cancel.store(true, Ordering::SeqCst);
         }
         let deadline = Instant::now() + limit;
-        while self.any() {
+        while !entries.is_empty() {
             if Instant::now() >= deadline {
-                for (_, group) in self.lock().values() {
+                for (_, group) in entries.values() {
                     if let Some(group) = &*group.lock().unwrap_or_else(|e| e.into_inner()) {
                         let _ = group.kill();
                     }
                 }
                 return false;
             }
-            std::thread::sleep(Duration::from_millis(20));
+            (entries, _) = self
+                .0
+                .drained
+                .wait_timeout_while(entries, Duration::from_millis(20), |entries| {
+                    !entries.is_empty()
+                })
+                .unwrap_or_else(|e| e.into_inner());
         }
         true
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Entries> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.entries.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -143,7 +156,11 @@ struct Entered {
 
 impl Drop for Entered {
     fn drop(&mut self) {
-        self.runs.lock().remove(&self.run);
+        let mut entries = self.runs.lock();
+        entries.remove(&self.run);
+        if entries.is_empty() {
+            self.runs.0.drained.notify_all();
+        }
     }
 }
 
@@ -857,7 +874,9 @@ fn report(
                     "unexpected outcome",
                 );
             }
-            None => std::thread::sleep(Duration::from_millis(100)),
+            None => crate::process::bounded::wait_for_deadline(
+                Instant::now() + Duration::from_millis(100),
+            ),
         }
     }
     log(
@@ -1070,15 +1089,17 @@ fn run_command(
         .map_err(|e| format!("cannot create a pipe for the check's output: {e}"))?;
     let started = Instant::now();
     let deadline = started + limit;
-    let (mut child, group) = crate::process::group::spawn(
-        Process::new(program)
-            .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(writer)
-            .stderr(error_writer),
-    )
-    .map_err(|e| format!("cannot start {program:?}: {e}"))?;
+    let (mut child, group) =
+        crate::process::group::GroupCommand::configured(Path::new(program), |command| {
+            command
+                .args(args)
+                .current_dir(dir)
+                .stdin(Stdio::null())
+                .stdout(writer)
+                .stderr(error_writer);
+        })
+        .spawn()
+        .map_err(|e| format!("cannot start {program:?}: {e}"))?;
     let set_slot = |held| *slot.lock().unwrap_or_else(|e| e.into_inner()) = held;
     // Held until the group's last kill, so `Runs::cancel_all` can kill it
     // while this thread is held elsewhere.
@@ -1141,7 +1162,9 @@ fn run_command(
                         break None;
                     }
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                crate::process::bounded::wait_for_deadline(
+                    Instant::now() + Duration::from_millis(20),
+                );
             }
         }
     };
@@ -1287,7 +1310,11 @@ mod tests {
     fn cancel_all_kills_the_group_of_a_run_that_does_not_end_in_time() {
         use std::os::unix::process::ExitStatusExt;
         let (mut sleeper, group) =
-            crate::process::group::spawn(Process::new("sleep").arg("30")).unwrap();
+            crate::process::group::GroupCommand::configured(Path::new("sleep"), |command| {
+                command.arg("30");
+            })
+            .spawn()
+            .unwrap();
         let runs = Runs::default();
         // A cancel flag nobody reads, as when the worker is held in a snapshot.
         let entered = runs.enter(1, Arc::default());

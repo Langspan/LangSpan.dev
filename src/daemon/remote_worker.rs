@@ -104,7 +104,7 @@ pub(super) fn host_worker(
             }
             last_failure = failure;
         }
-        std::thread::sleep(every);
+        crate::process::bounded::wait_for_deadline(Instant::now() + every);
     }
 }
 
@@ -439,7 +439,7 @@ pub(super) fn remote_worker(
     panic_in_thread_for_test();
     let mut linked = std::collections::BTreeMap::<String, Linked>::new();
     loop {
-        std::thread::sleep(pass);
+        crate::process::bounded::wait_for_deadline(Instant::now() + pass);
         let Some(Outcome::Status { state, .. }) = ask(&sender, "read".into(), Command::Status)
         else {
             continue;

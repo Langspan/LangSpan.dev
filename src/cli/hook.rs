@@ -3,24 +3,23 @@
 use crate::flags::{ParsedOptions, number, parse_options, state_dir};
 use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
 use langspan::cli::setup::start_coordinator;
+use langspan::hook::{antigravity, claude_code, codex, cursor, gemini_removed, hermes};
+use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     // An earlier release's Gemini CLI hook: allowed, nothing coordinated or
     // recorded, whatever its options say (issue #246).
-    if input
-        .get(1)
-        .and_then(|name| langspan::install::Vendor::from_name(name))
-        .is_some_and(langspan::install::Vendor::removed)
-    {
+    let host = input.get(1).and_then(|name| Vendor::from_name(name));
+    if host.is_some_and(Vendor::removed) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
         let event = langspan::hook::read_stdin_until(deadline).unwrap_or_default();
         let root = input
             .windows(2)
             .find(|pair| pair[0] == "--root")
             .map(|pair| pair[1].as_str());
-        print!("{}", langspan::gemini_removed::ANSWER);
-        if let Some(notice) = langspan::gemini_removed::notice_for(&event, root) {
+        print!("{}", gemini_removed::ANSWER);
+        if let Some(notice) = gemini_removed::notice_for(&event, root) {
             eprintln!("{notice}");
         }
         return ExitCode::SUCCESS;
@@ -28,8 +27,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     // Antigravity documents a JSON answer for every event, and 1.5.14 reads
     // `{}` on `PreToolUse` as a refusal, so it gets its event's fallback:
     // the explicit allow there, else `{}`.
-    let fallback: Option<&'static str> = match input.get(1).map(String::as_str) {
-        Some("antigravity") => Some(langspan::antigravity::fallback(
+    let fallback: Option<&'static str> = match host {
+        Some(Vendor::Antigravity) => Some(antigravity::fallback(
             input
                 .windows(2)
                 .find(|pair| pair[0] == "--event")
@@ -40,7 +39,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     // The between-step watcher runs in the background, where exit 2 wakes
     // the model: it exits 2 only to tell a notice, and 0 for every failure,
     // its options' included (issue #288).
-    let background_watcher = input.get(1).map(String::as_str) == Some("claude-code")
+    let background_watcher = host == Some(Vendor::ClaudeCode)
         && input
             .windows(2)
             .any(|pair| pair[0] == "--mode" && pair[1] == langspan::between_steps::MODE);
@@ -60,7 +59,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             args, mut options, ..
         } = parse_options(input)?;
         let vendor = match args.as_slice() {
-            [hook, name] if hook == "hook" => langspan::install::Vendor::from_name(name),
+            [hook, name] if hook == "hook" => Vendor::from_name(name),
             _ => None,
         }
         .ok_or(
@@ -102,10 +101,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         // The between-step watcher (issue #214): Claude Code only.
         let watcher = match options.remove("--mode") {
             None => false,
-            Some(mode)
-                if mode == langspan::between_steps::MODE
-                    && vendor == langspan::install::Vendor::ClaudeCode =>
-            {
+            Some(mode) if mode == langspan::between_steps::MODE && vendor == Vendor::ClaudeCode => {
                 true
             }
             Some(mode) => {
@@ -117,7 +113,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 .into());
             }
         };
-        let config = langspan::claude_code::Config {
+        let config = langspan::hook::Config {
             state_dir: state_dir(&mut options)?,
             workspace_id,
             root,
@@ -181,29 +177,21 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         }
         let reply = match input {
             Ok(bytes) => match vendor {
-                langspan::install::Vendor::Codex => {
-                    langspan::codex::run_until(bytes.as_slice(), &config, deadline)
-                }
-                langspan::install::Vendor::Cursor => {
-                    langspan::cursor::run_until(bytes.as_slice(), &config, deadline)
-                }
+                Vendor::Codex => codex::run_until(bytes.as_slice(), &config, deadline),
+                Vendor::Cursor => cursor::run_until(bytes.as_slice(), &config, deadline),
                 // Answered before any of this, above.
-                langspan::install::Vendor::Gemini => langspan::hook::Reply {
-                    stdout: langspan::gemini_removed::ANSWER.into(),
+                Vendor::Gemini => langspan::hook::Reply {
+                    stdout: gemini_removed::ANSWER.into(),
                     ..langspan::hook::Reply::none("unsupported", "Gemini CLI support was removed")
                 },
-                langspan::install::Vendor::Antigravity => langspan::antigravity::run_until(
+                Vendor::Antigravity => antigravity::run_until(
                     bytes.as_slice(),
                     &config,
                     event.as_deref().unwrap_or_default(),
                     deadline,
                 ),
-                langspan::install::Vendor::ClaudeCode => {
-                    langspan::claude_code::run_until(bytes.as_slice(), &config, deadline)
-                }
-                langspan::install::Vendor::Hermes => {
-                    langspan::hermes::run_until(bytes.as_slice(), &config, deadline)
-                }
+                Vendor::ClaudeCode => claude_code::run_until(bytes.as_slice(), &config, deadline),
+                Vendor::Hermes => hermes::run_until(bytes.as_slice(), &config, deadline),
             },
             Err(error) => langspan::hook::Reply {
                 stdout: fallback.unwrap_or_default().into(),

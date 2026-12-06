@@ -58,7 +58,7 @@ pub(crate) fn observe(
 ) {
     if swarm_id().is_none()
         || subagent
-        || !langspan_core::SWARM_HOSTS.contains(&source)
+        || !Vendor::from_name(source).is_some_and(Vendor::supports_swarm)
         || !valid_host_id(host_session)
         || Instant::now() >= deadline
     {
@@ -98,21 +98,34 @@ pub(crate) fn observe(
 /// start briefing makes room for the brief, which comes first; the rest
 /// shares what is left. A session the swarm did not reserve, or a swarm that
 /// stopped, is refused and starts as any other.
-pub(crate) fn attach<T, E>(
-    step: &impl Fn(&str, Command) -> Result<T, E>,
+pub(super) fn attach<T>(
+    step: &impl Fn(&str, Command) -> Result<T, Failure>,
     starting: bool,
     source: &str,
     session_id: &str,
 ) -> (bool, usize) {
     let joined = starting
         && swarm_id()
-            .filter(|_| langspan_core::SWARM_HOSTS.contains(&source))
+            .filter(|_| Vendor::from_name(source).is_some_and(Vendor::supports_swarm))
             .is_some_and(|swarm_id| {
+                let member = std::env::var("LANGSPAN_SWARM_MEMBER").ok();
+                let named = member.is_some();
                 let join = Command::SwarmAttach {
                     swarm_id,
-                    session_id: session_id.to_owned(),
+                    member,
+                    pane_id: std::env::var("TMUX_PANE").ok(),
+                    session_id: session_id.into(),
                 };
-                step("swarm-attach", join).is_ok()
+                step("swarm-attach", join)
+                    .inspect_err(|failure| {
+                        if named && let Failure::Rejected(reason) = failure {
+                            eprintln!(
+                                "{}",
+                                serde_json::json!({"event":"swarm_attach_refused","detail":reason})
+                            );
+                        }
+                    })
+                    .is_ok()
             });
     (joined, if joined { render::SWARM_BRIEF_ROOM } else { 0 })
 }

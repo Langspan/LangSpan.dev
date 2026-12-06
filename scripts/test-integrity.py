@@ -42,8 +42,11 @@ def counts(path, summaries=None):
         found += 1
         invalid_summary |= int(m.group(1)) == 0
         run += int(m.group(1))
-        tally = dict((word, int(n)) for n, word in re.findall(r"(\d+) ([a-z ]+?)(?:,|$)", m.group(2)))
-        passed += tally.get("passed", 0)
+        tally = re.match(r"(\d+) passed(?: \([^)]+\))?(?:,|$)", m.group(2))
+        if tally:
+            passed += int(tally.group(1))
+        else:
+            invalid_summary = True
     for m in CARGO.finditer(text):
         found += 1
         observed = int(m.group(2)) + int(m.group(3))

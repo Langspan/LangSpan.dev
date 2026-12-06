@@ -207,13 +207,16 @@ pub(super) fn start(
         worker_commit_channel::random_token()?
     );
     let endpoint = worker_commit_channel::endpoint(&setup.state_dir, job_id.clone())?;
-    let mut command = host::native_worker(setup, pick, &endpoint)?;
-    command
-        .current_dir(&root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::from(log.try_clone()?));
-    let (mut child, group) = group::spawn(&mut command)?;
+    let command = group::GroupCommand::prepare(&setup.host, |command| {
+        host::configure_native_worker(command, setup, pick, &endpoint)?;
+        command
+            .current_dir(&root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(log.try_clone()?));
+        Ok(())
+    })?;
+    let (mut child, group) = command.spawn()?;
     let started = (|| -> Result<_, Error> {
         let mut conn = Connection::new(
             child.stdin.take().ok_or("native stdin unavailable")?,

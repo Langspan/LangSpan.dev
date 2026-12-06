@@ -160,6 +160,7 @@ error_codes! {
     SessionEnded = "session_ended",
     SessionLive = "session_live",
     SessionNotFound = "session_not_found",
+    SessionReplaced = "session_replaced",
     SnapshotMismatch = "snapshot_mismatch",
     StaleLease = "stale_lease",
     StaleLivenessObservation = "stale_liveness_observation",

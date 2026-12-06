@@ -1,0 +1,11 @@
+LangSpan binary SHA-256: 622d440269c6432fde403446aa804bd295f86174a128c853d6479f382b46f62c
+outside: owner session options, diff exit 0 (4650 bytes)
+outside: owner server options, diff exit 0 (2308 bytes)
+outside: owner window options, diff exit 0 (3827 bytes)
+outside: owner key bindings, diff exit 0 (41129 bytes)
+outside: owner configuration, diff exit 0 (83 bytes)
+inside-still: owner session options, diff exit 0 (4650 bytes)
+inside-still: owner server options, diff exit 0 (2308 bytes)
+inside-still: owner window options, diff exit 0 (3827 bytes)
+inside-still: owner key bindings, diff exit 0 (41129 bytes)
+inside-still: owner configuration, diff exit 0 (83 bytes)

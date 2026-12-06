@@ -172,7 +172,7 @@ pub(crate) fn route(config: &Config, call: &ShellCall, deadline: Instant) -> Rou
         Err(why) => return Routed::Denied(refused(&why.0)),
     };
     match to_default(config, &dir, &push, until) {
-        Ok(Some(hit)) => Routed::Denied(denied(config, &hit)),
+        Ok(Some(hit)) => Routed::Denied(denied(config, &hit, deadline)),
         Ok(None) => Routed::Passed("push route: no push to the default branch".into()),
         Err(why) if why.passes() => Routed::Passed(format!("push route: {why}")),
         Err(why) => Routed::Denied(refused(&why.to_string())),
@@ -530,7 +530,7 @@ fn refused(why: &str) -> Reply {
     )
 }
 
-fn denied(config: &Config, hit: &ToDefault) -> Reply {
+fn denied(config: &Config, hit: &ToDefault, deadline: Instant) -> Reply {
     // Only plain names are shown; anything else is left as a placeholder.
     let name =
         |text: &str, placeholder: &str| if plain(text) { text } else { placeholder }.to_owned();
@@ -551,9 +551,32 @@ fn denied(config: &Config, hit: &ToDefault) -> Reply {
         quote(&config.state_dir.to_string_lossy()),
         quote(&config.workspace_id),
     );
+    let policy = match crate::git::output(
+        &config.root,
+        &[
+            "ls-tree",
+            "HEAD",
+            "--",
+            crate::git::landing_policy::CONFIG_PATH,
+        ],
+        deadline,
+        4096,
+    ) {
+        Ok(bytes) if bytes.is_empty() => None,
+        Ok(_) => match crate::git::landing_policy::File::read(&config.root, "HEAD", deadline) {
+            Ok(policy) => Some(policy),
+            Err(e) => return refused(&format!("unreadable landing policy: {e}")),
+        },
+        Err(e) => return refused(&format!("could not inspect the landing policy: {e}")),
+    };
     let reason = if hit.source.is_none() {
         format!(
             "{PUSH_ROUTED} This push would delete {onto}, the default branch of the remote. LangSpan does not delete it; ask the owner."
+        )
+    } else if let Some(policy) = policy.filter(|p| p.remote() == hit.remote && p.onto != hit.onto) {
+        format!(
+            "{PUSH_ROUTED} Run `langspan land COMMIT...` on {} with your commits oldest first. Only a verified promotion goes to {onto} through `langspan promote`.",
+            name(&policy.onto, "INTEGRATION_BRANCH")
         )
     } else {
         let force = if hit.force {
@@ -737,6 +760,25 @@ mod tests {
         format!(
             "land 'app' --onto main --name CHECK refs/heads/{branch} --apply --rebase --check-again -- TEST_COMMAND`"
         )
+    }
+
+    #[test]
+    fn a_separate_integration_branch_routes_default_pushes_through_promotion() {
+        let repo = repo("route-trunk");
+        std::fs::create_dir(repo.work.join(".langspan")).unwrap();
+        std::fs::write(
+            repo.work.join(".langspan/land.json"),
+            r#"{"version":1,"onto":"trunk","gate":["true"]}"#,
+        )
+        .unwrap();
+        git_ok(&repo.work, &["add", ".langspan/land.json"]);
+        git_ok(&repo.work, &["commit", "-qm", "use trunk"]);
+        let reason = routed(&repo, "git push origin feat:main");
+        assert!(
+            reason.contains("langspan land COMMIT") && reason.contains("promote"),
+            "{reason}"
+        );
+        assert!(!reason.contains("--onto main"), "{reason}");
     }
 
     /// Review of PR #576: the landing command named `feat`, and a tag `feat`

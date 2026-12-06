@@ -13,14 +13,18 @@ mod batch;
 mod checkout;
 mod deferred;
 pub mod follow;
+mod full_result;
 mod turn;
+pub use turn::QueueView;
 use turn::{Held, with_turn};
-pub(crate) use turn::{Run, land_batched};
+use turn::{Run, land_batched};
 pub mod gate;
+mod gate_log;
 mod hold;
 mod line;
 pub mod promote;
 mod quarantine;
+mod submission;
 
 pub(crate) use deferred::queued as queued_landings;
 
@@ -60,7 +64,7 @@ fn push_budget() -> Duration {
 /// Snapshotting a checkout before and after the command.
 const SNAPSHOT_BUDGET: Duration = Duration::from_secs(120);
 /// The longest a check command may run.
-pub const MAX_CHECK_TIMEOUT_S: u64 = 3600;
+const MAX_CHECK_TIMEOUT_S: u64 = 3600;
 /// How long a landing waits for the push turn unless told otherwise.
 pub const DEFAULT_WAIT_S: u64 = 240;
 /// How often a waiting landing asks whether it is its turn.
@@ -384,6 +388,7 @@ pub enum Landed {
     /// a permission or a protection rule. Not retried.
     Refused {
         combined: Merged,
+        error: String,
         attempts: Vec<LandingAttempt>,
     },
     /// The target moved under every attempt.
@@ -483,16 +488,25 @@ fn check_exit(result: &CheckResult) -> u8 {
 }
 
 /// One request to the daemon. A domain error becomes an error here.
-pub fn ask(
+pub(crate) fn ask(
     state_dir: &Path,
     request_id: String,
     command: Command,
 ) -> Result<Response, crate::Error> {
     let response = client::call(state_dir, &Request::new(request_id, command))?;
     if let Outcome::Error { code, message } = &response.outcome {
-        return Err(format!("{code}: {message}").into());
+        return Err(coordinator_error(code, message));
     }
     Ok(response)
+}
+
+fn coordinator_error(code: &str, message: &str) -> crate::Error {
+    let cause = format!("{code}: {message}");
+    if code == ErrorCode::TurnLost.as_str() || code == ErrorCode::CoordinationUnavailable.as_str() {
+        submission::Transient(cause).into()
+    } else {
+        cause.into()
+    }
 }
 
 /// The status view with every landing in it: a retry is recognized by the
@@ -680,7 +694,6 @@ fn run_check(
     check: &Check,
     check_id: String,
 ) -> Result<(CheckRecord, bool, Option<Inconclusive>), crate::Error> {
-    let limit = Duration::from_secs(check.timeout_s);
     // Before the command, from the object database: advisory, and never
     // part of the result.
     let symbol_findings = check.symbols.then(|| {
@@ -699,32 +712,21 @@ fn run_check(
     });
     // Where a landing's gate names the failures it had, if it can.
     let failures = baseline::failures_file(check)?;
-    let quarantine = quarantine::for_landing(state_dir, root, merged, &failures)?;
+    let quarantine = quarantine::for_landing(root, merged, &failures)?;
     let (ran, duration_ms, held, inconclusive) =
         checkout::run(state_dir, root, target, &merged.commit, check, |dir| {
             let snapshot = || {
                 integrate::working_tree(dir, Instant::now() + SNAPSHOT_BUDGET).map(|(_, tree)| tree)
             };
             let before = snapshot()?;
-            let (ran, duration_ms) = match (&check.log, &failures) {
-                (None, _) => integrate::run_command(dir, &check.argv, limit)?,
-                (Some(path), _) if before != merged.tree => {
-                    baseline::empty(path)?;
-                    (Ran::Unfinished, 0)
-                }
-                (Some(path), _) if !quarantine.problems.is_empty() => {
-                    quarantine::refuse_before_the_gate(path, &quarantine)?
-                }
-                (Some(path), failures) => {
-                    let env: Vec<(&str, &Path)> = failures
-                        .iter()
-                        .map(|failures| (baseline::FAILURES, failures.as_path()))
-                        .collect();
-                    let log = crate::fs::local::private_file(path, true)?;
-                    log.set_len(0)?;
-                    integrate::run_command_logged(dir, &check.argv, limit, &log, &env)?
-                }
-            };
+            let (ran, duration_ms) = checkout::execute(
+                dir,
+                merged,
+                check,
+                &before,
+                failures.as_deref(),
+                &quarantine,
+            )?;
             let after = snapshot()?;
             let held = before == merged.tree && after == merged.tree;
             let differed = |cause, tree: &str| {
@@ -751,12 +753,20 @@ fn run_check(
             };
             Ok((ran, duration_ms, held, inconclusive))
         })?;
-    let mut command = command_line(&check.argv);
+    let mut command = gate::recorded_command(root, merged, check)?;
     let result = match ran {
         _ if !held => CheckResult::Inconclusive {},
         Ran::Exited(0) => CheckResult::Passed {},
         Ran::Exited(exit_code) => {
-            match baseline::excused(state_dir, root, merged, check, &failures, &quarantine)? {
+            match baseline::excused(
+                state_dir,
+                root,
+                target,
+                merged,
+                check,
+                &failures,
+                &quarantine,
+            )? {
                 Some((count, quarantined)) => {
                     command = format!(
                         "{command} # failed only on {count} test(s) the base {} fails too and {quarantined} quarantined",
@@ -1038,6 +1048,7 @@ pub fn land(
                     turn,
                     ttl_ms,
                     attempts,
+                    &submission::BatchRun::default(),
                 ),
                 Err(error) => Err(error),
             }
@@ -1067,23 +1078,7 @@ fn wait_for_turn(
             waited_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         }))
     };
-    let take = |queue: Option<TurnQueueing>, id: String| {
-        client::call(
-            state_dir,
-            &Request::new(
-                id,
-                Command::TakeTurn {
-                    workspace_id: target.workspace_id.clone(),
-                    onto: target.onto.clone(),
-                    session_id: session_id.map(Into::into),
-                    ttl_ms,
-                    turn_id: None,
-                    queue,
-                },
-            ),
-        )
-        .map(|response| response.outcome)
-    };
+    let take = |queue, id| turn::take(state_dir, target, session_id, ttl_ms, queue, id);
     if wait.is_zero() {
         return Ok(match take(None, step_id(request_id, "turn", &[]))? {
             Outcome::Turn { turn } => Ok(turn),
@@ -1102,7 +1097,7 @@ fn wait_for_turn(
                 waiting,
                 ..
             } => busy(Unavailable::OthersWaiting, holder, held_ms, waiting),
-            Outcome::Error { code, message } => return Err(format!("{code}: {message}").into()),
+            Outcome::Error { code, message } => return Err(coordinator_error(&code, &message)),
             _ => return Err("unexpected reply to taking the push turn".into()),
         });
     }
@@ -1135,7 +1130,7 @@ fn wait_for_turn(
                 std::thread::sleep(WAIT_POLL.min(deadline - Instant::now()));
                 continue;
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         match answer {
             Outcome::Turn { turn } => return Ok(Ok(turn)),
@@ -1177,6 +1172,13 @@ fn wait_for_turn(
                     return Ok(busy(Unavailable::TimedOut, holder, held_ms, waiting));
                 }
             }
+            Outcome::TurnUnavailable { .. }
+                if held.is_some_and(|w| w.overflow) && Instant::now() < deadline =>
+            {
+                std::thread::sleep(
+                    WAIT_POLL.min(deadline.saturating_duration_since(Instant::now())),
+                );
+            }
             Outcome::TurnUnavailable {
                 holder,
                 held_ms,
@@ -1192,20 +1194,10 @@ fn wait_for_turn(
                     line.waiting,
                 ));
             }
-            Outcome::Error { code, message } => return Err(format!("{code}: {message}").into()),
+            Outcome::Error { code, message } => return Err(coordinator_error(&code, &message)),
             _ => return Err("unexpected reply to waiting for the push turn".into()),
         }
     }
-}
-
-/// Who holds a target's push turn and who waits for it.
-#[derive(Debug, Clone, Serialize)]
-pub struct QueueView {
-    pub workspace_id: String,
-    pub onto: String,
-    pub holder: Option<Turn>,
-    pub held_ms: Option<u64>,
-    pub waiting: Vec<QueuedLanding>,
 }
 
 /// The push turn of `onto` and the line for it.
@@ -1231,6 +1223,10 @@ pub fn queue(state_dir: &Path, workspace_id: &str, onto: &str) -> Result<QueueVi
             holder,
             held_ms,
             waiting,
+            recent_failures: gate_log::recent_failures(
+                &gate_log::latest(state_dir, workspace_id),
+                onto,
+            )?,
         }),
         _ => Err("unexpected reply to reading the landing queue".into()),
     }
@@ -1264,6 +1260,26 @@ pub fn cancel(
     }
 }
 
+fn record_pushed(state: &Path, id: &str, record: Command) -> Result<Landing, crate::Error> {
+    match ask(state, id.into(), record)?.outcome {
+        Outcome::Landed { landing } => Ok(landing),
+        other => Err(format!("unexpected reply to recording the landing: {other:?}").into()),
+    }
+}
+
+fn record(
+    attempts: &mut Vec<LandingAttempt>,
+    tip: &str,
+    commit: Option<String>,
+    result: AttemptResult,
+) {
+    attempts.push(LandingAttempt {
+        target_oid: Some(tip.to_owned()),
+        commit_oid: commit,
+        result,
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn attempt(
     state_dir: &Path,
@@ -1274,33 +1290,13 @@ fn attempt(
     turn: &Turn,
     ttl_ms: u64,
     attempts: &mut Vec<LandingAttempt>,
+    batch: &submission::BatchRun,
 ) -> Result<Landed, crate::Error> {
     // Still holding the turn, for another `ttl_ms`; refuse to go on without
     // it. The answer's version is the daemon's.
-    let renew = |step: String| -> Result<u16, crate::Error> {
-        ask(
-            state_dir,
-            fresh_id(request_id, "renew", &[&step]),
-            Command::TakeTurn {
-                workspace_id: target.workspace_id.clone(),
-                onto: target.onto.clone(),
-                session_id: turn.session_id.clone(),
-                ttl_ms,
-                turn_id: Some(turn.turn_id.clone()),
-                queue: None,
-            },
-        )
-        .map(|response| response.version)
-    };
+    let renew = |step: String| turn::renew(state_dir, request_id, turn, ttl_ms, &step);
     let mut moved = false;
     for number in 1..=MAX_LANDING_ATTEMPTS {
-        let record = |attempts: &mut Vec<LandingAttempt>, tip: &str, commit, result| {
-            attempts.push(LandingAttempt {
-                target_oid: Some(tip.to_owned()),
-                commit_oid: commit,
-                result,
-            })
-        };
         renew(format!("{number}-start"))?;
         // Always fetched after the turn is held: whatever landed while this
         // landing waited is part of what it combines.
@@ -1320,16 +1316,22 @@ fn attempt(
             });
         }
         let commit = Some(merged.commit.clone());
-        let check = match (readiness(state_dir, target, &merged.tree)?, check_again) {
+        let policy = gate::for_attempt(root, &tip, check_again)?;
+        let check_again = policy.as_ref().or(check_again);
+        let check = match (
+            gate::current_proof(state_dir, root, target, &merged, policy.as_ref())?,
+            check_again,
+        ) {
             ((_, Some(check)), _) => check,
             ((_, None), Some(command)) => {
-                let (check, _, inconclusive) = run_check(
+                let (check, _, inconclusive) = gate_log::check(
                     state_dir,
                     root,
                     target,
                     &merged,
                     command,
                     fresh_id(request_id, "check", &[&number.to_string(), &merged.tree]),
+                    batch,
                 )?;
                 if check.result != (CheckResult::Passed {}) {
                     record(attempts, &tip, commit, AttemptResult::CheckFailed {});
@@ -1389,14 +1391,18 @@ fn attempt(
             target.onto
         );
         let mut unfinished_push = None;
-        let pushed = match integrate::push(
+        if let Some(held) = batch.held(state_dir, root, target, &tip)? {
+            return Ok(held);
+        }
+        batch.pushing(&tip, &merged.commit, request_id, &record_landing)?;
+        let refusal = match integrate::push_candidate(
             root,
             &target.remote,
             &target.onto,
             &merged.commit,
             Instant::now() + push_budget(),
         ) {
-            Ok(pushed) => pushed,
+            Ok(refusal) => refusal,
             // The push did not finish. Where the remote's branch is now
             // tells the two outcomes apart, when it is one of the two tips.
             Err(error) => match integrate::remote_branch_tip(
@@ -1406,8 +1412,8 @@ fn attempt(
                 Instant::now() + SETTLE_BUDGET,
             ) {
                 Ok(Some(now)) if now == merged.commit => {
-                    unfinished_push = Some(error);
-                    true
+                    unfinished_push = Some(error.to_string());
+                    None
                 }
                 Ok(Some(now)) if now == tip => {
                     record(attempts, &tip, commit, AttemptResult::Error {});
@@ -1416,14 +1422,14 @@ fn attempt(
                         onto: target.onto.clone(),
                         target_oid: tip,
                         combined: merged,
-                        error,
+                        error: error.to_string(),
                         attempts: attempts.clone(),
                     });
                 }
                 settled => {
                     record(attempts, &tip, commit, AttemptResult::PushUnknown {});
                     let (remote_oid, error) = match settled {
-                        Ok(now) => (now, error),
+                        Ok(now) => (now, error.to_string()),
                         Err(why) => (
                             None,
                             format!("{error}; asking the remote afterwards failed: {why}"),
@@ -1442,16 +1448,10 @@ fn attempt(
                 }
             },
         };
-        if pushed {
+        let Some(error) = refusal else {
+            batch.confirmed()?;
             record(attempts, &tip, commit, AttemptResult::Landed {});
-            let recorded = ask(state_dir, request_id.into(), record_landing)
-                .map_err(|error| error.to_string())
-                .and_then(|response| match response.outcome {
-                    Outcome::Landed { landing } => Ok(landing),
-                    other => Err(format!(
-                        "unexpected reply to recording the landing: {other:?}"
-                    )),
-                });
+            let recorded = record_pushed(state_dir, request_id, record_landing);
             return Ok(match recorded {
                 Ok(landing) => Landed::Landed {
                     landing,
@@ -1468,12 +1468,12 @@ fn attempt(
                     target_oid: tip,
                     combined: merged,
                     check_id: check.check_id,
-                    error,
+                    error: error.to_string(),
                     verify,
                     attempts: attempts.clone(),
                 },
             });
-        }
+        };
         // Refused. Only a target that moved is a lost race worth retrying;
         // anything else (a hook, a permission, a protection rule) is final.
         let now = integrate::remote_tip(
@@ -1486,6 +1486,7 @@ fn attempt(
             record(attempts, &tip, commit, AttemptResult::Refused {});
             return Ok(Landed::Refused {
                 combined: merged,
+                error,
                 attempts: attempts.clone(),
             });
         }

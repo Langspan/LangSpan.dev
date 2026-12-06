@@ -6,6 +6,7 @@ pub mod guide;
 mod hermes_guide;
 mod inline;
 use dashboard_offer::{offer_dashboard, offer_live};
+mod pace;
 mod plan;
 
 use super::doctor::doctor;
@@ -181,7 +182,7 @@ pub fn hooks(
     if vendor == install::Vendor::Antigravity && install {
         println!(
             "Antigravity: {} Antigravity's App, CLI and IDE all read these files; `/hooks` in the CLI lists the hooks it loaded. They hold paths on this machine, so keep LangSpan's entries out of a commit.",
-            crate::antigravity::VERIFIED
+            crate::hook::antigravity::VERIFIED
         );
     }
     Ok(0)
@@ -780,7 +781,7 @@ pub fn user_install(
                 if install && vendor == Vendor::Antigravity {
                     notes.push(format!(
                         "Antigravity: {} Its App, CLI and IDE all read these files.",
-                        crate::antigravity::VERIFIED
+                        crate::hook::antigravity::VERIFIED
                     ));
                 }
             }
@@ -1185,6 +1186,7 @@ fn install_service(
     guided: bool,
 ) -> Result<(), crate::Error> {
     use crate::service;
+    use std::time::{Duration, Instant};
     // The manager creates the log as it starts the service: owner-only first.
     drop(crate::autostart::open_log(&std::fs::canonicalize(
         state_dir,
@@ -1214,14 +1216,15 @@ fn install_service(
             .into());
         }
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     let mut ready = false;
-    while std::time::Instant::now() < deadline {
+    while Instant::now() < deadline {
         if crate::client::accepts(state_dir, deadline) {
             ready = true;
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        let next_probe = Instant::now() + Duration::from_millis(50);
+        crate::process::bounded::wait_for_deadline(next_probe.min(deadline));
     }
     if ready && guided {
         println!("Coordinator is running.");

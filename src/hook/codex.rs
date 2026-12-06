@@ -1,0 +1,663 @@
+//! Native Codex apply_patch hook adapter. Protocol fixtures are source-derived;
+//! see fixtures/codex-contract/README.md for the live-host evidence boundary.
+
+use crate::hook::{self, LifecycleEvent, Operation, TurnKind};
+use crate::hosts::port::{Config, Phase, Reply};
+use crate::hosts::vendor::Vendor;
+use crate::ids::{file_key, valid_host_id};
+use crate::regions::Edit;
+use crate::regions::patch::{PatchSection, unique_sections};
+use crate::regions::patch_paths;
+use langspan_core::ToolResult;
+use serde::Deserialize;
+use serde_json::Value;
+use std::{collections::BTreeSet, io::Read, path::Path, time::Instant};
+
+pub use crate::hosts::CODEX_SOURCE as SOURCE;
+
+#[cfg(unix)]
+pub(crate) mod swarm_hooks;
+
+const PATCH_SUCCESS: &str = "Success. Updated the following files:\n";
+
+#[derive(Deserialize)]
+struct HostEvent {
+    hook_event_name: String,
+    session_id: Option<String>,
+    tool_use_id: Option<String>,
+    tool_name: Option<String>,
+    agent_id: Option<String>,
+    cwd: Option<String>,
+    tool_input: Option<Value>,
+    tool_response: Option<Value>,
+}
+
+fn unsupported(detail: impl Into<String>) -> Reply {
+    Reply::none("unsupported", detail)
+}
+
+fn host_identity(value: Option<&str>) -> Result<String, Reply> {
+    match value {
+        Some(value) if valid_host_id(value) => Ok(value.to_owned()),
+        _ => Err(unsupported(
+            "Codex event lacks a usable session or tool-call identity",
+        )),
+    }
+}
+
+fn parse_event(
+    body: &[u8],
+    config: &Config,
+    deadline: Instant,
+) -> Result<(Operation, Config, Option<hook::ShellResult>), Reply> {
+    let event: HostEvent = serde_json::from_slice(body)
+        .map_err(|_| Reply::none("unknown", "malformed Codex hook JSON"))?;
+    if event.hook_event_name == "PermissionRequest" {
+        let session = host_identity(event.session_id.as_deref())?;
+        hook::swarm::observe(
+            &config.state_dir,
+            SOURCE,
+            &session,
+            event.agent_id.is_some(),
+            (&event.hook_event_name, event.tool_name.as_deref()),
+            deadline,
+            None,
+        );
+        return Err(Reply::none("observed", "Codex requested permission"));
+    }
+    let is_shell = match event.tool_name.as_deref() {
+        Some(hook::SHELL_TOOL) => true,
+        Some("apply_patch") => false,
+        _ => {
+            return Err(unsupported(
+                "Codex adapter supports only native apply_patch and Bash calls",
+            ));
+        }
+    };
+    if event.agent_id.is_some() {
+        return Err(unsupported(
+            "Codex subagent identity is not covered by this adapter",
+        ));
+    }
+    let host_session = host_identity(event.session_id.as_deref())?;
+    let tool_use_id = host_identity(event.tool_use_id.as_deref())?;
+    let is_pre = match event.hook_event_name.as_str() {
+        "PreToolUse" => true,
+        "PostToolUse" => false,
+        _ => {
+            return Err(unsupported(
+                "Codex adapter supports PreToolUse and PostToolUse",
+            ));
+        }
+    };
+    if is_shell {
+        return parse_shell(&event, host_session, tool_use_id, is_pre, config, deadline);
+    }
+    let phase = if is_pre {
+        Phase::Pre
+    } else {
+        // Do not infer success merely from a callback or an unfamiliar shape.
+        let result = event
+            .tool_response
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(patch_result)
+            .ok_or_else(|| {
+                Reply::none(
+                    "unknown",
+                    "Codex post-tool result does not match a supported patch response",
+                )
+            })?;
+        Phase::Post(result)
+    };
+    let input = event
+        .tool_input
+        .ok_or_else(|| unsupported("Codex event has no tool_input"))?;
+    if !input
+        .as_object()
+        .is_some_and(|object| object.len() == 1 && object.contains_key("command"))
+    {
+        return Err(unsupported(
+            "Codex apply_patch input has fields outside the supported command contract",
+        ));
+    }
+    let command = input
+        .get("command")
+        .and_then(Value::as_str)
+        .ok_or_else(|| unsupported("Codex apply_patch input has no string command"))?;
+    let raw_paths = patch_paths(command).map_err(unsupported)?;
+    let cwd = event
+        .cwd
+        .as_deref()
+        .filter(|cwd| !cwd.is_empty())
+        .ok_or_else(|| unsupported("Codex event has no working directory"))?;
+    if !Path::new(cwd).is_absolute() {
+        return Err(unsupported("Codex working directory must be absolute"));
+    }
+    // A user-level install decides the patch under its first file's repository (roadmap A14).
+    let target = raw_paths
+        .first()
+        .map(|path| Path::new(cwd).join(path).to_string_lossy().into_owned());
+    let (config, host_session, parent) = hook::resolve_and_enter(
+        config,
+        SOURCE,
+        Some(cwd),
+        target.as_deref(),
+        (host_session, None),
+        deadline,
+    )?;
+    let paths: BTreeSet<_> = raw_paths
+        .iter()
+        .map(|path| file_key(&config.root, Some(cwd), path))
+        .collect::<Result<_, _>>()
+        .map_err(unsupported)?;
+    // A section whose file cannot be keyed is held whole.
+    let (mut edits, mut contents) = (Vec::new(), Vec::new());
+    for (path, section) in unique_sections(command) {
+        let Ok(key) = file_key(&config.root, Some(cwd), &path) else {
+            continue;
+        };
+        match section {
+            PatchSection::Update(hunks) => edits.push((key, Edit::Hunks(hunks))),
+            PatchSection::Whole(content) => contents.push((key, content)),
+            PatchSection::Skip => {}
+        }
+    }
+    Ok((
+        Operation {
+            source: SOURCE.into(),
+            host_session,
+            tool_use_id,
+            tool: "apply_patch".into(),
+            paths: paths.into_iter().collect(),
+            input_fingerprint: hook::input_fingerprint("apply_patch", &input),
+            edits,
+            phase,
+            // The shared hook delivers news only after a successful patch.
+            mid_turn_context: true,
+            // Subagent events are refused above; a parent here is only a derived session's plain ID.
+            parent,
+            // Codex reads through shell commands, which no hook reports.
+            snapshot_unknown: true,
+            shell: None,
+            contents,
+            pre_tool_context: true,
+        },
+        config,
+        None,
+    ))
+}
+
+/// Parses a Codex `Bash` tool hook event (`exec_command`/`write_stdin` in Codex 0.171.0).
+/// PostToolUse fires once the process has exited; workspace changes are found by comparison.
+fn parse_shell(
+    event: &HostEvent,
+    host_session: String,
+    tool_use_id: String,
+    is_pre: bool,
+    config: &Config,
+    deadline: Instant,
+) -> Result<(Operation, Config, Option<hook::ShellResult>), Reply> {
+    let command = event
+        .tool_input
+        .as_ref()
+        .and_then(|input| input.get("command"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| unsupported("Codex Bash input has no string command"))?;
+    let cwd = event
+        .cwd
+        .as_deref()
+        .filter(|cwd| !cwd.is_empty() && Path::new(cwd).is_absolute())
+        .ok_or_else(|| unsupported("Codex event has no absolute working directory"))?;
+    let (config, host_session, parent) = hook::resolve_and_enter(
+        config,
+        SOURCE,
+        Some(cwd),
+        None,
+        (host_session, None),
+        deadline,
+    )?;
+    let operation = hook::shell_operation(
+        SOURCE,
+        &host_session,
+        parent,
+        &tool_use_id,
+        command,
+        Some(cwd),
+        is_pre,
+        // Codex 0.172.0 sends identical Bash output for exit 0 and exit 2.
+        false,
+        &config.root,
+        false,
+        true,
+    );
+    let result = matches!(operation.phase, Phase::ShellPost)
+        .then(|| {
+            event
+                .tool_response
+                .as_ref()
+                .and_then(Value::as_str)
+                .map(shell_result)
+        })
+        .flatten();
+    Ok((operation, config, result))
+}
+
+/// Parses Codex 0.171.0's wrapped tool output (`Exit code: N\n...Output:\n...`).
+fn wrapped_exit(text: &str) -> Option<(i64, &str)> {
+    let code = text
+        .strip_prefix("Exit code: ")?
+        .lines()
+        .next()?
+        .trim()
+        .parse()
+        .ok()?;
+    let (_, output) = text.split_once("\nOutput:\n")?;
+    Some((code, output))
+}
+
+/// Reads the outcome of an `apply_patch` call from its post-tool response: bare success text
+/// or Codex 0.171.0's wrapped form (`fixtures/codex-0.171.0`). Anything else is unknown.
+fn patch_result(text: &str) -> Option<ToolResult> {
+    if text.starts_with(PATCH_SUCCESS) {
+        return Some(ToolResult::Succeeded);
+    }
+    match wrapped_exit(text)? {
+        (0, output) if output.starts_with(PATCH_SUCCESS) => Some(ToolResult::Succeeded),
+        (0, _) => None,
+        _ => Some(ToolResult::Failed),
+    }
+}
+
+/// Reads a finished `Bash` call's `tool_response`: raw output alone (`fixtures/codex-2026-11-26`)
+/// or Codex's wrapped form with an exit code.
+fn shell_result(text: &str) -> hook::ShellResult {
+    match wrapped_exit(text).and_then(|(code, out)| Some((i32::try_from(code).ok()?, out))) {
+        Some((code, output)) => hook::ShellResult {
+            exit: Some(code),
+            output: output.to_owned(),
+        },
+        None => hook::ShellResult {
+            exit: None,
+            output: text.to_owned(),
+        },
+    }
+}
+
+fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
+    if event.agent_id.is_some() {
+        return Err(Reply::none(
+            "unsupported",
+            "Codex subagent identity is not covered by this adapter",
+        ));
+    }
+    match event.hook_event_name.as_str() {
+        "Stop" => Ok(TurnKind::Stop {
+            failure: None,
+            read_usage: false,
+        }),
+        _ => Err(Reply::none(
+            "unsupported",
+            "this host does not send that event",
+        )),
+    }
+}
+
+/// Runs the Codex hook adapter with the caller's remaining deadline.
+pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
+    if Instant::now() >= deadline {
+        return Reply::none("timeout", "Codex hook deadline elapsed before parsing");
+    }
+    let body = match crate::input::read_event(input, "Codex") {
+        Ok(body) => body,
+        Err(reply) => return reply,
+    };
+    if let Some(reply) = hook::lifecycle_event(&body, Vendor::Codex, parse_turn, config, deadline) {
+        return reply;
+    }
+    let (operation, resolved, result) = match parse_event(&body, config, deadline) {
+        Ok(parsed) => parsed,
+        Err(reply) => return reply,
+    };
+    if Instant::now() >= deadline {
+        return Reply::none("timeout", "Codex hook deadline elapsed while parsing");
+    }
+    hook::execute_shell(operation, &resolved, deadline, result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::MAX_EVENT_BYTES;
+    use std::{
+        fs,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+        time::Duration,
+    };
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    fn run(input: impl Read, config: &Config) -> Reply {
+        run_until(input, config, Instant::now() + config.budget)
+    }
+
+    struct ParseFixture(PathBuf);
+
+    impl ParseFixture {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "lscx-parser-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&root).unwrap();
+            Self(fs::canonicalize(root).unwrap())
+        }
+
+        fn config(&self) -> Config {
+            Config {
+                state_dir: self.0.join("state"),
+                workspace_id: "demo".into(),
+                root: self.0.clone(),
+                ttl_ms: 30_000,
+                budget: Duration::from_millis(1500),
+                share_prompt: true,
+                code_briefing: true,
+                presence: true,
+                presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
+                outline_reads: false,
+                usage: false,
+                vendor: crate::install::Vendor::Codex,
+                user_level: false,
+            }
+        }
+
+        fn event(&self, post: bool) -> Value {
+            let fixture = if post {
+                include_str!("../../fixtures/codex-contract/post-apply-patch.json")
+            } else {
+                include_str!("../../fixtures/codex-contract/pre-apply-patch.json")
+            };
+            let mut event: Value = serde_json::from_str(fixture).unwrap();
+            event["cwd"] = serde_json::json!(self.0);
+            event
+        }
+
+        fn parse(&self, event: &Value) -> (Operation, Config) {
+            let config = self.config();
+            let (op, resolved, _) = parse_event(
+                &serde_json::to_vec(event).unwrap(),
+                &config,
+                Instant::now() + config.budget,
+            )
+            .unwrap();
+            (op, resolved)
+        }
+
+        fn run_json(&self, event: &Value) -> Reply {
+            run(
+                serde_json::to_vec(event).unwrap().as_slice(),
+                &self.config(),
+            )
+        }
+    }
+
+    impl Drop for ParseFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn codex_retry_ids_match_independent_vectors_and_do_not_collide_with_claude() {
+        // Independently calculated with Python hashlib and big-endian u64 lengths.
+        let session = "00000000-0000-4000-8000-000000000001";
+        let ids = hook::identities_for(SOURCE, session, "call_example");
+        assert_eq!(ids.operation_id, "lsh1-op-f499381dc1577d650e005317bd5d5604");
+        assert_eq!(
+            ids.register,
+            "lsh1-register-803f6e2e16f18067d8661ddfb883b96d"
+        );
+        assert_eq!(ids.admit, "lsh1-admit-d0a315ddc01821242d510eb916a32e34");
+        assert_eq!(
+            ids.complete,
+            "lsh1-complete-6713294b883bf67b1150745f2070132a"
+        );
+        assert_eq!(
+            crate::ids::wire_id(
+                "observe-post_tool_use",
+                &[SOURCE, &ids.session_id, &ids.operation_id]
+            ),
+            "lsh1-observe-post_tool_use-71954e3eae43849f1d1d2186ba3bf67d"
+        );
+        assert_ne!(
+            ids.admit,
+            hook::identities_for("claude-code", session, "call_example").admit
+        );
+    }
+
+    #[test]
+    fn source_derived_pre_and_post_events_have_matching_scope_and_input_identity() {
+        let f = ParseFixture::new();
+        let (pre, _) = f.parse(&f.event(false));
+        let (post, _) = f.parse(&f.event(true));
+        assert_eq!(pre.source, "codex");
+        assert_eq!(pre.tool, "apply_patch");
+        assert_eq!(pre.paths, ["a.txt", "new.txt"]);
+        assert_eq!(pre.host_session, post.host_session);
+        assert_eq!(pre.tool_use_id, post.tool_use_id);
+        assert_eq!(pre.paths, post.paths);
+        assert_eq!(pre.input_fingerprint, post.input_fingerprint);
+        assert!(matches!(pre.phase, Phase::Pre));
+        assert!(matches!(post.phase, Phase::Post(ToolResult::Succeeded)));
+    }
+
+    #[test]
+    fn same_file_with_changed_patch_content_changes_the_command_fingerprint() {
+        let f = ParseFixture::new();
+        let original = f.event(false);
+        let mut changed = original.clone();
+        changed["tool_input"]["command"] = serde_json::json!(
+            original["tool_input"]["command"]
+                .as_str()
+                .unwrap()
+                .replace("+new", "+different")
+        );
+        let (original, _) = f.parse(&original);
+        let (changed, _) = f.parse(&changed);
+        assert_eq!(original.paths, changed.paths);
+        assert_ne!(original.input_fingerprint, changed.input_fingerprint);
+    }
+
+    #[test]
+    fn missing_identity_unsupported_tools_and_any_outside_path_get_no_decision() {
+        let f = ParseFixture::new();
+        let mut no_id = f.event(false);
+        no_id.as_object_mut().unwrap().remove("tool_use_id");
+        let mut no_session = f.event(false);
+        no_session["session_id"] = serde_json::json!("");
+        // Bash is covered (tests/shell_writes.rs); other tools are not.
+        let mut shell = f.event(false);
+        shell["tool_name"] = serde_json::json!("spawn_agent");
+        let mut outside = f.event(false);
+        outside["tool_input"]["command"] = serde_json::json!(
+            "*** Begin Patch\n*** Delete File: inside.txt\n*** Delete File: ../outside.txt\n*** End Patch"
+        );
+        let mut subagent = f.event(false);
+        subagent["agent_id"] = serde_json::json!("agent-example");
+        let mut relative_cwd = f.event(false);
+        relative_cwd["cwd"] = serde_json::json!("relative");
+        let mut unknown_input = f.event(false);
+        unknown_input["tool_input"]["workdir"] = serde_json::json!("elsewhere");
+        for event in [
+            no_id,
+            no_session,
+            shell,
+            outside,
+            subagent,
+            relative_cwd,
+            unknown_input,
+        ] {
+            let reply = f.run_json(&event);
+            assert_eq!(reply.coverage, "unsupported", "{}", reply.detail);
+            assert!(reply.stdout.is_empty());
+        }
+    }
+
+    #[test]
+    fn unknown_post_results_do_not_become_successful_observations() {
+        let f = ParseFixture::new();
+        for response in [
+            Value::Null,
+            serde_json::json!({"success":true}),
+            serde_json::json!("permission denied"),
+            serde_json::json!(""),
+        ] {
+            let mut event = f.event(true);
+            event["tool_response"] = response;
+            let reply = f.run_json(&event);
+            assert_eq!(reply.coverage, "unknown");
+            assert!(reply.stdout.is_empty());
+        }
+    }
+
+    #[test]
+    fn malformed_oversized_and_expired_inputs_get_no_decision() {
+        let f = ParseFixture::new();
+        let malformed = run(&b"{broken"[..], &f.config());
+        assert_eq!(malformed.coverage, "unknown");
+        assert!(malformed.stdout.is_empty());
+        let oversized = run(std::io::repeat(b'x').take(MAX_EVENT_BYTES + 1), &f.config());
+        assert_eq!(oversized.coverage, "unsupported");
+        assert!(oversized.stdout.is_empty());
+        let expired = run_until(&b"{}"[..], &f.config(), Instant::now());
+        assert_eq!(expired.coverage, "timeout");
+        assert!(expired.stdout.is_empty());
+    }
+
+    #[test]
+    fn an_inherited_hook_resolves_the_linked_worktree_from_the_event() {
+        let f = ParseFixture::new();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .arg("-C")
+                .arg(&f.0)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init", "--quiet"]);
+        fs::write(f.0.join("a.txt"), "old\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&[
+            "-c",
+            "user.name=LangSpan test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "fixture",
+        ]);
+        let linked = f.0.join("linked-parent").join("worktree");
+        fs::create_dir(linked.parent().unwrap()).unwrap();
+        let add_worktree = |path: &Path| {
+            git(&[
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                crate::git::plain(path.as_os_str()).to_str().unwrap(),
+            ]);
+        };
+        add_worktree(&linked);
+        // Cover both sibling worktrees and the common nested .worktrees layout.
+        let install = f.0.join("main-anchor");
+        add_worktree(&install);
+        let mut event = f.event(false);
+        event["cwd"] = serde_json::json!(linked);
+        for anchor in [install, f.0.clone()] {
+            let mut config = f.config();
+            config.root = anchor;
+            let (operation, resolved, _) = parse_event(
+                &serde_json::to_vec(&event).unwrap(),
+                &config,
+                Instant::now() + Duration::from_secs(5),
+            )
+            .unwrap();
+            assert_eq!(resolved.root, linked);
+            assert_ne!(resolved.workspace_id, config.workspace_id);
+            assert_eq!(operation.paths, ["a.txt", "new.txt"]);
+            assert_eq!(operation.source, "codex");
+        }
+    }
+}
+
+#[cfg(test)]
+mod captured_host_events {
+    use super::*;
+
+    #[test]
+    fn real_codex_0_171_0_events_parse_into_what_the_adapter_reads() {
+        for (name, body) in [
+            (
+                "pre",
+                include_str!("../../fixtures/codex-0.171.0/pre-apply-patch.json"),
+            ),
+            (
+                "post",
+                include_str!("../../fixtures/codex-0.171.0/post-apply-patch.json"),
+            ),
+        ] {
+            let event: HostEvent = serde_json::from_str(body).expect(name);
+            assert_eq!(event.tool_name.as_deref(), Some("apply_patch"), "{name}");
+            assert!(
+                event.session_id.is_some() && event.tool_use_id.is_some(),
+                "{name}"
+            );
+            let input = event.tool_input.unwrap();
+            assert_eq!(
+                patch_paths(input["command"].as_str().unwrap()).unwrap(),
+                ["README.md"]
+            );
+        }
+        let post: HostEvent = serde_json::from_str(include_str!(
+            "../../fixtures/codex-0.171.0/post-apply-patch.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            patch_result(post.tool_response.unwrap().as_str().unwrap()),
+            Some(ToolResult::Succeeded),
+            "the wrapped response real Codex sends is a success"
+        );
+    }
+
+    #[test]
+    fn patch_results_are_read_strictly() {
+        assert_eq!(
+            patch_result("Success. Updated the following files:\nM a\n"),
+            Some(ToolResult::Succeeded)
+        );
+        assert_eq!(
+            patch_result("Exit code: 1\nWall time: 0 seconds\nOutput:\nerror: no match\n"),
+            Some(ToolResult::Failed)
+        );
+        for unknown in [
+            "",
+            "Exit code: 0\nWall time: 0 seconds\nOutput:\nsomething else\n",
+            "Exit code: zero\nOutput:\nSuccess. Updated the following files:\n",
+            "Exit code: 0\nno output marker",
+            "Done.",
+        ] {
+            assert_eq!(patch_result(unknown), None, "{unknown:?}");
+        }
+    }
+}

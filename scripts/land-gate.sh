@@ -18,6 +18,8 @@
 # refused as before. With LANGSPAN_GATE_ONLY, on the base, only the tests
 # that file names run.
 set -eu
+policy_scripts=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+export LANGSPAN_GATE_POLICY="${policy_scripts%/*}"
 failures=${LANGSPAN_GATE_FAILURES:-}
 if [ -n "$failures" ]; then : >"$failures"; fi
 named=
@@ -26,7 +28,7 @@ if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
   export CARGO_TARGET_DIR
 fi
 case "${1:-}" in
-  tier1) exec python3 -I -B scripts/land-tier1.py ;;
+  tier1) exec python3 -I -B "$policy_scripts/land-tier1.py" ;;
   '') ;;
   *) echo "land-gate: unknown mode $1" >&2; exit 2 ;;
 esac
@@ -37,18 +39,30 @@ shards=${LANGSPAN_GATE_SHARDS:-6}
 # shard jobs use 3 test threads each.
 shard_threads=${LANGSPAN_GATE_TEST_THREADS:-3}
 
-step() {
+exec 3>&1
+start_step() {
+  echo "land-gate: $(date -u +%Y-%m-%dT%H:%M:%SZ) $1" >&3
+}
+
+run_step() {
   name=$1
   shift
-  echo "land-gate: $name"
+  start_step "$name"
   "$@" || {
+    run_status=$?
+    echo "land-gate: $name failed (exit $run_status)"
+    return "$run_status"
+  }
+}
+
+step() {
+  run_step "$@" || {
     status=$?
     if [ "$status" = 86 ] && [ -n "$failures" ] && [ -s "$failures" ]; then
       echo "land-gate: $name failed only on the tests named in $failures; the other steps go on"
       named=yes
       return 0
     fi
-    echo "land-gate: $name failed (exit $status)"
     if [ -n "$failures" ]; then : >"$failures"; fi
     exit "$status"
   }
@@ -56,9 +70,9 @@ step() {
 
 # The base, asked which of a landing's failed tests it fails too.
 if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
-  filter=$(sh scripts/gate-tests.sh filter "$LANGSPAN_GATE_ONLY")
+  filter=$(sh "$policy_scripts/gate-tests.sh" filter "$LANGSPAN_GATE_ONLY")
   step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
-    sh scripts/test-foreign-home.sh --no-tests=pass -E "$filter"
+    sh "$policy_scripts/test-foreign-home.sh" --no-tests=pass -E "$filter"
   if [ -n "$named" ]; then exit 1; fi
   echo "land-gate: passed"
   exit 0
@@ -88,11 +102,12 @@ ci_full_lane() {
   archive=$target/land-gate-tests
   rm -rf "$archive" "$target/land-gate-tests.tar.zst"
   mkdir -p "$archive"
+  start_step "build"
   env LANGSPAN_CHECK_LANE=build LANGSPAN_CHECK_LINT=true \
     LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
     NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
     LANGSPAN_BENCH_DRY_RUNS=skip LANGSPAN_TEST_ARCHIVE="$archive" \
-    sh scripts/check.sh || return $?
+    sh "$policy_scripts/check.sh" || return $?
 
   mkdir -p "$target/land-gate-shards"
   k=1
@@ -106,6 +121,7 @@ ci_full_lane() {
       : >"$shard_fail"
     fi
     (
+      start_step "shard $k/$shards"
       export LANGSPAN_CHECK_LANE=shard
       export LANGSPAN_TEST_ARCHIVE="$archive"
       export LANGSPAN_TEST_PARTITION="time:$k/$shards"
@@ -126,13 +142,14 @@ ci_full_lane() {
         LANGSPAN_GATE_FAILURES=$shard_fail
         export LANGSPAN_GATE_FAILURES
       fi
-      sh scripts/check.sh
+      sh "$policy_scripts/check.sh"
     ) >"$target/land-gate-shards/shard-$k.log" 2>&1 &
     pids="$pids $!"
     k=$((k + 1))
   done
 
   # Overlap the TypeScript client with the shards: the binary is already linked.
+  start_step "TypeScript client"
   typescript >"$target/land-gate-shards/typescript.log" 2>&1 &
   ts_pid=$!
 
@@ -182,11 +199,12 @@ ci_full_lane() {
     return 86
   fi
 
-  env LANGSPAN_CHECK_LANE=leftovers sh scripts/check.sh
+  start_step "leftover processes"
+  env LANGSPAN_CHECK_LANE=leftovers sh "$policy_scripts/check.sh"
 }
 
 # Content check before any npm install (TypeScript's node_modules).
-step "content check" python3 -I -B scripts/content-check.py .
+step "content check" python3 -I -B "$policy_scripts/content-check.py" .
 
 # The lander fetches the target to its private ref while it holds the push turn.
 # A developer running the gate directly can use the remote-tracking branch.
@@ -196,7 +214,7 @@ frozen_decisions() (
   if ! git rev-parse --verify --quiet "$target_ref" >/dev/null; then
     target_ref=refs/remotes/origin/trunk
   fi
-  BASE_SHA=$(git merge-base "$target_ref" "$HEAD_SHA") || exit 1
+  BASE_SHA=${LANGSPAN_GATE_BASE:-$(git merge-base "$target_ref" "$HEAD_SHA")} || exit 1
   runner_ref=$BASE_SHA
   if ! git cat-file -e "$runner_ref:scripts/frozen-decision-oracle.sh"; then
     runner_ref=6ad34918d9b34998cc4048cb89441314807294f5
@@ -223,10 +241,10 @@ workflow_lint() (
 # Failures print their log and stop the gate.
 mkdir -p "$target/land-gate-shards"
 (
-  python3 -I -B scripts/fixed-sleeps.py tests &&
-    python3 -I -B scripts/ratchets.py --check . &&
-    zizmor --offline . &&
-    workflow_lint
+  run_step "fixed sleeps" python3 -I -B "$policy_scripts/fixed-sleeps.py" tests
+  run_step "ratchets" python3 -I -B "$policy_scripts/ratchets.py" --check .
+  run_step "workflow audit" zizmor --offline .
+  run_step "workflow lint" workflow_lint
 ) >"$target/land-gate-shards/cheap.log" 2>&1 &
 cheap_pid=$!
 
@@ -241,6 +259,7 @@ if ! wait "$cheap_pid"; then
   if [ -n "$failures" ]; then : >"$failures"; fi
   exit 1
 fi
+grep '^improved:' "$target/land-gate-shards/cheap.log" || :
 if [ -n "$named" ]; then
   echo "land-gate: failed on the tests named in $failures alone"
   exit 1

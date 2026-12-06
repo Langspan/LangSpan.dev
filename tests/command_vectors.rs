@@ -419,3 +419,15 @@ fn an_adoption_of_the_same_task_only_round_trips_byte_for_byte() {
     ));
     assert_eq!(encode(&request).unwrap(), wire);
 }
+
+#[test]
+fn a_rejoining_member_sends_its_pane_and_name() {
+    let wire = include_bytes!("../fixtures/swarm-rebind-request-v10.json");
+    let request: Request = serde_json::from_slice(wire).unwrap();
+    assert!(matches!(
+        &request.command,
+        Command::SwarmAttach { member: Some(member), pane_id: Some(pane_id), .. }
+            if member == "claude-1" && pane_id == "%3"
+    ));
+    assert_eq!(encode(&request).unwrap(), wire);
+}

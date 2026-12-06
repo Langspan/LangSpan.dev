@@ -45,9 +45,9 @@ to find earlier work. For a catalog change, follow
 
 ## Examples
 
-- A second landing overwrote a failure log. The lasting test runs two gates
-  and reads the first log after the second. The interim operator step is to
-  save the log before the next run. [Issue #1250](https://github.com/Langspan/LangSpan.dev/issues/1250)
+- A second landing overwrote a failure log. The regression saves the path
+  from the failure message, runs a second gate, then opens the original
+  path and checks the test name and error. [Two-gate regression](../../../tests/land_gate.rs)
 - A timing test failed under load. Keep the test name, load and duration.
   Claim a scheduling change helps only after measuring comparable runs.
 

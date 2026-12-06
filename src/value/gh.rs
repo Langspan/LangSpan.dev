@@ -7,14 +7,13 @@
 //! bounded too, and an answer is kept for 10 minutes.
 
 use std::{
-    io::Read as _,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::Mutex,
     time::{Duration, Instant},
 };
 
 use super::github::Github;
+use crate::process::bounded::{self, BoundedOutput, Capture, Environment, RunError};
 use crate::{Error, git};
 
 /// The Git configuration key that turns GitHub data on.
@@ -124,53 +123,33 @@ pub(crate) fn run(
     deadline: Instant,
     answer: bool,
 ) -> Result<(Option<i32>, Vec<u8>), Error> {
-    let (mut child, group) = crate::process::group::spawn(
-        (Command::new(gh).args(args))
-            .env("GH_PROMPT_DISABLED", "1")
-            .env("GH_NO_UPDATE_NOTIFIER", "1")
-            .env("NO_COLOR", "1")
-            .stdin(Stdio::null())
-            .stdout(if answer {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stderr(Stdio::null()),
-    )
-    .map_err(|e| format!("cannot start gh at {}: {e}", gh.display()))?;
-    let stdout = child.stdout.take();
-    let reading = group.clone();
-    let reader = std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let read = stdout.map(|o| o.take(OUTPUT_LIMIT as u64 + 1).read_to_end(&mut out));
-        if out.len() > OUTPUT_LIMIT {
-            let _ = reading.kill();
-        }
-        (read.transpose(), out)
-    });
-    let waited = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            Ok(None) => {
-                break Err(format!(
-                    "gh did not answer within {} seconds",
-                    CALL_LIMIT.as_secs()
-                ));
-            }
-            Err(error) => break Err(format!("cannot wait for gh: {error}")),
-        }
+    let stdout = if answer {
+        Capture::Complete(OUTPUT_LIMIT)
+    } else {
+        Capture::Prefix(0)
     };
-    if waited.is_err() {
-        let _ = (group.kill(), child.kill(), child.wait());
+    let environment = Environment {
+        clear: false,
+        set: &[
+            ("GH_PROMPT_DISABLED", "1"),
+            ("GH_NO_UPDATE_NOTIFIER", "1"),
+            ("NO_COLOR", "1"),
+        ],
+    };
+    match bounded::run_program(gh, args, environment, deadline, stdout, Capture::Prefix(0)) {
+        Ok(BoundedOutput::Exited { status, stdout, .. }) => Ok((status.code(), stdout)),
+        Ok(BoundedOutput::TimedOut { .. }) => {
+            Err(format!("gh did not answer within {} seconds", CALL_LIMIT.as_secs()).into())
+        }
+        Err(RunError::Spawn(error)) => {
+            Err(format!("cannot start gh at {}: {error}", gh.display()).into())
+        }
+        Err(RunError::Read(error)) => Err(format!("cannot read gh's answer: {error}").into()),
+        Err(RunError::Wait(error)) => Err(format!("cannot wait for gh: {error}").into()),
+        Err(RunError::Overflow) => {
+            Err(format!("gh's answer was over {} MiB", OUTPUT_LIMIT >> 20).into())
+        }
     }
-    let (read, out) = reader.join().map_err(|_| "gh's output reader stopped")?;
-    let status = waited?;
-    if out.len() > OUTPUT_LIMIT {
-        return Err(format!("gh's answer was over {} MiB", OUTPUT_LIMIT >> 20).into());
-    }
-    read.map_err(|error| format!("cannot read gh's answer: {error}"))?;
-    Ok((status.code(), out))
 }
 
 /// `gh api --method GET ENDPOINT`, logged to standard error by endpoint,

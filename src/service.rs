@@ -8,10 +8,10 @@
 //! line it writes and leaves any other file at the same path alone.
 
 use crate::install::detect::UserHome;
+use crate::process::bounded::{self, BoundedOutput, Capture, Environment, RunError};
 use std::{
     io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -344,46 +344,43 @@ pub(crate) struct Ran {
 /// Runs `program` with `args`, bounded by `COMMAND_TIMEOUT`, with no
 /// standard input. A program that cannot be started is an error.
 pub(crate) fn run(program: &str, args: &[&str]) -> Result<Ran, crate::Error> {
-    let deadline = Instant::now() + COMMAND_TIMEOUT;
-    // Held until it returns: on Windows the job's end ends what is left.
-    let (mut child, _group) = crate::process::group::spawn(
-        Command::new(program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
+    let output = bounded::run_program(
+        program,
+        args,
+        Environment::default(),
+        Instant::now() + COMMAND_TIMEOUT,
+        Capture::Prefix(4096),
+        Capture::Prefix(4096),
     )
-    .map_err(|error| format!("cannot run {program}: {error}"))?;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            let mut said = String::new();
-            for pipe in [
-                child.stdout.take().map(|p| Box::new(p) as Box<dyn Read>),
-                child.stderr.take().map(|p| Box::new(p) as Box<dyn Read>),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                let _ = pipe.take(4096).read_to_string(&mut said);
-            }
-            let said = said.trim();
-            return Ok(Ran {
-                success: status.success(),
-                said: said.chars().take(400).collect(),
-            });
+    .map_err(|error| -> crate::Error {
+        match error {
+            RunError::Spawn(error) => format!("cannot run {program}: {error}").into(),
+            other => std::io::Error::from(other).into(),
         }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!(
-                "{program} {} did not finish within {} seconds",
-                args.join(" "),
-                COMMAND_TIMEOUT.as_secs()
-            )
-            .into());
+    })?;
+    let BoundedOutput::Exited {
+        status,
+        stdout,
+        stderr,
+    } = output
+    else {
+        return Err(format!(
+            "{program} {} did not finish within {} seconds",
+            args.join(" "),
+            COMMAND_TIMEOUT.as_secs()
+        )
+        .into());
+    };
+    let mut said = String::new();
+    for bytes in [&stdout, &stderr] {
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            said.push_str(text);
         }
-        std::thread::sleep(Duration::from_millis(10));
     }
+    Ok(Ran {
+        success: status.success(),
+        said: said.trim().chars().take(400).collect(),
+    })
 }
 
 /// launchd's domain for this user's login session, `gui/UID`. Only macOS
@@ -487,6 +484,25 @@ pub(crate) fn running(manager: Manager) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_service_outlives_its_manager_and_a_failed_manager_reports_its_output() {
+        use rustix::process::{Pid, Signal, kill_process};
+
+        let manager = run("/bin/sh", &["-c", "sleep 30 >/dev/null 2>&1 & echo $!"]).unwrap();
+        assert!(manager.success);
+        let service = Pid::from_raw(manager.said.parse().unwrap()).unwrap();
+        kill_process(service, Signal::TERM).expect("service outlived the manager");
+
+        let failed = run(
+            "/bin/sh",
+            &["-c", "printf ' out'; printf 'err ' >&2; exit 3"],
+        )
+        .unwrap();
+        assert!(!failed.success);
+        assert_eq!(failed.said, "outerr");
+    }
 
     #[cfg(unix)]
     fn no_env(_: &str) -> Option<String> {

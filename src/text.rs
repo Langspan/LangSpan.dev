@@ -1,5 +1,7 @@
 //! Text for people: cleaned, quoted and cut peer text, and ages.
 pub mod redact;
+pub(crate) mod signature;
+pub(crate) mod source_tokens;
 
 pub(crate) const SUMMARY_LIMIT: usize = 200;
 

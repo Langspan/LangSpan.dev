@@ -19,12 +19,15 @@ In a terminal, `langspan` without arguments opens the keyboard-driven guide
 described below on a computer where no agent is set up yet;
 `langspan setup --interactive` opens it at any time. In a terminal smaller
 than 58 × 14 the guide asks typed questions instead. When input or output is
-not a terminal, `langspan` prints its help. In a UTF-8 terminal at
-least 30 rows tall the guide opens with the LangSpan mark, drawn in
-half-block pixels; it unfolds row by row on the first run on a computer, and
-`LANGSPAN_NO_ANIMATION=1` keeps it still. A shorter terminal shows a one-line
-mark. At **Review
-changes**, enter `f` to see individual file paths, then approve or decline.
+not a terminal, `langspan` prints its help. The guide opens with Ember, a
+deep-red pixel ant. The dim antenna tips and the word **Resting** mean setup
+has no run in progress. At 40 columns the word appears below Ember. Compact
+and text-only headers also say **Resting**. Where the header has room, Ember
+can blink once. Set `LANGSPAN_NO_ANIMATION=1` to keep Ember still. Monochrome
+terminals also show a still pose.
+
+At **Review changes**, enter `f` to see individual file paths, then approve
+or decline.
 
 ### Use the keyboard-driven guide
 
@@ -84,9 +87,10 @@ After a yes, setup applies the install and starts the login service. The
 coordinator then runs at every login and restarts after a failure. Setup
 ends by running `langspan doctor`.
 
-The installed skill asks agents to capture verified lessons before finishing
-a task. Use your project's existing checks, tests, types and issue tracker.
-Record dated evidence for a new lesson or say why the existing defense suffices.
+On Claude Code, setup also installs task skills for landing, recovery and
+shared commits. The landing skill covers the build budget. The shared-commit
+skill explains how to capture verified lessons. On any host, run
+`langspan --help` for the commands.
 
 The service runs `langspan daemon --state-dir DIR` and appends its output to
 `daemon.log` in the state directory. On Linux without a user manager, setup
@@ -168,8 +172,9 @@ sequenceDiagram
 The demo then stops its coordinator and removes the temporary directory. It
 doesn't connect to your coordinator, read your state directory or host
 settings, or touch your repositories: its coordinator gets the temporary home
-as `HOME`. If you stop it with Ctrl-C, remove the directory it names on its
-second line.
+as `HOME`. On Unix, killing the demo also stops the coordinator and any
+helpers in its process group. After an interruption, remove the temporary
+directory named on the demo's second line if it still exists.
 
 An install script and a Homebrew formula that run `langspan setup` for you
 are not published yet ([ADR 0040](../adr/0040-one-command-setup.md)).

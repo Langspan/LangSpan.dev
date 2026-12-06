@@ -9,7 +9,7 @@
 #
 # Today's top-level modules carry the layer of the namespace they move into. The edges that
 # layering exposes and the target layout forbids are debt rows in their modules' baselines:
-# report and today -> briefing, store -> wait, and graph -> definitions and reformat. Each allow row below is an
+# report and today -> briefing, and store -> wait. Each allow row below is an
 # edge inside one target namespace, or one the target layout allows (regions -> ids,
 # shell -> fs, ipc -> fs, cli -> mcp and so on).
 
@@ -95,12 +95,12 @@ namespace	status_line	application
 namespace	notify	application
 namespace	dashboard	application
 namespace	hook	application
-namespace	claude_code	application
-namespace	codex	application
-namespace	cursor	application
-namespace	antigravity	application
-namespace	gemini_removed	application
-namespace	hermes	application
+role	hook::claude_code	adapter
+role	hook::codex	adapter
+role	hook::cursor	adapter
+role	hook::antigravity	adapter
+role	hook::gemini_removed	adapter
+role	hook::hermes	adapter
 namespace	between_steps	application
 namespace	spool	application
 namespace	wait	application
@@ -127,7 +127,6 @@ allow	dashboard	value
 allow	value	today
 allow	value	tokens
 allow	report	today
-allow	cursor	hook
 allow	hook	spool
 allow	hook	wait
 allow	hook	usage
@@ -156,7 +155,7 @@ allow	cli	task_skills
 # Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself
 # (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
-only	hook	antigravity	between_steps	claude_code	cli	codex	cursor	formatter	hermes	refactor	skill
+only	hook	between_steps	cli	formatter	refactor	skill
 only	graph	daemon
 only	daemon	cli	main
 only	mcp	cli	main

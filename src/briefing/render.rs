@@ -131,19 +131,20 @@ pub fn render_swarm_brief(brief: &langspan_core::SwarmBrief, own: &str, workspac
         ));
     }
     text.push_str(&format!(
-        "Message a member with `langspan message {} \"TEXT\" --to SESSION`; without `--to` it goes to every session here. `langspan handoff {} \"TEXT\"` leaves a line for the next session that starts here.\n",
+        "`langspan message {} \"TEXT\" --to SESSION` (omit `--to` for all). `langspan handoff {} \"TEXT\"` briefs the next session.\n",
         clean(workspace, 128),
         clean(own, 128),
     ));
-    text.push_str("Use `langspan task list --session SESSION` to see the ledger. Its other commands are add, claim, block, verify, done and reopen.\n");
+    text.push_str("Ledger: `langspan task list --session SESSION`, add, claim, block, verify, done, reopen.\n");
     text.push_str(&format!(
-        "Take the work until its checks pass. The swarm has at most {} agents, the lead included.\n",
+        "Work until checks pass. Up to {} agents including lead. Share checkout and build cache. Remove your isolated tree or cache once clean and landed. Allow about one heavy build per three cores. Pause starts if load exceeds cores or coordination slows.\n",
         brief.max_members
     ));
+    text.push_str("Record lessons in a check, test, type, issue or guide. Cite dated evidence or say why none apply.\n");
     text.push_str(if brief.is_lead {
-        "The owner gives you the task in your pane. Clear shared blockers before starting more agents. Add an agent only for ready, independent work. The swarm size is a maximum, not a target. Only you ask the owner a question for the swarm."
+        "Take the task in your pane. Clear shared blockers. Add workers only for ready, independent work. Only you ask the owner."
     } else {
-        "When you are stuck or have a question, ask the lead. Only the lead asks the owner."
+        "Ask the lead about blockers and questions. Only the lead asks the owner."
     });
     text
 }
@@ -1062,9 +1063,9 @@ pub(crate) fn render_peers_placed(
         // (`antigravity::scoped_session`): it is named by the conversation.
         let subagent = id
             .split_once('.')
-            .filter(|_| host != crate::antigravity::SOURCE);
+            .filter(|_| host != crate::hosts::ANTIGRAVITY_SOURCE);
         let id = match host {
-            crate::antigravity::SOURCE => id.split_once('.').map_or(id, |(head, _)| head),
+            crate::hosts::ANTIGRAVITY_SOURCE => id.split_once('.').map_or(id, |(head, _)| head),
             _ => id,
         };
         let mut line = match subagent {

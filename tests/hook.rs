@@ -2,8 +2,8 @@
 //! The Claude Code hook as a real child process against a real daemon.
 
 use langspan::{
-    claude_code::identities,
     client,
+    hook::claude_code::identities,
     protocol::{Request, Response},
 };
 use langspan_core::{Command, Event, LeaseStatus, Outcome};

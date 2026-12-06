@@ -15,12 +15,12 @@ fn the_live_view_names_every_adapters_edit_tools() {
     let source = include_str!("../src/dashboard-live.js");
     let start = source.find("const EDIT_TOOLS = new Set([").unwrap();
     let list = &source[start..start + source[start..].find("]);").unwrap()];
-    let cursor = langspan::cursor::ADMITTED_TOOLS
+    let cursor = langspan::hook::cursor::ADMITTED_TOOLS
         .into_iter()
-        .filter(|t| *t != langspan::cursor::SHELL_TOOL);
-    let tools = langspan::claude_code::SUPPORTED_TOOLS
+        .filter(|t| *t != langspan::hook::cursor::SHELL_TOOL);
+    let tools = langspan::hook::claude_code::SUPPORTED_TOOLS
         .into_iter()
-        .chain(langspan::antigravity::EDIT_TOOLS)
+        .chain(langspan::hook::antigravity::EDIT_TOOLS)
         .chain(cursor)
         .chain(["apply_patch"]);
     for tool in tools {

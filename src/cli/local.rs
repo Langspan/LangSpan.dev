@@ -326,6 +326,9 @@ pub(crate) fn conformance(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     use langspan::cli::conformance;
+    /// How long the suite waits for one answer, and for the adapter to exit
+    /// once its input ends.
+    const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
     no_unused_options(options)?;
     let vectors = match words {
         ["adapter"] if adapter.is_empty() => {
@@ -340,7 +343,7 @@ pub(crate) fn conformance(
             );
         }
     };
-    let verdicts = conformance::run(Path::new(vectors), adapter, conformance::ANSWER_TIMEOUT)?;
+    let verdicts = conformance::run(Path::new(vectors), adapter, ANSWER_TIMEOUT)?;
     print_output(&verdicts, json, |v| conformance::text(v))?;
     Ok(u8::from(verdicts.iter().any(|v| v.failure.is_some())))
 }

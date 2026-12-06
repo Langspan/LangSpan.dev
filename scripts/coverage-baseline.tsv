@@ -37,7 +37,6 @@ crates/langspan-graph/src/csharp.rs	96.3
 crates/langspan-graph/src/lib.rs	97.5
 crates/langspan-graph/src/resolve.rs	94.0
 src/adopt.rs	87.1
-src/antigravity.rs	96.3
 src/auto_check.rs	86.1
 src/autostart.rs	88.0
 src/between_steps.rs	100.0
@@ -46,7 +45,6 @@ src/briefing/recent.rs	98.5
 src/briefing/render.rs	96.6
 src/briefing/since.rs	92.5
 src/briefing/trail.rs	93.6
-src/claude_code.rs	79.6
 src/cli/check.rs	93.6
 src/cli/doctor.rs	88.3
 src/cli/flags.rs	99.4
@@ -64,9 +62,7 @@ src/cli/run.rs	98.2
 src/cli/run/option_table.rs	99.1
 src/cli/setup.rs	88.5
 src/client.rs	85.1
-src/codex.rs	91.1
 src/count.rs	93.4
-src/cursor.rs	77.3
 src/daemon.rs	91.7
 src/daemon/index_queries.rs	91.5
 src/daemon/index_worker.rs	86.3
@@ -85,6 +81,10 @@ src/graph/write.rs	95.2
 src/guidance.rs	85.7
 src/hook.rs	97.4
 src/hook/admit.rs	88.5
+src/hook/antigravity.rs	96.3
+src/hook/claude_code.rs	79.6
+src/hook/codex.rs	91.1
+src/hook/cursor.rs	77.3
 src/hook/deny.rs	98.0
 src/hook/lifecycle.rs	88.2
 src/hook/prompt.rs	98.5
@@ -116,6 +116,7 @@ src/process.rs	91.5
 src/protocol.rs	99.4
 src/reformat.rs	96.3
 src/regions.rs	95.8
+src/regions/patch.rs	91.1
 src/remote.rs	94.1
 src/report.rs	86.9
 src/rewrite.rs	87.3

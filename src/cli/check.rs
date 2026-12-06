@@ -27,6 +27,20 @@ pub(crate) fn unique(kind: &str, fields: &[&str]) -> String {
     langspan::hook::wire_id(kind, &all)
 }
 
+fn recorded_command(name: &str, command: &[String]) -> String {
+    let display = langspan::landing::command_line(command);
+    if name == "full-gate" && !langspan::text::redact::contains_secret(&command.join(" ")) {
+        let digest = langspan::landing::command_id(command);
+        let platform = std::env::consts::OS;
+        format!(
+            "{platform} {digest} {}",
+            display.chars().take(100).collect::<String>()
+        )
+    } else {
+        display
+    }
+}
+
 /// `check run`: bind one command's result to the exact working tree it ran
 /// on. `check status`: say which records apply to the tree as it is now.
 pub(crate) fn evidence(
@@ -131,7 +145,7 @@ pub(crate) fn evidence(
         Command::RecordCheck {
             workspace_id: workspace.into(),
             name: name.clone(),
-            command: langspan::landing::command_line(command),
+            command: recorded_command(&name, command),
             tree_oid: before.clone(),
             head_oid: head,
             inputs: Vec::new(),

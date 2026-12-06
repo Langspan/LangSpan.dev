@@ -17,6 +17,9 @@ use std::{
 
 mod support;
 
+#[path = "commit_guard/hooks.rs"]
+mod hooks;
+
 use support::git;
 
 /// How long a test waits for a coordinator it started, at most: a guard
@@ -626,8 +629,12 @@ impl Fixture {
 
     /// `langspan commit --mine` for `session`, from a terminal.
     fn commit_mine(&self, session: &str, message: &str) -> Output {
-        Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
+        self.commit_command(session, message).output().unwrap()
+    }
+
+    fn commit_command(&self, session: &str, message: &str) -> Process {
+        let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        cmd.env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.state())
             .args([
@@ -640,9 +647,8 @@ impl Fixture {
             .arg(self.work())
             .args(["-m", message])
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap()
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        cmd
     }
 
     fn subjects(&self) -> String {

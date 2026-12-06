@@ -1,0 +1,30 @@
+[1m LangSpan[0m          ✗ coordinator unava…
+[1m ‹ 0 Overview ›[0m
+╭[1m Overview [0m────────────────────────────╮
+│                                      │
+│                                      │
+│                    █     █           │
+│                     ▀▄ ▄▀            │
+│          ▄█████▄▄█████▀█▄            │
+│          ▀█████▀▀█████▄█▀            │
+│           ▀ ▀ ▀   ▀ ▀ ▀              │
+│                                      │
+│  [1mLangSpan[0m  0.51.0                    │
+│  The shipping layer for AI coding    │
+│  agents                              │
+│  Resting                             │
+│                                      │
+│  ✗ The coordinator is not reachable  │
+│  coordination unavailable: No such   │
+│  file or directory (os error 2);     │
+│  start `langspan daemon --state-dir  │
+│  <dir>`                              │
+│                                      │
+│  [1mlangspan daemon[0m  start it           │
+│  [1mlangspan doctor[0m  find out why       │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+╰──────────────────────────────────────╯
+ [1m↑↓[0m select  ·  [1mq[0m quit

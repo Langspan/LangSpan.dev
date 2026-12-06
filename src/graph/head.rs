@@ -282,14 +282,14 @@ fn head_graph(
 /// Tokenize a signature of `path`'s language so whitespace between tokens never
 /// counts and never joins adjacent words (review comment 4704678366).
 pub(super) fn signature_tokens(path: &str, signature: &str) -> Vec<Vec<u8>> {
-    use crate::reformat::Language as Tokens;
+    use crate::text::source_tokens::{self, Language as Tokens};
     let language = match Language::for_path(path) {
         Some(Language::Rust) => Tokens::Rust,
         Some(Language::Python) => Tokens::Python,
         Some(_) => Tokens::Script,
-        None => crate::reformat::language(path),
+        None => source_tokens::language(path),
     };
-    crate::reformat::tokens(signature.as_bytes(), language)
+    source_tokens::tokens(signature.as_bytes(), language)
         .into_iter()
         .map(<[u8]>::to_vec)
         .collect()

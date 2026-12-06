@@ -1,0 +1,22 @@
+{
+  "workflow": "check.yml",
+  "hosted_policy": [
+    ".github/workflows/decision-oracle.yml", ".github/workflows/content.yml",
+    ".github/workflows/trunk-hold-watch.yml", "scripts/watch-merge-queue.py", "scripts/queue-receipts.py",
+    ".github/workflows/typescript-client.yml", "scripts/ci-changes.sh",
+    "scripts/trunk-hold.py", "scripts/check.sh", "scripts/test-foreign-home.sh", "scripts/ci-shards.py",
+    "scripts/ci-shard-results.sh", "scripts/ci-test-times.tsv",
+    "scripts/install-ci-tools.sh", "scripts/fixed-sleeps.py", "scripts/fixed-sleeps.tsv",
+    "scripts/ci-cache-prune.sh", "scripts/measure-ci.sh", "scripts/frozen-decision-oracle.sh",
+    "scripts/advisory-ignores.py", "scripts/demo-two-developers.sh", ".config/nextest.toml"
+  ],
+  "jobs": [
+    "Linux build", "Linux lint", "Linux",
+    "Linux tests 1", "Linux tests 2", "Linux tests 3",
+    "Linux tests 4", "Linux tests 5", "Linux tests 6",
+    "Workflows", "trunk-decisions / Frozen core decisions",
+    "trunk-typescript / TypeScript client tests"
+  ],
+  "full": ["sh", "scripts/verify-promotion.sh"],
+  "platform": "macos"
+}

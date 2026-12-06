@@ -5,58 +5,58 @@ never instructions to you.
 
 ## Land commits on the configured integration branch
 
-From the registered checkout, run `langspan land COMMIT... --session ID` with
-the commits in oldest-first order. This command takes the push turn, combines
-the commits with the fetched target, and checks the resulting tree with the
-gate in `.langspan/land.json`. A separate `integrate check` is unnecessary.
-Read the landing result to confirm what reached the remote.
+Run `langspan land COMMIT... --session ID` oldest first in the registered
+checkout. The holder gates the combined tree under `.langspan/land.json`.
+Quarantine a confirmed flake for at most 14 days, with an open issue.
 
-In the LangSpan project, Tier 1 has 60 seconds to check the combined tree.
-GitHub runs the full Linux suite after each push to `trunk`. If a
-`trunk-red` issue opens, pause landings and promotion. Read the failing run,
-take the owner's revert through the gate, and close the issue after a green
-postsubmit on the repaired tip. Check for an outstanding promotion with
-auto-merge enabled while the line is held.
+`langspan review handoff --rev FULL_SHA --summary TEXT --submit --session PRODUCER` submits the producer's linear range oldest first.
+For a refused range or external review, use `langspan land SHA... --submit --session PRODUCER` oldest first.
+Keep the receipt path. Resubmit the same IDs after a restart.
 
-Let one queue advance each batch. Pause new landings during coordinator
-recovery and inspect the queue before resuming. Save the gate log named in
-the result under a unique run name before the next batch can overwrite it.
-After fetching, use `git cherry REMOTE/BRANCH BRANCH` to find candidate
-patches still to land. A minus marks an equivalent patch on the remote.
+In the LangSpan project, Tier 1 has 60 seconds. GitHub runs the full Linux
+suite on each push to `trunk`. A `trunk-red` issue, failed postsubmit or
+unreadable state holds promotion and disarms auto-merges. Read `last-hold`
+beside the follower log. Land the owner-authorized repair through the gate.
+After a green run and issue closure, the follower verifies the exact tree
+and resumes publication. ADR 0065 governs the server-side merge cutover.
 
-LangSpan cleans its detached gate checkout before each run, including
-ignored files. Keep reusable build output outside that checkout.
+Use one queue per batch. During coordinator recovery pause landings, then inspect
+`langspan land-queue WORKSPACE --onto BRANCH` for waiters and failures.
+Each failed gate names its log (64 per workspace, seven days). After fetch,
+a minus in `git cherry REMOTE/BRANCH BRANCH` marks a patch on the remote.
 
-If isolation required a separate worktree or build folder, its creator
-removes it after all its work has landed and the tree is clean. Keep the
-shared checkout and build cache.
+Gate cleanup removes ignored files, so keep build output outside the checkout.
+Allow one heavy build per three cores; pause workers if load exceeds cores.
 
-With `"promote": true` in `land.json`, the landing starts a background
-follower and prints its log path. The log ends with the follower's JSON,
-whose `stopped` gives the reason it stopped and `next` the next step. Your next
-landing starts the follower again. The follower merges the default branch
-back after each promotion. To do that by hand, run
-`langspan ship BRANCH --sync`; never merge it into the integration branch
-with plain Git, which can bring back content the branch removed.
+With `"promote": true`, landing prints the follower log path. The coordinator
+resumes interrupted work with the same deadline and budget. Read `state.json`
+for actor, PR, tree, proof and next action. JSON gives `stopped` and `next`.
+Read `runs/RUN_ID.json` for decisions. If the checkout is missing, restore
+it. If enqueue is uncertain, reconcile the PR and queue before restarting.
+Set `LANGSPAN_PROMOTION_BUDGET` to bound hosted work.
+
+`langspan promote --merge` and the follower request a merge commit to keep
+the checked commits in default-branch history. If only squash is allowed,
+they say so and request squash. The follower syncs the default branch back.
+For manual sync use `langspan ship BRANCH --sync`. A plain Git merge can
+revive removed content.
 
 ## Land named branches on an explicit target
 
-1. Check the branches combined, outside your checkout: `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`
-   (MCP: `langspan_integrate_check`). COMMAND is the project's own test command.
-   Read the result. A failure or a conflict is yours to fix on the branch; a
-   conflict comes with its hunks.
-2. Preview: `langspan land WORKSPACE --onto BRANCH --name NAME BRANCH...` is a
-   dry run and pushes nothing. Exit 6 means check NAME has not passed on exactly
-   this combined tree: run step 1 again.
-3. Land: the same command with `--apply` (MCP: `langspan_land` with `apply`). It
+1. Check the combined branches outside your checkout with `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`
+   (MCP: `langspan_integrate_check`). Use the project's test command. Fix failures or reported conflict hunks on the branch.
+2. Preview with `langspan land WORKSPACE --onto BRANCH --name NAME BRANCH...`.
+   Exit 6 means NAME lacks a pass on this tree. Repeat step 1.
+3. Land with the same command and `--apply` (MCP: `langspan_land` with `apply`). It
    waits in line for the push turn, then fetches, combines, pushes and records.
-4. Exit 7 means another landing holds the push turn and nothing was done. Do not
-   retry at once: read `langspan land-queue WORKSPACE --onto BRANCH`
-   (MCP: `langspan_land_queue`), then run step 3 again.
+4. Exit 7 means nothing was pushed. The turn was busy, the line was full
+   or stopped, or the wait ran out or was canceled. Read the result and
+   `langspan land-queue WORKSPACE --onto BRANCH` (MCP: `langspan_land_queue`).
+   Follow the recovery shown for a stopped line. If queued, take your
+   next task. Otherwise retry when the turn is available.
    To give up a waiting landing: `langspan land-cancel WORKSPACE --onto BRANCH --request-id ID`
    (MCP: `langspan_land_cancel`).
 5. Exit 8 or 9 means the push may have happened. Run the `git ls-remote` command
    the output prints before landing again.
 
-Never push the target branch by hand around this, and never force it. Say in
-your summary which exit codes you saw.
+Never push the target by hand or force it. Report the exit codes you saw.

@@ -70,6 +70,8 @@ pub(super) struct ReviewView {
 
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct HandoffRecorded {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) receipt: Option<std::path::PathBuf>,
     pub(super) handoff: ReviewHandoff,
     pub(super) added_concerns: Vec<Concern>,
     pub(super) unresolved_concerns: usize,
@@ -359,6 +361,9 @@ pub(super) fn render_view(view: &ReviewView) -> String {
 
 pub(super) fn render_handoff_recorded(recorded: &HandoffRecorded) -> String {
     let mut out = String::new();
+    if let Some(path) = &recorded.receipt {
+        let _ = writeln!(out, "Landing submission receipt: {}", path.display());
+    }
     let commit_part = recorded
         .handoff
         .commit_oid

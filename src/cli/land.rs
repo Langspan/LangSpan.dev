@@ -461,49 +461,6 @@ fn print_landed(
     }
 }
 
-/// A failing gate's lines printed before the outcome, at most.
-const GATE_ERROR_LINES: usize = 12;
-
-/// The lines of a failing gate's `log` to print: its first errors (a
-/// compiler or lint error, a format diff, a failing test and its panic
-/// message, a script's own refusal), then its last line, which names the
-/// step that failed. With no error line found, its last lines.
-fn first_errors(log: &str) -> Vec<&str> {
-    let error = |line: &str| {
-        line.starts_with("error")
-            || line.starts_with("Diff in")
-            || line.contains("FAIL [")
-            || line.contains("panicked at")
-            || line.contains(".sh: ")
-    };
-    let lines: Vec<&str> = log.lines().collect();
-    let mut picked: Vec<&str> = Vec::new();
-    for (at, line) in lines.iter().enumerate() {
-        if picked.len() + 1 >= GATE_ERROR_LINES {
-            break;
-        }
-        if !error(line) || picked.contains(line) {
-            continue;
-        }
-        picked.push(line);
-        // The panic's message is on the line after it.
-        if line.contains("panicked at")
-            && let Some(message) = lines.get(at + 1)
-        {
-            picked.push(message);
-        }
-    }
-    let last = lines.last().copied().unwrap_or_default();
-    if picked.is_empty() {
-        let skip = lines.len().saturating_sub(GATE_ERROR_LINES);
-        return lines.into_iter().skip(skip).collect();
-    }
-    if picked.last() != Some(&last) {
-        picked.push(last);
-    }
-    picked
-}
-
 /// `land [COMMIT...]` without `--onto`: the operation in
 /// `langspan::landing::gate`, the gate's real error first when it fails.
 pub(crate) fn land_commits(
@@ -518,6 +475,13 @@ pub(crate) fn land_commits(
         None => std::env::current_dir()?,
     };
     let session = options.remove("--session");
+    let submit = options.remove("--submit").is_some();
+    if submit && (options.contains_key("--wait-s") || options.contains_key("--request-id")) {
+        return Err(
+            "--submit uses the producer and commit IDs for retries and waits in the background"
+                .into(),
+        );
+    }
     let wait_s = number(options, "--wait-s", landing::DEFAULT_WAIT_S)?;
     let request_id = options
         .remove("--request-id")
@@ -525,6 +489,18 @@ pub(crate) fn land_commits(
     no_unused_options(options)?;
     let session = session.or_else(|| langspan::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+    if submit {
+        let session = session
+            .as_deref()
+            .ok_or("submit requires the producer's --session ID")?;
+        let receipt = gate::submit(state_dir, &root, session, &commits)?;
+        if json {
+            println!("{}", serde_json::json!({"receipt": receipt}));
+        } else {
+            println!("Landing submission receipt: {}", receipt.display());
+        }
+        return Ok(0);
+    }
     let result = gate::land_commits(
         state_dir,
         &root,
@@ -553,11 +529,11 @@ pub(crate) fn land_commits(
             "No unlanded `commit --mine` commit of this session's is on HEAD; name the commits to land."
         );
     }
-    if let Landed::CheckFailed { .. } = &result.landing {
-        let log = std::fs::read(&result.log).unwrap_or_default();
-        for line in first_errors(&String::from_utf8_lossy(&log)) {
-            println!("{line}");
-        }
+    for line in &result.first_errors {
+        println!("{line}");
+    }
+    for test in &result.quarantined {
+        println!("Quarantined failure: {test}");
     }
     print_landed(&result.landing, &target, wait_s);
     let numbers = |issues: &[u64]| {
@@ -703,7 +679,11 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
             format!(", fixing {}", fixes.join(", "))
         }
     );
+    if let Some(reason) = &promotion.admission_hold {
+        println!("{reason}");
+    }
     match &promotion.result {
+        Promoted::AdmissionHeld => {}
         Promoted::NothingToPromote => {
             println!("{into} already has every change on {onto}; no pull request is needed.")
         }
@@ -721,6 +701,9 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
             "Asked GitHub to merge {url} at {}: all {checks} check(s) passed on it. {what}; {into}'s own rules decide when it merges.",
             promotion.head
         ),
+        Promoted::Queued { url } => {
+            println!("GitHub queued {url} for {into} at {}.", promotion.head)
+        }
         Promoted::AutoMergeRequested { url, checks } => println!(
             "Asked GitHub to merge {url} at {} once its required check(s) pass: {} still running. {what}.",
             promotion.head,
@@ -960,6 +943,9 @@ pub(crate) fn landing_queue(
     if view.waiting.is_empty() {
         println!("Nobody is waiting for it.");
     }
+    for failure in &view.recent_failures {
+        println!("Recent landing failure: {failure}");
+    }
     for waiter in &view.waiting {
         println!(
             "  {}. landing {} ({}), waiting {} s, gives up in {} s",
@@ -1090,7 +1076,7 @@ pub(crate) fn catch_up(
 
 #[cfg(test)]
 mod tests {
-    use super::{GATE_ERROR_LINES, first_errors, green_line};
+    use super::green_line;
 
     #[test]
     fn the_green_line_names_the_commit_it_checked_not_the_branch_tip() {
@@ -1098,42 +1084,5 @@ mod tests {
         assert!(said.contains("abc1234"), "{said}");
         assert!(said.contains("open pull request's commit"), "{said}");
         assert!(!said.contains("trunk is green at"), "{said}");
-    }
-
-    #[test]
-    fn a_failing_gate_shows_its_first_errors_and_the_step_not_its_tail() {
-        let mut log = String::from("land-gate: CI's check, full lane\n   Compiling x\n");
-        log.push_str("        FAIL [   0.1s] langspan::ratchets a_test\n");
-        log.push_str("thread 'a_test' panicked at tests/ratchets.rs:9:5:\n");
-        log.push_str("src/x.rs grows past 1500 lines\n");
-        log.push_str(&"        PASS [   0.1s] another\n".repeat(200));
-        log.push_str("        FAIL [   0.1s] langspan::ratchets a_test\n");
-        log.push_str("error: test run failed\n");
-        log.push_str("land-gate: CI's check, full lane failed (exit 100)\n");
-        assert_eq!(
-            first_errors(&log),
-            [
-                "        FAIL [   0.1s] langspan::ratchets a_test",
-                "thread 'a_test' panicked at tests/ratchets.rs:9:5:",
-                "src/x.rs grows past 1500 lines",
-                "error: test run failed",
-                "land-gate: CI's check, full lane failed (exit 100)",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_gate_with_no_error_line_shows_its_last_lines_and_many_errors_are_cut() {
-        let log: String = (0..50).map(|n| format!("line {n}\n")).collect();
-        let shown = first_errors(&log);
-        assert_eq!(shown.len(), GATE_ERROR_LINES);
-        assert_eq!(shown.last(), Some(&"line 49"));
-        let mut log: String = (0..50).map(|n| format!("error[E{n}]: x\n")).collect();
-        log.push_str("land-gate: lint failed (exit 1)\n");
-        let shown = first_errors(&log);
-        assert_eq!(shown.len(), GATE_ERROR_LINES);
-        assert_eq!(shown.first(), Some(&"error[E0]: x"));
-        assert_eq!(shown.last(), Some(&"land-gate: lint failed (exit 1)"));
-        assert!(first_errors("").is_empty());
     }
 }

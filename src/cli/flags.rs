@@ -215,7 +215,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| matches!(before, ["land", _, ..]),
-        switches: &["--check-again", "--rebase", "--adapt-renames"],
+        switches: &["--check-again", "--rebase", "--adapt-renames", "--submit"],
         values: &[
             "--name",
             "--onto",
@@ -568,7 +568,9 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["review", "handoff"],
+        switches: &["--submit"],
         values: &[
+            "--session",
             "--summary",
             "--checking-for",
             "--unverified",

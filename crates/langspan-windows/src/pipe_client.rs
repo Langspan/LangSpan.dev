@@ -14,7 +14,7 @@ use std::{
     io::{self, Read, Write},
     os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
     ptr,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
@@ -31,16 +31,16 @@ use windows_sys::{
         System::{
             IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
             Pipes::{GetNamedPipeServerProcessId, WaitNamedPipeW},
-            Threading::{CreateEventW, INFINITE, WaitForSingleObject},
+            Threading::{CreateEventW, WaitForSingleObject},
         },
     },
     core::BOOL,
 };
 
-use crate::{owner_only::wide, token::UserSid};
+mod deadline;
 
-/// Wait between retries while every pipe instance is busy during an async open.
-const BUSY_RETRY: Duration = Duration::from_millis(20);
+use crate::{owner_only::wide, token::UserSid};
+use deadline::{remaining, remaining_ms, timed_out};
 
 /// A connection to the coordinator. Each read and write stops at the
 /// deadline given to [`connect_pipe`], with an error of kind
@@ -115,14 +115,14 @@ pub fn connect_pipe(name: &str, deadline: Instant) -> io::Result<PipeStream> {
 /// isn't known to belong to the current user.
 pub async fn connect_pipe_async(name: &str, deadline: Instant) -> io::Result<NamedPipeClient> {
     let client = loop {
-        let left = remaining(deadline)?;
+        remaining(deadline)?;
         match ClientOptions::new()
             .security_qos_flags(SECURITY_IDENTIFICATION)
             .open(name)
         {
             Ok(client) => break client,
             Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
-                tokio::time::sleep(left.min(BUSY_RETRY)).await;
+                deadline::wait_for_busy_pipe(deadline).await?;
             }
             Err(error) if error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) => {
                 return Err(not_found(name));
@@ -161,28 +161,6 @@ fn not_found(name: &str) -> io::Error {
         io::ErrorKind::NotFound,
         format!("no coordinator is serving the pipe {name}"),
     )
-}
-
-fn timed_out() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::TimedOut,
-        "the coordinator pipe's I/O deadline passed",
-    )
-}
-
-fn remaining(deadline: Instant) -> io::Result<Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|left| !left.is_zero())
-        .ok_or_else(timed_out)
-}
-
-/// Milliseconds left before `deadline`, rounded up so a wait never ends
-/// early, and kept below `INFINITE`.
-fn remaining_ms(deadline: Instant) -> io::Result<u32> {
-    let left = remaining(deadline)?;
-    let rounded = left.as_millis().saturating_add(1);
-    Ok(u32::try_from(rounded).unwrap_or(INFINITE).min(INFINITE - 1))
 }
 
 impl PipeStream {

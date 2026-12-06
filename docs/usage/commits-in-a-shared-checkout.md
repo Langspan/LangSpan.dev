@@ -176,10 +176,16 @@ The output lists what was left uncommitted. When anything was left or
 refused, it points to `langspan status --mine` for the lines still this
 session's.
 
-If one of your `pre-commit`, `prepare-commit-msg` or `commit-msg` hooks fails,
-nothing is committed and the error names that hook. With Git before 2.36,
-which has no `git hook run`, the hooks run from `core.hooksPath` or the Git
-directory's `hooks`.
+Each commit hook gets ten minutes and writes both output streams to stderr as
+it runs. If `pre-commit`, `prepare-commit-msg` or `commit-msg` refuses,
+LangSpan stops before creating the commit and names the hook. With Git before
+2.36, hooks run from `core.hooksPath` or the Git directory's `hooks`.
+
+If a hook times out, LangSpan stops its process group. If it loses the result
+of a hook before the commit, it checks `HEAD` and stops. If Git loses the
+result of the branch update, LangSpan checks whether the branch contains the
+new commit. When it cannot establish the outcome, inspect `git reflog` before
+running `commit --mine` again.
 
 ## See what commit --mine would take
 
@@ -448,6 +454,7 @@ The adoption is refused, and nothing changes, in these cases:
 
 | Error | Cause |
 | --- | --- |
+| `session_ended` | The adopting session has ended (the host reported its end, or its process exited). The refusal names that session ID and the `langspan session start` command to register again. |
 | `session_live` | The session has not ended. A killed session whose process LangSpan never observed counts as live. |
 | `other_workspace` | It worked in another workspace. |
 | `already_adopted` | Another session already adopted it. |

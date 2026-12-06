@@ -1,11 +1,14 @@
 //! Runs a process group to a deadline, draining both pipes concurrently.
 
+use super::group::ProcessGroup;
 use std::{
     io::{self, Read},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
+
+pub use tokio::time::sleep_until as wait_for_deadline_async;
 
 #[derive(Debug)]
 pub(crate) enum BoundedOutput {
@@ -118,15 +121,143 @@ fn read_pipe(
 }
 
 fn wait_until(child: &mut Child, deadline: Instant) -> Result<Option<ExitStatus>, RunError> {
+    poll_until(deadline, Duration::from_millis(1), || child.try_wait()).map_err(RunError::Wait)
+}
+
+pub(crate) fn run_hook_executable(
+    path: &std::path::Path,
+    root: &std::path::Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    timeout: Duration,
+) -> io::Result<Option<ExitStatus>> {
+    run_to_stderr(
+        Command::new(path)
+            .current_dir(root)
+            .args(args)
+            .envs(env.iter().copied()),
+        timeout,
+    )
+}
+
+pub(crate) fn run_to_stderr(
+    command: &mut Command,
+    timeout: Duration,
+) -> io::Result<Option<ExitStatus>> {
+    #[cfg(unix)]
+    let stdout = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
+    #[cfg(windows)]
+    let stdout = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::inherit());
+    let (mut child, group) = super::group::spawn(command)?;
+    let result = poll_until(Instant::now() + timeout, Duration::from_millis(20), || {
+        child.try_wait()
+    });
+    if !matches!(&result, Ok(Some(status)) if status.code().is_some()) {
+        stop(&mut child, &group)?;
+    }
+    result
+}
+
+fn stop(child: &mut Child, group: &super::group::ProcessGroup) -> io::Result<()> {
+    let _ = group.kill();
+    let _ = child.kill();
+    child.wait().map(|_| ())
+}
+
+#[cfg(unix)]
+pub(crate) fn exchange<T: Send + 'static>(
+    program: &std::path::Path,
+    configure: impl FnOnce(&mut Command),
+    deadline: Instant,
+    interact: impl FnOnce(
+        std::process::ChildStdin,
+        std::process::ChildStdout,
+    ) -> Result<T, crate::Error>
+    + Send
+    + 'static,
+) -> Result<T, crate::Error> {
+    let mut command = Command::new(program);
+    configure(&mut command);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let (mut child, group) = super::group::spawn(&mut command)?;
+    let (tx, rx) = mpsc::channel();
+    let result = (|| {
+        let (stdin, stdout) = child
+            .stdin
+            .take()
+            .zip(child.stdout.take())
+            .ok_or("Missing inspection pipe.")?;
+        std::thread::Builder::new().spawn(move || {
+            let _ = tx.send(interact(stdin, stdout));
+        })?;
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))?
+    })();
+    if result.is_err() || !matches!(wait_until(&mut child, deadline), Ok(Some(_))) {
+        stop(&mut child, &group)?;
+    }
+    result
+}
+
+pub(crate) fn poll_until<T>(
+    deadline: Instant,
+    interval: Duration,
+    mut poll: impl FnMut() -> io::Result<Option<T>>,
+) -> io::Result<Option<T>> {
     loop {
-        if let Some(status) = child.try_wait().map_err(RunError::Wait)? {
-            return Ok(Some(status));
+        if let Some(value) = poll()? {
+            return Ok(Some(value));
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Ok(None);
         }
-        std::thread::sleep(Duration::from_millis(1));
+        wait_for_deadline(now + interval.min(deadline - now));
     }
+}
+
+pub(crate) fn wait_for_deadline(deadline: Instant) {
+    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+}
+
+#[derive(Default)]
+pub(crate) struct Environment<'a> {
+    pub(crate) clear: bool,
+    pub(crate) set: &'a [(&'a str, &'a str)],
+}
+
+pub(crate) fn run_program(
+    program: impl AsRef<std::ffi::OsStr>,
+    args: &[impl AsRef<std::ffi::OsStr>],
+    environment: Environment<'_>,
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+) -> Result<BoundedOutput, RunError> {
+    run_configured(program, deadline, stdout, stderr, |command| {
+        if environment.clear {
+            command.env_clear();
+        }
+        command.args(args).envs(environment.set.iter().copied());
+    })
+}
+
+pub(crate) fn run_configured(
+    program: impl AsRef<std::ffi::OsStr>,
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+    configure: impl FnOnce(&mut Command),
+) -> Result<BoundedOutput, RunError> {
+    let mut command = Command::new(program);
+    configure(&mut command);
+    run(&mut command, deadline, stdout, stderr)
 }
 
 /// Drains both pipes concurrently, keeping the caller's prefix, tail or complete output.
@@ -142,13 +273,13 @@ pub(crate) fn run(
 /// Dispatch reads one prefix per selected pipe after the host exits. A helper
 /// may still hold the pipe open after the host has answered.
 pub(crate) fn probe(
-    command: &mut Command,
+    mut command: super::group::GroupCommand,
     deadline: Instant,
     stdout: usize,
     stderr: usize,
 ) -> io::Result<BoundedOutput> {
     execute(
-        command,
+        &mut command.0,
         deadline,
         Capture::Prefix(stdout),
         Capture::Prefix(stderr),
@@ -216,11 +347,137 @@ fn execute(
 
     // Successful helpers (a private tmux server or Git credential cache) may outlive the client.
     if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
-        let _ = group.kill();
-        let _ = child.kill();
-        child.wait().map_err(RunError::Wait)?;
+        stop(&mut child, &group).map_err(RunError::Wait)?;
     }
     result
+}
+
+pub(super) struct OwnedChild {
+    child: Child,
+    group: Option<ProcessGroup>,
+    #[cfg(unix)]
+    _parent_watch: parent_watch::ParentWatch,
+}
+
+impl OwnedChild {
+    pub(super) fn start(
+        program: impl AsRef<std::ffi::OsStr>,
+        configure: impl FnOnce(&mut Command),
+    ) -> io::Result<Self> {
+        let mut command = Command::new(program);
+        configure(&mut command);
+        #[cfg(unix)]
+        let (child, group, watch) = parent_watch::ParentWatch::spawn(&mut command)?;
+        #[cfg(windows)]
+        let (child, group) = super::group::spawn(&mut command)?;
+        Ok(Self {
+            child,
+            group: Some(group),
+            #[cfg(unix)]
+            _parent_watch: watch,
+        })
+    }
+
+    pub(super) fn take_pipes(
+        &mut self,
+    ) -> Option<(std::process::ChildStdin, std::process::ChildStdout)> {
+        Some((self.child.stdin.take()?, self.child.stdout.take()?))
+    }
+
+    pub(super) fn has_exited(&mut self) -> io::Result<bool> {
+        #[cfg(unix)]
+        {
+            use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+            let observe = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+            Ok(waitid(WaitId::Pid(Pid::from_child(&self.child)), observe)?.is_some())
+        }
+        #[cfg(windows)]
+        {
+            Ok(self.child.try_wait()?.is_some())
+        }
+    }
+
+    pub(super) fn stop_and_reap(&mut self) -> io::Result<std::process::ExitStatus> {
+        self.cancel();
+        self.child.wait()
+    }
+
+    pub(super) fn cancel(&mut self) {
+        if let Some(group) = self.group.take() {
+            let _ = group.kill();
+            let _ = self.child.kill();
+        }
+    }
+}
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        let _ = self.stop_and_reap();
+    }
+}
+
+#[cfg(unix)]
+mod parent_watch {
+    use crate::process::group::{ProcessGroup, spawn};
+    use rustix::process::Pid;
+    use std::{
+        io,
+        os::unix::process::CommandExt,
+        process::{Child, Command, Stdio},
+    };
+
+    pub(super) struct ParentWatch {
+        monitor: Child,
+        group_leader: Child,
+    }
+
+    impl ParentWatch {
+        pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessGroup, Self)> {
+            let (until_monitor_exits, keep_group_alive) = io::pipe()?;
+            let (mut group_leader, group) = spawn(
+                Command::new("/bin/cat")
+                    .env_clear()
+                    .stdin(until_monitor_exits)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null()),
+            )?;
+            let monitor = Command::new("/bin/sh")
+                .env_clear()
+                .args([
+                    "-c",
+                    "read -r end; kill -9 \"-$1\"",
+                    "langspan-parent-watch",
+                ])
+                .arg(group_leader.id().to_string())
+                .stdin(Stdio::piped())
+                .stdout(keep_group_alive)
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn();
+            let monitor = match monitor {
+                Ok(monitor) => monitor,
+                Err(error) => {
+                    let _ = group_leader.wait();
+                    return Err(error);
+                }
+            };
+            let watch = Self {
+                monitor,
+                group_leader,
+            };
+            let child = command
+                .process_group(Pid::from_child(&watch.group_leader).as_raw_pid())
+                .spawn()?;
+            Ok((child, group, watch))
+        }
+    }
+
+    impl Drop for ParentWatch {
+        fn drop(&mut self) {
+            let _ = self.monitor.wait();
+            let _ = self.group_leader.wait();
+        }
+    }
 }
 
 #[cfg(all(test, unix))]

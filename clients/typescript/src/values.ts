@@ -31,11 +31,56 @@ export interface SwarmReservation {
   lead: boolean;
 }
 
+export type SwarmTarget =
+  | { kind: "private"; socket: string; session: string }
+  | { kind: "enclosing"; session_id: string };
+
+export interface SwarmTerminal {
+  socket_path: string;
+  control_pane: string;
+  window_id: string;
+  target: SwarmTarget;
+}
+
 export type SwarmStep =
+  | { step: "opened"; terminal: SwarmTerminal }
+  | { step: "server_gone" }
   | { step: "started"; member: string; pane_id: string; pid: number }
   | { step: "exited"; member: string };
 
 export type WaitKind = "permission" | "question" | "not_joined" | "idle";
+
+export type SwarmMemberState = "requested" | "reserved" | "started" | "joined" | "exited";
+export type SwarmExitReason = "server_gone" | "session_ended";
+
+export interface Stamp {
+  at_ms: U64;
+  generation: U64;
+}
+
+export interface SwarmEnd {
+  reason: SwarmExitReason;
+  at: Stamp;
+}
+
+export interface SwarmPane {
+  pane_id: string;
+  pid: number;
+  started: Stamp;
+  started_wall_ms?: U64;
+}
+
+export interface SwarmWait {
+  kind: WaitKind;
+  since: Stamp;
+}
+
+export type SwarmMember = SwarmReservation & {
+  state: SwarmMemberState;
+  exit_reason?: SwarmExitReason;
+  pane?: SwarmPane;
+  waiting?: SwarmWait;
+};
 
 /** A process as the hooks identify it (`sessions.rs`). */
 export interface ProcessIdentity {

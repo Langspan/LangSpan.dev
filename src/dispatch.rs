@@ -795,19 +795,26 @@ fn start(
         let (child, channel) = worker_commit_native::start(setup, pick, &prompt, log, at_ms)?;
         (child, Some(channel))
     } else {
-        let mut command = setup.models.host.worker(setup, pick, None)?;
-        let root = setup
-            .root
-            .canonicalize()
-            .unwrap_or_else(|_| setup.root.clone());
-        command.current_dir(&root);
-        if setup.models.host == Host::Cursor {
-            command.arg(&prompt).stdin(Stdio::null());
-        } else {
-            command.stdin(std::fs::File::open(&prompt_path)?);
-        }
-        command.stdout(log.try_clone()?).stderr(Stdio::from(log));
-        let (child, _group) = crate::process::group::spawn(&mut command)
+        let command = crate::process::group::GroupCommand::prepare(&setup.host, |command| {
+            setup
+                .models
+                .host
+                .configure_worker(command, setup, pick, None)?;
+            let root = setup
+                .root
+                .canonicalize()
+                .unwrap_or_else(|_| setup.root.clone());
+            command.current_dir(&root);
+            if setup.models.host == Host::Cursor {
+                command.arg(&prompt).stdin(Stdio::null());
+            } else {
+                command.stdin(std::fs::File::open(&prompt_path)?);
+            }
+            command.stdout(log.try_clone()?).stderr(Stdio::from(log));
+            Ok(())
+        })?;
+        let (child, _group) = command
+            .spawn()
             .map_err(|e| format!("cannot start {}: {e}", setup.host.display()))?;
         (child, None)
     };

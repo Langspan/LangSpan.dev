@@ -161,12 +161,63 @@ pub(crate) fn sender_calls(command: &str) -> Vec<SenderCall> {
     calls
 }
 
+pub(super) fn runs_commit_mine(command: &str) -> bool {
+    if command.len() > crate::shell::MAX_COMMAND_BYTES {
+        return false;
+    }
+    split_segments(command)
+        .iter()
+        .filter_map(|segment| langspan_args(segment))
+        .any(is_commit_mine_args)
+}
+
+fn is_commit_mine_args(args: &[String]) -> bool {
+    let mut subcommand: Option<&str> = None;
+    let mut mine = false;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--" {
+            break;
+        }
+        if arg == "--mine" {
+            mine = true;
+            continue;
+        }
+        if arg.contains('=') && arg.starts_with("--") {
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "--state-dir"
+                | "--request-id"
+                | "--root"
+                | "--session"
+                | "--adopt"
+                | "--message"
+                | "-m"
+                | "--after"
+                | "--symbol"
+                | "--tag"
+        ) {
+            let _ = iter.next();
+            continue;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        if subcommand.is_none() {
+            subcommand = Some(arg.as_str());
+        }
+    }
+    matches!(subcommand, Some("adopt")) || (matches!(subcommand, Some("commit" | "status")) && mine)
+}
+
 fn current_invocation() -> Option<SenderCall> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     parse_invocation(&args)
 }
 
-fn parse_segment(words: &[String]) -> Option<SenderCall> {
+fn langspan_args(words: &[String]) -> Option<&[String]> {
     let mut index = 0;
     while let Some(word) = words.get(index) {
         if is_env_assignment(word) {
@@ -203,7 +254,11 @@ fn parse_segment(words: &[String]) -> Option<SenderCall> {
     if !matches!(base, "langspan" | "langspan.exe") {
         return None;
     }
-    parse_invocation(words.get(index + 1..)?)
+    words.get(index + 1..)
+}
+
+fn parse_segment(words: &[String]) -> Option<SenderCall> {
+    parse_invocation(langspan_args(words)?)
 }
 
 fn parse_invocation(args: &[String]) -> Option<SenderCall> {
@@ -747,5 +802,33 @@ mod tests {
             .unwrap(),
             (Some("codex.b".into()), Some(SHELL_HOOK))
         );
+    }
+
+    #[test]
+    fn commit_mine_matches_only_actual_langspan_invocations() {
+        for matched in [
+            "langspan commit --mine -m 'fix'",
+            "cd /repo && '/opt/bin/langspan' --state-dir '/s' commit --mine --adopt claude-code.alice -m 'fix' --json",
+            "langspan --state-dir=/s status --mine --json",
+            "FOO=1 env -u BAR langspan adopt claude-code.alice",
+            "langspan adopt -- -weird-session",
+            "langspan commit -m 'fix' --mine",
+        ] {
+            assert!(runs_commit_mine(matched), "expected match for {matched:?}");
+        }
+        for ignored in [
+            "codex exec \"Commit with langspan commit --mine -m msg --adopt claude-code.alice\"",
+            "cargo nextest run -p langspan-core --test adoption",
+            "git commit -m 'fix langspan commit --mine'",
+            "langspan message work 'run langspan commit --mine'",
+            "langspan status --json",
+            "langspan commit -m '--mine'",
+            "langspan commit -- --mine",
+        ] {
+            assert!(
+                !runs_commit_mine(ignored),
+                "unexpected match for {ignored:?}"
+            );
+        }
     }
 }

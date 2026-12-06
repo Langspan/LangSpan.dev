@@ -11,19 +11,22 @@ import time
 TOTAL = 59
 DISCOVERY = 3
 STEPS = (
-    ("always", 2, "python3 -I -B scripts/gen-docs.py --check"),
+    ("always", 2, "python3 -I -B scripts/gen-docs.py --check --root ."),
     ("always", 2, "python3 -I -B scripts/knowledge-check.py --check"),
     ("always", 2, "python3 -I -B scripts/fixed-sleeps.py tests"),
     ("workflows", 2, "actionlint -shellcheck="),
     ("rust", 9, "cargo fmt --all --check"),
     ("always", 10, "python3 -I -B scripts/ratchets.py --check ."),
     ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
+    ("always", 2, "python3 -I -B scripts/model-refs.py"),
+    ("always", 2, "python3 -I -B scripts/skill-size.py"),
 )
 CARGO_CHECK = (55, "cargo check --locked")
 
 
 def changed_paths():
-    refs = subprocess.check_output([
+    base = os.environ.get("LANGSPAN_GATE_BASE")
+    refs = [base] if base else subprocess.check_output([
         "git", "for-each-ref", "--sort=refname", "--format=%(refname)",
         "refs/langspan/land/origin/trunk", "refs/remotes/origin/trunk",
     ]).splitlines()
@@ -58,6 +61,23 @@ def package_args(paths):
     return [arg for name in sorted(selected) for arg in ("-p", name)]
 
 
+def contract_steps(paths):
+    core_or_protocol = any(p.startswith("crates/langspan-core/src/") or p == "src/protocol.rs"
+                           for p in paths)
+    if core_or_protocol or "crates/langspan-core/tests/golden/error_codes.txt" in paths or any(
+            p.startswith("clients/typescript/") for p in paths):
+        yield 3, ["node", "--test", "clients/typescript/test/rust-source.test.ts"]
+
+    nextest = ["cargo", "nextest", "run", "--locked", "-p", "langspan"]
+    wire_tests = {"tests/event_vectors.rs", "tests/tolerant_responses.rs"}
+    if core_or_protocol or wire_tests.intersection(paths) or any(
+            p.startswith(("fixtures/", "src/protocol/")) for p in paths):
+        yield 55, nextest + ["--test", "event_vectors", "--test", "tolerant_responses"]
+    if {"src/skill.md", "src/skill.rs", "src/hosts/vendor.rs"}.intersection(paths):
+        name = "skill::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes"
+        yield 55, nextest + ["--lib", "-E", f"test(={name})"]
+
+
 def plan(paths):
     rust = [path for path in paths if rust_input(path)]
     workflows = any(p.startswith(".github/workflows/") or p == ".github/actionlint.yaml" for p in paths)
@@ -66,13 +86,17 @@ def plan(paths):
         if (scope == "rust" and not rust) or (scope == "workflows" and not workflows):
             continue
         args = cmd.split()
+        if args[0] == "python3":
+            if sys.platform == "darwin" and args[3] == "scripts/gen-docs.py":
+                args[3:] = ["scripts/doc-read-set.py", "--generated-docs"]
+            args[3] = str(Path(__file__).with_name(Path(args[3]).name))
         if args[0] == "actionlint":
             args += sorted(str(p) for p in Path(".github/workflows").glob("*.yml")
                            if not p.name.endswith(".lock.yml"))
         static.append((seconds, args))
     seconds, cmd = CARGO_CHECK
     cargo = [(seconds, cmd.split() + package_args(rust))] if rust else []
-    return static, cargo
+    return [static, cargo] + [[step] for step in contract_steps(paths)]
 
 
 def stop(message):
@@ -83,27 +107,40 @@ def stop(message):
 def run_lane(steps):
     for seconds, args in steps:
         step = " ".join(args)
-        print(f"land-gate: {step} (limit {seconds}s)", flush=True)
+        utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        print(f"land-gate: {utc} {step} (limit {seconds}s)", flush=True)
         start = time.monotonic()
         try:
             subprocess.run(args, check=True, timeout=seconds)
+        except FileNotFoundError:
+            if args[0] == "node":
+                raise ValueError("Node.js is missing from PATH. Install Node.js 22.18 or later "
+                                 "to check the TypeScript mirror.") from None
+            raise
+        except subprocess.CalledProcessError:
+            if args[0] == "node":
+                print("land-gate: Update the TypeScript mirror to match the reported Rust type.", file=sys.stderr)
+            if "tolerant_responses" in args:
+                print("land-gate: If a request or stored event accepts unknown fields, "
+                      "add #[serde(deny_unknown_fields)] to the type at the reported path.", file=sys.stderr)
+            raise
         except subprocess.TimeoutExpired:
             stop(f"{step} timed out after {seconds}s")
         print(f"land-gate: {step} passed in {time.monotonic() - start:.2f}s", flush=True)
 
 
 def main():
-    if DISCOVERY + max(sum(s for _, s, _ in STEPS), CARGO_CHECK[0]) > TOTAL:
-        raise ValueError("declared tier1 lanes exceed the landing budget")
     if os.getpgrp() != os.getpid():
         os.setpgid(0, 0)
     start = time.monotonic()
     signal.signal(signal.SIGALRM, lambda *_: stop("path selection timed out"))
     signal.alarm(DISCOVERY)
     lanes = plan(changed_paths())
+    if any(DISCOVERY + sum(seconds for seconds, _ in lane) > TOTAL for lane in lanes):
+        raise ValueError("declared tier1 lanes exceed the landing budget")
     signal.signal(signal.SIGALRM, lambda *_: stop("tier1 timed out"))
     signal.setitimer(signal.ITIMER_REAL, TOTAL - (time.monotonic() - start))
-    with ThreadPoolExecutor(max_workers=2) as workers:
+    with ThreadPoolExecutor(max_workers=len(lanes)) as workers:
         list(workers.map(run_lane, lanes))
     print("land-gate: passed", flush=True)
 

@@ -76,9 +76,9 @@ at most 14 days. Keep the failure visible and run and report the test in Tier 2.
 
 - **Fail closed.** Without the coordinator there is no push turn and no
   landing. A checkout that is not a registered workspace is refused.
-- **The real error first.** The gate's output goes to
-  `STATE_DIR/land-gate-WORKSPACE.log`, owner-only and replaced on each run,
-  not to the caller. When the gate fails, its first error lines (a compiler
+- **The real error first.** Each gate writes an owner-only log named for
+  its time and combined tree. `STATE_DIR/land-gate-WORKSPACE.log` also opens
+  the latest run. When the gate fails, its first error lines (a compiler
   or lint error, a format diff, a failing test and its panic message, a
   script's refusal), at most 12, and its last line are printed before the
   outcome line, then where the whole output is. With no error line found,
@@ -171,8 +171,8 @@ repository asks for snapshots (below).**
 - **Merging.** Only with `--merge`, only when GitHub's head for the pull
   request is the integration branch's commit just fetched, and only when
   every check and status GitHub reports on it completed with success,
-  skipped or neutral. No check at all is not a pass. The merge is
-  `gh pr merge --squash --match-head-commit HEAD`, so a landing that arrives
+  skipped or neutral. No check at all is not a pass. The merge uses
+  `gh pr merge --match-head-commit HEAD`, so a landing that arrives
   meanwhile is never merged unchecked. The default branch's own rules
   (reviews, required checks, a merge queue) still decide; LangSpan has no
   route that pushes to it. A failed check exits 1. While a check the default
@@ -318,6 +318,29 @@ require a person to resolve them. A red line holds this write while the
 command can still read checks and record a new verdict. If a previous
 snapshot conflicts with the default branch, a new integration head that
 contains the default branch can replace it.
+
+On 4 December 2026 the owner approved merge commits for promotions.
+`promote --merge` and the follower use `gh pr merge --merge` so the
+checked head stays in the default branch's history. If GitHub settings
+allow squash and disallow merge commits, they report the restriction and
+use `--squash`. Merge-back still uses the promoted head to reconcile older
+squashes and new squash-only promotions. [Owner decision, #1248](https://github.com/Langspan/LangSpan.dev/issues/1248).
+
+The release workflow pins release-please-action v5.0.0, which uses
+release-please 17.6.0. A read-only replay used the two-parent commit that
+GitHub CI tested for promotion #1149 (`7ba3a2b6`, parents `362a6924`
+and `e4a64631`). The replay associated that commit with the promotion PR
+and used the workflow's config and manifest at that commit.
+`Manifest.buildPullRequests()` read six commits since v0.49.0. GitHub's
+default merge message repeated the conventional PR title as a third fix.
+With LangSpan's subject `Merge promotion into main` and body `Promoted
+head SHA`, the changelog selected v0.49.1 and listed each fix once,
+`e4a64631` and `98c7b881`. With the configured commit override in the
+same PR body, the replay produced eight entries for two fixes. Only squash
+promotions include that override. The original production run used a squash.
+[Promotion #1149](https://github.com/Langspan/LangSpan.dev/pull/1149),
+[CI checkout](https://github.com/Langspan/LangSpan.dev/actions/runs/47275788276),
+[release workflow run](https://github.com/Langspan/LangSpan.dev/actions/runs/47331369916).
 
 The merge is gated (1 December 2026). Four of the six promotions whose head
 was such a merge failed their checks that day, and neither of the two whose head

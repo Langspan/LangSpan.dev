@@ -3,6 +3,7 @@
 pub(crate) const HELP: &str = r#"LangSpan — local cooperative coordination for AI coding agents
 
 Usage: langspan [--state-dir DIR] COMMAND [--json]
+Usage: langspan --help
 
   setup [--home DIR] [--hosts ...] [--yes] [--verbose]
                                  From nothing to coordinated sessions: shows one plan
@@ -32,9 +33,10 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  as langspan with no command once an agent is set up
   swarm start --lead HOST [--with HOST,...]
                                  Start up to four agents in tmux panes in this
-                                 workspace. Use claude-code for each harness.
+                                 workspace. Choose claude-code or codex per pane.
                                  Give the task to the lead in its pane. With
                                  --json, print the pane details and stay in the shell
+  swarm attach [SWARM]           Return to the recorded swarm in this workspace
   swarm stop                     Stop this workspace's swarm and close its panes
   swarm view [SWARM]             Open the terminal interface on the Swarm section
   task add TITLE --session SESSION --request-id ID
@@ -133,10 +135,12 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  (including failed runs), missing evidence, the last
                                  reviewer handoff and unresolved concerns
   review handoff --summary TEXT [--checking-for TEXT] [--unverified TEXT]
-                 [--concern TEXT]... [--rev REV] [--root DIR]
+                 [--concern TEXT]... [--rev REV] [--root DIR] [--submit --session ID]
                                  Record a short local review handoff bound to REV
                                  (default: current working tree) and append explicit
-                                 unresolved concerns while carrying earlier ones forward
+                                 unresolved concerns while carrying earlier ones forward.
+                                 On acceptance, --submit starts the named producer's
+                                 landing for the full commit ID in --rev.
   review resolve CONCERN_ID --disposition addressed|accepted|dismissed
                  (--evidence TEXT | --note TEXT) [--root DIR]
                                  Mark a recorded review concern resolved with an
@@ -196,7 +200,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  one new commit on top of it, only when that is
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
-  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR]
+  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR] [--submit]
                                  Without --onto: land your own commits (oldest first)
                                  on the integration branch that .langspan/land.json
                                  names, cherry-picked in memory onto its newest tip,
@@ -209,6 +213,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  file's close_issue for each issue they fix, then
                                  starts promote --follow in the background when the
                                  file sets "promote".
+                                 --submit hands reviewed commit IDs to a supervised
+                                 landing and prints its durable receipt path.
                                  No landing without the coordinator (ADR 0054)
   ship BRANCH COMMIT... [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-
@@ -471,9 +477,10 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  all its own, its hunks of files that hold others'
                                  too. Staged in a private index, committed with your
                                  identity and hooks; other changes stay as they are,
-                                 staged or not. Skips (exit 3) a hunk whose author is
-                                 not known. With PATH..., only those files, and lines
-                                 no session wrote in them (a script's output) are this
+                                 staged or not. Exit 3 means it committed some changes
+                                 and lists the hunks it refused. With PATH..., it checks
+                                 only those files. Lines no session wrote in them
+                                 (a script's output) are this
                                  session's unless another session has uncommitted
                                  changes there. Without --session, the session whose
                                  shell call is running it now. --adopt first takes
@@ -717,7 +724,7 @@ A hook or `mcp` that finds no coordinator, where no login service is installed f
 its state directory, starts `langspan daemon` in the background and logs it to
 daemon.log in the state directory. LANGSPAN_AUTOSTART=off turns that off.
 
-Every mutation requires --request-id ID, except swarm start and stop, which
+Every mutation requires --request-id ID, except swarm start, attach and stop, which
 supply their own. Retry the identical ID and command after an unknown outcome;
 a new operation needs a new ID. Old grants never become fresh on retry.
 Admission is cooperative and does not fence filesystem writes.
@@ -726,9 +733,9 @@ State directory: --state-dir, then LANGSPAN_STATE_DIR, then XDG_STATE_HOME/langs
 or $HOME/.local/state/langspan. Optional owner-only config.json in that directory.
 Use --json for the complete response, including replayed, generation, lease_valid.
 Exit codes: 0 success, 1 error/unavailable or a failed check, 2 conflict, a refused
-push or a target that kept moving, 3 inactive historical grant, 4 stale source (a file
+push or a target that kept moving, 3 inactive historical grant or partial commit, 4 stale source (a file
 changed since the session read it), 5 inconclusive check, 6 not ready to land (no
-current evidence), 7 the landing did not get the push turn: it did not wait, the line
-was full, its wait ran out or it was canceled (nothing was done), 8 pushed
+current evidence), 7 the landing pushed nothing: the turn was busy, the line was full
+or stopped, or the wait timed out or was canceled, 8 pushed
 but the landing not recorded, 9 whether a push happened is not known (see its output).
 "#;

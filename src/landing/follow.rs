@@ -12,6 +12,17 @@
 //! and runs again, so work that lands just as the holder stops still gets
 //! promoted, and two starts still open only one pull request.
 
+mod journal;
+#[cfg(test)]
+mod model_tests;
+mod monitor;
+pub(super) mod recovery;
+#[cfg(test)]
+mod recovery_tests;
+pub(crate) use monitor::monitor_deadlines;
+#[cfg(test)]
+mod obligation_tests;
+
 use super::promote::{self, Promoted, Promotion};
 use crate::fs::local;
 use std::{
@@ -22,13 +33,14 @@ use std::{
 const DIR: &str = "promote-follow";
 /// How long a follower waits between runs while a pull request is checked.
 const POLL: Duration = Duration::from_secs(60);
+const FIRST_RECHECK: Duration = Duration::from_secs(5);
 /// The longest one follower keeps going, and the most runs it makes.
 const LIMIT: Duration = Duration::from_secs(4 * 3600);
 const RUNS: usize = 240;
 
 /// What one `promote --merge` run leaves for the follower to do.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Step {
+enum Step {
     /// Run again at once: the pull request merged, so more may be waiting.
     Now,
     /// Wait, then run again: GitHub is still checking or merging it.
@@ -37,25 +49,10 @@ pub(crate) enum Step {
     Stop,
 }
 
-pub(crate) fn step(result: &Promoted) -> Step {
-    match result {
-        Promoted::MergeRequested { .. } => Step::Now,
-        Promoted::Opened { .. }
-        | Promoted::AutoMergeRequested { .. }
-        | Promoted::ChecksPending { .. }
-        | Promoted::HeadNotCurrent { .. } => Step::Later,
-        Promoted::NothingToPromote
-        | Promoted::DryRun { .. }
-        | Promoted::Updated { .. }
-        | Promoted::ChecksFailed { .. }
-        | Promoted::RepairPending { .. } => Step::Stop,
-    }
-}
-
 const RESTART: &str =
     "the next landing starts a follower again; to start one now, run `langspan promote --follow`";
 
-fn ended(runs: Vec<Promotion>, failed: Option<&crate::Error>, out_of_time: bool) -> Followed {
+fn ended(runs: Vec<Promotion>, failed: Option<&crate::Error>) -> Followed {
     let last = runs.last();
     let name = |result: &Promoted| {
         serde_json::to_value(result)
@@ -75,18 +72,6 @@ fn ended(runs: Vec<Promotion>, failed: Option<&crate::Error>, out_of_time: bool)
         (None, Some(Promoted::ChecksFailed { url, checks })) => (
             format!("check(s) failed on {url}: {}", checks.join(", ")),
             "land a fix; its landing starts a follower again".into(),
-        ),
-        (None, Some(Promoted::RepairPending { check, reason, .. })) => (
-            format!("{check} failed and awaits a verified repair: {reason}"),
-            "land the repair; its landing starts a follower again".into(),
-        ),
-        (None, Some(result)) if out_of_time => (
-            format!(
-                "it reached its limit of {} h or {RUNS} runs; the last run ended with {}",
-                LIMIT.as_secs() / 3600,
-                name(result)
-            ),
-            format!("see the pull request; {RESTART}"),
         ),
         (None, Some(result)) => (
             format!("the last run ended with {}", name(result)),
@@ -129,24 +114,138 @@ fn directory(state_dir: &Path, root: &Path) -> PathBuf {
 
 /// Follow promotions for the checkout at `root` until nothing waits.
 pub fn follow(state_dir: &Path, root: &Path) -> Result<Followed, crate::Error> {
-    follow_with(
+    follow_checkout(state_dir, root, false)
+}
+
+fn follow_checkout(
+    state_dir: &Path,
+    root: &Path,
+    supervisor: bool,
+) -> Result<Followed, crate::Error> {
+    drive(
         &directory(state_dir, root),
-        || promote::promote(state_dir, root, true, false),
+        Some((root, supervisor)),
+        |checkpoint| promote::with_checkpoint(state_dir, root, true, false, checkpoint),
         std::thread::sleep,
+        Instant::now,
+        || promote::admission::enrolled(root, "HEAD", Instant::now() + super::GIT_BUDGET),
     )
 }
 
+fn error_decision(
+    error: &crate::Error,
+    outstanding_hold: bool,
+    enrolled: impl FnOnce() -> Result<bool, crate::Error>,
+) -> (Step, &'static str, String) {
+    if error.is::<promote::UncertainEnqueue>() {
+        return (Step::Stop, "failed", error.to_string());
+    }
+    if error.is::<promote::admission::Held>() {
+        return (Step::Later, "holding", error.to_string());
+    }
+    let held = match enrolled() {
+        Ok(known) => known,
+        Err(probe) => {
+            outstanding_hold && matches!(probe.downcast_ref(), Some(crate::git::GitError::TimedOut))
+        }
+    };
+    if held {
+        (
+            Step::Later,
+            "holding",
+            promote::admission::Held(error.to_string()).to_string(),
+        )
+    } else {
+        (Step::Stop, "failed", error.to_string())
+    }
+}
+
+fn decision(p: &Promotion) -> (Step, &'static str, String) {
+    if let Some(promote::Line::NotRecorded { error }) = &p.line
+        && !p.evidence.is_empty()
+    {
+        return (
+            Step::Later,
+            "holding",
+            format!("waiting for the coordinator to record the promotion verdict: {error}"),
+        );
+    }
+    if let Some(reason) = &p.admission_hold {
+        return (Step::Later, "holding", reason.clone());
+    }
+    match &p.result {
+        Promoted::RepairPending { reason, .. } => (Step::Later, "holding", reason.clone()),
+        Promoted::ChecksFailed { checks, url } => (
+            Step::Stop,
+            "failed",
+            format!("checks {checks:?} failed on {url}; land a repair"),
+        ),
+        Promoted::NothingToPromote => (
+            Step::Stop,
+            "synchronised",
+            "nothing waits to be promoted".into(),
+        ),
+        Promoted::DryRun { .. } | Promoted::Updated { .. } => (
+            Step::Stop,
+            "stopping",
+            "promotion inspection completed".into(),
+        ),
+        Promoted::MergeRequested { url, .. } => {
+            (Step::Now, "running", format!("merge requested for {url}"))
+        }
+        other => (
+            Step::Later,
+            "waiting",
+            serde_json::to_string(other).unwrap_or_default(),
+        ),
+    }
+}
+
 /// The follower, with how it runs one promotion and how it waits given.
-pub(crate) fn follow_with(
+#[cfg(test)]
+fn follow_with(
+    dir: &Path,
+    run: impl FnMut() -> Result<Promotion, crate::Error>,
+    sleep: impl FnMut(Duration),
+) -> Result<Followed, crate::Error> {
+    follow_until(dir, run, sleep, Instant::now, || Ok(false))
+}
+
+#[cfg(test)]
+fn follow_until(
     dir: &Path,
     mut run: impl FnMut() -> Result<Promotion, crate::Error>,
+    sleep: impl FnMut(Duration),
+    now: impl Fn() -> Instant,
+    enrolled: impl Fn() -> Result<bool, crate::Error>,
+) -> Result<Followed, crate::Error> {
+    drive(dir, None, |_| run(), sleep, now, enrolled)
+}
+
+fn drive(
+    dir: &Path,
+    checkout: Option<(&Path, bool)>,
+    mut run: impl FnMut(Option<&recovery::Checkpoint<'_>>) -> Result<Promotion, crate::Error>,
     mut sleep: impl FnMut(Duration),
+    now: impl Fn() -> Instant,
+    enrolled: impl Fn() -> Result<bool, crate::Error>,
 ) -> Result<Followed, crate::Error> {
     local::private_directory(dir)?;
+    let startup = local::private_file(&dir.join("startup.lock"), true)?;
+    startup.lock()?;
     let mark = dir.join("again");
-    local::private_file(&mark, true)?;
+    let supervisor = checkout.is_some_and(|(_, resume)| resume);
     let lock = local::private_file(&dir.join("lock"), true)?;
-    if lock.try_lock().is_err() {
+    let busy = match lock.try_lock() {
+        Ok(()) => false,
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(error) => return Err(error.into()),
+    };
+    if busy || (supervisor && recovery::pending(dir)?.is_none()) {
+        if !supervisor {
+            local::private_file(&mark, true)?;
+            journal::record_handoff(dir)?;
+        }
         return Ok(Followed {
             runs: Vec::new(),
             handed_over: true,
@@ -155,31 +254,119 @@ pub(crate) fn follow_with(
             failed: false,
         });
     }
-    let started = Instant::now();
+    let started = now();
+    let mut attempts = 0;
     let mut runs = Vec::new();
+    let mut journal = journal::Journal::new(dir)?;
+    let mut delay = journal.recheck_delay();
+    if let Some(error) = journal.resume(checkout, &mark)? {
+        return Ok(ended(runs, Some(&error)));
+    }
+    drop(startup);
     loop {
-        let _ = std::fs::remove_file(&mark);
-        while runs.len() < RUNS && started.elapsed() < LIMIT {
-            let promotion = match run() {
-                Ok(promotion) => promotion,
-                Err(error) => {
-                    let _ = lock.unlock();
-                    return Ok(ended(runs, Some(&error), false));
+        let mut last_hold = None;
+        let mut failure = None;
+        loop {
+            attempts += 1;
+            if let Some(checkpoint) = &journal.checkpoint {
+                let (retries, wall) = checkpoint.remaining();
+                if retries == 0 || wall.is_zero() {
+                    let reason = "repository owner must recover promotion; original deadline or attempt limit reached during interruption";
+                    journal.record("deadline", reason, None, None, RESTART)?;
+                    failure = Some(reason.into());
+                    break;
                 }
+                checkpoint.begin()?;
+            }
+            let result = run(journal.checkpoint.as_ref());
+            let promotion = result.as_ref().ok();
+            let (step, state, reason) = match &result {
+                Err(error) => error_decision(error, journal.awaiting_recheck(), &enrolled),
+                Ok(p) => decision(p),
             };
-            let next = step(&promotion.result);
-            runs.push(promotion);
-            match next {
-                Step::Now => {}
-                Step::Later => sleep(POLL),
-                Step::Stop => break,
+            let (hold_attempts, wall_remaining) = journal.observe(state);
+            let (retries, wall) = journal
+                .checkpoint
+                .as_ref()
+                .map_or((RUNS, wall_remaining), recovery::Checkpoint::remaining);
+            let remaining = wall_remaining
+                .min(wall)
+                .min(LIMIT.saturating_sub(now().duration_since(started)));
+            let accepted = journal.checkpoint.is_some()
+                && promotion.is_some_and(|p| matches!(p.result, Promoted::Queued { .. }));
+            let expired = step != Step::Stop
+                && !accepted
+                && (attempts.max(hold_attempts) >= RUNS || retries == 0 || remaining.is_zero());
+            let wait = if state == "holding" { delay } else { POLL };
+            let wait = wait.min(remaining);
+            if expired {
+                let error: crate::Error = format!(
+                    "repository owner must recover promotion; deadline reached (limit {} h or {RUNS} attempts): {reason}",
+                    LIMIT.as_secs() / 3600
+                )
+                .into();
+                journal.record("deadline", &error.to_string(), promotion, None, RESTART)?;
+                failure = Some(error);
+            } else {
+                journal.record(
+                    state,
+                    &reason,
+                    promotion,
+                    (step == Step::Later).then_some(wait),
+                    match step {
+                        Step::Later => "recheck promotion evidence at the scheduled time",
+                        Step::Now => "check for newly landed work",
+                        Step::Stop if state == "synchronised" => {
+                            "the next landing starts a follower"
+                        }
+                        Step::Stop => RESTART,
+                    },
+                )?;
+            }
+            match result {
+                Ok(p) if state == "holding" => last_hold = Some(p),
+                Ok(p) => {
+                    runs.extend(last_hold.take());
+                    runs.push(p);
+                }
+                Err(error) if step == Step::Stop => failure = Some(error),
+                _ => {}
+            }
+            if expired
+                || step == Step::Stop
+                || (supervisor && step == Step::Later)
+                || (retries == 0 && accepted)
+            {
+                break;
+            }
+            if step == Step::Later {
+                sleep(wait)
+            }
+            delay = if state == "holding" {
+                (delay * 2).min(POLL)
+            } else {
+                FIRST_RECHECK
+            };
+            if now().duration_since(started) >= LIMIT || (step == Step::Later && wait == remaining)
+            {
+                let last = last_hold.as_ref().or(runs.last());
+                let error: crate::Error = format!(
+                    "repository owner must recover promotion; deadline reached waiting for {reason}"
+                )
+                .into();
+                journal.record("deadline", &error.to_string(), last, None, RESTART)?;
+                failure = Some(error);
+                break;
             }
         }
-        lock.unlock()?;
-        let out_of_time = runs.len() >= RUNS || started.elapsed() >= LIMIT;
-        if out_of_time || !mark.exists() || lock.try_lock().is_err() {
-            return Ok(ended(runs, None, out_of_time));
+        runs.extend(last_hold);
+        let startup = local::private_file(&dir.join("startup.lock"), true)?;
+        startup.lock()?;
+        if checkout.is_some() || !mark.exists() {
+            lock.unlock()?;
+            return Ok(ended(runs, failure.as_ref()));
         }
+        std::fs::remove_file(&mark)?;
     }
 }
 
@@ -190,6 +377,7 @@ pub(crate) fn start(state_dir: &Path, root: &Path) -> Result<PathBuf, crate::Err
     local::private_directory(&dir)?;
     let log = dir.join("follow.log");
     let out = local::private_file(&log, true)?;
+    recovery::submit(&dir, root)?;
     let mut command = std::process::Command::new(std::env::current_exe()?);
     command
         .arg("--state-dir")
@@ -208,7 +396,7 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
-    fn dir(name: &str) -> PathBuf {
+    pub(super) fn dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-follow-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
@@ -266,6 +454,39 @@ mod tests {
     }
 
     #[test]
+    fn waiting_for_repair_caps_backoff_and_retains_one_observation() {
+        let dir = dir("repair-backoff");
+        let mut waits = Vec::new();
+        let mut left = RUNS - 1;
+        let followed = follow_with(
+            &dir,
+            || {
+                if left == 0 {
+                    return ran(Promoted::NothingToPromote);
+                }
+                left -= 1;
+                ran(Promoted::RepairPending {
+                    url: None,
+                    failed_head: "old".into(),
+                    check: "Linux tests 6".into(),
+                    reason: "hosted job pending".into(),
+                })
+            },
+            |delay| waits.push(delay.as_secs()),
+        )
+        .unwrap();
+        assert_eq!(followed.runs.len(), 2);
+        assert!(matches!(
+            followed.runs[0].result,
+            Promoted::RepairPending { .. }
+        ));
+        assert_eq!(&waits[..6], &[5, 10, 20, 40, 60, 60]);
+        assert!(waits.iter().all(|delay| *delay <= 60));
+        assert!(!dir.join("last-hold").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_failed_check_stops_the_follower_and_nothing_more_is_merged() {
         let dir = dir("failed");
         let results = RefCell::new(vec![
@@ -284,11 +505,143 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn p0_a_held_follower_records_its_deadline_and_recovery_owner() {
+        let dir = dir("hold-deadline");
+        let mut attempts = 0;
+        let result = follow_with(
+            &dir,
+            || {
+                attempts += 1;
+                if attempts > RUNS {
+                    return Err("missed retry bound".into());
+                }
+                Err(promote::admission::Held("waiting for exact hosted proof".into()).into())
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert!(result.failed);
+        assert_eq!(attempts, RUNS);
+        let state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+        assert_eq!(state["state"], "failed");
+        assert!(state["reason"].as_str().unwrap().contains("deadline"));
+        assert!(
+            state["reason"]
+                .as_str()
+                .unwrap()
+                .contains("exact hosted proof")
+        );
+        assert_eq!(state["recovery_owner"], "repository owner");
+        assert!(state["next"].as_str().unwrap().contains("promote --follow"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn elapsed_deadline_ends_the_wait_without_another_attempt() {
+        let dir = dir("elapsed");
+        let now = std::cell::Cell::new(Instant::now());
+        let mut attempts = 0;
+        let followed = follow_until(
+            &dir,
+            || {
+                attempts += 1;
+                Err(promote::admission::Held("waiting for run 42".into()).into())
+            },
+            |_| now.set(now.get() + LIMIT),
+            || now.get(),
+            || Ok(false),
+        )
+        .unwrap();
+        let state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+        assert_eq!(attempts, 1);
+        assert!(followed.failed);
+        assert_eq!(state["state"], "failed");
+        assert_eq!(state["recovery_owner"], "repository owner");
+        assert!(state["reason"].as_str().unwrap().contains("run 42"));
+        assert!(state["next"].as_str().unwrap().contains("promote --follow"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn said(followed: &Followed) -> (String, String) {
         (
             followed.stopped.clone().unwrap_or_default(),
             followed.next.clone().unwrap_or_default(),
         )
+    }
+
+    #[test]
+    fn starting_a_new_follower_preserves_the_failed_runs_decisions() {
+        let dir = dir("run-history");
+        let mut results = [
+            ran(Promoted::ChecksPending {
+                url: url(),
+                checks: vec!["Linux".into()],
+            }),
+            Err("promotion failed in run A".into()),
+        ]
+        .into_iter();
+        assert!(
+            follow_with(&dir, || results.next().unwrap(), |_| {})
+                .unwrap()
+                .failed
+        );
+        let read = |path| {
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()
+        };
+        let latest = dir.join("state.json");
+        let failed = read(latest.clone());
+        follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
+        let current = read(latest);
+        assert_eq!(current["state"], "synchronised");
+        let archive = |record: &serde_json::Value| {
+            let id = record["run_id"]
+                .as_str()
+                .expect("every run has an identity");
+            read(dir.join("runs").join(format!("{id}.json")))
+        };
+        assert_ne!(current["run_id"], failed["run_id"]);
+        assert_eq!(archive(&current), current);
+        assert_eq!(archive(&failed), failed);
+        assert_eq!(failed["state"], "failed");
+        assert_eq!(failed["reason"], "promotion failed in run A");
+        assert_eq!(failed["decisions"].as_array().unwrap().len(), 2);
+        assert_eq!(failed["decisions"][0]["state"], "waiting");
+        assert_eq!(failed["decisions"][1]["state"], "failed");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retention_keeps_the_last_50_runs_and_the_failure_from_before_upgrade() {
+        let dir = dir("retention");
+        let legacy = serde_json::json!({"state":"failed","reason":"old failure","decisions":[{"state":"failed","reason":"old failure"}]});
+        local::replace_private(&dir, "state.json", &serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let mut successes = Vec::new();
+        for _ in 0..51 {
+            follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
+            let state: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+            successes.push(state);
+        }
+        let archives: Vec<serde_json::Value> = std::fs::read_dir(dir.join("runs"))
+            .unwrap()
+            .map(|entry| {
+                serde_json::from_slice(&std::fs::read(entry.unwrap().path()).unwrap()).unwrap()
+            })
+            .collect();
+        assert_eq!(archives.len(), 51);
+        assert!(!archives.contains(&successes[0]));
+        assert!(successes[1..].iter().all(|run| archives.contains(run)));
+        let old = archives
+            .iter()
+            .find(|run| run["state"] == "failed")
+            .unwrap();
+        assert!(old["run_id"].is_string());
+        assert_eq!(old["decisions"], legacy["decisions"]);
+        assert_eq!(old["reason"], legacy["reason"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -315,7 +668,7 @@ mod tests {
             next.contains("next landing") && next.contains("promote --follow"),
             "{next}"
         );
-        assert!(!followed.failed);
+        assert!(followed.failed);
         let again = follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
         assert_eq!(again.runs.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
@@ -363,6 +716,62 @@ mod tests {
         let done = follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
         assert!(said(&done).0.contains("nothing waits"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn handoffs_have_distinct_outcomes_and_preserve_the_active_run() {
+        let dir = dir("handoff-history");
+        let mut results = [
+            ran(Promoted::ChecksPending {
+                url: url(),
+                checks: vec!["Linux".into()],
+            }),
+            ran(Promoted::NothingToPromote),
+            ran(Promoted::NothingToPromote),
+        ]
+        .into_iter();
+        follow_with(
+            &dir,
+            || results.next().unwrap(),
+            |_| {
+                let latest = std::fs::read(dir.join("state.json")).unwrap();
+                let active: serde_json::Value = serde_json::from_slice(&latest).unwrap();
+                let id = active["run_id"].as_str().unwrap();
+                for _ in 0..52 {
+                    assert!(
+                        follow_with(&dir, || unreachable!(), |_| {})
+                            .unwrap()
+                            .handed_over
+                    );
+                }
+                let records: Vec<_> = std::fs::read_dir(dir.join("runs"))
+                    .unwrap()
+                    .map(|entry| {
+                        let path = entry.unwrap().path();
+                        let run: serde_json::Value =
+                            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                        assert_eq!(path.file_stem().unwrap().to_str(), run["run_id"].as_str());
+                        run
+                    })
+                    .collect();
+                assert_eq!(
+                    records
+                        .iter()
+                        .filter(|r| r["state"] == "handed_over"
+                            && r["decisions"] == serde_json::json!([]))
+                        .count(),
+                    50
+                );
+                assert_eq!(records.len(), 51);
+                assert_eq!(
+                    std::fs::read(dir.join("runs").join(format!("{id}.json"))).unwrap(),
+                    latest
+                );
+                assert_eq!(std::fs::read(dir.join("state.json")).unwrap(), latest);
+            },
+        )
+        .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

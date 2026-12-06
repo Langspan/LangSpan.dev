@@ -13,14 +13,14 @@ const MAX_EVERY_S: u64 = 3600;
 const MAX_AGENTS: u64 = 64;
 
 /// Routes `langspan dispatch ...` subcommands.
-pub(crate) fn dispatch(
+pub(crate) async fn dispatch(
     state_dir: &std::path::Path,
     rest: &[&str],
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     match rest {
-        ["run"] => run(state_dir, options, json),
+        ["run"] => run(state_dir, options, json).await,
         ["status"] => status(state_dir, options, json),
         ["worker-commit", action @ ("enable" | "disable" | "status")] => {
             worker_commit(state_dir, action, &[], options, json)
@@ -75,7 +75,7 @@ fn worker_commit(
 
 /// `dispatch run`: one pass with `--once` or `--dry-run`, else a pass every
 /// `--every-s` seconds until stopped.
-fn run(
+async fn run(
     state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
@@ -145,7 +145,8 @@ fn run(
         if once {
             return Ok(0);
         }
-        std::thread::sleep(Duration::from_secs(every_s));
+        let next_pass = tokio::time::Instant::now() + Duration::from_secs(every_s);
+        langspan::process::wait_for_deadline_async(next_pass).await;
     }
 }
 

@@ -7,6 +7,8 @@
 //! The one exception is `catch_up`, which the owner runs to bring the
 //! checkout's own branch, index and files up to date (issue #728).
 
+mod transport;
+pub(crate) use transport::{FetchError, push, push_candidate, remote_tip};
 pub(crate) mod pick;
 pub mod ship;
 
@@ -1362,44 +1364,6 @@ pub(crate) fn with_checkout<T>(
     result
 }
 
-/// The remote's current tip of `onto`, fetched into a LangSpan ref so the
-/// owner's remote-tracking branches stay as they were.
-pub(crate) fn remote_tip(
-    root: &Path,
-    remote: &str,
-    onto: &str,
-    deadline: Instant,
-) -> Result<String, String> {
-    let (remote, onto) = (revision(remote)?, revision(onto)?);
-    // Combining needs the branches' shared history. A shallow clone cuts it
-    // off, so a merge base can be missing or wrong. Refuse before fetching.
-    if text(root, &["rev-parse", "--is-shallow-repository"], deadline)? != "false" {
-        return Err(
-            "this clone is shallow; combining branches needs their history: run `git fetch --unshallow`, then try again. Nothing was fetched, combined or pushed".into(),
-        );
-    }
-    let local = format!("refs/langspan/land/{remote}/{onto}");
-    let refspec = format!("+refs/heads/{onto}:{local}");
-    let status = git::run_network(
-        root,
-        &[
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-write-fetch-head",
-            remote,
-            &refspec,
-        ],
-        deadline,
-    )?;
-    if !status.success() {
-        return Err(format!(
-            "could not fetch {onto:?} from {remote:?}; nothing was done"
-        ));
-    }
-    oid(text(root, &["rev-parse", "--verify", &local], deadline)?)
-}
-
 /// The remote's tip of `onto` as the remote reports it now (`git
 /// ls-remote`), without fetching or changing any local ref. `None` when the
 /// remote has no such branch.
@@ -1425,23 +1389,4 @@ pub(crate) fn remote_branch_tip(
         .find_map(|line| line.split_once('\t').filter(|(_, name)| *name == branch))
         .map(|(id, _)| oid(id.to_owned()))
         .transpose()
-}
-
-/// Push `commit` to the remote's `onto` branch. Never forced: if the branch
-/// moved since `remote_tip`, the remote refuses and `Ok(false)` is returned.
-/// The owner's pre-push hooks run, as for any push of their code.
-pub(crate) fn push(
-    root: &Path,
-    remote: &str,
-    onto: &str,
-    commit: &str,
-    deadline: Instant,
-) -> Result<bool, String> {
-    let target = format!("{commit}:refs/heads/{}", revision(onto)?);
-    Ok(git::run_network(
-        root,
-        &["push", "--quiet", revision(remote)?, &target],
-        deadline,
-    )?
-    .success())
 }

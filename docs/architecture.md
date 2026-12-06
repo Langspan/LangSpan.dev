@@ -63,7 +63,7 @@ its old path as a re-export in the compatibility block at the end of
 
 | Layer | Namespace | Holds |
 | --- | --- | --- |
-| utility | `text` | text helpers and redaction |
+| utility | `text` | text helpers, redaction, source tokens and signature arity |
 | | `ids` | ids, `sha256`, `registration` |
 | | `time` | `clock`, `local_day`, `zone` |
 | | `protocol` | the wire protocol and page budgets |
@@ -81,10 +81,16 @@ its old path as a re-export in the compatibility block at the end of
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
 | | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
 | | `person` | `today`, `count`, `report`, `status_line`, `notify`, `dashboard` |
-| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `gemini_removed`, `between_steps`, `spool`, `wait` |
+| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `gemini_removed`, `hermes`, `between_steps`, `spool`, `wait` |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
 | | `cli` | the CLI, `demo`, `skill` |
+
+`text::source_tokens` classifies paths and splits source bytes into per-line or
+flat tokens for ownership and the graph index using only the standard library.
+`text::signature::arity` takes a language and signature and returns optional
+argument counts for index notices and combined-check findings. It uses the
+`langspan-graph` parser and the `Arity` type and count limit from `langspan-core`.
 
 The edges allowed within a layer are: `regions` to `text` and `ids`;
 `hosts` to `regions`; `git`, `ipc`, `shell` and `install` to `fs`; `shell`,
@@ -92,7 +98,19 @@ The edges allowed within a layer are: `regions` to `text` and `ids`;
 `person` to `briefing`; `hook` to `ownership` and `briefing`; and `cli` to
 `mcp` and `daemon`. Only `daemon` may name `store` and `graph`, and only `cli`
 may name `hook`, `daemon` and `mcp`. A host adapter in `hook` depends only on
-the `hook` root, `hosts`, `regions`, `ids`, `text` and `fs`.
+the `hook` root, `hosts`, `regions`, `ids`, `text` and `fs`. The catalog's
+`Vendor` supplies the session namespace and host capabilities. Each adapter
+translates its native events into hook operations and replies. The shared
+hook coordinates those operations and asks the catalog for host facts.
+The dependency ratchet tracks existing adapter exceptions by module.
+
+`src/regions/patch.rs` owns the V4A patch grammar. Both adapters pass patch
+text to `patch_paths`, which validates the whole patch and returns its sorted,
+distinct paths, including both ends of a move. After validation, `patch_edits`
+returns update hunks for Hermes. Codex uses `unique_sections` to collect both
+update hunks and whole-file contents for additions and deletions. The parser
+depends only on the standard library and the region edit and hunk types.
+Each adapter reads its host's tool input and resolves paths in the workspace.
 
 ## Decisions by milestone
 

@@ -4,7 +4,9 @@
 // checks them against it. The rest are `Fields` for now: each alias keeps
 // its Rust type's name, so a later change can type it in place.
 
-import type { FileState, PathRegions, Rebased, ToolIdentity, UnitKey } from "./values.ts";
+import type {
+  FileState, LedgerTask, PathRegions, Rebased, Stamp, SwarmEnd, SwarmMember, SwarmTerminal, ToolIdentity, UnitKey,
+} from "./values.ts";
 
 /**
  * A structure this client passes through without typing its fields yet.
@@ -175,7 +177,10 @@ export type ScanSummary = Fields;
 export type SentPublication = Fields;
 export type SessionLiveness = Fields;
 export type ShownMessage = Fields;
-export type State = Fields;
+export type State = Fields & {
+  replaced_sessions?: Record<string, string>;
+  swarms?: Record<string, Swarm>;
+};
 export type StatusLine = Fields;
 export type StatusSummary = Fields;
 export type StatusRecord = Fields;
@@ -192,7 +197,17 @@ export interface TokenCounts {
 export type TrailView = Fields;
 export type Turn = Fields;
 export type UsageTotals = Fields;
-export type Swarm = Fields;
+export interface Swarm {
+  readonly [field: string]: unknown;
+  swarm_id: string;
+  workspace_id: string;
+  members: SwarmMember[];
+  started: Stamp;
+  stopped: boolean;
+  terminal?: SwarmTerminal;
+  ended?: SwarmEnd;
+  ledger?: LedgerTask[];
+}
 /** Wake (ADR 0049); capability `wake`. */
 export type WakeSetting = Fields;
 export type WakeStep = Fields;

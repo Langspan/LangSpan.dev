@@ -1,0 +1,12 @@
+
+◆ LangSpan  Resting  Connect agents to this checkout.
+Claude Code swarms: tmux is required to start a swarm; ins
+tall it with: brew install tmux
+
+[1mChoose agents[0m  ·  1 of 3
+› [1m○ Claude Code[0m    Not detected
+  ○ Codex          Not detected
+  ○ Cursor         Not detected
+  ○ Antigravity    Not detected
+
+↑↓ move · space select · enter review · esc exit · q quit

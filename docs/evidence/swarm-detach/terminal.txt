@@ -1,0 +1,56 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+────────────
+ Nextest run ID fe20c96a-69e9-4301-a9a3-3b266eeacc82 with nextest profile: default
+    Starting 4 tests across 1 binary (9 tests skipped)
+        PASS [   2.318s] (1/4) langspan::swarm_launch return_without_a_recorded_location_explains_recovery
+        PASS [   2.635s] (2/4) langspan::swarm_launch return_to_owner_selects_only_the_recorded_window_or_prints_its_destination
+        PASS [   2.704s] (3/4) langspan::swarm_launch private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
+        PASS [   5.596s] (4/4) langspan::swarm_launch unreadable_and_timed_out_probes_keep_claim_until_confirmed_loss
+────────────
+     Summary [   5.597s] 4 tests run: 4 passed, 9 skipped
+        PASS [   2.318s] (1/4) langspan::swarm_launch return_without_a_recorded_location_explains_recovery
+  stdout ───
+
+    running 1 test
+    test return_without_a_recorded_location_explains_recovery ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 2.31s
+
+
+        PASS [   2.635s] (2/4) langspan::swarm_launch return_to_owner_selects_only_the_recorded_window_or_prints_its_destination
+  stdout ───
+
+    running 1 test
+    session-options: 4744 bytes, diff -u exit 0, empty diff
+    server-options: 2308 bytes, diff -u exit 0, empty diff
+    window-options: 3827 bytes, diff -u exit 0, empty diff
+    bindings: 41129 bytes, diff -u exit 0, empty diff
+    configuration: 53 bytes, diff -u exit 0, empty diff
+    selected @1 in owner session $0; session/server/window options, bindings, config byte-identical
+    test return_to_owner_selects_only_the_recorded_window_or_prints_its_destination ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 2.63s
+
+
+        PASS [   2.704s] (3/4) langspan::swarm_launch private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
+  stdout ───
+
+    running 1 test
+    pane_id pane_pid pane_dead before and after restart/return:
+    %0 13638 0
+    %1 13713 0
+    %2 13770 0
+
+    returned to langspan-s7218c9e0 after detach and daemon restart; panes [("%1", 13713), ("%2", 13770)], heartbeat 13713, claim t1 retained
+    test private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 2.70s
+
+
+        PASS [   5.596s] (4/4) langspan::swarm_launch unreadable_and_timed_out_probes_keep_claim_until_confirmed_loss
+  stdout ───
+
+    running 1 test
+    test unreadable_and_timed_out_probes_keep_claim_until_confirmed_loss ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 5.59s

@@ -163,6 +163,7 @@ pub(crate) fn base_fails_all(
 pub(super) fn excused(
     state_dir: &Path,
     root: &Path,
+    target: &super::Target,
     merged: &crate::integrate::Merged,
     check: &super::Check,
     failures: &Option<PathBuf>,
@@ -178,6 +179,7 @@ pub(super) fn excused(
     use std::io::{Seek, SeekFrom, Write};
     // Added after the landing's own output: the base's run shares this
     // offset.
+    let quarantine_report = log.with_extension("quarantine");
     let log = crate::fs::local::private_file(log, true)?;
     let mut sink = &log;
     sink.seek(SeekFrom::End(0))?;
@@ -187,34 +189,45 @@ pub(super) fn excused(
     let (listed, rest): (BTreeSet<String>, BTreeSet<String>) = names
         .into_iter()
         .partition(|name| quarantine.excused.contains_key(name));
-    let limit = Duration::from_secs(check.timeout_s);
-    if !rest.is_empty() && !base_fails_all(state_dir, root, base, &check.argv, limit, &log, &rest)?
-    {
-        return Ok(None);
+    if !listed.is_empty() {
+        let notes: Vec<_> = listed
+            .iter()
+            .filter_map(|name| {
+                let entry = quarantine.excused.get(name)?;
+                let name = crate::text::redact::redact(name);
+                Some(format!(
+                    "{name} (issue #{}, quarantined until {})",
+                    entry.issue, entry.expires
+                ))
+            })
+            .collect();
+        for note in &notes {
+            writeln!(sink, "  {note}")?;
+        }
+        crate::fs::local::replace_file(&quarantine_report, &serde_json::to_vec(&notes)?, true)?;
     }
+    let limit = Duration::from_secs(check.timeout_s);
     if !rest.is_empty() {
+        match super::full_result::diagnose(state_dir, root, target, base, &log) {
+            Ok(true) => return Ok(None),
+            Ok(false) => {}
+            Err(error) => {
+                writeln!(
+                    sink,
+                    "langspan: cannot compare the base's full check: {error}"
+                )?;
+                return Ok(None);
+            }
+        }
+        if !base_fails_all(state_dir, root, base, &check.argv, limit, &log, &rest)? {
+            return Ok(None);
+        }
         writeln!(
             sink,
             "\nlangspan: the base, {base}, fails each of these too, so this landing adds no failure:"
         )?;
         for name in &rest {
             writeln!(sink, "  {name}")?;
-        }
-    }
-    if !listed.is_empty() {
-        writeln!(
-            sink,
-            "\nlangspan: these failed and are quarantined, so they do not refuse the landing; each still needs its fix:"
-        )?;
-        for (name, entry) in listed
-            .iter()
-            .filter_map(|name| Some((name, quarantine.excused.get(name)?)))
-        {
-            writeln!(
-                sink,
-                "  {name} (issue #{}, quarantined until {})",
-                entry.issue, entry.expires
-            )?;
         }
     }
     writeln!(sink, "langspan: the landing lands.")?;

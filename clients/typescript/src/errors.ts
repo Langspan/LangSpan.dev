@@ -138,6 +138,7 @@ export const ERROR_CODES = [
   "session_ended",
   "session_live",
   "session_not_found",
+  "session_replaced",
   "snapshot_mismatch",
   "stale_lease",
   "stale_liveness_observation",

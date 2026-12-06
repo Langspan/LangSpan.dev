@@ -15,6 +15,7 @@ mod report_worker;
 mod repository;
 mod request_id;
 mod scan_worker;
+mod seen;
 mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
@@ -426,17 +427,6 @@ mod unix {
         }));
     }
 
-    /// `LANGSPAN_TEST_COMPACT_PAUSE_MS`, at most 10 s: how long a compaction
-    /// holds its transaction open before committing, so that a test can
-    /// kill the daemon mid-compaction. Unset in normal use.
-    fn compaction_pause() -> Option<Duration> {
-        std::env::var("LANGSPAN_TEST_COMPACT_PAUSE_MS")
-            .ok()?
-            .parse::<u64>()
-            .ok()
-            .map(|ms| Duration::from_millis(ms.min(10_000)))
-    }
-
     /// For tests only, in a debug build: the state owner panics on the
     /// request whose ID `LANGSPAN_TEST_PANIC_ON_REQUEST` names, so a test can
     /// see what a panic in a coordinator thread does (issue #329). A release
@@ -527,10 +517,14 @@ mod unix {
         }
         let mut store = Store::open(&directory.join("state.sqlite3"))
             .map_err(|e| format!("open coordination store: {e}"))?;
-        store.set_compaction_pause(compaction_pause());
         let retention_days = config.retention_days;
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
+        let (promotion_tick, ticks) = tokio::sync::watch::channel(());
+        tokio::spawn(crate::landing::follow::monitor_deadlines(
+            directory.clone(),
+            ticks,
+        ));
         let check_runs = auto_check::Runs::default();
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
@@ -765,6 +759,7 @@ mod unix {
                     }
                     if Instant::now() >= next_liveness {
                         observe_processes(&mut store, &mut previous_session, now);
+                        let _ = promotion_tick.send(());
                         wakes.tick(store.state());
                         for notice in handoffs.due(store.state(), Instant::now(), handoff_after) {
                             raise(notice);
@@ -1254,7 +1249,7 @@ mod unix {
         let mut response = answer(store, graph, state_dir, request, inputs);
         // Refused or retried, the request still shows the session's hook ran.
         if let Some(session_id) = acting {
-            record_seen(store, session_id);
+            super::seen::record(store, session_id, &response.outcome, now_ms());
         }
         if !reads_blind {
             for coverage in coverages(&mut response.outcome) {
@@ -1263,32 +1258,6 @@ mod unix {
             }
         }
         response
-    }
-
-    /// After a request a session made at work, note that its hook ran: at
-    /// most once per `SESSION_SEEN_INTERVAL_MS`, so a burst writes one event.
-    /// A failure is logged; the request's own answer stands (roadmap J12).
-    fn record_seen(store: &mut Store, session_id: String) {
-        let now = now_ms();
-        if !langspan_core::session_seen_due(store.state(), &session_id, now) {
-            return;
-        }
-        let id = super::internal_request_id("seen", store.state().generation(), now);
-        let command = Command::SessionSeen { session_id };
-        let failure = match store.execute(&id, &command, &command, now) {
-            Ok(Execution {
-                outcome: Outcome::Error { code, message },
-                ..
-            }) => Some(format!("{code}: {message}")),
-            Ok(_) => None,
-            Err(error) => Some(error.to_string()),
-        };
-        if let Some(detail) = failure {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"session_seen_failed","detail":detail})
-            );
-        }
     }
 
     /// Whether the client asked for `GraphCoverage::blind_in_scope`. Earlier

@@ -14,6 +14,26 @@ pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8,
     if front_door {
         let home = UserHome::new(home_option.map(PathBuf::from))?;
         let state = std::path::absolute(home.state_dir(None))?;
+        if cfg!(unix)
+            && let Ok(workspace) = crate::cli::swarm_workspace(&state)
+            && let Ok(swarm) = crate::swarm::current_swarm(&state, &workspace.workspace_id)
+        {
+            let label = format!("Return to swarm {}", swarm.swarm_id);
+            match inline::choice("This workspace", &[&label, "Open LangSpan"])? {
+                Some(0) => {
+                    if let Some(command) = crate::swarm::return_to_swarm(
+                        &state,
+                        &workspace.workspace_id,
+                        Some(&swarm.swarm_id),
+                    )? {
+                        println!("{command}");
+                    }
+                    return Ok(0);
+                }
+                None => return Ok(0),
+                _ => {}
+            }
+        }
         let plugin = ClaudeSetup::inspect(&home).is_ok_and(|claude| claude.plugin);
         let set_up = Vendor::ALL
             .into_iter()
@@ -41,11 +61,12 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
     // The mark opens every run with room for it, drawn a row at a time only
     // the first time on this computer; a short terminal gets one line.
     if !brand::room_for_mark() {
-        brand::mark_line("Connect your coding agents to this checkout.");
+        brand::mark_line("Connect agents to this checkout.");
     } else {
         brand::intro(!state.exists())?;
         println!("Connect your coding agents to see who is working in this checkout.");
     }
+    super::swarm_requirement(&state);
     if let Some(result) = resume(&home, &state, root, &reports)? {
         return Ok(result);
     }
