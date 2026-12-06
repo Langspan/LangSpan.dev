@@ -783,6 +783,22 @@ class Namespaces(unittest.TestCase):
                     self.assertIn(f"module {reader.split('/')[0]} now depends on {node}, a new ", failures[0])
                     self.ws.write(path, "")
 
+    def test_hook_calls_a_capability_operation_without_access_to_its_internals(self):
+        self.namespaces("namespace\ta\t-", "namespace\tb\t-", "namespace\thook\tapplication",
+                        "namespace\townership\tapplication", "role\townership::worktree\tfeature",
+                        "allow\thook\townership")
+        self.ws.write("src/ownership.rs", "mod worktree;\nmod commit;\n")
+        self.ws.write("src/ownership/worktree.rs", "")
+        self.ws.write("src/ownership/commit.rs", "")
+        self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
+        self.ws.write("tests/commit.rs", "use langspan::commit;\n")
+        self.ws.write("src/hook.rs", "use crate::ownership::worktree::guard_commit;\n")
+        self.assertEqual(self.failures(), [])
+        for path in ("commit", "ownership::commit"):
+            with self.subTest(path=path):
+                self.ws.write("src/hook.rs", f"use crate::{path}::guard_hook;\n")
+                self.assertIn("use ownership::worktree", "\n".join(self.failures()))
+
     def test_hook_adapters_keep_their_own_dependency_edges(self):
         self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
                         "role\thook::x\tadapter", "role\thook::y\tadapter")

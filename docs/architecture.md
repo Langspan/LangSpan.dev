@@ -101,6 +101,13 @@ can reach and renders the notice. It calls `ownership::rewrite_hold` to
 identify live writers in reach and record whether this hold was shown.
 Commit handling and host hooks stay outside the formatter's dependencies.
 
+The shared hook calls `ownership::worktree` to locate edits, record writes,
+check commit and formatter holds, and find work left for adoption. Ownership
+reads the journal and compares lines. The hook calls `briefing::context` to
+confirm recent changes, collect trail facts and render what changed while a
+session was away. The hook interprets the host event and delivers the reply.
+Its dependencies on both capabilities go through these operations.
+
 `text::source_tokens` classifies paths and splits source bytes into per-line or
 flat tokens for ownership and the graph index using only the standard library.
 `text::signature::arity` takes a language and signature and returns optional

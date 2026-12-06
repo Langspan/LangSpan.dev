@@ -75,6 +75,7 @@ namespace	formatter	application
 namespace	adopt	application
 namespace	ownership	application
 role	ownership::rewrite_hold	feature
+role	ownership::worktree	feature
 namespace	integrate	application
 namespace	landing	application
 namespace	rewrite	application
@@ -82,6 +83,7 @@ namespace	auto_check	application
 namespace	test_output	application
 namespace	definitions	application
 namespace	briefing	application
+role	briefing::context	feature
 namespace	today	application
 namespace	briefing_stats	application
 namespace	count	application
@@ -110,6 +112,8 @@ namespace	refactor	application
 namespace	dispatch	application
 namespace	swarm	application
 allow	ownership	journal
+allow	ownership	lines
+allow	ownership	formatter
 allow	adopt	ownership
 allow	briefing	ownership
 allow	formatter	ownership
@@ -138,6 +142,8 @@ allow	swarm	hook_workspace
 allow	between_steps	hook_workspace
 allow	between_steps	briefing
 allow	hook	hook_workspace
+allow	hook	ownership
+allow	hook	briefing
 allow	hook	spool
 allow	hook	wait
 allow	hook	usage

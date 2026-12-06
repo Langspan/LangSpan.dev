@@ -586,6 +586,12 @@ class Workspace:
         la, lb = self.layer(na), self.layer(nb)
         if component[a] == component[b]:
             return "cycle"
+        if a == "hook" and nb in {"adopt", "commit", "formatter", "journal", "lines", "ownership"} and b != "ownership::worktree":
+            return "ownership boundary (use ownership::worktree)"
+        if a == "hook" and nb in {"briefing", "recent", "since", "trail"} and b != "briefing::context":
+            return "briefing boundary (use briefing::context)"
+        if na == "ownership" and nb in {"formatter", "lines"} and a != "ownership::worktree":
+            return "ownership boundary (use ownership::worktree)"
         if a == "formatter" and nb == "ownership" and b != "ownership::rewrite_hold":
             return "ownership boundary (request the hold through ownership::rewrite_hold)"
         if na == "hook" and self.roles.get(a) == "adapter" and b not in {
