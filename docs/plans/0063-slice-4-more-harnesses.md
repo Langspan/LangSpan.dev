@@ -19,14 +19,14 @@ The flags below come from `--help` on this machine on 4 December 2026: `codex-cl
 - The Cursor and Antigravity editors: they keep joining through their existing hooks as sessions started by hand (item 3).
 - Hermes: it has no swarm-capable terminal interface in the ADR's list.
 
-**Boundary decision.** Each host is its own pull request series and its own `SWARM_HOSTS` entry. A host that fails its evidence ships nothing user-visible; the shared core change (section 2.1) ships with the first host that passes.
+**Boundary decision.** Each host is its own pull request series and its own `SWARM_HOSTS` entry. Offer each host only after its join contract is settled (section 2.1) and its acceptance evidence passes.
 
 ## 1. Each requirement mapped to modules
 
 | Requirement | Pure core (`langspan-core`) | Adapter or application | Interface |
 | --- | --- | --- | --- |
 | A host is offered | `SWARM_HOSTS` in `crates/langspan-core/src/swarm.rs` gains `CODEX_HOST`, `CURSOR_HOST`, `ANTIGRAVITY_HOST` one at a time | `src/swarm.rs` host table | the start screen's picker and `--lead`/`--with` |
-| Join without a caller-chosen session ID | `SwarmReservation.session_id: Option<String>`; `reserve` requires it only for hosts with `binds: Reserved`; join binds through the slice 3 pane rule | `src/hook/swarm.rs::attach` | – |
+| Reserve and join a pane | `SwarmReservation.session_id` is required. Codex uses the existing rebind. Cursor and `agy` depend on separate R1 captures (section 2.1). | The launcher mints the ID. `src/hook/swarm.rs::attach` reports the observed session, member and pane. | – |
 | Each host's command line | – | new `src/swarm/hosts.rs`: one `fn argv(host, member, root, settings) -> Vec<OsString>` table, next to `src/dispatch/host.rs` and reusing its home and sign-in checks | – |
 | Each host's preflight | – | `src/swarm/hosts.rs::preflight`: installed hooks cover the workspace (`install::detect::inspect`), Codex hook trust, Cursor sign-in | start screen and `swarm start` errors |
 | Waiting detection | `WaitKind` gains nothing; a `SwarmView` member gets `wait_source: Hooks | Inferred | Unknown` | `src/hook/swarm.rs::change` gains host rows; `src/swarm.rs` pane watcher infers | the lane shows "may be asking you" for inferred waits |
@@ -34,7 +34,7 @@ The flags below come from `--help` on this machine on 4 December 2026: `codex-cl
 | Reaching LangSpan from a sandboxed shell | – | Codex: a `-c` override that allows only the coordinator's socket directory (section 2.4) | – |
 
 **Single owners kept:**
-- Session IDs stay `{source}.{host_session}`, built by each adapter as today (`src/hook/codex.rs` from `session_id`, `src/hook/cursor.rs` from `conversation_id`, `src/hook/antigravity.rs` from `conversationId`).
+- Each adapter owns the ID it reports. Codex uses `session_id`, Cursor uses `conversation_id`, and `src/hook/antigravity.rs::scoped_session` scopes `conversationId` to the workspace.
 - The installed hooks do admission. The swarm never adds admission hooks, for any host.
 - The fixed host command lines live in one table. `src/dispatch/host.rs` keeps headless command lines for `dispatch`; the swarm table holds interactive ones. They share `check_config_dir`, `cursor_home` and `cursor_signed_in` through a pure move into `src/hosts/` when the swarm table is their second user.
 
@@ -42,22 +42,18 @@ The flags below come from `--help` on this machine on 4 December 2026: `codex-cl
 
 ### 2.1 Registering a pane whose session ID LangSpan can't choose
 
-Claude Code takes `--session-id UUID`, so slice 2 reserves `claude-code.<uuid>` before the pane opens. None of the other three can be told its ID:
+**Default (option 2).** LangSpan mints the session ID at launch and reserves the member with that ID. The existing rebind stays. For Codex the launcher reserves `codex.<uuid>` and waits for the coordinator to acknowledge the member, pane and PID before releasing the pane. Codex has no new-session ID flag. Its `SessionStart` reports Codex's actual ID, and the core can rebind the started member in the recorded pane. The interactive capture still has to verify that sequence. See [the first additional host plan, sections 3–5](1152-first-additional-host.md#5-risks) and the [Codex exec fixture](../../fixtures/codex-2026-11-26/README.md).
 
-| Host | Can LangSpan choose the ID? | First hook that names the session | Source |
-| --- | --- | --- | --- |
-| Codex 0.172.0 | No. `codex resume [SESSION_ID]` only resumes; there is no option for a new session's ID. IDs are UUIDv7 (`fixtures/codex-0.171.0/session-start.json`). | `SessionStart` with `source: "startup"` in `codex exec` (`fixtures/codex-2026-11-26`). In the interactive interface: to capture. | `codex --help`, `codex resume --help` |
-| `cursor-agent` 2026.12.01 | Partly. `cursor-agent create-chat` prints a new chat ID, and `--resume [chatId]` opens it. | `sessionStart` with `conversation_id` in `-p` runs (`fixtures/cursor-cli-2026.12.01-2cce722`). Whether `--resume` of a new chat sends `sessionStart`: to capture. | `cursor-agent --help`, `cursor-agent create-chat --help` |
-| `agy` 1.5.14 | No. `--conversation ID` only resumes. | `SessionStart`, whose captured payload already carries `lastUserInput`: it fired with the first prompt. "A resumed conversation sends no SessionStart; its first prompt registers it" (`antigravity::VERIFIED`). | `agy --help`, `fixtures/antigravity-1.5.14` |
+Cursor and `agy` qualify for option 2 separately. For each, retain a launch that accepts the supplied ID and the first hook payload in which LangSpan sees that same ID. While the evidence is inconclusive, the host's join contract stays open and its join is not implemented.
 
-**Decision: bind at join, for all three.** The launcher reserves the member with `session_id: None` and the pane environment `LANGSPAN_SWARM=<id>`, `LANGSPAN_SWARM_MEMBER=<name>` (slice 3). The member's first hook that carries a session calls `attach`, which sends `SwarmAttach{swarm_id, session_id, member, pane_id}`. The core binds the reservation to that session when the member is unbound, the host prefix matches the reservation's host, and the pane matches when it is known. It records `SwarmMemberJoined` with the bound ID.
+- **Cursor: open.** The installed `/opt/homebrew/Caskroom/cursor-cli/2026.12.04-3564be9/dist-package/index.js` contains the undocumented `--new-session-id <uuid>` flag. The [2026.12.01-2cce722 CLI fixture](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md) shows `sessionStart` with a `conversation_id` from a print-mode run. Before relying on the flag, R1 must show that the fixture build or the current build accepts the UUID and returns it in the first hook payload.
+- **agy: open pending capture.** The 1.5.14 CLI and the installed `/opt/homebrew/Caskroom/antigravity-cli/1.5.25,4542227695927296/antigravity` indicate that `--conversation <id>` resumes an existing conversation. An unknown ID is not reserved. R1 must confirm that behavior and show a fresh pane's first hook carrying agy's own `conversationId` and no supplied ID. The [1.5.14 fixture](../../fixtures/antigravity-1.5.14/README.md) records a new conversation's `SessionStart` and a resumed conversation's first `PreInvocation`. The [adapter](../../src/hook/antigravity.rs) scopes the observed conversation to its workspace.
 
-Two alternatives were rejected:
-- `cursor-agent create-chat` before the pane opens would let Cursor use slice 2's reservation path. It adds a network call before every Cursor pane and depends on `--resume` sending `sessionStart`, which no capture shows. Keep it as an option if the capture shows binding at join failing for Cursor.
-- Matching the session by the process tree (`#{pane_pid}` and the hook's parent process) is not portable, and hosts run hooks through shells.
+**Conditional exception for agy only.** If R1 demonstrates that agy cannot carry the launch ID to its hook, the owner approves binding on the first hook only when LangSpan can match it uniquely to the reserved pane. If two reservations could match, both stay unbound. Record the exception in ADR 0063 on its own docs branch and land it before implementing the agy join.
 
-**What `attach` needs that today's code lacks.**
-- `src/hook/swarm.rs::attach` filters on `SWARM_HOSTS` and on `starting`. For `agy`, a resumed conversation's first event is `PreInvocation`, not `SessionStart`. `attach` must also run on the first prompt event of a session that is not yet a member: `PreInvocation` for `agy`, `UserPromptSubmit` for Codex, `beforeSubmitPrompt` for Cursor. One extra local call is made per prompt while `LANGSPAN_SWARM` is set and the session is unbound; the hook caches "bound" in the existing per-session hook state so later prompts make none.
+**What the hook must report.**
+- Codex attaches on `SessionStart`. For Cursor and agy, use the first event established by R1 and the host's settled join contract. Where that event is a prompt, cache a successful attach in the existing per-session hook state so later prompts make no extra call.
+
 - The hook must see `LANGSPAN_SWARM`, `LANGSPAN_SWARM_MEMBER` and `TMUX_PANE`. Each host runs hooks as child processes, but none documents what environment they get. Capture it per host (section 4). If a host strips these variables from its hooks, the hook can't tell a swarm pane from any other terminal, and that host is not offered until it passes them through. Guessing the member from the working directory would bind a hand-started session in the same checkout.
 
 **Before the first turn.** ADR item 5 says each session is registered before its first turn, and item 6's brief is in its context before it acts.
@@ -65,9 +61,9 @@ Two alternatives were rejected:
 | Host | Registered | Brief in context |
 | --- | --- | --- |
 | Claude Code | at launch (slice 2) | at launch |
-| Codex | at its `SessionStart`: launch or the first prompt, as the capture shows | the same event, through `additionalContext` |
-| `cursor-agent` | at `sessionStart` | the same event, through `additional_context` (`cursor::translate`) |
-| `agy` | at the first prompt (`SessionStart` or `PreInvocation`) | the same event, through `injectSteps` |
+| Codex | at interactive `SessionStart` after pane acknowledgement (timing to capture) | the same event, through `additionalContext` |
+| `cursor-agent` | open pending R1 | `additional_context` if the join succeeds (`cursor::translate`) |
+| `agy` | open pending R1 and, for the exception, ADR 0063 | `injectSteps` if the join succeeds |
 
 A host that registers at its first prompt still receives the brief before the model acts, so item 6 holds. The control pane's not-joined flag (`JOIN_WAIT_MS`, 20 s) would fire for every such idle member, so it is computed per host: `joins: AtLaunch | AtFirstPrompt`. An `AtFirstPrompt` member that has not joined shows "Starts when it gets its first message", not a waiting flag.
 
@@ -139,20 +135,19 @@ Members commit with `langspan commit --mine`, as hand-started sessions do. A Cod
 
 ### 2.8 Protocol and schema
 
-- `SwarmReservation.session_id` becomes optional, `#[serde(default)]`. Events slice 2 and slice 3 wrote replay unchanged.
-- `reserve` keeps the `host.` prefix rule for reservations that name an ID.
-- `swarms` capability unchanged in name; vectors for an unbound reservation and a bind at join.
-- A per-host table, not new commands: no new `Command`, so the frozen decision check has nothing new to admit beyond changed goldens for `SwarmStart` with an unbound member, which need the owner's decision recorded on the pull request.
+- `SwarmReservation.session_id` stays required. `reserve` checks its host prefix.
+- Codex uses the existing `SwarmAttach`, join and rebind events, and `swarms` capability. The default path needs no reservation schema or command change. Existing events and vectors replay as before.
+- Any agy protocol changes depend on section 2.1's capture and the separate ADR decision.
 
 ## 3. Pull requests, WIP limits and parallelism
 
-Slice 3's Q2 and Q3 (end states and rebinding) must merge before R2. Each host's series is independent of the others once R2 merges.
+Slice 3's Q2 and Q3 (end states and rebinding) precede R2. Codex can proceed independently of the Cursor and agy captures.
 
 | PR | Contents | Hot component | Depends on | Runs in parallel with |
 | --- | --- | --- | --- | --- |
 | R1 captures | `scripts/capture-swarm-host.sh HOST` (owner runs it): opens the host in a private `tmux` pane with the swarm variables, records every hook payload and the hook's environment names (not values), then the pane's screen at a permission prompt (`capture-pane -p`, kept only in the capture, reviewed before commit); fixtures `fixtures/codex-0.172.0-swarm/`, `fixtures/cursor-cli-2026.12.01-swarm/`, `fixtures/antigravity-1.5.14-swarm/` with READMEs | none | – | R2 |
-| R2 core bind | optional `session_id`, bind at join, `joins` per host, `wait_source`, vectors, goldens, properties | protocol | slice 3 Q2, Q3 | R1 |
-| R3 hook attach | `attach` on first prompt events, the "bound" cache, host rows in `change`, tests replaying R1's payloads | hook | R1 for the host, R2 | R4 |
+| R2 core bind | Launch-minted ID and existing rebind for Codex, `joins` per host, `wait_source`, replay and refusal tests | protocol | slice 3 Q2, Q3. Cursor and agy joins each need a conclusive R1 capture. The agy exception also needs the landed ADR 0063 change. | R1 for work independent of its captures |
+| R3 hook attach | `attach` on the host's verified event, cache successful prompt attach, host rows in `change`, tests replaying R1's payloads | hook | R1 for the host, its R2 join contract | R4 |
 | R4 host table | `src/swarm/hosts.rs` (argv, first prompt, preflight, Codex trust and socket allowance), the pure move of shared home checks into `src/hosts/` | none | R2 | R3 |
 | R5 inferred waits | pane watcher inference, `src/cli/live` label "may be asking you" | cli | R4 | – |
 | R6 Codex offered | `CODEX_HOST` in `SWARM_HOSTS`, evidence under `docs/evidence/swarm-codex/`, `IMPLEMENTATION_STATUS.md` row | protocol | R3, R4, R5, Codex evidence | R7, R8 |
@@ -161,7 +156,7 @@ Slice 3's Q2 and Q3 (end states and rebinding) must merge before R2. Each host's
 | R9 docs | threat-model rows: the per-host flags never passed, the Codex socket allowance, the fixed first prompt; usage page per host | none | R6 | – |
 
 Waves:
-1. R1, R2.
+1. R1 and the independent parts of R2. Each host follows the dependencies in the table.
 2. R3, R4.
 3. R5.
 4. R6, R7, R8, each when its host passes.
@@ -173,13 +168,16 @@ Waves:
 - The hook events from launch through the first prompt, a permission prompt answered, an idle prompt, and the pane closed. Record whether `SessionStart` fires before the first prompt in the interactive interface.
 - The names of environment variables each hook process sees; the test asserts `LANGSPAN_SWARM`, `LANGSPAN_SWARM_MEMBER` and `TMUX_PANE` are present.
 - Codex: whether a permission hook event exists in 0.172.0, and where hook trust is persisted.
-- `cursor-agent`: whether `stop` fires in the interactive interface; whether `--resume` of a new chat sends `sessionStart`.
-- `agy`: whether `--settings` can add a hook; what `SessionStart` and `PreInvocation` carry on a first prompt given with `-i`.
+- `cursor-agent`: record the build, the UUID accepted by `--new-session-id` and the first hook's `conversation_id` for comparison. Check whether `stop` fires in the interactive interface.
+- `agy`: check `--conversation` with an unknown ID and record the first hook of a fresh pane for the ID comparison in section 2.1. Check whether `--settings` can add a hook and what `SessionStart` and `PreInvocation` carry with `-i`.
 
-**R2, core:** reserve an unbound Codex member; the first `SwarmAttach` from `codex.<uuid>` binds it; a second session in the same pane is refused unless slice 3's rebind rule applies; a `cursor.` session can't bind a Codex member; a bound member can't be bound again by a session from another pane. Property: no session is bound to two members, and no member to two live sessions. Replay equals decision.
+**R2, core.**
+- Reserve a Codex member with a minted `codex.<uuid>`. Check that the reservation requires an ID with the right prefix. After the pane is acknowledged, its Codex `SessionStart` with a different ID uses the existing rebind. Refuse the replaced session, a different host or pane, and a session in another workspace. No session belongs to two members and no member has two live sessions. Replay equals decision.
+- Cursor and agy each need the R1 evidence in section 2.1 before their join tests can assert option 2.
+- **Conditional agy exception tests, after ADR 0063 lands.** (1) Give the first hook one matching pane reservation and assert that it binds. (2) Give it two reservations that could match and assert that both stay unbound.
 
 **R3, hook:** replay each host's captured payloads through the binary against a real daemon in a temporary repository, with the swarm variables set:
-- The first event that names the session binds it, and that reply carries the brief in the host's own field (`additionalContext` for Codex, `additional_context` for Cursor, `injectSteps` for `agy`).
+- For each settled join contract, the verified event reports the host's session and pane. A successful join returns the brief in the host's own field (`additionalContext` for Codex, `additional_context` for Cursor, `injectSteps` for `agy`).
 - A second prompt makes no attach call (count the requests).
 - Without `LANGSPAN_SWARM`, no swarm call is made.
 - The waiting rows from the capture set and clear the state.
@@ -208,8 +206,8 @@ Waves:
 
 ## 6. Decided in this plan
 
-- Every non-Claude host binds at join through the slice 3 member variable and pane; `cursor-agent create-chat` is kept as a fallback only.
-- `attach` runs on the first prompt event too, for hosts that send no `SessionStart` before it.
+- Codex uses a launch-minted reservation and the existing rebind. Cursor and agy remain open until their own captures settle the ID question. The conditional agy exception requires a separate landed ADR change (section 2.1).
+- Codex attaches on `SessionStart`. A host that first reports its session at the prompt needs that event verified before implementing its join.
 - No swarm passes a bypass, trust, worktree or hook-trust flag in "Your settings"; slice 5 owns bypass.
 - Waits a host doesn't report are inferred only from an open admitted tool call plus pane silence, and labeled as inferred.
 - Each host is offered in its own pull request after its own evidence.
