@@ -722,6 +722,18 @@ class Namespaces(unittest.TestCase):
         self.ws.record("src/b/x.rs")
         self.assertEqual(self.ws.baseline("src/b/x.rs"), "edge\tb::y\n")
 
+    def test_ownership_reads_the_journal_and_the_journal_cannot_call_commit(self):
+        with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
+            self.ws.write(ratchets.NAMESPACES, policy.read())
+        self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
+        self.ws.write("src/ownership.rs", "use crate::{journal::entries_for, reformat::authors};\n")
+        self.ws.write("src/journal.rs", "")
+        self.ws.write("src/reformat.rs", "")
+        self.assertEqual(ratchets.Workspace(self.ws.root).debt(), {})
+        self.ws.write("src/journal.rs", "use crate::commit::is_own;\n")
+        debt = ratchets.Workspace(self.ws.root).debt()
+        self.assertEqual(debt["journal"], {"ownership": "cycle"})
+
     def test_hook_adapters_keep_their_own_dependency_edges(self):
         self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
                         "role\thook::x\tadapter", "role\thook::y\tadapter")

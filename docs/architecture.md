@@ -86,6 +86,13 @@ its old path as a re-export in the compatibility block at the end of
 | | `mcp` | the MCP adapter |
 | | `cli` | the CLI, `demo`, `skill` |
 
+`ownership` identifies overwritten lines and assigns credit for overlapping
+shell reformats. It reads writes from `journal` and asks `reformat` to
+attribute a change. The journal owns stored entries and file versions.
+`lines` locates edits and `reformat` compares tokens. Both work from inputs
+supplied by their callers. They and the journal use line comparisons and keys
+from `regions`. Session and subagent identity belongs to `ids`.
+
 `text::source_tokens` classifies paths and splits source bytes into per-line or
 flat tokens for ownership and the graph index using only the standard library.
 `text::signature::arity` takes a language and signature and returns optional
