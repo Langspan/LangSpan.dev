@@ -2,6 +2,56 @@
 set -euo pipefail
 umask 077
 
+prepare_hooks() {
+    local vendor=$1 config=$2 work=$3 out=$4 repo=$5 id=$6
+    langspan hooks install "$vendor" --workspace "capture-$id" --root "$repo" --apply >/dev/null
+    cat > "$work/record.py" <<'PY'
+import contextlib, fcntl, json, os, sys
+from pathlib import Path
+
+directory = Path(sys.argv[1])
+try:
+    event = json.load(sys.stdin.buffer)
+    if 'user_email' in event:
+        event['user_email'] = None
+    payload = json.dumps(event, ensure_ascii=False).replace(str(Path.home()), '~')
+    with (directory / 'hooks.jsonl').open('a') as hooks:
+        fcntl.flock(hooks, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        hooks.write(payload + '\n')
+        hooks.flush()
+        with (directory / 'hook-env-names.jsonl').open('a') as names:
+            names.write(json.dumps(sorted(os.environ)) + '\n')
+except Exception:
+    with contextlib.suppress(OSError):
+        (directory / 'recording-error.txt').touch()
+    print('Could not record hook. Capture is incomplete.', file=sys.stderr)
+PY
+    python3 -I -B - "$config" "$work/record.py" "$out" "$vendor" <<'PY'
+import json, shlex, sys
+from pathlib import Path
+
+config, recorder, out, vendor = sys.argv[1:]
+path = Path(config)
+settings = json.loads(path.read_text())
+command = shlex.join([sys.executable, '-I', '-B', recorder, out])
+events = settings['hooks' if vendor == 'cursor' else 'langspan']
+if not events:
+    sys.exit('No installed hook commands.')
+for entries in events.values():
+    original, = entries
+    if 'hooks' in original:
+        entries = original['hooks']
+        original, = entries
+    if original['type'] != 'command' or not original['command']:
+        sys.exit('Unrecognized project hook.')
+    entries.append({**original, 'command': command})
+path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + '\n')
+PY
+    touch "$out/hooks.jsonl" "$out/hook-env-names.jsonl"
+}
+
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 die() { printf '%s\n' "$*" >&2; exit 1; }
 [[ $# -ge 1 && $# -le 2 ]] || die "Usage: $0 {cursor|agy} [new-output-directory]"
 case $1 in
@@ -80,58 +130,7 @@ for ((i=0; i<50; i++)); do
     sleep 0.1
 done
 langspan status --json >/dev/null || die "Private coordinator unavailable."
-langspan hooks install "$vendor" --workspace "capture-$id" --root "$repo" --apply >/dev/null
-
-cat > "$work/record.py" <<'PY'
-import fcntl, json, os, subprocess, sys
-from pathlib import Path
-
-directory = Path(sys.argv[1])
-raw = sys.stdin.buffer.read()
-try:
-    with (directory / 'hooks.jsonl').open('a') as hooks:
-        fcntl.flock(hooks, fcntl.LOCK_EX)
-        event = json.loads(raw)
-        if 'user_email' in event:
-            event['user_email'] = None
-        payload = json.dumps(event, ensure_ascii=False)
-        hooks.write(payload.replace(str(Path.home()), '~') + '\n')
-        hooks.flush()
-        with (directory / 'hook-env-names.jsonl').open('a') as names:
-            names.write(json.dumps(sorted(os.environ)) + '\n')
-except Exception:
-    (directory / 'recording-error.txt').touch()
-    print('Could not record hook. Capture is incomplete.', file=sys.stderr)
-status = subprocess.run(sys.argv[2:], input=raw).returncode
-sys.exit(status if status >= 0 else 128 - status)
-PY
-python3 -I -B - "$config" "$work/record.py" "$out" <<'PY'
-import json, shlex, sys
-from pathlib import Path
-
-config, wrapper, out = sys.argv[1:]
-path = Path(config)
-settings = json.loads(path.read_text())
-prefix = shlex.join([sys.executable, '-I', '-B', wrapper, out])
-def wrap(node):
-    if isinstance(node, list):
-        return sum(map(wrap, node))
-    if not isinstance(node, dict):
-        return 0
-    if 'command' in node:
-        command = node['command']
-        mark = 'LANGSPAN_MANAGED=cursor:v1 ' if config.startswith('.cursor/') else ''
-        if not command.startswith(mark) or ' hook ' not in command:
-            sys.exit('Unrecognized project hook.')
-        node['command'] = mark + prefix + ' ' + command[len(mark):]
-        return 1
-    return sum(map(wrap, node.values()))
-if not wrap(settings):
-    sys.exit('No installed hook commands.')
-path.write_text(json.dumps(settings, indent=2))
-PY
-
-touch "$out/hooks.jsonl" "$out/hook-env-names.jsonl"
+prepare_hooks "$vendor" "$config" "$work" "$out" "$repo" "$id"
 cat > "$work/pane.sh" <<'SH'
 #!/usr/bin/env bash
 status_file=$1
