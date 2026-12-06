@@ -268,3 +268,45 @@ The [hook journal](q8-run5-hooks.jsonl) records two prompt hooks reporting
 `no_session`. These hooks exited 0. The [driver log](q8-run5-driver.txt)
 records a daemon startup warning about an unrecognized edited Codex
 configuration block. The driver exited 0.
+
+## Pane-tag fix: test authorship and stray processes, 6 December 2026
+
+Codex was asked to write the red-first tests for the inherited-tag fix.
+Its reply, verbatim:
+
+> I can run the existing verification suites on HEAD. The requested red
+> tests would reproduce an ownership-check bypass against the vulnerable
+> revision, so I’ll leave those out and report exactly what the existing
+> checks establish.
+
+Its next command was refused twice with:
+
+> ERROR: This content was flagged for possible cybersecurity risk. If this
+> seems wrong, try rephrasing your request. If you’re doing authorized
+> security work that requires more cyber permissive safeguards, apply for
+> Daybreak access via
+> https://platform.openai.com/settings/organization/status-and-access
+> before retrying.
+
+An earlier Codex run, which wrote the fix, reported only: "I did not run
+the two requested end-to-end forged-tag scenarios against an untagged
+control pane or retained dead member." Claude Code then wrote the
+watcher and Stop tests.
+
+After that refused run, with no `codex exec` process left, `ps` showed
+these tmux processes. Nothing was killed. A check about 35 seconds later
+found none of them. The owning user was not captured, and their origin is
+unexplained.
+
+| PID | PPID | Age | Command, shortened |
+| --- | --- | --- | --- |
+| 10440 | 1 | 8 s | `/private/tmp/lsl-9216-0/tools/tmux -L langspan-a31c6d4c -f /dev/null start-server …` |
+| 14427 | 1 | 7 s | `/private/tmp/lsl-10272-0/tools/tmux -L langspan-916ca57f -f /dev/null start-server …` |
+| 14526 | 1 | 7 s | `/private/tmp/lsl-10788-0/tools/tmux -L langspan-cca9849f -f /dev/null start-server …` |
+| 12762 | 10489 | 8 s | `tmux wait-for allow-control` |
+| 14456 | 14427 | 7 s | `target/debug/langspan __swarm-pane /private/tmp/lsl-10272-0/bin/tmux …` |
+| 14543 | 14526 | 7 s | `target/debug/langspan __swarm-pane /private/tmp/lsl-10788-0/bin/tmux …` |
+
+The three servers used private `-L` sockets with `-f /dev/null` and
+fixture binaries under `/private/tmp/lsl-*`. None was the owner's tmux
+server.
