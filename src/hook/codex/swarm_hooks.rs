@@ -1,6 +1,7 @@
 use crate::{
-    hook,
-    install::{self, Vendor},
+    hook_workspace::{resolve_workspace, user_hook_root},
+    hosts::{port::Config, vendor::Vendor},
+    install,
     process::bounded,
 };
 use serde::Deserialize;
@@ -155,8 +156,8 @@ fn matches_workspace(
     };
     if let Some(r) = install::parse_project_hook(vendor, entry) {
         return runnable(&r.executable, &r.state_dir)
-            && hook::resolve_workspace(
-                &hook::Config::new(r.state_dir, r.workspace_id, r.root, vendor),
+            && resolve_workspace(
+                &Config::new(r.state_dir, r.workspace_id, r.root, vendor),
                 root.to_str(),
                 deadline,
             )
@@ -164,6 +165,6 @@ fn matches_workspace(
     }
     install::parse_user_hook(vendor, entry).is_some_and(|r| {
         runnable(&r.executable, &r.state_dir)
-            && hook::user_hook_root(vendor, root.to_str(), deadline).is_ok_and(|path| path == root)
+            && user_hook_root(vendor, root.to_str(), deadline).is_ok_and(|path| path == root)
     })
 }
