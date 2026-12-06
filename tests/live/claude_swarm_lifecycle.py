@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -23,10 +24,13 @@ def line(path, record):
 def hook(binary, evidence, args):
     body = sys.stdin.buffer.read()
     payload = json.loads(body)
+    submitted = (payload.get("hook_event_name") == "UserPromptSubmit"
+                 and not any(args[i:i + 2] == ["--mode", "between-steps"] for i in range(len(args))))
+    prompt_hash = hashlib.sha256(payload["prompt"].encode()).hexdigest() if submitted else None
     command = [binary, *args]
     result = subprocess.run(command, input=body, capture_output=True, timeout=30)
     line(evidence / "hooks.jsonl", dict(command=command, member=os.getenv("LANGSPAN_SWARM_MEMBER"),
-         pane=os.getenv("TMUX_PANE"), event=payload.get("hook_event_name"), session=payload.get("session_id"),
+         pane=os.getenv("TMUX_PANE"), submitted_prompt_sha256=prompt_hash, event=payload.get("hook_event_name"), session=payload.get("session_id"),
          stdout=result.stdout.decode(), stderr=result.stderr.decode(), rc=result.returncode))
     sys.stdout.buffer.write(result.stdout)
     sys.stderr.buffer.write(result.stderr)
@@ -89,7 +93,7 @@ def exercise(binary, evidence, root):
     local.write_text(json.dumps(options))
 
     daemon = subprocess.Popen([binary, "daemon"], cwd=work, env=env)
-    sentinel = subprocess.Popen(["sleep", "900"], env=env)
+    sentinel = subprocess.Popen(["sleep", "900"], env=env, start_new_session=True)
     line(journal, dict(daemon=daemon.pid, sentinel=sentinel.pid))
     def tm(*args, **kw):
         return run("tmux", "-L", server, *args, **kw)
@@ -120,14 +124,22 @@ def exercise(binary, evidence, root):
         events(True)
         panes()
 
-    def descendants():
-        rows = run("ps", "-axo", "pid=,ppid=,pgid=,comm=", log=False).splitlines()
-        tracked = {int(row.split()[2]) for row in panes(False).splitlines()}
-        for _ in range(len(rows)):
-            previous = len(tracked)
-            tracked.update(int(row.split()[0]) for row in rows if int(row.split()[1]) in tracked)
-            if len(tracked) == previous:
-                return tracked
+    groups = set()
+    def processes(stage, roots=()):
+        cmd = ["ps", "-axww", "-o", "pid=,ppid=,pgid=,stat=,command="]
+        rows = run(*cmd, log=False).splitlines()
+        parsed = [(tuple(map(int, row.split(None, 3)[:3])), row) for row in rows]
+        tracked = set(roots)
+        while children := {pid for (pid, parent, _), _row in parsed if parent in tracked} - tracked:
+            tracked.update(children)
+        groups.update(group for (pid, _, group), _row in parsed if pid in tracked)
+        selected = [(pid, row) for (pid, _, group), row in parsed if group in groups or pid == sentinel.pid]
+        line(journal, dict(stage=stage, command=cmd, pgids=sorted(groups), sentinel=sentinel.pid,
+                           stdout="".join(row + "\n" for _, row in selected), rc=0))
+        return {pid for pid, _ in selected}
+
+    def pane_pids():
+        return [int(row.split()[2]) for row in panes().splitlines()]
 
     try:
         wait("daemon", lambda: run(binary, "status", check=False, log=False))
@@ -147,34 +159,35 @@ def exercise(binary, evidence, root):
             capture(pane)
         worker = next(e for e in events() if e["type"] == "swarm_member_started" and e["member"] != lead["name"])
         worker_pane = worker["pane"]["pane_id"]
-        tracked = descendants()
+        processes("before pane close", pane_pids())
         capture(worker_pane)
         hook_log = evidence / "hooks.jsonl"
-        first_new_hook = len(hook_log.read_text().splitlines())
         tm("kill-pane", "-t", worker_pane)
         def exits():
             return [e for e in events() if e["type"] == "swarm_member_exited" and e["member"] == worker["member"]]
         wait("member exit", exits)
         before = panes()
-        prompt(pane, f"Run exactly: langspan swarm end --session {session} --request-id q8-end")
+        end_prompt = f"Run exactly: langspan swarm end --session {session} --request-id q8-end"
+        prompt(pane, end_prompt)
         wait("lead End", lambda: any(e["type"] == "swarm_ended" for e in events()))
         capture(pane)
         assert before == panes()
         assert len(exits()) == 1
-        prompts = [h for h in map(json.loads, hook_log.read_text().splitlines()[first_new_hook:])
-                   if h["member"] == lead["name"] and h["event"] == "UserPromptSubmit"
-                   and h["command"][-2:] != ["--mode", "between-steps"]]
+        prompts = [h for h in map(json.loads, hook_log.read_text().splitlines())
+                   if h["member"] == lead["name"] and h["pane"] == pane
+                   and "claude-code." + h["session"] == session and h["event"] == "UserPromptSubmit"
+                   and h["submitted_prompt_sha256"] == hashlib.sha256(end_prompt.encode()).hexdigest()]
         assert len(prompts) == 1 and prompts[0]["stdout"].count(worker["member"] + " left") == 1
-        tracked.update(descendants())
-        ids = ",".join(map(str, sorted(tracked | {sentinel.pid})))
-        run("ps", "-p", ids, "-o", "pid,ppid,pgid,comm")
+        before_stop = processes("before Stop", pane_pids())
+        assert sentinel.pid in before_stop and sentinel.poll() is None
         try:
             run(binary, "swarm", "stop", launch["swarm_id"])
         finally:
-            after = run("ps", "-p", ids, "-o", "pid=,ppid=,pgid=,comm=")
+            after = processes("after Stop")
             remaining = tm("list-panes", "-a", check=False)
-        assert {int(row.split()[0]) for row in after.splitlines()} == {sentinel.pid}
+        assert after == {sentinel.pid} and sentinel.poll() is None
         assert not remaining
+        assert any(e["type"] == "swarm_stopped" for e in events())
         events(True)
     finally:
         try:
@@ -187,6 +200,11 @@ def exercise(binary, evidence, root):
             finally:
                 for sock in sockets.glob("tmux-*/*"):
                     run("tmux", "-S", sock, "kill-server", check=False)
+                for group in groups:
+                    try:
+                        os.killpg(group, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                 for process in (sentinel, daemon):
                     process.terminate()
                     try:

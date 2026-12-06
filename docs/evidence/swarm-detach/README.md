@@ -125,7 +125,7 @@ python3 -IB tests/live/claude_swarm_lifecycle.py target/debug/langspan /tmp/q8-r
 | Four live | 14:50:33.335–14:50:38.980 | NATIVE | The fourth add exited 1. The lead saw `invalid_swarm: This swarm has four live members. Wait for a member to exit before adding another.` |
 | Close and next briefing | 14:50:39.029–14:50:40.014 | NATIVE | tmux closed %2. Event 77 recorded the sole exit of claude-2 (`session_ended`), then event 78 recorded pane closure. The next submitted prompt received “claude-2 left the swarm: its pane closed.” once. |
 | Lead End | 14:50:39.557–14:50:42.568 | NATIVE | Event 88 recorded End. Before and after, %0, %4, %3 and %1 had the same PIDs and all four were live. |
-| Stop | 14:50:42.618–14:50:42.712 | NATIVE, unreached | The recorder failed before invoking `langspan swarm stop s5ce37d26`. Fixture cleanup killed the private tmux server, sentinel and coordinator. The later ps found none of the recorded PIDs. Native Stop and sentinel survival remain unverified. |
+| Stop | 14:50:42.618–14:50:42.712 | not reached (harness) | The recorder failed before invoking `langspan swarm stop s5ce37d26`. Fixture cleanup killed the private tmux server, sentinel and coordinator. The later ps found none of the recorded PIDs. Native Stop and sentinel survival remain unverified. |
 
 [Terminal commands, pane output, event excerpts and cleanup ps](q8-run2-terminal.jsonl)
 · [Native hook commands and output](q8-run2-hooks.jsonl)
