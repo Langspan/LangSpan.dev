@@ -932,6 +932,34 @@ impl SwarmMember {
         Ok(())
     }
 
+    // Bound the JSON keys and punctuation, then count the present values.
+    // Small lanes keep their previous allowance of 345 bytes plus identifiers.
+    fn dashboard_bytes(&self, waiting: Option<SwarmWait>) -> usize {
+        let decimal = |n: u64| n.checked_ilog10().unwrap_or(0) as usize + 1;
+        let stamp = |at: Stamp| 24 + decimal(at.generation) + decimal(at.at_ms);
+        let pane = self.pane.as_ref().map_or(0, |p| {
+            42 + p.pane_id.len()
+                + decimal(p.pid.into())
+                + stamp(p.started)
+                + p.started_wall_ms.map_or(0, |ms| 20 + decimal(ms))
+        });
+        let fields = 72
+            + pane
+            + waiting.map_or(0, |w| 67 + stamp(w.since))
+            + self.joined.as_ref().map_or(0, |j| 41 + stamp(j.at))
+            + self.exit_reason.map_or(0, |_| 32);
+        fields.max(345)
+            + self
+                .unstarted_reason
+                .as_ref()
+                .map_or(0, |r| 24 + 6 * r.len())
+            + self.requested.map_or(0, |at| 14 + stamp(at))
+            + self.requested_wall_ms.map_or(0, |ms| 22 + decimal(ms))
+            + self.reservation.name.len()
+            + self.reservation.session_id.len()
+            + self.reservation.host.len()
+    }
+
     fn departed_lead(&self) -> bool {
         self.reservation.lead && self.exit_reason == Some(SwarmExitReason::PaneClosed)
     }
@@ -973,8 +1001,6 @@ impl SwarmMember {
 }
 
 pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
-    // IDs and names are validated ASCII tokens. Allow room for stamps, pane
-    // IDs and field names even when all four members are waiting.
     let mut live: Vec<_> = state
         .swarms
         .values()
@@ -1004,14 +1030,7 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
             + s.swarm_id.len()
             + s.workspace_id.len()
             + s.dashboard_members()
-                .map(|m| {
-                    370 + m.joined.as_ref().map_or(0, |_| 105)
-                        + m.unstarted_reason.as_ref().map_or(0, |r| 6 * r.len())
-                        + m.requested.map_or(0, |_| 105)
-                        + m.reservation.name.len()
-                        + m.reservation.session_id.len()
-                        + m.reservation.host.len()
-                })
+                .map(|m| m.dashboard_bytes(m.wait(state, now, s.running())))
                 .sum::<usize>()
     });
     let views = kept

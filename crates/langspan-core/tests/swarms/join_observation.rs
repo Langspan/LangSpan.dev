@@ -41,3 +41,35 @@ fn join_observation_keeps_each_hosts_session_start_time() {
     let replayed = serde_json::to_value(decide(&replay, &get, "view", 31).outcome).unwrap();
     assert_eq!(replayed, decision);
 }
+
+#[test]
+fn four_waiting_members_with_join_observations_fit_the_dashboard() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 1), 0, 1);
+    let socket = format!("/tmp/{}/server", "a".repeat(65));
+    r.ok(json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"opened","terminal":{
+        "socket_path":socket,"window_id":"@1","control_pane":"%0","target":{"kind":"enclosing","session_id":"$1"}
+    }}}), 1, 1);
+    for n in 1..=4 {
+        if n > 1 {
+            r.ok(add(1, n), 2, 1);
+        }
+        r.register(n, "w");
+        r.ok(started(n), 3, 1);
+        let mut hook = attach(n);
+        hook["join_event"] = "SessionStart".into();
+        r.ok(hook, 4, 2);
+        r.ok(wait(n, Some("idle")), 5, 1);
+    }
+    let dashboard = r.dashboard(6);
+    assert_eq!(dashboard["swarms"].as_array().map(Vec::len), Some(1));
+    let members = dashboard["swarms"][0]["members"].as_array().unwrap();
+    assert_eq!(members.len(), 4);
+    assert!(
+        members
+            .iter()
+            .all(|m| m["joined"]["at"]["at_ms"] == 4 && m["waiting"]["wait_source"] == "hooks")
+    );
+    assert!(serde_json::to_vec(&dashboard["swarms"]).unwrap().len() <= 3072);
+}
