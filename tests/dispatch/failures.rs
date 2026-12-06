@@ -173,6 +173,14 @@ fn changed_recorded_cause_retries_on_the_same_inputs() {
 }
 
 #[test]
+fn deterministic_failure_after_a_transient_report_parks_the_same_attempt() {
+    let attempt = Attempt::new("park-after-transient");
+    attempt.report("transient", "registry unavailable");
+    attempt.report("deterministic", "invalid manifest");
+    attempt.parked();
+}
+
+#[test]
 fn transient_failure_retries_and_keeps_its_own_status() {
     let attempt = Attempt::new("park-transient");
     attempt.report("transient", "registry unavailable");

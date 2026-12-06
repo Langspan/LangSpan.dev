@@ -187,7 +187,11 @@ impl History {
                     Kind::Deterministic => Parking::Parked,
                     Kind::Transient => Parking::Released,
                 };
-                for old in history.0.iter_mut().filter(|f| same_attempt(f)) {
+                for old in history
+                    .0
+                    .iter_mut()
+                    .filter(|f| same_attempt(f) && f.failure.kind == Kind::Deterministic)
+                {
                     old.parking = Parking::Released;
                     parking = Parking::Released;
                 }
