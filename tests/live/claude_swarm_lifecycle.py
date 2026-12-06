@@ -93,8 +93,7 @@ def exercise(binary, evidence, root):
     local.write_text(json.dumps(options))
 
     daemon = subprocess.Popen([binary, "daemon"], cwd=work, env=env)
-    sentinel = subprocess.Popen(["sleep", "900"], env=env, start_new_session=True)
-    line(journal, dict(daemon=daemon.pid, sentinel=sentinel.pid))
+    server = "q8-owner"
     def tm(*args, **kw):
         return run("tmux", "-L", server, *args, **kw)
 
@@ -133,8 +132,8 @@ def exercise(binary, evidence, root):
         while children := {pid for (pid, parent, _), _row in parsed if parent in tracked} - tracked:
             tracked.update(children)
         groups.update(group for (pid, _, group), _row in parsed if pid in tracked)
-        selected = [(pid, row) for (pid, _, group), row in parsed if group in groups or pid == sentinel.pid]
-        line(journal, dict(stage=stage, command=cmd, pgids=sorted(groups), sentinel=sentinel.pid,
+        selected = [(pid, row) for (pid, _, group), row in parsed if group in groups or pid == sentinel]
+        line(journal, dict(stage=stage, command=cmd, pgids=sorted(groups), sentinel=sentinel,
                            stdout="".join(row + "\n" for _, row in selected), rc=0))
         return {pid for pid, _ in selected}
 
@@ -143,8 +142,16 @@ def exercise(binary, evidence, root):
 
     try:
         wait("daemon", lambda: run(binary, "status", check=False, log=False))
+        owner_pane, owner_window, sentinel_pid = tm(
+            "-f", "/dev/null", "new-session", "-d", "-s", "owner", "-x", "240", "-y", "70",
+            "-P", "-F", "#{pane_id} #{window_id} #{pane_pid}", "exec sleep 900").split()
+        sentinel = int(sentinel_pid)
+        env["TMUX"] = tm("display-message", "-p", "-t", owner_pane, "#{socket_path},#{pid},0").strip()
+        env["TMUX_PANE"] = owner_pane
+        line(journal, dict(daemon=daemon.pid, sentinel=sentinel, pane=owner_pane, window=owner_window))
         launch = json.loads(run(binary, "swarm", "start", "--lead", "claude-code", "--json"))
-        server, window = launch["socket"], launch["window_id"]
+        window = launch["window_id"]
+        assert launch["inside_tmux"] and window != owner_window
         tm("resize-window", "-t", window, "-x", "240", "-y", "70")
         lead, = launch["members"]
         pane, session = lead["pane_id"], lead["session_id"]
@@ -179,17 +186,19 @@ def exercise(binary, evidence, root):
                    and h["submitted_prompt_sha256"] == hashlib.sha256(end_prompt.encode()).hexdigest()]
         assert len(prompts) == 1 and prompts[0]["stdout"].count(worker["member"] + " left") == 1
         control = int(tm("display-message", "-p", "-t", launch["control_pane"], "#{pane_pid}"))
-        line(journal, dict(stage="control before Stop", pid=control, pgid=os.getpgid(control)))
+        line(journal, dict(stage="control before Stop", pane=launch["control_pane"], pid=control, pgid=os.getpgid(control)))
         before_stop = processes("before Stop", pane_pids())
-        assert sentinel.pid in before_stop and sentinel.poll() is None
+        assert sentinel in before_stop
         try:
             run(binary, "swarm", "stop", launch["swarm_id"])
         finally:
-            deadline = time.monotonic() + 5
             after = processes("after Stop")
-            agents_gone = after - {control} == {sentinel.pid} and sentinel.poll() is None
+            agents_gone = after - {control} == {sentinel}
             line(journal, dict(stage="immediate Stop check", passed=agents_gone))
-            remaining = tm("list-panes", "-a", check=False)
+            listing = ("list-panes", "-a", "-F", "#{pane_id} #{window_id} #{pane_pid} #{pane_dead}")
+            remaining = tm(*listing).splitlines()
+            assert remaining == [f"{owner_pane} {owner_window} {sentinel} 0"], remaining
+            deadline = time.monotonic() + 5
             while True:
                 try:
                     os.kill(control, 0)
@@ -199,10 +208,11 @@ def exercise(binary, evidence, root):
                 left = deadline - time.monotonic()
                 if left <= 0:
                     run("ps", "-ww", "-p", control, "-o", "pid=,pgid=,stat=,etime=,command=", check=False)
-                    raise AssertionError("control view still alive five seconds after Stop")
+                    tm(*listing)
+                    raise AssertionError("control view still alive five seconds after its pane closed")
                 time.sleep(min(.1, left))
         assert agents_gone, "agent process survived Stop or sentinel lost"
-        assert not remaining
+        assert tm(*listing).splitlines() == remaining
         assert any(e["type"] == "swarm_stopped" for e in events())
         events(True)
     finally:
@@ -221,7 +231,7 @@ def exercise(binary, evidence, root):
                         os.killpg(group, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                for process in (sentinel, daemon):
+                for process in (daemon,):
                     process.terminate()
                     try:
                         process.wait(timeout=5)
