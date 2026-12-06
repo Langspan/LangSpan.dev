@@ -37,11 +37,35 @@ impl HookDeadline {
             if !self.pre_tool || !retry {
                 return reply;
             }
-            crate::process::bounded::wait_for_deadline((Instant::now() + backoff).min(self.by));
-            if Instant::now() >= self.by {
+            if !wait_to_retry(self.by, backoff) {
                 return reply;
             }
             backoff = (backoff * 2).min(Duration::from_millis(50));
+        }
+    }
+}
+
+fn wait_to_retry(by: Instant, backoff: Duration) -> bool {
+    let next = Instant::now() + backoff;
+    if next >= by {
+        return false;
+    }
+    crate::process::bounded::wait_for_deadline(next);
+    Instant::now() < by
+}
+
+#[cfg(test)]
+mod retry {
+    use super::*;
+
+    #[test]
+    fn a_backoff_that_reaches_or_crosses_the_deadline_returns_immediately() {
+        let budget = Duration::from_millis(300);
+        for backoff in [budget, budget * 2] {
+            let start = Instant::now();
+            assert!(!wait_to_retry(start + budget, backoff));
+            let elapsed = start.elapsed();
+            assert!(elapsed <= Duration::from_millis(100), "{elapsed:?}");
         }
     }
 }
