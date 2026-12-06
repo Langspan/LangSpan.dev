@@ -11,6 +11,7 @@ use langspan_core::{Command, Outcome};
 use rmcp::model::ResourceUpdatedNotificationParam;
 
 use super::McpAdapter;
+use crate::process::bounded::wait_for_deadline_async;
 
 /// The shortest time between two updates for one resource.
 pub(super) const UPDATE_EVERY: Duration = Duration::from_secs(5);
@@ -61,7 +62,7 @@ impl McpAdapter {
     ) {
         let mut seen = self.head_seq().await.unwrap_or(0);
         loop {
-            tokio::time::sleep(UPDATE_EVERY).await;
+            wait_for_deadline_async(tokio::time::Instant::now() + UPDATE_EVERY).await;
             if !self.subscribed.lock().is_ok_and(|s| s.contains(&uri)) {
                 return;
             }
