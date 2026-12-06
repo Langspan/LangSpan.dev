@@ -3,6 +3,7 @@
 use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::client;
+use crate::diagnostics::findings_json;
 use crate::{protocol::PROTOCOL_VERSION, user_install::detect::UserHome};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
@@ -68,7 +69,7 @@ fn status_failure(
 
 /// What `doctor` found, each as whether it is fine and what it says. Reads
 /// only; `langspan_doctor` returns it over MCP (ADR 0025).
-pub(crate) fn findings(
+pub fn findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
@@ -519,8 +520,6 @@ fn workspace_status_findings(
     }
     out
 }
-
-pub(crate) use crate::diagnostics::findings_json;
 
 /// Print `doctor`'s findings, as text or `--json`, and its exit code: 1
 /// when any needs attention.

@@ -571,7 +571,7 @@ pub fn user_install(
             .iter()
             .map(|&vendor| {
                 let hooked_host = (hooked_tools
-                    && crate::mcp::HOOKED_HOSTS.contains(&vendor.name()))
+                    && crate::tool_names::HOOKED_HOSTS.contains(&vendor.name()))
                 .then(|| vendor.name().to_owned());
                 (
                     vendor,
@@ -595,7 +595,7 @@ pub fn user_install(
         let others: Vec<&str> = vendors
             .iter()
             .map(|vendor| vendor.name())
-            .filter(|name| !crate::mcp::HOOKED_HOSTS.contains(name))
+            .filter(|name| !crate::tool_names::HOOKED_HOSTS.contains(name))
             .collect();
         if !others.is_empty() {
             notes.push(format!(
