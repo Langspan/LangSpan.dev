@@ -50,6 +50,7 @@ pub(crate) use crate::hook_workspace::{resolve_workspace, user_hook_root};
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
 use crate::hosts::vendor::Vendor;
+pub(crate) use crate::ids::prompt_event_id;
 use crate::ids::{file_key, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
 pub use crate::input::read_stdin_until;
@@ -100,13 +101,6 @@ pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Id
         admit: wire_id("admit", &fields),
         complete: wire_id("complete", &fields),
     }
-}
-
-/// A host's prompt or turn ID that LangSpan uses: a valid host ID of at
-/// most 64 bytes. It keys a redelivered prompt's requests, and binds a
-/// between-step watcher and a stop to their prompt (issue #214).
-pub(crate) fn prompt_event_id(id: Option<&str>) -> Option<&str> {
-    id.filter(|id| valid_host_id(id) && id.len() <= 64)
 }
 
 /// What a write states about each file: its edits, and whole contents.

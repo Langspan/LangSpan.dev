@@ -21,6 +21,7 @@
 
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
+pub(super) use crate::hosts::port::{context, joined};
 use crate::ids::{file_key, valid_host_id};
 use crate::input::read_event;
 use langspan_core::ToolResult;
@@ -280,64 +281,6 @@ fn lifecycle(
         workspaces.push(resolved.workspace_id);
     }
     joined(replies)
-}
-
-/// The context a reply in the shape `hook::lifecycle_resolved` writes holds.
-pub(crate) fn context(reply: &Reply) -> Option<String> {
-    serde_json::from_str::<Value>(&reply.stdout)
-        .ok()?
-        .get("hookSpecificOutput")?
-        .get("additionalContext")?
-        .as_str()
-        .map(str::to_owned)
-}
-
-/// One reply for a lifecycle event handled in several workspaces: their
-/// contexts in folder order, under the coverage of the first that briefed,
-/// else the first that did not fail. Each was briefed within what the ones
-/// before it left of the briefing limit, so the join is never cut: what was
-/// delivered is shown.
-pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
-    if replies.len() == 1 {
-        return replies
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| Reply::none("unknown", ""));
-    }
-    let contexts: Vec<String> = replies.iter().filter_map(context).collect();
-    let failed = |reply: &&Reply| {
-        matches!(reply.coverage, "unsupported" | "unknown" | "timeout")
-            || reply.coverage.starts_with("deferred")
-    };
-    let coverage = replies
-        .iter()
-        .find(|reply| context(reply).is_some())
-        .or_else(|| replies.iter().find(|reply| !failed(reply)))
-        .or(replies.first())
-        .map_or("unknown", |reply| reply.coverage);
-    let detail = replies
-        .iter()
-        .map(|reply| reply.detail.as_str())
-        .collect::<Vec<_>>()
-        .join("; ");
-    let stdout = if contexts.is_empty() {
-        String::new()
-    } else {
-        json!({ "hookSpecificOutput": {
-            "additionalContext": contexts.join("\n\n")
-        }})
-        .to_string()
-    };
-    Reply {
-        message_output: replies
-            .into_iter()
-            .filter(|reply| context(reply).is_some())
-            .flat_map(|reply| reply.message_output)
-            .collect(),
-        stdout,
-        coverage,
-        detail,
-    }
 }
 
 fn tool_call(
