@@ -899,7 +899,7 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
             u64::MAX - at.at_ms,
         )
     });
-    let (kept, omitted) = crate::dashboard::section(live.into_iter(), |s| {
+    let (kept, omitted) = crate::dashboard::section(live, |s| {
         390 + s
             .ended
             .as_ref()

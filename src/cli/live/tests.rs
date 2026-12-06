@@ -999,8 +999,10 @@ mod control_pane {
 
     #[test]
     fn ended_lanes_keep_the_reason_and_members_at_forty_columns() {
-        let mut view = View::default();
-        view.animate = false;
+        let mut view = View {
+            animate: false,
+            ..View::default()
+        };
         view.update(Ok(Live {
             swarms: vec![SwarmLive {
                 swarm_id: "s1".into(),
