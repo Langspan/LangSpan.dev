@@ -730,8 +730,8 @@ class Namespaces(unittest.TestCase):
         self.ws.remove("src/b.rs")
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
-        self.ws.write("src/lib.rs", "mod ownership;\nmod journal;\nmod reformat;\n")
-        self.ws.write("src/ownership.rs", "use crate::{journal::entries_for, reformat::authors};\n")
+        self.ws.write("src/lib.rs", "mod ownership;\nmod journal;\n")
+        self.ws.write("src/ownership.rs", "use crate::{journal::entries_for, ownership::reformat::authors};\n")
         self.assertEqual(ratchets.Workspace(self.ws.root).debt(), {})
         baseline = "baseline/src/journal.rs.tsv"
         path = os.path.join(HERE, baseline)
@@ -755,12 +755,12 @@ class Namespaces(unittest.TestCase):
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
         cases = {
-            "adopt": ("formatter", "journal"),
-            "briefing": ("formatter", "journal"),
-            "briefing/recent": ("formatter", "journal"),
+            "ownership/adopt": ("ownership::formatter", "journal"),
+            "briefing": ("ownership::formatter", "journal"),
+            "briefing/recent": ("ownership::formatter", "journal"),
             "briefing/trail": ("journal",),
-            "formatter": ("commit", "ownership::commit", "journal", "hook"),
-            "hook": ("adopt", "commit", "formatter", "journal", "lines", "recent", "since",
+            "ownership/formatter": ("commit", "ownership::commit", "journal", "hook"),
+            "hook": ("ownership::adopt", "commit", "ownership::formatter", "journal", "ownership::lines", "recent", "since",
                      "trail", "ownership::commit", "briefing::recent", "briefing::since", "briefing::trail"),
         }
         for reader in cases:
@@ -774,7 +774,7 @@ class Namespaces(unittest.TestCase):
         self.ws.write("src/lib.rs", "".join(f"pub use {owner}::{name};\n" for name, owner in aliases.items()))
         self.ws.write("src/cli.rs", "use crate::{commit, recent, since, trail};\n")
         self.ws.write("src/hook.rs", "use crate::{ownership::worktree::guard_commit, briefing::context::away_section};\n")
-        self.ws.write("src/formatter.rs", "use crate::ownership::rewrite_hold::assess;\n")
+        self.ws.write("src/ownership/formatter.rs", "use crate::ownership::rewrite_hold::assess;\n")
         self.assertEqual(self.failures(), [])
         for reader, targets in cases.items():
             for target in targets:
@@ -783,8 +783,11 @@ class Namespaces(unittest.TestCase):
                     self.ws.write(path, f"use crate::{target};\n")
                     failures = self.failures()
                     self.assertEqual(len(failures), 1, failures)
-                    node = aliases.get(target, target.split("::")[0])
-                    self.assertIn(f"module {reader.split('/')[0]} now depends on {node}, a new ", failures[0])
+                    node = {"ownership::commit": "ownership", "briefing::recent": "briefing",
+                            "briefing::since": "briefing", "briefing::trail": "briefing"}.get(
+                                target, aliases.get(target, target))
+                    source = reader.split("/")[0] if reader.startswith("briefing/") else reader.replace("/", "::")
+                    self.assertIn(f"module {source} now depends on {node}, a new ", failures[0])
                     self.ws.write(path, "")
 
     def assert_repository_edge_rejected(self, reader, *targets):
@@ -834,6 +837,14 @@ class Namespaces(unittest.TestCase):
         for name in ("demo", "skill"):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"cli::{name}", "mcp")
+
+    def test_only_the_ownership_worktree_calls_the_formatter_and_lines(self):
+        self.assert_repository_edge_rejected("ownership", "ownership::formatter", "ownership::lines")
+
+    def test_moved_ownership_modules_reject_unrelated_dependencies(self):
+        for name in ("adopt", "formatter", "lines", "reformat"):
+            with self.subTest(name=name):
+                self.assert_repository_edge_rejected(f"ownership::{name}", "daemon")
 
     def test_private_files_cannot_import_application_or_host_adapters(self):
         self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")

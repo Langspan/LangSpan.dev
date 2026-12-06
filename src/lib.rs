@@ -65,13 +65,9 @@ pub mod user_install;
 // Application layer.
 
 // ownership
-pub mod adopt;
-mod formatter;
 mod issue_areas;
 pub mod journal;
-mod lines;
-mod ownership;
-mod reformat;
+pub mod ownership;
 
 // checks
 pub mod auto_check;

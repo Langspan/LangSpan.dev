@@ -371,7 +371,7 @@ fn authors_within(
 }
 
 #[cfg(test)]
-#[path = "../tests/properties/reformat.rs"]
+#[path = "../../tests/properties/reformat.rs"]
 mod properties;
 
 #[cfg(test)]

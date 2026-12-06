@@ -41,7 +41,7 @@ pub const MESSAGES: [&str; 12] = [
     crate::regions::breaks::ALERT,
     crate::briefing::render::CHECK_RESULT,
     crate::commit::HELD,
-    crate::formatter::NOTICE,
+    crate::ownership::formatter::NOTICE,
 ];
 
 /// The hosts `langspan install --skill` writes the skill for, at user level.

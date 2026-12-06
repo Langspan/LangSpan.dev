@@ -492,7 +492,7 @@
           "summary": "Commit only this session's uncommitted lines in a checkout other sessions share, take over an ended session's lines, and hold a terminal commit that would take a live session's work.",
           "where": ["`langspan commit --mine -m MESSAGE`", "`langspan adopt SESSION`", "`langspan git-hook install`", "`langspan status --mine`"],
           "commands": ["commit", "adopt", "git-hook"],
-          "modules": ["src/ownership.rs", "src/ownership/commit_mine.rs", "src/adopt.rs", "src/cli/local.rs"],
+          "modules": ["src/ownership.rs", "src/ownership/commit_mine.rs", "src/ownership/adopt.rs", "src/cli/local.rs"],
           "docs": ["docs/concepts/commit-mine.md", "docs/usage/commits-in-a-shared-checkout.md"],
           "tests": ["tests/commit_guard.rs", "tests/adopt.rs", "tests/git_hook.rs", "tests/worker_commit.rs"],
           "verify": "langspan status --mine shows what commit --mine would commit; it changes nothing"

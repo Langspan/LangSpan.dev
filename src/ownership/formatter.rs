@@ -1,6 +1,6 @@
 //! The hold before a formatter or golden update rewrites another session's
 //! uncommitted files (issues #126 and #689,
-//! [ADR 0011](../docs/adr/0011-shell-writes.md)).
+//! [ADR 0011](../../docs/adr/0011-shell-writes.md)).
 //!
 //! In a checkout several sessions share, `cargo fmt --all`, `prettier
 //! --write .` or a test run with `LANGSPAN_UPDATE_GOLDEN` set rewrites every

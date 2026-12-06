@@ -1,5 +1,5 @@
 //! Taking over an ended session's uncommitted work (issue #161,
-//! [ADR 0028](../docs/adr/0028-line-ownership.md)).
+//! [ADR 0028](../../docs/adr/0028-line-ownership.md)).
 //!
 //! A session that ends before it commits (its process crashed, the disk
 //! filled) leaves its edits in the checkout, credited in the line journal to

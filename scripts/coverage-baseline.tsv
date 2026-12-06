@@ -36,7 +36,7 @@ crates/langspan-graph/src/calls.rs	90.2
 crates/langspan-graph/src/csharp.rs	96.3
 crates/langspan-graph/src/lib.rs	97.5
 crates/langspan-graph/src/resolve.rs	94.0
-src/adopt.rs	87.1
+src/ownership/adopt.rs	87.1
 src/auto_check.rs	86.1
 src/ipc/autostart.rs	88.0
 src/between_steps.rs	100.0
@@ -71,7 +71,7 @@ src/daemon/remote_worker.rs	93.3
 src/dashboard.rs	82.9
 src/definitions.rs	92.3
 src/cli/demo.rs	88.9
-src/formatter.rs	96.2
+src/ownership/formatter.rs	96.2
 src/fs/local.rs	91.7
 src/fs/settings_file.rs	94.9
 src/git.rs	95.0
@@ -101,7 +101,7 @@ src/install/settings.rs	94.9
 src/integrate.rs	92.0
 src/journal.rs	95.1
 src/landing.rs	91.6
-src/lines.rs	95.9
+src/ownership/lines.rs	95.9
 src/main.rs	84.8
 src/mcp.rs	84.5
 src/mcp/frame.rs	95.7
@@ -114,7 +114,7 @@ src/ownership/commit_mine.rs	89.2
 src/ownership/status_mine.rs	96.4
 src/process.rs	91.5
 src/protocol.rs	99.4
-src/reformat.rs	96.3
+src/ownership/reformat.rs	96.3
 src/regions.rs	95.8
 src/regions/patch.rs	91.1
 src/remote.rs	94.1

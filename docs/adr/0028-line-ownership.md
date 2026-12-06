@@ -267,7 +267,7 @@ Tests:
 - `src/hook.rs` (`journal_lookup`): no written lines past the locating
   deadline.
 - `crates/langspan-core/tests/line_ownership.rs`: the rule and its bounds.
-- `src/lines.rs`: the changed lines and the journal lookup.
+- `src/ownership/lines.rs`: the changed lines and the journal lookup.
 - `tests/adopt.rs` and `crates/langspan-core/tests/adoption.rs`: adoption,
   with a killed session's host, a third session's lines, a daemon restart and
   the MCP tool; `src/journal.rs`: crediting entries in place.

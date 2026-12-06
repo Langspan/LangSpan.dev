@@ -459,7 +459,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan commit --mine -m MESSAGE`, `langspan adopt SESSION`, `langspan git-hook install`, `langspan status --mine`
-- **Code:** `src/ownership.rs`, `src/ownership/commit_mine.rs`, `src/adopt.rs`, `src/cli/local.rs`
+- **Code:** `src/ownership.rs`, `src/ownership/commit_mine.rs`, `src/ownership/adopt.rs`, `src/cli/local.rs`
 - **Docs:** [docs/concepts/commit-mine.md](concepts/commit-mine.md), [docs/usage/commits-in-a-shared-checkout.md](usage/commits-in-a-shared-checkout.md)
 - **Tests:** `tests/commit_guard.rs`, `tests/adopt.rs`, `tests/git_hook.rs`, `tests/worker_commit.rs`
 - **Verify:** langspan status --mine shows what commit --mine would commit; it changes nothing

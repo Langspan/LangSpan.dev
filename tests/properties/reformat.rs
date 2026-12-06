@@ -1,6 +1,6 @@
 //! Properties of `reformat::authors` and the tokens it compares (issues
 //! #98, #124, #141 and #158). Compiled into the library's tests from
-//! `src/reformat.rs`, as the module is private to the crate.
+//! `src/ownership/reformat.rs`, as the module is private to the crate.
 //!
 //! - A rewrite that keeps every token in order (a formatter's) is credited to
 //!   the authors of the lines it replaces, never to the session whose command

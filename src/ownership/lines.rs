@@ -5,7 +5,7 @@
 //! Every answer is `None` ("may change any line") unless the edit applies
 //! exactly as stated. Lines match the journal by content (ADR 0026).
 //!
-//! [ADR 0028]: ../docs/adr/0028-line-ownership.md
+//! [ADR 0028]: ../../docs/adr/0028-line-ownership.md
 
 use crate::regions::line_diff::{LineChange, compared, joined, push_runs};
 use crate::regions::{Edit, HunkLine, MAX_LOCATED_BYTES, Replacement, file_lines, hunk_places};

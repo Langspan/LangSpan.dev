@@ -639,7 +639,7 @@ impl McpAdapter {
             "",
             move |state_dir| {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-                let report = crate::adopt::adopt(
+                let report = crate::ownership::adopt::adopt(
                     &state_dir,
                     &request_id,
                     &args.session_id,

@@ -74,7 +74,7 @@ fn commit_mine(
     let mut adopted = Vec::new();
     if let Some(from) = &adopt {
         let request_id = unique("adopt", &[&session, from]);
-        adopted.push(langspan::adopt::adopt(
+        adopted.push(langspan::ownership::adopt::adopt(
             state_dir,
             &request_id,
             &session,
@@ -83,7 +83,7 @@ fn commit_mine(
         )?);
     }
     if same_task {
-        adopted.extend(langspan::adopt::adopt_same_task(
+        adopted.extend(langspan::ownership::adopt::adopt_same_task(
             state_dir, &root, &session, deadline,
         )?);
     }
@@ -480,7 +480,8 @@ pub(crate) fn adopt(
     let session = resolve_session(state_dir, &root, session)?;
     let request_id = request_id.unwrap_or_else(|| unique("adopt", &[&session, from]));
     let deadline = Instant::now() + Duration::from_secs(30);
-    let report = langspan::adopt::adopt(state_dir, &request_id, &session, from, deadline)?;
+    let report =
+        langspan::ownership::adopt::adopt(state_dir, &request_id, &session, from, deadline)?;
     print_output(&report, json, |r| r.text())?;
     Ok(0)
 }

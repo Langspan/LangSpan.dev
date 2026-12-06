@@ -73,10 +73,10 @@ allow	install::service	process
 
 # application
 namespace	journal	application
-namespace	lines	application
-namespace	reformat	application
-namespace	formatter	application
-namespace	adopt	application
+role	ownership::lines	module
+role	ownership::reformat	module
+role	ownership::formatter	module
+role	ownership::adopt	module
 namespace	ownership	application
 role	ownership::rewrite_hold	feature
 role	ownership::worktree	feature
@@ -118,12 +118,12 @@ namespace	refactor	application
 namespace	dispatch	application
 namespace	swarm	application
 allow	ownership	journal
-allow	ownership	lines
-allow	ownership	formatter
-allow	adopt	ownership
+allow	ownership	ownership::lines
+allow	ownership	ownership::formatter
+allow	ownership::adopt	ownership
 allow	briefing	ownership
-allow	formatter	ownership
-allow	ownership	reformat
+allow	ownership::formatter	ownership
+allow	ownership	ownership::reformat
 allow	auto_check	integrate
 allow	auto_check	landing
 allow	auto_check	test_output
