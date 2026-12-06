@@ -822,6 +822,9 @@ class Namespaces(unittest.TestCase):
     def test_mcp_cannot_call_the_cli_doctor(self):
         self.assert_repository_edge_rejected("mcp", "cli")
 
+    def test_store_cannot_read_request_ids_from_the_wait_hook(self):
+        self.assert_repository_edge_rejected("store", "wait")
+
     def test_hook_calls_a_capability_operation_without_access_to_its_internals(self):
         self.namespaces("namespace\ta\t-", "namespace\tb\t-", "namespace\thook\tapplication",
                         "namespace\townership\tapplication", "role\townership::worktree\tfeature",
