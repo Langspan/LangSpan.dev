@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "remote/ref_lock.rs"]
+mod ref_lock;
 #[path = "support/secret_shape.rs"]
 mod secret_shape;
 mod support;

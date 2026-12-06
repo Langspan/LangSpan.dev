@@ -315,6 +315,17 @@ pub struct Received {
 /// publishes as a branch and one who does not see each other; a participant
 /// found in both is taken at the higher sequence.
 pub fn fetch(root: &Path, link: &RemoteLink, deadline: Instant) -> Result<Received, String> {
+    fetch_for_pass(root, link, deadline).map_err(|error| match error {
+        git::ref_lock::FetchError::Git(error) => error.to_string(),
+        git::ref_lock::FetchError::Locked(lock) => lock.detail(),
+    })
+}
+
+pub(crate) fn fetch_for_pass(
+    root: &Path,
+    link: &RemoteLink,
+    deadline: Instant,
+) -> Result<Received, git::ref_lock::FetchError> {
     let spaces = namespaces(link);
     let refspecs: Vec<String> = spaces
         .iter()
@@ -337,18 +348,12 @@ pub fn fetch(root: &Path, link: &RemoteLink, deadline: Instant) -> Result<Receiv
         &link.remote,
     ];
     args.extend(refspecs.iter().map(String::as_str));
-    let (status, said) = git::network(root, &args, deadline)?;
-    if !status.success() {
-        return Err(format!(
-            "could not fetch from Git remote {:?}; check that it is reachable and that you are signed in to it.{}",
-            link.remote,
-            quoted(&said)
-        ));
-    }
+    git::ref_lock::fetch(root, &args, &link.remote, deadline)?;
     let mut listing_args = vec!["for-each-ref", "--format=%(refname) %(objectname)"];
     listing_args.extend(spaces.iter().map(|(_, local)| local.as_str()));
     let listing = git::output(root, &listing_args, deadline, 1024 * 1024)?;
-    let listing = String::from_utf8(listing).map_err(|_| "Git ref listing is not UTF-8")?;
+    let listing = String::from_utf8(listing)
+        .map_err(|_| git::GitError::Corrupt("Git ref listing is not UTF-8".into()))?;
     let mut held = std::collections::BTreeMap::<String, Publication>::new();
     let mut present = Vec::<String>::new();
     let mut complete = true;

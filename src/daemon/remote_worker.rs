@@ -112,9 +112,21 @@ pub(super) fn host_worker(
 /// failure that waiting can help (an unreachable remote, refused
 /// authentication, a deadline); it is `None` for one that the remote
 /// answered, which never delays the next pass.
-struct RemoteFailure {
-    class: Option<&'static str>,
-    detail: String,
+enum RemoteFailure {
+    Failed {
+        class: Option<&'static str>,
+        detail: String,
+    },
+    Locked(crate::git::ref_lock::RefLock),
+}
+
+impl From<crate::git::ref_lock::FetchError> for RemoteFailure {
+    fn from(error: crate::git::ref_lock::FetchError) -> Self {
+        match error {
+            crate::git::ref_lock::FetchError::Git(error) => network("fetch")(error.to_string()),
+            crate::git::ref_lock::FetchError::Locked(lock) => Self::Locked(lock),
+        }
+    }
 }
 
 /// What the remote worker remembers about one publishing workspace.
@@ -157,7 +169,7 @@ impl Refused {
 }
 
 fn network(class: &'static str) -> impl FnOnce(String) -> RemoteFailure {
-    move |detail| RemoteFailure {
+    move |detail| RemoteFailure::Failed {
         class: Some(class),
         detail,
     }
@@ -165,7 +177,7 @@ fn network(class: &'static str) -> impl FnOnce(String) -> RemoteFailure {
 
 impl From<String> for RemoteFailure {
     fn from(detail: String) -> Self {
-        Self {
+        Self::Failed {
             class: None,
             detail,
         }
@@ -195,7 +207,7 @@ fn remote_pass(
         super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
     };
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    let received = crate::remote::fetch(root, link, deadline).map_err(network("fetch"))?;
+    let received = crate::remote::fetch_for_pass(root, link, deadline)?;
     let mut rejected = Vec::new();
     for publication in received.publications {
         let request_id = id("remote-observe", &publication.participant);
@@ -346,7 +358,7 @@ fn remote_withdraw(
         return Err(detail.into());
     }
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    crate::remote::fetch(root, link, deadline).map_err(network("fetch"))?;
+    crate::remote::fetch_for_pass(root, link, deadline)?;
     let crate::remote::Withdrawal::Refused {
         remote_ref,
         said,
@@ -477,7 +489,20 @@ pub(super) fn remote_worker(
                     entry.backoff.succeeded();
                     None
                 }
-                Err(RemoteFailure { class, detail }) => {
+                Err(RemoteFailure::Locked(lock)) => {
+                    entry.backoff.succeeded();
+                    let detail = lock.detail();
+                    let failure = Some((detail.clone(), Duration::ZERO));
+                    if entry.failure != failure {
+                        eprintln!(
+                            "{}",
+                            serde_json::json!({"level":"warn","event":"remote_ref_locked","workspace_id":workspace_id,"detail":detail,"lock_path":lock.path,"age_seconds":lock.age.as_secs(),"retry_in_ms":0})
+                        );
+                    }
+                    entry.failure = failure;
+                    continue;
+                }
+                Err(RemoteFailure::Failed { class, detail }) => {
                     let wait = match class {
                         Some(class) => entry.backoff.failed(class, Instant::now()),
                         None => {
