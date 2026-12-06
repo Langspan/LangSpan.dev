@@ -152,7 +152,7 @@
           "summary": "When a peer changes a function's signature, renames or removes it, sessions whose files mention it are told at write time or at their next prompt.",
           "where": ["the agent's tool result after a write", "the next briefing"],
           "commands": [],
-          "modules": ["src/breaks.rs", "crates/langspan-core/src/notices.rs", "src/hook/rename_hold.rs"],
+          "modules": ["src/regions/breaks.rs", "crates/langspan-core/src/notices.rs", "src/hook/rename_hold.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md", "docs/adr/0029-break-alerts-at-write-time.md"],
           "tests": ["tests/break_alerts.rs", "tests/rename_holds.rs"],
           "verify": "cargo nextest run --locked --test break_alerts"

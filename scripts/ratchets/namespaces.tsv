@@ -16,10 +16,10 @@ role	time::local_day	feature
 role	time::zone	feature
 namespace	protocol	utility
 namespace	regions	utility
-namespace	breaks	utility
+role	regions::breaks	module
 namespace	hosts	utility
-allow	breaks	regions
-allow	breaks	text
+allow	regions::breaks	regions
+allow	regions::breaks	text
 allow	time	clock
 allow	regions	ids
 

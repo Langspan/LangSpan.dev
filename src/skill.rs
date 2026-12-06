@@ -38,7 +38,7 @@ pub const MESSAGES: [&str; 12] = [
     crate::briefing::render::STALE_SOURCE,
     crate::briefing::render::UNREAD_LINES,
     crate::briefing::render::CONFLICT,
-    crate::breaks::ALERT,
+    crate::regions::breaks::ALERT,
     crate::briefing::render::CHECK_RESULT,
     crate::commit::HELD,
     crate::formatter::NOTICE,

@@ -40,7 +40,7 @@ src/adopt.rs	87.1
 src/auto_check.rs	86.1
 src/autostart.rs	88.0
 src/between_steps.rs	100.0
-src/breaks.rs	92.6
+src/regions/breaks.rs	92.6
 src/briefing/recent.rs	98.5
 src/briefing/render.rs	96.6
 src/briefing/since.rs	92.5

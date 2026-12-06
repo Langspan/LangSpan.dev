@@ -472,7 +472,7 @@ impl Session<'_> {
                 return Err(BREAK_LATE.into());
             }
             let room = langspan_core::MAX_CALL_SITES - calls.len();
-            calls.extend(crate::breaks::call_sites(
+            calls.extend(crate::regions::breaks::call_sites(
                 key,
                 &content,
                 lines.as_ref(),
@@ -505,8 +505,12 @@ impl Session<'_> {
                     let bytes = file_content(self.root, key)??;
                     let text = std::str::from_utf8(&bytes).ok()?;
                     let (content, lines) = match edit {
-                        crate::regions::Edit::Replace(list) => crate::breaks::replaced(text, list)?,
-                        crate::regions::Edit::Hunks(hunks) => crate::breaks::patched(text, hunks)?,
+                        crate::regions::Edit::Replace(list) => {
+                            crate::regions::breaks::replaced(text, list)?
+                        }
+                        crate::regions::Edit::Hunks(hunks) => {
+                            crate::regions::breaks::patched(text, hunks)?
+                        }
                         crate::regions::Edit::Write(_) => return None,
                     };
                     Some((content, Some(lines)))
@@ -547,7 +551,8 @@ impl Session<'_> {
             Ok(Outcome::CallBreaks { breaks, .. }) if breaks.is_empty() => {
                 (None, "break check: no call breaks".into())
             }
-            Ok(Outcome::CallBreaks { breaks, .. }) => match crate::breaks::render(&breaks) {
+            Ok(Outcome::CallBreaks { breaks, .. }) => match crate::regions::breaks::render(&breaks)
+            {
                 Some(text) => (
                     Some(text),
                     format!("break alert for {} call(s)", breaks.len()),

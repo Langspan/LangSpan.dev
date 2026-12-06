@@ -1427,7 +1427,7 @@ fn check_calls(
     // Only the notices the hook's alert will show are recorded: one
     // left out for room stays to be told at a later write. The hook
     // lays the alert out with the same function.
-    let notice_ids = crate::breaks::shown_notices(&breaks);
+    let notice_ids = crate::regions::breaks::shown_notices(&breaks);
     if let Some(failure) =
         acknowledge_shown_notices(store, &request_id, generation, session_id, notice_ids, now)
     {

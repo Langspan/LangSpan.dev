@@ -809,6 +809,9 @@ class Namespaces(unittest.TestCase):
                 self.assertEqual(len(failures), 1, failures)
                 self.assertIn(f"module {reader} now depends on {target}, a new ", failures[0])
 
+    def test_moved_regions_modules_reject_unrelated_dependencies(self):
+        self.assert_repository_edge_rejected("regions::breaks", "fs")
+
     def test_private_files_cannot_import_application_or_host_adapters(self):
         self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
 

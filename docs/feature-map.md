@@ -173,7 +173,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 - **Status:** released
 - **Where you meet it:** the agent's tool result after a write, the next briefing
-- **Code:** `src/breaks.rs`, `crates/langspan-core/src/notices.rs`, `src/hook/rename_hold.rs`
+- **Code:** `src/regions/breaks.rs`, `crates/langspan-core/src/notices.rs`, `src/hook/rename_hold.rs`
 - **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md), [docs/adr/0029-break-alerts-at-write-time.md](adr/0029-break-alerts-at-write-time.md)
 - **Tests:** `tests/break_alerts.rs`, `tests/rename_holds.rs`
 - **Verify:** cargo nextest run --locked --test break_alerts

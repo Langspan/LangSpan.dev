@@ -5,7 +5,7 @@
 //! Pure: returns `None` rather than guessing when a write cannot be placed
 //! unambiguously.
 //!
-//! [ADR 0029]: ../docs/adr/0029-break-alerts-at-write-time.md
+//! [ADR 0029]: ../../docs/adr/0029-break-alerts-at-write-time.md
 
 use crate::regions::{Hunk, HunkLine, Replacement};
 use langspan_core::{Arity, CallBreak, CallSite, MAX_CALL_SITES};
