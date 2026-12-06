@@ -6,7 +6,7 @@ fn expire_wait(f: &Fixture, run: &Launched) -> String {
     let policy = f.call("wait-policy", serde_json::from_value(serde_json::json!({"op":"set_policy","workspace_id":f.workspace(),"case":"conflict","policy":"wait","wait_ms":250})).unwrap());
     assert!(!matches!(policy, Outcome::Error { .. }), "{policy:?}");
     fs::create_dir_all(f.root().join("src/auth")).unwrap();
-    for (idx, member) in run.members.iter().enumerate() {
+    for (idx, member) in run.members.iter().take(2).enumerate() {
         let mut command = support::hook_command(
             &f.state(),
             "claude-code",
@@ -79,8 +79,10 @@ fn close_member(retain: bool) {
     }
     let f = Fixture::new();
     f.install_hooks();
-    let run = f.start(&["claude-code".into()], &f.env()).unwrap();
-    super::add::joined(&f, 2);
+    let run = f
+        .start(&["claude-code".into(), "claude-code".into()], &f.env())
+        .unwrap();
+    super::add::joined(&f, 3);
     let member = &run.members[1];
     let lead = &run.members[0];
     let call = |id: &str, cmd| {
