@@ -182,6 +182,7 @@ upgrade the client to read them all.
 | 0.50.0 | 108 | adds `session_resumed`, `session_waiting_observed`, `swarm_member_exited`, `swarm_member_joined`, `swarm_member_started`, `swarm_started`, `swarm_stopped`, `task_added`, `task_changed` |
 | 0.51.0 | 108 | none |
 | 0.52.0 | 111 | adds `swarm_ended`, `swarm_member_rebound`, `swarm_opened` |
+| 0.53.0 | 113 | adds `swarm_member_requested`, `swarm_member_unstarted` |
 
 <!-- end generated -->
 
