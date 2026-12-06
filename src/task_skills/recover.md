@@ -15,11 +15,6 @@ the app's volume permission and restart affected processes after restoring
 access. To continue an ended worker's task, inspect its diff and use
 `langspan adopt SESSION` in the same workspace.
 
-For an ended dispatch worker, run `langspan dispatch status` to see its
-failed check and tree. Dispatch retries transient failures. For a parked
-issue, fix the reported cause. The owner can run `langspan dispatch retry ISSUE`
-from the checkout root to release it on the same inputs.
-
 After a restart:
 
 1. Look at the state: `langspan status` and `langspan doctor`. Admissions,

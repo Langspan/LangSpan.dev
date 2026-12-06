@@ -203,9 +203,9 @@ access to dispatch state, run the reporting command from its supervisor.
 `langspan dispatch status` shows parked issues and transient retries.
 Dispatch compares the working tree, the check definition and the issue's
 title and body on its next pass. A change to any of them makes the issue
-eligible again. Reporting a changed cause for the same attempt also
-releases it. To retry on the original inputs, run
-`langspan dispatch retry 12` from the checkout root. The queue's usual
+eligible again. Reporting a changed cause for a parked attempt also
+releases it. To release a parked issue on the original inputs, run
+`langspan dispatch retry ISSUE` from the checkout root. The queue's usual
 eligibility rules still apply.
 
 ## Options
