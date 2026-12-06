@@ -7,7 +7,7 @@ pub(crate) use crate::text::session_label;
 use crate::text::{age, clean, kept_bytes, quoted, truncate};
 use serde_json::Value;
 
-pub(crate) use super::limited::text as limited_text;
+pub(crate) use crate::text::limited::text as limited_text;
 
 /// One checkout change in words: the branch, the commit and how many files
 /// changed with them. Who made the change is not known and not said.
@@ -1112,7 +1112,7 @@ pub(crate) fn render_peers_placed(
         } else if peer.liveness == Some(langspan_core::LivenessStatus::Unknown) {
             line.push_str(" (process no longer confirmed running)");
         }
-        line.push_str(&format!("{}:", super::limited::text(peer.limited.as_ref())));
+        line.push_str(&format!("{}:", limited_text(peer.limited.as_ref())));
         // The same task first (issue #537), so a shortened line keeps it;
         // the peer's task line, kept for it, comes after its files.
         if peer.same_task {

@@ -14,4 +14,4 @@ pub(crate) mod trail;
 mod typed;
 pub(crate) mod worktree;
 
-pub const BRIEFING_LIMIT: usize = 2400;
+pub use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;

@@ -80,16 +80,7 @@ fn shown_in(window: &langspan_core::TodayWindow, tz: Option<&str>) -> Since {
     }
 }
 
-/// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
-pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let month_index = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
+pub use crate::clock::days_from_civil;
 
 /// An RFC 3339 time (`2026-11-25T09:00:00Z`, `2026-11-25T09:00:00.5+01:00`)
 /// as Unix milliseconds. A time before 1970 is 0: it starts before every
