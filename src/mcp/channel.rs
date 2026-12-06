@@ -16,6 +16,7 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use super::McpAdapter;
+use crate::process::bounded::wait_for_deadline_async;
 use crate::protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION};
 
 /// The capability Claude Code reads to show a server's notifications.
@@ -57,7 +58,7 @@ impl McpAdapter {
                     json!({"level":"warn","event":"push_listener_lost","detail":detail.to_string()})
                 );
             }
-            tokio::time::sleep(AGAIN_AFTER).await;
+            wait_for_deadline_async(tokio::time::Instant::now() + AGAIN_AFTER).await;
         }
     }
 
