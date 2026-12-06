@@ -100,6 +100,11 @@ attribute a change. The journal owns stored entries and file versions.
 supplied by their callers. They and the journal use line comparisons and keys
 from `regions`. Session and subagent identity belongs to `ids`.
 
+`ids` derives the admission and record request IDs for a waited tool call.
+The store and hook read those IDs directly. The hook owns wait markers.
+Git constructs Git commands and interprets the result. It may call
+`process` for deadline enforcement, bounded output and child cleanup.
+
 `adopt` asks `ownership` to find remaining work and credit adopted writes.
 `briefing` asks it which proposed files still contain a session's changes
 and which edits belong in a session trail. Only `ownership` reads the
