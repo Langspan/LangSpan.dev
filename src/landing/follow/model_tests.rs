@@ -240,6 +240,7 @@ fn a_landing_submitted_during_a_failing_probe_gets_a_fresh_obligation() {
     let record = fixture.record();
     assert_eq!(fresh_attempts.get(), 1, "{record}");
     assert_eq!(record["state"], "synchronised");
+    assert_eq!(record["terminal"], true);
     assert_eq!(record["recovery"]["attempts"], 1);
     assert_ne!(record["deadline_ms"], fixture.deadline);
     assert!(!fixture.dir.join("again").exists());

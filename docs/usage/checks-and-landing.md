@@ -256,8 +256,10 @@ lock and continues the pending promotion. Its service needs Git, the same
 repository access through `gh`, and the configured verifier. It checks the
 destination refs, PR, queue membership and check evidence before advancing.
 The journal records the actor, candidate tree, PR, observed workflow run IDs
-and attempts, next action, deadline and remaining probes. If the checkout
-disappears, the coordinator records its path and stops the obligation.
+and attempts, next action, deadline and remaining probes. When the follower
+finishes in the `synchronised` state, its receipt records `terminal: true`.
+If the checkout disappears, the coordinator records its path and stops
+the obligation.
 If an enqueue is uncertain or its confirmed entry disappears, the repository
 owner must reconcile the PR and queue before starting a new follower.
 The coordinator can record expiry for journals created by older versions.
