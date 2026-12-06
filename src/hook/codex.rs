@@ -15,9 +15,6 @@ use std::{collections::BTreeSet, io::Read, path::Path, time::Instant};
 
 pub use crate::hosts::CODEX_SOURCE as SOURCE;
 
-#[cfg(unix)]
-pub(crate) mod swarm_hooks;
-
 const PATCH_SUCCESS: &str = "Success. Updated the following files:\n";
 
 #[derive(Deserialize)]

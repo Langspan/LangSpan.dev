@@ -31,7 +31,7 @@ struct ReportedHook {
     matcher: Option<String>,
 }
 
-pub(crate) fn preflight(
+pub(super) fn preflight(
     program: &Path,
     home: Option<&Path>,
     cwd: &Path,
