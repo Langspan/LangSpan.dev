@@ -325,7 +325,7 @@ fn run(
                 *signal = Some(9);
             }
         }
-        std::thread::sleep(POLL);
+        crate::process::bounded::wait_for_deadline(Instant::now() + POLL);
     }
 }
 
