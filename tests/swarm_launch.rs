@@ -494,7 +494,7 @@ fn stop_leaves_an_untagged_pane_even_when_a_member_names_it() {
             swarm_id: swarm_id.clone(),
             by: tagged.session_id.clone().into(),
             host: "claude-code".into(),
-            session_id: swarm::added_session_id("claude-code", swarm_id, "reserve-second"),
+            session_id: "claude-code.6f6c1d6e-2b1a-4c3e-8a5f-0d4b2e7c9a11".into(),
         },
     );
     assert!(matches!(request, Outcome::Swarm { .. }), "{request:?}");
