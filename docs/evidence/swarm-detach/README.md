@@ -106,3 +106,51 @@ The second precheck on `17678b20` passed the comment ratchet and reported
 92 content-check hits in the captures. The retained copies write the
 absolute home directory as `~`, following the [Claude Code wake evidence
 convention](../wake-claude-code/README.md#what-ran).
+
+## Native attempt 2, 6 December 2026
+
+The lead received the exit notice once on its next prompt. End kept the
+panes. A recorder assertion ended the attempt before product Stop.
+The product tree was `7ad7b95b`, including `ac68e9c8` and `3890bdd4`.
+The recorder used for this attempt is at `81919004`. One invocation, exit 1.
+
+```sh
+cargo build --locked --bin langspan
+python3 -IB tests/live/claude_swarm_lifecycle.py target/debug/langspan /tmp/q8-run2-7ad7b95b
+```
+
+| Step | UTC | Host | Observation |
+| --- | --- | --- | --- |
+| Add and join | 14:50:19.276–14:50:24.948 | NATIVE | Events 21, 23 and 29 track the first add from request to join. The worker's SessionStart ran in %2 alongside the lead in %1, both in @0. |
+| Four live | 14:50:33.335–14:50:38.980 | NATIVE | The fourth add exited 1. The lead saw `invalid_swarm: This swarm has four live members. Wait for a member to exit before adding another.` |
+| Close and next briefing | 14:50:39.029–14:50:40.014 | NATIVE | tmux closed %2. Event 77 recorded the sole exit of claude-2 (`session_ended`), then event 78 recorded pane closure. The next submitted prompt received “claude-2 left the swarm: its pane closed.” once. |
+| Lead End | 14:50:39.557–14:50:42.568 | NATIVE | Event 88 recorded End. Before and after, %0, %4, %3 and %1 had the same PIDs and all four were live. |
+| Stop | 14:50:42.618–14:50:42.712 | NATIVE, unreached | The recorder failed before invoking `langspan swarm stop s5ce37d26`. Fixture cleanup killed the private tmux server, sentinel and coordinator. The later ps found none of the recorded PIDs. Native Stop and sentinel survival remain unverified. |
+
+[Terminal commands, pane output, event excerpts and cleanup ps](q8-run2-terminal.jsonl)
+· [Native hook commands and output](q8-run2-hooks.jsonl)
+· [Driver stderr and failed assertion](q8-run2-driver.txt)
+
+The failed assertion counted two callbacks labeled UserPromptSubmit.
+At 14:50:39.314 the previous turn's hook ran with `--mode between-steps`
+and reported “the turn is over.” The driver submitted End at 14:50:39.930.
+At 14:50:40.014 the ordinary prompt hook delivered the exit. The recorder
+now excludes the between-steps invocation by its command arguments.
+Checking the saved journals this way finds one submitted prompt in each
+attempt, with zero occurrences of the exit in attempt 1 and one in attempt 2.
+
+- **Prompt hook.** Attempt 1's fourth add reported `request_id_conflict`. It recurred on attempt 2's third add. The coordinator identified reuse for a different command. The origin of the duplicate ID is unexplained.
+- **SubagentStop.** Both attempts reported `no_session` twice. The coordinator had no session to release. The missing registration is unexplained.
+- **SessionEnd during cleanup.** In both attempts two callbacks found coordination unavailable as the daemon stopped, and one could no longer resolve the removed temporary root.
+- **Daemon startup.** The warning about an unrecognized edited Codex configuration block recurred in attempt 2.
+
+The earlier detach and reattach exercise used **STAND-IN** agents in real
+tmux. The lifetime limit of 16 remains covered by the deterministic core
+test that refuses member 17. The focused suites passed 67 and 28 tests
+respectively, with zero skipped, on the attempt 2 product tree.
+[Focused test output](q8-run2-focused.txt)
+
+```sh
+LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run --locked --test swarm_launch --test swarm_control --test swarm_hook --test tmux --test cli_transcript
+LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run --locked -p langspan-core --test swarms --test architecture
+```

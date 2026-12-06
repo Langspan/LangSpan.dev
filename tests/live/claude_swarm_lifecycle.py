@@ -162,7 +162,8 @@ def exercise(binary, evidence, root):
         assert before == panes()
         assert len(exits()) == 1
         prompts = [h for h in map(json.loads, hook_log.read_text().splitlines()[first_new_hook:])
-                   if h["member"] == lead["name"] and h["event"] == "UserPromptSubmit"]
+                   if h["member"] == lead["name"] and h["event"] == "UserPromptSubmit"
+                   and h["command"][-2:] != ["--mode", "between-steps"]]
         assert len(prompts) == 1 and prompts[0]["stdout"].count(worker["member"] + " left") == 1
         tracked.update(descendants())
         ids = ",".join(map(str, sorted(tracked | {sentinel.pid})))
