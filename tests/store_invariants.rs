@@ -474,6 +474,7 @@ struct StoreHarness {
     next_id: u64,
     granted_leases: Vec<String>,
     highest_seq_seen: u64,
+    retained_digests: BTreeMap<u64, String>,
 }
 
 impl StoreHarness {
@@ -481,7 +482,6 @@ impl StoreHarness {
         let wall = Wall::at(START_WALL_MS);
         let mut store = wall.open(&path);
         setup_workspace(&mut store);
-        let highest_seq_seen = Self::max_seq(&path);
         Self {
             path,
             wall,
@@ -489,7 +489,8 @@ impl StoreHarness {
             mono_ms: 100,
             next_id: 0,
             granted_leases: Vec::new(),
-            highest_seq_seen,
+            highest_seq_seen: 0,
+            retained_digests: BTreeMap::new(),
         }
     }
 
@@ -709,7 +710,7 @@ impl StoreHarness {
         }
     }
 
-    fn verify_sequences_and_chain(&mut self) -> Result<(), TestCaseError> {
+    fn verify_sequences_and_chain(&mut self, compacted: bool) -> Result<(), TestCaseError> {
         let conn = Connection::open(&self.path).expect("open sqlite");
         let mut stmt = conn
             .prepare("SELECT seq, event_json, digest FROM events ORDER BY seq")
@@ -743,8 +744,19 @@ impl StoreHarness {
         // S2: sequences strictly increase and never drop below or reuse prior highs.
         let mut prev_seq = 0_u64;
         let mut head = GENESIS.to_owned();
+        let mut retained = BTreeMap::new();
         for (seq, json, digest) in &rows {
             prop_assert!(*seq > prev_seq, "non-increasing seq {seq} after {prev_seq}");
+            if let Some(previous) = self.retained_digests.remove(seq) {
+                prop_assert_eq!(digest.as_ref(), Some(&previous), "event {} changed", seq);
+            } else {
+                prop_assert!(!compacted, "compaction introduced event {seq}");
+                prop_assert!(
+                    *seq > self.highest_seq_seen,
+                    "new event {seq} did not exceed prior high {}",
+                    self.highest_seq_seen
+                );
+            }
             if *seq > prev_seq + 1 {
                 let bridge = gaps
                     .range(prev_seq.saturating_add(1)..*seq)
@@ -771,17 +783,22 @@ impl StoreHarness {
                 "event {} digest mismatch",
                 seq
             );
+            retained.insert(*seq, expected.clone());
             head = expected;
             prev_seq = *seq;
         }
-        if let Some((last_seq, _, _)) = rows.last() {
-            prop_assert!(
-                *last_seq >= self.highest_seq_seen,
-                "sequence regressed from {} to {last_seq}",
-                self.highest_seq_seen
-            );
-            self.highest_seq_seen = *last_seq;
-        }
+        prop_assert!(
+            compacted || self.retained_digests.is_empty(),
+            "events disappeared without compaction"
+        );
+        self.retained_digests = retained;
+        self.highest_seq_seen = self.highest_seq_seen.max(prev_seq);
+        let last_gap = gaps.last_key_value().map_or(0, |(&seq, _)| seq);
+        prop_assert_eq!(
+            prev_seq.max(last_gap),
+            self.highest_seq_seen,
+            "the last retained event or recorded gap must account for the highest sequence"
+        );
 
         let verdict = verify(&self.path).expect("verify chain");
         prop_assert!(verdict.ok, "chain::verify failed: {verdict:?}");
@@ -842,10 +859,13 @@ proptest! {
         let scratch = Scratch::new("s2s3");
         let path = scratch.db("state.sqlite");
         let mut harness = StoreHarness::new(path);
+        harness.verify_sequences_and_chain(false)?;
         for step in &steps {
             let before_max = harness.highest_seq_seen;
             harness.apply_step(step, true);
-            if matches!(step, HistoryStep::Compact) {
+            let compacted = matches!(step, HistoryStep::Compact);
+            harness.verify_sequences_and_chain(compacted)?;
+            if compacted {
                 harness.exec(Command::Remember {
                     workspace_id: "w1".into(),
                     author: None,
@@ -859,8 +879,8 @@ proptest! {
                     after_max > before_max,
                     "post-compaction seq {after_max} did not exceed prior high {before_max}"
                 );
+                harness.verify_sequences_and_chain(false)?;
             }
-            harness.verify_sequences_and_chain()?;
         }
     }
 
@@ -875,10 +895,11 @@ proptest! {
         let scratch = Scratch::new("s3-tamper");
         let path = scratch.db("state.sqlite");
         let mut harness = StoreHarness::new(path.clone());
+        harness.verify_sequences_and_chain(false)?;
         for step in &steps {
             harness.apply_step(step, true);
+            harness.verify_sequences_and_chain(matches!(step, HistoryStep::Compact))?;
         }
-        harness.verify_sequences_and_chain()?;
         drop(harness);
 
         let conn = Connection::open(&path).expect("open sqlite");
