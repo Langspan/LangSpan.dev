@@ -2,11 +2,9 @@
 
 pub(crate) mod setup_connection;
 
-pub const LOG: &str = "daemon.log";
-
 /// The coordinator's log for `state_dir`.
 pub fn log_path(state_dir: &std::path::Path) -> std::path::PathBuf {
-    state_dir.join(LOG)
+    state_dir.join("daemon.log")
 }
 
 /// Why a call to the coordinator failed, in the classes a caller acts on.

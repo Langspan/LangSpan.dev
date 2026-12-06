@@ -25,7 +25,7 @@ fn settings_metadata(path: &Path) -> Result<Option<fs::Metadata>, crate::Error> 
 }
 
 /// The file's exact bytes, with the symlink, type and size refusals.
-pub fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, crate::Error> {
+pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, crate::Error> {
     if settings_metadata(path)?.is_none() {
         return Ok(None);
     }

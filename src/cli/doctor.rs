@@ -3,7 +3,7 @@
 use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::client;
-use crate::{install::detect::UserHome, protocol::PROTOCOL_VERSION};
+use crate::{protocol::PROTOCOL_VERSION, user_install::detect::UserHome};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
@@ -1012,7 +1012,7 @@ fn user_level_findings(
     for vendor in Vendor::ALL {
         let name = vendor.name();
         let files = home.files(vendor);
-        let native = match install::detect::native_present(vendor, home) {
+        let native = match user_install::detect::native_present(vendor, home) {
             Ok(found) => found,
             Err(error) => {
                 findings.push((false, format!("{name}: {error}")));
@@ -1087,14 +1087,14 @@ fn user_level_findings(
             let uncovered = in_use.filter(|in_use| {
                 in_use.hosts.iter().any(|host| host != name)
                     && readable
-                    && install::detect::lacks_project_install(vendor, &in_use.roots, state_dir)
+                    && user_install::detect::lacks_project_install(vendor, &in_use.roots, state_dir)
             });
             findings.push((
                 uncovered.is_none(),
                 format!(
                     "{name}: no user-level install under {}; repositories need a project install, or run `{}`.{}",
                     home.home.display(),
-                    crate::install::detect::install_command(vendor, home, state_dir),
+                    crate::user_install::detect::install_command(vendor, home, state_dir),
                     if uncovered.is_some() {
                         " Sessions of another host use this coordinator and no registered workspace has a project install for this one, so its edits are not coordinated."
                     } else {

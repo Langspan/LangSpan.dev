@@ -167,12 +167,10 @@ pub use unix::*;
 mod unix {
     use super::*;
     use crate::{
-        install::{
-            self, Vendor,
-            detect::{self, UserHome},
-        },
+        install::{self, Vendor},
         protocol::Request,
         tmux::{self, PaneSpec, Target, Tmux, TmuxEnv, TmuxError},
+        user_install::detect::{self, UserHome},
     };
     use langspan_core::{
         CLAUDE_CODE_HOST, CODEX_HOST, Command, MAX_SWARM, Outcome, SWARM_HOSTS, SwarmReservation,

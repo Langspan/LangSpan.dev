@@ -366,7 +366,7 @@ pub(crate) fn tokens(
     }
     let root = root_dir(options)?;
     no_unused_options(options)?;
-    let claude = langspan::install::detect::UserHome::new(None)?
+    let claude = langspan::user_install::detect::UserHome::new(None)?
         .files(langspan::install::Vendor::ClaudeCode)
         .config_dir;
     let trend = tokens::measure(

@@ -501,7 +501,7 @@ impl McpAdapter {
         let dir = self.state_dir.clone();
         let offset = usize::try_from(args.offset.unwrap_or(0)).unwrap_or(usize::MAX);
         let found = tokio::task::spawn_blocking(move || {
-            let home = crate::install::detect::UserHome::new(None)?;
+            let home = crate::user_install::detect::UserHome::new(None)?;
             findings(&dir, args.root.as_deref().map(std::path::Path::new), &home)
         })
         .await;

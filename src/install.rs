@@ -5,7 +5,6 @@
 //! an executable named `langspan`; other unmarked commands remain user-owned.
 //! Settings-file symlinks are refused rather than silently replaced.
 
-pub use crate::user_install::detect;
 pub(crate) mod hermes_profile;
 mod plan;
 mod settings;
@@ -18,13 +17,12 @@ use std::{
 
 pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
 #[cfg(test)]
-use crate::settings_file::MAX_SETTINGS_BYTES;
+use crate::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::vendor::{Vendor, quote};
 pub use plan::{plan, plan_for, plan_user_for};
 pub use settings::{
     Applied, LeftEmpty, Planner, install_at, json_bytes, json_left_empty, parse_json,
-    parse_mcp_json, parse_text, read, read_bytes, read_mcp, read_text, write_or_remove_planned,
-    write_planned,
+    parse_mcp_json, parse_text, read, read_mcp, read_text, write_or_remove_planned, write_planned,
 };
 #[cfg(test)]
 use settings::{write_or_remove_with, write_planned_with};
@@ -84,7 +82,7 @@ pub const CODEX_SESSION_END_TIMEOUT_SECONDS: u64 = 3;
 /// What `hooks install|remove hermes` says (ADR 0053).
 pub const HERMES_PROFILE_ONLY: &str = "the Hermes agent reads hooks from its profile, not from a project: `langspan install --hosts hermes --apply` writes them and `langspan uninstall --hosts hermes --apply` removes them. Nothing was changed";
 
-pub use crate::vendor::GEMINI_REMOVED;
+use crate::vendor::GEMINI_REMOVED;
 
 impl Vendor {
     /// Cursor lists hook entries directly under each event. Claude Code and

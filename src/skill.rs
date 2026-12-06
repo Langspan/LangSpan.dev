@@ -276,7 +276,7 @@ impl FilePlan {
         if self.original.is_none() {
             return Ok(false);
         }
-        if install::read_bytes(path)? != self.original {
+        if crate::settings_file::read_bytes(path)? != self.original {
             return Err(format!(
                 "{} changed while LangSpan was removing it; nothing was removed. Run this again",
                 path.display()
@@ -314,7 +314,7 @@ pub(crate) fn plan_file(
     let (original, planned) = if !install && unmanaged(path) {
         (None, None)
     } else {
-        let original = install::read_bytes(path)?;
+        let original = crate::settings_file::read_bytes(path)?;
         let existing = install::parse_text(path, original.as_deref())?;
         let planned = plan(vendor, existing.as_deref(), install)
             .map_err(|e| format!("{}: {e}", path.display()))?;

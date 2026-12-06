@@ -34,7 +34,7 @@ pub(crate) async fn dashboard(
     let onto = options.remove("--onto");
     let replay = options.remove("--replay").map(PathBuf::from);
     no_unused_options(&options)?;
-    let claude_dir = langspan::install::detect::UserHome::new(None)
+    let claude_dir = langspan::user_install::detect::UserHome::new(None)
         .map(|home| home.files(langspan::install::Vendor::ClaudeCode).config_dir)
         .map_err(|error| error.to_string());
     let options = langspan::dashboard::Options {

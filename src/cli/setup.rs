@@ -11,7 +11,7 @@ mod plan;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch, usage};
-use crate::install::detect::UserHome;
+use crate::user_install::detect::UserHome;
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub fn hooks(
@@ -23,7 +23,7 @@ pub fn hooks(
 ) -> Result<u8, crate::Error> {
     use crate::install;
     if install && vendor.removed() {
-        return Err(install::GEMINI_REMOVED.into());
+        return Err(crate::vendor::GEMINI_REMOVED.into());
     }
     if vendor == install::Vendor::Hermes {
         return Err(install::HERMES_PROFILE_ONLY.into());
@@ -95,7 +95,7 @@ pub fn hooks(
     // Every file is planned, and every refusal raised, before any is written.
     let mut planned_files = Vec::new();
     for (path, plan, mcp) in &files {
-        let original = install::read_bytes(path)?;
+        let original = crate::settings_file::read_bytes(path)?;
         let existing = parse(path, *mcp, original.as_deref())?;
         let planned = plan(existing.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
         let unchanged = existing.as_ref() == Some(&planned) || (existing.is_none() && !install);
@@ -233,7 +233,7 @@ pub fn hosts_report(
     state_dir: &std::path::Path,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    let reports = crate::install::detect::report(home, state_dir);
+    let reports = crate::user_install::detect::report(home, state_dir);
     if json {
         println!("{}", serde_json::json!({ "hosts": reports }));
         return Ok(0);
@@ -245,7 +245,7 @@ pub fn hosts_report(
                 host.error.as_deref().unwrap_or("not readable")
             ),
             (Some(false), _) => "not present".to_owned(),
-            (Some(true), crate::install::detect::UserInstall::Unknown) => format!(
+            (Some(true), crate::user_install::detect::UserInstall::Unknown) => format!(
                 "present; install unknown: {}",
                 host.error.as_deref().unwrap_or("not readable")
             ),
@@ -306,7 +306,7 @@ fn hermes_plan<'a>(
             .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok((existing, planned))
     };
-    let original = hooks::read_bytes(&files.hooks)?;
+    let original = crate::settings_file::read_bytes(&files.hooks)?;
     let (existing, planned) = plan(original.as_deref())?;
     Ok((
         files.hooks.clone(),
@@ -427,7 +427,7 @@ fn found_hosts(
     home: &UserHome,
     state_dir: &std::path::Path,
 ) -> Result<Vec<crate::install::Vendor>, crate::Error> {
-    use crate::install::{Vendor, detect};
+    use crate::{install::Vendor, user_install::detect};
     let mut selected = Vec::new();
     let mut elsewhere = Vec::new();
     for vendor in Vendor::ALL {
@@ -527,7 +527,7 @@ pub fn user_install(
     };
     // Gemini CLI is named only to remove an earlier install.
     if install && vendors.iter().any(|vendor| vendor.removed()) {
-        return Err(crate::install::GEMINI_REMOVED.into());
+        return Err(crate::vendor::GEMINI_REMOVED.into());
     }
     if vendors.is_empty() && install {
         return Err(no_host(&home));
@@ -622,7 +622,7 @@ pub fn user_install(
             plans.push(hermes_plan(&files, registration)?);
             continue;
         }
-        let original = hooks::read_bytes(&files.hooks)?;
+        let original = crate::settings_file::read_bytes(&files.hooks)?;
         let existing = hooks::parse_json(&files.hooks, original.as_deref())?;
         if vendor.removed() {
             // Only `uninstall` gets here (install refused it above). Gemini
@@ -692,7 +692,7 @@ pub fn user_install(
             Box::new(replan),
             emptied(vendor),
         ));
-        let original = hooks::read_bytes(&files.mcp)?;
+        let original = crate::settings_file::read_bytes(&files.mcp)?;
         match vendor {
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
                 // Claude Code creates this file itself and keeps its account
@@ -1233,7 +1233,7 @@ fn install_service(
     } else {
         println!(
             "Started the login service, but the coordinator did not accept connections within 5 seconds; see {}.",
-            brand::literal(crate::autostart::log_path(state_dir).display())
+            brand::literal(crate::client::log_path(state_dir).display())
         );
     }
     Ok(())

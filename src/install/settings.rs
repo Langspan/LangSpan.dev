@@ -8,7 +8,7 @@ use std::{
 };
 
 use super::{CURSOR_CONFIG_VERSION, Vendor};
-pub use crate::settings_file::read_bytes;
+use crate::settings_file::read_bytes;
 use crate::settings_file::{Written, write_bytes};
 
 pub fn read(path: &Path) -> Result<Option<Value>, crate::Error> {

@@ -307,11 +307,11 @@ pub(super) fn show_start(outcome: crate::autostart::Outcome, state_dir: &Path, g
         }
         crate::autostart::Outcome::Started { pid, ready: true } => println!(
             "Started a coordinator in the background (process {pid}); it logs to {}.",
-            crate::autostart::log_path(state_dir).display()
+            crate::client::log_path(state_dir).display()
         ),
         crate::autostart::Outcome::Started { pid, ready: false } => println!(
             "Started a coordinator (process {pid}), but it did not accept connections within 5 seconds; read {} for why.",
-            crate::autostart::log_path(state_dir).display()
+            crate::client::log_path(state_dir).display()
         ),
         crate::autostart::Outcome::Skipped(reason) => {
             println!("No coordinator was started ({reason}).")

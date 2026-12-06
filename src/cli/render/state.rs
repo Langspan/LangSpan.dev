@@ -1,6 +1,7 @@
 //! State, the event log and Git state.
 
 use super::workspaces::context_line;
+use crate::user_install::detect::status_line;
 use langspan_core::{LeaseStatus, State, StatusSummary};
 
 /// What the bounded view left out to fit one answer (issue #687), and where
@@ -92,7 +93,7 @@ pub(super) fn print_status(
         "{active} active admission(s). Session registration is not a process-liveness signal."
     );
     for host in state.uninstalled_hosts().keys() {
-        println!("{}", crate::install::detect::status_line(host, state_dir));
+        println!("{}", status_line(host, state_dir));
     }
     if let Some(summary) = summary {
         let closed = summary.closed_admissions.values().sum::<u64>() + summary.other_closed;
