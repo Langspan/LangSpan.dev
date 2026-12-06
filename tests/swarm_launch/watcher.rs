@@ -214,6 +214,51 @@ fn retained_dead_pane_releases_tasks_and_tells_lead_once() {
     close_member(true);
 }
 
+#[test]
+fn watcher_reads_local_tags_for_control_and_retained_member() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let wrapper = f.base.join("bin/tmux");
+    let trace = f.base.join("tmux.log");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        trace.display(),
+        f.base.join("tools/tmux").display()
+    );
+    fs::write(&wrapper, script).unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let run = f
+        .start(&["claude-code".into(), "claude-code".into()], &f.env())
+        .unwrap();
+    super::add::joined(&f, 3);
+    let member = &run.members[1].pane_id;
+    let other = &run.members[2].pane_id;
+    f.tmux_text(&["set-option", "-p", "-t", other, "@langspan-swarm", "other"]);
+    f.tmux_text(&["send-keys", "-t", other, "exit", "Enter"]);
+    support::wait_until("other pane retained", Duration::from_secs(5), || {
+        f.tmux_text(&["display-message", "-p", "-t", other, "#{pane_dead}"])
+            .trim()
+            == "1"
+    });
+    fs::write(&trace, "").unwrap();
+    f.tmux_text(&["send-keys", "-t", member, "exit", "Enter"]);
+    support::wait_until("owned pane closed", Duration::from_secs(5), || {
+        f.live()
+            .is_some_and(|s| s.members[1].exit_reason == Some(SwarmExitReason::PaneClosed))
+    });
+    assert_eq!(f.live().unwrap().members[2].exit_reason, None);
+    let calls = fs::read_to_string(trace).unwrap();
+    for pane in [&run.control_pane, member] {
+        assert!(
+            calls.contains(&format!("show-options -pqv -t {pane} @langspan-swarm")),
+            "missing pane-local tag read for {pane}"
+        );
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ExitOrder {
     PromptBeforeClosure,

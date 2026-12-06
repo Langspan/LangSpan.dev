@@ -1083,7 +1083,7 @@ fn bounded_call_cuts_off_the_recorded_grandchild() {
 }
 
 #[test]
-fn pane_tag_does_not_inherit_a_global_option() {
+fn pane_tag_reads_only_the_pane_local_option() {
     if !require_tmux() {
         return;
     }
@@ -1146,10 +1146,26 @@ fn pane_tag_does_not_inherit_a_global_option() {
     );
     assert!(global_set.status.success());
 
-    // pane_swarm_tag must read pane-locally and return None for the untagged pane.
     assert_eq!(tmux.pane_swarm_tag(&untagged_pane).unwrap(), None);
     assert!(!tmux.kill_swarm_pane(&untagged_pane, "s11111111").unwrap());
-
+    for scope_flag in ["-t", "-wt"] {
+        let set = sandbox.raw_tmux(
+            &socket,
+            &[
+                "set-option",
+                scope_flag,
+                &untagged_pane,
+                SWARM_PANE_OPTION,
+                "inherited",
+            ],
+        );
+        assert!(set.status.success(), "{set:?}");
+        assert_eq!(tmux.pane_swarm_tag(&untagged_pane).unwrap(), None);
+        assert_eq!(
+            tmux.pane_swarm_tag(&created.pane_id).unwrap().as_deref(),
+            Some("s11111111")
+        );
+    }
     tmux.kill_server().unwrap();
     sandbox.kill_and_assert_gone(&socket);
 }

@@ -550,6 +550,7 @@ impl Tmux {
         terminal: &langspan_core::SwarmTerminal,
         swarm: &langspan_core::Swarm,
     ) -> Result<Vec<String>, TmuxError> {
+        validate_swarm_id(&swarm.swarm_id)?;
         // Compare the tag inside tmux so arbitrary option bytes cannot create extra rows.
         let format = format!(
             "#{{pane_id}} #{{pane_dead}} #{{pane_pid}} #{{window_id}} #{{==:#{{@langspan-swarm}},{}}}",
@@ -587,22 +588,31 @@ impl Tmux {
             }
             panes.insert(*pane, *dead == "1" && *tagged == "1");
         }
-        if !own_control {
+        let locally_tagged = |pane: &str| match self.pane_swarm_tag(pane) {
+            Ok(tag) => Ok(tag.as_deref() == Some(swarm.swarm_id.as_str())),
+            Err(TmuxError::InvalidOutput { output, .. }) if output == "\n" => Ok(false),
+            Err(err) => Err(err),
+        };
+        if !own_control || !locally_tagged(&terminal.control_pane)? {
             return Ok(Vec::new());
         }
-        Ok(swarm
-            .members
-            .iter()
-            .filter(|m| m.exit_reason != Some(langspan_core::SwarmExitReason::PaneClosed))
-            .filter_map(|m| {
-                let pane = m.pane.as_ref()?;
-                panes
-                    .get(pane.pane_id.as_str())
-                    .copied()
-                    .unwrap_or(true)
-                    .then(|| m.reservation.name.clone())
-            })
-            .collect())
+        let mut closed = Vec::new();
+        for member in &swarm.members {
+            if member.exit_reason == Some(langspan_core::SwarmExitReason::PaneClosed) {
+                continue;
+            }
+            if let Some(pane) = &member.pane {
+                let is_closed = match panes.get(pane.pane_id.as_str()) {
+                    None => true,
+                    Some(true) => locally_tagged(&pane.pane_id)?,
+                    Some(false) => false,
+                };
+                if is_closed {
+                    closed.push(member.reservation.name.clone());
+                }
+            }
+        }
+        Ok(closed)
     }
 
     pub(crate) fn control_pid(
