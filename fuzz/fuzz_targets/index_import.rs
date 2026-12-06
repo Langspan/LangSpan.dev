@@ -1,5 +1,3 @@
-//! An exported source index, read line by line the way `langspan index
-//! import` reads a file someone else wrote: the header, then file records.
 #![no_main]
 
 use langspan::graph::index_file::{MAX_LINE_BYTES, Seen, parse_header, parse_record};
@@ -10,14 +8,12 @@ fuzz_target!(|data: &[u8]| {
     let mut input = data;
     let mut line = Vec::new();
     let mut seen = Seen::default();
-    let mut first = true;
-    // Records are parsed whatever the header says, so a schema change in
-    // the main crate doesn't stop this target reaching them.
+    let mut expecting_header = true;
     while let Ok(read) = read_bounded_line(&mut input, &mut line, MAX_LINE_BYTES) {
         match read {
             BoundedLine::End => break,
             BoundedLine::TooLong => {}
-            BoundedLine::Read if first => {
+            BoundedLine::Read if expecting_header => {
                 let _ = parse_header(&line, 4);
             }
             BoundedLine::Read => {
@@ -26,6 +22,6 @@ fuzz_target!(|data: &[u8]| {
                 }
             }
         }
-        first = false;
+        expecting_header = false;
     }
 });

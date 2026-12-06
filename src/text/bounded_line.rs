@@ -1,16 +1,12 @@
 use std::io::BufRead;
 
-/// One line read by `read_bounded_line`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum BoundedLine {
-    /// In the buffer, without its newline.
     Read,
-    /// Longer than the bound: consumed up to its newline and discarded.
     TooLong,
     End,
 }
 
-/// Read one line of at most `max` bytes into `buffer`, never holding more.
 pub fn read_bounded_line(
     reader: &mut impl BufRead,
     buffer: &mut Vec<u8>,
@@ -52,6 +48,23 @@ pub fn read_bounded_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_byte_limit_excludes_the_newline_and_accepts_an_empty_line() {
+        let mut input: &[u8] = b"ab\n\nab";
+        let mut buffer = Vec::new();
+        for (limit, expected) in [(2, b"ab".as_slice()), (0, b""), (2, b"ab")] {
+            assert_eq!(
+                read_bounded_line(&mut input, &mut buffer, limit).unwrap(),
+                BoundedLine::Read
+            );
+            assert_eq!(buffer, expected);
+        }
+        assert_eq!(
+            read_bounded_line(&mut input, &mut buffer, 0).unwrap(),
+            BoundedLine::End
+        );
+    }
 
     #[test]
     fn a_long_line_is_discarded_without_being_held_and_the_next_is_read() {

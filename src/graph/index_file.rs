@@ -1,6 +1,3 @@
-//! The JSON Lines file format of an exported source index (roadmap D5, ADR 0008):
-//! one header line, then one bounded, validated record line per indexed file.
-
 use langspan_graph::{
     MAX_CALLS, MAX_IMPORTS, MAX_REFERENCES, MAX_SYMBOLS, NAME_BYTES, SIGNATURE_BYTES, SymbolKind,
 };
@@ -69,14 +66,12 @@ pub struct CallRow {
     pub args: Option<u32>,
 }
 
-/// Why a file line was skipped during import.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Skip {
     OverLimits(String),
     Malformed(String),
 }
 
-/// Parse and validate an export header, or return why the import is refused.
 pub fn parse_header(line: &[u8], schema: i64) -> Result<Header, String> {
     let header: Header = serde_json::from_slice(line)
         .map_err(|error| format!("the first line is not an index export header: {error}"))?;
@@ -100,7 +95,6 @@ pub fn parse_header(line: &[u8], schema: i64) -> Result<Header, String> {
     Ok(header)
 }
 
-/// Parse one file record line against every parse bound and field rule.
 pub fn parse_record(line: &[u8]) -> Result<FileRecord, Skip> {
     let record: FileRecord = serde_json::from_slice(line)
         .map_err(|error| Skip::Malformed(format!("not a file record: {error}")))?;
@@ -114,7 +108,7 @@ pub fn parse_record(line: &[u8]) -> Result<FileRecord, Skip> {
             return Err(Skip::OverLimits(format!("{count} {what}, more than {max}")));
         }
     }
-    if !valid_path(&record.path) {
+    if !is_relative_source_path(&record.path) {
         return Err(Skip::Malformed(
             "the path is not a relative path to a supported source file".into(),
         ));
@@ -191,9 +185,7 @@ pub fn parse_record(line: &[u8]) -> Result<FileRecord, Skip> {
     Ok(record)
 }
 
-/// Relative, `/`-separated path without empty/`.`/`..` components in a
-/// supported language.
-pub(crate) fn valid_path(path: &str) -> bool {
+fn is_relative_source_path(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= PATH_BYTES
         && !path.chars().any(|c| c.is_control() || c == '\\')
@@ -212,7 +204,6 @@ fn truncate(text: &str) -> &str {
         .unwrap_or("")
 }
 
-/// Paths already seen in one import, rejecting duplicates.
 #[derive(Default)]
 pub struct Seen(BTreeSet<String>);
 
@@ -261,6 +252,15 @@ mod tests {
 
     fn line(record: &FileRecord) -> Vec<u8> {
         serde_json::to_vec(record).unwrap()
+    }
+
+    #[test]
+    fn each_import_accepts_only_the_first_occurrence_of_each_path() {
+        let mut paths = Seen::default();
+        assert!(paths.first("src/lib.rs"));
+        assert!(paths.first("tests/lib.rs"));
+        assert!(!paths.first("src/lib.rs"));
+        assert!(Seen::default().first("src/lib.rs"));
     }
 
     #[test]
@@ -387,7 +387,7 @@ mod tests {
             }
             match parse_record(&bytes) {
                 Ok(parsed) => {
-                    assert!(valid_path(&parsed.path), "seed {seed}");
+                    assert!(is_relative_source_path(&parsed.path), "seed {seed}");
                     assert!(parsed.symbols.len() <= MAX_SYMBOLS, "seed {seed}");
                     assert_eq!(parse_record(&line(&parsed)), Ok(parsed), "seed {seed}");
                 }
