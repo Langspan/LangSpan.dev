@@ -1185,6 +1185,7 @@ fn install_service(
     guided: bool,
 ) -> Result<(), crate::Error> {
     use crate::service;
+    use std::time::{Duration, Instant};
     // The manager creates the log as it starts the service: owner-only first.
     drop(crate::autostart::open_log(&std::fs::canonicalize(
         state_dir,
@@ -1214,14 +1215,15 @@ fn install_service(
             .into());
         }
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     let mut ready = false;
-    while std::time::Instant::now() < deadline {
+    while Instant::now() < deadline {
         if crate::client::accepts(state_dir, deadline) {
             ready = true;
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        let next_probe = Instant::now() + Duration::from_millis(50);
+        crate::process::bounded::wait_for_deadline(next_probe.min(deadline));
     }
     if ready && guided {
         println!("Coordinator is running.");
