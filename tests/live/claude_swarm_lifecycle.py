@@ -178,14 +178,30 @@ def exercise(binary, evidence, root):
                    and "claude-code." + h["session"] == session and h["event"] == "UserPromptSubmit"
                    and h["submitted_prompt_sha256"] == hashlib.sha256(end_prompt.encode()).hexdigest()]
         assert len(prompts) == 1 and prompts[0]["stdout"].count(worker["member"] + " left") == 1
+        control = int(tm("display-message", "-p", "-t", launch["control_pane"], "#{pane_pid}"))
+        line(journal, dict(stage="control before Stop", pid=control, pgid=os.getpgid(control)))
         before_stop = processes("before Stop", pane_pids())
         assert sentinel.pid in before_stop and sentinel.poll() is None
         try:
             run(binary, "swarm", "stop", launch["swarm_id"])
         finally:
+            deadline = time.monotonic() + 5
             after = processes("after Stop")
+            agents_gone = after - {control} == {sentinel.pid} and sentinel.poll() is None
+            line(journal, dict(stage="immediate Stop check", passed=agents_gone))
             remaining = tm("list-panes", "-a", check=False)
-        assert after == {sentinel.pid} and sentinel.poll() is None
+            while True:
+                try:
+                    os.kill(control, 0)
+                except ProcessLookupError:
+                    line(journal, dict(stage="control exit observed", pid=control))
+                    break
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    run("ps", "-ww", "-p", control, "-o", "pid=,pgid=,stat=,etime=,command=", check=False)
+                    raise AssertionError("control view still alive five seconds after Stop")
+                time.sleep(min(.1, left))
+        assert agents_gone, "agent process survived Stop or sentinel lost"
         assert not remaining
         assert any(e["type"] == "swarm_stopped" for e in events())
         events(True)
