@@ -141,10 +141,21 @@ pub struct SwarmPane {
     pub started_wall_ms: Option<u64>,
 }
 
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WaitSource {
+    #[default]
+    Hooks,
+    Inferred,
+    Unknown,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SwarmWait {
     pub kind: WaitKind,
     pub since: Stamp,
+    #[serde(default)]
+    pub(crate) wait_source: WaitSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -527,7 +538,11 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
                 ));
             }
             if member.waiting.map(|w| w.kind) != *waiting {
-                member.waiting = waiting.map(|kind| SwarmWait { kind, since: *at });
+                member.waiting = waiting.map(|kind| SwarmWait {
+                    kind,
+                    since: *at,
+                    wait_source: WaitSource::Hooks,
+                });
             }
         }
         Event::SwarmStopped { .. } => {
@@ -856,6 +871,7 @@ impl SwarmMember {
         if self.departed_lead() {
             return Some(SwarmWait {
                 kind: WaitKind::Question,
+                wait_source: WaitSource::Unknown,
                 since: self.pane.as_ref()?.started,
             });
         }
@@ -878,6 +894,7 @@ impl SwarmMember {
         };
         (age > JOIN_WAIT_MS).then_some(SwarmWait {
             kind: WaitKind::NotJoined,
+            wait_source: WaitSource::Unknown,
             since: started,
         })
     }
@@ -916,7 +933,7 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
             + s.workspace_id.len()
             + s.dashboard_members()
                 .map(|m| {
-                    345 + m.unstarted_reason.as_ref().map_or(0, |r| 6 * r.len())
+                    370 + m.unstarted_reason.as_ref().map_or(0, |r| 6 * r.len())
                         + m.requested.map_or(0, |_| 105)
                         + m.reservation.name.len()
                         + m.reservation.session_id.len()

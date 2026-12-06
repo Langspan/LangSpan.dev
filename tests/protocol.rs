@@ -10,6 +10,39 @@ use langspan_core::Command;
 mod releases;
 
 #[test]
+fn swarm_wait_source_requires_the_observations_capability() {
+    let mut wire: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../fixtures/capabilities/swarm_add/without.json"
+    ))
+    .unwrap();
+    wire["outcome"]["swarm"]["members"][0]["waiting"] = serde_json::json!({
+        "kind": "idle", "since": {"at_ms": 9, "generation": 1}, "wait_source": "hooks"
+    });
+    let roster: Response = serde_json::from_value(wire).unwrap();
+    for (name, caps) in [
+        ("without", vec!["swarms".into()]),
+        ("with", vec!["swarms".into(), "swarm_observations".into()]),
+    ] {
+        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
+        let encoded = encode_with(granted, None, &roster).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(
+            value
+                .pointer("/outcome/swarm/members/0/waiting/wait_source")
+                .and_then(|v| v.as_str()),
+            (name == "with").then_some("hooks")
+        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "fixtures/capabilities/swarm_observations/{name}.json"
+        ));
+        if std::env::var_os("LANGSPAN_UPDATE_GOLDEN").is_some() {
+            std::fs::write(&path, &encoded).unwrap();
+        }
+        assert_eq!(encoded, std::fs::read(path).unwrap());
+    }
+}
+
+#[test]
 fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
     let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
     let current = Capabilities::negotiate(

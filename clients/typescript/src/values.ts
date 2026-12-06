@@ -73,9 +73,12 @@ export interface SwarmPane {
   started_wall_ms?: U64;
 }
 
+export type WaitSource = "hooks" | "inferred" | "unknown";
+
 export interface SwarmWait {
   kind: WaitKind;
   since: Stamp;
+  wait_source?: WaitSource;
 }
 
 export type SwarmMember = SwarmReservation & {

@@ -231,7 +231,8 @@
             "since": {
               "at_ms": 6,
               "generation": 1
-            }
+            },
+            "wait_source": "hooks"
           }
         }
       ],

@@ -91,6 +91,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("subscriptions", None),
     ("swarm_add", None),
     ("swarm_end", None),
+    ("swarm_observations", None),
     ("swarm_pane_watcher", None),
     ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
@@ -487,6 +488,9 @@ pub fn encode_record_with(
 /// from those reshaped before it is a value (`without_outline_reads`,
 /// `without_briefing_memory`, a briefing's `inflight_partial`).
 fn earlier_shape(granted: Capabilities, value: &mut Value) {
+    if !granted.has("swarm_observations") {
+        strip(value, |f| has_all(f, &["kind", "since"]), &["wait_source"]);
+    }
     if !granted.has("swarm_pane_watcher") {
         strip(
             value,

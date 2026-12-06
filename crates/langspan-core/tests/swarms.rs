@@ -310,6 +310,7 @@ fn dashboard_ranks_waits_and_derives_not_joined_after_twenty_seconds() {
     // Each member carries its own wait, the derived one included.
     let members = &r.dashboard(20_003)["swarms"][0]["members"];
     assert_eq!(members[3]["waiting"]["kind"], "not_joined");
+    assert_eq!(members[3]["waiting"]["wait_source"], "unknown");
     assert_eq!(members[1]["waiting"]["kind"], "idle");
     assert!(members[2]["waiting"].is_null());
     r.ok(wait(2, Some("question")), 21_000, 1);
@@ -578,4 +579,63 @@ fn outstanding_tasks_block_lead_end_and_confirmed_owner_can_end_anyway() {
     r.refuse(add(1, 2));
     r.refuse(wait(1, Some("question")));
     r.refuse(json!({"op":"task_add","session_id":id(1),"title":"Later"}));
+}
+
+#[test]
+fn hook_waits_identify_their_source_and_clear_with_the_wait() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 1), 0, 1);
+    r.register(1, "w");
+    r.ok(attach(1), 1, 1);
+    for kind in ["idle", "permission", "question"] {
+        r.ok(wait(1, Some(kind)), 2, 1);
+        let view = r.dashboard(3);
+        assert_eq!(
+            view["swarms"][0]["members"][0]["waiting"]["wait_source"],
+            "hooks"
+        );
+    }
+    r.ok(wait(1, None), 4, 1);
+    assert!(
+        r.dashboard(5)["swarms"][0]["members"][0]
+            .get("waiting")
+            .is_none()
+    );
+}
+
+#[test]
+fn legacy_swarm_snapshot_and_log_agree_on_the_next_decision() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 1), 0, 1);
+    r.register(1, "w");
+    r.ok(attach(1), 1, 1);
+    r.ok(wait(1, Some("idle")), 2, 1);
+    let mut snapshot = serde_json::to_value(&r.state).unwrap();
+    let member = snapshot["swarms"]["s1"]["members"][0]
+        .as_object_mut()
+        .unwrap();
+    member.remove("joined");
+    member
+        .get_mut("waiting")
+        .unwrap()
+        .as_object_mut()
+        .unwrap()
+        .remove("wait_source");
+    let old: State = serde_json::from_value(snapshot).unwrap();
+    let mut replay = State::default();
+    for event in r.log {
+        let mut wire = serde_json::to_value(event).unwrap();
+        wire.as_object_mut().unwrap().remove("joined");
+        apply(&mut replay, &serde_json::from_value(wire).unwrap()).unwrap();
+    }
+    assert_eq!(replay, old);
+    let dashboard = serde_json::from_value(json!({"op":"dashboard"})).unwrap();
+    let next = |state| serde_json::to_value(decide(state, &dashboard, "view", 7).outcome).unwrap();
+    let view = next(&old);
+    assert_eq!(view, next(&replay));
+    let member = &view["dashboard"]["swarms"][0]["members"][0];
+    assert!(member.get("joined").is_none());
+    assert_eq!(member["waiting"]["wait_source"], "hooks");
 }

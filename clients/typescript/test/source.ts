@@ -118,7 +118,7 @@ export function rustStruct(sources: string[], name: string): Shape | undefined {
   const item = body(sources, new RegExp(`^pub struct ${name} \\{$`));
   if (!item) return undefined;
   const structDefault = /serde\((.*, )?default\b/.test(item.attributes);
-  return fields(item.lines, "    ", structDefault, "pub ");
+  return fields(item.lines, "    ", structDefault, "pub(?:\\(crate\\))? ");
 }
 
 /**

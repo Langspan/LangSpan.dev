@@ -83,7 +83,7 @@ test("every structured value is typed as its Rust type of the same name", () => 
       assert.deepEqual(Object.fromEntries(shape), Object.fromEntries(rust), name);
     }
     for (const [name, union] of tsUnions(file)) {
-      const rust = rustEnum(sources, new RegExp(`^pub enum ${name} \\{$`));
+      const rust = rustEnum(sources, new RegExp(`^pub(?:\\(crate\\))? enum ${name} \\{$`));
       assert.ok(rust, `${name}: no pub enum ${name} in crates/langspan-core/src`);
       if (union.names) {
         assert.deepEqual(union.names, [...rust.variants.keys()], name);
