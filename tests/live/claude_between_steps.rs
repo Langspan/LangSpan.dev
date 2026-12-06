@@ -142,9 +142,11 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
         "tool_input": {"file_path": root.join("src/upload.rs"), "content": content},
     });
     let hook = |event: &Value| {
+        let budget = (4 * 1000).to_string();
         let mut child = langspan()
             .args(["hook", "claude-code", "--workspace", "live", "--root"])
             .arg(&root)
+            .args(["--budget-ms", &budget])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

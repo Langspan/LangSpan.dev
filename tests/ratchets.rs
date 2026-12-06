@@ -160,3 +160,66 @@ fn the_ratchet_checker_passes_its_own_tests() {
     // Python before 3.12 passes a run that found no tests.
     assert!(!report.contains("Ran 0 tests"), "{report}");
 }
+
+fn is_hook_invocation(line: &str) -> bool {
+    let trimmed = line.trim();
+    !trimmed.starts_with("//")
+        && (trimmed == "\"hook\","
+            || trimmed.contains(".arg(\"hook\")")
+            || trimmed.contains(".args([\"hook\"")
+            || trimmed.contains("&[\"hook\""))
+}
+
+fn unbudgeted_hook_calls(path: &str, text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut hits = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if !is_hook_invocation(line) {
+            continue;
+        }
+        let start = idx.saturating_sub(15);
+        let end = (idx + 25).min(lines.len());
+        let budgeted = lines[start..end]
+            .iter()
+            .any(|near| near.contains("--budget-ms"));
+        if !budgeted {
+            hits.push(format!("{path}:{}: {}", idx + 1, line.trim()));
+        }
+    }
+    hits
+}
+
+#[test]
+fn test_hook_invocations_set_a_budget() {
+    let sample = ".args([\"hook\", \"claude-code\", \"--state-dir\"])\n";
+    assert_eq!(
+        unbudgeted_hook_calls("sample.rs", sample),
+        vec!["sample.rs:1: .args([\"hook\", \"claude-code\", \"--state-dir\"])"]
+    );
+    let budgeted = ".args([\"hook\", \"claude-code\", \"--budget-ms\", \"300\"])\n";
+    assert!(unbudgeted_hook_calls("sample.rs", budgeted).is_empty());
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut sources = Vec::new();
+    test_sources(&root.join("tests"), &mut sources);
+    let mut missing = Vec::new();
+    for path in sources {
+        let rel = path.strip_prefix(root).unwrap().display().to_string();
+        if matches!(
+            rel.as_str(),
+            "tests/ratchets.rs" | "tests/cli_golden.rs" | "tests/cli_transcript.rs"
+        ) {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("read a test file");
+        missing.extend(unbudgeted_hook_calls(&rel, &text));
+    }
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "test hook invocation(s) without `--budget-ms`:\n{}\n\
+         Pass `--budget-ms` (or use tests/support's `hook_command` / `hook_call`) \
+         so loaded CI runners do not trip the 1.5 s production default.",
+        missing.join("\n")
+    );
+}

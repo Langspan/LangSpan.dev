@@ -684,10 +684,12 @@ fn two_hooks_with_no_coordinator_start_exactly_one_within_their_budget() {
 fn the_on_demand_start_can_be_turned_off() {
     let base = Base::new();
     let state_dir = base.0.join("state");
+    let budget = (4 * 1000).to_string();
     let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &base.home())
         .args(["hook", "claude-code", "--state-dir"])
         .arg(&state_dir)
+        .args(["--budget-ms", &budget])
         .env(langspan::autostart::ENV, "off")
         .stdin(Stdio::null());
     let output = command.output().unwrap();

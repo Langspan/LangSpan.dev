@@ -344,6 +344,7 @@ fn neither_part_makes_a_network_call() {
         assert!(started.elapsed() < Duration::from_secs(10), "{remote:?}");
         let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(answer["weeks"][1]["commits"], 1, "{remote:?}: {answer}");
+        let budget = (4 * 1000).to_string();
         let hook = sandboxed(
             &[
                 "hook",
@@ -354,6 +355,8 @@ fn neither_part_makes_a_network_call() {
                 "w",
                 "--root",
                 &root,
+                "--budget-ms",
+                &budget,
             ],
             Some(&event),
         );
