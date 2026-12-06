@@ -31,6 +31,7 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
         panic!("swarm fixture")
     };
     dashboard.swarms = vec![langspan_core::SwarmView {
+        notice_count: 0,
         swarm: *swarm,
         more_members: 5,
         waiting: None,
@@ -5487,4 +5488,38 @@ fn an_older_daemon_receives_the_relative_checkout_time_and_can_replay_its_receip
         &mut anchored,
     );
     assert_eq!(anchored, legacy.command);
+}
+
+#[test]
+fn swarm_end_capability_gates_the_command_lookup_and_new_event_reasons() {
+    let legacy = Capabilities::negotiate(
+        PROTOCOL_VERSION,
+        Some(&["swarms".into(), "withheld_events".into()]),
+    );
+    let current = Capabilities::negotiate(
+        PROTOCOL_VERSION,
+        Some(&["swarms".into(), "swarm_end".into()]),
+    );
+    let end: Request =
+        serde_json::from_str(include_str!("../fixtures/swarm-end-command-v10.json")).unwrap();
+    for command in [
+        end.command,
+        Command::SwarmGet {
+            workspace_id: "w".into(),
+            swarm_id: Some("s1".into()),
+        },
+    ] {
+        assert!(!fits_with(legacy, &command));
+        assert!(fits_with(current, &command));
+    }
+    let event = serde_json::from_value(serde_json::json!({"type":"swarm_ended","swarm_id":"s1","end":{"reason":"owner_ended","at":{"at_ms":1,"generation":1}}})).unwrap();
+    let page = answer(langspan_core::Outcome::Events {
+        events: vec![langspan_core::RecordedEvent { seq: 1, event }],
+    });
+    let old: serde_json::Value =
+        serde_json::from_slice(&encode_with(legacy, None, &page).unwrap()).unwrap();
+    assert_eq!(old["withheld"], 1);
+    let new: serde_json::Value =
+        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    assert!(event_types(&new).contains("swarm_ended"));
 }

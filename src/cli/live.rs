@@ -140,6 +140,7 @@ enum Mode {
     /// A message being written to the selected swarm member, or with
     /// `true` to every joined member.
     Message(String, bool),
+    End(String),
     /// Asking before Stop ends the swarm's panes.
     Stop,
 }
@@ -480,6 +481,15 @@ impl View {
             Mode::Palette(..) => return self.palette_key(key),
             Mode::Message(..) => {
                 self.message_key(key);
+                return false;
+            }
+            Mode::End(ref id) => {
+                if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                    self.effects.push(Effect::Pane(swarm::Job::End {
+                        swarm_id: id.clone(),
+                    }));
+                }
+                self.mode = Mode::Browse;
                 return false;
             }
             Mode::Stop => {

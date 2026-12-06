@@ -766,6 +766,13 @@
     },
     "swarms": {
       "s1": {
+        "ended": {
+          "at": {
+            "at_ms": 60405,
+            "generation": 2
+          },
+          "reason": "all_left"
+        },
         "ledger": [
           {
             "evidence": null,
@@ -838,6 +845,13 @@
         "workspace_id": "work"
       },
       "s3": {
+        "ended": {
+          "at": {
+            "at_ms": 60418,
+            "generation": 2
+          },
+          "reason": "all_left"
+        },
         "members": [
           {
             "exit_reason": "pane_closed",

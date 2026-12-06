@@ -90,6 +90,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("standing_decisions", None),
     ("subscriptions", None),
     ("swarm_add", None),
+    ("swarm_end", None),
     ("swarm_pane_watcher", None),
     ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
@@ -323,6 +324,9 @@ pub(crate) fn encode_chained(
             _ => {}
         }
     }
+    if !granted.has("swarm_end") {
+        without_swarm_end(&mut earlier.outcome);
+    }
     if !granted.has("swarm_add") {
         match &mut earlier.outcome {
             Outcome::Swarm { swarm } => without_swarm_add(swarm),
@@ -362,6 +366,27 @@ pub(crate) fn encode_chained(
         with_links(&mut value, links);
     }
     encode(&value)
+}
+
+fn without_swarm_end(outcome: &mut Outcome) {
+    match outcome {
+        Outcome::Dashboard { dashboard } => {
+            dashboard.swarms.retain(|view| view.swarm.ended.is_none());
+            for view in &mut dashboard.swarms {
+                view.notice_count = 0;
+            }
+        }
+        Outcome::Swarm { swarm }
+            if swarm
+                .ended
+                .as_ref()
+                .is_some_and(|e| e.reason != langspan_core::SwarmExitReason::ServerGone) =>
+        {
+            swarm.ended = None;
+            swarm.stopped = true;
+        }
+        _ => {}
+    }
 }
 
 fn without_swarm_add(swarm: &mut langspan_core::Swarm) {
@@ -649,6 +674,9 @@ fn event_needs(event: &Event) -> Needs {
         E::TaskAdded { .. } | E::TaskChanged { .. } => Needs::Capability("task_ledger"),
         E::SwarmMemberRequested { .. } | E::SwarmMemberUnstarted { .. } => {
             Needs::Capability("swarm_add")
+        }
+        E::SwarmEnded { end, .. } if end.reason != langspan_core::SwarmExitReason::ServerGone => {
+            Needs::Capability("swarm_end")
         }
         E::SwarmPaneClosed { .. } => Needs::Capability("swarm_pane_watcher"),
         E::SwarmMemberExited { reason, .. } => exit_needs(*reason),
@@ -943,6 +971,10 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
             step: langspan_core::SwarmStep::PaneClosed { .. },
             ..
         } => granted.has("swarms") && granted.has("swarm_pane_watcher"),
+        Command::SwarmEnd { .. }
+        | Command::SwarmGet {
+            swarm_id: Some(_), ..
+        } => granted.has("swarms") && granted.has("swarm_end"),
         Command::SwarmAdd { .. }
         | Command::ObserveSwarm {
             step: langspan_core::SwarmStep::Unstarted { .. },

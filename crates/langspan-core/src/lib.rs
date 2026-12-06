@@ -318,9 +318,7 @@ fn decide_checked(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     validate_request_id(request_id)?;
-    if !matches!(command.route(), Route::Decide | Route::Read) {
-        return Err(route::answered_elsewhere());
-    }
+    command.require_core_route()?;
     match command {
         Command::SendMessage { .. } => push::decide_send(state, command, request_id, now_ms),
         Command::Handoff {
@@ -532,7 +530,8 @@ fn decide_checked(
         Command::TaskAdd { .. } | Command::TaskList { .. } | Command::TaskUpdate { .. } => {
             ledger::decide_task(state, command, now_ms)
         }
-        Command::SwarmAdd { .. }
+        Command::SwarmEnd { .. }
+        | Command::SwarmAdd { .. }
         | Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }

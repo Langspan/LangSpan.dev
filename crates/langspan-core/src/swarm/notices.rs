@@ -17,6 +17,14 @@ impl Swarm {
                 "Only a worker's session end can queue an exit notice.",
             ));
         }
+        if matches!(
+            reason,
+            Some(
+                SwarmExitReason::AllLeft | SwarmExitReason::LeadEnded | SwarmExitReason::OwnerEnded
+            )
+        ) {
+            return Err(invalid("That reason ends a run."));
+        }
         if reason == Some(SwarmExitReason::PaneClosed) {
             return self.close_pane(name);
         }

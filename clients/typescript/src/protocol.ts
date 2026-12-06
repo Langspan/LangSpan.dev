@@ -70,6 +70,7 @@ export const CAPABILITIES = [
   "standing_decisions",
   "subscriptions",
   "swarm_add",
+  "swarm_end",
   "swarm_pane_watcher",
   "swarms",
   "symbol_findings",

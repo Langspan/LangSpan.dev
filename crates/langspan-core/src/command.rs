@@ -435,7 +435,9 @@ pub enum Command {
     },
     /// The live roster in one workspace, even when its dashboard row was omitted.
     SwarmGet {
-        workspace_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        swarm_id: Option<String>,
+        workspace_id: crate::WorkspaceId,
     },
     ObserveSwarm {
         swarm_id: String,

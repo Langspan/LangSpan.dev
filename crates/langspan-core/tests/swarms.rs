@@ -281,6 +281,7 @@ fn ending_the_registered_session_retires_its_wait_and_pane_membership() {
             .any(|e| matches!(e, Event::SwarmMemberExited { .. }))
     );
     assert!(r.first(5).is_null());
+    assert_eq!(r.dashboard(5)["swarms"][0]["ended"]["reason"], "all_left");
     assert_eq!(r.dashboard(5)["swarms"][0]["members"][0]["state"], "exited");
 }
 
@@ -481,4 +482,38 @@ fn only_the_joined_lead_or_confirmed_owner_can_end() {
     r.state = saved;
     owner["confirmed"] = true.into();
     assert_eq!(r.ok(owner, 3, 1)["swarm"]["ended"]["reason"], "owner_ended");
+}
+
+#[test]
+fn outstanding_tasks_block_lead_end_and_confirmed_owner_can_end_anyway() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 1), 0, 1);
+    r.register(1, "w");
+    r.ok(attach(1), 1, 1);
+    for task in ["t1", "t2"] {
+        r.ok(
+            json!({"op":"task_add","session_id":id(1),"title":"Investigate"}),
+            2,
+            1,
+        );
+        r.ok(
+            json!({"op":"task_update","session_id":id(1),"task_id":task,"action":"claim"}),
+            2,
+            1,
+        );
+    }
+    r.ok(json!({"op":"task_update","session_id":id(1),"task_id":"t2","action":"block","reason":"Waiting"}),3,1);
+    let error = r.refuse(json!({"op":"swarm_end","by":id(1),"swarm_id":"s1"}));
+    for task in ["t1", "t2"] {
+        assert!(error["message"].as_str().unwrap().contains(task));
+    }
+    r.ok(
+        json!({"op":"swarm_end","swarm_id":"s1","confirmed":true}),
+        4,
+        1,
+    );
+    r.refuse(add(1, 2));
+    r.refuse(wait(1, Some("question")));
+    r.refuse(json!({"op":"task_add","session_id":id(1),"title":"Later"}));
 }

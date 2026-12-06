@@ -53,7 +53,7 @@ export type SwarmStep =
 export type WaitKind = "permission" | "question" | "not_joined" | "idle";
 
 export type SwarmMemberState = "requested" | "unstarted" | "reserved" | "started" | "joined" | "exited";
-export type SwarmExitReason = "pane_closed" | "server_gone" | "session_ended";
+export type SwarmExitReason = "lead_ended" | "owner_ended" | "all_left" | "pane_closed" | "server_gone" | "session_ended";
 
 export interface Stamp {
   at_ms: U64;
@@ -62,6 +62,7 @@ export interface Stamp {
 
 export interface SwarmEnd {
   reason: SwarmExitReason;
+  summary?: string;
   at: Stamp;
 }
 

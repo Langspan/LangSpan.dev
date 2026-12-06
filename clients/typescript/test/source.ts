@@ -18,6 +18,7 @@ export type Shape = Map<string, WireField>;
 const PRIMITIVES: Record<string, string> = {
   String: "string",
   SessionId: "string",
+  WorkspaceId: "string",
   bool: "boolean",
   u8: "number",
   u16: "number",

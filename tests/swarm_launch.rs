@@ -14,6 +14,8 @@
 
 #[path = "swarm_launch/add.rs"]
 mod add;
+#[path = "swarm_launch/end.rs"]
+mod end;
 #[path = "swarm_launch/interruption.rs"]
 mod interruption;
 #[path = "swarm_launch/start_order.rs"]
@@ -978,6 +980,94 @@ impl Fixture {
     }
 }
 
+fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
+    let expected = format!("langspan-{}", launched.swarm_id);
+    let term = f.base.join("recorder");
+
+    let mut cmd = Process::new("tmux");
+    support::in_home(&mut cmd, &f.home())
+        .env("PATH", f.path())
+        .env("TERM", "xterm-256color")
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .env("LANGSPAN_STATE_DIR", f.state())
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .arg("-S")
+        .arg(&term)
+        .args([
+            "-f",
+            "/dev/null",
+            "new-session",
+            "-d",
+            "-s",
+            "screen",
+            "-x",
+            "100",
+            "-y",
+            "30",
+            "-c",
+        ])
+        .arg(f.root())
+        .args([
+            "env",
+            "-u",
+            "TMUX",
+            "-u",
+            "TMUX_PANE",
+            env!("CARGO_BIN_EXE_langspan"),
+        ]);
+    if !bare {
+        cmd.args(["swarm", "attach"]).arg(&launched.swarm_id);
+    }
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    if bare {
+        support::wait_until(
+            "return row on the front door",
+            Duration::from_secs(8),
+            || {
+                let screen = Process::new("tmux")
+                    .arg("-S")
+                    .arg(&term)
+                    .args(["capture-pane", "-p", "-t", "screen:"])
+                    .output()
+                    .unwrap();
+                String::from_utf8_lossy(&screen.stdout)
+                    .contains(&format!("Return to swarm {}", launched.swarm_id))
+            },
+        );
+        assert!(
+            Process::new("tmux")
+                .arg("-S")
+                .arg(&term)
+                .args(["send-keys", "-t", "screen:", "Enter"])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    support::wait_until(
+        "client attached to recorded session",
+        Duration::from_secs(8),
+        || {
+            f.tmux_text(&["list-clients", "-F", "#{client_session}"])
+                .trim()
+                == expected
+        },
+    );
+    f.tmux_text(&["detach-client", "-s", &expected]);
+    support::wait_until("recorder client exited", Duration::from_secs(8), || {
+        !Process::new("tmux")
+            .arg("-S")
+            .arg(&term)
+            .arg("list-sessions")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    });
+}
+
 #[test]
 fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim() {
     if !require_tmux() {
@@ -1008,93 +1098,7 @@ fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
         ])
     };
     let panes_before = processes(&f);
-    let expected = format!("langspan-{}", launched.swarm_id);
-    let term = f.base.join("recorder");
-    let run_client = |f: &Fixture, bare: bool| {
-        let mut cmd = Process::new("tmux");
-        support::in_home(&mut cmd, &f.home())
-            .env("PATH", f.path())
-            .env("TERM", "xterm-256color")
-            .env_remove("TMUX")
-            .env_remove("TMUX_PANE")
-            .env("LANGSPAN_STATE_DIR", f.state())
-            .env("LANGSPAN_NO_ANIMATION", "1")
-            .arg("-S")
-            .arg(&term)
-            .args([
-                "-f",
-                "/dev/null",
-                "new-session",
-                "-d",
-                "-s",
-                "screen",
-                "-x",
-                "100",
-                "-y",
-                "30",
-                "-c",
-            ])
-            .arg(f.root())
-            .args([
-                "env",
-                "-u",
-                "TMUX",
-                "-u",
-                "TMUX_PANE",
-                env!("CARGO_BIN_EXE_langspan"),
-            ]);
-        if !bare {
-            cmd.args(["swarm", "attach"]).arg(&launched.swarm_id);
-        }
-        let out = cmd.output().unwrap();
-        assert!(out.status.success(), "{out:?}");
-        if bare {
-            support::wait_until(
-                "return row on the front door",
-                Duration::from_secs(8),
-                || {
-                    let screen = Process::new("tmux")
-                        .arg("-S")
-                        .arg(&term)
-                        .args(["capture-pane", "-p", "-t", "screen:"])
-                        .output()
-                        .unwrap();
-                    String::from_utf8_lossy(&screen.stdout)
-                        .contains(&format!("Return to swarm {}", launched.swarm_id))
-                },
-            );
-            assert!(
-                Process::new("tmux")
-                    .arg("-S")
-                    .arg(&term)
-                    .args(["send-keys", "-t", "screen:", "Enter"])
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-        }
-        support::wait_until(
-            "client attached to recorded session",
-            Duration::from_secs(8),
-            || {
-                f.tmux_text(&["list-clients", "-F", "#{client_session}"])
-                    .trim()
-                    == expected
-            },
-        );
-        f.tmux_text(&["detach-client", "-s", &expected]);
-        support::wait_until("recorder client exited", Duration::from_secs(8), || {
-            !Process::new("tmux")
-                .arg("-S")
-                .arg(&term)
-                .arg("list-sessions")
-                .output()
-                .unwrap()
-                .status
-                .success()
-        });
-    };
-    run_client(&f, false);
+    attach_in_terminal(&f, &launched, false);
     f.tmux_text(&["send-keys", "-t", &lead.pane_id, "heartbeat", "Enter"]);
     support::wait_until("detached process heartbeat", Duration::from_secs(4), || {
         fs::read_to_string(f.base.join("heartbeat"))
@@ -1103,7 +1107,7 @@ fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
     drop(f.daemon.take());
     f.start_daemon();
     assert_eq!(f.live().unwrap(), before);
-    run_client(&f, true);
+    attach_in_terminal(&f, &launched, true);
     assert_eq!(f.live().unwrap(), before);
     let panes_after = processes(&f);
     assert_eq!(panes_before, panes_after);
@@ -1122,6 +1126,7 @@ fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
         "{registered:?}"
     );
     assert_eq!(f.claimed_task(lead), task);
+    let expected = format!("langspan-{}", launched.swarm_id);
     println!(
         "returned to {expected} after detach and daemon restart; panes {:?}, heartbeat {}, claim t1 retained",
         launched

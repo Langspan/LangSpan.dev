@@ -159,6 +159,17 @@ ends that swarm with reason `server_gone`. If inspection fails, retry after
 tmux responds. An older swarm without a recorded location can be reached
 through its original tmux session.
 
+## End a run for review (unreleased)
+
+From the joined lead's pane, run `langspan swarm end --session LEAD --request-id ID`.
+Add `--summary TEXT` to leave a labeled note of up to 400 bytes in the run view.
+Finish or release claimed and blocked tasks first. Retry the same request with the same ID and arguments.
+
+From the control pane, press **E**, then **y** to end the selected run, even with tasks outstanding.
+The lanes stay open for review. They show who ended the run and record later exits.
+If every member leaves, the run ends automatically. You can start another swarm in the workspace
+and return to the earlier panes with `langspan swarm attach SWARM`.
+
 ## Stop the swarm
 
 To stop a running swarm and end its agent panes, press `X` and then `y` in the

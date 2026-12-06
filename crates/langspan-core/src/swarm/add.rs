@@ -44,6 +44,12 @@ pub(crate) fn expired_requests(state: &State, now: u64) -> impl Iterator<Item = 
         .values()
         .filter(|s| s.running())
         .flat_map(move |s| {
+            let last_requests_expire = s
+                .members
+                .iter()
+                .filter(|m| m.live())
+                .all(|m| m.request_expired(state, now))
+                && s.members.iter().any(|m| m.request_expired(state, now));
             s.members
                 .iter()
                 .filter(move |m| m.request_expired(state, now))
@@ -52,6 +58,16 @@ pub(crate) fn expired_requests(state: &State, now: u64) -> impl Iterator<Item = 
                     member: m.reservation.name.clone(),
                     reason: "not_opened".into(),
                 })
+                .chain(last_requests_expire.then(|| {
+                    s.ended_event(
+                        SwarmExitReason::AllLeft,
+                        Stamp {
+                            generation: state.generation,
+                            at_ms: now,
+                        },
+                        None,
+                    )
+                }))
         })
 }
 

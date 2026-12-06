@@ -58,6 +58,9 @@ pub(super) enum Job {
         to: Vec<(String, String)>,
         text: String,
     },
+    End {
+        swarm_id: String,
+    },
     Stop {
         workspace_id: String,
         swarm_id: String,
@@ -275,7 +278,24 @@ impl View {
                     self.mode = Mode::Message(String::new(), !one);
                 }
             }
+            KeyCode::Char('E') | KeyCode::End => {
+                if let Some(Pick::Member(i, _) | Pick::Outside(i, _)) = self.picked()
+                    && let Some(s) = self.swarms().get(i)
+                    && s.ended.is_none()
+                {
+                    self.mode = Mode::End(s.swarm_id.clone());
+                }
+            }
             KeyCode::Char('X') => {
+                if let Some(Pick::Member(i, _) | Pick::Outside(i, _)) = self.picked()
+                    && self.swarms().get(i).is_some_and(|s| s.ended.is_some())
+                {
+                    self.notice(
+                        "This run has ended. Close its panes after review.",
+                        Tone::Info,
+                    );
+                    return true;
+                }
                 if self.swarms().is_empty() {
                     self.notice("No swarm is running here", Tone::Info);
                 } else {
@@ -447,10 +467,44 @@ impl View {
             let pointer = Span::styled(if selected { "› " } else { "  " }, t.accent);
             let row = match *pick {
                 Pick::Member(s, m) => {
-                    let Some(lane) = data.swarms.get(s).and_then(|s| s.members.get(m)) else {
+                    let Some((swarm, lane)) = data
+                        .swarms
+                        .get(s)
+                        .and_then(|s| Some((s, s.members.get(m)?)))
+                    else {
                         continue;
                     };
-                    let (mark, word, needs) = state(lane, narrow);
+                    if m == 0
+                        && let Some(end) = &swarm.ended
+                    {
+                        use langspan_core::SwarmExitReason::*;
+                        let reason = match end.reason {
+                            AllLeft => "all_left",
+                            LeadEnded => "lead_ended",
+                            OwnerEnded => "owner_ended",
+                            ServerGone => "server_gone",
+                            PaneClosed => "pane_closed",
+                            SessionEnded => "session_ended",
+                        };
+                        lines.push(Line::styled(
+                            format!("Run ended: {reason}"),
+                            t.accent.bold(),
+                        ));
+                        if let Some(summary) = &end.summary {
+                            lines.push(Line::styled(format!("Lead summary: {summary}"), t.muted));
+                        }
+                    }
+                    let (mark, mut word, needs) =
+                        if swarm.ended.is_some() && lane.state == SwarmMemberState::Joined {
+                            ("◇", "open for review".into(), false)
+                        } else {
+                            state(lane, narrow)
+                        };
+                    if lane.lead && swarm.notice_count > 0 {
+                        let count = swarm.notice_count;
+                        let noun = if count == 1 { "notice" } else { "notices" };
+                        word.push_str(&format!(" · {count} {noun} waiting"));
+                    }
                     let tone = match (needs, lane.state) {
                         (true, _) => t.warn.bold(),
                         (false, SwarmMemberState::Joined) => t.good,
@@ -500,7 +554,7 @@ impl View {
         if picks.is_empty() {
             lines.push(Line::styled("  No members yet", t.muted));
         }
-        for swarm in &data.swarms {
+        for swarm in data.swarms.iter().filter(|s| s.ended.is_none()) {
             lines.push(Line::styled(cut(&progress(swarm.tasks), width), t.muted));
         }
         if data.more_swarms > 0 {
@@ -660,6 +714,10 @@ impl View {
                     Span::styled("  tab one or all · enter send · esc cancel", t.muted),
                 ])
             }
+            Mode::End(_) => Line::styled(
+                " End run for review? y end · any other key cancels",
+                t.warn.bold(),
+            ),
             Mode::Stop => {
                 let panes: usize = (self.swarms().first()).map_or(0, |s| {
                     s.members.iter().filter(|l| l.pane_id.is_some()).count()
@@ -814,6 +872,25 @@ fn run(state: &std::path::Path, job: Job) -> Option<(String, Tone)> {
                 ),
             };
             Some((said, Tone::Good))
+        }
+        Job::End { swarm_id } => {
+            let id = crate::ids::wire_id("swarm-owner-end", &[&swarm_id]);
+            let request = crate::protocol::Request::new(
+                id,
+                langspan_core::Command::SwarmEnd {
+                    swarm_id,
+                    by: None,
+                    confirmed: true,
+                    summary: None,
+                },
+            );
+            match crate::client::call(state, &request).map(|r| r.outcome) {
+                Ok(langspan_core::Outcome::Error { message, .. }) => {
+                    failed("Could not end the swarm", message.into())
+                }
+                Ok(_) => Some(("Run ended. Panes are open for review.".into(), Tone::Good)),
+                Err(error) => failed("Could not end the swarm", error.into()),
+            }
         }
         Job::Stop {
             workspace_id,

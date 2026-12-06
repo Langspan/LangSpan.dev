@@ -151,10 +151,7 @@ pub fn start(_request: &StartRequest) -> Result<Launched, crate::Error> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn current_swarm(
-    _state: &Path,
-    _workspace: &str,
-) -> Result<langspan_core::Swarm, crate::Error> {
+pub(crate) fn review_runs(_state: &Path, _workspace: &str) -> Result<Vec<String>, crate::Error> {
     Err(NOT_ON_WINDOWS.into())
 }
 
@@ -545,16 +542,71 @@ mod unix {
         state_dir: &Path,
         workspace_id: &str,
     ) -> Result<langspan_core::Swarm, crate::Error> {
+        get_swarm(state_dir, workspace_id, None)
+    }
+
+    fn get_swarm(
+        state_dir: &Path,
+        workspace_id: &str,
+        id: Option<&str>,
+    ) -> Result<langspan_core::Swarm, crate::Error> {
         match call(
             state_dir,
             Command::SwarmGet {
+                swarm_id: id.map(str::to_owned),
                 workspace_id: workspace_id.into(),
             },
-            &[workspace_id],
+            &[workspace_id, id.unwrap_or("")],
         )? {
             Outcome::Swarm { swarm } => Ok(*swarm),
             other => Err(format!("unexpected reply: {other:?}").into()),
         }
+    }
+
+    pub(crate) fn review_runs(state: &Path, workspace: &str) -> Result<Vec<String>, crate::Error> {
+        let Outcome::Dashboard { dashboard } = call(state, Command::Dashboard, &[])? else {
+            return Err("Expected the workspace dashboard.".into());
+        };
+        let mut runs = Vec::new();
+        let mut ended = 0;
+        for view in dashboard.swarms {
+            let s = view.swarm;
+            if s.workspace_id != workspace {
+                continue;
+            }
+            if s.ended.is_some() {
+                let Some(t) = &s.terminal else { continue };
+                if ended == 3 {
+                    continue;
+                }
+                let tmux = Tmux::recorded(t, &TmuxEnv::current());
+                if !tmux.present(t)? {
+                    continue;
+                }
+                let mut open = false;
+                for pane in std::iter::once(t.control_pane.as_str()).chain(
+                    s.members
+                        .iter()
+                        .filter_map(|m| m.pane.as_ref().map(|p| p.pane_id.as_str())),
+                ) {
+                    match tmux.pane_swarm_tag(pane) {
+                        Ok(tag) if tag.as_deref() == Some(&s.swarm_id) => {
+                            open = true;
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(e) if target_gone(&e) => {}
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                if !open {
+                    continue;
+                }
+                ended += 1;
+            }
+            runs.push(s.swarm_id);
+        }
+        Ok(runs)
     }
 
     pub(super) fn check_add_control(
@@ -582,7 +634,7 @@ mod unix {
         workspace_id: &str,
         swarm_id: &str,
     ) -> Result<(), crate::Error> {
-        let swarm = current_swarm(state, workspace_id)?;
+        let swarm = get_swarm(state, workspace_id, Some(swarm_id))?;
         let Some(terminal) = &swarm.terminal else {
             return Ok(());
         };
@@ -594,10 +646,11 @@ mod unix {
             return Ok(());
         }
         let tmux = Tmux::recorded(terminal, &env.tmux);
-        if swarm
-            .members
-            .iter()
-            .any(|m| m.state == langspan_core::SwarmMemberState::Requested)
+        if swarm.ended.is_none()
+            && swarm
+                .members
+                .iter()
+                .any(|m| m.state == langspan_core::SwarmMemberState::Requested)
         {
             open_requested(state, &swarm, terminal, &tmux, &env)?;
         }
@@ -690,10 +743,16 @@ mod unix {
         workspace: &str,
         id: Option<&str>,
     ) -> Result<Option<String>, crate::Error> {
-        let swarm = current_swarm(state, workspace)?;
-        if id.is_some_and(|id| id != swarm.swarm_id) {
-            return Err(format!("This workspace is running swarm {}.", swarm.swarm_id).into());
-        }
+        let swarm = match id {
+            Some(id) => get_swarm(state, workspace, Some(id))?,
+            None => {
+                let id = review_runs(state, workspace)?
+                    .into_iter()
+                    .next()
+                    .ok_or("No swarm to return to in this workspace.")?;
+                get_swarm(state, workspace, Some(&id))?
+            }
+        };
         let terminal = swarm.terminal.as_ref().ok_or("No terminal location was recorded for this swarm. Return through the original tmux session.")?;
         let env = TmuxEnv::current();
         match Tmux::recorded(terminal, &env).visit(terminal, &swarm.swarm_id, &env)? {

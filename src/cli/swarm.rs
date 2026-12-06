@@ -5,7 +5,7 @@ use langspan::swarm::{self, StartRequest};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm add --session SESSION --host claude-code --request-id ID, swarm attach [SWARM], swarm stop or swarm view [SWARM]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm attach [SWARM], swarm stop or swarm view [SWARM]";
 
 pub(super) fn run(
     state: &Path,
@@ -15,6 +15,7 @@ pub(super) fn run(
 ) -> Result<u8, langspan::Error> {
     match words {
         ["add"] => return add(state, options, json),
+        ["end"] => return end(state, options, json),
         ["start"] => {
             let lead = options
                 .remove("--lead")
@@ -80,6 +81,44 @@ pub(super) fn run(
         _ => return Err(USAGE.into()),
     }
     Ok(0)
+}
+
+fn end(
+    state: &Path,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let by = options
+        .remove("--session")
+        .ok_or("swarm end requires --session LEAD")?;
+    let id = options
+        .remove("--request-id")
+        .ok_or("swarm end requires --request-id ID")?;
+    let summary = options.remove("--summary");
+    no_unused_options(options)?;
+    let swarm_id = std::env::var("LANGSPAN_SWARM")
+        .map_err(|_| "Run swarm end from the joined lead's pane.")?;
+    let request = langspan::protocol::Request::new(
+        id,
+        langspan_core::Command::SwarmEnd {
+            swarm_id: swarm_id.clone(),
+            by: Some(by.into()),
+            confirmed: false,
+            summary,
+        },
+    );
+    let response = langspan::client::call(state, &request)?;
+    if json {
+        println!("{}", serde_json::to_string(&response)?);
+    } else if let langspan_core::Outcome::Error { code, message } = &response.outcome {
+        return Err(format!("{code}: {message}").into());
+    } else {
+        println!("Ended swarm {swarm_id}. Its panes are open for review.");
+    }
+    Ok(u8::from(matches!(
+        response.outcome,
+        langspan_core::Outcome::Error { .. }
+    )))
 }
 
 fn add(

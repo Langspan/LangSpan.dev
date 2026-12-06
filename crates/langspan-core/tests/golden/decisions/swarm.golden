@@ -315,6 +315,15 @@
     ]
   }
 }
+## swarm_end
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_swarm",
+    "message": "Release or finish the claimed or blocked tasks first: t1."
+  }
+}
 ## member-exits
 {
   "events": [
@@ -322,6 +331,17 @@
       "type": "swarm_member_exited",
       "swarm_id": "s1",
       "member": "claude-1"
+    },
+    {
+      "type": "swarm_ended",
+      "swarm_id": "s1",
+      "end": {
+        "reason": "all_left",
+        "at": {
+          "at_ms": 7,
+          "generation": 1
+        }
+      }
     }
   ],
   "outcome": {
@@ -350,7 +370,14 @@
         "at_ms": 2,
         "generation": 1
       },
-      "stopped": false
+      "stopped": false,
+      "ended": {
+        "reason": "all_left",
+        "at": {
+          "at_ms": 7,
+          "generation": 1
+        }
+      }
     }
   }
 }
@@ -388,7 +415,14 @@
         "at_ms": 2,
         "generation": 1
       },
-      "stopped": true
+      "stopped": true,
+      "ended": {
+        "reason": "all_left",
+        "at": {
+          "at_ms": 7,
+          "generation": 1
+        }
+      }
     }
   }
 }

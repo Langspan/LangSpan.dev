@@ -276,6 +276,7 @@ fn swarm_terminal_and_server_loss_receipts_replay_once_after_restart() {
             &mut store,
             "read",
             Command::SwarmGet {
+                swarm_id: None,
                 workspace_id: "app".into()
             },
             3
