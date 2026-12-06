@@ -269,7 +269,8 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
                 warn_log("dashboard_accept_failed", &error);
                 // A persistent failure such as running out of descriptors
                 // must not spin.
-                std::thread::sleep(Duration::from_millis(100));
+                let retry_at = Instant::now() + Duration::from_millis(100);
+                crate::process::bounded::wait_for_deadline(retry_at);
                 continue;
             }
         };
