@@ -10,6 +10,44 @@ use langspan_core::Command;
 mod releases;
 
 #[test]
+fn swarm_attach_with_join_event_downgrades_for_a_swarms_only_daemon() {
+    let released = include_bytes!("../fixtures/swarm-attach-command-v10.json");
+    let mut request: Request = serde_json::from_slice(released).unwrap();
+    let Command::SwarmAttach { join_event, .. } = &mut request.command else {
+        panic!("swarm attach fixture")
+    };
+    *join_event = Some("SessionStart".into());
+    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    assert!(fits_with(granted, &request.command));
+    for_capabilities(granted, &mut request.command);
+    assert_eq!(encode(&request).unwrap(), released);
+}
+
+#[test]
+fn swarm_join_observed_reaches_only_readers_with_swarm_observations() {
+    let event = include_str!("../fixtures/swarm-join-observed-event-v10.json");
+    let page = answer(langspan_core::Outcome::Events {
+        events: vec![langspan_core::RecordedEvent {
+            seq: 1,
+            event: serde_json::from_str(event).unwrap(),
+        }],
+    });
+    let mut caps = vec!["swarms".into(), "withheld_events".into()];
+    let read = |caps: &[String]| -> serde_json::Value {
+        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(caps));
+        serde_json::from_slice(&encode_with(granted, None, &page).unwrap()).unwrap()
+    };
+    let legacy = read(&caps);
+    assert!(event_types(&legacy).is_empty());
+    assert_eq!(legacy["withheld"], 1);
+    caps.push("swarm_observations".into());
+    assert_eq!(
+        event_types(&read(&caps)),
+        ["swarm_join_observed".to_owned()].into()
+    );
+}
+
+#[test]
 fn swarm_wait_source_requires_the_observations_capability() {
     let mut wire: serde_json::Value = serde_json::from_slice(include_bytes!(
         "../fixtures/capabilities/swarm_add/without.json"

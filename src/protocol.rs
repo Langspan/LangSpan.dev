@@ -990,10 +990,6 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
             step: langspan_core::SwarmStep::Unstarted { .. },
             ..
         } => granted.has("swarms") && granted.has("swarm_add"),
-        Command::SwarmAttach {
-            join_event: Some(_),
-            ..
-        } => granted.has("swarms") && granted.has("swarm_observations"),
         Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
