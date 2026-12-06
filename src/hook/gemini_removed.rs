@@ -15,7 +15,7 @@ pub fn notice(root: Option<&str>) -> String {
     let remove = match root {
         Some(root) => format!(
             "`langspan hooks remove gemini-cli --root {} --apply`",
-            crate::install::quote(root)
+            crate::hosts::vendor::quote(root)
         ),
         None => "`langspan hooks remove gemini-cli --root DIR --apply` for a project".into(),
     };
