@@ -39,10 +39,14 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!("ls-land-gate-{}-{}", std::process::id(), next()));
-        fs::create_dir(&base).unwrap();
+        let base = loop {
+            let path = support::scratch_path("land-gate");
+            match fs::create_dir(&path) {
+                Ok(()) => break path,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("cannot create {}: {error}", path.display()),
+            }
+        };
         let hub = base.join("hub.git");
         git(
             &base,
@@ -167,11 +171,6 @@ impl Drop for World {
         self.daemon.stop();
         let _ = fs::remove_dir_all(&self.base);
     }
-}
-
-fn next() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 fn text(output: &Output) -> String {
