@@ -19,6 +19,67 @@ oracle for it, bounds them and keeps the raw journal. The runner also still
 runs owner-written manifests, as described under
 [Owner manifests](#owner-manifests).
 
+## Native crew checkpoint (#1325)
+
+Use the [crew preregistration](../../docs/evidence/crew-1325/PREREG.md) for the four-agent comparison. The lead can delegate and message workers in both arms. The commands in this section use a separate campaign ledger and local target branches.
+
+### Rehearse without agents
+
+Run these from the harness root with Python 3.15.2. Set `CANDIDATE_BIN` to the absolute path of the LangSpan executable to inspect.
+
+```sh
+crew=benchmarks/coordination/crew1325
+python3 "$crew/arms.py" A
+python3 "$crew/arms.py" B --langspan "$CANDIDATE_BIN"
+python3 "$crew/usage.py" benchmarks/coordination/testdata/codex/session.jsonl
+```
+
+On 6 December, both rehearsals ran four stub roles on branch `target`, starting from tree `df9313a6fc7ab90c8d72c1458c7f562fe2f79ac0`. Both reported `reset: true`. A installed zero files or services. With the preparation binary (0.53.0), B installed the Codex skill in `.codex/AGENTS.md`, the MCP entry in `.codex/config.toml` and seven events in `.codex/hooks.json`: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop and SessionEnd. Setup started a private coordinator. The explicit home excluded a login service. Uninstall stopped the coordinator. The reset check probes its socket and verifies removal of both temporary directories. Each rehearsal prints the exact installed contents and binary digest. Repeat for the frozen candidate.
+
+The recorded terminal fixture totals 155,505 tokens (154,441 input including 135,168 cached, plus 1,064 output). The cumulative fixture in `crew1325/rollout-usage.jsonl` retains three usage events from the Codex preparation thread, with a substitute thread ID and only accounting fields. For a resumed lead, observe cumulative usage at both phase boundaries. The ledger charges only the increase.
+
+To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_BENCH_LANGSPAN="$CANDIDATE_BIN" python3 -m pytest "$crew/test_checkpoint.py" -q`. Four local stubs per slot leave the assignments incomplete. The test verifies one repair per slot, charges 3,110,100 fixture tokens to a temporary ledger, and stops for checkpoint review. Replayed counts incur no model usage.
+
+### Run the first two pairs after freeze
+
+1. On the preregistered machine, use a clean frozen harness checkout, an agent-owned sign-in, and a native tool path that excludes LangSpan. Keep the lead's private staging tools and other accounts' configurations off the trial machine. Verify the provider can enforce a dedicated ceiling of 20,000,000 inclusive tokens across all threads and can settle interrupted usage. Record how to retrieve the provider receipt. The CLI's terminal meter alone gives no in-flight ceiling. If enforcement or settlement is unavailable, stop before enrollment.
+2. Set `CAMPAIGN` to a new private directory outside the checkout. Set `CANDIDATE_SHA` to the owner's checked full trunk SHA, `CANDIDATE_BIN` to its verified executable, `AGENT_SIGNIN` to the agent account's Codex authentication file and `NATIVE_PATH` to the clean account's normal executable search path. The harness links only that sign-in into each disposable home. Record the exact provider model revision if exposed. Preserve the candidate build and required-check receipts in the campaign directory.
+3. Initialize once. Write `$CAMPAIGN/freeze.json` with the fields below. Replace the example strings with the verified values. Retain the rehearsal receipt and the installed skill digest alongside it.
+
+```sh
+crew=benchmarks/coordination/crew1325
+HARNESS_SHA=$(git rev-parse HEAD)
+python3 "$crew/campaign.py" "$CAMPAIGN" init "$CANDIDATE_SHA" "$HARNESS_SHA"
+shasum -a 256 "$CANDIDATE_BIN"
+```
+
+```json
+{
+  "candidate": "full checked candidate SHA",
+  "harness": "full harness SHA",
+  "binary_sha256": "candidate executable SHA-256",
+  "provider_token_cap": 20000000,
+  "provider_cap_receipt": "reference to the verified campaign-wide cap"
+}
+```
+
+4. Run the following command **once per slot**. It admits the next scheduled arm only if the full estimated pair still fits. In B, review every installed hook in Codex with `/hooks` and exit that setup screen without submitting a prompt. The lead receives the frozen assignments. A failed combined grade after a completed first pass triggers one repair by the same lead. The harness keeps phase logs, native session journals, Git bundles, independent grades, setup and timing. The evaluator file system stays outside the crew's writable space. Both arms retain native delegation and messaging. B also has access to the installed coordinator's Unix socket.
+
+```sh
+python3 "$crew/checkpoint.py" --enroll "$CAMPAIGN" --langspan "$CANDIDATE_BIN" \
+  --agent-signin "$AGENT_SIGNIN" --native-path "$NATIVE_PATH"
+python3 "$crew/campaign.py" "$CAMPAIGN" status
+```
+
+5. For each slot, compare its ledger threads to the host roster and provider record. Confirm the three workers descend from the lead, their model and effort match, and B's hooks actually ran. Review the journals, target bundles and coordinator events for interventions and false refusals using the preregistered definitions. Keep each event, its classification, time and cost in a private slot review. Replace the unknown intervention and false-refusal counts in `outcome.json` only after that review. Record dollars only when a billing receipt supplies them. A missing terminal usage envelope leaves an open cost question even when the observed subtotal is positive. Retain that slot and suspend admissions.
+
+```sh
+python3 "$crew/campaign.py" "$CAMPAIGN" reconcile "$SLOT" --total "$VERIFIED_SLOT_TOKENS" \
+  --receipt "$USAGE_RECEIPT"
+```
+
+6. Repeat steps 4–5 for slots 1–4 (independent A/B, then interface B/A). If the harness itself was interrupted and the slot is still open, retain its partial evidence, close it with `campaign.py "$CAMPAIGN" close "$SLOT" interrupted --receipt "$INCIDENT"`, and reconcile it. Record any restart as an intervention and charge its new slot. After slot 4, run `status` and report spend, remaining allowance and the ten-pair projection. Stop at the checkpoint for owner review. An infeasible projection refuses continuation. The first four slots count toward the 24.
+
 ## What each arm provides
 
 Every session works in its own checkout of the fixture, on branch `bench/sN`,
