@@ -12,7 +12,7 @@
 //! coordinator that cannot start (a damaged store, a full disk) costs each
 //! hook a lock and a file read, not a process and a wait.
 
-use crate::local;
+use crate::{local, process::bounded::wait_for_deadline};
 use std::{
     ffi::OsString,
     fs,
@@ -247,7 +247,7 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
             )
             .into());
         }
-        std::thread::sleep(Duration::from_millis(20));
+        wait_for_deadline(Instant::now() + Duration::from_millis(20));
     }
     let asked = crate::protocol::Request::new("uninstall", langspan_core::Command::Version);
     let pid = match crate::client::call_until(state_dir, &asked, deadline)?.outcome {
@@ -307,7 +307,7 @@ fn wait_for_exit(lock: &fs::File, pid: u32, deadline: Instant) -> Result<(), cra
             )
             .into());
         }
-        std::thread::sleep(Duration::from_millis(20));
+        wait_for_deadline(Instant::now() + Duration::from_millis(20));
     }
 }
 
@@ -335,7 +335,7 @@ fn start(
                 if Instant::now() >= deadline {
                     return Ok(Outcome::Skipped("another_caller_starting"));
                 }
-                std::thread::sleep(Duration::from_millis(5));
+                wait_for_deadline(Instant::now() + Duration::from_millis(5));
             }
             Err(fs::TryLockError::Error(error)) => return Err(error.into()),
         }
@@ -390,7 +390,8 @@ fn start(
         if Instant::now() >= deadline {
             break false;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        let next_probe = Instant::now() + Duration::from_millis(10);
+        wait_for_deadline(next_probe.min(deadline));
     };
     Ok(Outcome::Started { pid, ready })
 }
