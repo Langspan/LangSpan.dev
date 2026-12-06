@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Owner-run first-hook evidence for #1152.
 set -euo pipefail
 umask 077
 
@@ -83,8 +82,6 @@ done
 langspan status --json >/dev/null || die "Private coordinator unavailable."
 langspan hooks install "$vendor" --workspace "capture-$id" --root "$repo" --apply >/dev/null
 
-# Preserve the installer's matcher, environment assignment, command arguments
-# and ownership comment. The wrapper gets the original executable as argv[1].
 cat > "$work/record.py" <<'PY'
 import fcntl, json, os, subprocess, sys
 from pathlib import Path
@@ -105,7 +102,6 @@ try:
 except Exception:
     (directory / 'recording-error.txt').touch()
     print('Could not record hook. Capture is incomplete.', file=sys.stderr)
-# Hand the exact input bytes to the installed executable, including whitespace.
 status = subprocess.run(sys.argv[2:], input=raw).returncode
 sys.exit(status if status >= 0 else 128 - status)
 PY
@@ -144,7 +140,6 @@ shift
 status=$?
 printf '%s\n' "$status" > "$status_file"
 printf '\nHost exited (%s). Press Ctrl-b, release, then d to save the screen.\n' "$status"
-# Keep rejected-flag diagnostics available until the controller takes its snapshot.
 while IFS= read -r _; do :; done
 SH
 
