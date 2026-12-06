@@ -1,3 +1,4 @@
+use super::follow::recovery::Recovery;
 use super::{Landed, gate};
 use crate::{Error, fs::local, integrate, store::wall_now_ms as now_ms};
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,16 @@ struct Receipt {
     detail: Option<serde_json::Value>,
 }
 
+impl Receipt {
+    fn needs_confirmation(&self) -> bool {
+        self.push.is_some()
+            && matches!(
+                self.result.as_deref(),
+                Some("push_unknown" | "pushed_not_recorded")
+            )
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct GateRun {
     check_id: String,
@@ -48,9 +59,16 @@ struct GateRun {
 
 #[derive(Serialize, Deserialize)]
 struct PendingPush {
+    #[serde(flatten)]
+    push: Push,
+    picked: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Push {
     id: String,
     record: langspan_core::Command,
-    picked: Vec<String>,
+    promotion: Option<Recovery>,
 }
 
 pub(super) fn directory(state: &Path, workspace: &str, key: &str) -> PathBuf {
@@ -215,7 +233,8 @@ fn submit_selected(
     if number != current {
         local::replace_private(&series, "current", &serde_json::to_vec(&number)?)?;
     }
-    let pending = read(&dir)?.result.is_none();
+    let receipt = read(&dir)?;
+    let pending = receipt.result.is_none() || receipt.needs_confirmation();
     drop(guard);
     if pending {
         start(state, &workspace, &key, &dir)?;
@@ -264,10 +283,34 @@ fn start(
     })
 }
 
+impl Push {
+    fn confirm(
+        &self,
+        state: &Path,
+        root: &Path,
+    ) -> Result<(langspan_core::Landing, Option<gate::AfterLand>), Error> {
+        let result = super::ask(state, self.id.clone(), self.record.clone())?;
+        let langspan_core::Outcome::Landed { landing } = result.outcome else {
+            return Err(format!(
+                "unexpected reply to recording the landing: {:?}",
+                result.outcome
+            )
+            .into());
+        };
+        let promotion = self
+            .promotion
+            .as_ref()
+            .map(|push| super::follow::start(state, root, push))
+            .transpose()?;
+        Ok((landing, promotion))
+    }
+}
+
 fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Error> {
-    let Some(push) = &receipt.push else {
+    let Some(pending) = &receipt.push else {
         return Ok(false);
     };
+    let push = &pending.push;
     let langspan_core::Command::RecordLanding {
         workspace_id,
         onto,
@@ -287,8 +330,20 @@ fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Err
     let tip = integrate::remote_tip(&receipt.root, &receipt.remote, &receipt.onto, deadline)?;
     if integrate::is_ancestor(&receipt.root, candidate, &tip, deadline)? {
         let confirmed = now_ms();
-        let landing = match super::record_pushed(state, &push.id, push.record.clone()) {
-            Ok(landing) => landing,
+        let mut recovered = push.clone();
+        if recovered.promotion.is_none()
+            && let Some(base) = &receipt.base_oid
+        {
+            recovered.promotion = batch_run::promotion(
+                &receipt.root,
+                base,
+                &push.id,
+                &push.record,
+                receipt.gate_end_ms.unwrap_or(receipt.ready_ms),
+            )?;
+        }
+        let (landing, promotion) = match recovered.confirm(state, &receipt.root) {
+            Ok(result) => result,
             Err(error) => {
                 owner::log(
                     dir,
@@ -302,7 +357,7 @@ fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Err
                 return Ok(true);
             }
         };
-        let commits = push
+        let commits = pending
             .picked
             .iter()
             .map(|picked| {
@@ -322,8 +377,9 @@ fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Err
         update(dir, |r| {
             r.result = Some("landed".into());
             r.confirmed_push_ms.get_or_insert(confirmed);
-            r.detail =
-                Some(serde_json::json!({"result":"landed", "landing":landing, "reconciled":true}));
+            r.detail = Some(
+                serde_json::json!({"result":"landed", "landing":landing, "reconciled":true, "promotion":promotion}),
+            );
         })?;
         return Ok(true);
     }

@@ -54,7 +54,7 @@ pub(crate) async fn monitor_deadlines(state: PathBuf, mut ticks: tokio::sync::wa
                 for root in roots {
                     let state = state.clone();
                     tokio::task::spawn_blocking(move || {
-                        if let Err(error) = follow_checkout(&state, &root, true) {
+                        if let Err(error) = follow_checkout(&state, &root, Mode::Supervisor) {
                             eprintln!("could not resume promotion in {}: {error}", root.display());
                         }
                     });

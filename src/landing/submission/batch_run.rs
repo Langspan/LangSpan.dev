@@ -1,8 +1,36 @@
-use super::{Error, Path, PathBuf, directory, now_ms, update};
+use super::{Error, Path, PathBuf, Recovery, directory, now_ms, update};
 use crate::landing::batch::Entry;
+
+pub(super) fn promotion(
+    root: &Path,
+    base: &str,
+    id: &str,
+    record: &langspan_core::Command,
+    at: u64,
+) -> Result<Option<Recovery>, Error> {
+    let deadline = std::time::Instant::now() + crate::landing::GIT_BUDGET;
+    let langspan_core::Command::RecordLanding {
+        commit_oid,
+        tree_oid,
+        workspace_id,
+        onto,
+        ..
+    } = record
+    else {
+        return Err("invalid submission push record".into());
+    };
+    super::gate::read(root, base, deadline)?
+        .promote
+        .then(|| {
+            let key = crate::ids::wire_id("push", &[workspace_id, onto, id, commit_oid]);
+            Recovery::for_push(root, key, commit_oid, tree_oid, at)
+        })
+        .transpose()
+}
 
 #[derive(Default)]
 pub(in crate::landing) struct BatchRun {
+    pub(in crate::landing) promotion: std::cell::Cell<Option<super::gate::AfterLand>>,
     submissions: Vec<(PathBuf, Vec<String>)>,
     commits: Vec<String>,
 }
@@ -15,6 +43,7 @@ impl BatchRun {
         replayed: &[(String, String)],
     ) -> Self {
         Self {
+            promotion: Default::default(),
             commits: entries
                 .iter()
                 .flat_map(|e| e.commits.iter().cloned())
@@ -93,31 +122,48 @@ impl BatchRun {
 
     pub(in crate::landing) fn pushing(
         &self,
+        root: &Path,
         base: &str,
         candidate: &str,
         id: &str,
-        record: &langspan_core::Command,
-    ) -> Result<(), Error> {
+        record: langspan_core::Command,
+    ) -> Result<super::Push, Error> {
+        let promotion = if self.commits.is_empty() {
+            None
+        } else {
+            promotion(root, base, id, &record, now_ms())?
+        };
+        let push = super::Push {
+            id: id.into(),
+            record,
+            promotion,
+        };
         for (path, picked) in &self.submissions {
             update(path, |r| {
                 r.base_oid = Some(base.into());
                 r.commit_oid = Some(candidate.into());
                 r.push = Some(super::PendingPush {
-                    id: id.into(),
-                    record: record.clone(),
+                    push: push.clone(),
                     picked: picked.clone(),
                 });
             })?;
         }
-        Ok(())
+        Ok(push)
     }
 
-    pub(in crate::landing) fn confirmed(&self) -> Result<(), Error> {
+    pub(in crate::landing) fn confirmed(
+        &self,
+        state: &Path,
+        root: &Path,
+        push: &super::Push,
+    ) -> Result<langspan_core::Landing, Error> {
         let at = now_ms();
         for (path, _) in &self.submissions {
             update(path, |r| r.confirmed_push_ms = Some(at))?;
         }
-        Ok(())
+        let (landing, promotion) = push.confirm(state, root)?;
+        self.promotion.set(promotion);
+        Ok(landing)
     }
 
     pub(in crate::landing) fn failed_gate(&self, log: &Path) -> Result<(), Error> {

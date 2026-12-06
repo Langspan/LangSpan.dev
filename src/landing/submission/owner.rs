@@ -33,7 +33,8 @@ pub fn resume(state: &Path, workspace: &str, key: &str, supervise: bool) -> Resu
     }
     let _guard = lock(&dir, "supervisor.lock")?;
     for attempt in 1..=ATTEMPTS {
-        if read(&dir)?.result.is_some() {
+        let receipt = read(&dir)?;
+        if receipt.result.is_some() && !receipt.needs_confirmation() {
             break;
         }
         let status = child(state, "land-resume", workspace, key)
@@ -107,6 +108,10 @@ fn fail(state: &Path, dir: &Path, cause: &str) -> Result<(), Error> {
 fn own(state: &Path, dir: &Path) -> Result<(), Error> {
     let _owner = lock(dir, "owner.lock")?;
     let receipt = read(dir)?;
+    if receipt.needs_confirmation() {
+        recover_push(state, dir, &receipt)?;
+        return Ok(());
+    }
     if receipt.result.is_some() {
         return Ok(());
     }

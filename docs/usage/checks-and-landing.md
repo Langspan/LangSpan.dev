@@ -379,7 +379,9 @@ goes in `owner.log` beside the receipt. If the budget runs out before a push,
 the receipt records the cause, attempt count and next action.
 After a machine restart, repeat the submission with the same session and IDs.
 The owner checks the saved push candidate against the fetched destination
-before another attempt. A `push_unknown` receipt needs reconciliation.
+before another attempt. For a `push_unknown` receipt, resubmitting the same
+IDs checks the destination again. With `"promote": true`, confirming the
+push starts or resumes its promotion with the original deadline and budget.
 Submitting the same IDs and producer again returns the current receipt.
 If its result is `failed`, the command starts a new submission and returns
 its new receipt path. The earlier receipt and log stay at their original paths.
