@@ -850,6 +850,18 @@ class RestrictedApis(unittest.TestCase):
             with self.subTest(call=call):
                 self.check_api("sleep", call, "src/process/bounded.rs", "caller-owned deadline")
 
+    def test_only_the_setup_frame_pacer_can_sleep_for_a_blink(self):
+        ws = Workspace(self)
+        ws.write("src/cli/mod.rs", "mod setup;\n")
+        ws.write("src/cli/setup.rs", "mod brand;\nmod pace;\n")
+        call = "fn hold_frame() { std::thread::sleep(duration); }\n"
+        ws.write("src/cli/setup/pace.rs", call)
+        ws.write("src/cli/setup/brand.rs", call)
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/cli/setup/brand.rs:1", failures[0])
+        self.assertIn("pace::hold_frame", failures[0])
+
     def test_test_code_strings_comments_and_store_operations_do_not_count(self):
         ws = Workspace(self)
         ws.write("src/a.rs", 'fn run() {\n    let s = r#"Command::new("git") db.prepare(sql)"#;\n'

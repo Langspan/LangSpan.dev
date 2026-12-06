@@ -74,8 +74,10 @@ RESTRICTED_APIS = {
         "src/graph/": "Implements the source index.",
         "src/hook/hermes/state.rs": "Reads the Hermes host's database.",
     }),
-    "sleep": ("wait on an observed event or a caller-owned deadline", {
+    "sleep": ("wait on an observed event or a caller-owned deadline, "
+              "or hold a setup animation frame with pace::hold_frame", {
         "src/process/bounded.rs": "Polls child exit until the caller's deadline.",
+        "src/cli/setup/pace.rs": "Holds a terminal animation frame for a fixed duration.",
     }),
 }
 ROLES = ("adapter", "feature")
