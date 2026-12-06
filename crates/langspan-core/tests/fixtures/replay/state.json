@@ -194,6 +194,7 @@
         "stops": 1
       },
       "claude-code.restart": {
+        "edits_observed_unadmitted": 0,
         "ended": true,
         "generation": 2,
         "last_ms": 0,
