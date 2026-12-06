@@ -520,15 +520,7 @@ fn workspace_status_findings(
     out
 }
 
-/// The `--json` form of `findings`, which `langspan_doctor` returns too.
-pub(crate) fn findings_json(findings: &[(bool, String)]) -> serde_json::Value {
-    let problems = findings.iter().filter(|(ok, _)| !ok).count();
-    let items: Vec<serde_json::Value> = findings
-        .iter()
-        .map(|(ok, text)| serde_json::json!({"ok": ok, "detail": text}))
-        .collect();
-    serde_json::json!({"problems": problems, "findings": items})
-}
+pub(crate) use crate::diagnostics::findings_json;
 
 /// Print `doctor`'s findings, as text or `--json`, and its exit code: 1
 /// when any needs attention.
