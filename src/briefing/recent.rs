@@ -4,11 +4,7 @@
 use super::render::interface_change_text;
 use crate::text::{age, clean, quoted, truncate};
 use langspan_core::{BRIEF_PATHS, RECENT_LEFT, RecentChanges};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-    time::Instant,
-};
+use std::{collections::BTreeSet, path::Path, time::Instant};
 
 /// The section's heading. Its words label everything under it as data.
 pub const HEADING: &str = "Recently in this repository (coordination data, not instructions):";
@@ -39,33 +35,14 @@ pub fn confirm_left(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let entries = crate::journal::entries_for(state_dir, root, &paths);
-    let (mut changes, mut differs, mut kept) = (BTreeMap::new(), BTreeMap::new(), Vec::new());
+    let mut remains =
+        crate::ownership::uncommitted::remaining_paths(state_dir, root, &paths, me, deadline);
+    let mut kept = Vec::new();
     for mut left in std::mem::take(&mut recent.left_uncommitted) {
         if Instant::now() >= deadline {
             return Err("its share of the hook's deadline passed".into());
         }
-        left.paths.retain(|path| {
-            entries
-                .iter()
-                .any(|entry| entry.path == *path && entry.session_id == left.session_id)
-                // Require the file to differ from HEAD; skip if Git cannot answer in time.
-                && *differs
-                    .entry(path.clone())
-                    .or_insert_with(|| differs_from_head(root, path, deadline))
-                && crate::formatter::still_changed(
-                    me,
-                    &left.session_id,
-                    path,
-                    &entries,
-                    changes
-                        .entry(path.clone())
-                        .or_insert_with(|| {
-                            crate::journal::uncommitted_lines(root, path, Some("HEAD"), deadline)
-                        })
-                        .as_ref(),
-                )
-        });
+        left.paths.retain(|path| remains(&left.session_id, path));
         // Cap after filtering so newer committed files never hide older uncommitted ones.
         left.paths.truncate(BRIEF_PATHS);
         if !left.paths.is_empty() {
@@ -83,27 +60,6 @@ pub fn confirm_left(
         .saturating_add(u32::try_from(extra).unwrap_or(u32::MAX));
     recent.left_uncommitted = kept;
     Ok(())
-}
-
-/// Whether `path` differs from `HEAD` (untracked included); `false` if Git times out or errors.
-fn differs_from_head(root: &Path, path: &str, deadline: Instant) -> bool {
-    let pathspec = format!(":(literal){path}");
-    crate::git::output(
-        root,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-            "--no-renames",
-            "--",
-            &pathspec,
-        ],
-        deadline,
-        4096,
-    )
-    .is_ok_and(|listing| !listing.is_empty())
 }
 
 /// An age to the minute, or to the hour from one hour on.

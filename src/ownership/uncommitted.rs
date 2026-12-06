@@ -124,6 +124,59 @@ pub(crate) fn credit_adopted<'a>(
     Ok(moved.into_iter().collect())
 }
 
+pub(crate) fn remaining_paths<'a>(
+    state_dir: &Path,
+    root: &'a Path,
+    paths: &[String],
+    me: &'a str,
+    deadline: Instant,
+) -> impl FnMut(&str, &str) -> bool + 'a {
+    let entries = journal::entries_for(state_dir, root, paths);
+    let mut differs = BTreeMap::new();
+    let mut changes = BTreeMap::new();
+    move |session, path| {
+        entries
+            .iter()
+            .any(|entry| entry.path == path && entry.session_id == session)
+            && *differs
+                .entry(path.to_owned())
+                .or_insert_with(|| differs_from_head(root, path, deadline))
+            && still_changed(
+                me,
+                session,
+                path,
+                &entries,
+                changes
+                    .entry(path.to_owned())
+                    .or_insert_with(|| {
+                        journal::uncommitted_lines(root, path, Some("HEAD"), deadline)
+                    })
+                    .as_ref(),
+            )
+    }
+}
+
+/// Whether `path` differs from `HEAD` (untracked included); `false` if Git times out or errors.
+fn differs_from_head(root: &Path, path: &str, deadline: Instant) -> bool {
+    let pathspec = format!(":(literal){path}");
+    crate::git::output(
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=all",
+            "--no-renames",
+            "--",
+            &pathspec,
+        ],
+        deadline,
+        4096,
+    )
+    .is_ok_and(|listing| !listing.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
