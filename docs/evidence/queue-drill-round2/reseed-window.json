@@ -1,0 +1,172 @@
+{
+  "classification": "operator-performed setup",
+  "repository": "Langspan/langspan-queue-drill-r2",
+  "pause": {
+    "utc": "2026-12-05T17:17:42Z",
+    "command": "launchctl bootout gui/<uid>/dev.langspan.qualification.d43ef86f",
+    "exit": 0,
+    "readback": "Bad request.\nCould not find service \"dev.langspan.qualification.d43ef86f\" in domain for user gui: <uid>",
+    "actions": {
+      "enabled": false,
+      "sha_pinning_required": false
+    }
+  },
+  "before_heads": {
+    "main": "cb07b9edf5b8f29843d83dc651111305edb3f9d9",
+    "trunk": "da020ffd09c0ed81c84ff3e6a96b8ea960a03677"
+  },
+  "actor": "<operator>",
+  "admin_collaborators": [
+    "<operator>"
+  ],
+  "events": [
+    {
+      "utc": "2026-12-05T17:19:05.561209+00:00",
+      "operation": "request temporary bypass",
+      "endpoint": "repos/Langspan/langspan-queue-drill-r2/rulesets/28802817",
+      "method": "PUT",
+      "body": {
+        "bypass_actors": [
+          {
+            "actor_type": "RepositoryRole",
+            "actor_id": 5,
+            "bypass_mode": "always"
+          }
+        ]
+      }
+    },
+    {
+      "utc": "2026-12-05T17:19:10.706734+00:00",
+      "command": [
+        "git",
+        "push",
+        "origin",
+        "cb13fd2bcb401415de8c0b371a6e5e6678df93d9:refs/heads/main"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "remote: Bypassed rule violations for refs/heads/main:        \nremote: \nremote: - Changes must be made through a pull request.        \nremote: \nremote: - 5 of 5 required status checks are expected.        \nremote: \nremote: - Changes must be made through the merge queue        \nremote: \nTo https://github.com/Langspan/langspan-queue-drill-r2.git\n   cb07b9ed..cb13fd2b  cb13fd2bcb401415de8c0b371a6e5e6678df93d9 -> main\n"
+    },
+    {
+      "utc": "2026-12-05T17:19:11.287130+00:00",
+      "branch": "main",
+      "head": "cb13fd2bcb401415de8c0b371a6e5e6678df93d9",
+      "tree": "faa66052c29905c5fe87a64c589aa3e6b3c94e12",
+      "server_tree": "faa66052c29905c5fe87a64c589aa3e6b3c94e12"
+    },
+    {
+      "utc": "2026-12-05T17:19:12.971269+00:00",
+      "command": [
+        "git",
+        "push",
+        "origin",
+        "f38cdac2b1ba5df15cced33b6b5646829455c2ec:refs/heads/trunk"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "To https://github.com/Langspan/langspan-queue-drill-r2.git\n   da020ffd..f38cdac2  f38cdac2b1ba5df15cced33b6b5646829455c2ec -> trunk\n"
+    },
+    {
+      "utc": "2026-12-05T17:19:13.621750+00:00",
+      "branch": "trunk",
+      "head": "f38cdac2b1ba5df15cced33b6b5646829455c2ec",
+      "tree": "faa66052c29905c5fe87a64c589aa3e6b3c94e12",
+      "server_tree": "faa66052c29905c5fe87a64c589aa3e6b3c94e12"
+    },
+    {
+      "utc": "2026-12-05T17:19:16.856499+00:00",
+      "operation": "restore bypass list",
+      "method": "PUT",
+      "endpoint": "repos/Langspan/langspan-queue-drill-r2/rulesets/28802817",
+      "body": {
+        "bypass_actors": []
+      }
+    }
+  ],
+  "protection_verified_at": "2026-12-05T17:19:18.533851+00:00",
+  "after_heads": {
+    "main": "cb13fd2bcb401415de8c0b371a6e5e6678df93d9",
+    "trunk": "f38cdac2b1ba5df15cced33b6b5646829455c2ec"
+  },
+  "actions_at_verification": {
+    "enabled": false,
+    "sha_pinning_required": false
+  },
+  "actions_resumed": {
+    "utc": "2026-12-05T17:21:19.194658+00:00",
+    "command": "gh api -X PUT repos/Langspan/langspan-queue-drill-r2/actions/permissions -F enabled=true",
+    "readback": {
+      "enabled": true,
+      "allowed_actions": "all",
+      "sha_pinning_required": false
+    }
+  },
+  "follower_resumed": {
+    "utc": "2026-12-05T17:21:19.497617+00:00",
+    "command": "launchctl bootstrap gui/<uid> <service-dir>/dev.langspan.qualification.d43ef86f.plist",
+    "service": "gui/<uid>/dev.langspan.qualification.d43ef86f",
+    "plist": {
+      "EnvironmentVariables": {
+        "CARGO_TARGET_DIR": "<build-root>/shared-target.noindex",
+        "LANGSPAN_GATE_TEST_THREADS": "1",
+        "LANGSPAN_STATE_DIR": "<state>",
+        "PATH": "<installation>/bin:<build-root>/drill/r2-pytest/bin:<build-root>/drill/r2-go/go/bin:<home>/.rustup/toolchains/1.100.0-aarch64-apple-darwin/bin:<home>/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "TMPDIR": "<build-root>/gate.noindex"
+      },
+      "KeepAlive": {
+        "SuccessfulExit": false
+      },
+      "Label": "dev.langspan.qualification.d43ef86f",
+      "ProcessType": "Background",
+      "ProgramArguments": [
+        "<installation>/bin/langspan",
+        "daemon",
+        "--state-dir",
+        "<state>"
+      ],
+      "RunAtLoad": true,
+      "StandardErrorPath": "<service-dir>/service.err",
+      "StandardOutPath": "<service-dir>/service.out",
+      "ThrottleInterval": 10
+    },
+    "heavy_cargo_wrapper": "#!/bin/sh\ncase \"$1\" in\n  build|check|clippy|test|nextest)\n    if [ -z \"${DLV_HEAVY_ACTIVE:-}\" ]; then\n      export DLV_HEAVY_ACTIVE=1\n      exec <staging>/heavy.sh <home>/.rustup/toolchains/1.100.0-aarch64-apple-darwin/bin/cargo <quoted-arguments>\n    fi ;;\nesac\nexec <home>/.rustup/toolchains/1.100.0-aarch64-apple-darwin/bin/cargo <quoted-arguments>\n",
+    "readiness": {
+      "version": 10,
+      "request_id": "read",
+      "replayed": false,
+      "generation": 2,
+      "lease_valid": null,
+      "outcome": {
+        "type": "workspaces",
+        "workspaces": []
+      }
+    },
+    "launchctl_print": [
+      "\tpath = <service-dir>/dev.langspan.qualification.d43ef86f.plist",
+      "\tstate = running",
+      "\tprogram = <installation>/bin/langspan",
+      "\tstdout path = <service-dir>/service.out",
+      "\tstderr path = <service-dir>/service.err",
+      "\truns = 1",
+      "\tpid = 22646",
+      "\tlast exit code = (never exited)",
+      "\t\tstate = active",
+      "\t\tstate = active",
+      "\tproperties = runatload | inferred program"
+    ],
+    "workspace_registration": {
+      "version": 10,
+      "request_id": "scratch-d43-register-dec5",
+      "replayed": false,
+      "generation": 2,
+      "lease_valid": null,
+      "outcome": {
+        "type": "workspace",
+        "workspace": {
+          "workspace_id": "scratch-d43",
+          "root": "<workspace>"
+        }
+      }
+    }
+  }
+}

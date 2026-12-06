@@ -1,0 +1,26 @@
+<toolchain-operator>
+
+  1.100.0-x86_64-unknown-linux-gnu unchanged - rustc 1.100.0 (0ef1bc386 2026-11-09)
+
+info: checking for self-update (current version: 1.29.3)
+== evidence
+1.100.0-x86_64-unknown-linux-gnu
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+error: the 'cargo-clippy' binary, normally provided by the 'clippy' component, is not applicable to the '1.100.0-x86_64-unknown-linux-gnu' toolchain
+help: run 'rustup default stable' to download the latest stable release of Rust and set it as your default toolchain.
+info: default toolchain set to 1.100.0-x86_64-unknown-linux-gnu
+info: checking for self-update (current version: 1.29.3)
+== evidence
+1.100.0-x86_64-unknown-linux-gnu (active, default)
+cargo-x86_64-unknown-linux-gnu
+clippy-x86_64-unknown-linux-gnu
+rust-std-x86_64-unknown-linux-gnu
+rustc-x86_64-unknown-linux-gnu
+rustfmt-x86_64-unknown-linux-gnu
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+clippy 0.1.100 (0ef1bc3860 2026-11-09)
+rustfmt 1.11.0-stable (0ef1bc3860 2026-11-09)
+0
+0
+sudo: interactive authentication is required

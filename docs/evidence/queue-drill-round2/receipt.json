@@ -1,0 +1,219 @@
+{
+  "utc": "2026-12-05T15:53:10.507610+00:00",
+  "issue": 1179,
+  "landed": "00bcd688dcb6618134c6e7ad6b1c2fc6c91c19fd",
+  "tree": "50b2c8dadc5ef29f156cf946e308b0410bb0bbd3",
+  "installed_follower": {
+    "path": "<staging>/drill/followers/00bcd688/bin/langspan",
+    "version": "langspan 0.51.0",
+    "sha256": "7ac3b84534f8394014c6509d75c9af1eba45eb6439478afd653bbd0530765e7d",
+    "source": "00bcd688dcb6618134c6e7ad6b1c2fc6c91c19fd",
+    "command": "heavy.sh cargo install --debug --locked --path . --bin langspan --root <staging>/drill/followers/00bcd688",
+    "rustflags": "--cfg qualification_00bcd688",
+    "clean_worktree_at_build": true
+  },
+  "scratch_repository": "Langspan/langspan-queue-drill-r2",
+  "scratch_default_branch": "main",
+  "observed_scratch_refs": {
+    "main": "cb07b9edf5b8f29843d83dc651111305edb3f9d9",
+    "trunk": "da020ffd09c0ed81c84ff3e6a96b8ea960a03677"
+  },
+  "reviewed_source_deployed_on_scratch": null,
+  "reviewed_files_compared": 39,
+  "differing_blobs": {
+    ".config/nextest.toml": {
+      "reviewed": "6df62c7f8547802d60c903e2257e916c38d9363b",
+      "scratch": "f171dc889508bf9054cbbce7f6709b73da1daac8"
+    },
+    ".github/workflows/check.yml": {
+      "reviewed": "8c49903e92bdde831859cd5377789b6b0ed956c6",
+      "scratch": "925e77f388205e39a3db46435772b5fb2302a67c"
+    },
+    ".github/workflows/decision-oracle.yml": {
+      "reviewed": "2d613416fc34c14949573555bb03dd7e69f8bc07",
+      "scratch": "897799a335b3a62acb1bb5d964724a2dad32a35f"
+    },
+    "scripts/test-foreign-home.sh": {
+      "reviewed": "08128dec4c4fdf3304f1af29f06e8b404c20c8c4",
+      "scratch": "53ca44cf9a6c9e451fec1f8cb5a8974db5114929"
+    }
+  },
+  "main_ruleset": {
+    "id": 28802817,
+    "name": "main",
+    "source": "Langspan/langspan-queue-drill-r2",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "~DEFAULT_BRANCH"
+        ]
+      }
+    },
+    "bypass_actors": [],
+    "current_user_can_bypass": "never",
+    "rules": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      },
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 0,
+          "dismiss_stale_reviews_on_push": false,
+          "required_reviewers": [],
+          "require_code_owner_review": false,
+          "dismissal_restriction": {
+            "enabled": false,
+            "allowed_actors": []
+          },
+          "require_last_push_approval": false,
+          "required_review_thread_resolution": false,
+          "require_extra_approval_for_unattributed_changes": true,
+          "allowed_merge_methods": [
+            "merge",
+            "squash"
+          ]
+        }
+      },
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "strict_required_status_checks_policy": false,
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "Linux"
+            },
+            {
+              "context": "Workflows"
+            },
+            {
+              "context": "Content"
+            },
+            {
+              "context": "Trunk hold",
+              "integration_id": 15368
+            },
+            {
+              "context": "Qualification latch"
+            }
+          ]
+        }
+      },
+      {
+        "type": "merge_queue",
+        "parameters": {
+          "merge_method": "MERGE",
+          "max_entries_to_build": 1,
+          "min_entries_to_merge": 1,
+          "max_entries_to_merge": 1,
+          "min_entries_to_merge_wait_minutes": 0,
+          "grouping_strategy": "ALLGREEN",
+          "check_response_timeout_minutes": 60
+        }
+      }
+    ]
+  },
+  "seed_blocker": "The required Trunk hold checks the group against its base with git diff --quiet over the trusted policy files. The reviewed workflows differ from the deployed files. The planned scratch reseed needs a ruleset decision from the owner.",
+  "launchd_identity_preflight": {
+    "version": "langspan 0.51.0",
+    "gh": "/opt/homebrew/bin/gh",
+    "auth_status": [
+      "github.com",
+      "✓ Logged in to github.com account <operator> (keyring)",
+      "- Active account: true",
+      "- Git operations protocol: https",
+      "- Token scopes: 'gist', 'read:org', 'repo'"
+    ],
+    "type": "OAuth access token",
+    "login": "<operator>",
+    "override_variables_present": []
+  },
+  "observed_enqueue_identity": null,
+  "acceptance": [
+    "One ordinary scratch docs submission. End its starting terminal. The supervisor must progress without corrective action.",
+    "Observe the PR and queue identity, enqueue actor and time, watcher event and run times, required checks on the exact group, protected merge parents and tree. Count every intervention.",
+    "Retain delayed and historical reconciliation separately. Repeated success needs another independent promotion. Reserve the full chain before each submission."
+  ],
+  "budget": {
+    "ceiling": 50,
+    "attempts": 31,
+    "remaining": 19,
+    "by_conclusion": {
+      "success": 26,
+      "failure": 4,
+      "cancelled": 1
+    },
+    "projected_first_and_history": 14,
+    "projected_second_promotion": 12
+  },
+  "current_submission_count": 0,
+  "current_hosted_attempts": [],
+  "current_interventions": [],
+  "watcher_wake": null,
+  "scheduled_fallback_for_enqueue": null,
+  "milestones": {
+    "first_unattended_scratch": "pending",
+    "repeat": "pending",
+    "genuine": "pending"
+  },
+  "stop_reason": "The exact reviewed Frozen core decisions workflow cannot fetch the private scratch base after checkout removes credentials. The qualification stopped at preflight.",
+  "local_fetch_reproduction": {
+    "utc": "2026-12-05T15:54:19.160773+00:00",
+    "source": "00bcd688dcb6618134c6e7ad6b1c2fc6c91c19fd",
+    "workflow": ".github/workflows/decision-oracle.yml",
+    "repository": "Langspan/langspan-queue-drill-r2",
+    "visibility": "private",
+    "base_sha": "cb07b9edf5b8f29843d83dc651111305edb3f9d9",
+    "command": "git fetch --no-tags --depth=1 origin \"$BASE_SHA\"",
+    "host": "local macOS",
+    "setup": "Fresh Git repository with the scratch HTTPS origin. Global and system Git configuration disabled. No credential helper or terminal prompts in the candidate run.",
+    "reviewed_fetch": {
+      "exit": 128,
+      "stderr": "error: unable to read askpass response from '/usr/bin/false'\nfatal: could not read Username for 'https://github.com': terminal prompts disabled"
+    },
+    "authenticated_control": {
+      "exit": 0,
+      "fetched_commit": "cb07b9edf5b8f29843d83dc651111305edb3f9d9",
+      "change": "Use the signed-in GitHub CLI credential helper for this probe."
+    },
+    "hosted_run": null,
+    "prior_hosted_case": {
+      "url": "https://github.com/Langspan/langspan-queue-drill/actions/runs/47447756131/job/145441442220",
+      "workflow_blob": "2d613416fc34c14949573555bb03dd7e69f8bc07",
+      "head": "9e1c90bd6590f2911d90f2daec3d733fb54bd547",
+      "event": "pull_request",
+      "attempt": 1,
+      "conclusion": "failure",
+      "log": [
+        "2026-12-04T23:34:03.0320830Z ##[group]Run git fetch --no-tags --depth=1 origin \"$BASE_SHA\"",
+        "2026-12-04T23:34:03.2240227Z fatal: could not read Username for 'https://github.com': No such device or address",
+        "2026-12-04T23:34:03.2284358Z ##[error]Process completed with exit code 128."
+      ],
+      "round": 1
+    }
+  },
+  "seed_preparation": {
+    "actions_before": {
+      "enabled": true,
+      "allowed_actions": "all",
+      "sha_pinning_required": false
+    },
+    "actions_readback": {
+      "enabled": false,
+      "sha_pinning_required": false
+    },
+    "ruleset_edits": 0,
+    "default_branch_updates": 0,
+    "operator_actions": [
+      "Paused repository Actions on scratch for the planned reseed after all 29 runs there completed. Left Actions paused at the defect stop."
+    ]
+  },
+  "historical_evidence_directory": "<staging>/drill",
+  "verified_at_stop": "2026-12-05T15:55:07.187247+00:00"
+}

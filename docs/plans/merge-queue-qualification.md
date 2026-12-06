@@ -7,7 +7,11 @@ commands, UTC timestamps, run URLs, check and job inventories, queue entry
 IDs, both parent OIDs, tree OIDs and merged PRs, including failed attempts.
 
 1. Seed both scratch branches with the reviewed workflow and policy commit.
-   Enable Actions and Issues, create the `trunk-red` label and configure
+   For `Langspan/langspan-queue-drill-r2`, use the
+   [checked workflow reseed and reviewed rollout](../evidence/queue-drill-round2/scratch-variation/README.md)
+   on every seed. Verify both staged trees before installing the trusted policy.
+   For other scratch repositories, enable Actions at setup. Enable Issues,
+   create the `trunk-red` label and configure
    `LANGSPAN_QUEUE_BRANCH=main` **in scratch**. Enable merge commits and
    apply the proposed JSON to scratch. The watcher uses the default branch’s
    code and job token with Actions/Issues read and Contents/Pull requests

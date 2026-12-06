@@ -1,0 +1,7 @@
+{
+  "ignored": [
+    "rulesets_list[].updated_at",
+    "rulesets[].updated_at"
+  ],
+  "field_diff": []
+}
