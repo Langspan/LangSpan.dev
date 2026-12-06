@@ -114,7 +114,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan demo`
-- **Code:** `src/demo.rs`
+- **Code:** `src/cli/demo.rs`
 - **Docs:** [docs/quickstart.md](quickstart.md), [docs/usage/set-up-in-one-command.md#see-a-refusal-without-an-agent](usage/set-up-in-one-command.md#see-a-refusal-without-an-agent)
 - **Tests:** `tests/demo.rs`
 - **Verify:** langspan demo shows the second session's edit refused and exits 0

@@ -349,7 +349,7 @@ pub fn findings(
                 }
                 let (ok, text) = skill_finding(
                     vendor,
-                    &crate::skill::project_path(vendor, root),
+                    &crate::cli::skill::project_path(vendor, root),
                     &format!(
                         "langspan hooks install {name} --workspace ID --root {} --skill --apply",
                         root.display()
@@ -913,13 +913,13 @@ fn gemini_leftovers(home: &UserHome, root: Option<&std::path::Path>) -> Vec<Stri
             parts.push("the MCP server `langspan`".to_owned());
         }
     }
-    let skill = crate::skill::path(vendor, &files.config_dir);
+    let skill = crate::cli::skill::path(vendor, &files.config_dir);
     if install::read_text(&skill)
         .ok()
         .flatten()
         .is_some_and(|text| {
-            crate::skill::state(vendor, Some(&text))
-                .is_ok_and(|state| state != crate::skill::State::Absent)
+            crate::cli::skill::state(vendor, Some(&text))
+                .is_ok_and(|state| state != crate::cli::skill::State::Absent)
         })
     {
         parts.push(format!("the LangSpan skill section in {}", skill.display()));
@@ -967,15 +967,15 @@ fn user_skill_findings(
     findings: &mut Vec<(bool, String)>,
 ) {
     let name = vendor.name();
-    if crate::skill::USER_HOSTS.contains(&vendor) {
-        let path = crate::skill::path(vendor, &files.config_dir);
+    if crate::cli::skill::USER_HOSTS.contains(&vendor) {
+        let path = crate::cli::skill::path(vendor, &files.config_dir);
         findings.push(skill_finding(
             vendor,
             &path,
             &format!("langspan install --skill --hosts {name} --apply"),
         ));
         if vendor == crate::install::Vendor::Codex
-            && let Some(problem) = crate::skill::codex_unread(&files.config_dir)
+            && let Some(problem) = crate::cli::skill::codex_unread(&files.config_dir)
         {
             findings.push((false, format!("{name}: {problem}.")));
         }
@@ -1198,7 +1198,7 @@ fn skill_finding(
     path: &std::path::Path,
     install: &str,
 ) -> (bool, String) {
-    use crate::skill::{State, file_state};
+    use crate::cli::skill::{State, file_state};
     let name = vendor.name();
     match file_state(vendor, path) {
         Ok(State::Absent) => (

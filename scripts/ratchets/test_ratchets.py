@@ -830,6 +830,11 @@ class Namespaces(unittest.TestCase):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"person::{name}", "daemon")
 
+    def test_moved_cli_modules_reject_unrelated_dependencies(self):
+        for name in ("demo", "skill"):
+            with self.subTest(name=name):
+                self.assert_repository_edge_rejected(f"cli::{name}", "mcp")
+
     def test_private_files_cannot_import_application_or_host_adapters(self):
         self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
 

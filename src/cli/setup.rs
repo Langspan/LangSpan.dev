@@ -39,7 +39,7 @@ pub fn hooks(
         false => None,
     };
     let with_skill = options.remove("--skill").is_some();
-    let project_skill = crate::skill::PROJECT_HOSTS.contains(&vendor);
+    let project_skill = crate::cli::skill::PROJECT_HOSTS.contains(&vendor);
     if with_skill && !(install && project_skill) {
         return Err("--skill is valid for `hooks install cursor` and `hooks install antigravity` only: they read the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
     }
@@ -104,8 +104,8 @@ pub fn hooks(
     // Cursor's and Antigravity's project rule: written with --skill, removed
     // with the hooks wherever LangSpan's is found.
     let rule = if project_skill && (with_skill || !install) {
-        let path = crate::skill::project_path(vendor, &root);
-        Some(crate::skill::plan_file(vendor, &path, install)?)
+        let path = crate::cli::skill::project_path(vendor, &root);
+        Some(crate::cli::skill::plan_file(vendor, &path, install)?)
     } else {
         None
     };
@@ -818,18 +818,18 @@ pub fn user_install(
     // The skill: written only with --skill, removed by uninstall wherever
     // LangSpan's is found. Someone else's file of the same name stops an
     // install here, before anything is written.
-    let mut skills: Vec<crate::skill::FilePlan> = Vec::new();
+    let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
         // `uninstall --hosts gemini-cli` takes out the section an earlier
         // `install --skill` put in ~/.gemini/GEMINI.md, which Antigravity
         // reads too.
         if vendor.removed() {
-            let path = crate::skill::path(vendor, &home.files(vendor).config_dir);
-            skills.push(crate::skill::plan_file(vendor, &path, false)?);
+            let path = crate::cli::skill::path(vendor, &home.files(vendor).config_dir);
+            skills.push(crate::cli::skill::plan_file(vendor, &path, false)?);
             continue;
         }
-        if !crate::skill::USER_HOSTS.contains(&vendor) {
+        if !crate::cli::skill::USER_HOSTS.contains(&vendor) {
             if with_skill && mode == Mode::GuidePreview {
                 println!("  Add the Cursor project skill per checkout with:");
                 println!(
@@ -843,8 +843,8 @@ pub fn user_install(
         if install && !with_skill {
             continue;
         }
-        let path = crate::skill::path(vendor, &home.files(vendor).config_dir);
-        skills.push(crate::skill::plan_file(vendor, &path, install)?);
+        let path = crate::cli::skill::path(vendor, &home.files(vendor).config_dir);
+        skills.push(crate::cli::skill::plan_file(vendor, &path, install)?);
         if vendor == Vendor::ClaudeCode {
             let dir = &home.files(vendor).config_dir;
             task_skills.extend(crate::task_skills::plan_all(dir, install)?);

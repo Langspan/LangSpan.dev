@@ -114,8 +114,6 @@ pub mod mcp;
 
 // cli
 pub mod cli;
-mod demo;
-pub mod skill;
 pub mod task_skills;
 
 // Compatibility aliases: old paths kept until importers are repointed.

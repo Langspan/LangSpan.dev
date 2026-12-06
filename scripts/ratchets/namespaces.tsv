@@ -168,17 +168,17 @@ allow	dispatch	value
 namespace	daemon	interface
 namespace	mcp	interface
 namespace	cli	interface
-namespace	demo	interface
-namespace	skill	interface
+role	cli::demo	module
+role	cli::skill	module
 namespace	task_skills	interface
-allow	cli	demo
-allow	cli	skill
+allow	cli	cli::demo
+allow	cli	cli::skill
 allow	cli	task_skills
 
 # Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself
 # (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
-only	hook	cli	refactor	skill
+only	hook	cli	refactor	cli::skill
 only	graph	daemon
 only	daemon	cli	main
 only	mcp	main

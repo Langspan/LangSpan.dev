@@ -70,7 +70,7 @@ src/daemon/prepare.rs	92.6
 src/daemon/remote_worker.rs	93.3
 src/dashboard.rs	82.9
 src/definitions.rs	92.3
-src/demo.rs	88.9
+src/cli/demo.rs	88.9
 src/formatter.rs	96.2
 src/fs/local.rs	91.7
 src/fs/settings_file.rs	94.9
@@ -126,7 +126,7 @@ src/shell/formatters.rs	96.3
 src/shell/git_commands.rs	85.4
 src/shell/parse.rs	95.4
 src/shell/snapshot.rs	90.1
-src/skill.rs	94.5
+src/cli/skill.rs	94.5
 src/spool.rs	87.3
 src/store.rs	96.7
 src/store/messages.rs	92.4

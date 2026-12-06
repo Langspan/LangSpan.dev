@@ -337,7 +337,7 @@ fn uninstall_removes_an_earlier_gemini_install_and_keeps_every_other_byte() {
     let installed = with_old_install(OWNER_SETTINGS, &f.state_dir(), None);
     fs::write(&settings, &installed).unwrap();
     // The skill section as `install --skill` wrote it, after the owner's text.
-    let section = langspan::skill::render(langspan::install::Vendor::Codex);
+    let section = langspan::cli::skill::render(langspan::install::Vendor::Codex);
     fs::write(&notes, format!("{OWNER_NOTES}\n{section}")).unwrap();
     // Antigravity's files under `~/.gemini/config` are not Gemini CLI's.
     let antigravity = f.home().join(".gemini/config/hooks.json");

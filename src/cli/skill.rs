@@ -1,6 +1,6 @@
 //! The LangSpan skill: one text, `skill.md`, that teaches an agent how to
 //! work alongside LangSpan, written in each host's own format
-//! ([ADR 0034](../docs/adr/0034-langspan-skill.md)).
+//! ([ADR 0034](../../docs/adr/0034-langspan-skill.md)).
 //!
 //! Claude Code reads it as a user skill (`skills/langspan/SKILL.md`) and
 //! Cursor as a project rule (`.cursor/rules/langspan.mdc`): each a whole file
@@ -17,7 +17,7 @@ use std::{
 };
 
 /// The text every host's form carries unchanged.
-pub const SOURCE: &str = include_str!("skill.md");
+pub const SOURCE: &str = include_str!("../skill.md");
 /// The skill's name, which is also its folder name for Claude Code.
 const NAME: &str = "langspan";
 /// When a host should use it. No double quote or backslash: it is written

@@ -85,7 +85,7 @@
           "summary": "See a real refusal with no agent: two example sessions edit one file, then everything the demo made is removed.",
           "where": ["`langspan demo`"],
           "commands": ["demo"],
-          "modules": ["src/demo.rs"],
+          "modules": ["src/cli/demo.rs"],
           "docs": ["docs/quickstart.md", "docs/usage/set-up-in-one-command.md#see-a-refusal-without-an-agent"],
           "tests": ["tests/demo.rs"],
           "verify": "langspan demo shows the second session's edit refused and exits 0"

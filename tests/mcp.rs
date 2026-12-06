@@ -176,7 +176,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
     // Every tool the LangSpan skill and the guidance block name is one this
     // server lists.
     for (what, named) in [
-        ("skill", langspan::skill::tools()),
+        ("skill", langspan::cli::skill::tools()),
         ("task skills", langspan::task_skills::tools()),
         ("guidance block", langspan::install::guidance::tools()),
     ] {

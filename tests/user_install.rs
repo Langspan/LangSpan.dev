@@ -810,7 +810,7 @@ impl Home {
 
 #[test]
 fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly() {
-    use langspan::{install::Vendor, skill};
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     home.claude_and_codex();
     home.write(".codex/AGENTS.md", OWNER_AGENTS);
@@ -1005,7 +1005,7 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
 
 #[test]
 fn an_uninstall_dry_run_shows_each_section_file_with_its_own_remaining_text() {
-    use langspan::{install::Vendor, skill};
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     home.claude_and_codex();
     home.write(".gemini/settings.json", "{}\n");
@@ -1119,7 +1119,7 @@ fn guidance_files_that_are_symlinks_do_not_stop_uninstall_and_are_left_alone() {
 
 #[test]
 fn doctor_warns_when_codex_would_not_read_the_whole_section() {
-    use langspan::{install::Vendor, skill};
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     home.claude_and_codex();
     // The owner's own text before the section nearly fills Codex's budget.
@@ -1152,7 +1152,7 @@ fn doctor_warns_when_codex_would_not_read_the_whole_section() {
 
 #[test]
 fn cursor_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
-    use langspan::{install::Vendor, skill};
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     let root = home.repo("project");
     let hooks = |args: &[&str]| {

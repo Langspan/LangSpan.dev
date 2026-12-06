@@ -127,7 +127,7 @@ impl FileOutput<'_> {
 
     pub(super) fn skills(
         &self,
-        skills: &[crate::skill::FilePlan],
+        skills: &[crate::cli::skill::FilePlan],
         install: bool,
     ) -> Result<usize, crate::Error> {
         let mut changed = 0;
