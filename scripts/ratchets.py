@@ -587,7 +587,7 @@ class Workspace:
         if component[a] == component[b]:
             return "cycle"
         if na == "hook" and self.roles.get(a) == "adapter" and b not in {
-            "hook", "hosts", "regions", "ids", "text", "fs",
+            "hook", "hook_workspace", "hosts", "regions", "ids", "text", "fs",
         }:
             return "hook adapter (use the hook port or the host catalog)"
         if la and lb and LAYERS.index(la) < LAYERS.index(lb):

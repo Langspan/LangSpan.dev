@@ -98,7 +98,9 @@ The edges allowed within a layer are: `regions` to `text` and `ids`;
 `person` to `briefing`; `hook` to `ownership` and `briefing`; and `cli` to
 `mcp` and `daemon`. Only `daemon` may name `store` and `graph`, and only `cli`
 may name `hook`, `daemon` and `mcp`. A host adapter in `hook` depends only on
-the `hook` root, `hosts`, `regions`, `ids`, `text` and `fs`. The catalog's
+the `hook` root, `hook_workspace`, `hosts`, `regions`, `ids`, `text` and `fs`.
+The hook pipeline, between-step watcher and swarm preflight use `hook_workspace`
+to resolve an installed hook for a working directory. The catalog's
 `Vendor` supplies the session namespace and host capabilities. Each adapter
 translates its native events into hook operations and replies. The shared
 hook coordinates those operations and asks the catalog for host facts.

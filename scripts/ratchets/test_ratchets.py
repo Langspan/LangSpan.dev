@@ -733,6 +733,19 @@ class Namespaces(unittest.TestCase):
         self.assertEqual(len(failures), 2, failures)
         self.assertTrue(all("hook adapter" in failure for failure in failures))
 
+    def test_hook_adapter_resolves_workspace_without_installer_access(self):
+        self.namespaces("namespace\thook\tapplication", "namespace\thook_workspace\tapplication",
+                        "namespace\tinstall\tinfrastructure", "namespace\ta\tutility",
+                        "namespace\tb\tutility", "role\thook::x\tadapter",
+                        "allow\thook\thook_workspace")
+        self.ws.write("src/hook.rs", "mod x;\n")
+        self.ws.write("src/hook_workspace.rs", "")
+        self.ws.write("src/install.rs", "")
+        self.ws.write("src/hook/x.rs", "use crate::hook_workspace::resolve_workspace;\n")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/hook/x.rs", "use crate::install::read;\n")
+        self.assertIn("hook adapter", self.failures()[0])
+
     def test_hook_adapter_cannot_parse_patch_sections(self):
         self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
                         "role\thook::x\tadapter")

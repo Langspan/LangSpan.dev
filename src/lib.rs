@@ -110,6 +110,7 @@ mod value;
 // hook
 pub mod between_steps;
 pub mod hook;
+mod hook_workspace;
 mod spool;
 mod wait;
 
