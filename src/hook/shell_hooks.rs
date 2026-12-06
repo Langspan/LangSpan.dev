@@ -492,17 +492,17 @@ impl Session<'_> {
                                 // its author, whatever ran alongside (issues
                                 // #124 and #141); a change of tokens is
                                 // still credited to no session.
-                                let candidates: Vec<crate::journal::Candidate> = overlapped
+                                let candidates: Vec<crate::ownership::Candidate> = overlapped
                                     .into_iter()
                                     .map(|path| (path, true))
                                     .chain(rewritten.iter().map(|path| (path.clone(), false)))
                                     .filter(|(path, _)| !run.edited_elsewhere.contains(path))
-                                    .map(|(path, overlapped)| crate::journal::Candidate {
+                                    .map(|(path, overlapped)| crate::ownership::Candidate {
                                         path,
                                         overlapped,
                                     })
                                     .collect();
-                                let reformats = crate::journal::reformat_authors(
+                                let reformats = crate::ownership::reformat_authors(
                                     state_dir,
                                     self.root,
                                     &ids.session_id,

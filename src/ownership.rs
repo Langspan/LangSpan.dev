@@ -6,4 +6,6 @@ pub(crate) mod commit_mine;
 mod commit_notice;
 mod git_hook;
 pub(crate) mod reverts;
+mod shell_credit;
 pub(crate) mod status_mine;
+pub(crate) use shell_credit::{Candidate, reformat_authors};
