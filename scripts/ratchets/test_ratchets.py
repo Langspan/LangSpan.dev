@@ -998,6 +998,24 @@ class Namespaces(unittest.TestCase):
     def test_store_cannot_read_request_ids_from_the_wait_hook(self):
         self.assert_repository_edge_rejected("store", "wait")
 
+    def test_hook_can_read_only_its_permitted_module_children(self):
+        with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
+            rows = policy.read()
+        self.ws.write(ratchets.NAMESPACES, rows + "\nrole hook::permitted module\n"
+                      "role hook::private module\nallow hook hook::permitted\n")
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        self.ws.write("src/hook.rs", "use crate::hook::permitted;\n")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/hook.rs", "use crate::hook::private;\n")
+        self.ws.write("src/mcp.rs", "use crate::hook::permitted;\n")
+        failures = "\n".join(self.failures())
+        self.assertIn("module hook now depends on hook::private, a new same-layer", failures)
+        self.assertIn("module mcp now depends on hook::permitted, a new only-list", failures)
+
     def test_hook_calls_a_capability_operation_without_access_to_its_internals(self):
         self.namespaces("namespace\ta\t-", "namespace\tb\t-", "namespace\thook\tapplication",
                         "namespace\townership\tapplication", "role\townership::worktree\tfeature",

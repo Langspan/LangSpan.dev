@@ -178,7 +178,7 @@ allow	cli	task_skills
 # Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself
 # (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
-only	hook	cli	refactor	cli::skill
+only	hook	cli	refactor	cli::skill	hook
 only	graph	daemon
 only	daemon	cli	main
 only	mcp	main

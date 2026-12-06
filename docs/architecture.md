@@ -139,7 +139,8 @@ The edges allowed within a layer are: `regions` to `text` and `ids`;
 `store` and `graph` to `git`; `install` to `ipc`; `briefing` to `ownership`;
 `hook` to `ownership` and `briefing`; and `cli` to `daemon`. Only `daemon` may name `store` and `graph`, and only `cli`
 may name `hook` and `daemon`. The binary starts `mcp`.
-A host adapter in `hook` depends only on
+The hook pipeline may import its own module-role children through explicit
+same-layer permissions. A host adapter in `hook` depends only on
 the `hook` root, `hook_workspace`, `hosts`, `regions`, `ids`, `text` and `fs`.
 The hook pipeline, between-step watcher and swarm preflight use `hook_workspace`
 to resolve an installed hook for a working directory. The catalog's
