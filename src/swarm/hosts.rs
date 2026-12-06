@@ -158,6 +158,19 @@ mod tests {
     }
 
     #[test]
+    fn offered_hosts_require_evidence_to_join_at_first_prompt() {
+        for host in HOSTS {
+            assert!(
+                matches!(host.joins, Joins::AtLaunch),
+                "{} is marked AtFirstPrompt. That needs its retained join capture \
+                 (docs/plans/0063-slice-4-more-harnesses.md section 5 (a)) and removing \
+                 the expect(dead_code) on Joins::AtFirstPrompt.",
+                host.id
+            );
+        }
+    }
+
+    #[test]
     fn offered_hosts_join_at_launch_with_the_original_argv() {
         for (id, expected) in [
             (
