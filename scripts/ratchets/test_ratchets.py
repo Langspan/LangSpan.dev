@@ -746,19 +746,42 @@ class Namespaces(unittest.TestCase):
         self.assertIn("module journal now depends on ownership, a new cycle edge",
                       "\n".join(self.failures()))
 
-    def test_formatter_can_request_a_rewrite_hold_but_cannot_call_commit(self):
+    def test_ownership_readers_reject_retired_imports_with_the_repository_baselines(self):
         with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
             self.ws.write(ratchets.NAMESPACES, policy.read())
-        for module in ("formatter", "ownership", "ownership/rewrite_hold"):
-            self.ws.write("src/" + module + ".rs", "")
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        namespaces = ratchets.load_namespaces(self.ws.root)
+        for module in (*namespaces.layer, *namespaces.roles):
+            self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        cases = {
+            "adopt": ("formatter", "journal"),
+            "briefing": ("formatter", "journal"),
+            "briefing/recent": ("formatter", "journal"),
+            "briefing/trail": ("journal",),
+            "formatter": ("commit", "ownership::commit", "journal", "hook"),
+        }
+        for reader in cases:
+            self.ws.write(f"src/{reader}.rs", "")
+            baseline = f"baseline/src/{reader}.rs.tsv"
+            path = os.path.join(HERE, baseline)
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as source:
+                    self.ws.write("scripts/ratchets/" + baseline, source.read())
         self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
+        self.ws.write("src/cli.rs", "use crate::commit::commit_mine;\n")
         self.ws.write("src/formatter.rs", "use crate::ownership::rewrite_hold::assess;\n")
-        self.assertEqual(ratchets.Workspace(self.ws.root).debt(), {})
-        for module in ("crate::commit", "crate::ownership::commit"):
-            with self.subTest(module=module):
-                self.ws.write("src/formatter.rs", f"use {module}::live_sessions;\n")
-                self.assertIn("module formatter now depends on ownership, a new ownership boundary",
-                              "\n".join(self.failures()))
+        self.assertEqual(self.failures(), [])
+        for reader, targets in cases.items():
+            for target in targets:
+                with self.subTest(reader=reader, target=target):
+                    path = f"src/{reader}.rs"
+                    self.ws.write(path, f"use crate::{target};\n")
+                    failures = self.failures()
+                    self.assertEqual(len(failures), 1, failures)
+                    node = "ownership" if target.endswith("commit") else target
+                    self.assertIn(f"module {reader.split('/')[0]} now depends on {node}, a new ", failures[0])
+                    self.ws.write(path, "")
 
     def test_hook_adapters_keep_their_own_dependency_edges(self):
         self.namespaces("namespace\thook\tapplication", "namespace\ta\tutility", "namespace\tb\tutility",
