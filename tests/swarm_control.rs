@@ -23,6 +23,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -58,9 +59,12 @@ impl Fixture {
         } else {
             std::env::temp_dir()
         };
-        let base = fs::canonicalize(tmp)
-            .unwrap()
-            .join(format!("lsc-{}", std::process::id()));
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let base = fs::canonicalize(tmp).unwrap().join(format!(
+            "lsc-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         support::private_dir(&base);
         for dir in ["home", "bin", "tools", "t"] {
             fs::create_dir(base.join(dir)).unwrap();
@@ -226,6 +230,18 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn fixtures_in_one_process_have_independent_directories() {
+    if !require_tmux() {
+        return;
+    }
+    let first = Fixture::new();
+    let second = Fixture::new();
+    assert_ne!(first.base, second.base);
+    drop(first);
+    assert!(second.root().is_dir());
+}
+
+#[test]
 fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
     if !require_tmux() {
         return;
@@ -277,10 +293,21 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
                 .is_some_and(|w| w.kind == WaitKind::Permission)
         })
     });
-    support::wait_until("the title names it", Duration::from_secs(10), || {
-        title().contains("⚑ claude-2 waiting: permission prompt")
-    });
-    assert_eq!(name(), "LangSpan ⚑ claude-2");
+    support::wait_for(
+        "the title and window name to identify the waiting worker",
+        Duration::from_secs(10),
+        || {
+            let title = title();
+            let name = name();
+            if title.contains("⚑ claude-2 waiting: permission prompt")
+                && name == "LangSpan ⚑ claude-2"
+            {
+                Ok(())
+            } else {
+                Err(format!("title {title:?}, window name {name:?}"))
+            }
+        },
+    );
 
     // From the control pane, the jump key reaches the waiting pane.
     fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
