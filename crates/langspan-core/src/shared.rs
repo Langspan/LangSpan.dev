@@ -625,6 +625,7 @@ pub(crate) fn activity_mut<'a>(state: &'a mut State, session_id: &str) -> &'a mu
         .or_insert_with(|| SessionActivity {
             session_id: session_id.to_owned(),
             generation,
+            edits_observed_unadmitted: Some(0),
             ..SessionActivity::default()
         });
     if activity.generation != generation {
@@ -637,6 +638,7 @@ pub(crate) fn activity_mut<'a>(state: &'a mut State, session_id: &str) -> &'a mu
         *activity = SessionActivity {
             session_id: session_id.to_owned(),
             generation,
+            edits_observed_unadmitted: Some(0),
             known,
             ..SessionActivity::default()
         };

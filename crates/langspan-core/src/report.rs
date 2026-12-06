@@ -21,10 +21,12 @@ pub const OTHER_HOST: &str = "other";
 const HOSTS: [&str; 4] = [CLAUDE_CODE_HOST, CODEX_HOST, CURSOR_HOST, ANTIGRAVITY_HOST];
 
 /// What one session, or every session of one host kind, did in the window.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ReportCounts {
     pub edits_admitted: u32,
     pub edits_base_unknown: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits_observed_unadmitted: Option<u32>,
     pub shell_writes_after: u32,
     pub reads_reported: u32,
     pub intents_set: u32,
@@ -35,6 +37,25 @@ pub struct ReportCounts {
     pub briefings_delivered: u32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub refusal_outcomes: BTreeMap<String, u32>,
+}
+
+impl Default for ReportCounts {
+    fn default() -> Self {
+        Self {
+            edits_admitted: 0,
+            edits_base_unknown: 0,
+            edits_observed_unadmitted: Some(0),
+            shell_writes_after: 0,
+            reads_reported: 0,
+            intents_set: 0,
+            intents_ended: 0,
+            intents_left_open: 0,
+            refusals: BTreeMap::new(),
+            retried_unchanged: 0,
+            briefings_delivered: 0,
+            refusal_outcomes: BTreeMap::new(),
+        }
+    }
 }
 
 impl ReportCounts {
@@ -49,6 +70,10 @@ impl ReportCounts {
         let sum = |a: &mut u32, b: u32| *a = a.saturating_add(b);
         sum(&mut self.edits_admitted, other.edits_admitted);
         sum(&mut self.edits_base_unknown, other.edits_base_unknown);
+        self.edits_observed_unadmitted = self
+            .edits_observed_unadmitted
+            .zip(other.edits_observed_unadmitted)
+            .map(|(a, b)| a.saturating_add(b));
         sum(&mut self.shell_writes_after, other.shell_writes_after);
         sum(&mut self.reads_reported, other.reads_reported);
         sum(&mut self.intents_set, other.intents_set);
@@ -218,6 +243,11 @@ fn count_event(
                 if refused.remove(&(lease.session_id.clone(), op.input_digest.clone())) {
                     one(&mut counts.retried_unchanged);
                 }
+            }
+        }
+        Event::OperationObserved { observation } if observation.is_unadmitted_edit() => {
+            if let Some(count) = &mut counts.edits_observed_unadmitted {
+                one(count);
             }
         }
         Event::OperationObserved { observation }

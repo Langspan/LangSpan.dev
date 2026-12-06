@@ -404,8 +404,9 @@ Usage: langspan --help
                                  and says it is computed from that file
   report WORKSPACE [--since RFC3339]
                                  Per session and per host kind: edits admitted, those
-                                 not compared with a read, shell writes seen only
-                                 after, reads, intents set/ended/left open, refusals,
+                                 not compared with a read, edits observed without
+                                 admission, shell writes seen only after the command,
+                                 reads, intents set/ended/left open, refusals,
                                  unchanged retries, briefings. Counts of recorded
                                  events (all of them without --since). Reads only
   count [--month YYYY-MM]        Refusals in one local month (default: this one), by

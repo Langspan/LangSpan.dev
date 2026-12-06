@@ -61,6 +61,7 @@ order. The table below is generated: each row's fields are
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) | 6 |
 | `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) | none |
 | `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) | none |
+| `observed_unadmitted` | `edits_observed_unadmitted` in report counts and session activity (issue #1294) | none |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) | none |
 | `outline_reads` | a session activity's `outlined` and the `read_outlined` event (roadmap A11) | 10 |
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) | none |

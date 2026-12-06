@@ -8,6 +8,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::*;
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TouchedPath {
+    pub path: String,
+    pub at_ms: u64,
+}
+
+impl Observation {
+    pub(crate) fn is_unadmitted_edit(&self) -> bool {
+        self.tool != SHELL_TOOL
+            && self.result == ToolResult::Succeeded
+            && !self.paths.is_empty()
+            && self.lease_relation == LeaseRelation::NotAdmitted
+    }
+}
+
 /// One disk fact. `before: None` means no prior baseline, not a created file.
 /// Related operation IDs are unverified correlations, never causal attribution.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -892,6 +908,11 @@ pub(crate) fn apply_operation_observed(
             );
         }
         let activity = activity_mut(state, &observation.session_id);
+        if observation.is_unadmitted_edit()
+            && let Some(count) = &mut activity.edits_observed_unadmitted
+        {
+            *count = count.saturating_add(1);
+        }
         activity.wrote_since_boundary |= !observation.paths.is_empty();
         // The file is no longer the version the session knew. Until
         // the adapter reports what it became, its base is unknown,

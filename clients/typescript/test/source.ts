@@ -30,6 +30,8 @@ const PRIMITIVES: Record<string, string> = {
 
 /** A Rust field type in TypeScript: `Vec<T>` is `T[]`; `Option` and `Box` unwrap. */
 export function tsType(rust: string): string {
+  const map = /^BTreeMap<String, (.+)>$/.exec(rust.trim());
+  if (map) return `Record<string, ${tsType(map[1]!)}>`;
   const generic = /^(Option|Box|Vec)<(.*)>$/.exec(rust.trim());
   if (generic) {
     const inner = tsType(generic[2]!);

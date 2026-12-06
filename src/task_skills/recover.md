@@ -8,6 +8,10 @@ If a workspace read returns `coordination_unavailable`, retry with the same
 request ID and arguments. If `langspan doctor` names the state owner, run
 doctor again to check whether its queue has drained.
 
+If an edit ran while coordination was unavailable, use `langspan report WORKSPACE`
+to see how many edits the coordinator observed without admission. A missing
+post-tool callback can leave an edit out of the report.
+
 Before restarting a stuck coordinator, save a stack sample and the tail of
 `daemon.log` outside the state directory. A restart ends every session's leases.
 If macOS denies even Terminal access to the checkout, have the owner check

@@ -171,13 +171,58 @@ export type Recap = Fields;
 export type RefusalCount = Fields;
 export type RemoteLink = Fields;
 export type Rename = Fields;
-export type Report = Fields;
+export interface ReportCounts {
+  edits_admitted: number;
+  edits_base_unknown: number;
+  edits_observed_unadmitted?: number;
+  shell_writes_after: number;
+  reads_reported: number;
+  intents_set: number;
+  intents_ended: number;
+  intents_left_open: number;
+  refusals: Record<string, number>;
+  retried_unchanged: number;
+  briefings_delivered: number;
+  refusal_outcomes?: Record<string, number>;
+}
+
+export interface ReportHost {
+  host: string;
+  sessions: number;
+  counts: ReportCounts;
+  not_reported?: string[];
+}
+
+export interface ReportSession {
+  session_id: string;
+  host: string;
+  counts: ReportCounts;
+}
+
+export interface TodayWindow {
+  from_ms: number;
+  to_ms: number;
+}
+
+export interface Report {
+  readonly [field: string]: unknown;
+  workspace_id: string;
+  window: TodayWindow;
+  hosts: ReportHost[];
+  sessions: ReportSession[];
+  omitted_sessions?: number;
+  truncated: boolean;
+  covered_from_ms?: number;
+  undated?: number;
+  partial?: boolean;
+}
 export type ScanFailure = Fields;
 export type ScanSummary = Fields;
 export type SentPublication = Fields;
 export type SessionLiveness = Fields;
 export type ShownMessage = Fields;
 export type State = Fields & {
+  activity?: Record<string, Fields & { edits_observed_unadmitted?: number }>;
   replaced_sessions?: Record<string, string>;
   swarms?: Record<string, Swarm>;
 };

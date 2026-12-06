@@ -49,6 +49,7 @@ export const CAPABILITIES = [
   "landing_rewrites",
   "message_paths",
   "notice_recipients",
+  "observed_unadmitted",
   "opaque_events",
   "outline_reads",
   "output_receipts",

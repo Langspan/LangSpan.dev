@@ -69,6 +69,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
     ("message_paths", None),
     ("notice_recipients", None),
+    ("observed_unadmitted", None),
     ("opaque_events", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
     ("output_receipts", None),
@@ -240,6 +241,21 @@ pub(crate) fn encode_chained(
         return encode(response);
     }
     let mut earlier = response.clone();
+    if !granted.has("observed_unadmitted") {
+        if let Outcome::Report { report } = &mut earlier.outcome {
+            for host in &mut report.hosts {
+                host.counts.edits_observed_unadmitted = None;
+            }
+            for session in &mut report.sessions {
+                session.counts.edits_observed_unadmitted = None;
+            }
+        }
+        reshape(
+            &mut earlier.outcome,
+            |a| a.edits_observed_unadmitted = None,
+            |_| {},
+        );
+    }
     let withheld = without_unread_events(granted, &mut earlier.outcome);
     if !granted.has("outline_reads") {
         without_outline_reads(&mut earlier.outcome);
@@ -399,6 +415,9 @@ pub fn encode_record_with(
     }
     let mut earlier = record.clone();
     if let StatusRecord::Activity { activity, .. } = &mut earlier {
+        if !granted.has("observed_unadmitted") {
+            activity.edits_observed_unadmitted = None;
+        }
         if !granted.has("outline_reads") {
             activity_without_outline_reads(activity);
         }
