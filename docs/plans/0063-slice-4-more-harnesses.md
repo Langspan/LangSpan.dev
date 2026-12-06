@@ -31,7 +31,7 @@ R1 must verify the flags below on the builds it captures. The planned capture ve
 | Each host's preflight | – | `src/swarm/hosts.rs::preflight`: installed hooks cover the workspace (`install::detect::inspect`), Codex hook trust, Cursor sign-in | start screen and `swarm start` errors |
 | Waiting detection | `WaitKind` gains nothing; a `SwarmView` member gets `wait_source: Hooks | Inferred | Unknown` | `src/hook/swarm.rs::change` gains host rows; `src/swarm.rs` pane watcher infers | the lane shows "may be asking you" for inferred waits |
 | The brief | unchanged `SwarmBrief` | `src/hook/codex.rs`, `src/hook/cursor.rs`, `src/hook/antigravity.rs` already put start context in each host's field (`additionalContext`, `additional_context`, `injectSteps`) | – |
-| Reaching LangSpan from a sandboxed shell | – | Codex: a `-c` override that allows only the coordinator's socket directory (section 2.4) | – |
+| Reaching LangSpan from a sandboxed shell | – | Codex: a `-c` override that allows only the coordinator's socket path (section 2.4) | – |
 
 **Single owners kept:**
 - Each adapter owns the ID it reports. Codex uses `session_id`, Cursor uses `conversation_id`, and `src/hook/antigravity.rs::scoped_session` scopes `conversationId` to the workspace.
@@ -85,7 +85,7 @@ Pane commands are argv after `--`, with `-e LANGSPAN_SWARM`, `-e LANGSPAN_SWARM_
 
 ### 2.3 Detecting "waiting on you" per host
 
-`src/hook/swarm.rs::change` maps Claude Code events today. Each host gets rows only for events a capture shows. Where no hook reports a permission prompt, the pane watcher infers it.
+`src/hook/swarm.rs::change` maps Claude Code events today. Each host gets rows only for events a capture shows. The pane watcher infers waits only for hosts with no permission hook. See the decision in section 5 (c).
 
 | Host | Permission | Question | Idle | Cleared |
 | --- | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ Agents run `langspan message`, `langspan task` and `langspan commit --mine` thro
 - Codex's default `workspace-write` sandbox blocks Unix sockets unless they are allowed. `dispatch` allows the state directory and the temporary directory with `-c permissions={...network={unix_sockets=...}}` (`src/dispatch/host.rs::codex`).
 - In "Your settings" mode, every such call would stop at a Codex approval prompt in the pane.
 
-**Recommended.** Pass one `-c` override that allows only the coordinator's socket directory, as `dispatch` does for a non-enrolled worker, and nothing else: no Git metadata writes, no other network. This narrows nothing the owner set and widens one path; the start screen says so ("Codex agents may reach LangSpan's socket"). Owner question (b).
+Pass one `-c` override that allows only the coordinator's socket path, using the form from `dispatch`, and nothing else: no Git metadata writes, no other network. This narrows nothing the owner set and widens one path; the start screen says so ("Codex agents may reach LangSpan's socket"). See the decision in section 5 (b).
 
 `cursor-agent` and `agy` sandboxes are off unless the owner turned them on. If a capture shows a sandboxed shell can't reach the socket, the same question applies to them; neither has a documented per-path allowance, so the answer would be to name the limit in the start screen.
 
@@ -121,7 +121,7 @@ Agents can also call LangSpan through its MCP tools where the owner installed th
 | LangSpan hooks installed for this workspace (`install::detect::inspect`) | `.codex/hooks.json` or user hooks | `.cursor/hooks.json` or user hooks | `.agents/hooks.json` |
 | Hooks will run | Codex trusts hooks per exact path; an untrusted hook set runs nothing (issue #1148). Find where 0.172.0 records trust, read it, and refuse with "Open Codex once in ROOT and approve LangSpan's hooks in /hooks." | Cursor asks to trust the workspace. Not checked; the not-joined flag names it. | none known |
 | `features.hooks` | read from the owner's `config.toml`; if off, refuse and name the setting. Don't pass `--enable hooks` behind the owner's back. | – | – |
-| Version captured | the version must be one with retained evidence, else the start screen says "not verified with Codex X" and the host stays off the picker | same | same |
+| Version captured | Offer the host on any version. Use a bounded `--version` probe. If the version has no retained evidence, the start screen says "`not verified with <Host> <version>`". A probe failure warns and still allows launch (section 5 (f)). | same | same |
 
 Codex trusts hooks per exact path (the "edits not coordinated" briefing that LangSpan already gives names this). The pane's working directory is the workspace root as the hook resolver sees it, never a symbolic link to it.
 
@@ -153,7 +153,7 @@ Slice 3's Q2 and Q3 (end states and rebinding) precede R2. Codex can proceed ind
 | R6 Codex offered | `CODEX_HOST` in `SWARM_HOSTS`, evidence under `docs/evidence/swarm-codex/`, `IMPLEMENTATION_STATUS.md` row | protocol | R3, R4, R5, Codex evidence | R7, R8 |
 | R7 `cursor-agent` offered | `CURSOR_HOST`, Cursor `stop` hook added to its install once captured, evidence under `docs/evidence/swarm-cursor-cli/` | protocol | the same, Cursor evidence | R6, R8 |
 | R8 `agy` offered | `ANTIGRAVITY_HOST`, evidence under `docs/evidence/swarm-antigravity/` | protocol | the same, `agy` evidence | R6, R7 |
-| R9 docs | threat-model rows: the per-host flags never passed, the Codex socket allowance, the fixed first prompt from LangSpan's source, passed only to hosts whose retained capture shows they join at their first prompt. No user or lead text in argv. Usage page per host | none | R6 | – |
+| R9 docs | threat-model rows: the per-host flags never passed, exactly one `-c` override for exactly the coordinator's socket path (no wildcard or other path) only for Codex members in "Your settings", and the start-screen notice "Codex agents may reach LangSpan's socket". Only for hosts with no permission hook, label inferred waits "may be asking you" and visibly mark them as inferred. Document the fixed first prompt from LangSpan's source, passed only to hosts whose retained capture shows they join at their first prompt. No user or lead text in argv. Usage page per host | none | R6 | – |
 
 Waves:
 1. R1 and the independent parts of R2. Each host follows the dependencies in the table.
@@ -199,10 +199,11 @@ Waves:
 ## 5. Owner questions
 
 - **(a) A fixed first prompt for hosts that join at their first prompt.** Decided 6 December 2026: pass the fixed text from LangSpan's source ("You are in a LangSpan swarm. Wait for a message from the lead.") as the host's own startup prompt. Use it only for hosts recorded as `joins: AtFirstPrompt` on retained evidence. Codex waits for its join timing capture. Never pass user or lead text in argv.
-- **(b) The Codex socket allowance in "Your settings".** Recommended: pass one `-c` override that allows only LangSpan's socket directory, and say so on the start screen. Alternative: pass nothing, and every `langspan` call from a Codex member asks the owner.
-- **(c) Inferred permission waits.** Recommended: show them, labeled "may be asking you", for hosts with no permission hook. Alternative: show no waiting flag for those hosts and say so in the picker.
-- **(d) `agy` without an idle signal.** Recommended: offer `agy` once its evidence passes, with the lane showing last activity instead of "idle". Alternative: hold `agy` until it has an idle event.
+- **(b) The Codex socket allowance in "Your settings".** Decided 6 December 2026: allow it. Exactly one `-c` override for exactly the coordinator's socket path (`dispatch`'s form), only for Codex members in "Your settings". The start screen says "Codex agents may reach LangSpan's socket". A test asserts exactly that one override, with no wildcard and no other path.
+- **(c) Inferred permission waits.** Decided 6 December 2026: show them, labeled "may be asking you" and visibly marked as inferred, only for hosts with no permission hook.
+- **(d) `agy` without an idle signal.** Recommended: offer `agy` once its evidence passes, with the lane showing last activity instead of "idle". Alternative: hold `agy` until it has an idle event. Still open: waits for agy's capture (6 December 2026).
 - **(e) Order.** Recommended: Codex first (the owner's most common second agent, and the trust and socket questions are known), then `cursor-agent`, then `agy`.
+- **(f) Version gate.** Decided 6 December 2026: offer the host on any version. When its version has no retained evidence, the start screen says "`not verified with <Host> <version>`". Nothing is removed from the picker. Use a bounded `--version` probe. A probe failure warns and does not block launch.
 
 ## 6. Decided in this plan
 
