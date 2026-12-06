@@ -787,7 +787,7 @@ class Namespaces(unittest.TestCase):
                     self.assertIn(f"module {reader.split('/')[0]} now depends on {node}, a new ", failures[0])
                     self.ws.write(path, "")
 
-    def assert_repository_edge_rejected(self, reader, target):
+    def assert_repository_edge_rejected(self, reader, *targets):
         from pathlib import Path
 
         policy = Path(HERE)
@@ -797,15 +797,41 @@ class Namespaces(unittest.TestCase):
         namespaces = ratchets.load_namespaces(self.ws.root)
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
-        source = f"src/{reader}.rs"
+        source = "src/" + reader.replace("::", "/") + ".rs"
         baseline = policy / "baseline" / (source + ".tsv")
         if baseline.exists():
             self.ws.write(ratchets._baseline_path(self.ws.root, source), baseline.read_text())
         self.assertEqual(self.failures(), [])
-        self.ws.write(source, f"use crate::{target};\n")
+        for target in targets:
+            with self.subTest(reader=reader, target=target):
+                self.ws.write(source, f"use crate::{target};\n")
+                failures = self.failures()
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f"module {reader} now depends on {target}, a new ", failures[0])
+
+    def test_private_files_cannot_import_application_or_host_adapters(self):
+        self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
+
+    def test_settings_files_cannot_import_application_or_host_adapters(self):
+        self.assert_repository_edge_rejected("settings_file", "ownership", "hook::codex")
+
+    def test_client_cannot_import_settings_files(self):
+        self.assert_repository_edge_rejected("client", "settings_file")
+
+    def test_same_layer_access_to_a_feature_can_be_granted_separately(self):
+        self.namespaces("namespace a infrastructure", "namespace b infrastructure",
+                        "namespace c infrastructure", "role b::settings feature",
+                        "allow a b::settings", "allow c b")
+        self.ws.write("src/b/settings.rs", "")
+        self.ws.write("src/a.rs", "use crate::b::settings;\n")
+        self.ws.write("src/c.rs", "use crate::b;\n")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/a.rs", "use crate::b;\n")
+        self.ws.write("src/c.rs", "use crate::b::settings;\n")
         failures = self.failures()
-        self.assertEqual(len(failures), 1, failures)
-        self.assertIn(f"module {reader} now depends on {target}", failures[0])
+        self.assertEqual(len(failures), 2, failures)
+        self.assertIn("module a now depends on b, a new same-layer", failures[0])
+        self.assertIn("module c now depends on b::settings, a new same-layer", failures[1])
 
     def test_time_children_cannot_import_other_capabilities(self):
         from pathlib import Path
@@ -916,6 +942,7 @@ class Namespaces(unittest.TestCase):
         for row, what in [("namespace\ta\tdomain", "unknown layer 'domain'"),
                           ("role\tb::x\tport", "unknown role 'port'"),
                           ("allow\tb\tnope", "nope is not a namespace"),
+                          ("allow\tb\tb::missing", "b::missing has no role"),
                           ("namespace\ta", "expected `namespace NAME LAYER`")]:
             self.namespaces("namespace\tb\t-", row)
             with self.assertRaisesRegex(ratchets.RatchetError, "namespaces.tsv:3: .*" + re.escape(what)):

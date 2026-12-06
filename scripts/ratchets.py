@@ -606,8 +606,9 @@ class Workspace:
             return None
         if nb in self.ns.only and na not in self.ns.only[nb]:
             return f"only-list ({nb} is imported only from {', '.join(sorted(self.ns.only[nb]))})"
-        if la and la == lb and (na, nb) not in self.ns.allow:
-            return f"same-layer ({la}, no `allow {na} {nb}` row)"
+        target = b if b in self.ns.allow else nb
+        if la and la == lb and na not in self.ns.allow.get(target, ()):
+            return f"same-layer ({la}, no `allow {na} {target}` row)"
         return None
 
     def debt(self):
@@ -868,13 +869,13 @@ def parse_baseline(text, where):
 
 class Namespaces:
     def __init__(self):
-        self.layer, self.allow, self.only, self.roles = {}, set(), {}, {}
+        self.layer, self.allow, self.only, self.roles = {}, {}, {}, {}
 
 
 def parse_namespaces(text, where):
     """namespaces.tsv rows: `namespace NAME LAYER` (`-` for none yet), `allow FROM TO`
     (a same-layer edge), `only TARGET IMPORTER...` and `role NAMESPACE::FILE ROLE`."""
-    ns, named = Namespaces(), []
+    ns, named, role_targets = Namespaces(), [], []
     for number, line in enumerate(text.split("\n"), 1):
         row, at = line.split(), f"{where}:{number}"
         if not row or row[0].startswith("#"):
@@ -884,8 +885,10 @@ def parse_namespaces(text, where):
                 raise RatchetError(f"{at}: unknown layer {row[2]!r}; use one of {', '.join(LAYERS)}, or -")
             ns.layer[row[1]] = None if row[2] == "-" else row[2]
         elif row[0] == "allow" and len(row) == 3:
-            ns.allow.add((row[1], row[2]))
-            named += [(at, row[1]), (at, row[2])]
+            ns.allow.setdefault(row[2], set()).add(row[1])
+            named.append((at, row[1]))
+            targets = role_targets if "::" in row[2] else named
+            targets.append((at, row[2]))
         elif row[0] == "only" and len(row) >= 3:
             ns.only[row[1]] = set(row[2:])
             named += [(at, n) for n in row[1:]]
@@ -902,6 +905,9 @@ def parse_namespaces(text, where):
     for at, name in named:
         if name not in ns.layer and name != "main":
             raise RatchetError(f"{at}: {name} is not a namespace; add a `namespace {name} LAYER` row")
+    for at, name in role_targets:
+        if name not in ns.roles:
+            raise RatchetError(f"{at}: {name} has no role; name a declared role or namespace")
     return ns
 
 
