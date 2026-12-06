@@ -17,7 +17,7 @@
 
 use crate::{
     commit::is_live,
-    hook::{Config, REASON_LIMIT, ShellCall},
+    hosts::port::{Config, REASON_LIMIT, ShellCall},
     ids::is_own,
     journal::Entry,
     regions::line_keys::Lines,
