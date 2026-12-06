@@ -249,7 +249,7 @@ case " $* " in
     else
       if [ '{change}' = dead ]; then
         "$tmux" -L '{socket}' send-keys -t "$pane" exit Enter
-        while [ "$("$tmux" -L '{socket}' display-message -pt "$pane" '#{{pane_dead}}')" != 1 ]; do sleep 0.01; done
+        while [ "$("$tmux" -L '{socket}' display-message -pt "$pane" '#{{pane_dead}}')" != 1 ] || kill -0 -{pgid} 2>/dev/null; do sleep 0.01; done
       else
         "$tmux" -L '{socket}' kill-pane -t "$pane"
       fi
@@ -258,7 +258,7 @@ case " $* " in
   fi ;;
 esac
 exec "$tmux" "$@"
-"#, base=f.base.display(), socket=f.socket())).unwrap();
+"#, base=f.base.display(), socket=f.socket(), pgid=run.members[0].pid)).unwrap();
     fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     let stopped = stop(&f, &run.swarm_id);
     assert!(f.base.join("changed").exists(), "{stopped:?}");

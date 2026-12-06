@@ -793,7 +793,7 @@ fn a_failed_member_kill_keeps_stop_retryable() {
     }
     let fixture = Fixture::new();
     fixture.install_hooks();
-    let launched = fixture.start(&[], &fixture.env()).unwrap();
+    let launched = add::start_with_paused_control(&fixture);
     let stub = fixture.base.join("bin/tmux");
     let real = langspan::install::quote(fixture.base.join("tools/tmux").to_str().unwrap());
     fs::write(&stub, format!("#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n")).unwrap();
@@ -805,7 +805,7 @@ fn a_failed_member_kill_keeps_stop_retryable() {
             .to_string()
             .contains("test kill failure")
     );
-    assert!(fixture.live().is_some());
+    assert!(fixture.live().unwrap().ended.is_none());
     assert!(fixture.pane_exists(&launched.members[0].pane_id));
     fs::remove_file(stub).unwrap();
     assert_eq!(stop().unwrap().killed.len(), 2);

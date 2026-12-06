@@ -1,12 +1,6 @@
 use super::*;
 
-#[test]
-fn a_paused_control_pane_leaves_a_request_to_expire_after_thirty_seconds() {
-    if !require_tmux() {
-        return;
-    }
-    let f = Fixture::new();
-    f.install_hooks();
+pub(super) fn start_with_paused_control(f: &Fixture) -> Launched {
     let wrapper = f.base.join("gated-langspan");
     let script = format!(
         r#"#!/bin/sh
@@ -19,7 +13,7 @@ exec {} "$@"
     );
     fs::write(&wrapper, script).unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
-    let run = swarm::start_with(
+    swarm::start_with(
         &StartRequest {
             state_dir: &f.state(),
             workspace_id: &f.workspace(),
@@ -31,7 +25,17 @@ exec {} "$@"
         },
         &f.env(),
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn a_paused_control_pane_leaves_a_request_to_expire_after_thirty_seconds() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let run = start_with_paused_control(&f);
     joined(&f, 1);
     let lead = &run.members[0];
     let request = |id| {
