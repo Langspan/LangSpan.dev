@@ -857,6 +857,57 @@ class Namespaces(unittest.TestCase):
         self.ws.write("src/b.rs", "use crate::a::x;\n")
         self.assertIn("module b now depends on a::x, a new same-layer", "\n".join(self.failures()))
 
+    def test_module_cannot_import_a_sibling_adapter(self):
+        self.namespaces("namespace a -", "namespace b -", "role a::x module", "role a::host adapter")
+        self.ws.write("src/a/host.rs", "")
+        self.ws.write("src/a/x.rs", "use super::host;\n")
+        self.assertIn("module a::x now depends on a::host, a new adapter", "\n".join(self.failures()))
+
+    def test_module_import_requires_both_parent_and_module_only_lists(self):
+        self.namespaces("namespace a -", "namespace b -", "namespace c -", "role b::x module",
+                        "only b c", "only b::x a c")
+        self.ws.write("src/b/x.rs", "")
+        self.ws.write("src/c.rs", "use crate::b::x;\n")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/a.rs", "use crate::b::x;\n")
+        self.assertIn("module a now depends on b::x, a new only-list (b is imported only from c)",
+                      "\n".join(self.failures()))
+        self.namespaces("namespace a -", "namespace b -", "namespace c -", "role b::x module",
+                        "only b a c", "only b::x c")
+        self.assertIn("module a now depends on b::x, a new only-list (b::x is imported only from c)",
+                      "\n".join(self.failures()))
+
+    def test_module_roles_preserve_hook_and_ownership_boundaries(self):
+        for reader, target, boundary in [
+            ("hook", "briefing::detail", "briefing"),
+            ("hook", "recent::detail", "briefing"),
+            ("hook", "adopt::detail", "ownership"),
+            ("ownership::detail", "formatter", "ownership"),
+            ("ownership", "formatter::detail", "ownership"),
+            ("formatter", "ownership::detail", "ownership"),
+        ]:
+            with self.subTest(reader=reader, target=target):
+                ws = Workspace(self)
+                parents = [node.split("::")[0] for node in (reader, target)]
+                module = reader if "::" in reader else target
+                ws.write(ratchets.NAMESPACES, f"namespace {parents[0]} -\nnamespace {parents[1]} -\n"
+                         f"role {module} module\n")
+                for parent in parents:
+                    ws.write(f"src/{parent}.rs", "")
+                ws.write("src/" + target.replace("::", "/") + ".rs", "")
+                ws.write("src/" + reader.replace("::", "/") + ".rs", f"use crate::{target};\n")
+                failures, _ = ws.check()
+                self.assertIn(f"module {reader} now depends on {target}, a new {boundary} boundary",
+                              "\n".join(failures))
+
+    def test_only_and_allow_from_require_module_roles(self):
+        for role in ("adapter", "feature"):
+            for row in ("allow a::x b", "only a::x b", "only b a a::x"):
+                with self.subTest(role=role, row=row):
+                    with self.assertRaisesRegex(ratchets.RatchetError, "namespaces.tsv:3: .*a::x.*module"):
+                        ratchets.parse_namespaces(f"namespace a -\nnamespace b -\n{row}\nrole a::x {role}",
+                                                  "namespaces.tsv")
+
     def test_time_children_cannot_import_other_capabilities(self):
         from pathlib import Path
 
