@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "between_steps/lifetime.rs"]
+mod lifetime;
 mod support;
 use support::git;
 
