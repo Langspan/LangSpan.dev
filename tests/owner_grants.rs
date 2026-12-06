@@ -102,7 +102,15 @@ fn assert_refused(reply: &Value, op: &str, config: &Path) {
     assert_eq!(outcome["type"], "error", "{op}: {reply}");
     assert_eq!(outcome["code"], "owner_grant_off", "{op}: {reply}");
     let message = outcome["message"].as_str().unwrap();
-    let how = format!("set \"owner_grants\": true in {}", config.display());
+    assert!(
+        message.contains(config.to_str().unwrap()),
+        "{op}: {message}"
+    );
+    let how = if config.exists() {
+        format!("set \"owner_grants\": true in {}", config.display())
+    } else {
+        r#"{"owner_grants": true}"#.into()
+    };
     assert!(message.contains(&how), "{op}: {message}");
     assert!(message.contains("run the command again"), "{op}: {message}");
 }
@@ -210,4 +218,79 @@ fn the_refusal_frame_is_pinned() {
         "frames/owner-grant-off.json",
         &format!("{}\n", serde_json::to_string_pretty(&reply).unwrap()),
     );
+}
+
+fn remote_enable_refusal(c: &Coordinator) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("COLUMNS", "80")
+        .arg("--state-dir")
+        .arg(c.state())
+        .args([
+            "remote",
+            "enable",
+            "app",
+            "--name",
+            "owner",
+            "--request-id",
+            "r1",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("owner_grant_off"), "{text}");
+    assert!(
+        text.contains(c.state().join("config.json").to_str().unwrap()),
+        "{text}"
+    );
+    assert!(text.contains("0600"), "{text}");
+    assert!(
+        text.lines().all(|line| line.chars().count() <= 80),
+        "{text}"
+    );
+    text
+}
+
+fn check_shell_repair(c: &Coordinator, command: &str) {
+    let result = Command::new("sh")
+        .args(["-c", command])
+        .current_dir(c.state())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let config = c.state().join("config.json");
+    assert_eq!(
+        fs::metadata(&config).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let json: Value = serde_json::from_slice(&fs::read(config).unwrap()).unwrap();
+    assert_eq!(json, serde_json::json!({"owner_grants": true}));
+}
+
+#[test]
+fn missing_config_refusal_creates_owner_only_json_from_its_shell_line() {
+    let c = Coordinator::start("missing");
+    let text = remote_enable_refusal(&c);
+    let create = text
+        .lines()
+        .find(|line| line.contains("umask 077"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(create.contains(r#"{"owner_grants": true}"#), "{text}");
+    check_shell_repair(&c, create);
+}
+
+#[test]
+fn public_config_refusal_names_the_mode_and_repairs_it_from_its_shell_line() {
+    let c = Coordinator::start("public");
+    let config = c.state().join("config.json");
+    support::owner_grants(&c.state(), true);
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
+    let text = remote_enable_refusal(&c);
+    assert!(text.contains("0644"), "{text}");
+    let repair = text
+        .lines()
+        .find(|line| line.starts_with("chmod "))
+        .unwrap_or_else(|| panic!("{text}"));
+    check_shell_repair(&c, repair);
 }

@@ -22,9 +22,30 @@ fn is_owner_only(metadata: &fs::Metadata, directory: bool) -> bool {
 }
 
 #[cfg(unix)]
+#[derive(Debug)]
+pub(crate) struct StatePermissions {
+    pub(crate) owned_file_mode: Option<u32>,
+}
+
+#[cfg(unix)]
+impl std::fmt::Display for StatePermissions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("state files must belong to the current user and be owner-only (directory 0700, files 0600)")
+    }
+}
+
+#[cfg(unix)]
+impl std::error::Error for StatePermissions {}
+
+#[cfg(unix)]
 fn check_owner(metadata: &fs::Metadata, directory: bool) -> Result<(), crate::Error> {
     if !is_owner_only(metadata, directory) {
-        return Err("state files must belong to the current user and be owner-only (directory 0700, files 0600)".into());
+        let owned_file =
+            metadata.is_file() && metadata.uid() == rustix::process::geteuid().as_raw();
+        return Err(StatePermissions {
+            owned_file_mode: owned_file.then(|| metadata.mode() & 0o7777),
+        }
+        .into());
     }
     if directory && !metadata.is_dir() || !directory && !metadata.is_file() {
         return Err("state path has an unexpected file type".into());

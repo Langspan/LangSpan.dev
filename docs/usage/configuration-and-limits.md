@@ -126,8 +126,17 @@ flowchart LR
 `owner_grants` is true in `config.json`.*
 
 A dry run of `compact`, `workspace remove` or `graph import` is refused too.
-To run one, add `"owner_grants": true` to `config.json` (owner-only, `0600`;
-create it if there is none), run the command, then set it back to `false`.
+On Unix, go to the state directory named in the refusal
+(usually `~/.local/state/langspan`).
+If `config.json` is missing, create it with mode `0600`:
+
+```sh
+(umask 077; set -C; echo '{"owner_grants": true}' > config.json)
+```
+
+If you own an existing file with mode `0644`, run `chmod 600 config.json`.
+In an existing file, set `"owner_grants": true` and keep your other settings.
+Run the owner command, then set `owner_grants` back to `false`.
 The coordinator reads the file again for each of these commands, so no restart
 is needed, and a refused request records nothing, so the same `--request-id`
 works when you run it again.

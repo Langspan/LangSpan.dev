@@ -119,6 +119,15 @@ fn print_key_versions(session_id: &str, keys: &[langspan_core::KeyVersion]) {
     }
 }
 
+fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
+    if code == langspan_core::ErrorCode::OwnerGrantOff.as_str() && message.contains('\n') {
+        println!("{code}: {message}");
+    } else {
+        println!("{code}: {}", serde_json::to_string(message)?);
+    }
+    Ok(())
+}
+
 pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(), crate::Error> {
     if response.replayed {
         println!(
@@ -804,7 +813,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             if *open { "open" } else { "over" }
         ),
         // Errors
-        Outcome::Error { code, message } => println!("{code}: {}", serde_json::to_string(message)?),
+        Outcome::Error { code, message } => print_error(code, message)?,
     }
     Ok(())
 }
