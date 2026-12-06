@@ -11,7 +11,7 @@
 //!
 //! Pure: the caller passes both versions and who wrote each line before.
 
-use crate::journal::{Lines, MAX_KEYS, line_key};
+use crate::regions::line_keys::{Lines, MAX_KEYS, line_key};
 use crate::text::source_tokens::{Language, version_tokens};
 use std::collections::{BTreeMap, BTreeSet};
 

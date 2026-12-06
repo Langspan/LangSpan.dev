@@ -926,7 +926,7 @@ fn print_restore(report: &RestoreReport, state_dir: &Path, json: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::{Lines, line_key};
+    use crate::regions::line_keys::{Lines, line_key};
     use langspan_core::FileState;
 
     #[test]

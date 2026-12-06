@@ -323,7 +323,7 @@ pub(crate) fn detect_strict_with_live(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::line_key;
+    use crate::regions::line_keys::line_key;
 
     const ALICE: &str = "claude-code.alice";
     const BOB: &str = "claude-code.bob";

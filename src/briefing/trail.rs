@@ -4,6 +4,7 @@
 //! words a briefing or `langspan trail` shows. Paths and line numbers only;
 //! never a line's text.
 
+use crate::regions::line_keys::Lines;
 use crate::{
     ids::is_own,
     journal,
@@ -122,7 +123,7 @@ fn ranges(numbers: &BTreeSet<usize>) -> Vec<LineRange> {
 }
 
 /// Whether own writes may still be among `changed` (`None`: unknown, so yes).
-fn left_uncommitted(own: &[&journal::Entry], changed: Option<&journal::Lines>) -> bool {
+fn left_uncommitted(own: &[&journal::Entry], changed: Option<&Lines>) -> bool {
     let Some(changed) = changed else {
         return true;
     };

@@ -27,6 +27,9 @@
 //! keeping their names and modification times.
 
 use crate::file_state::version_of;
+#[cfg(test)]
+use crate::regions::line_keys::line_keys;
+use crate::regions::line_keys::{Lines, diff_lines, line_key};
 use crate::sha256;
 use crate::shell::now_ms;
 use langspan_core::FileState;
@@ -40,9 +43,6 @@ use std::{
 
 /// A larger file's lines are not journaled; it is attributed whole.
 pub(crate) const MAX_FILE_BYTES: u64 = 512 * 1024;
-/// Line keys kept per side of one write; a write that changes more is
-/// recorded with its lines unknown.
-pub(crate) const MAX_KEYS: usize = 8192;
 /// Entries kept per workspace, and file versions kept in all.
 const MAX_ENTRIES: usize = 4096;
 const MAX_BLOBS: usize = 4096;
@@ -55,30 +55,6 @@ const MAX_PATHS_PER_WRITE: usize = 64;
 const PRUNE_EVERY_MS: u64 = 60 * 1000;
 /// File versions a shell command's pre-tool hook keeps, at most, in bytes.
 const SHELL_KEEP_BYTES: u64 = 4 * 1024 * 1024;
-
-/// The key of one line, terminator included, so that a last line that gains
-/// a newline is a changed line.
-pub(crate) fn line_key(line: &[u8]) -> String {
-    let mut hex = sha256::hex(&sha256::digest(line));
-    hex.truncate(16);
-    hex
-}
-
-/// The keys of a file's lines, in order.
-pub(crate) fn line_keys(content: &[u8]) -> Vec<String> {
-    content
-        .split_inclusive(|byte| *byte == b'\n')
-        .map(line_key)
-        .collect()
-}
-
-/// The lines one write added and removed, by key, counted as multisets: a
-/// line moved within the file is neither.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Lines {
-    pub(crate) added: Vec<String>,
-    pub(crate) removed: Vec<String>,
-}
 
 /// One session's write of one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,30 +164,6 @@ pub(crate) fn written_lines(entries: &[Entry], path: &str, content: &[u8]) -> Ve
                 })
         })
         .collect()
-}
-
-/// The lines `after` has that `before` does not, and the reverse.
-pub(crate) fn diff_lines(before: &[u8], after: &[u8]) -> Option<Lines> {
-    let mut counts: BTreeMap<String, i64> = BTreeMap::new();
-    for line in before.split_inclusive(|byte| *byte == b'\n') {
-        *counts.entry(line_key(line)).or_default() -= 1;
-    }
-    for line in after.split_inclusive(|byte| *byte == b'\n') {
-        *counts.entry(line_key(line)).or_default() += 1;
-    }
-    let mut lines = Lines {
-        added: Vec::new(),
-        removed: Vec::new(),
-    };
-    for (key, count) in counts {
-        let side = if count > 0 {
-            &mut lines.added
-        } else {
-            &mut lines.removed
-        };
-        side.extend(std::iter::repeat_n(key, count.unsigned_abs() as usize));
-    }
-    (lines.added.len() <= MAX_KEYS && lines.removed.len() <= MAX_KEYS).then_some(lines)
 }
 
 fn root(state_dir: &Path) -> PathBuf {

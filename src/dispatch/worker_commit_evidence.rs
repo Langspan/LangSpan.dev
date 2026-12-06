@@ -238,7 +238,7 @@ impl NativeEvidence {
             path: path.into(),
             at_ms: crate::clock::now_ms(),
             after: state,
-            lines: crate::journal::diff_lines(old, new),
+            lines: crate::regions::line_keys::diff_lines(old, new),
             partial: before.is_some() && after.is_some(),
             adopted_from: None,
         }))

@@ -359,10 +359,10 @@ mod tests {
             path: "a.txt".into(),
             at_ms,
             after: langspan_core::FileState::Missing,
-            lines: added.map(|added| crate::journal::Lines {
+            lines: added.map(|added| crate::regions::line_keys::Lines {
                 added: added
                     .iter()
-                    .map(|line| crate::journal::line_key(line.as_bytes()))
+                    .map(|line| crate::regions::line_keys::line_key(line.as_bytes()))
                     .collect(),
                 removed: Vec::new(),
             }),

@@ -19,7 +19,8 @@ use crate::{
     commit::is_live,
     hook::{Config, REASON_LIMIT, ShellCall},
     ids::is_own,
-    journal::{Entry, Lines},
+    journal::Entry,
+    regions::line_keys::Lines,
     shell::{Formatting, Reach, Snapshot},
     text::{clean, truncate},
 };

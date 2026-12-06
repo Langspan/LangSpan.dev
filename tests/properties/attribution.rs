@@ -13,6 +13,7 @@ use super::super::commit_diff::{
     FileDiff, Hunk, Piece, apply_exactly, body_lines, in_one_order, parse_diff,
 };
 use super::*;
+use crate::regions::line_keys::{Lines, line_key};
 use proptest::prelude::*;
 
 // Each property module of the library loads its own copy.
@@ -215,18 +216,18 @@ fn build_hunk_case(
         path: "f.txt".into(),
         at_ms: 1,
         after: FileState::Missing,
-        lines: Some(journal::Lines {
+        lines: Some(Lines {
             added: added_lines
                 .iter()
                 .zip(added_sides)
                 .filter(|&(_, &s)| s == target)
-                .map(|(line, _)| journal::line_key(line))
+                .map(|(line, _)| line_key(line))
                 .collect(),
             removed: removed_lines
                 .iter()
                 .zip(removed_sides)
                 .filter(|&(_, &s)| s == target)
-                .map(|(line, _)| journal::line_key(line))
+                .map(|(line, _)| line_key(line))
                 .collect(),
         }),
         partial: false,

@@ -16,6 +16,7 @@
 //! coordinator keeps those nobody adopted, and the briefing suggests
 //! `langspan adopt` once.
 
+use crate::regions::line_keys::Lines;
 use crate::{journal, protocol::Request};
 use langspan_core::{AdoptReason, Command, MAX_LEFT, Outcome};
 use serde::Serialize;
@@ -224,7 +225,7 @@ pub(crate) fn left_sessions(
     .ok()
     .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
     .filter(|head| !head.is_empty());
-    let mut changes: BTreeMap<&str, Option<journal::Lines>> = BTreeMap::new();
+    let mut changes: BTreeMap<&str, Option<Lines>> = BTreeMap::new();
     let mut left: BTreeSet<String> = BTreeSet::new();
     for (session, paths) in &writers {
         if crate::ids::is_own(me, session) || left.len() >= MAX_LEFT {

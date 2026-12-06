@@ -5,6 +5,7 @@ use super::commit_diff::{FileDiff, Hunk, Piece, body_lines, old_first};
 use super::commit_mine::{git_bounded, splits_only_whole};
 use crate::ids::is_own;
 use crate::journal::{self, Entry};
+use crate::regions::line_keys::diff_lines;
 use langspan_core::FileState;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -702,7 +703,7 @@ fn committed_since(
             None => Vec::new(),
         };
         let after = journal::head_content(root, path, Some(commit), deadline)?;
-        let lines = journal::diff_lines(&before, &after)?;
+        let lines = diff_lines(&before, &after)?;
         found.extend(lines.added.into_iter().filter(|k| added.contains(k)));
         found.extend(lines.removed.into_iter().filter(|k| removed.contains(k)));
     }

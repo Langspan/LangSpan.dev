@@ -1,0 +1,55 @@
+use crate::sha256;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Line keys kept per side of one write; a write that changes more is
+/// recorded with its lines unknown.
+pub(crate) const MAX_KEYS: usize = 8192;
+
+/// The key of one line, terminator included, so that a last line that gains
+/// a newline is a changed line.
+pub(crate) fn line_key(line: &[u8]) -> String {
+    let mut hex = sha256::hex(&sha256::digest(line));
+    hex.truncate(16);
+    hex
+}
+
+/// The keys of a file's lines, in order.
+pub(crate) fn line_keys(content: &[u8]) -> Vec<String> {
+    content
+        .split_inclusive(|byte| *byte == b'\n')
+        .map(line_key)
+        .collect()
+}
+
+/// The lines one write added and removed, by key, counted as multisets: a
+/// line moved within the file is neither.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Lines {
+    pub(crate) added: Vec<String>,
+    pub(crate) removed: Vec<String>,
+}
+
+/// The lines `after` has that `before` does not, and the reverse.
+pub(crate) fn diff_lines(before: &[u8], after: &[u8]) -> Option<Lines> {
+    let mut counts: BTreeMap<String, i64> = BTreeMap::new();
+    for line in before.split_inclusive(|byte| *byte == b'\n') {
+        *counts.entry(line_key(line)).or_default() -= 1;
+    }
+    for line in after.split_inclusive(|byte| *byte == b'\n') {
+        *counts.entry(line_key(line)).or_default() += 1;
+    }
+    let mut lines = Lines {
+        added: Vec::new(),
+        removed: Vec::new(),
+    };
+    for (key, count) in counts {
+        let side = if count > 0 {
+            &mut lines.added
+        } else {
+            &mut lines.removed
+        };
+        side.extend(std::iter::repeat_n(key, count.unsigned_abs() as usize));
+    }
+    (lines.added.len() <= MAX_KEYS && lines.removed.len() <= MAX_KEYS).then_some(lines)
+}

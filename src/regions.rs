@@ -8,6 +8,7 @@
 //!
 //! [ADR 0012]: ../docs/adr/0012-region-admission.md
 
+pub(crate) mod line_keys;
 pub(crate) mod patch;
 pub use patch::{patch_edits, patch_paths};
 
