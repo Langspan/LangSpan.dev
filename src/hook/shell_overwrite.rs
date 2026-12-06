@@ -57,7 +57,7 @@ pub(super) fn replaced_lines(
         let (Ok(old), Ok(new)) = (std::str::from_utf8(&base), std::str::from_utf8(&now)) else {
             continue;
         };
-        let Some(changes) = crate::lines::compared(old, new) else {
+        let Some(changes) = crate::regions::line_diff::compared(old, new) else {
             continue;
         };
         let ranges = crate::lines::changed_ranges(&changes);

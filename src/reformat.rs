@@ -238,7 +238,7 @@ fn authors_within(
     author: impl Fn(&str) -> Author,
     limit: usize,
 ) -> Option<Credited> {
-    let changes = crate::lines::compared(
+    let changes = crate::regions::line_diff::compared(
         std::str::from_utf8(change.before).ok()?,
         std::str::from_utf8(change.after).ok()?,
     )?;
