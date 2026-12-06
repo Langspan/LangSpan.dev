@@ -63,11 +63,7 @@ pub(crate) fn enter_session(
         matches!(response.outcome, Outcome::Error { code, .. }
             if code == ErrorCode::SessionConflict.as_str())
     });
-    let digest = sha256::hex(&sha256::digest(config.workspace_id.as_bytes()));
-    let derived = digest
-        .get(..8)
-        .map(|prefix| format!("{host_session}.w{prefix}"))
-        .filter(|id| valid_host_id(id));
+    let derived = crate::ids::workspace_session(&host_session, &config.workspace_id);
     match derived {
         Some(derived) if bound_elsewhere => (derived, Some(plain)),
         _ => (host_session, parent),

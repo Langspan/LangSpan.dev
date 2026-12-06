@@ -58,6 +58,21 @@ pub(crate) fn lifecycle_event(
 ) -> Option<Reply> {
     let source = vendor.name();
     let event: LifecycleEvent = serde_json::from_slice(body).ok()?;
+    if let Some(prompt) = vendor.watcher_event()
+        && event.agent_id.is_none()
+        && let Some(host) = event.session_id.as_deref().filter(|s| valid_host_id(s))
+    {
+        let opened = event.hook_event_name == prompt;
+        if opened
+            || matches!(
+                event.hook_event_name.as_str(),
+                "Stop" | "StopFailure" | "SessionEnd"
+            )
+        {
+            let id = prompt_event_id(event.prompt_id.as_deref().or(event.turn_id.as_deref()));
+            let _ = crate::hook_workspace::watch_turn::record(&config.state_dir, host, opened, id);
+        }
+    }
     let kind = match event.hook_event_name.as_str() {
         "SessionStart" => LifecycleKind::Start,
         "UserPromptSubmit" => LifecycleKind::Prompt {

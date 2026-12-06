@@ -98,13 +98,6 @@ pub fn plan_user_for(
 /// (issue #214).
 const WATCH_WORDS: &str = " --mode between-steps";
 
-/// The event whose hook group also holds the host's between-step watcher:
-/// only Claude Code documents a background hook that wakes the model
-/// (`asyncRewake`, <https://code.claude.com/docs/en/hooks>).
-fn watcher_event(vendor: Vendor) -> Option<&'static str> {
-    (vendor == Vendor::ClaudeCode).then_some("UserPromptSubmit")
-}
-
 /// The watcher entry for the prompt hook `command`: the same command with
 /// `--mode between-steps`, run in the background, past its own bound.
 fn watcher_entry(vendor: Vendor, command: &str, user: bool) -> Option<Map<String, Value>> {
@@ -126,7 +119,7 @@ fn watcher_entry(vendor: Vendor, command: &str, user: bool) -> Option<Map<String
 /// Whether `hook` is a watcher LangSpan wrote: a background entry whose
 /// command is one of `ours` with `--mode between-steps` added.
 fn is_watcher(vendor: Vendor, hook: &Value, user: bool, ours: &dyn Fn(&Value) -> bool) -> bool {
-    watcher_event(vendor).is_some()
+    vendor.watcher_event().is_some()
         && hook.get("asyncRewake") == Some(&json!(true))
         && hook
             .get("command")
@@ -200,7 +193,7 @@ fn plan_hooks(
             if vendor.flat(event) {
                 groups.push(Value::Object(entry));
             } else {
-                let watcher = (watcher_event(vendor) == Some(event))
+                let watcher = (vendor.watcher_event() == Some(event))
                     .then(|| watcher_entry(vendor, &command(event), user))
                     .flatten();
                 let entries = std::iter::once(entry).chain(watcher).map(Value::Object);

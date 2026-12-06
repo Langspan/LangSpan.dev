@@ -63,6 +63,10 @@ impl Vendor {
         self == Self::ClaudeCode && start == Some("resume")
     }
 
+    pub(crate) fn watcher_event(self) -> Option<&'static str> {
+        (self == Self::ClaudeCode).then_some("UserPromptSubmit")
+    }
+
     pub(crate) fn project_hooks_at_cwd_only(self) -> bool {
         self == Self::Antigravity
     }

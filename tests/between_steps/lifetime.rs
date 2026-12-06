@@ -174,3 +174,28 @@ fn a_watcher_can_poll_before_its_companion_prompt_hook() {
     lifecycle(&w, stop_event(&w.work(), "alice", "next"));
     quiet_exit(watcher);
 }
+
+#[test]
+fn watchers_without_prompt_ids_hand_off_across_turns() {
+    let w = World::new();
+    lifecycle(&w, prompt_event_for(&w.work(), "alice", "previous"));
+    let turn = prompt_event(&w.work(), "alice");
+    let (first, session) = watching(&w, turn.clone());
+    lifecycle(&w, turn.clone());
+    assert_eq!(
+        next_open_poll(&w, &turn).recv_timeout(EXIT_BOUND).unwrap(),
+        session
+    );
+    let next = user_hook(&w, turn.clone(), true);
+    lifecycle(&w, turn.clone());
+    quiet_exit(first);
+    assert_eq!(
+        next_open_poll(&w, &turn).recv_timeout(EXIT_BOUND).unwrap(),
+        session
+    );
+    lifecycle(
+        &w,
+        json!({"cwd": w.work(), "session_id": "alice", "hook_event_name": "Stop"}),
+    );
+    quiet_exit(next);
+}
