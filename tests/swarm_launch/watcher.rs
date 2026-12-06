@@ -259,6 +259,125 @@ fn watcher_reads_local_tags_for_control_and_retained_member() {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Forged {
+    Global,
+    Session,
+    Window,
+}
+
+fn forge_tag(f: &Fixture, pane: &str, swarm_id: &str, scope: Forged) {
+    let field = |format: &str| {
+        f.tmux_text(&["display-message", "-p", "-t", pane, format])
+            .trim()
+            .to_owned()
+    };
+    f.tmux_text(&["set-option", "-p", "-u", "-t", pane, "@langspan-swarm"]);
+    let target = match scope {
+        Forged::Global => vec!["-g".to_owned()],
+        Forged::Session => vec!["-t".to_owned(), field("#{session_id}")],
+        Forged::Window => vec!["-w".to_owned(), "-t".to_owned(), field("#{window_id}")],
+    };
+    let mut args = vec!["set-option"];
+    args.extend(target.iter().map(String::as_str));
+    args.extend(["@langspan-swarm", swarm_id]);
+    f.tmux_text(&args);
+    // The forgery is visible to formats but not to a pane-local read.
+    assert_eq!(field("#{@langspan-swarm}"), swarm_id, "{scope:?}");
+    assert_eq!(
+        f.tmux_text(&["show-options", "-pqv", "-t", pane, "@langspan-swarm"])
+            .trim(),
+        ""
+    );
+}
+
+fn retain_dead(f: &Fixture, pane: &str) {
+    f.tmux_text(&["send-keys", "-t", pane, "exit", "Enter"]);
+    support::wait_until("pane retained dead", Duration::from_secs(5), || {
+        f.tmux_text(&["display-message", "-p", "-t", pane, "#{pane_dead}"])
+            .trim()
+            == "1"
+    });
+}
+
+fn pane_closed(f: &Fixture, idx: usize) -> bool {
+    f.live()
+        .is_some_and(|s| s.members[idx].exit_reason == Some(SwarmExitReason::PaneClosed))
+}
+
+/// An untagged dead pane must not count as a member's closed pane just
+/// because a server, session or window option carries the swarm ID.
+fn inherited_tag_does_not_close_untagged_member(scope: Forged) {
+    if !require_tmux() {
+        return;
+    }
+    {
+        let f = Fixture::new();
+        f.install_hooks();
+        let run = f
+            .start(&["claude-code".into(), "claude-code".into()], &f.env())
+            .unwrap();
+        super::add::joined(&f, 3);
+        let forged = &run.members[1].pane_id;
+        forge_tag(&f, forged, &run.swarm_id, scope);
+        retain_dead(&f, forged);
+        // Positive control: one watcher pass checks every member, so once the
+        // tagged member's closure is recorded the forged pane was seen too.
+        retain_dead(&f, &run.members[2].pane_id);
+        support::wait_until("tagged member closed", Duration::from_secs(5), || {
+            pane_closed(&f, 2)
+        });
+        assert!(
+            !pane_closed(&f, 1),
+            "{scope:?}: inherited tag closed a member"
+        );
+        let brief = prompt(&f, &run, "after-forgery");
+        assert!(
+            !brief.contains(&format!("{} left the swarm", run.members[1].name)),
+            "{scope:?}: {brief}"
+        );
+    }
+}
+
+#[test]
+fn global_swarm_tag_does_not_close_an_untagged_member() {
+    inherited_tag_does_not_close_untagged_member(Forged::Global);
+}
+
+#[test]
+fn session_swarm_tag_does_not_close_an_untagged_member() {
+    inherited_tag_does_not_close_untagged_member(Forged::Session);
+}
+
+#[test]
+fn window_swarm_tag_does_not_close_an_untagged_member() {
+    inherited_tag_does_not_close_untagged_member(Forged::Window);
+}
+
+/// The watcher acts only from a control pane that carries the tag itself.
+#[test]
+fn inherited_swarm_tag_does_not_confirm_the_control_pane() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let run = f.start(&["claude-code".into()], &f.env()).unwrap();
+    super::add::joined(&f, 2);
+    forge_tag(&f, &run.control_pane, &run.swarm_id, Forged::Global);
+    retain_dead(&f, &run.members[1].pane_id);
+    // With the control tag intact the same closure is recorded within a
+    // second (see the positive control above); five seconds is ample.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        assert!(
+            !pane_closed(&f, 1),
+            "inherited tag confirmed the control pane"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ExitOrder {
     PromptBeforeClosure,
