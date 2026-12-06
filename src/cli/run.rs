@@ -213,7 +213,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         // `adopt SESSION` or `adopt -- SESSION`, for an ID that begins with
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["dispatch", rest @ ..] => {
-            return crate::dispatch::dispatch(&state_dir, rest, &mut options, json);
+            return crate::dispatch::dispatch(&state_dir, rest, &mut options, json).await;
         }
         // a hyphen.
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
