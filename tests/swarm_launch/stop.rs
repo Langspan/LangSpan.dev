@@ -150,3 +150,60 @@ fn named_stop_skips_replaced_and_retagged_panes_and_refuses_an_unknown_run() {
     assert!(!f.pane_exists(&run.members[2].pane_id));
     assert_eq!(group(run.members[2].pid), None);
 }
+
+/// A pane whose swarm tag comes only from a server, session or window
+/// option is not the swarm's, so Stop must leave its process group alone.
+#[test]
+fn stop_never_signals_a_pane_whose_tag_is_only_inherited() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let run = f
+        .start(&["claude-code".into(), "claude-code".into()], &f.env())
+        .unwrap();
+    super::add::joined(&f, 3);
+    let forged = &run.members[1];
+    let field = |format: &str| {
+        f.tmux_text(&["display-message", "-p", "-t", &forged.pane_id, format])
+            .trim()
+            .to_owned()
+    };
+    let (session, window) = (field("#{session_id}"), field("#{window_id}"));
+    f.tmux_text(&[
+        "set-option",
+        "-p",
+        "-u",
+        "-t",
+        &forged.pane_id,
+        "@langspan-swarm",
+    ]);
+    for scope in [
+        vec!["-g"],
+        vec!["-t", session.as_str()],
+        vec!["-w", "-t", window.as_str()],
+    ] {
+        let mut args = vec!["set-option"];
+        args.extend(scope);
+        args.extend(["@langspan-swarm", run.swarm_id.as_str()]);
+        f.tmux_text(&args);
+    }
+    assert_eq!(field("#{@langspan-swarm}"), run.swarm_id);
+    let stopped = stop(&f, &run.swarm_id);
+    assert!(stopped.status.success(), "{stopped:?}");
+    let report: Value = serde_json::from_slice(&stopped.stdout).unwrap();
+    assert!(
+        report["left"]
+            .as_array()
+            .unwrap()
+            .contains(&Value::from(forged.pane_id.clone())),
+        "{report}"
+    );
+    assert!(f.pane_exists(&forged.pane_id));
+    assert_eq!(group(forged.pid), Some(forged.pid));
+    // Positive control: the properly tagged member in the same run stopped.
+    assert!(!f.pane_exists(&run.members[2].pane_id));
+    assert_eq!(group(run.members[2].pid), None);
+    f.tmux_text(&["kill-pane", "-t", &forged.pane_id]);
+}
