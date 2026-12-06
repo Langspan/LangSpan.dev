@@ -104,7 +104,7 @@ pub(super) fn host_worker(
             }
             last_failure = failure;
         }
-        std::thread::sleep(every);
+        crate::process::bounded::wait_for_deadline(Instant::now() + every);
     }
 }
 
