@@ -241,6 +241,15 @@ server that Stop removed. The recorder at `5b0d0f6d` ran attempt 5 once,
 in window @1 of its own isolated owner server. An unrelated window @0
 held the sentinel.
 
+This recording predates the pane-tag fix (`823f3dc9` and `c9dceccf`).
+Before it, the watcher compared `@langspan-swarm` in a tmux format,
+which also matches a server, session or window option. The recording
+remains valid for the behavior it shows, but it does not cover that
+check. Real-tmux tests in `tests/swarm_launch/watcher.rs` and
+`tests/swarm_launch/stop.rs` cover it. Commit IDs cited for attempts 1
+to 5 are as recorded on `feat/1151e4-native-evidence`; this stack was
+later rebased onto the fix.
+
 | Step | UTC | Host | Observation | Event IDs |
 | --- | --- | --- | --- | --- |
 | Add and join | 15:15:07.314–15:15:21.979 | Native | The Claude Code lead in %2 added three workers in %3, %4 and %5. | Request/start/join 21/23/27, 36/38/42, 54/55/59 |
