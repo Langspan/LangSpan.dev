@@ -810,6 +810,15 @@ class Namespaces(unittest.TestCase):
     def test_zone_cannot_take_its_calendar_from_today(self):
         self.assert_repository_edge_rejected("zone", "today")
 
+    def test_autostart_cannot_read_host_directories_from_service(self):
+        self.assert_repository_edge_rejected("autostart", "service")
+
+    def test_hook_install_cannot_use_user_installation(self):
+        self.assert_repository_edge_rejected("install", "user_install")
+
+    def test_hook_install_cannot_open_private_files_directly(self):
+        self.assert_repository_edge_rejected("install", "fs")
+
     def test_hook_calls_a_capability_operation_without_access_to_its_internals(self):
         self.namespaces("namespace\ta\t-", "namespace\tb\t-", "namespace\thook\tapplication",
                         "namespace\townership\tapplication", "role\townership::worktree\tfeature",
