@@ -688,7 +688,7 @@ impl Session<'_> {
                     paths: attributed.clone(),
                     // The changes happened whatever the command's exit status.
                     result: ToolResult::Succeeded,
-                    lease_id: Some(crate::wait::admission_of(
+                    lease_id: Some(super::wait::admission_of(
                         &self.config.state_dir,
                         &ids.operation_id,
                         &ids.admit,
@@ -760,7 +760,7 @@ impl Session<'_> {
                 ids.complete.clone(),
                 Command::Complete {
                     session_id: ids.session_id.clone(),
-                    lease_id: crate::wait::admission_of(
+                    lease_id: super::wait::admission_of(
                         &self.config.state_dir,
                         &ids.operation_id,
                         &ids.admit,

@@ -67,7 +67,7 @@ pub(super) fn unheld(dir: &Path, key: &str, operation_id: &str) -> bool {
 pub(super) fn mark(dir: &Path, keys: &[String], operation_id: &str) -> Result<(), String> {
     use std::io::Write;
     crate::local::private_directory(dir).map_err(|e| e.to_string())?;
-    crate::wait::prune(dir);
+    super::wait::prune(dir);
     for key in keys {
         let mut file =
             crate::local::private_file(&mark_path(dir, key), true).map_err(|e| e.to_string())?;

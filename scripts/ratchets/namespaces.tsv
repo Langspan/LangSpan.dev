@@ -114,8 +114,8 @@ role	hook::antigravity	adapter
 role	hook::gemini_removed	adapter
 role	hook::hermes	adapter
 namespace	between_steps	application
-namespace	spool	application
-namespace	wait	application
+role	hook::spool	module
+role	hook::wait	module
 namespace	refactor	application
 namespace	dispatch	application
 namespace	swarm	application
@@ -152,8 +152,8 @@ allow	between_steps	briefing
 allow	hook	hook_workspace
 allow	hook	ownership
 allow	hook	briefing
-allow	hook	spool
-allow	hook	wait
+allow	hook	hook::spool
+allow	hook	hook::wait
 allow	hook	usage
 allow	hook	issue_areas
 allow	value	issue_areas

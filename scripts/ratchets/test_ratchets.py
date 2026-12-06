@@ -999,7 +999,11 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("mcp", "cli")
 
     def test_store_cannot_read_request_ids_from_the_wait_hook(self):
-        self.assert_repository_edge_rejected("store", "wait")
+        self.assert_repository_edge_rejected("store", "hook::wait")
+
+    def test_hook_spool_and_wait_cannot_import_other_application_modules(self):
+        for reader in ("hook::spool", "hook::wait"):
+            self.assert_repository_edge_rejected(reader, "briefing")
 
     def test_hook_can_read_only_its_permitted_module_children(self):
         with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:

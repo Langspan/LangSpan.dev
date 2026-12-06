@@ -70,7 +70,7 @@ impl Session<'_> {
             Err(_) => Vec::new(),
         };
         // A call a wait refused, delivered again: the same refusal (#244).
-        if let Some(kept) = crate::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
+        if let Some(kept) = super::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
             return kept;
         }
         let mut admitted = attached.and_then(|()| admit(ids.admit.clone()));
@@ -84,7 +84,7 @@ impl Session<'_> {
         }) = &admitted
         {
             let after =
-                crate::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
+                super::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
             if after != ids.admit {
                 admitted = admit(after);
             }
@@ -156,7 +156,7 @@ impl Session<'_> {
                     if let Some(wait) = &waited {
                         // The post-tool run observes this admission.
                         if let Err(why) =
-                            crate::wait::mark(&self.config.state_dir, &ids.operation_id)
+                            super::wait::mark(&self.config.state_dir, &ids.operation_id)
                         {
                             reply
                                 .detail
@@ -247,7 +247,7 @@ impl Session<'_> {
     /// not "historical conflict": the files have changed since, so asking the
     /// coordinator again would not replay it (issue #244).
     fn keep_refusal(&self, ids: &Identities, reply: Reply) -> Reply {
-        crate::wait::keep_refusal(&self.config.state_dir, &ids.operation_id, &reply);
+        super::wait::keep_refusal(&self.config.state_dir, &ids.operation_id, &reply);
         reply
     }
 

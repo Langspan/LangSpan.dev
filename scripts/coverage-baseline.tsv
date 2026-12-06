@@ -89,6 +89,7 @@ src/hook/prompt.rs	98.5
 src/hook/reads.rs	90.8
 src/hook/rename_hold.rs	92.8
 src/hook/shell_hooks.rs	91.7
+src/hook/spool.rs	87.3
 src/hook/tool_call.rs	97.2
 src/hook/workspace.rs	90.9
 src/install.rs	97.9
@@ -128,7 +129,6 @@ src/shell/formatters.rs	96.3
 src/shell/git_commands.rs	85.4
 src/shell/parse.rs	95.4
 src/shell/snapshot.rs	90.1
-src/spool.rs	87.3
 src/store.rs	96.7
 src/store/messages.rs	92.4
 src/store/paging.rs	94.9

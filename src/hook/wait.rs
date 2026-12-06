@@ -1,5 +1,5 @@
 //! A tool call admitted after a wait for a current holder (roadmap B28,
-//! [ADR 0036](../docs/adr/0036-coordination-policies.md)) holds its
+//! [ADR 0036](../../docs/adr/0036-coordination-policies.md)) holds its
 //! admission under a second request ID: the first one's receipt is the
 //! conflict that started the wait. Its pre-tool hook run leaves a mark for
 //! the post-tool run, which then observes and completes that admission.

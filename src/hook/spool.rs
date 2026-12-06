@@ -1,5 +1,5 @@
 //! Observations the coordinator never got, kept and sent again
-//! ([ADR 0014](../docs/adr/0014-observation-spool.md)).
+//! ([ADR 0014](../../docs/adr/0014-observation-spool.md)).
 //!
 //! When a completed tool call's report (an edit's PostToolUse, a read, a
 //! shell command's comparison) cannot reach the daemon, the hook keeps what
