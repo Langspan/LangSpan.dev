@@ -239,7 +239,10 @@ issue, a missing full result or an unreadable response holds promotion.
 A one-shot `promote` reports the hold. If it cannot read or disarm outstanding
 auto-merges, it returns that error before requesting more evidence.
 The follower records retryable holds in `last-hold` beside its log and checks
-again. Outside a Git checkout it reports the missing landing configuration and exits.
+again. After a followed push fails postsubmit, the follower can promote a
+repaired integration tip that contains the push and passes its own first-attempt
+checks. The promotion candidate still needs its own proof.
+Outside a Git checkout the follower reports the missing landing configuration and exits.
 Read `state.json` beside the log for the latest decision and its `run_id`.
 Read `runs/RUN_ID.json` in the same directory for that run's decisions,
 evidence and outcome without starting a follower. The follower keeps the

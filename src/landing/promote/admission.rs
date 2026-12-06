@@ -318,8 +318,12 @@ impl Admission<'_> {
         let policy = Policy::read(self.root, &policy_base, deadline)?;
         if let Some(pushed) = self.hub.checkpoint.and_then(|c| c.pushed_oid())
             && pushed != tip
+            && !integrate::is_ancestor(self.root, &pushed, &tip, deadline)?
         {
-            self.hosted_proof(&policy, &policy_base, &pushed, deadline)?;
+            return Err(format!(
+                "integration tip {tip} does not contain the followed push {pushed}"
+            )
+            .into());
         }
         self.hosted_proof(&policy, &policy_base, &tip, deadline)?;
         if full {

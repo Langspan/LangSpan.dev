@@ -122,6 +122,38 @@ fn owner_failure(state: &Value) {
     );
 }
 
+fn assert_replacement_held(replay: &Replay, pushed: &str, reason: &str) {
+    replay.seed(Some(PR));
+    let mut state = read(&replay.journal).unwrap();
+    state["recovery"]["pushed_oid"] = json!(pushed);
+    replay.restore(&state);
+    let held = replay.resume();
+    assert_eq!(held["state"], "holding", "{held}");
+    let why = held["reason"].as_str().unwrap();
+    assert!(why.contains(&replay.head) && why.contains(reason), "{why}");
+    assert_eq!(effects(&replay.w, "enqueuePullRequest(input"), 0);
+}
+
+#[test]
+fn a_green_tip_outside_the_followed_history_holds() {
+    let replay = Replay::new();
+    let work = replay.w.work();
+    git(&work, &["checkout", "-q", "--detach", "origin/main"]);
+    let pushed = replay.w.commit("displaced.txt", "feat: displaced push");
+    git(&work, &["checkout", "-q", "trunk"]);
+    assert_replacement_held(&replay, &pushed, &pushed);
+}
+
+#[test]
+fn a_failing_or_rerun_only_descendant_holds() {
+    for run in [json!({"conclusion":"failure"}), json!({"run_attempt":2})] {
+        let replay = Replay::new();
+        let pushed = git(&replay.w.work(), &["rev-parse", "HEAD^"]);
+        replay.w.github("run", run);
+        assert_replacement_held(&replay, pushed.trim(), "no completed first-attempt pass");
+    }
+}
+
 #[test]
 fn eviction_after_deleting_the_intent_cannot_repeat_a_confirmed_enqueue() {
     let replay = Replay::new();

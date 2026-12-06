@@ -1,6 +1,9 @@
 use super::*;
 use std::path::Path;
 
+#[path = "followed_push.rs"]
+mod followed_push;
+
 fn record(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
@@ -45,18 +48,24 @@ fn restart_after_acceptance(w: &World, state: &Path, daemon: &mut support::Owned
     assert_process(w, daemon.id(), "daemon --state-dir");
 }
 
-fn composed(lose_reply: bool) {
-    let w = enforced();
+fn automatic_promotion(w: &World) -> String {
     let work = w.work();
-    let hub = w.base.join("hub.git");
-    let server = w.base.join("bin");
-    let checks = queue_rules(&w);
     let config = json!({"version":1,"onto":"trunk","gate":["true"],"snapshot":true,"promote":true});
     fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
     let base = w.commit("policy.txt", "chore: enable automatic promotion");
     git(&work, &["push", "-q", "origin", "HEAD:main", "HEAD:trunk"]);
     git(&work, &["config", "user.name", "Dev"]);
     git(&work, &["config", "user.email", "dev@example.invalid"]);
+    base
+}
+
+fn composed(lose_reply: bool) {
+    let w = enforced();
+    let work = w.work();
+    let hub = w.base.join("hub.git");
+    let server = w.base.join("bin");
+    let checks = queue_rules(&w);
+    let base = automatic_promotion(&w);
     let mine = w.commit("delivery.txt", "feat: deliver the submitted change");
     let tree = git(&work, &["rev-parse", "HEAD^{tree}"]);
     let snapshot_refs = || {
@@ -77,24 +86,7 @@ fn composed(lose_reply: bool) {
     if lose_reply {
         w.github("interrupt", json!("after enqueue"));
     }
-    let out = w
-        .command(&[
-            "--state-dir",
-            state.to_str().unwrap(),
-            "land",
-            &mine,
-            "--session",
-            "submitter",
-            "--json",
-        ])
-        .env(
-            "LANGSPAN_PROMOTION_BUDGET",
-            r#"{"remaining_hosted_runs":20,"costs":{"push":2,"open":3,"enqueue":7,"edit":0}}"#,
-        )
-        .output()
-        .unwrap();
-    ok(&out);
-    let landed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let landed = land(&w, &state, &mine);
     assert_eq!(landed["landing"]["result"], "landed", "{landed}");
     let journal = Path::new(landed["promotion"]["following"]["log"].as_str().unwrap())
         .parent()
@@ -222,6 +214,27 @@ fn composed(lose_reply: bool) {
         tree.trim(),
         end["state"]
     );
+}
+
+fn land(w: &World, state: &Path, commit: &str) -> Value {
+    let out = w
+        .command(&[
+            "--state-dir",
+            state.to_str().unwrap(),
+            "land",
+            commit,
+            "--session",
+            "submitter",
+            "--json",
+        ])
+        .env(
+            "LANGSPAN_PROMOTION_BUDGET",
+            r#"{"remaining_hosted_runs":20,"costs":{"push":2,"open":3,"enqueue":7,"edit":0}}"#,
+        )
+        .output()
+        .unwrap();
+    ok(&out);
+    serde_json::from_slice(&out.stdout).unwrap()
 }
 
 #[test]
