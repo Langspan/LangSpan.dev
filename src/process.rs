@@ -7,6 +7,8 @@ pub(crate) mod group;
 pub(crate) mod replay;
 pub(crate) mod terminal;
 
+pub use bounded::wait_for_deadline_async;
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
