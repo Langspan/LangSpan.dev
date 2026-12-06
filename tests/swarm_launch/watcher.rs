@@ -362,20 +362,51 @@ fn inherited_swarm_tag_does_not_confirm_the_control_pane() {
     }
     let f = Fixture::new();
     f.install_hooks();
+    let trace = f.base.join("tmux.log");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        trace.display(),
+        f.base.join("tools/tmux").display()
+    );
+    let wrapper = f.base.join("bin/tmux");
+    fs::write(&wrapper, script).unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     let run = f.start(&["claude-code".into()], &f.env()).unwrap();
     super::add::joined(&f, 2);
     forge_tag(&f, &run.control_pane, &run.swarm_id, Forged::Global);
     retain_dead(&f, &run.members[1].pane_id);
-    // With the control tag intact the same closure is recorded within a
-    // second (see the positive control above); five seconds is ample.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while std::time::Instant::now() < deadline {
-        assert!(
-            !pane_closed(&f, 1),
-            "inherited tag confirmed the control pane"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    // Each watcher pass starts with this listing, so two of them after the
+    // pane died mean the watcher has checked it at least once.
+    let pass = format!("list-panes -s -t {} -F", run.control_pane);
+    let passes = || {
+        fs::read_to_string(&trace)
+            .unwrap_or_default()
+            .matches(&pass)
+            .count()
+    };
+    let seen = passes();
+    support::wait_until("two watcher passes", Duration::from_secs(5), || {
+        passes() >= seen + 2
+    });
+    assert!(
+        !pane_closed(&f, 1),
+        "inherited tag confirmed the control pane"
+    );
+    // Positive control: with the control pane's own tag restored, the same
+    // retained pane is reported closed.
+    f.tmux_text(&[
+        "set-option",
+        "-p",
+        "-t",
+        &run.control_pane,
+        "@langspan-swarm",
+        &run.swarm_id,
+    ]);
+    support::wait_until(
+        "closure after restoring the tag",
+        Duration::from_secs(5),
+        || pane_closed(&f, 1),
+    );
 }
 
 #[derive(Clone, Copy)]
