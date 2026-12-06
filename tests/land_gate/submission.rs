@@ -68,6 +68,7 @@ fn killed_gate_owner_recovers_the_accepted_submission_once() {
     support::wait_until("the gate to execute", Duration::from_secs(15), || {
         started.exists()
     });
+    let worktrees = git(&w.work(), &["worktree", "list", "--porcelain", "-z"]);
     let pid = read(&receipt)["owner_pid"].as_u64().unwrap().to_string();
     assert!(
         Process::new("kill")
@@ -81,6 +82,16 @@ fn killed_gate_owner_recovers_the_accepted_submission_once() {
     assert_eq!(r["result"], "landed", "{r}");
     assert_eq!(w.hub_trunk(), r["commit_oid"].as_str().unwrap());
     assert_eq!(git(&w.hub(), &["rev-list", "--count", "trunk"]).trim(), "2");
+    drop(w);
+    for path in worktrees
+        .split('\0')
+        .filter_map(|field| field.strip_prefix("worktree "))
+    {
+        assert!(
+            !Path::new(path).try_exists().unwrap(),
+            "checkout survived fixture cleanup: {path}"
+        );
+    }
 }
 
 fn interrupt_after_push(w: &World, env: &[(&str, &Path)]) -> (PathBuf, Value, u64) {

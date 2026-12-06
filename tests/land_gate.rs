@@ -89,6 +89,7 @@ impl World {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         command
             .current_dir(self.work())
+            .env("TMPDIR", &self.base)
             .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
