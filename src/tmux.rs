@@ -551,8 +551,7 @@ impl Tmux {
         swarm: &langspan_core::Swarm,
     ) -> Result<Vec<String>, TmuxError> {
         validate_swarm_id(&swarm.swarm_id)?;
-        // Compare the tag inside tmux so arbitrary option bytes cannot create extra rows.
-        let format = format!(
+        let row_with_tag_match = format!(
             "#{{pane_id}} #{{pane_dead}} #{{pane_pid}} #{{window_id}} #{{==:#{{@langspan-swarm}},{}}}",
             swarm.swarm_id
         );
@@ -563,15 +562,15 @@ impl Tmux {
                 "-t",
                 &terminal.control_pane,
                 "-F",
-                &format,
+                &row_with_tag_match,
             ]);
         })?;
         let mut panes = std::collections::BTreeMap::new();
         let mut own_control = false;
         for row in output.lines() {
-            // tmux leaves pane_pid empty after a retained pane dies.
-            let fields: Vec<_> = row.split(' ').collect();
-            let [pane, dead @ ("0" | "1"), pid, window, tagged @ ("0" | "1")] = fields.as_slice()
+            let fields_preserving_empty_dead_pane_pid: Vec<_> = row.split(' ').collect();
+            let [pane, dead @ ("0" | "1"), pid, window, tagged @ ("0" | "1")] =
+                fields_preserving_empty_dead_pane_pid.as_slice()
             else {
                 return Err(TmuxError::InvalidOutput {
                     command: "list-panes".into(),

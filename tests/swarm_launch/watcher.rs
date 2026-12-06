@@ -166,7 +166,6 @@ fn close_member(retain: bool) {
         golden.lines().all(|line| !second.contains(line)),
         "{second}"
     );
-    // A fresh observation of the same closure must not append another exit.
     call(
         "duplicate",
         Command::ObserveSwarm {
@@ -185,7 +184,7 @@ fn close_member(retain: bool) {
     ) else {
         panic!("missing events")
     };
-    assert_eq!(events.iter().filter(|e| matches!(&e.event, Event::SwarmMemberExited {member:name,..} if name == &member.name)).count(), 1);
+    assert_eq!(events.iter().filter(|e| matches!(&e.event, Event::SwarmMemberExited {member:name,..} if name == &member.name)).count(), 1, "observing the same closure again must leave exactly one exit");
     f.tmux_text(&["kill-pane", "-t", &lead.pane_id]);
     support::wait_until("departed lead flagged", Duration::from_secs(5), || {
         f.live().is_some_and(|s| {
@@ -236,7 +235,14 @@ fn watcher_reads_local_tags_for_control_and_retained_member() {
     super::add::joined(&f, 3);
     let member = &run.members[1].pane_id;
     let other = &run.members[2].pane_id;
-    f.tmux_text(&["set-option", "-p", "-t", other, "@langspan-swarm", "other"]);
+    f.tmux_text(&[
+        "set-option",
+        "-p",
+        "-t",
+        other,
+        "@langspan-swarm",
+        "other\nextra row",
+    ]);
     f.tmux_text(&["send-keys", "-t", other, "exit", "Enter"]);
     support::wait_until("other pane retained", Duration::from_secs(5), || {
         f.tmux_text(&["display-message", "-p", "-t", other, "#{pane_dead}"])
@@ -282,12 +288,16 @@ fn forge_tag(f: &Fixture, pane: &str, swarm_id: &str, scope: Forged) {
     args.extend(target.iter().map(String::as_str));
     args.extend(["@langspan-swarm", swarm_id]);
     f.tmux_text(&args);
-    // The forgery is visible to formats but not to a pane-local read.
-    assert_eq!(field("#{@langspan-swarm}"), swarm_id, "{scope:?}");
+    assert_eq!(
+        field("#{@langspan-swarm}"),
+        swarm_id,
+        "tmux formats inherit the {scope:?} tag"
+    );
     assert_eq!(
         f.tmux_text(&["show-options", "-pqv", "-t", pane, "@langspan-swarm"])
             .trim(),
-        ""
+        "",
+        "a pane-local read must exclude the {scope:?} tag"
     );
 }
 
@@ -321,12 +331,12 @@ fn inherited_tag_does_not_close_untagged_member(scope: Forged) {
         let forged = &run.members[1].pane_id;
         forge_tag(&f, forged, &run.swarm_id, scope);
         retain_dead(&f, forged);
-        // Positive control: one watcher pass checks every member, so once the
-        // tagged member's closure is recorded the forged pane was seen too.
         retain_dead(&f, &run.members[2].pane_id);
-        support::wait_until("tagged member closed", Duration::from_secs(5), || {
-            pane_closed(&f, 2)
-        });
+        support::wait_until(
+            "tagged member closure confirms a watcher pass checked every member, including the forged pane",
+            Duration::from_secs(5),
+            || pane_closed(&f, 2),
+        );
         assert!(
             !pane_closed(&f, 1),
             "{scope:?}: inherited tag closed a member"
@@ -375,25 +385,23 @@ fn inherited_swarm_tag_does_not_confirm_the_control_pane() {
     super::add::joined(&f, 2);
     forge_tag(&f, &run.control_pane, &run.swarm_id, Forged::Global);
     retain_dead(&f, &run.members[1].pane_id);
-    // Each watcher pass starts with this listing, so two of them after the
-    // pane died mean the watcher has checked it at least once.
-    let pass = format!("list-panes -s -t {} -F", run.control_pane);
+    let listing_that_starts_each_pass = format!("list-panes -s -t {} -F", run.control_pane);
     let passes = || {
         fs::read_to_string(&trace)
             .unwrap_or_default()
-            .matches(&pass)
+            .matches(&listing_that_starts_each_pass)
             .count()
     };
     let seen = passes();
-    support::wait_until("two watcher passes", Duration::from_secs(5), || {
-        passes() >= seen + 2
-    });
+    support::wait_until(
+        "two pass starts after pane death ensure one complete watcher check",
+        Duration::from_secs(5),
+        || passes() >= seen + 2,
+    );
     assert!(
         !pane_closed(&f, 1),
         "inherited tag confirmed the control pane"
     );
-    // Positive control: with the control pane's own tag restored, the same
-    // retained pane is reported closed.
     f.tmux_text(&[
         "set-option",
         "-p",
@@ -403,7 +411,7 @@ fn inherited_swarm_tag_does_not_confirm_the_control_pane() {
         &run.swarm_id,
     ]);
     support::wait_until(
-        "closure after restoring the tag",
+        "restoring the control pane’s local tag reports the same retained pane closed",
         Duration::from_secs(5),
         || pane_closed(&f, 1),
     );
