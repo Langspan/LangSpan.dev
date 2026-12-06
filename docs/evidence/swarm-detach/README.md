@@ -154,3 +154,46 @@ respectively, with zero skipped, on the attempt 2 product tree.
 LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run --locked --test swarm_launch --test swarm_control --test swarm_hook --test tmux --test cli_transcript
 LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run --locked -p langspan-core --test swarms --test architecture
 ```
+
+## Native attempt 3, 6 December 2026
+
+Product Stop closed four panes. All four Claude Code member process groups
+were gone and the unrelated sentinel was alive. The recorder exited 1.
+It also tracked the control pane, and its `langspan swarm view` process
+was still running in the first sample after Stop. Fixture cleanup followed.
+The run does not establish when the control view would have exited on its own.
+
+The recorder was frozen at `fa297814`, on product tree `2ac10579`. Its
+hook wrapper hashed the submitted prompt from the ordinary
+`UserPromptSubmit` payload. The exit check matched the exact End prompt,
+session, lead and pane. Between-steps callbacks carried no submitted-prompt
+digest. One native invocation ran on Darwin arm64 with Claude Code 2.1.337
+and tmux 3.8.
+
+```sh
+cargo build --locked --bin langspan
+python3 -IB tests/live/claude_swarm_lifecycle.py target/debug/langspan /tmp/q8-run3-fa297814
+```
+
+| Step | UTC | Host | Result | Coordinator event IDs |
+| --- | --- | --- | --- | --- |
+| Add and join | 14:54:48.331–14:55:02.609 | NATIVE | The lead in %1 added workers in %2, %3 and %4 in window @0. | Request/start/join 21/23/29, 39/40/44 and 53/56/60 |
+| Four live | 14:55:02.617–14:55:08.814 | NATIVE | The fourth add reported `invalid_swarm` and told the lead to wait for a member to exit. | No accepted add |
+| Pane close and next submitted prompt | 14:55:08.870–14:55:09.869 | NATIVE | tmux closed %2. The ordinary End prompt received “claude-2 left the swarm: its session ended.” once. | Exit 77, pane closure 86 |
+| End | 14:55:09.770–14:55:11.862 | NATIVE | Before and after End, %0, %4, %3 and %1 were live with identical PIDs. | End 88 |
+| Stop | 14:55:11.897–14:55:12.673 | NATIVE | `langspan swarm stop se3816c0d` exited 0. Member PGIDs 70857, 71599, 72160 and 72727 had no remaining process. Sentinel 70710 was alive. The private tmux server was gone. | Member exits 92, 95 and 98, Stop 100 |
+| Recorder and cleanup | 14:55:12.669–14:56:05.643 | NATIVE | The post-Stop listing also contained control PID/PGID 70826. The sentinel-only assertion failed. The later cleanup check found none of the tracked PIDs or groups. | — |
+
+The hook on add 3 reported `request_id_conflict`. During adds 3 and 4,
+`SubagentStop` reported `no_session`. All three hooks exited 0.
+The daemon again warned about the unrecognized Codex configuration block.
+After Stop, both `list-panes` and the fixture's `kill-server` exited 1
+with “no server running.” No native retry ran.
+
+[Terminal commands, process groups, panes and coordinator events](q8-run3-terminal.jsonl)
+· [Native hook output](q8-run3-hooks.jsonl)
+· [Driver warning and traceback](q8-run3-driver.txt)
+· [Focused test commands and results](q8-run3-focused.txt)
+
+The earlier detach and reattach exercise used **STAND-IN** agents in real
+tmux. The core swarm suite checks the lifetime limit by refusing member 17.
