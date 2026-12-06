@@ -42,6 +42,7 @@ src/briefing/recent.rs	98.5
 src/briefing/render.rs	96.6
 src/briefing/since.rs	92.5
 src/briefing/trail.rs	93.6
+src/checks/definitions.rs	92.3
 src/cli/check.rs	93.6
 src/cli/demo.rs	88.9
 src/cli/doctor.rs	88.3
@@ -67,7 +68,6 @@ src/daemon/index_worker.rs	86.3
 src/daemon/prepare.rs	92.6
 src/daemon/remote_worker.rs	93.3
 src/dashboard.rs	82.9
-src/definitions.rs	92.3
 src/fs/local.rs	91.7
 src/fs/settings_file.rs	94.9
 src/git.rs	95.0

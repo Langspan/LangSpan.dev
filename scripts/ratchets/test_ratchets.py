@@ -838,6 +838,9 @@ class Namespaces(unittest.TestCase):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"cli::{name}", "mcp")
 
+    def test_definition_checks_cannot_import_the_daemon(self):
+        self.assert_repository_edge_rejected("checks::definitions", "daemon")
+
     def test_only_the_ownership_worktree_calls_the_formatter_and_lines(self):
         self.assert_repository_edge_rejected("ownership", "ownership::formatter", "ownership::lines")
 

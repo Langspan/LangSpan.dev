@@ -71,7 +71,7 @@ pub mod ownership;
 
 // checks
 pub mod auto_check;
-pub mod definitions;
+pub mod checks;
 pub mod integrate;
 pub mod landing;
 pub mod rewrite;

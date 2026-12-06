@@ -4,7 +4,7 @@
 //! in memory against its merge-base with the target. Findings are advisory
 //! name matches and never change a check's result.
 //!
-//! [ADR 0020]: ../docs/adr/0020-source-graph-depth-after-launch.md
+//! [ADR 0020]: ../../docs/adr/0020-source-graph-depth-after-launch.md
 
 use crate::git;
 use crate::text::signature::arity;
@@ -598,7 +598,7 @@ pub fn lines(found: &SymbolFindings) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "../tests/properties/definitions.rs"]
+#[path = "../../tests/properties/definitions.rs"]
 mod properties;
 
 #[cfg(test)]

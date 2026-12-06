@@ -85,7 +85,9 @@ namespace	landing	application
 namespace	rewrite	application
 namespace	auto_check	application
 namespace	test_output	application
-namespace	definitions	application
+namespace	checks	application
+role	checks::definitions	module
+allow	checks	checks::definitions
 namespace	briefing	application
 role	briefing::context	feature
 namespace	person	application
@@ -129,7 +131,7 @@ allow	auto_check	landing
 allow	auto_check	test_output
 allow	integrate	test_output
 allow	integrate	journal
-allow	landing	definitions
+allow	landing	checks::definitions
 allow	landing	integrate
 allow	landing	ownership
 allow	landing	rewrite
