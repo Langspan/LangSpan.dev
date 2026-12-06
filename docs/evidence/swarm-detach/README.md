@@ -231,3 +231,31 @@ tests. At tests/swarm_launch.rs line 497, the compiler could not find
 tests in a separate invocation. The core swarm and architecture suites
 passed all 28 tests. Both completed invocations had zero skips.
 [Focused commands and results](q8-run4-focused.txt)
+
+## Native attempt 5, 6 December 2026
+
+**Pass.** The control viewer exited on its own after its pane closed while
+the owner's tmux server kept running. Attempt 3 was a failed recording
+with the viewer outcome unresolved. Attempt 4 passed on a private swarm
+server that Stop removed. The recorder at `5b0d0f6d` ran attempt 5 once,
+in window @1 of its own isolated owner server. An unrelated window @0
+held the sentinel.
+
+| Step | UTC | Host | Observation | Event IDs |
+| --- | --- | --- | --- | --- |
+| Add and join | 15:15:07.314–15:15:21.979 | Native | The Claude Code lead in %2 added three workers in %3, %4 and %5. | Request/start/join 21/23/27, 36/38/42, 54/55/59 |
+| Four live | 15:15:21.987–15:15:27.583 | Native | The lead saw the fourth add refused at four live members. | No accepted add |
+| Close and next prompt | 15:15:27.623–15:15:28.612 | Native | Closing %3 exited claude-2. The next submitted lead prompt received “claude-2 left the swarm: its pane closed.” once. | Exit 74, pane closure 75 |
+| End | 15:15:28.146–15:15:31.161 | Native | The listings bracketing End matched on all four pane IDs, PIDs and live flags. | 85 |
+| Stop | 15:15:31.213–15:15:32.115 | Native | Stop closed four panes. Member groups 5913, 6681, 7225 and 7767 were gone at the first ps. Sentinel 5789 survived. The owner's list-panes returned only %0 in @0. | Exits 89/92/95, Stop 96 |
+| Viewer | 15:15:32.110–15:15:32.330 | Native | Viewer PID/PGID 5881 survived the first ps. Its exit was observed at 15:15:32.325, 210 ms after confirming %1 gone. The owner server still listed %0 with sentinel 5789 alive. Cleanup killed the server at 15:15:32.363. | Process and pane observations |
+| Detach and reattach | 5 Dec, earlier exercise | Stand-ins in real tmux | Pane IDs, processes and claim survived. Owner configuration and settings matched. | [Terminal evidence](terminal.txt) |
+| Lifetime cap | 6 Dec, focused suite | Deterministic core | The core test exercised the refusal of member 17. | [Focused results](q8-run5-focused.txt) |
+
+The [terminal journal](q8-run5-terminal.jsonl) retains the Stop command,
+both ps samples, owner-server probes, coordinator events and cleanup check.
+The [hook journal](q8-run5-hooks.jsonl) records two prompt hooks reporting
+`request_id_conflict` (adds 2 and 4) and three SubagentStop hooks reporting
+`no_session`. These hooks exited 0. The [driver log](q8-run5-driver.txt)
+records a daemon startup warning about an unrecognized edited Codex
+configuration block. The driver exited 0.
