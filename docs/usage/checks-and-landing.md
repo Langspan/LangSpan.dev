@@ -730,15 +730,16 @@ An agent's push may name remotes and refspecs and use only `-u`, `-q`, `-v`,
 Force with `+SRC:DST` and delete with `:DST`, and set anything else with `git
 config` (not `git -c`).
 
-The hook refuses a push it cannot check this way. The message names the word
-and says what to run instead.
+You can mention `git push` in a worker brief, an echoed message or a heredoc
+you write to a file. If the hook cannot check a push, its refusal names the
+word and says what to run instead.
 
 | Refused | Example |
 | --- | --- |
 | Combined with another command | `git add -A && git push` |
 | An expansion in its words | |
 | Any other option, `--` or `git -c` | |
-| Any other command that names `git` and `push` | `bash -c 'git push'`, `xargs git push` |
+| A command that can run the push through an interpreter, wrapper or expanded command name | `bash -c 'git push'`, `xargs git push`, `g=git; $g push` |
 | A push in a substitution | `git log --format="$(git push)"`, a backquote, `<(…)` or an unquoted heredoc |
 | Its dry run fails, lists no refs or does not finish in the hook's time | |
 | It names no remote and goes to a URL that two remotes share once their logins are left out | `alice@host:repo.git`, `bob@host:repo.git`; name the remote. |

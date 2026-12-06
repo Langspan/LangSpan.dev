@@ -81,7 +81,10 @@ fn steps_in(
     if nesting > MAX_NESTING {
         return Err("substitutions nested deeper than LangSpan reads");
     }
-    for Command { words, substituted } in Lexer::new(command).commands()? {
+    for Command {
+        words, substituted, ..
+    } in Lexer::new(command).commands()?
+    {
         // Issue #625: the shell runs a substitution (`cat <(git commit)`)
         // before the command it is in, in a subshell: from the directory so
         // far, and a `cd` there does not move the rest of the line.
@@ -501,9 +504,11 @@ impl Part {
 
 /// One simple command of a line, with the text of each substitution the
 /// shell runs before it.
+#[derive(Default)]
 pub(super) struct Command {
     pub(super) words: Vec<Word>,
     pub(super) substituted: Vec<String>,
+    pub(super) redirected_input: bool,
 }
 
 pub(super) struct Lexer {
@@ -532,7 +537,12 @@ impl Lexer {
 
     /// The simple commands of the line, as words.
     pub(super) fn segments(self) -> Result<Vec<Vec<Word>>, &'static str> {
-        self.read().map(|(segments, _)| segments)
+        Ok(self
+            .commands()?
+            .into_iter()
+            .map(|cmd| cmd.words)
+            .filter(|words| !words.is_empty())
+            .collect())
     }
 
     /// Read the rest of a substitution with `skip`, keeping its text when it
@@ -584,32 +594,18 @@ impl Lexer {
         self.chars.get(self.at + offset).copied()
     }
 
-    /// The simple commands of the line, as words, and the text of each
-    /// substitution the shell runs before them.
-    pub(super) fn read(self) -> Result<(Vec<Vec<Word>>, Vec<String>), &'static str> {
-        let mut segments = Vec::new();
-        let mut substituted = Vec::new();
-        for command in self.commands()? {
-            if !command.words.is_empty() {
-                segments.push(command.words);
-            }
-            substituted.extend(command.substituted);
-        }
-        Ok((segments, substituted))
-    }
-
     /// The simple commands of the line, each with the substitutions it runs
     /// first. A command can have substitutions and no words (`>$(cmd)`).
     pub(super) fn commands(mut self) -> Result<Vec<Command>, &'static str> {
-        let mut segments = vec![Vec::new()];
+        let mut segments = vec![Command::default()];
         // The segment each substitution was found in.
         let mut owners: Vec<usize> = Vec::new();
         let mut word: Option<Word> = None;
-        let end_word = |segments: &mut Vec<Vec<Word>>, word: &mut Option<Word>| {
+        let end_word = |segments: &mut Vec<Command>, word: &mut Option<Word>| {
             if let Some(word) = word.take()
                 && let Some(last) = segments.last_mut()
             {
-                last.push(word);
+                last.words.push(word);
             }
         };
         while let Some(c) = self.peek(0) {
@@ -626,8 +622,15 @@ impl Lexer {
                         self.skip_heredoc_bodies()?;
                         owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
                     }
-                    if segments.last().is_some_and(|last| !last.is_empty()) {
-                        segments.push(Vec::new());
+                    let pipe = c == '|' && self.peek(0) != Some('|');
+                    if c == '|' && !pipe {
+                        self.at += 1;
+                    }
+                    if segments.last().is_some_and(|last| !last.words.is_empty()) {
+                        segments.push(Command {
+                            redirected_input: pipe,
+                            ..Command::default()
+                        });
                     }
                 }
                 // A line continuation: Bash removes it, between words too.
@@ -641,10 +644,18 @@ impl Lexer {
                     end_word(&mut segments, &mut word);
                     self.at += 2;
                     self.heredoc_delimiter()?;
+                    if let Some(segment) = segments.last_mut() {
+                        segment.redirected_input = true;
+                    }
                 }
                 // A process substitution: part of a word.
                 '<' | '>' if self.peek(1) == Some('(') => self.word_part(&mut word)?,
                 '<' | '>' => {
+                    if c == '<'
+                        && let Some(segment) = segments.last_mut()
+                    {
+                        segment.redirected_input = true;
+                    }
                     // A redirection: its descriptor and its target are not
                     // words of the command.
                     if word.as_ref().is_some_and(|w| {
@@ -676,20 +687,13 @@ impl Lexer {
             owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
         }
         end_word(&mut segments, &mut word);
-        let mut commands: Vec<Command> = segments
-            .into_iter()
-            .map(|words| Command {
-                words,
-                substituted: Vec::new(),
-            })
-            .collect();
         for (owner, text) in owners.into_iter().zip(self.substituted) {
-            if let Some(command) = commands.get_mut(owner) {
+            if let Some(command) = segments.get_mut(owner) {
                 command.substituted.push(text);
             }
         }
-        commands.retain(|command| !command.words.is_empty() || !command.substituted.is_empty());
-        Ok(commands)
+        segments.retain(|command| !command.words.is_empty() || !command.substituted.is_empty());
+        Ok(segments)
     }
 
     /// Read one piece of a word (a character, a quoted string, an escape or

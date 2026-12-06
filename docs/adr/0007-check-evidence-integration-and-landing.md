@@ -413,9 +413,11 @@ checkout other than the workspace's (the landing command lands from the
 workspace's root), a push to a URL no configured remote has, and no
 `REMOTE/HEAD` (`git remote set-head REMOTE --auto` records it). Routing is
 cooperative. The reader removes line continuations (`\` before a newline) as
-Bash does. It does not look into an `sh -c` or `eval` string, so a command
-other than `git …` that names both `git` and `push` in its words
-(`bash -c 'git push'`, `xargs git push`) is refused with the reason. The
+Bash does. A quoted brief, an echoed message or a heredoc written to a file
+can mention a push. The reader refuses a possible push in recognized command
+runners and interpreters (`bash -c 'git push'`, `eval`, `xargs git push`)
+or when an expansion supplies the executable (issue #1316). It cannot tell
+what an arbitrary external program will do with its arguments. The
 shell runs a substitution (`$(…)`, a backquote, `<(…)` or `>(…)`, in a
 `${…}` default too) before the command it is in, so the reader reads each
 one's text as a command of its own, anywhere in the line, and refuses the

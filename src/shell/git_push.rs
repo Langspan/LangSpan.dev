@@ -44,14 +44,14 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
             "this command is longer than LangSpan reads and may push",
         ));
     }
-    let (segments, substituted) = Lexer::new(command)
-        .read()
+    let mut segments = Lexer::new(command)
+        .commands()
         .map_err(|why| refuse(&format!("LangSpan could not read this command ({why})")))?;
     // Issue #610: the shell runs a substitution before the command it is in,
     // so a push there runs before any word below is read. Its text is read
     // as a command of its own, with `g""it` and the like, so the cheap check
     // in `git_push` is not repeated.
-    for text in &substituted {
+    for text in segments.iter().flat_map(|segment| &segment.substituted) {
         if nesting >= MAX_NESTING
             || !matches!(read(text, &text.replace("\\\n", ""), nesting + 1), Ok(None))
         {
@@ -60,22 +60,28 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
             ));
         }
     }
+    segments.retain(|segment| !segment.words.is_empty());
     if !segments
         .iter()
-        .any(|words| push_at(command_words(words)).is_some())
+        .any(|segment| push_at(command_words(&segment.words)).is_some())
     {
-        if segments.iter().any(|words| unread(words, joined)) {
+        let named = names_a_push(joined);
+        if segments
+            .iter()
+            .any(|segment| unread(&segment.words, named, segment.redirected_input))
+        {
             return Err(refuse(
                 "this command names `git` and `push` in a command that does not read as a Git command (a shell, `xargs` or a substitution, say), so it may push where LangSpan cannot check",
             ));
         }
         return Ok(None);
     }
-    let [words] = segments.as_slice() else {
+    let [segment] = segments.as_slice() else {
         return Err(refuse(
             "this command runs `git push` together with another command, so LangSpan cannot check where it pushes",
         ));
     };
+    let words = &segment.words;
     if command_words(words).len() != words.len() {
         return Err(refuse(
             "this `git push` runs behind a prefix, which a dry run would not repeat",
@@ -94,17 +100,62 @@ fn names_a_push(text: &str) -> bool {
     tokens().any(|token| token == "git") && tokens().any(|token| token == "push")
 }
 
-/// A command that may run a push LangSpan cannot read, in a `command` that
-/// names one: not a `git …` command, and with both words among its own, or
-/// with an expansion whose value is not known (`bash -c 'git push'`,
-/// `sh -c "$CMD"`). A `git …` command that is not a push is read.
-fn unread(words: &[Word], command: &str) -> bool {
-    if command_words(words).first().is_some_and(is_git) {
+const INTERPRETERS: &[&str] = &[
+    "sh",
+    "ash",
+    "bash",
+    "dash",
+    "zsh",
+    "ksh",
+    "fish",
+    "csh",
+    "tcsh",
+    "python",
+    "perl",
+    "ruby",
+    "node",
+    "php",
+    "lua",
+    "awk",
+    "gawk",
+    "sed",
+    "osascript",
+    "pwsh",
+    "powershell",
+];
+
+const COMMAND_RUNNERS: &[&str] = &[
+    "eval", "xargs", "trap", "alias", "ssh", "watch", "parallel", "env", "nice", "sudo", "timeout",
+];
+
+fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
+    let [program, args @ ..] = command_words(words) else {
+        return false;
+    };
+    if program.expanded {
+        return named;
+    }
+    let name = program.text.rsplit('/').next().unwrap_or_default();
+    if matches!(name, "git" | "echo" | "printf") {
+        return false;
+    }
+    let interpreter =
+        INTERPRETERS.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'));
+    let runner = COMMAND_RUNNERS.contains(&name) || name.starts_with('-');
+    if named && has_input && (interpreter || runner) {
+        return true;
+    }
+    let text_options = matches!(name, "grep" | "rg" | "codex");
+    let executable_arg = args.iter().any(|arg| match arg.text.as_str() {
+        "-c" | "-e" => !text_options,
+        "--eval" | "-exec" | "-execdir" | "--pre" => true,
+        _ => is_git(arg),
+    });
+    if !(interpreter || runner || executable_arg) {
         return false;
     }
     let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
-    names_a_push(&texts.join(" "))
-        || (words.iter().any(|word| word.expanded) && names_a_push(command))
+    names_a_push(&texts.join(" ")) || (named && words.iter().any(|word| word.expanded))
 }
 
 /// Where `push` is in a `git …` command's words, past Git's own options.

@@ -756,6 +756,72 @@ mod tests {
 
     const NOT_DEFAULT: &str = "push route: no push to the default branch";
 
+    fn allows_prose(command: &str) {
+        let repo = repo("literal-prose");
+        let call = ShellCall {
+            command: command.into(),
+            cwd: None,
+        };
+        match route(
+            &config(&repo),
+            &call,
+            Instant::now() + Duration::from_secs(20),
+        ) {
+            Routed::NotAPush => {}
+            Routed::Denied(reply) => panic!("{command}: {}", reply.stdout),
+            Routed::Passed(detail) => panic!("{command}: {detail}"),
+        }
+    }
+
+    #[test]
+    fn worker_brief_is_data() {
+        allows_prose("codex exec 'Use git checkout X -- f. Never amend or push.'");
+        allows_prose("codex exec --profile bash 'git checkout X -- f. Never amend or push.'");
+        allows_prose("rg -e 'git push' notes");
+    }
+
+    #[test]
+    fn echoed_ledger_entry_is_data() {
+        allows_prose("echo \"git checkout X -- f, never amend or push\"");
+        allows_prose("echo 'git push | log' || sh -c 'true'");
+    }
+
+    #[test]
+    fn heredoc_written_to_a_file_is_data() {
+        allows_prose("cat > brief <<'EOF'\ngit push\nEOF");
+        allows_prose("cat <<EOF | tee \"$brief\"\ngit checkout X -- f. Never amend or push.\nEOF");
+    }
+
+    #[test]
+    fn executable_pushes_keep_their_route_decisions() {
+        let repo = repo("executable-push");
+        for command in [
+            "git push origin feat:main",
+            "git -C . push origin feat:main",
+        ] {
+            assert!(routed(&repo, command).contains(&lands("feat")), "{command}");
+        }
+        for command in [
+            "sh -c 'git push origin main'",
+            "bash -c 'git push origin main'",
+            "eval 'git push origin main'",
+            "xargs git push origin main",
+            "echo \"$(git push origin main)\"",
+            "g=git; $g push origin main",
+            "env GIT_TRACE=1 git push origin main",
+            "printf '%s' 'git push origin main' | sh",
+            "printf '%s' 'git push origin main' | xargs -I{} sh -c '{}'",
+            "bash -s -- brief <<'EOF'\ngit push origin main\nEOF",
+            "su -c 'git push origin main'",
+            "python3 -c \"import os; os.system('git push origin main')\"",
+        ] {
+            assert!(
+                refused(&repo, command).contains("command of its own"),
+                "{command}"
+            );
+        }
+    }
+
     /// The landing command for the local branch `branch`.
     fn lands(branch: &str) -> String {
         format!(
