@@ -25,7 +25,7 @@ fn through_reader(
     event: &Value,
     user_level: bool,
     mut answer: impl FnMut(&Request) -> Option<Response> + Send,
-) -> (HookRun, Duration) {
+) -> (HookRun, Instant) {
     let proxy = f.base.join("proxy");
     support::private_dir(&proxy);
     let socket = proxy.join("daemon.sock");
@@ -48,9 +48,8 @@ fn through_reader(
             }
         });
         let _stop = StopProxy(socket);
-        let start = Instant::now();
         let result = f.hook_at(event, &proxy, BUDGET_MS, user_level);
-        (result, start.elapsed())
+        (result, Instant::now())
     })
 }
 
@@ -100,7 +99,7 @@ fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
         }
         drop(sent);
         assert!(answers.iter().any(|answer| matches!(answer, Outcome::Error { message, .. } if message.contains("workspace reader busy"))));
-        let mut release = || {
+        let mut release = move || {
             if saved.exists() {
                 fs::rename(&saved, &database).unwrap();
                 fs::OpenOptions::new()
@@ -108,6 +107,7 @@ fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
                     .write(true)
                     .open(&fifo)
                     .unwrap();
+                for _ in &answers {}
             }
         };
         test(&mut release);
@@ -156,10 +156,10 @@ fn capacity_returns_and_the_same_edit_is_admitted_once() {
         });
         assert_eq!(run.coverage, "admitted", "{}", run.detail);
     });
-    for attempts in [registers, admits] {
-        assert_eq!(attempts.len(), 2);
-        assert_eq!(attempts[0], attempts[1]);
-    }
+    assert_eq!(registers.len(), 2, "{registers:?}");
+    assert_eq!(registers[0], registers[1]);
+    assert_eq!(admits.len(), 2, "{admits:?}");
+    assert_eq!(admits[0], admits[1]);
     assert_eq!(granted(&f.events()), 1);
 }
 
@@ -167,10 +167,46 @@ fn capacity_returns_and_the_same_edit_is_admitted_once() {
 fn busy_reader_exhausts_the_original_hook_budget() {
     let mut f = Fixture::new();
     f.start();
+    let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
+    let config = langspan::hook::Config::new(
+        f.state_dir(),
+        "demo",
+        f.root(),
+        langspan::install::Vendor::ClaudeCode,
+    );
+    assert_eq!(config.budget, Duration::from_millis(BUDGET_MS));
+    with_full_reader(&f, |release| {
+        let start = Instant::now();
+        let deadline = start + config.budget;
+        let reply = langspan::hook::claude_code::run_until(event.as_bytes(), &config, deadline);
+        let elapsed = start.elapsed();
+        release();
+        eprintln!(
+            "busy hook elapsed {elapsed:?} for {BUDGET_MS} ms budget: {}",
+            reply.detail
+        );
+        assert!(
+            elapsed <= Duration::from_millis(BUDGET_MS + 100),
+            "{elapsed:?}"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(BUDGET_MS - 100),
+            "{elapsed:?}"
+        );
+        assert!(reply.stdout.is_empty());
+        assert!(matches!(reply.coverage, "unavailable" | "timeout"));
+    });
+    assert_eq!(granted(&f.events()), 0);
+}
+
+#[test]
+fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
+    let mut f = Fixture::new();
+    f.start();
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
     let mut attempts = Vec::new();
     let watch = Instant::now();
-    let (run, elapsed) = through_reader(&f, &event, false, |request| {
+    let (run, finished) = through_reader(&f, &event, false, |request| {
         if matches!(request.command, Command::WorkspaceRegister { .. })
             && watch.elapsed() < Duration::from_secs(3)
         {
@@ -182,19 +218,16 @@ fn busy_reader_exhausts_the_original_hook_budget() {
     assert_eq!((run.code, run.stdout.as_str()), (0, ""));
     assert!(matches!(run.coverage.as_str(), "unavailable" | "timeout"));
     assert_eq!(granted(&f.events()), 0);
-    eprintln!("busy hook elapsed {elapsed:?} for {BUDGET_MS} ms budget");
+    assert!(attempts.len() >= 2);
+    let elapsed = finished - attempts[0].0;
     assert!(
         elapsed <= Duration::from_millis(BUDGET_MS + 100),
         "{elapsed:?}"
     );
-    assert!(
-        elapsed >= Duration::from_millis(BUDGET_MS - 100),
-        "{elapsed:?}"
-    );
-    assert!(attempts.len() >= 2);
-    for pair in attempts.windows(2) {
+    let delays_ms = [10, 20, 40].into_iter().chain(std::iter::repeat(50));
+    for (pair, delay_ms) in attempts.windows(2).zip(delays_ms) {
         assert_eq!(pair[0].1, pair[1].1);
-        assert!(pair[1].0 - pair[0].0 >= Duration::from_millis(5));
+        assert!(pair[1].0 - pair[0].0 >= Duration::from_millis(delay_ms));
     }
 }
 
