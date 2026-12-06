@@ -1015,7 +1015,7 @@ fn interactive(
     }
     // Where no coordinator has run yet, the state directory is still
     // missing; create it before the screen changes, so a refusal reads plainly.
-    crate::autostart::prepare_state_dir(state)?;
+    crate::ipc::autostart::prepare_state_dir(state)?;
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     #[cfg(unix)]

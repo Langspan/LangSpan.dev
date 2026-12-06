@@ -43,8 +43,8 @@ mod sha1;
 pub mod process;
 
 // ipc
-pub mod autostart;
 pub mod client;
+pub mod ipc;
 
 // store
 pub mod store;

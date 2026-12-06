@@ -38,7 +38,7 @@ crates/langspan-graph/src/lib.rs	97.5
 crates/langspan-graph/src/resolve.rs	94.0
 src/adopt.rs	87.1
 src/auto_check.rs	86.1
-src/autostart.rs	88.0
+src/ipc/autostart.rs	88.0
 src/between_steps.rs	100.0
 src/regions/breaks.rs	92.6
 src/briefing/recent.rs	98.5

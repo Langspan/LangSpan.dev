@@ -812,6 +812,9 @@ class Namespaces(unittest.TestCase):
     def test_moved_regions_modules_reject_unrelated_dependencies(self):
         self.assert_repository_edge_rejected("regions::breaks", "fs")
 
+    def test_moved_ipc_modules_reject_unrelated_dependencies(self):
+        self.assert_repository_edge_rejected("ipc::autostart", "daemon")
+
     def test_private_files_cannot_import_application_or_host_adapters(self):
         self.assert_repository_edge_rejected("fs", "ownership", "hook::codex")
 
@@ -950,7 +953,7 @@ class Namespaces(unittest.TestCase):
                     self.ws.write(source, "")
 
     def test_autostart_cannot_read_host_directories_from_service(self):
-        self.assert_repository_edge_rejected("autostart", "service")
+        self.assert_repository_edge_rejected("ipc::autostart", "service")
 
     def test_hook_install_cannot_use_user_installation(self):
         self.assert_repository_edge_rejected("install", "user_install")

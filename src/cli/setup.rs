@@ -879,7 +879,7 @@ pub fn user_install(
 /// installed for it, waiting at most until `until`. Never fails: what
 /// happened goes to stderr as one structured line.
 pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) {
-    if crate::autostart::disabled() {
+    if crate::ipc::autostart::disabled() {
         return;
     }
     let Ok(state_dir) = std::path::absolute(state_dir) else {
@@ -899,10 +899,10 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
         Ok(executable) => {
             let service = UserHome::new(None)
                 .is_ok_and(|home| crate::service::installed_for(&home, &state_dir));
-            crate::autostart::ensure(&state_dir, &executable, None, service, until)
+            crate::ipc::autostart::ensure(&state_dir, &executable, None, service, until)
         }
         Err(error) => {
-            crate::autostart::Outcome::Failed(format!("cannot find this executable: {error}"))
+            crate::ipc::autostart::Outcome::Failed(format!("cannot find this executable: {error}"))
         }
     };
     if let Some(line) = outcome.log_line(&state_dir) {
@@ -1024,7 +1024,7 @@ fn setup_plan(
                 .join(","),
         );
     }
-    crate::autostart::check_state_dir(&state_dir)?;
+    crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
     let mode = if guided {
         brand::heading("Review changes");
@@ -1099,7 +1099,7 @@ fn setup_plan(
     if guided {
         println!("Checking the coordinator...");
     }
-    crate::autostart::prepare_state_dir(&state_dir)?;
+    crate::ipc::autostart::prepare_state_dir(&state_dir)?;
     match service {
         ServicePlan::Install {
             manager,
@@ -1118,7 +1118,7 @@ fn setup_plan(
         }
         ServicePlan::Unchanged(_) => {}
         ServicePlan::None(_) => {
-            let outcome = crate::autostart::ensure(
+            let outcome = crate::ipc::autostart::ensure(
                 &state_dir,
                 &executable,
                 home.explicit().then_some(home.home.as_path()),
@@ -1188,7 +1188,7 @@ fn install_service(
     use crate::service;
     use std::time::{Duration, Instant};
     // The manager creates the log as it starts the service: owner-only first.
-    drop(crate::autostart::open_log(&std::fs::canonicalize(
+    drop(crate::ipc::autostart::open_log(&std::fs::canonicalize(
         state_dir,
     )?)?);
     if let Some(parent) = path.parent() {
@@ -1292,13 +1292,13 @@ fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
 fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, crate::Error> {
     use std::time::{Duration, Instant};
     if !apply {
-        let runs = crate::autostart::running(state_dir)?;
+        let runs = crate::ipc::autostart::running(state_dir)?;
         if runs {
             println!("The coordinator would be stopped.");
         }
         return Ok(usize::from(runs));
     }
-    let stopped = crate::autostart::stop(state_dir, Instant::now() + Duration::from_secs(5))?;
+    let stopped = crate::ipc::autostart::stop(state_dir, Instant::now() + Duration::from_secs(5))?;
     if stopped {
         println!("Stopped the coordinator.");
     }

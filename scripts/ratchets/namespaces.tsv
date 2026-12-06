@@ -32,7 +32,8 @@ namespace	observer	infrastructure
 namespace	remote	infrastructure
 namespace	process	infrastructure
 namespace	client	infrastructure
-namespace	autostart	infrastructure
+namespace	ipc	infrastructure
+role	ipc::autostart	module
 namespace	store	infrastructure
 namespace	graph	infrastructure
 role	graph::index_file	feature
@@ -50,9 +51,9 @@ allow	observer	sha1
 allow	remote	git
 allow	remote	fs
 allow	client	fs
-allow	autostart	client
-allow	autostart	fs
-allow	autostart	process
+allow	ipc::autostart	client
+allow	ipc::autostart	fs
+allow	ipc::autostart	process
 allow	shell	fs
 allow	shell	git
 allow	shell	process

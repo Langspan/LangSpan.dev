@@ -97,7 +97,7 @@
           "summary": "The local process every hook, CLI call and MCP client of a checkout talks to; it starts on demand or as a login service.",
           "where": ["`langspan daemon`", "the login service `setup` installs", "`daemon.log` in the state directory"],
           "commands": ["daemon"],
-          "modules": ["src/daemon.rs", "src/daemon", "src/autostart.rs", "src/service.rs"],
+          "modules": ["src/daemon.rs", "src/daemon", "src/ipc/autostart.rs", "src/service.rs"],
           "docs": ["docs/usage/start-the-coordinator.md"],
           "tests": ["tests/daemon.rs", "tests/coordinator_lifetime.rs"],
           "verify": "langspan status answers; langspan doctor reports the coordinator ok"

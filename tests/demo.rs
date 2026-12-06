@@ -44,7 +44,7 @@ impl Base {
         support::in_home(&mut command, &self.home())
             .args(args)
             .env("TMPDIR", self.tmp())
-            .env_remove(langspan::autostart::ENV)
+            .env_remove(langspan::ipc::autostart::ENV)
             .stdin(Stdio::null());
         command.output().unwrap()
     }
