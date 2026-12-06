@@ -644,19 +644,7 @@ fn since_section(
             return None;
         }
     };
-    if !since.ongoing {
-        return None;
-    }
-    let section = crate::since::section(&since, workspace_id, room.saturating_sub(2));
-    if section.is_none()
-        && crate::since::section(&since, workspace_id, crate::since::SECTION_BYTES).is_some()
-    {
-        note.push_str(&format!(
-            "; since-away section deferred: no room left in this reply; {}",
-            crate::since::full_command(workspace_id)
-        ));
-    }
-    section
+    crate::briefing::context::away_section(&since, workspace_id, room, note)
 }
 
 /// The LangSpan host identity an event belongs to, and the parent's
