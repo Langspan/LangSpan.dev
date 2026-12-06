@@ -760,6 +760,8 @@ class Namespaces(unittest.TestCase):
             "briefing/recent": ("formatter", "journal"),
             "briefing/trail": ("journal",),
             "formatter": ("commit", "ownership::commit", "journal", "hook"),
+            "hook": ("adopt", "commit", "formatter", "journal", "lines", "recent", "since",
+                     "trail", "ownership::commit", "briefing::recent", "briefing::since", "briefing::trail"),
         }
         for reader in cases:
             self.ws.write(f"src/{reader}.rs", "")
@@ -768,8 +770,10 @@ class Namespaces(unittest.TestCase):
             if os.path.isfile(path):
                 with open(path, encoding="utf-8") as source:
                     self.ws.write("scripts/ratchets/" + baseline, source.read())
-        self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
-        self.ws.write("src/cli.rs", "use crate::commit::commit_mine;\n")
+        aliases = {"commit": "ownership", "recent": "briefing", "since": "briefing", "trail": "briefing"}
+        self.ws.write("src/lib.rs", "".join(f"pub use {owner}::{name};\n" for name, owner in aliases.items()))
+        self.ws.write("src/cli.rs", "use crate::{commit, recent, since, trail};\n")
+        self.ws.write("src/hook.rs", "use crate::{ownership::worktree::guard_commit, briefing::context::away_section};\n")
         self.ws.write("src/formatter.rs", "use crate::ownership::rewrite_hold::assess;\n")
         self.assertEqual(self.failures(), [])
         for reader, targets in cases.items():
@@ -779,7 +783,7 @@ class Namespaces(unittest.TestCase):
                     self.ws.write(path, f"use crate::{target};\n")
                     failures = self.failures()
                     self.assertEqual(len(failures), 1, failures)
-                    node = "ownership" if target.endswith("commit") else target
+                    node = aliases.get(target, target.split("::")[0])
                     self.assertIn(f"module {reader.split('/')[0]} now depends on {node}, a new ", failures[0])
                     self.ws.write(path, "")
 
