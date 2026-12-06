@@ -49,7 +49,7 @@ Cursor and `agy` qualify for option 2 separately. For each, retain a launch that
 - **Cursor: open.** The [2026.12.01-2cce722 CLI fixture](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md) shows `sessionStart` with a `conversation_id` from a print-mode run. R1 must check whether `--new-session-id` accepts a supplied UUID and whether the first hook reports that UUID.
 - **agy: open pending capture.** The [1.5.14 fixture](../../fixtures/antigravity-1.5.14/README.md) records a new conversation's `SessionStart` and a resumed conversation's first `PreInvocation`. R1 must check whether `--conversation` reserves an unknown ID and which `conversationId` the first hook reports in a fresh pane. The [adapter](../../src/hook/antigravity.rs) scopes the observed conversation to its workspace.
 
-**Conditional exception for agy only.** If R1 demonstrates that agy cannot carry the launch ID to its hook, the owner approves binding on the first hook only when LangSpan can match it uniquely to the reserved pane. If two reservations could match, both stay unbound. Record the exception in ADR 0063 on its own docs branch and land it before implementing the agy join.
+**Exception for agy only.** Land [ADR 0063’s first-hook binding rule for agy](../adr/0063-start-a-crew-from-langspan.md#first-hook-binding-for-agy) before implementing the agy join.
 
 **What the hook must report.**
 - Codex attaches on `SessionStart`. For Cursor and agy, use the first event established by R1 and the host's settled join contract. Where that event is a prompt, cache a successful attach in the existing per-session hook state so later prompts make no extra call.
