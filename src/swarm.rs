@@ -210,6 +210,8 @@ impl Control {
 #[cfg(unix)]
 mod codex_hooks;
 #[cfg(unix)]
+mod hosts;
+#[cfg(unix)]
 pub use unix::*;
 
 #[cfg(unix)]
@@ -222,8 +224,7 @@ mod unix {
         user_install::detect::{self, UserHome},
     };
     use langspan_core::{
-        CLAUDE_CODE_HOST, CODEX_HOST, Command, MAX_SWARM, Outcome, SWARM_HOSTS, SwarmReservation,
-        SwarmStep,
+        CLAUDE_CODE_HOST, Command, MAX_SWARM, Outcome, SwarmReservation, SwarmStep,
     };
     use std::{ffi::OsString, io::Read};
 
@@ -282,36 +283,25 @@ mod unix {
                 format!("A swarm has at most {MAX_SWARM} agents, including the lead.").into(),
             );
         }
-        if let Some(host) = hosts.iter().find(|h| !SWARM_HOSTS.contains(h)) {
-            return Err(
-                format!("{host} is not offered for swarms. Choose claude-code or codex.").into(),
-            );
-        }
+        let hosts = hosts
+            .into_iter()
+            .map(hosts::get)
+            .collect::<Result<Vec<_>, _>>()?;
         let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)?;
         let mut programs = std::collections::BTreeMap::new();
         for &host in &hosts {
-            if programs.contains_key(host) {
+            if programs.contains_key(host.id) {
                 continue;
             }
-            if host == CLAUDE_CODE_HOST {
-                hooked(request.state_dir, request.root, env)?;
-            }
-            let binary = executable_name(host);
-            let program =
-                tmux::resolve_program(binary, env.tmux.path.as_deref()).ok_or_else(|| {
-                    format!("{binary} is not on PATH: install {host} to start a swarm.")
+            let program = host
+                .program(request.state_dir, request.root, request.workspace_id, env)?
+                .ok_or_else(|| {
+                    format!(
+                        "{} is not on PATH: install {} to start a swarm.",
+                        host.binary, host.id
+                    )
                 })?;
-            if host == CODEX_HOST {
-                super::codex_hooks::preflight(
-                    &program,
-                    env.home.as_deref(),
-                    request.root,
-                    request.state_dir,
-                    request.workspace_id,
-                    std::time::Instant::now() + tmux::CALL_TIMEOUT,
-                )?;
-            }
-            programs.insert(host, program);
+            programs.insert(host.id, program);
         }
         let exe = std::path::absolute(request.exe)?;
         let root = std::fs::canonicalize(request.root)?;
@@ -324,9 +314,9 @@ mod unix {
             .zip(&ids)
             .enumerate()
             .map(|(n, (host, bytes))| SwarmReservation {
-                name: format!("{}-{}", executable_name(host), n + 1),
-                host: (*host).to_owned(),
-                session_id: format!("{host}.{}", session_uuid(bytes, 0x40)),
+                name: format!("{}{}", host.member_prefix, n + 1),
+                host: host.id.to_owned(),
+                session_id: format!("{}{}", host.session_prefix, session_uuid(bytes, 0x40)),
                 lead: n == 0,
             })
             .collect();
@@ -372,14 +362,6 @@ mod unix {
                 &[&swarm_id],
             );
         })
-    }
-
-    fn executable_name(host: &str) -> &str {
-        if host == CLAUDE_CODE_HOST {
-            "claude"
-        } else {
-            host
-        }
     }
 
     fn open(
@@ -484,34 +466,11 @@ mod unix {
             program: &Path,
             member: &SwarmReservation,
         ) -> Result<tmux::CreatedPane, crate::Error> {
-            let uuid = member
-                .session_id
-                .strip_prefix(&format!("{}.", member.host))
-                .ok_or("A reserved session ID lost its host.")?;
-            let argv = if member.host == CODEX_HOST {
-                vec![program.into(), "--no-daemon".into()]
-            } else {
-                vec![
-                    program.into(),
-                    "--session-id".into(),
-                    uuid.into(),
-                    "--settings".into(),
-                    self.settings.into(),
-                ]
-            };
-            let held = self.tmux.hold_pane(
-                target,
-                self.swarm_id,
-                self.state_dir,
-                self.exe,
-                uuid,
-                PaneSpec {
-                    cwd: self.root.to_owned(),
-                    title: member.name.clone(),
-                    argv,
-                    env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
-                },
-            )?;
+            let (uuid, pane) =
+                hosts::get(&member.host)?.pane(program, member, self.root, self.settings)?;
+            let held =
+                self.tmux
+                    .hold_pane(target, self.swarm_id, self.state_dir, self.exe, uuid, pane)?;
             let pane_id = held.pane.pane_id.clone();
             (|| -> Result<tmux::CreatedPane, crate::Error> {
                 self.tmux.apply_swarm_layout(self.window)?;
@@ -737,11 +696,12 @@ mod unix {
         {
             let reservation = &member.reservation;
             let opened = (|| -> Result<(), crate::Error> {
-                if reservation.host != CLAUDE_CODE_HOST {
+                let host = &hosts::CLAUDE;
+                if reservation.host != host.id {
                     return Err("Choose Claude Code for the new pane.".into());
                 }
-                hooked(state, &root, env)?;
-                let program = tmux::resolve_program("claude", env.tmux.path.as_deref())
+                let program = host
+                    .program(state, &root, &swarm.workspace_id, env)?
                     .ok_or("Claude Code is missing from PATH.")?;
                 launcher.open(&terminal.control_pane, &program, reservation)?;
                 Ok(())
@@ -1039,7 +999,7 @@ mod unix {
 
     /// Inspect the settings Claude reads at the pane cwd (ADR 0010). A linked
     /// worktree inherits the main checkout's local file, but starts its own session.
-    fn hooked(state_dir: &Path, root: &Path, env: &Env) -> Result<(), crate::Error> {
+    pub(super) fn hooked(state_dir: &Path, root: &Path, env: &Env) -> Result<(), crate::Error> {
         let vendor = Vendor::ClaudeCode;
         let home = UserHome::new(env.home.clone())?;
         let root = std::fs::canonicalize(root)?;
