@@ -34,6 +34,7 @@ mod hosts;
 
 // fs
 mod fs;
+mod settings_file;
 
 // git
 pub mod git;

@@ -69,14 +69,14 @@ its old path as a re-export in the compatibility block at the end of
 | | `protocol` | the wire protocol and page budgets |
 | | `regions` | `regions`, `breaks` |
 | | `hosts` | the host catalog and the hook's port types: `vendor`, `tool_names`, the hosts' session namespaces (`SOURCE`), `HOST_DIRS` and the watcher's limits |
-| infrastructure | `fs` | `local`, `file_state`, `input` |
+| infrastructure | `fs` | `local`, `file_state`, `input`, `settings_file` |
 | | `git` | `git`, `sha1`, `observer`, `remote` |
 | | `process` | child processes |
 | | `ipc` | `client`, `autostart` |
 | | `store` | the SQLite event store |
 | | `graph` | the source index: `graph`, `index_file` |
 | | `shell` | shell command parsing and snapshots |
-| | `install` | `install`, install detection (`install::detect`), `user_install`, `guidance`, `service`, `binary_version` |
+| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `guidance`, `service`, `binary_version` |
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
 | | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
@@ -85,6 +85,13 @@ its old path as a re-export in the compatibility block at the end of
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
 | | `cli` | the CLI, `demo`, `skill` |
+
+`user_install::detect` reads user MCP registrations and project hook
+registrations from `install`. The host catalog owns directory overrides and
+the removed-host diagnostic. Both startup paths get the daemon log location
+from `client`. Hook planners read and replace bounded settings files through
+`settings_file`, which owns symlink checks, private temporary files and the
+last content comparison before rename.
 
 `ownership` identifies overwritten lines and assigns credit for overlapping
 shell reformats. It reads writes from `journal` and asks `reformat` to
