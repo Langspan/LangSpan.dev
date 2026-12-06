@@ -870,15 +870,11 @@
             "unstarted_reason": "split_failed"
           }
         ],
-        "notice_sequence": 2,
+        "notice_sequence": 1,
         "pending_notices": [
           [
             2914986054966715450,
             "The agent you asked for did not open: the control pane could not start it."
-          ],
-          [
-            2912100936454857461,
-            "claude-1 left the swarm: its pane closed."
           ]
         ],
         "started": {
