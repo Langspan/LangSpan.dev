@@ -602,7 +602,12 @@ fn get(
             .filter(|s| !s.stopped && s.workspace_id == workspace_id),
         None => live_in(state, workspace_id),
     }
-    .ok_or_else(|| invalid("No swarm is running in this workspace."))?;
+    .ok_or_else(|| match swarm_id {
+        Some(id) => invalid(&format!(
+            "No running or ended swarm named {id} in this workspace."
+        )),
+        None => invalid("No swarm is running in this workspace."),
+    })?;
     Ok(Decision {
         events: Vec::new(),
         outcome: Outcome::Swarm {

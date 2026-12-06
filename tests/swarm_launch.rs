@@ -20,6 +20,8 @@ mod end;
 mod interruption;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
+#[path = "swarm_launch/stop.rs"]
+mod stop;
 mod support;
 #[path = "swarm_launch/watcher.rs"]
 mod watcher;
@@ -29,7 +31,7 @@ mod workspace;
 use langspan::{
     protocol::Request,
     swarm::{self, Env, Launched, LaunchedMember, StartRequest},
-    tmux::{PaneSpec, Tmux, TmuxEnv, TmuxVersion, parse_version, private_socket_name},
+    tmux::{TmuxEnv, TmuxVersion, parse_version, private_socket_name},
 };
 use langspan_core::{
     Command, Outcome, Swarm, SwarmMemberState, SwarmReservation, SwarmStep, WaitKind,
@@ -225,6 +227,8 @@ send() {{
 send session-start "$(cat "{base}/session-start.cmd")"
 while read -r line; do
   case "$line" in
+    orphan) sh -c 'trap "" TERM HUP; sleep 1000 & echo $! > "{base}/child"';;
+    stubborn) trap '' TERM; sh -c 'sleep 1000 & echo $! > "{base}/child"';;
     heartbeat) echo "$$" >> "{base}/heartbeat" ;;
     exit) exit 0 ;;
     permission) send permission "$(cat "{base}/permission.cmd")" ;;
@@ -477,62 +481,29 @@ fn stop_leaves_an_untagged_pane_even_when_a_member_names_it() {
         return;
     }
     let fixture = Fixture::new();
-    let (workspace, swarm_id) = (fixture.workspace(), "s0f0f0f0f");
-    let registered = fixture.call(
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: workspace.clone(),
-            root: fixture.root().to_str().unwrap().into(),
-        },
-    );
-    assert!(
-        !matches!(registered, Outcome::Error { .. }),
-        "{registered:?}"
-    );
-    let members = ["claude-1", "claude-2"]
-        .iter()
-        .enumerate()
-        .map(|(n, name)| SwarmReservation {
-            name: (*name).into(),
+    fixture.install_hooks();
+    let run = fixture.start(&[], &fixture.env()).unwrap();
+    add::joined(&fixture, 1);
+    let tagged = &run.members[0];
+    let swarm_id = &run.swarm_id;
+    let workspace = fixture.workspace();
+    fixture.tmux_text(&["kill-pane", "-t", &run.control_pane]);
+    let request = fixture.call(
+        "reserve-second",
+        Command::SwarmAdd {
+            swarm_id: swarm_id.clone(),
+            by: tagged.session_id.clone().into(),
             host: "claude-code".into(),
-            session_id: format!("claude-code.{n}0000000-0000-4000-8000-000000000000"),
-            lead: n == 0,
-        })
-        .collect();
-    let started = fixture.call(
-        "start",
-        Command::SwarmStart {
-            swarm_id: swarm_id.into(),
-            workspace_id: workspace.clone(),
-            members,
+            session_id: swarm::added_session_id("claude-code", swarm_id, "reserve-second"),
         },
     );
-    assert!(matches!(started, Outcome::Swarm { .. }), "{started:?}");
+    assert!(matches!(request, Outcome::Swarm { .. }), "{request:?}");
 
-    // The swarm's server, with one tagged pane and one the owner opened.
-    let tmux = Tmux::private_with_env(fixture.socket(), fixture.env().tmux);
-    let sleeper = |title: &str| PaneSpec {
-        cwd: fixture.root(),
-        title: title.into(),
-        argv: vec!["sleep".into(), "600".into()],
-        env: Vec::new(),
-    };
-    let control = tmux
-        .open_swarm_window(swarm_id, &fixture.state(), (120, 40), &sleeper("LangSpan"))
-        .unwrap();
-    let tagged = tmux
-        .split_pane(
-            &control.pane_id,
-            swarm_id,
-            &fixture.state(),
-            &sleeper("claude-2"),
-        )
-        .unwrap();
     let owners = fixture.tmux(&[
         "split-window",
         "-d",
         "-t",
-        &control.pane_id,
+        &tagged.pane_id,
         "-P",
         "-F",
         "#{pane_id} #{pane_pid}",
@@ -542,29 +513,24 @@ fn stop_leaves_an_untagged_pane_even_when_a_member_names_it() {
     let owners = String::from_utf8_lossy(&owners.stdout).trim().to_owned();
     let (untagged, untagged_pid) = owners.split_once(' ').unwrap();
 
-    // The forged report: claude-1's pane is the owner's.
-    for (member, pane, pid) in [
-        ("claude-1", untagged, untagged_pid.parse().unwrap()),
-        ("claude-2", tagged.pane_id.as_str(), tagged.pid),
-    ] {
-        let observed = fixture.call(
-            &format!("observe-{member}"),
-            Command::ObserveSwarm {
-                swarm_id: swarm_id.into(),
-                step: SwarmStep::Started {
-                    member: member.into(),
-                    pane_id: pane.into(),
-                    pid,
-                },
+    let pid = untagged_pid.parse().unwrap();
+    let observed = fixture.call(
+        "forged-member",
+        Command::ObserveSwarm {
+            swarm_id: swarm_id.clone(),
+            step: SwarmStep::Started {
+                member: "claude-2".into(),
+                pane_id: untagged.into(),
+                pid,
             },
-        );
-        assert!(matches!(observed, Outcome::Swarm { .. }), "{observed:?}");
-    }
-
+        },
+    );
+    assert!(matches!(observed, Outcome::Swarm { .. }), "{observed:?}");
     let stopped = swarm::stop_with(&fixture.state(), &workspace, &fixture.env()).unwrap();
     assert_eq!(stopped.killed, std::slice::from_ref(&tagged.pane_id));
     assert_eq!(stopped.left, [untagged.to_owned()]);
     assert!(fixture.pane_exists(untagged));
+    assert_eq!(stop::group(pid), Some(pid));
     assert!(!fixture.pane_exists(&tagged.pane_id));
     assert!(fixture.live().is_none());
 }

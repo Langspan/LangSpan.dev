@@ -647,6 +647,35 @@ impl Tmux {
         Ok((self.pane_swarm_tag(pane)?.as_deref() == Some(swarm_id)).then_some(pid))
     }
 
+    pub(crate) fn member_process(&self, pane: &str) -> Result<(bool, Option<u32>), TmuxError> {
+        let row = self.run(
+            "display-message",
+            &[
+                "display-message",
+                "-p",
+                "-t",
+                pane,
+                "#{pane_id} #{pane_dead} #{pane_pid}",
+            ],
+        )?;
+        let mut fields = row.split_whitespace();
+        if fields.next() == Some(pane) {
+            match fields.next() {
+                Some("1") => return Ok((true, None)),
+                Some("0") => {
+                    if let Some(pid) = fields.next().and_then(|v| v.parse().ok()) {
+                        return Ok((false, Some(pid)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Err(TmuxError::InvalidOutput {
+            command: "display-message".into(),
+            output: row,
+        })
+    }
+
     /// Reads the pane-local `@langspan-swarm` option on `pane_id`.
     ///
     /// Never inherits a session or global `@langspan-swarm` value. Returns

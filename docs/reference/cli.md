@@ -69,7 +69,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan swarm attach [SWARM]` | Returns to the running swarm in this checkout. |
 | `langspan swarm end --session LEAD [--summary TEXT] --request-id ID` | Ends the run and keeps the panes open for review. |
 | `langspan swarm add --session SESSION --host claude-code --request-id ID` | Requests another Claude Code pane from the joined lead. The control pane must be open. |
-| `langspan swarm stop` | Stops this workspace's swarm and reports panes left open. |
+| `langspan swarm stop [SWARM]` | Stops the running swarm in this workspace. Give the ID to stop a running or ended swarm. Reports panes left open. |
 | `langspan swarm view [SWARM]` | Opens the terminal interface on Swarm. Give a swarm ID to see its members. |
 | `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
 | `langspan task claim TASK` | Claims an open task or resumes a blocked one. |

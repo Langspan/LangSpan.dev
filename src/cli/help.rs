@@ -41,7 +41,7 @@ Usage: langspan --help
   swarm add --session SESSION --host claude-code --request-id ID
                                  Ask the control pane to open another member as the joined lead
   swarm attach [SWARM]           Return to the recorded swarm in this workspace
-  swarm stop                     Stop this workspace's swarm and close its panes
+  swarm stop [SWARM]             Stop the current swarm or a named run and close its panes
   swarm view [SWARM]             Open the terminal interface on the Swarm section
   task add TITLE --session SESSION --request-id ID
                                  Add an open task to the session's swarm

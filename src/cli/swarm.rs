@@ -5,7 +5,7 @@ use langspan::swarm::{self, StartRequest};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm attach [SWARM], swarm stop or swarm view [SWARM]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm attach [SWARM], swarm stop [SWARM] or swarm view [SWARM]";
 
 pub(super) fn run(
     state: &Path,
@@ -55,9 +55,10 @@ pub(super) fn run(
             }
             show_return(state, &workspace(state)?.workspace_id, id.first().copied())?;
         }
-        ["stop"] => {
+        ["stop", id @ ..] if id.len() <= 1 => {
             no_unused_options(options)?;
-            let stopped = swarm::stop(state, &workspace(state)?.workspace_id)?;
+            let stopped =
+                swarm::stop_selected(state, &workspace(state)?.workspace_id, id.first().copied())?;
             if json {
                 println!("{}", serde_json::to_string(&stopped)?);
             } else {

@@ -895,7 +895,14 @@ fn run(state: &std::path::Path, job: Job) -> Option<(String, Tone)> {
         Job::Stop {
             workspace_id,
             swarm_id,
-        } => match crate::swarm::stop(state, &workspace_id) {
+        } => match crate::swarm::stop_selected(state, &workspace_id, Some(&swarm_id)) {
+            Ok(stopped) if !stopped.left.is_empty() => Some((
+                format!(
+                    "Stopped swarm {swarm_id}. Panes left open: {}",
+                    stopped.left.join(", ")
+                ),
+                Tone::Warn,
+            )),
             Ok(stopped) => Some((
                 format!(
                     "Stopped swarm {swarm_id}; closed {} panes",

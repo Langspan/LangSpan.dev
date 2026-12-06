@@ -1128,6 +1128,11 @@ operation from a trusted writer outside the worker's sandbox.
 
 ## Starting a swarm
 
+| Stop threat | Control |
+| --- | --- |
+| A forged observation or mutable tmux option supplies a signal target | The launcher saves each created pane's leader and process start identity in an owner-only file. Stop requires the same pane and leader in the coordinator's member record. The launcher checks that the leader owns its group before releasing the agent. |
+| A stale group ID names a different process | Before each signal, Stop reads the pane-local tag and current live pane PID from tmux and checks the leader's process start identity and kernel group. If the leader exits during the grace period, escalation requires a retained, tagged dead pane and a surviving process identified in that same group before the first signal. It skips and reports a mismatch. A dead pane receives no signal. |
+
 | Pane watcher threat | Control |
 | --- | --- |
 | A slow or oversized tmux response looks like missing panes | The control pane polls its session every two seconds. It accepts a complete listing within three seconds and 4 KiB before reporting a recorded pane absent. |

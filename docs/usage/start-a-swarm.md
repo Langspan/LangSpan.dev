@@ -179,9 +179,11 @@ control pane. From another terminal in the same checkout, run:
 langspan swarm stop
 ```
 
-Stop checks the `@langspan-swarm` pane tag and ends only panes that belong to
-that swarm. Closing the outer terminal window leaves the private `tmux` server
-running until you stop the swarm.
+To close a specific running or ended run in this checkout, use `langspan swarm stop SWARM` (unreleased).
+Stop sends `SIGTERM` to each verified agent process group, including background children in that group.
+After five seconds it checks each surviving group again and sends `SIGKILL` if the pane still owns the group.
+It then closes the verified panes. Stop reports panes left open when the launch record, current pane process, or tag does not match.
+If an older run has no launch record for a pane, review and close that pane yourself.
 
 ## Related documents
 

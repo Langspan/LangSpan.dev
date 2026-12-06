@@ -1326,3 +1326,34 @@ fn task_release_returns_an_owned_task_to_the_pool() {
     assert_eq!(code, Some(1), "release needs --request-id");
     assert!(stderr.contains("--request-id"), "{stderr}");
 }
+
+#[cfg(unix)]
+#[test]
+fn named_stop_reports_the_unknown_run_in_the_current_workspace() {
+    let t = Transcript::new("stop");
+    support::git_fixed_date(&t.base, &["init", "-q", "-b", "main"]);
+    let root = t.base.canonicalize().unwrap();
+    let id = langspan::hook::user_workspace_id(&root);
+    let (code, _, error) = t.run(&[
+        "workspace",
+        "add",
+        &id,
+        root.to_str().unwrap(),
+        "--request-id",
+        "r-work",
+    ]);
+    assert_eq!(code, Some(0), "{error}");
+    for json in [false, true] {
+        let mut args = vec!["swarm", "stop", "missing"];
+        if json {
+            args.push("--json");
+        }
+        let (code, output, error) = t.run(&args);
+        assert_eq!(code, Some(1));
+        assert!(output.is_empty());
+        assert!(
+            error.contains("No running or ended swarm named missing"),
+            "{error}"
+        );
+    }
+}

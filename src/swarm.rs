@@ -155,10 +155,28 @@ pub(crate) fn review_runs(_state: &Path, _workspace: &str) -> Result<Vec<String>
     Err(NOT_ON_WINDOWS.into())
 }
 
-#[cfg(not(unix))]
-pub fn stop(_state_dir: &Path, _workspace_id: &str) -> Result<Stopped, crate::Error> {
-    Err(NOT_ON_WINDOWS.into())
+pub fn stop(state: &Path, workspace: &str) -> Result<Stopped, crate::Error> {
+    stop_selected(state, workspace, None)
 }
+
+pub fn stop_selected(
+    state: &Path,
+    workspace: &str,
+    id: Option<&str>,
+) -> Result<Stopped, crate::Error> {
+    #[cfg(unix)]
+    {
+        unix::stop_run(state, workspace, id, &Env::current())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state, workspace, id);
+        Err(NOT_ON_WINDOWS.into())
+    }
+}
+
+#[cfg(unix)]
+mod stop;
 
 #[cfg(not(unix))]
 pub fn return_to_swarm(
@@ -375,6 +393,7 @@ mod unix {
         let dir = swarm_dir(state_dir).join(swarm_id);
         crate::fs::local::private_directory(&swarm_dir(state_dir))?;
         crate::fs::local::private_directory(&dir)?;
+        let _panes = super::stop::lock_panes(state_dir, swarm_id)?;
         let settings = dir.join(SETTINGS_FILE);
         let hook = hook_command(exe, state_dir, request.workspace_id, root);
         crate::fs::local::replace_private(&dir, SETTINGS_FILE, &settings_json(&hook))?;
@@ -394,6 +413,7 @@ mod unix {
             },
         )?;
         opened.push(control.pane_id.clone());
+        super::stop::record(state_dir, swarm_id, &control, "control")?;
         let enclosing = matches!(tmux.target(), Target::Enclosing { .. });
         let terminal = tmux.opened(swarm_id, &control)?;
         call(
@@ -510,6 +530,10 @@ mod unix {
         member: &SwarmReservation,
         pane: &tmux::CreatedPane,
     ) -> Result<(), crate::Error> {
+        if !super::stop::leads_group(pane.pid) {
+            return Err("The agent pane does not lead its own process group.".into());
+        }
+        super::stop::record(state_dir, swarm_id, pane, &member.name)?;
         let acknowledgement = call(
             state_dir,
             Command::ObserveSwarm {
@@ -686,6 +710,14 @@ mod unix {
         if tmux.control_pid(terminal, swarm_id)? != Some(std::process::id()) {
             return Ok(());
         }
+        if !swarm
+            .members
+            .iter()
+            .any(|m| m.state == langspan_core::SwarmMemberState::Requested)
+        {
+            return Ok(());
+        }
+        let _panes = super::stop::lock_panes(state, swarm_id)?;
         let root = std::env::current_dir()?;
         let exe = std::env::current_exe()?;
         let settings = swarm_dir(state).join(swarm_id).join(SETTINGS_FILE);
@@ -768,19 +800,24 @@ mod unix {
         }
     }
 
-    /// End the panes of the swarm running in `workspace_id`.
-    pub fn stop(state_dir: &Path, workspace_id: &str) -> Result<Stopped, crate::Error> {
-        stop_with(state_dir, workspace_id, &Env::current())
-    }
-
     /// `stop` with an explicit environment.
     pub fn stop_with(
         state_dir: &Path,
         workspace_id: &str,
         env: &Env,
     ) -> Result<Stopped, crate::Error> {
-        let swarm = current_swarm(state_dir, workspace_id)?;
-        let swarm_id = swarm.swarm_id.clone();
+        stop_run(state_dir, workspace_id, None, env)
+    }
+
+    pub(super) fn stop_run(
+        state_dir: &Path,
+        workspace_id: &str,
+        id: Option<&str>,
+        env: &Env,
+    ) -> Result<Stopped, crate::Error> {
+        let swarm_id = get_swarm(state_dir, workspace_id, id)?.swarm_id;
+        let _panes = super::stop::lock_panes(state_dir, &swarm_id)?;
+        let swarm = get_swarm(state_dir, workspace_id, Some(&swarm_id))?;
         let record: Option<LaunchRecord> = if swarm.terminal.is_some() {
             None
         } else {
@@ -799,28 +836,21 @@ mod unix {
         let mut caller = None;
         match server(state_dir, env, record.as_ref(), &swarm) {
             Ok(tmux) => {
-                let panes = swarm
-                    .members
-                    .iter()
-                    .filter_map(|m| m.pane.as_ref().map(|p| &p.pane_id))
-                    .chain(
-                        swarm
-                            .terminal
-                            .as_ref()
-                            .map(|t| &t.control_pane)
-                            .or_else(|| record.as_ref().map(|r| &r.control_pane)),
-                    );
-                let mut current = None;
-                for pane in panes {
-                    if env.tmux.tmux_pane.as_deref() == Some(pane.as_ref())
+                super::stop::members(state_dir, &tmux, &swarm, &mut stopped)?;
+                if let Some(control) = swarm
+                    .terminal
+                    .as_ref()
+                    .map(|t| &t.control_pane)
+                    .or_else(|| record.as_ref().map(|r| &r.control_pane))
+                {
+                    if env.tmux.tmux_pane.as_deref() == Some(control.as_ref())
                         && env.swarm.as_deref() == Some(swarm_id.as_ref())
                     {
-                        current = Some(pane);
+                        caller = Some((tmux, control));
                     } else {
-                        kill(&tmux, pane, &mut stopped)?;
+                        super::stop::close_control(state_dir, &tmux, control, &mut stopped)?;
                     }
                 }
-                caller = current.map(|pane| (tmux, pane));
             }
             Err(error) if target_gone(&error) => {}
             Err(error) => return Err(error.into()),
@@ -834,7 +864,7 @@ mod unix {
         )?;
         // Killing our own pane can end this process.
         if let Some((tmux, pane)) = caller {
-            kill(&tmux, pane, &mut stopped)?;
+            super::stop::close_control(state_dir, &tmux, pane, &mut stopped)?;
         }
         Ok(stopped)
     }
@@ -907,7 +937,7 @@ mod unix {
     /// Kill `pane` when its own tag names the swarm. A pane already gone is
     /// neither killed nor left; a tmux that does not answer is an error,
     /// so the swarm is not marked stopped while its panes may run.
-    fn kill(tmux: &Tmux, pane: &str, stopped: &mut Stopped) -> Result<(), crate::Error> {
+    pub(super) fn kill(tmux: &Tmux, pane: &str, stopped: &mut Stopped) -> Result<(), crate::Error> {
         match tmux.kill_swarm_pane(pane, &stopped.swarm_id) {
             Ok(true) => stopped.killed.push(pane.to_owned()),
             Ok(false) => stopped.left.push(pane.to_owned()),
@@ -917,11 +947,12 @@ mod unix {
         Ok(())
     }
 
-    fn target_gone(error: &TmuxError) -> bool {
+    pub(super) fn target_gone(error: &TmuxError) -> bool {
         match error {
             // display-message prints an empty pane or session ID for a missing target.
             TmuxError::InvalidOutput { command, output } => {
-                matches!(command.as_str(), "show-options" | "display-message") && output == "\n"
+                matches!(command.as_str(), "show-options" | "display-message")
+                    && output.trim().is_empty()
             }
             TmuxError::CommandFailed { stderr, .. } => {
                 stderr.starts_with("no server running on ")

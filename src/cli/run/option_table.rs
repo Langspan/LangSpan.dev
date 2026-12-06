@@ -21,6 +21,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "swarm add --session s1 --host claude-code --request-id r1",
     "swarm attach",
     "swarm stop",
+    "swarm stop s1",
     "swarm view",
     "task add title --session s1 --request-id r1",
     "task claim t1 --session s1 --request-id r1",
