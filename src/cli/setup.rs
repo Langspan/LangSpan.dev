@@ -6,6 +6,7 @@ pub mod guide;
 mod hermes_guide;
 mod inline;
 use dashboard_offer::{offer_dashboard, offer_live};
+mod pace;
 mod plan;
 
 use super::doctor::doctor;

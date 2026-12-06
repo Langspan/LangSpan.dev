@@ -2,6 +2,7 @@
 use crate::cli::ember::{self, Ink, Light, Mood, Pose};
 use std::env;
 use std::io::{self, IsTerminal, Write};
+use std::time::Duration;
 
 pub(super) fn colors() -> bool {
     io::stdout().is_terminal()
@@ -189,10 +190,11 @@ fn blink_once(out: &mut impl Write, open: Pose, below: usize) -> io::Result<()> 
         blink: true,
         ..open
     };
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    redraw(out, &ember_rows(closed, true), below)?;
-    std::thread::sleep(std::time::Duration::from_millis(140));
-    redraw(out, &ember_rows(open, true), below)
+    for (hold_ms, next_pose) in [(300, closed), (140, open)] {
+        super::pace::hold_frame(Duration::from_millis(hold_ms));
+        redraw(out, &ember_rows(next_pose, true), below)?;
+    }
+    Ok(())
 }
 
 const TAGLINE: &str = "The shipping layer for AI coding agents";

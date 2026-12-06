@@ -6,7 +6,6 @@ sleep	crates/langspan-windows/src/pipe_client.rs	1
 sleep	src/auto_check.rs	3
 sleep	src/autostart.rs	4
 sleep	src/between_steps.rs	2
-sleep	src/cli/setup/brand.rs	2
 sleep	src/dashboard.rs	1
 sleep	src/hook/admit.rs	1
 sleep	src/integrate.rs	1
