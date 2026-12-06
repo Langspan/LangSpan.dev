@@ -201,3 +201,127 @@ mod tests {
         assert_ne!(pid, rustix::process::getpgrp());
     }
 }
+
+#[cfg(unix)]
+use langspan_core::ProcessIdentity;
+#[cfg(unix)]
+use rustix::process::{Pid, Signal};
+
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+pub(crate) struct RecordedGroup(Pid);
+
+#[cfg(unix)]
+impl RecordedGroup {
+    pub(crate) fn from_pid(pid: u32) -> Option<Self> {
+        i32::try_from(pid)
+            .ok()
+            .filter(|id| *id > 1)
+            .and_then(Pid::from_raw)
+            .map(Self)
+    }
+
+    pub(crate) fn has_leader(self) -> bool {
+        rustix::process::getpgid(Some(self.0)) == Ok(self.0)
+    }
+
+    pub(crate) fn exists(self) -> io::Result<bool> {
+        match rustix::process::test_kill_process_group(self.0) {
+            Ok(()) => Ok(true),
+            Err(rustix::io::Errno::SRCH) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn has_member_pid(self, pid: u32) -> bool {
+        Self::from_pid(pid).is_some_and(|Self(pid)| {
+            pid != self.0
+                && rustix::process::getpgid(Some(pid)) == Ok(self.0)
+                && rustix::process::getsid(Some(pid)) == Ok(self.0)
+        })
+    }
+
+    pub(crate) fn contains(self, identity: &ProcessIdentity) -> bool {
+        self.has_member_pid(identity.pid)
+            && super::identify(identity.pid).as_ref().ok() == Some(identity)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn members(self) -> io::Result<Vec<ProcessIdentity>> {
+        Ok(super::macos::own_processes()?
+            .into_values()
+            .filter(|sample| self.has_member_pid(sample.identity.pid))
+            .map(|sample| sample.identity)
+            .collect())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn members(self) -> io::Result<Vec<ProcessIdentity>> {
+        let mut members = Vec::new();
+        for entry in std::fs::read_dir("/proc")? {
+            let name = entry?.file_name();
+            if let Some(pid) = name.to_str().and_then(|name| name.parse().ok())
+                && self.has_member_pid(pid)
+                && let Ok(identity) = super::identify(pid)
+                && self.has_member_pid(pid)
+            {
+                members.push(identity);
+            }
+        }
+        Ok(members)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn members(self) -> io::Result<Vec<ProcessIdentity>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    fn signal(self, signal: Signal) -> io::Result<()> {
+        match rustix::process::kill_process_group(self.0, signal) {
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn terminate(self) -> io::Result<()> {
+        self.signal(Signal::TERM)
+    }
+
+    pub(crate) fn kill(self) -> io::Result<()> {
+        self.signal(Signal::KILL)
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn recorded_group_tracks_only_its_session_members_and_stops_them() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::Stdio;
+    let mut child = Command::new("python3")
+        .args([
+            "-c",
+            "import os; os.setsid(); os.execl('/bin/sh', 'sh', '-c', 'sleep 20 & echo $!; wait')",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let member = super::identify(line.trim().parse().unwrap()).unwrap();
+    let group = RecordedGroup::from_pid(child.id()).unwrap();
+    assert!(group.has_leader() && group.exists().unwrap());
+    assert_eq!(group.members().unwrap(), vec![member.clone()]);
+    assert!(group.contains(&member));
+    let mut stale = member;
+    stale.start_token.push('0');
+    assert!(!group.contains(&stale));
+    assert!(!group.contains(&super::identify(std::process::id()).unwrap()));
+    group.terminate().unwrap();
+    assert_eq!(child.wait().unwrap().signal(), Some(15));
+    group.kill().unwrap();
+    assert!(RecordedGroup::from_pid(0).is_none());
+    assert!(RecordedGroup::from_pid(1).is_none());
+}

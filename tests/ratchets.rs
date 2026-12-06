@@ -160,3 +160,22 @@ fn the_ratchet_checker_passes_its_own_tests() {
     // Python before 3.12 passes a run that found no tests.
     assert!(!report.contains("Ran 0 tests"), "{report}");
 }
+
+#[test]
+fn swarm_uses_the_process_adapter() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut sources = vec![root.join("src/swarm.rs")];
+    test_sources(&root.join("src/swarm"), &mut sources);
+    for path in sources {
+        let source = fs::read_to_string(&path).unwrap();
+        let bypasses: Vec<_> = ["rustix::process", "/bin/ps"]
+            .into_iter()
+            .filter(|pattern| source.contains(pattern))
+            .collect();
+        assert!(
+            bypasses.is_empty(),
+            "{} bypasses src/process with {bypasses:?}",
+            path.strip_prefix(root).unwrap().display()
+        );
+    }
+}
