@@ -819,6 +819,9 @@ class Namespaces(unittest.TestCase):
     def test_hook_install_cannot_open_private_files_directly(self):
         self.assert_repository_edge_rejected("install", "fs")
 
+    def test_mcp_cannot_call_the_cli_doctor(self):
+        self.assert_repository_edge_rejected("mcp", "cli")
+
     def test_hook_calls_a_capability_operation_without_access_to_its_internals(self):
         self.namespaces("namespace\ta\t-", "namespace\tb\t-", "namespace\thook\tapplication",
                         "namespace\townership\tapplication", "role\townership::worktree\tfeature",
