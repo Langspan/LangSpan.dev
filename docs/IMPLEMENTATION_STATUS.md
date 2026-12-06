@@ -34,12 +34,13 @@ exchanged a directed message. The control pane focused a waiting permission
 dialog. Keyboard runs inside and outside tmux returned to the shell after
 Stop. [Recordings, pane output and coordinator events](evidence/swarm-claude-code/README.md).
 
-**Claude Code swarm lifecycle (#1151, slice 3).** On 6 December a native
-lead added three workers, saw the four-live-member refusal and ended the
-run with the remaining panes open. After the first worker's pane closed,
-its SessionEnd recorded one exit. The lead's next prompt received no exit
-notice. The evidence run stopped before product Stop.
-[Commands, hook outputs and remaining acceptance checks](evidence/swarm-detach/README.md#slice-3-native-lifecycle-6-december-2026).
+**Claude Code swarm lifecycle (#1151, slice 3).** On 6 December the native
+lead received one exit notice on its next prompt after a worker's pane closed.
+End left the panes open. Stop closed the swarm panes, and the control viewer
+exited on its own after its pane closed while the owner's tmux server stayed
+alive. Detach and reattach used stand-in agents in real tmux. Core tests cover
+the limits of four live members and 16 lifetime members. The native run also
+recorded the four-live refusal. [Attempt 5 evidence](evidence/swarm-detach/README.md#native-attempt-5-6-december-2026).
 
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, and the whole suite on Linux and macOS, each in six shards, in the
