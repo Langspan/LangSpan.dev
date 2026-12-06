@@ -1,0 +1,97 @@
+Tested commit d7404f183bb19d1cd1cacc1bb4a40fa2fad82d6b
+
+LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run --locked --test swarm_launch --test swarm_control --test swarm_hook --test tmux --test cli_transcript
+info: experimental features enabled: wrapper-scripts
+   Compiling langspan v0.52.0 (~/claude-remote/lsd/feat-1151)
+error[E0425]: cannot find function `added_session_id` in module `swarm`
+   --> tests/swarm_launch.rs:497:32
+    |
+497 |             session_id: swarm::added_session_id("claude-code", swarm_id, "reserve-second"),
+    |                                ^^^^^^^^^^^^^^^^ not found in `swarm`
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `langspan` (test "swarm_launch") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: command `~/.rustup/toolchains/1.100.0-aarch64-apple-darwin/bin/cargo '--color=auto' test --no-run '--message-format=json-render-diagnostics' '--test=swarm_launch' '--test=swarm_control' '--test=swarm_hook' '--test=tmux' '--test=cli_transcript' --locked` exited with code 101
+Exit status 101
+
+LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run --locked -p langspan-core --test swarms --test architecture
+info: experimental features enabled: wrapper-scripts
+   Compiling langspan-core v0.52.0 (~/claude-remote/lsd/feat-1151/crates/langspan-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.52s
+────────────
+ Nextest run ID ec7eeca6-1999-4ad4-b1ac-33703f542682 with nextest profile: default
+    Starting 28 tests across 2 binaries
+        PASS [   0.015s] ( 1/28) langspan-core::architecture a_glob_re_export_resolves_a_directory_module_too
+        PASS [   0.017s] ( 2/28) langspan-core::swarms a_pane_closing_after_session_end_confirms_one_exit_and_one_placed_notice
+        PASS [   0.015s] ( 3/28) langspan-core::swarms add_tests::exits_free_live_slots_but_member_seventeen_hits_the_lifetime_cap
+        PASS [   0.019s] ( 4/28) langspan-core::swarms add_tests::the_last_unopened_request_expiring_ends_the_run_once
+        PASS [   0.018s] ( 5/28) langspan-core::swarms limits_and_reservations_are_checked_before_recording
+        PASS [   0.019s] ( 6/28) langspan-core::swarms disjoint_workspaces_can_run_concurrently_and_stop_independently
+        PASS [   0.020s] ( 7/28) langspan-core::swarms only_the_joined_lead_can_request_a_member
+        PASS [   0.018s] ( 8/28) langspan-core::swarms add_tests::fourth_add_from_a_lead_only_start_would_be_the_fifth_live_member
+        PASS [   0.018s] ( 9/28) langspan-core::swarms a_restart_preserves_the_time_a_started_pane_has_waited_to_join
+        PASS [   0.020s] (10/28) langspan-core::swarms attach_racing_the_launcher_preserves_the_pane_and_the_brief
+        PASS [   0.026s] (11/28) langspan-core::swarms only_the_joined_lead_or_confirmed_owner_can_end
+        PASS [   0.026s] (12/28) langspan-core::swarms add_tests::unopened_request_expires_once_and_rejects_late_start_and_join
+        PASS [   0.029s] (13/28) langspan-core::architecture the_root_names_of_the_core_match_their_golden_list
+        PASS [   0.029s] (14/28) langspan-core::swarms ending_the_registered_session_retires_its_wait_and_pane_membership
+        PASS [   0.028s] (15/28) langspan-core::swarms a_roster_pane_or_report_that_breaks_the_reservation_is_refused
+        PASS [   0.014s] (16/28) langspan-core::swarms rebind::resumed_process_rejoins_with_the_same_session_id
+        PASS [   0.015s] (17/28) langspan-core::swarms rebind::replacement_moves_tasks_once_and_retires_previous_sessions_after_replay
+        PASS [   0.031s] (18/28) langspan-core::swarms add_tests::stopping_after_an_add_clears_the_new_members_wait
+        PASS [   0.023s] (19/28) langspan-core::swarms opened_location_replays_and_server_loss_ends_only_that_run
+        PASS [   0.020s] (20/28) langspan-core::swarms rebind::pane_workspace_and_reserved_identity_must_agree
+        PASS [   0.019s] (21/28) langspan-core::swarms rebind::session_end_allows_replacement_but_a_reported_pane_exit_does_not
+        PASS [   0.020s] (22/28) langspan-core::swarms rebind::requested_member_cannot_rebind_even_with_matching_pane_facts
+        PASS [   0.021s] (23/28) langspan-core::swarms rebind::rebinding_a_worker_withdraws_its_pending_exit_and_transfers_its_claim
+        PASS [   0.026s] (24/28) langspan-core::swarms outstanding_tasks_block_lead_end_and_confirmed_owner_can_end_anyway
+        PASS [   0.023s] (25/28) langspan-core::swarms rebind::invalid_rebound_replay_preserves_the_entire_state
+        PASS [   0.043s] (26/28) langspan-core::swarms dashboard_ranks_waits_and_derives_not_joined_after_twenty_seconds
+        PASS [   0.071s] (27/28) langspan-core::architecture pure_core_dependencies_point_inward_and_import_no_effect_adapters
+        PASS [   0.456s] (28/28) langspan-core::swarms waiting_changes_emit_exactly_once
+────────────
+     Summary [   0.480s] 28 tests run: 28 passed, 0 skipped
+Exit status 0
+
+LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run --locked --test swarm_control --test swarm_hook --test tmux --test cli_transcript
+info: experimental features enabled: wrapper-scripts
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+────────────
+ Nextest run ID e16d3d8f-263c-45c3-a1ce-4504e2e7fee9 with nextest profile: default
+    Starting 32 tests across 4 binaries
+        PASS [   0.012s] ( 1/32) langspan::cli_transcript every_outcome_has_a_transcript_case
+        PASS [   0.015s] ( 2/32) langspan::swarm_hook a_full_swarm_brief_fits_its_room
+        PASS [   0.015s] ( 3/32) langspan::swarm_hook the_brief_for_a_lead_and_a_member_is_fixed_text
+        PASS [   0.015s] ( 4/32) langspan::swarm_hook swarm_tasks_render_labelled_cleaned_and_capped
+        PASS [   0.148s] ( 5/32) langspan::tmux enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
+        PASS [   0.265s] ( 6/32) langspan::tmux bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout
+        PASS [   0.005s] ( 7/32) langspan::tmux install_command_table_matches_os_release_samples
+        PASS [   0.005s] ( 8/32) langspan::tmux missing_tmux_fails_when_tools_are_required
+        PASS [   0.125s] ( 9/32) langspan::tmux four_member_panes_tile_below_120_columns_and_keep_control_above_at_120
+        PASS [   0.005s] (10/32) langspan::tmux missing_tmux_skips_when_tools_are_optional
+        PASS [   0.052s] (11/32) langspan::tmux pane_tag_does_not_inherit_a_global_option
+        PASS [   2.620s] (12/32) langspan::swarm_hook a_joining_member_gets_its_roster_while_another_hook_holds_message_output
+        PASS [   0.010s] (13/32) langspan::tmux program_from_a_relative_search_directory_stays_absolute_for_the_pane
+        PASS [   2.640s] (14/32) langspan::swarm_hook replaced_session_cannot_write_with_a_new_or_replayed_hook_attempt
+        PASS [   0.011s] (15/32) langspan::tmux version_parse_handles_releases_next_openbsd_and_rejects_old_or_malformed
+        PASS [   2.662s] (16/32) langspan::swarm_hook without_the_variable_no_hook_joins_or_reports_a_wait
+        PASS [   2.687s] (17/32) langspan::swarm_hook message_confirmation_precedes_the_waiting_report_that_can_exhaust_the_deadline
+        PASS [   2.695s] (18/32) langspan::cli_transcript task_release_returns_an_owned_task_to_the_pool
+        PASS [   2.737s] (19/32) langspan::swarm_hook a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin
+        PASS [   2.739s] (20/32) langspan::cli_transcript named_stop_reports_the_unknown_run_in_the_current_workspace
+        PASS [   2.743s] (21/32) langspan::swarm_hook a_swarm_pane_joins_at_its_start_and_reports_each_wait
+        PASS [   2.503s] (22/32) langspan::tmux one_argument_pane_runs_the_literal_executable_in_its_working_directory
+        PASS [   2.839s] (23/32) langspan::swarm_hook the_brief_is_the_same_whatever_the_repository_holds
+        PASS [   2.878s] (24/32) langspan::swarm_hook a_refused_swarm_call_leaves_the_reply_unchanged
+        PASS [   3.017s] (25/32) langspan::tmux bounded_call_cuts_off_and_reports_stderr
+        PASS [   3.019s] (26/32) langspan::tmux bounded_call_cuts_off_the_recorded_grandchild
+        PASS [   2.711s] (27/32) langspan::tmux private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_panes
+        PASS [   0.773s] (28/32) langspan::tmux released_pane_execs_literal_arguments_in_its_original_terminal
+        PASS [   3.477s] (29/32) langspan::cli_transcript transcript_of_the_coordination_commands
+        PASS [   3.789s] (30/32) langspan::swarm_control member_and_outside_session_cannot_stop_the_owners_panes
+        PASS [   4.663s] (31/32) langspan::cli_transcript transcript_of_the_remaining_outcomes
+        PASS [   4.960s] (32/32) langspan::swarm_control the_control_pane_names_who_waits_and_moves_focus_to_its_pane
+────────────
+     Summary [   4.961s] 32 tests run: 32 passed, 0 skipped
+Exit status 0

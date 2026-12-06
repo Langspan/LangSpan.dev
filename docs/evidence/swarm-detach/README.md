@@ -197,3 +197,37 @@ with “no server running.” No native retry ran.
 
 The earlier detach and reattach exercise used **STAND-IN** agents in real
 tmux. The core swarm suite checks the lifetime limit by refusing member 17.
+
+## Native attempt 4, 6 December 2026
+
+The recorder at `d7404f18` ran once and exited 0. Claude Code 2.1.337
+ran the lead and all three workers in tmux 3.8 on Darwin arm64. The
+recorder observed the control view exit 241 ms after Stop returned,
+before fixture cleanup issued its first kill.
+
+| Step | UTC | Host | Observation | Coordinator event IDs |
+| --- | --- | --- | --- | --- |
+| Add and join | 15:00:10.697–15:00:27.507 | Native | Lead %1 added three workers in %2, %3 and %4 in window @0. Each ran its SessionStart hook. | Request/start/join 21/23/27, 35/36/41, 49/50/54 |
+| Four live | 15:00:27.515–15:00:33.569 | Native | The fourth add failed. The lead saw `invalid_swarm` and the instruction to wait for a member to exit. | No accepted add |
+| Close and next prompt | 15:00:33.649–15:00:34.633 | Native | The recorder closed %2. The next submitted lead prompt received “claude-2 left the swarm: its session ended.” once. | Exit 74, pane closure 83 |
+| End | 15:00:34.175–15:00:36.600 | Native | The listings before and after End had the same four live panes and PIDs. | End 85 |
+| Stop | 15:00:36.646–15:00:37.364 | Native | Stop closed four panes. The first ps had no process in member groups 26376, 28562, 29687 or 30467. Sentinel 26159 survived. tmux reported no server running. | Exits 89, 92, 95. Stop 96 |
+| Control exit | 15:00:37.575 | Native | PID/PGID 26342 survived the first ps and exited by itself within the five-second limit. | Process observation |
+| Detach and reattach | 5 Dec, earlier exercise | Stand-in agents in real tmux | The original PIDs, panes and claim survived detach. The owner's settings matched across reattach. | [Terminal evidence](terminal.txt) |
+| Lifetime cap | 6 Dec, focused suite | Deterministic core test | Member 17 was refused after earlier exits freed live slots. | [Test output](q8-run4-focused.txt) |
+
+The [terminal journal](q8-run4-terminal.jsonl) retains both ps samples,
+pane captures and coordinator events. The [hook journal](q8-run4-hooks.jsonl)
+identifies the submitted End prompt by digest. Prompt hooks for adds 2
+and 3 reported `request_id_conflict`. Two SubagentStop hooks reported
+`no_session`. Each hook exited 0. The [driver log](q8-run4-driver.txt)
+records the daemon warning about an unrecognized Codex configuration block.
+Both the post-Stop pane probe and the later cleanup kill-server exited 1
+because the private server was already gone.
+
+The requested five-suite nextest invocation exited 101 before running
+tests. At tests/swarm_launch.rs line 497, the compiler could not find
+`swarm::added_session_id` (E0425). The other four binaries passed 32
+tests in a separate invocation. The core swarm and architecture suites
+passed all 28 tests. Both completed invocations had zero skips.
+[Focused commands and results](q8-run4-focused.txt)
