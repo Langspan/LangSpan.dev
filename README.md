@@ -25,7 +25,13 @@ LangSpan gives developers a terminal user interface (TUI) to run coding agents t
 
 ## Quickstart
 
-You need macOS or Linux, Git, and an installed agent. From the Git checkout where your agents will work, install LangSpan and open it:
+You need macOS or Linux, Git, and an installed agent. From the Git checkout where your agents will work, run the installer. It opens setup in an interactive terminal.
+
+```shell
+curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
+```
+
+You can also install and open LangSpan with Homebrew:
 
 ```shell
 brew install langspan/tap/langspan && langspan
@@ -102,7 +108,9 @@ One shared checkout, LangSpan's default, shows no such gain yet, because there e
 
 <!-- end generated -->
 
-## Coordinate changes through landing
+<a id="coordinate-changes-through-landing"></a>
+
+## How it works
 
 - **Checks on the combined code.** `langspan land` tests the actual integration tree using your repository's gate. It pushes only after the check passes; a red branch blocks ordinary landings.
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
