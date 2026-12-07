@@ -57,9 +57,7 @@ below. `src/lib.rs` keeps one block per namespace, and
 [`scripts/ratchets/namespaces.tsv`](../scripts/ratchets/namespaces.tsv) gives
 each of today's modules its layer. An edge that breaks these rules is recorded
 debt in that module's ratchet baseline
-([ratchets](development-process.md#ratchets)). A module that has moved keeps
-its old path as a re-export in the compatibility block at the end of
-`src/lib.rs` until its importers are repointed.
+([ratchets](development-process.md#ratchets)). Move callers to each new home. Keep a forwarding path only for a named contract or a frozen caller, with its removal condition. [Module decisions and handoffs](plans/1297-module-map.md#decisions-of-6-december-2026)
 
 | Layer | Namespace | Holds |
 | --- | --- | --- |
@@ -70,17 +68,22 @@ its old path as a re-export in the compatibility block at the end of
 | | `regions` | `regions`, `breaks` |
 | | `hosts` | the host catalog and the hook's port types: `vendor`, `tool_names`, the hosts' session namespaces (`SOURCE`), `HOST_DIRS` and the watcher's limits |
 | infrastructure | `fs` | `local`, `file_state`, `input`, `settings_file` |
-| | `git` | `git`, `sha1`, `observer`, `remote` |
+| | `git` | `git`, `github`, `sha1`, `observer`, `remote` |
 | | `process` | child processes |
 | | `ipc` | `client`, `autostart` |
 | | `store` | the SQLite event store |
 | | `graph` | the source index: `graph`, `index_file` |
 | | `shell` | shell command parsing and snapshots |
-| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `guidance`, `service`, `binary_version` |
+| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
 | | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
-| | `person` | `today`, `count`, `report`, `status_line`, `notify`, `dashboard` |
+| | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` and the usage table |
+| | `dispatch` | issue selection, worker launch and publication |
+| | `work_mix` | issue-area cache and repository work-mix policy |
+| | `hook_workspace` | installed workspace resolution and its deadline |
+| | `usage` | transcript reading and per-turn offsets |
+| | `dashboard` | the HTTP server and embedded browser assets |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `gemini_removed`, `hermes`, `between_steps`, `spool`, `wait` |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
@@ -177,11 +180,7 @@ retained measurement. Every file has a consumer.
 
 #### Product source
 
-The namespace blocks in `src/lib.rs` determine the homes below. Defer
-`landing.rs`, its children and `integrate.rs` and its children while delivery
-qualifies. Defer the dashboard and its 14 web assets until the retirement
-decision identifies which surfaces the TUI replaces. The parallel protocol,
-report and hook work in #1294 also keeps those moves out of the time slice.
+The table records the original paths at `46bbe84b` and their intended homes. The December decisions update the dispatch, workspace-resolution, transcript and work-mix destinations. Delivery moves at the amended Q1 handoff. The dashboard and its 14 web assets await the retirement decision. [Module decisions and handoffs](plans/1297-module-map.md#decisions-of-6-december-2026)
 
 | Current path | Home | Class | One consumer |
 | --- | --- | --- | --- |
@@ -216,7 +215,7 @@ report and hook work in #1294 also keeps those moves out of the time slice.
 | `src/definitions.rs` | `src/checks/definitions.rs` | implementation | `src/landing.rs:706` |
 | `src/demo.rs` | `src/cli/demo.rs` | implementation | `src/cli/mod.rs:27` |
 | `src/diagnostics.rs` | `src/person/diagnostics.rs` | implementation | `src/mcp/doctor.rs:20` |
-| `src/dispatch.rs` | `src/person/dispatch.rs` | implementation | `src/cli/run.rs:216` |
+| `src/dispatch.rs` | Keep | implementation | `src/cli/run.rs:216` |
 | `src/formatter.rs` | `src/ownership/formatter.rs` | implementation | `src/skill.rs:44` |
 | `src/fs.rs` | Keep | implementation | `src/swarm.rs:98` |
 | `src/git.rs` | Keep | implementation | `src/integrate.rs:18` |
@@ -225,13 +224,13 @@ report and hook work in #1294 also keeps those moves out of the time slice.
 | `src/guidance.md` | `src/install/guidance.md` | asset | `src/guidance.rs:14` |
 | `src/guidance.rs` | `src/install/guidance.rs` | implementation | `src/cli/setup.rs:331` |
 | `src/hook.rs` | Keep | implementation | `src/refactor.rs:36` |
-| `src/hook_workspace.rs` | `src/hook/hook_workspace.rs` | implementation | `src/between_steps.rs:27` |
+| `src/hook_workspace.rs` | Keep | implementation | `src/between_steps.rs:27` |
 | `src/hosts.rs` | Keep | implementation | `src/autostart.rs:95` |
 | `src/ids.rs` | Keep | implementation | `src/hook.rs:51` |
 | `src/index_file.rs` | Moved to [`src/graph/index_file.rs`](../src/graph/index_file.rs) | implementation | `src/tokens.rs:18` |
 | `src/install.rs` | Keep | implementation | `src/task_skills.rs:12` |
 | `src/integrate.rs` | `src/checks/integrate.rs` | implementation | `src/rewrite.rs:11` |
-| `src/issue_areas.rs` | `src/ownership/issue_areas.rs` | implementation | `src/dispatch.rs:722` |
+| `src/issue_areas.rs` | `src/work_mix/issue_areas.rs` | implementation | `src/dispatch.rs:722` |
 | `src/journal.rs` | `src/ownership/journal.rs` | implementation | `src/lines.rs:101` |
 | `src/landing.rs` | `src/checks/landing.rs` | implementation | `src/dispatch.rs:522` |
 | `src/lib.rs` | Keep | entry | `src/main.rs:32` |
@@ -266,7 +265,7 @@ report and hook work in #1294 also keeps those moves out of the time slice.
 | `src/tmux.rs` | Keep | implementation | `src/main.rs:32` |
 | `src/today.rs` | `src/person/today.rs` | implementation | `src/tokens.rs:20` |
 | `src/tokens.rs` | `src/person/tokens.rs` | implementation | `src/value/mod.rs:27` |
-| `src/usage.rs` | `src/person/usage.rs` | implementation | `src/tokens.rs:19` |
+| `src/usage.rs` | Keep | implementation | `src/tokens.rs:19` |
 | `src/user_install.rs` | `src/install/user_install.rs` | implementation | `src/service.rs:11` |
 | `src/wait.rs` | `src/hook/wait.rs` | implementation | `src/hook/admit.rs:73` |
 | `src/zone.rs` | `src/time/zone.rs` | implementation | `src/tokens.rs:20` |

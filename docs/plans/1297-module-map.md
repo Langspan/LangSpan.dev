@@ -28,7 +28,7 @@ The owner delegated the technical choices, approved seven destinations subject t
 | --- | --- | --- |
 | Dispatch | Keep `dispatch` as the application that starts workers, admits queue work and publishes results. | The CLI requests dispatch through this entry. |
 | Issue areas | Put the bounded issue-area cache and work-mix policy in `work_mix::{issue_areas,policy}`. | Value writes the cache, the hook reads it and dispatch reads policy. Report formatting stays with Value. |
-| Value | Put the report and queue projection in `person::value`. | The TUI and HTTP must return the same figures. Migrate the landing and Live imports when their callers are released. |
+| Value | Put the report and queue projection in `person::value`. | The TUI and HTTP read the same report. The private landing imports retire at Q1. |
 | GitHub operations | Extract executable lookup, bounded command execution and repository identification to `git::github`. | Value owns its opt-in setting, credentials-free reporting, refresh cache, pagination and errors presented by the report. Move dispatch to the adapter. Remove any private forwarding used by frozen promotion callers as part of their Q1 migration. |
 | Connection evidence | Put `setup_connection` under `install`. | Setup starts an attempt. Only a new hook session and matching MCP receipt complete it. |
 | Workspace resolution | Keep `hook_workspace` and its deadline as the resolver for host adapters, the watcher and swarm preflight. | Hook session entry stays in `hook::workspace`. |
@@ -39,6 +39,16 @@ The owner delegated the technical choices, approved seven destinations subject t
 | Automatic checks | Put the worker, timing and build-error parser in `checks::auto_check`. | The daemon starts the worker and the CLI calls its command validator. |
 | Between-step watcher | Put the watcher and children in `hook::between_steps`. | Preserve CLI mode, wake code, watch result, lifetime tests and the distinct turn-marker dependency node. |
 | Installed task skills | Give the registry, embeds and size tests to `cli::task_skills`. | Keep shipped bytes and installed paths. Move with the trusted size check when its hard-coded source path can change. |
+
+The watcher move needs the checker to distinguish `hook::between_steps::watch_turn` from its parent. Its role parser accepts exactly two components. The installed registry needs the trusted size check to read `src/cli/task_skills.rs` and resolve its embeds from there. Schedule both with the relevant checker changes. [Dependency checker](../../scripts/ratchets.py) · [Installed skill size check](../../scripts/skill-size.py)
+
+### What moved in this branch
+
+Six commits relocate setup receipts, the reusable GitHub operations, automatic checks, work mix, Value and the core operations. Dispatch, workspace resolution and the transcript reader already occupy their adopted homes. The public core names and replay vectors still have their original independent tests. The 24 functions moved into `messages/reach.rs`, `sessions/activity.rs` and `notices/delivery.rs` have the same bodies.
+
+Two private imports still serve delivery. Remove the root `value` import after `landing/deferred.rs` uses `person::value::{Queue, RanLanding}` and both GitHub callers migrate. Remove the three forwarded GitHub operations from `person::value::gh` after `landing/full_result.rs` and `landing/promote.rs` use `git::github`. The TUI and HTTP report callers already use the new home.
+
+Four delegated moves remain. The watcher and installed registry need the checker changes above. The IPC client and user-install moves each need one fixture path updated in `scripts/ratchets/test_ratchets.py`. The existing tests plant `client → fs::settings_file` and `install → user_install`. Move those same prohibitions to `ipc::client → fs::settings_file` and `install → install::user_install` with their implementations. A rehearsal that kept the old fixture names failed both tests.
 
 ### Frozen destinations
 
@@ -54,21 +64,23 @@ Each row waits for the coordinator's Q1 handoff described below. Where a separat
 | Test output | `checks::test_output` | Migrate the integration byte cap, CLI and automatic-check parser together. |
 | Terminal dashboard data | `person::terminal`, `person::steps` | Also wait for the #1152 Live/swarm caller freeze to lift. Keep snapshot, lane and activity behavior through any web retirement. |
 
+The #1152 host implementation, Live children, swarm hook and pure-core swarm children stay with their feature owner. Process cleanup stays in the process adapter. Workflow and delivery-policy scripts stay at their qualified paths.
+
 ### Q1 handoff evidence
 
 1. **Campaign reconciliation is complete.** Preserve the stopped campaign's unresolved effects, interventions and budget (41 of 50 runs spent). On a new baseline, attach the same reconciliation and identify the candidate it accompanies. This requires no new hosted run.
 2. **Local recovery is complete on `e552257b`.** The lead recorded 87 first-attempt passes including the composed and lost-reply cases. On `35f05915`, run the relevant recovery cases and the ordinary accepted landing → snapshot → PR → enqueue → terminal follower case. Retain receipts showing automatic follow-up, one effect per obligation, original deadlines and no lost obligations.
-3. **Only the configured macOS full pass is missing on `e552257b`.** The #1305 break-alert case passed only on retry. The lead's `drill/proof-35f05915/` run can supply receipt 3 **for `35f05915`** if `scripts/verify-promotion.sh` passes there with the required tools and zero retry-only passes. A started run is pending evidence.
+3. **Only the configured macOS full pass is missing on `e552257b`.** The #1305 break-alert case passed only on retry. The lead ran the configured verifier with the required tools on `35f05915`. It exited 100 at 03:50 UTC on 7 December. The hook-capacity retry, documentation tool count and remote ref-lock cases failed all three attempts (shards 2, 3 and 5 in `drill/proof-35f05915/`). This run cannot supply receipt 3. A clean configured pass on that exact commit could serve with receipts 1 and 2 for that commit. If repairs produce another tree, bind all three receipts to its SHA.
 
-During each trial pin the candidate, follower and supervisor binaries, restart paths and trusted policy. The coordinator hands Q1 over automatically with all three receipts bound to one repaired baseline. Hosted qualification and the five genuine eligible production heads remain separate. After Q1, verify the migrated delivery version before E1 removes the remaining allowances. E1 closes the bounded migration and #1161. The other #1159 objectives remain separate. [Handoff amendment](https://github.com/Langspan/LangSpan.dev/issues/1159#issuecomment-7457535741)
+During each trial pin the candidate, follower and supervisor binaries, restart paths and trusted policy. The coordinator hands Q1 over automatically with all three receipts bound to one repaired baseline. Hosted qualification and the five genuine eligible production heads remain separate. Q1 moves four process sites and five sleep sites and removes the two integration/rewrite debt edges. Keep the recovery cases through those moves. Verify the migrated delivery version before E1 removes the remaining allowances. E1 closes the bounded migration and #1161. The other #1159 objectives remain separate. [Handoff amendment](https://github.com/Langspan/LangSpan.dev/issues/1159#issuecomment-7457535741)
 
 ### Customer decision
 
 Retain the supported dashboard routes and fourteen embedded assets pending the owner's browser, phone and benchmark Replay decision. The table identifies the TUI replacements, the shared readers and the cost of each remaining operation. [Dashboard retirement](dashboard-retirement.md)
 
-## Find an adapter or binary module
+## Adapter and binary inventory at the original baseline
 
-Paths in this table are relative to `src/`. Combine the directory with each filename. Open the capability's `.rs` file or its `mod.rs` for its entry. For example, a native hook starts in `hook`, asks the core to decide through the client and daemon, and receives the reply after the store commits the events and receipt. A person reading the result starts in `cli/render.rs`. [Module layers and dependency direction](../architecture.md#module-map)
+Paths in this historical table are relative to `src/`. The decisions and branch summary above give each new home. Combine the directory with each filename. Open the capability's `.rs` file or its `mod.rs` for its entry. For example, a native hook starts in `hook`, asks the core to decide through the client and daemon, and receives the reply after the store commits the events and receipt. A person reading the result starts in `cli/render.rs`. [Module layers and dependency direction](../architecture.md#module-map)
 
 Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some binary command modules live under `cli/` through path declarations in `main.rs`. The remaining Rust files implement those entries, the library operations or their tests. For completeness, the inventory uses `git ls-files src crates/langspan-core/src`. The indexed `langspan graph map map1297 --depth 2` reported a truncated area list and partial coverage. Every path below comes from the tracked tree.
 
@@ -191,7 +203,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `value` | `gh.rs` | GitHub access | Decision · GitHub operations |
 | `value` | `policy.rs` | Work-mix policy | Decision · Issue areas |
 
-## Find a pure-core module
+## Pure-core inventory at the original baseline
 
 Paths in this table are relative to `crates/langspan-core/src/`. Callers use the names exported by `lib.rs`. A command enters through `decide` and an event changes state through `apply`. A shared name such as `dashboard`, `remote` or `swarm` has a different responsibility in core. It describes state, decides or projects a result. The corresponding adapter owns effects. [Pure-core contract](../adr/0001-local-coordination.md#decision) · [Root-name and import checks](../../crates/langspan-core/tests/architecture.rs)
 
@@ -234,4 +246,4 @@ All 19 non-Rust files under the two roots have build-time or runtime consumers. 
 
 The compatibility block in `src/lib.rs` exposes three old public paths. Keep `recent` and `since` for `cli/request.rs`. The binary cannot name their private `briefing` parent. Keep `commit` for `cli/local.rs` and `landing/gate.rs` until those callers use `ownership::commit` and the public path can retire. Choose a narrow public briefing entry before retiring either recap alias.
 
-The private imports have named users, too. The hook reads through `file_state` and `input`. The issue-area cache writes through `local`. MCP reads `tool_names`, installation imports `vendor`, automatic checks use `registration` and Git observation uses `sha256`. Remove each private alias after its last caller imports from `fs`, `hosts` or `ids` directly. The separate `setup_connection` import serves the guide, hook and MCP until the connection-evidence decision lands.
+The private imports have named users, too. The hook reads through `file_state` and `input`. The issue-area cache writes through `local`. MCP reads `tool_names`, installation imports `vendor`, automatic checks use `registration` and Git observation uses `sha256`. Remove each private alias after its last caller imports from `fs`, `hosts` or `ids` directly. Setup, the hook and MCP now call `install::setup_connection` directly.

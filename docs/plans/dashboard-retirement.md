@@ -1,6 +1,6 @@
 # Retiring the web dashboard
 
-Use the TUI for local monitoring. Retire the duplicate Live and Value pages once the owner accepts the loss of browser access. Keep the data readers, authenticated HTTP APIs, phone access and benchmark comparison until their consumers have a replacement or the owner explicitly retires the operation. The users below are the audiences in the usage guide. Their numbers are unknown. [Dashboard guide](../usage/the-live-dashboard.md)
+Use the TUI for local monitoring. Retire the duplicate Live and Value pages once the owner accepts the loss of browser access. Keep the data readers, authenticated HTTP APIs, phone access and benchmark comparison until their consumers have a replacement or the owner explicitly retires the operation. The users below are the audiences in the usage guide. Their numbers are unknown. [Terminal replacement decision](../adr/0040-one-command-setup.md) · [Dashboard guide](../usage/the-live-dashboard.md)
 
 | Operation and user | Replacement or gap | Cost of keeping it | Recommendation |
 | --- | --- | --- | --- |
