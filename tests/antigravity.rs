@@ -4,6 +4,8 @@
 //! `fixtures/antigravity-constructed`: built from Antigravity's documentation,
 //! not captured from an Antigravity run (see their README).
 
+#[path = "antigravity/shell_wait.rs"]
+mod shell_wait;
 mod support;
 use support::git;
 
