@@ -119,7 +119,7 @@ session's work.
 | [The Value view](concepts/value-view.md) | What the dashboard shows about delivered work, and its sources |
 | [Limits and what isn't verified](concepts/limits.md) | What coordination covers, and what the evidence does and doesn't show |
 | [Security model](security/threat-model.md) | Trust boundaries and threats |
-| [Architecture and decisions](architecture.md) | Components, protocol versions and decisions by milestone |
+| [Architecture](architecture.md) | Components, protocol versions and the module map |
 
 ## Evidence and decisions
 

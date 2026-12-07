@@ -9,7 +9,7 @@ The owner settled the engineering destinations on 6 December 2026. The dashboard
 | Reviewed | 91 | 13 delegated choices, seven frozen destinations and one customer decision. |
 | Total | 465 | 390 adapter and binary files, 75 pure-core files. |
 
-The baseline is trunk `151484f3`. Trunk still had the same source paths at `614553ef`. The inventory shows the paths after the two moves. Count one tracked `.rs` file per placement, including crate roots and test modules. Inline modules belong to their enclosing file. The 19 assets have a separate inventory. The earlier path map records the 85 top-level files at `46bbe84b`. This baseline has 41, including `skill.md`. [Original path map and script consumers](../architecture.md#path-map) · [Issue 1297](https://github.com/Langspan/LangSpan.dev/issues/1297)
+The baseline is trunk `151484f3`. Trunk still had the same source paths at `614553ef`. The inventory shows the paths after the two moves. Count one tracked `.rs` file per placement, including crate roots and test modules. Inline modules belong to their enclosing file. The 19 assets have a separate inventory. The earlier path map records the 85 top-level files at `46bbe84b`. This baseline has 41, including `skill.md`. [Original path map and script consumers](https://github.com/Langspan/LangSpan.dev/blob/ec8efe244246926a98da42ac850889fc5759a5db/docs/architecture.md#path-map) · [Issue 1297](https://github.com/Langspan/LangSpan.dev/issues/1297)
 
 ## Unambiguous move plan
 
