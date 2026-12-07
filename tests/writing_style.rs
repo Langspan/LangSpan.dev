@@ -44,9 +44,9 @@ const TERMS: &[(&str, &str, usize)] = &[
     ("favour", "favor (American English)", 0),
     ("honour", "honor (American English)", 0),
     ("analyse", "analyze (American English)", 3),
-    ("licence", "license (American English)", 5),
-    ("cancelled", "canceled (American English)", 3),
-    ("labelled", "labeled (American English)", 13),
+    ("licence", "license (American English)", 1),
+    ("cancelled", "canceled (American English)", 2),
+    ("labelled", "labeled (American English)", 11),
     ("modelled", "modeled (American English)", 0),
     ("artefact", "artifact (American English)", 0),
 ];
