@@ -29,7 +29,7 @@ crossterm = { version = "=0.29.0", features = ["use-dev-tty"] }
 langspan-core = { path = "crates/langspan-core" }
 langspan-graph = { path = "crates/langspan-graph" }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 sha2 = { version = "=0.11.1", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 rmcp = { version = "=3.11.0", default-features = false, features = ["server", "macros", "transport-io"] }
