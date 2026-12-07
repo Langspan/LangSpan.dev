@@ -4,7 +4,7 @@ On 6 December 2026, agy (Antigravity CLI) 1.5.25 registered at its first prompt 
 
 ## Machine and settings
 
-The capture ran on a Mac with macOS 26.7.3 (arm64). The owner’s account was signed in. `host.txt` records the Homebrew cask build `antigravity-cli 1.5.25,4542227695927296`. At startup, agy showed its default agent mode as “Auto” (“edits & safe commands auto-approved”). The operator left agy’s settings unchanged.
+The capture ran on a MacBook Pro with macOS 26.7.3 (arm64). The owner’s account was signed in. `host.txt` records the Homebrew cask build `antigravity-cli 1.5.25,4542227695927296`. At startup, agy showed its default agent mode as “Auto” (“edits & safe commands auto-approved”). The operator left agy’s settings unchanged.
 
 ## Method
 
