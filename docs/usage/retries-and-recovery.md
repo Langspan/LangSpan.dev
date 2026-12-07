@@ -183,6 +183,7 @@ upgrade the client to read them all.
 | 0.51.0 | 108 | none |
 | 0.52.0 | 111 | adds `swarm_ended`, `swarm_member_rebound`, `swarm_opened` |
 | 0.53.0 | 113 | adds `swarm_member_requested`, `swarm_member_unstarted` |
+| 0.53.1 | 113 | none |
 
 <!-- end generated -->
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.53.1](https://github.com/Langspan/LangSpan.dev/compare/v0.53.0...v0.53.1) (2026-12-07)
+
+
+### Bug fixes
+
+* **ci:** pin and verify the release generator checkout ([9be3875](https://github.com/Langspan/LangSpan.dev/commit/9be3875472dff57a3de8a957e66d26cdbbdc71ab))
+* **deps:** take serde_json 1.0.157 for RUSTSEC-2026-0649 ([e225007](https://github.com/Langspan/LangSpan.dev/commit/e225007a12ede314288d4fe39986ce67e9f316c8)), Fixes [#1346](https://github.com/Langspan/LangSpan.dev/issues/1346)
+* **release:** leave bare commit body references alone ([c7dc5f7](https://github.com/Langspan/LangSpan.dev/commit/c7dc5f723f468ba08504ce5d862171260fefbdb2))
+* **release:** preserve issue directives in release pull requests ([41b1f0e](https://github.com/Langspan/LangSpan.dev/commit/41b1f0e1ab059575493cebe02737159ff0c12e29)), Fixes [#1328](https://github.com/Langspan/LangSpan.dev/issues/1328)
+
 ## [0.53.0](https://github.com/Langspan/LangSpan.dev/compare/v0.52.0...v0.53.0) (2026-12-06)
 
 
