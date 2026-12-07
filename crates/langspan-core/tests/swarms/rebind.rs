@@ -41,6 +41,123 @@ fn agy_attach() -> Value {
         "session_id":AGY_SESSION,"join_event":"SessionStart"})
 }
 
+/// The same attach from the first model call of a prompt: agy 1.5.25 can
+/// start a swarm pane's conversation without a `SessionStart` (issue #1347).
+fn agy_invocation() -> Value {
+    let mut command = agy_attach();
+    command["join_event"] = "PreInvocation".into();
+    command
+}
+
+#[test]
+fn agy_first_invocation_binds_and_records_its_own_event() {
+    let mut r = agy_roster();
+    let mut replay = r.state.clone();
+    r.log.clear();
+    let out = r.ok(agy_invocation(), 3, 2);
+    let member = out.pointer("/swarm/members/1").unwrap();
+    assert_eq!(member.get("session_id").unwrap(), AGY_SESSION);
+    assert_eq!(member.get("state").unwrap(), "joined");
+    let observed: Vec<_> = r
+        .log
+        .iter()
+        .map(|event| serde_json::to_value(event).unwrap())
+        .filter(|event| event["type"] == "swarm_join_observed")
+        .collect();
+    assert_eq!(observed.len(), 1, "{observed:?}");
+    assert_eq!(observed[0]["host_event"], "PreInvocation");
+    for event in &r.log {
+        apply(&mut replay, event).unwrap();
+    }
+    assert_eq!(replay, r.state);
+}
+
+#[test]
+fn agy_later_invocation_of_the_bound_conversation_changes_nothing() {
+    let mut r = agy_roster();
+    r.ok(agy_invocation(), 3, 2);
+    let before = r.state.clone();
+    // A repeated delivery, or the conversation's next prompt, finds the
+    // member joined: it neither rebinds nor delivers the brief again.
+    r.refuse(agy_invocation());
+    assert_eq!(before, r.state);
+    // A start hook of the bound conversation still rejoins as before.
+    r.ok(agy_attach(), 4, 0);
+    assert_eq!(before, r.state);
+}
+
+#[test]
+fn agy_later_conversation_never_binds_by_invocation() {
+    let mut r = agy_roster();
+    r.ok(agy_invocation(), 3, 2);
+    r.ok(
+        json!({"op":"session_register","workspace_id":"w","session_id":"antigravity.later"}),
+        4,
+        1,
+    );
+    let before = r.state.clone();
+    let mut later = agy_invocation();
+    later["session_id"] = "antigravity.later".into();
+    r.refuse(later);
+    assert_eq!(before, r.state);
+}
+
+#[test]
+fn agy_invocation_of_another_member_or_pane_does_not_bind() {
+    let mut r = agy_roster();
+    let before = r.state.clone();
+    // Refused for the member and pane, not merely for the hook's name.
+    let refuse = |r: &mut Run, command: Value| {
+        let refusal = r.refuse(command);
+        let message = refusal["message"].as_str().unwrap();
+        assert!(
+            !message.starts_with("Joining agy requires its first"),
+            "{message}"
+        );
+    };
+    for (key, value) in [
+        ("swarm_id", "other"),
+        ("member", "claude-1"),
+        ("member", "agy-3"),
+        ("pane_id", "%3"),
+    ] {
+        let mut command = agy_invocation();
+        command[key] = value.into();
+        refuse(&mut r, command);
+        assert_eq!(before, r.state);
+    }
+    for key in ["member", "pane_id"] {
+        let mut command = agy_invocation();
+        command.as_object_mut().unwrap().remove(key);
+        refuse(&mut r, command);
+        assert_eq!(before, r.state);
+    }
+}
+
+#[test]
+fn agy_other_hooks_do_not_bind() {
+    let mut r = agy_roster();
+    let before = r.state.clone();
+    for event in [
+        "PreToolUse",
+        "PostToolUse",
+        "PostInvocation",
+        "Stop",
+        "UserPromptSubmit",
+        "",
+    ] {
+        let mut command = agy_attach();
+        command["join_event"] = event.into();
+        let refusal = r.refuse(command);
+        assert_eq!(
+            refusal["message"],
+            "Joining agy requires its first SessionStart or PreInvocation hook.",
+            "{event}"
+        );
+        assert_eq!(before, r.state, "{event}");
+    }
+}
+
 #[test]
 fn agy_unique_bind_records_the_conversation_and_replays() {
     let mut r = agy_roster();

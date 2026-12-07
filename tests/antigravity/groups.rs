@@ -9,7 +9,7 @@ fn call(state: &Path, key: &str, op: Value) -> Outcome {
     result
 }
 
-fn reserve(state: &Path, root: &Path) {
+pub(super) fn reserve(state: &Path, root: &Path) {
     call(
         state,
         "workspace",
@@ -29,7 +29,7 @@ fn reserve(state: &Path, root: &Path) {
     );
 }
 
-fn recorded_events(state: &Path) -> Vec<Value> {
+pub(super) fn recorded_events(state: &Path) -> Vec<Value> {
     let request = Request::new(
         "events",
         Command::Events {
@@ -47,7 +47,7 @@ fn recorded_events(state: &Path) -> Vec<Value> {
         .collect()
 }
 
-fn deliver(group: &Value, name: &str, body: &Value, root: &Path) -> (Value, String) {
+pub(super) fn deliver(group: &Value, name: &str, body: &Value, root: &Path) -> (Value, String) {
     let entry = &group[name][0];
     let command = entry.get("hooks").map_or(entry, |hooks| &hooks[0])["command"]
         .as_str()

@@ -4,6 +4,8 @@
 //! `fixtures/antigravity-constructed`: built from Antigravity's documentation,
 //! not captured from an Antigravity run (see their README).
 
+#[path = "antigravity/first_invocation.rs"]
+mod first_invocation;
 #[path = "antigravity/groups.rs"]
 mod groups;
 #[path = "antigravity/shell_wait.rs"]
