@@ -242,24 +242,47 @@ fn choose(input: &Input) -> Vec<(u64, Result<Pick, String>)> {
         verdicts.push((entry.issue, verdict));
     }
     while working.len() < input.max {
-        let Some((_, share)) = shares
-            .iter_mut()
-            .filter_map(|share| Some((share.waiting.front()?.0, share)))
-            .max_by(|(pos_a, a), (pos_b, b)| {
-                (a.percent * (b.working + 1))
-                    .cmp(&(b.percent * (a.working + 1)))
-                    .then_with(|| pos_b.cmp(pos_a))
+        let Some(chosen) = shares
+            .iter()
+            .enumerate()
+            .filter_map(|(index, share)| {
+                share
+                    .waiting
+                    .front()
+                    .map(|queued| (index, queued.0, share.percent, share.working))
             })
+            .max_by(
+                |(_, pos_a, percent_a, working_a), (_, pos_b, percent_b, working_b)| {
+                    (percent_a * (working_b + 1))
+                        .cmp(&(percent_b * (working_a + 1)))
+                        .then_with(|| pos_b.cmp(pos_a))
+                },
+            )
+            .map(|(index, ..)| index)
         else {
             break;
         };
-        let (position, entry) = share.waiting.pop_front().expect("a queued issue");
-        let (_, result) = verdicts.get_mut(position).expect("the queued verdict");
-        *result = verdict(input, &working, entry).map(|(_, pick)| {
-            working.push(Some(pick.issue));
-            share.working += 1;
-            pick
-        });
+        let Some((position, entry)) = shares
+            .get_mut(chosen)
+            .and_then(|share| share.waiting.pop_front())
+        else {
+            break;
+        };
+        if verdicts.get(position).is_none() {
+            break;
+        }
+        let started = verdict(input, &working, entry).map(|(_, pick)| pick);
+        match (&started, shares.get_mut(chosen)) {
+            (Ok(pick), Some(share)) => {
+                working.push(Some(pick.issue));
+                share.working += 1;
+            }
+            (Err(_), _) => {}
+            (Ok(_), None) => break,
+        }
+        if let Some((_, result)) = verdicts.get_mut(position) {
+            *result = started;
+        }
     }
     verdicts
 }
