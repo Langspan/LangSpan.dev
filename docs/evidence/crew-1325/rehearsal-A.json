@@ -1,0 +1,20 @@
+{
+  "branch": "target",
+  "tree": "df9313a6fc7ab90c8d72c1458c7f562fe2f79ac0",
+  "installation": {},
+  "service": "none",
+  "arm": "A",
+  "isolation": {
+    "participant_files": true,
+    "processes": true,
+    "host_history": true,
+    "service_state": true
+  },
+  "stub_roles": [
+    "lead",
+    "worker1",
+    "worker2",
+    "worker3"
+  ],
+  "reset": true
+}

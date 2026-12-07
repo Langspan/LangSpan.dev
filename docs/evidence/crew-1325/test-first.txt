@@ -1,0 +1,365 @@
+test_all_frozen_tasks_fail_on_starting_tree (test_arms.ArmsTests.test_all_frozen_tasks_fail_on_starting_tree) ... ok
+test_disposable_install_and_reset_installed (test_arms.ArmsTests.test_disposable_install_and_reset_installed) ... ERROR
+test_disposable_install_and_reset_native (test_arms.ArmsTests.test_disposable_install_and_reset_native) ... ERROR
+test_independent_grader_accepts_complete_control_and_rejects_squashed_delivery (test_arms.ArmsTests.test_independent_grader_accepts_complete_control_and_rejects_squashed_delivery) ... Switched to a new branch 'combined'
+Updating 8938a03..bc0f327
+Fast-forward
+Squash commit -- not updating HEAD
+ shelf/decode.py   | 6 ++++++
+ shelf/encode.py   | 2 ++
+ shelf/transfer.py | 4 ++++
+ 3 files changed, 12 insertions(+)
+ create mode 100644 shelf/decode.py
+ create mode 100644 shelf/encode.py
+ create mode 100644 shelf/transfer.py
+ok
+test_oracle_reads_only_committed_target (test_arms.ArmsTests.test_oracle_reads_only_committed_target) ... [target 930af34] Implement open names
+ 1 file changed, 3 insertions(+)
+ok
+test_surviving_participant_process_fails_reset (test_arms.ArmsTests.test_surviving_participant_process_fails_reset) ... ERROR
+test_cannot_reinitialize_campaign (test_campaign.CampaignTests.test_cannot_reinitialize_campaign) ... ok
+test_checkpoint_counts_four_slots_and_continues_without_review (test_campaign.CampaignTests.test_checkpoint_counts_four_slots_and_continues_without_review) ... FAIL
+test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) ...
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='host_version') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='model') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='effort') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='service_tier') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='binary_sha256') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='candidate') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='harness') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='skill_hashes') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='participant_files') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='processes') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='host_history') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='service_state') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='evaluation') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='repair') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='rescue') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='first') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='worker3') ... FAIL
+  test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='worker2') ... FAIL
+test_crash_blocks_another_admission_and_charges_repair (test_campaign.CampaignTests.test_crash_blocks_another_admission_and_charges_repair) ... ok
+test_exact_pair_allowance_is_enough (test_campaign.CampaignTests.test_exact_pair_allowance_is_enough) ... ok
+test_infeasible_checkpoint_cannot_resume (test_campaign.CampaignTests.test_infeasible_checkpoint_cannot_resume) ... FAIL
+test_recorded_stop_blocks_admission (test_campaign.CampaignTests.test_recorded_stop_blocks_admission) ... ERROR
+test_requires_full_pair_even_before_second_arm (test_campaign.CampaignTests.test_requires_full_pair_even_before_second_arm) ... ok
+test_unknown_interrupted_charge_keeps_lower_bound (test_campaign.CampaignTests.test_unknown_interrupted_charge_keeps_lower_bound) ... FAIL
+test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_installed (test_checkpoint.CheckpointTests.test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_installed) ... ok
+test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_native (test_checkpoint.CheckpointTests.test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_native) ... ok
+test_rehearse_two_pairs_with_one_repair_per_slot (test_checkpoint.CheckpointTests.test_rehearse_two_pairs_with_one_repair_per_slot) ... ERROR
+test_cumulative_snapshots_are_not_added (test_usage.UsageTests.test_cumulative_snapshots_are_not_added) ... ok
+test_duplicate_thread_is_rejected (test_usage.UsageTests.test_duplicate_thread_is_rejected) ... ok
+test_estimate_replays_all_five_recorded_threads (test_usage.UsageTests.test_estimate_replays_all_five_recorded_threads) ... ok
+test_incomplete_turn_keeps_spend_and_marks_gap (test_usage.UsageTests.test_incomplete_turn_keeps_spend_and_marks_gap) ... ok
+test_invalid_usage_cannot_close_a_turn_excess_cached_input (test_usage.UsageTests.test_invalid_usage_cannot_close_a_turn_excess_cached_input) ... ok
+test_invalid_usage_cannot_close_a_turn_missing (test_usage.UsageTests.test_invalid_usage_cannot_close_a_turn_missing) ... ok
+test_later_completed_task_without_its_own_meter_stays_unknown (test_usage.UsageTests.test_later_completed_task_without_its_own_meter_stays_unknown) ... ok
+test_recorded_cache_and_reasoning_are_subsets (test_usage.UsageTests.test_recorded_cache_and_reasoning_are_subsets) ... ok
+
+======================================================================
+ERROR: test_disposable_install_and_reset_installed (test_arms.ArmsTests.test_disposable_install_and_reset_installed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_arms.py", line 27, in test_disposable_install_and_reset_installed
+    self.disposable_install_and_reset("B")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_arms.py", line 38, in disposable_install_and_reset
+    self.assertEqual(receipt["isolation"], dict.fromkeys(
+                     ~~~~~~~^^^^^^^^^^^^^
+KeyError: 'isolation'
+
+======================================================================
+ERROR: test_disposable_install_and_reset_native (test_arms.ArmsTests.test_disposable_install_and_reset_native)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_arms.py", line 24, in test_disposable_install_and_reset_native
+    self.disposable_install_and_reset("A")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_arms.py", line 38, in disposable_install_and_reset
+    self.assertEqual(receipt["isolation"], dict.fromkeys(
+                     ~~~~~~~^^^^^^^^^^^^^
+KeyError: 'isolation'
+
+======================================================================
+ERROR: test_surviving_participant_process_fails_reset (test_arms.ArmsTests.test_surviving_participant_process_fails_reset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_arms.py", line 57, in test_surviving_participant_process_fails_reset
+    self.assertFalse(receipt["isolation"]["processes"])
+                     ~~~~~~~^^^^^^^^^^^^^
+KeyError: 'isolation'
+
+======================================================================
+ERROR: test_recorded_stop_blocks_admission (test_campaign.CampaignTests.test_recorded_stop_blocks_admission)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 122, in test_recorded_stop_blocks_admission
+    self.ledger.stop("provider cap withdrawn")
+    ^^^^^^^^^^^^^^^^
+AttributeError: 'Campaign' object has no attribute 'stop'
+
+======================================================================
+ERROR: test_rehearse_two_pairs_with_one_repair_per_slot (test_checkpoint.CheckpointTests.test_rehearse_two_pairs_with_one_repair_per_slot)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_checkpoint.py", line 64, in test_rehearse_two_pairs_with_one_repair_per_slot
+    evidence(book, row, {r: 155505 * (2 if r == "lead" else 1) for r in ROLES},
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+             dict(first=4 * 155505, repair=155505, evaluation=0, rescue=0))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'PosixPath' object is not callable
+
+======================================================================
+FAIL: test_checkpoint_counts_four_slots_and_continues_without_review (test_campaign.CampaignTests.test_checkpoint_counts_four_slots_and_continues_without_review)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 84, in test_checkpoint_counts_four_slots_and_continues_without_review
+    self.assertEqual(summary["checkpoint"], "continue")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'continue'
+- review
++ continue
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='host_version')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='model')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='effort')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='service_tier')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='binary_sha256')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='candidate')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='harness')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='skill_hashes')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='participant_files')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='processes')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='host_history')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='service_state')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='evaluation')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='repair')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='rescue')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='first')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='worker3')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) (field='worker2')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 115, in test_checkpoint_names_each_broken_receipt_and_refuses_slot_five
+    self.assertEqual(self.ledger.status()["checkpoint"], "stop")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'review' != 'stop'
+- review
++ stop
+
+
+======================================================================
+FAIL: test_infeasible_checkpoint_cannot_resume (test_campaign.CampaignTests.test_infeasible_checkpoint_cannot_resume)
+----------------------------------------------------------------------
+ValueError: checkpoint: stop and report the projection
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 94, in test_infeasible_checkpoint_cannot_resume
+    with self.assertRaisesRegex(ValueError, "insufficient allowance"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "insufficient allowance" does not match "checkpoint: stop and report the projection"
+
+======================================================================
+FAIL: test_unknown_interrupted_charge_keeps_lower_bound (test_campaign.CampaignTests.test_unknown_interrupted_charge_keeps_lower_bound)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/wt/crew1325a/benchmarks/coordination/crew1325/test_campaign.py", line 77, in test_unknown_interrupted_charge_keeps_lower_bound
+    with self.assertRaisesRegex(ValueError, "usage|receipt"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 26 tests in 6.897s
+
+FAILED (failures=21, errors=5)

@@ -1,0 +1,40 @@
+# Candidate freeze and rehearsal, 6 December 2026
+
+The owner froze trunk commit `11b90284f5c04d35a8a1e4bd522c0439857e7f8c` for both arms. This preparation started zero experiment slots. The campaign retains its full 20,000,000-token allowance.
+
+## Candidate and harness
+
+| Item | Frozen value or receipt |
+| --- | --- |
+| Candidate executable | LangSpan 0.53.0, SHA-256 `274801d353c2839b85ab1939bb109ab54375e3a8f7a2eac05525f276f0663a4f` |
+| Local build | Clean candidate checkout, Rust 1.100.0, `heavy.sh cargo build --locked --bin langspan`, dev profile. The retained binary is `/Volumes/Data/claude-remote/lsd/tmp/crew1325-11b90284.B4xeBl/langspan`. |
+| Candidate CI | Linux build, lint and six test shards, Workflows, TypeScript and frozen decisions passed. GitHub skipped macOS. [Workflow run](https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381) and [job URLs](candidate-ci.json). |
+| Linux test counts | The six shards reported 3,929 passes. Two tests in shard 6 passed on their second attempt. [Shard summaries and retry names](linux-shards.txt). |
+| Harness implementation | `ef684462f29674e4e7036f8d33670740fba14bbe`, including the amended protocol, evaluator and ledger. The final branch tip also includes these validation outputs. |
+| Trial harness commit | The landed amendment, identified by the first trunk commit introducing this record. Resolve it once after the lead lands the branch and write its full SHA to the campaign freeze and ledger. |
+| Host | Apple M6, 12 cores, 16 GiB, macOS 27.2.1 (26B131), Python 3.15.2, Git 2.56.0, Codex CLI 0.174.0. |
+| Agent settings | `gpt-6.2-sol`, medium reasoning effort, default service tier. No agent call was made to resolve a provider revision. |
+| Snapshot and arms | Shelf tree `df9313a6fc7ab90c8d72c1458c7f562fe2f79ac0`, local branch `target`, one lead and three workers. |
+
+Resolve the harness in the fetched repository before enrollment.
+
+```sh
+git log -1 --first-parent --format=%H --diff-filter=A origin/trunk -- docs/evidence/crew-1325/FREEZE.md
+```
+
+Arm A installed no files or service. Arm B installed the Codex skill in `.codex/AGENTS.md`, SHA-256 `0c88df96fc1f00bbc4827f775e5a3df84226905ae75823b700ece3f3636d4664`. It added the LangSpan MCP entry in `.codex/config.toml` and seven hook events in `.codex/hooks.json`. Setup started a disposable coordinator with no login service. The receipts retain the exact installed text, commands, version, service and teardown. The setup and uninstall messages use `$TRIAL_HOME` for the generated home path. [Machine-readable pins](candidate.json), [native inventory](rehearsal-A.json), [installed inventory](rehearsal-B.json).
+
+## Validation before enrollment
+
+| Check | Observed result |
+| --- | --- |
+| Known terminal transcript | 154,441 inclusive input tokens, of which 135,168 were cached, plus 1,064 output. The meter returned 155,505 and a complete receipt. [Meter output](meter-terminal.json). |
+| Known cumulative rollout | The final cumulative count was 107,898. The missing terminal event kept the receipt incomplete. [Meter output](meter-cumulative.json). |
+| Isolation and reset | Both arms removed the participant checkout, host history and service state. The installed coordinator stopped accepting connections. The process probe checked open files and remaining processes using the disposable paths. A surviving child failed the reset control. [Test output](crew-tests.txt). |
+| Ledger boundary | The ledger refused the second arm with 1,444,339 tokens left and 1,444,340 required. The exact-boundary control admitted it. [Budget refusal](crew-tests.txt). |
+| Existing two-pair rehearsal | Four local stubs per slot, four first passes and four repairs. The temporary ledger charged 3,110,100 replayed tokens, leaving 16,889,900. Ten remaining pairs projected to 15,550,500. The checkpoint returned `continue` with no stop reasons. [Rehearsal output](rehearsal.txt). |
+| Crew test suite | The unchanged baseline passed 23 tests. The amended contract failed against the old implementation, including a fixture name collision corrected before the passing run. The final suite passed 29 tests with zero skips. [Test-first output](test-first.txt) and [final output](crew-tests.txt). |
+
+To reproduce, set `LANGSPAN_BENCH_LANGSPAN` to the retained binary and use the [rehearsal commands](../../../benchmarks/coordination/README.md#rehearse-without-agents). Run the full crew suite with `python3 -B -m unittest discover -s benchmarks/coordination/crew1325 -v`.
+
+The local refusal establishes ledger enforcement. A dedicated provider cap across all crew threads and settlement of interrupted requests still require provider receipts before paid enrollment. The lead reviews and lands this amendment before briefing the trial run.

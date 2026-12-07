@@ -1,0 +1,8 @@
+Linux tests 6	UNKNOWN STEP	2026-12-07T00:42:58.9731787Z      Summary [  99.251s] 510 tests run: 510 passed (2 flaky), 407 skipped
+Linux tests 6	UNKNOWN STEP	2026-12-07T00:42:58.9732909Z    FLAKY 2/3 [   0.239s] (337/510) langspan::swarm_launch a_failed_member_kill_keeps_stop_retryable
+Linux tests 6	UNKNOWN STEP	2026-12-07T00:42:58.9734407Z    FLAKY 2/3 [   0.423s] (352/510) langspan::swarm_launch stop::named_stop_skips_replaced_and_retagged_panes_and_refuses_an_unknown_run
+Linux tests 5	UNKNOWN STEP	2026-12-07T00:43:47.6749956Z      Summary [ 190.629s] 639 tests run: 639 passed (3 slow), 1324 skipped
+Linux tests 2	UNKNOWN STEP	2026-12-07T00:43:20.8706838Z      Summary [  84.709s] 569 tests run: 569 passed, 219 skipped
+Linux tests 1	UNKNOWN STEP	2026-12-07T00:42:50.8856831Z      Summary [  59.973s] 1400 tests run: 1400 passed, 489 skipped
+Linux tests 3	UNKNOWN STEP	2026-12-07T00:42:20.0782700Z      Summary [  61.606s] 367 tests run: 367 passed, 469 skipped
+Linux tests 4	UNKNOWN STEP	2026-12-07T00:42:47.4452890Z      Summary [  55.713s] 444 tests run: 444 passed, 1280 skipped

@@ -1,0 +1,16 @@
+{
+  "input": 154441,
+  "cached_input": 135168,
+  "output": 1064,
+  "total": 155505,
+  "threads": {
+    "01a22cc5-6b45-7e20-96e7-a3ac46b477d0": {
+      "input": 154441,
+      "cached_input": 135168,
+      "output": 1064,
+      "complete": true
+    }
+  },
+  "complete": true,
+  "usd": null
+}
