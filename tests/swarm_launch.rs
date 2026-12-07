@@ -75,17 +75,22 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         // macOS limits a socket path to 104 bytes; tmux's lives under TMUX_TMPDIR.
-        let tmp = if cfg!(target_os = "macos") {
-            PathBuf::from("/tmp")
-        } else {
-            std::env::temp_dir()
-        };
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let base = fs::canonicalize(tmp).unwrap().join(format!(
+        let name = format!(
             "lsl-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        );
+        let mut base = fs::canonicalize(std::env::temp_dir()).unwrap().join(&name);
+        if cfg!(target_os = "macos")
+            && base
+                .join("t/tmux-4294967295/langspan-00000000")
+                .as_os_str()
+                .len()
+                >= 104
+        {
+            base = fs::canonicalize("/tmp").unwrap().join(name);
+        }
         support::private_dir(&base);
         let fixture = Self { base, daemon: None };
         for dir in ["home", "bin", "tools", "t", "empty"] {

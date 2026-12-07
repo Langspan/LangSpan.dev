@@ -59,6 +59,8 @@ joined session, reads the control screen and checks the active tmux pane.
 Both tests failed against the original private binary (`7c5160c9`).
 Both passed against the candidate (`fbba0bb3`).
 
+On 6 December 2026, the replay fixture gained a Codex config with `sandbox_mode = "danger-full-access"` to match the [Full Access capture](../swarm-host-codex-socket/README.md).
+
 The full nextest run through `heavy.sh` failed. It ran 3,795 tests,
 with 3,792 passed, 3 failed and 42 skipped. The doc-test command found
 zero tests. The TypeScript source contract passed all six tests, and the

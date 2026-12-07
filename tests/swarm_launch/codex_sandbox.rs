@@ -71,7 +71,7 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
             f.root().to_str().unwrap(),
             "-e",
             &format!("CODEX_HOME={}", codex.display()),
-            "-e",
+            "env",
             &format!("PATH={}", f.path().to_str().unwrap()),
             env!("CARGO_BIN_EXE_langspan"),
             "--state-dir",
@@ -88,10 +88,15 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
             "sandbox warning in start screen",
             Duration::from_secs(8),
             || {
-                let text = screen();
+                let text = screen()
+                    .lines()
+                    .filter_map(|line| line.split('│').nth(1))
+                    .map(str::trim)
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 text.contains(warning)
                     && text.contains("not verified with Codex 9.9.9")
-                    && text.contains("sandbox_mode = \"danger-full-access\"")
+                    && text.contains("To allow it, set sandbox_mode = \"danger-full-access\" in Codex's config.toml (in the active profile if it sets one).")
             },
         );
     }

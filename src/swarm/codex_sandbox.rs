@@ -1,7 +1,7 @@
 use crate::{install, user_install::detect::UserHome};
 use std::{collections::BTreeMap, path::Path};
 
-const REMEDY: &str = "To allow full access, set sandbox_mode = \"danger-full-access\" in your Codex config.toml (in the active profile if it sets sandbox_mode).";
+const REMEDY: &str = "To allow it, set sandbox_mode = \"danger-full-access\" in Codex's config.toml (in the active profile if it sets one).";
 
 pub(super) fn notice(home: Option<&Path>) -> Option<String> {
     // UserHome::files honors CODEX_HOME, the config location named in codex --help.

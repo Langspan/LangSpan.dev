@@ -82,7 +82,10 @@ class Wait(unittest.TestCase):
         root = base / "work"
         root.mkdir()
         (base / "bin").mkdir()
-        (base / "home").mkdir()
+        codex_home = base / "home/.codex"
+        codex_home.mkdir(parents=True)
+        # The capture used Full Access. See docs/evidence/swarm-host-codex-socket/.
+        (codex_home / "config.toml").write_text('sandbox_mode = "danger-full-access"\n')
         (base / "tmux").mkdir()
         fake = base / "bin/codex"
         fake.write_text("#!/bin/sh\nexec " + shlex.join(
