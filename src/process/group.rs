@@ -288,6 +288,21 @@ impl RecordedGroup {
         rustix::process::getpgid(Some(self.0)) == Ok(self.0)
     }
 
+    pub(crate) fn wait_for_leader(self, deadline: Instant) -> bool {
+        super::bounded::poll_until(deadline, std::time::Duration::from_millis(10), || {
+            if self.has_leader() {
+                return Ok(Some(true));
+            }
+            if rustix::process::test_kill_process(self.0) == Err(rustix::io::Errno::SRCH) {
+                return Ok(Some(false));
+            }
+            Ok(None)
+        })
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+    }
+
     fn exists(self) -> io::Result<bool> {
         self.signal_result(rustix::process::test_kill_process_group(self.0))
     }
@@ -547,4 +562,60 @@ fn a_group_finishes_when_its_last_process_exits_before_reaping() {
     assert!(leader_running);
     assert!(still_running, "another process in the group is running");
     assert!(finished, "the group contains only an unreaped process");
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn wait_for_leader_waits_for_delayed_setsid_and_rejects_non_leaders() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let mut delayed = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            "import os, sys; sys.stdout.write('ready\\n'); sys.stdout.flush(); sys.stdin.readline(); os.setsid(); sys.stdin.readline()",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(delayed.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    let delayed_group = RecordedGroup::from_pid(delayed.id()).unwrap();
+    let before_setsid = delayed_group.has_leader();
+    let mut delayed_stdin = delayed.stdin.take().unwrap();
+    let trigger = std::thread::spawn(move || {
+        let _ = delayed_stdin.write_all(b"go\n");
+        let _ = delayed_stdin.flush();
+        delayed_stdin
+    });
+    let after_setsid = delayed_group.wait_for_leader(Instant::now() + Duration::from_secs(2));
+    let delayed_stdin = trigger.join().unwrap();
+    drop(delayed_stdin);
+    let _ = delayed.kill();
+    let _ = delayed.wait();
+    assert_eq!(ready.trim(), "ready");
+    assert!(!before_setsid);
+    assert!(after_setsid);
+
+    let mut non_leader = Command::new("sleep").arg("60").spawn().unwrap();
+    let non_leader_group = RecordedGroup::from_pid(non_leader.id()).unwrap();
+    let stayed_non_leader =
+        non_leader_group.wait_for_leader(Instant::now() + Duration::from_millis(30));
+    let _ = non_leader.kill();
+    let _ = non_leader.wait();
+    let started = Instant::now();
+    let exited_leader = non_leader_group.wait_for_leader(Instant::now() + Duration::from_secs(5));
+    let exited_elapsed = started.elapsed();
+    assert!(!stayed_non_leader);
+    assert!(!exited_leader);
+    assert!(
+        exited_elapsed < Duration::from_secs(1),
+        "{exited_elapsed:?}"
+    );
 }

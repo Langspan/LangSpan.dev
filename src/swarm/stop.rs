@@ -53,7 +53,8 @@ pub(super) fn original(
 }
 
 pub(super) fn leads_group(pid: u32) -> bool {
-    RecordedGroup::from_pid(pid).is_some_and(RecordedGroup::has_leader)
+    RecordedGroup::from_pid(pid)
+        .is_some_and(|group| group.wait_for_leader(Instant::now() + crate::tmux::CALL_TIMEOUT))
 }
 
 enum Pane {
