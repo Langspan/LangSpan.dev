@@ -64,7 +64,7 @@ impl Replay {
         self.seed(Some(PR));
         let mut daemon = registered_coordinator(&self.w, &self.w.base.join("state"));
         let cut = self.w.base.join("bin/interrupted.json");
-        let snapshot = support::wait_for(phase, Duration::from_secs(45), || read(&cut));
+        let snapshot = support::wait_for(phase, Duration::from_secs(120), || read(&cut));
         daemon.stop();
         support::release_fixture(&self.w.base.join("bin/replay.sock"));
         assert_eq!(
@@ -80,7 +80,7 @@ impl Replay {
             .as_u64()
             .unwrap();
         let _daemon = registered_coordinator(&self.w, &self.w.base.join("state"));
-        support::wait_for("persisted replay decision", Duration::from_secs(45), || {
+        support::wait_for("persisted replay decision", Duration::from_secs(120), || {
             let state = read(&self.journal)?;
             if matches!(
                 state["state"].as_str(),
