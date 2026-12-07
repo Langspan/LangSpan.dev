@@ -4,7 +4,7 @@ How LangSpan chooses, limits, reviews, lands and releases changes. [Engineering 
 
 ## Backlog
 
-Every item of work is one GitHub issue: `roadmap` for a capability and `bug` for a defect. The [roadmap index](roadmap.md) is [generated](#generated-files). Choose ready work by [campaign tier](plans/operating-state.md), then by priority label. Break ties with the WSJF scores in `.langspan/wsjf.json`, or else the campaign's order. Set a `size:` label when work starts. Record a decision that is costly to reverse in an [ADR](adr/0001-local-coordination.md). A new wire field adds a named capability, never a protocol version ([ADR 0037](adr/0037-protocol-capabilities.md), [ADR 0015](adr/0015-version-tolerance.md)).
+Every item of work is one GitHub issue: `roadmap` for a capability and `bug` for a defect. The [roadmap index](roadmap.md) is [generated](#generated-files). Choose ready work by [campaign tier](plans/operating-state.md), then by priority label. Break ties with the WSJF scores in `.langspan/wsjf.json`, or else the campaign's order. Set a `size:` label when work starts. Record a decision that is costly to reverse in an [ADR](adr/0001-local-coordination.md). A new wire field adds a named capability, never a protocol version ([ADR 0037](adr/0037-protocol-capabilities.md), [ADR 0015](adr/0015-version-tolerance.md)); a response field added without one gets a row in [the fields added without a new version](usage/retries-and-recovery.md#fields-added-without-a-new-version).
 
 ## Agent models
 
@@ -72,7 +72,7 @@ release-please keeps a release pull request open on `main` ([`release.yml`](../.
 When `verify-published` fails, the `withdraw` job withdraws the release. For a fault found later:
 
 1. `gh release edit vX.Y.Z --prerelease --latest=false`, then `gh release edit vPREVIOUS --latest`.
-2. Start the release notes with a line that says the release is withdrawn, why, and which version to use. Mention a store schema change.
+2. Start the release notes with a line that says the release is withdrawn, why, and which version to use. Mention a store schema change: the earlier version can't read a store this one wrote, so fix forward.
 3. Keep the release and its tag.
 4. Land a `fix:` change and release as usual.
 

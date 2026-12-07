@@ -20,6 +20,7 @@ website repository's own instructions and checks.
 
 ## Protect first
 
+- Never disable zoom or ignore prefers-reduced-motion.
 - Recordings show the real product, labeled Recorded, Simulated or
   Illustration, within [the positioning](../../../docs/positioning.md).
 

@@ -9,6 +9,7 @@ Work on `trunk` in the shared checkout. Commit your lines with `langspan commit 
 ## Before any change
 
 - Follow [engineering practice](docs/engineering.md) and the [engineering standard](docs/engineering-standard.md).
+- Never force-push or skip hooks with `--no-verify`, and keep secrets, tokens and personal paths out of logs, fixtures and test output; Claude Code's deny list doesn't bind other agents.
 - Write docs, comments, CLI messages, commits and pull request text to [docs/writing-style.md](docs/writing-style.md). Keep public claims within [docs/positioning.md](docs/positioning.md).
 
 ## What to work on

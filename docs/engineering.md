@@ -9,7 +9,7 @@ How to build LangSpan. [AGENTS.md](../AGENTS.md) and the ADRs own product decisi
 ## Workflow
 
 - Plan first for a change of three steps or more, an architecture change or a new trust boundary.
-- Test first: watch the test fail for the right reason. For a critical path, break the guarded code once and confirm the test catches it.
+- Test first: watch the test fail for the right reason. For a critical path, break the guarded code once, in a disposable copy and never in the shared checkout, and confirm the test catches it.
 - One concern per commit and per pull request.
 - Before presenting work, review it against this file, STRIDE if a boundary moved, and the request. Report what ran and what it showed; quote a failing test verbatim.
 - Before finishing, use [compounding](../.agents/skills/compounding/SKILL.md) to capture verified lessons.
