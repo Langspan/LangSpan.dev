@@ -4220,3 +4220,150 @@ fn the_release_pull_request_merges_itself_after_its_fixtures() {
     );
     assert!(!merge.contains("--admin"), "{merge}");
 }
+
+const HARNESS: &str = "crates/langspan-core/tests/decision_golden.rs";
+const VECTORS: &str = "crates/langspan-core/tests/golden/decisions";
+
+fn blob(text: &str) -> String {
+    let out = Command::new("git")
+        .args(["hash-object", "--stdin"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write;
+            child.stdin.take().unwrap().write_all(text.as_bytes())?;
+            child.wait_with_output()
+        })
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// A base with domains `a` and `b` that approves `v2` for `vector`; `out/` is the candidate.
+fn oracle_repo(vector: &str) -> (Repo, String) {
+    let repo = Repo::new();
+    let write = |path: &str, text: &str| {
+        let file = repo.0.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write(HARNESS, "harness\n");
+    for name in ["a", "b"] {
+        write(&format!("{VECTORS}/{name}.steps.jsonl"), "steps\n");
+        write(&format!("{VECTORS}/{name}.golden"), "v1\n");
+        write(&format!("out/{name}.golden"), "v1\n");
+    }
+    write(".langspan/decision-approvals/a.golden", "v2\n");
+    write(
+        ".langspan/decision-approvals.json",
+        &serde_json::json!({"approvals": [{
+            "vector": format!("{VECTORS}/{vector}"),
+            "artifact": ".langspan/decision-approvals/a.golden",
+            "base_golden": blob("v1\n"),
+            "base_steps": blob("steps\n"),
+            "decisions": ["https://github.com/Langspan/LangSpan.dev/issues/1"]
+        }]})
+        .to_string(),
+    );
+    support::git(&repo.0, &["add", "."]);
+    support::git(&repo.0, &["commit", "-qm", "base"]);
+    let base = support::git(&repo.0, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    (repo, base)
+}
+
+/// Runs the oracle after committing `changes` to the candidate's `out/` and goldens.
+fn run_oracle(repo: &Repo, base: &str, changes: &[(&str, &str)]) -> (bool, String) {
+    for (name, text) in changes {
+        fs::write(repo.0.join(format!("{VECTORS}/{name}.golden")), text).unwrap();
+        fs::write(repo.0.join(format!("out/{name}.golden")), text).unwrap();
+    }
+    support::git(&repo.0, &["commit", "-qam", "candidate", "--allow-empty"]);
+    let candidate = support::git(&repo.0, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    let bin = repo.0.with_extension("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let script = |name: &str, text: &str| {
+        use std::os::unix::fs::PermissionsExt;
+        let path = bin.join(name);
+        fs::write(&path, text).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    script(
+        "cargo",
+        &format!(
+            "#!/bin/sh\nprintf '{{\"reason\":\"compiler-artifact\",\"profile\":{{\"test\":true}},\"target\":{{\"src_path\":\"%s/{HARNESS}\"}},\"executable\":\"{}/decisions\"}}\\n' \"$(pwd -P)\"\n",
+            bin.display()
+        ),
+    );
+    script(
+        "decisions",
+        &format!(
+            "#!/bin/sh\nfor f in out/*.golden; do cmp -s \"$f\" \"{VECTORS}/${{f#out/}}\" || {{ echo \"test result: FAILED. $f\"; exit 101; }}; done\necho 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured'\n"
+        ),
+    );
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let out = Command::new("bash")
+        .arg(root().join("scripts/frozen-decision-oracle.sh"))
+        .args([base, &candidate])
+        .current_dir(&repo.0)
+        .env("PATH", path)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&bin);
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.success(), text)
+}
+
+#[test]
+fn the_frozen_oracle_accepts_the_expected_results_the_base_approved() {
+    let (repo, base) = oracle_repo("a.golden");
+    let (passed, out) = run_oracle(&repo, &base, &[("a", "v2\n")]);
+    assert!(passed, "{out}");
+    assert!(
+        out.contains(&format!("Using approved {VECTORS}/a.golden from {base}:")),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_frozen_oracle_rejects_other_results_for_an_approved_vector() {
+    let (repo, base) = oracle_repo("a.golden");
+    let (passed, out) = run_oracle(&repo, &base, &[("a", "v3\n")]);
+    assert!(!passed, "{out}");
+    assert!(out.contains("test result: FAILED. out/a.golden"), "{out}");
+}
+
+#[test]
+fn the_frozen_oracle_rejects_an_unlisted_vector_beside_an_approved_one() {
+    let (repo, base) = oracle_repo("a.golden");
+    let (passed, out) = run_oracle(&repo, &base, &[("a", "v2\n"), ("b", "v2\n")]);
+    assert!(!passed, "{out}");
+    assert!(
+        out.contains(&format!("Using approved {VECTORS}/a.golden from")),
+        "{out}"
+    );
+    assert!(out.contains("test result: FAILED. out/b.golden"), "{out}");
+}
+
+#[test]
+fn the_frozen_oracle_refuses_an_approval_of_scenario_inputs() {
+    let (repo, base) = oracle_repo("a.steps.jsonl");
+    let (passed, out) = run_oracle(&repo, &base, &[]);
+    assert!(!passed, "{out}");
+    assert!(
+        out.contains(&format!(
+            "invalid decision approval: {VECTORS}/a.steps.jsonl"
+        )),
+        "{out}"
+    );
+    assert!(!out.contains("test result"), "{out}");
+}
