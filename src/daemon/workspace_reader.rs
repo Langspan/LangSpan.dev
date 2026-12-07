@@ -193,7 +193,24 @@ impl Reader {
             .name("langspan-workspace-reader".into())
             .spawn(move || {
                 let mut graph = None;
+                #[cfg(unix)]
+                let mut gate = crate::store::fixture_gate::configured(
+                    &directory.join("graph.sqlite3"),
+                    "LANGSPAN_TEST_WORKSPACE_READER_GATE",
+                    "workspace-reading",
+                );
                 while let Ok((mut job, state, read)) = jobs.recv() {
+                    #[cfg(unix)]
+                    if matches!(read, Read::WriteCheck)
+                        && let Some(gate) = gate.take()
+                        && let Err(error) = crate::store::fixture_gate::wait(
+                            &gate,
+                            std::time::Duration::from_secs(5),
+                        )
+                    {
+                        refuse(job, &error.to_string());
+                        continue;
+                    }
                     if graph.is_none() && matches!(read, Read::WriteCheck | Read::Symbol) {
                         graph = Index::open_reader(&directory.join("graph.sqlite3")).ok();
                     }

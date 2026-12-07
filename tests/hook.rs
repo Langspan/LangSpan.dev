@@ -63,9 +63,13 @@ impl Fixture {
         fs::canonicalize(self.base.join("work")).unwrap()
     }
     fn start(&mut self) {
+        self.start_with(&[]);
+    }
+    fn start_with(&mut self, env: &[(&str, &str)]) {
         self.child = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
+                .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
                 .arg(self.state_dir())
                 .stdout(Stdio::null())

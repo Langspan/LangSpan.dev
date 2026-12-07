@@ -36,7 +36,7 @@ fn check_report(f: &Fixture, admitted: usize, unadmitted: usize) {
 #[test]
 fn report_excludes_the_edit_admitted_when_reader_capacity_returns() {
     let mut f = Fixture::new();
-    f.start();
+    start_with_reader_gate(&mut f);
     let proxy = f.base.join("proxy");
     support::private_dir(&proxy);
     let pre = f.event("PreToolUse", ALICE, "edit", "a.txt");
@@ -70,7 +70,7 @@ fn report_excludes_the_edit_admitted_when_reader_capacity_returns() {
 #[test]
 fn report_counts_the_edit_once_after_the_busy_reader_deadline() {
     let mut f = Fixture::new();
-    f.start();
+    start_with_reader_gate(&mut f);
     let pre = f.event("PreToolUse", ALICE, "edit", "a.txt");
     with_full_reader(&f, |release| {
         let start = Instant::now();
