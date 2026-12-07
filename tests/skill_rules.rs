@@ -86,30 +86,46 @@ fn reduced_motion_overrides(html: &str) -> bool {
         .skip(1)
         .any(|block| {
             let block = block.split("@media").next().unwrap_or("");
-            block.contains("animation-duration") && block.contains("transition-duration")
+            tiny_duration(block, "animation-duration")
+                && tiny_duration(block, "transition-duration")
         })
 }
 
+fn tiny_duration(block: &str, property: &str) -> bool {
+    block.split(&format!("{property}:")).skip(1).any(|rest| {
+        let value: String = rest
+            .chars()
+            .take_while(|c| !matches!(c, ';' | '}' | '!'))
+            .collect();
+        let (number, scale) = if let Some(ms) = value.strip_suffix("ms") {
+            (ms, 1.0)
+        } else if let Some(s) = value.strip_suffix('s') {
+            (s, 1000.0)
+        } else {
+            (value.as_str(), f64::NAN)
+        };
+        number.parse::<f64>().is_ok_and(|n| n * scale <= 1.0)
+    })
+}
+
 fn dashboard_sources() -> Vec<(String, String)> {
-    let dir = root().join("src/dashboard");
-    let mut files: Vec<_> = fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
+    let sources: Vec<(String, String)> = tracked()
+        .into_iter()
         .filter(|p| {
-            matches!(
-                p.extension().and_then(|e| e.to_str()),
-                Some("css" | "html" | "js")
-            )
+            p.starts_with("src/")
+                && p.contains("dashboard")
+                && [".css", ".html", ".js"].iter().any(|ext| p.ends_with(ext))
+        })
+        .map(|p| {
+            let text = fs::read_to_string(root().join(&p)).unwrap();
+            (p, text)
         })
         .collect();
-    files.sort();
-    files
-        .into_iter()
-        .map(|p| {
-            let name = p.strip_prefix(root()).unwrap().display().to_string();
-            (name, fs::read_to_string(&p).unwrap())
-        })
-        .collect()
+    assert!(
+        !sources.is_empty(),
+        "no dashboard CSS, HTML or JS under src/ was found; the motion check would pass vacuously"
+    );
+    sources
 }
 
 #[test]
@@ -123,14 +139,17 @@ fn shouting_is_found() {
 #[test]
 fn skills_do_not_shout() {
     let mut found = Vec::new();
+    let mut scanned = 0;
     for path in tracked() {
         if path.starts_with(".agents/skills/") && path.ends_with(".md") {
+            scanned += 1;
             let text = fs::read_to_string(root().join(&path)).unwrap();
             for hit in shouted_words(&text) {
                 found.push(format!("{path}:{hit}"));
             }
         }
     }
+    assert!(scanned > 20, "only {scanned} skill files were scanned");
     assert!(
         found.is_empty(),
         "skills give reasons, not all-caps emphasis; rewrite each word in lowercase \
@@ -148,6 +167,7 @@ fn diagnostic_tags_are_found() {
 #[test]
 fn no_diagnostic_tag_is_committed() {
     let mut found = Vec::new();
+    let mut scanned = 0;
     for path in tracked() {
         if path.starts_with(".agents/skills/") || path.starts_with("docs/evidence/") {
             continue;
@@ -155,10 +175,12 @@ fn no_diagnostic_tag_is_committed() {
         let Ok(text) = fs::read_to_string(root().join(&path)) else {
             continue;
         };
+        scanned += 1;
         for hit in diag_tags(&text) {
             found.push(format!("{path}:{hit}"));
         }
     }
+    assert!(scanned > 500, "only {scanned} files were scanned");
     assert!(
         found.is_empty(),
         "temporary diagnostic logs stay out of commits; \
@@ -185,6 +207,9 @@ fn motion_violations_are_found() {
     ));
     assert!(reduced_motion_overrides(
         "@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms; transition-duration: .01ms; } }"
+    ));
+    assert!(!reduced_motion_overrides(
+        "@media (prefers-reduced-motion: reduce) { * { animation-duration: 5s; transition-duration: .01ms; } }"
     ));
 }
 

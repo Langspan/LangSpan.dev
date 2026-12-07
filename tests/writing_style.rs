@@ -65,6 +65,8 @@ const TITLE_CASE_HEADINGS: usize = 9;
 
 const BARE_URLS: usize = 24;
 
+const ALLOWED_SUCCESS_WORDS: usize = 1;
+
 fn markdown_files(root: &Path) -> Vec<String> {
     let output = Command::new("git")
         .arg("-C")
@@ -113,6 +115,11 @@ fn occurrences(line: &str, term: &str) -> usize {
 
 fn style_hits(root: &Path) -> Vec<(usize, String)> {
     let files = markdown_files(root);
+    assert!(
+        files.len() > 100,
+        "only {} Markdown files were scanned",
+        files.len()
+    );
     TERMS
         .iter()
         .map(|(term, _, _)| {
@@ -180,9 +187,22 @@ fn rust_messages_leave_out_success_words_and_exclamations() {
         .unwrap();
     assert!(output.status.success(), "git ls-files failed");
     let allowed = ["src/dispatch/worker_commit_native.rs: successfully"];
+    let mut allowed_hits = 0;
     let mut hits = Vec::new();
-    for file in String::from_utf8(output.stdout).unwrap().split('\0') {
-        let text = std::fs::read_to_string(root.join(file)).unwrap_or_default();
+    let files: Vec<String> = String::from_utf8(output.stdout)
+        .unwrap()
+        .split('\0')
+        .filter(|file| !file.is_empty())
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        files.len() > 100,
+        "only {} Rust files were scanned",
+        files.len()
+    );
+    for file in &files {
+        let text = std::fs::read_to_string(root.join(file))
+            .unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
         for (line, source) in text.lines().enumerate() {
             for literal in source.split('"').skip(1).step_by(2) {
                 let lower = literal.to_lowercase();
@@ -199,13 +219,23 @@ fn rust_messages_leave_out_success_words_and_exclamations() {
                     (lower.contains("an error occurred"), "an error occurred"),
                     (exclaims || literal.contains("!\\n"), "exclamation mark"),
                 ] {
-                    if found && !allowed.contains(&format!("{file}: {word}").as_str()) {
+                    if !found {
+                        continue;
+                    }
+                    if allowed.contains(&format!("{file}: {word}").as_str()) {
+                        allowed_hits += 1;
+                    } else {
                         hits.push(format!("{file}:{}: {word}", line + 1));
                     }
                 }
             }
         }
     }
+    assert!(
+        allowed_hits <= ALLOWED_SUCCESS_WORDS,
+        "src/dispatch/worker_commit_native.rs has {allowed_hits} \"successfully\" literals, \
+         more than the {ALLOWED_SUCCESS_WORDS} allowed; rewrite the new one as a plain state"
+    );
     assert!(
         hits.is_empty(),
         "Rust messages leave out \"successfully\", \"an error occurred\" and exclamation marks; \
@@ -268,7 +298,8 @@ fn link_texts(line: &str) -> Vec<&str> {
 fn link_and_heading_hits(root: &Path) -> (Vec<String>, Vec<String>, Vec<String>) {
     let (mut headings, mut links, mut bare) = (Vec::new(), Vec::new(), Vec::new());
     for file in markdown_files(root) {
-        let text = std::fs::read_to_string(root.join(&file)).unwrap_or_default();
+        let text = std::fs::read_to_string(root.join(&file))
+            .unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
         let mut fenced = false;
         for (index, line) in text.lines().enumerate() {
             if line.trim_start().starts_with("```") {

@@ -8,7 +8,7 @@ fn read(rel: &str) -> String {
 }
 
 fn manifests() -> Vec<String> {
-    let mut paths = vec!["Cargo.toml".to_string()];
+    let mut paths = vec!["Cargo.toml".to_string(), "fuzz/Cargo.toml".to_string()];
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates");
     let mut names: Vec<_> = fs::read_dir(crates)
         .unwrap()
@@ -67,7 +67,13 @@ fn unlisted_dependencies(manifest: &str, list: &str, local: &[&str]) -> Vec<Stri
     dependency_names(manifest)
         .into_iter()
         .filter(|name| !local.contains(&name.as_str()))
-        .filter(|name| !list.contains(&format!("`{name}`")))
+        .filter(|name| {
+            !list.lines().any(|line| {
+                line.strip_prefix('|')
+                    .and_then(|row| row.split('|').next())
+                    .is_some_and(|cell| cell.contains(&format!("`{name}`")))
+            })
+        })
         .collect()
 }
 
@@ -97,14 +103,18 @@ fn every_direct_dependency_has_a_row_in_the_dependency_list() {
 #[test]
 fn a_dependency_without_a_row_is_found() {
     let manifest = "[package]\nname = \"x\"\n\n[dependencies]\nserde = \"1\"\nleftpad = { version = \"1\" }\nwin = { version = \"1\", features = [\n  \"Win32_Foundation\",\n] }\n\n[target.'cfg(unix)'.dependencies]\nrustix.workspace = true\n\n[dev-dependencies.proptest]\nversion = \"1\"\n";
-    let list = "| `serde` 1 | x |\n| `proptest` | y | `win` |";
+    let list = "| `serde` 1 | x |\n| `proptest` | y | `win` |\nProse naming `rustix`.";
     assert_eq!(
         unlisted_dependencies(manifest, list, &[]),
-        ["leftpad", "rustix"]
+        ["leftpad", "win", "rustix"]
     );
     assert!(
-        unlisted_dependencies(manifest, "`serde` `leftpad` `win` `rustix` `proptest`", &[])
-            .is_empty()
+        unlisted_dependencies(
+            manifest,
+            "| `serde` `leftpad` `win` `rustix` `proptest` |",
+            &[]
+        )
+        .is_empty()
     );
 }
 
@@ -191,4 +201,53 @@ fn a_mismatched_nextest_pin_is_found() {
     assert_ne!(a, b);
     let (a, b) = nextest_pins("nextest=0.9.152\n", config);
     assert_eq!(a, b);
+}
+
+fn ungated_live_tests(source: &str) -> usize {
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| **line == "#[test]")
+        .filter(|(at, _)| {
+            !lines[at + 1..]
+                .iter()
+                .take_while(|line| line.starts_with("#["))
+                .any(|line| line.starts_with("#[ignore"))
+        })
+        .count()
+}
+
+#[test]
+fn an_ungated_live_test_is_found() {
+    assert_eq!(
+        ungated_live_tests("#[test]\nfn a() {}\n#[test]\n#[ignore = \"live\"]\nfn b() {}\n"),
+        1
+    );
+}
+
+#[test]
+fn every_live_test_is_ignored_by_default() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live");
+    let mut names: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .collect();
+    names.sort();
+    assert!(
+        names.len() > 10,
+        "only {} live test files were found",
+        names.len()
+    );
+    let ungated: Vec<String> = names
+        .iter()
+        .filter(|path| ungated_live_tests(&fs::read_to_string(path).unwrap()) > 0)
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(
+        ungated.is_empty(),
+        "tests under tests/live call real CLIs, so each #[test] needs an #[ignore = \"reason\"] \
+         and an environment-variable guard; add them to: {ungated:?}"
+    );
 }

@@ -128,11 +128,16 @@ fn the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads() {
         .filter_map(Value::as_str)
         .collect();
     let missing: Vec<&str> = [
+        "Bash(git push --force)",
         "Bash(git push --force *)",
+        "Bash(git push * --force)",
         "Bash(git push * --force *)",
+        "Bash(git push -f)",
         "Bash(git push -f *)",
+        "Bash(git push * -f)",
         "Bash(git push * -f *)",
         "Bash(git push --force-with-lease*)",
+        "Bash(git push * --force-with-lease*)",
         "Bash(git push * +*)",
         "Bash(* --no-verify)",
         "Bash(* --no-verify *)",
@@ -140,7 +145,11 @@ fn the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads() {
         "Read(.env.*)",
         "Read(**/*.pem)",
         "Read(**/*.key)",
+        "Read(**/id_rsa*)",
+        "Read(**/id_ed25519*)",
         "Read(secrets/**)",
+        "Edit(.env)",
+        "Edit(.env.*)",
     ]
     .into_iter()
     .filter(|rule| !deny.contains(rule))
