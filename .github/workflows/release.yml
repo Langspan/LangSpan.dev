@@ -43,8 +43,7 @@ jobs:
     if: github.repository == 'Langspan/LangSpan.dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
+    permissions: {}
     outputs:
       release_created: ${{ steps.rp.outputs.release_created }}
       tag: ${{ steps.rp.outputs.tag_name }}
@@ -55,12 +54,18 @@ jobs:
         with:
           sparse-checkout: .github/release-please
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: googleapis/release-please-action
+          ref: 45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+          path: release-please-action
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           package-manager-cache: false
       - name: Prepare the release notes generator
-        run: sh .github/release-please/prepare.sh "$RUNNER_TEMP/release-please"
+        run: sh .github/release-please/prepare.sh release-please-action
       # A token for this repository only, revoked when the job ends.
       - id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -75,7 +80,7 @@ jobs:
       - id: rp
         env:
           INPUT_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: node "$RUNNER_TEMP/release-please/dist/index.js"
+        run: node release-please-action/dist/index.js
 
   # ADR 0058: the release pull request carries its own golden stores and
   # frozen lists, so the commit that bumps the version holds them, and so
