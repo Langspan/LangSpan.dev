@@ -394,6 +394,44 @@ pub fn scan_with_limits(
     }
 }
 
+#[cfg(unix)]
+pub(crate) fn regular_digest(
+    root: &Path,
+    path: &str,
+    max: usize,
+    deadline: Instant,
+) -> Option<String> {
+    use rustix::fs::{Mode, OFlags, open};
+    let directory = open(
+        root,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .ok()?;
+    let limits = Limits {
+        max_file_bytes: max,
+        ..Limits::default()
+    };
+    match observe_file(&directory, path, deadline, limits, max as u64, None, &mut 0).ok()? {
+        Reading::File(file) if file.version.kind == FileKind::Regular => file.version.digest,
+        _ => None,
+    }
+}
+
+pub(crate) fn worktree_changes(
+    root: &Path,
+    expected_repository: &str,
+    deadline: Instant,
+) -> Option<BTreeSet<String>> {
+    let identity = crate::git::identity(root, deadline).ok()?;
+    if !same_root(root, &identity.root)
+        || repository_id(identity.common_dir.to_str()?) != expected_repository
+    {
+        return None;
+    }
+    changed_paths(&identity.root, deadline, Limits::default()).ok()
+}
+
 /// The paths `git status` reports as changed: staged, modified in the
 /// working tree, unmerged or untracked. Submodules are ignored and every
 /// configured filter is switched off, so no repository program runs.

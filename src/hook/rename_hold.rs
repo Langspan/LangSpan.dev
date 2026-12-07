@@ -196,7 +196,9 @@ fn renamed_names(path: &str, before: &[u8], after: &[u8]) -> Vec<Renamed> {
             langspan_graph::Change::Removed => None,
             _ => continue,
         };
-        if names.iter().all(|seen| seen.name != change.name) {
+        if !new.symbols.iter().any(|symbol| symbol.name == change.name)
+            && names.iter().all(|seen| seen.name != change.name)
+        {
             names.push(Renamed {
                 path: path.to_owned(),
                 name: change.name,
@@ -297,6 +299,13 @@ mod tests {
             name: name.into(),
             to: to.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn narrowing_visibility_cannot_hold_a_rename() {
+        let private = b"const CLAUDE: u8 = 1;\n";
+        let public = b"pub(super) const CLAUDE: u8 = 1;\n";
+        assert_eq!(renamed_names("hosts.rs", public, private), []);
     }
 
     #[test]

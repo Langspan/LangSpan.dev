@@ -48,6 +48,12 @@ to admission.*
 | How often | Once per session, file and name. The marks are under `STATE/rename-held/` and are removed after a day. |
 | No callers, or no answer | When there are no such callers, or the index or coordinator cannot answer, the write goes on to admission as usual, with a note in the diagnostic. |
 
+The hook treats a name as removed only when the edited file no longer defines it.
+Making a Rust item private keeps its name defined. Before citing a caller, the
+coordinator checks that Git still reports the file as changed in that worktree
+and that its contents match the indexed reference. Committing or reverting
+the caller, or removing its worktree, clears that reason for a hold immediately.
+
 ## Set the policy for a current holder
 
 Only the policy for a current holder can be set, per workspace:

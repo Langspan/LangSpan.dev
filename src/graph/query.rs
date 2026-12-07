@@ -43,23 +43,44 @@ impl Index {
         )
     }
 
-    /// In-flight files of `workspace_id` mentioning `name`, in path order, at
-    /// most `limit` (issue #213). Name match, not resolved.
     pub(crate) fn inflight_mentioning(
         &self,
-        workspace_id: &str,
+        of: &crate::registration::Registration,
         name: &str,
-        limit: usize,
+        dirty: &BTreeSet<String>,
+        deadline: Instant,
     ) -> Result<Vec<String>, Failure> {
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        self.query_all(
-            "SELECT DISTINCT refs.path FROM refs JOIN inflight_files
-                ON inflight_files.workspace_id = refs.workspace_id
-                AND inflight_files.path = refs.path
-             WHERE refs.workspace_id = ?1 AND refs.name = ?2 ORDER BY refs.path LIMIT ?3",
-            params![workspace_id, name, limit],
-            |r| r.get(0),
-        )
+        let candidates: Vec<(String, String)> = self.query_all(
+            "SELECT DISTINCT refs.path, files.digest FROM refs JOIN files USING(workspace_id, path)
+             WHERE refs.workspace_id = ?1 AND refs.name = ?2
+             AND refs.path IN (SELECT value FROM json_each(?3)) ORDER BY refs.path LIMIT ?4",
+            params![
+                of.workspace_id,
+                name,
+                serde_json::to_string(dirty)?,
+                langspan_core::NOTICE_DEPENDENTS as i64
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(candidates
+            .into_iter()
+            .take_while(|_| Instant::now() < deadline)
+            .filter_map(|(path, digest)| {
+                #[cfg(unix)]
+                let current = crate::git::observer::regular_digest(
+                    &of.root,
+                    &path,
+                    MAX_SOURCE_BYTES,
+                    deadline,
+                )
+                .as_ref()
+                    == Some(&digest);
+                #[cfg(not(unix))]
+                let current =
+                    read_exact_version(&of.root, &path, &digest, MAX_SOURCE_BYTES).is_some();
+                current.then_some(path)
+            })
+            .collect())
     }
 
     /// Files mentioning `name` or importing `name` or `module_name(path)`,

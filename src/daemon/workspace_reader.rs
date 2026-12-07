@@ -13,7 +13,7 @@ use std::{
 pub(super) enum Inputs {
     None,
     Workspace(Box<WorkspaceRead>),
-    Standings(Standings),
+    CallCheck(Standings, Option<Vec<langspan_core::PeerCallers>>),
     Answer(Box<Response>),
 }
 
@@ -23,10 +23,17 @@ pub(super) struct WorkspaceRead {
 }
 
 impl Inputs {
+    pub(super) fn into_call_check(self) -> (Standings, Option<Vec<langspan_core::PeerCallers>>) {
+        match self {
+            Self::CallCheck(standings, callers) => (standings, callers),
+            _ => Default::default(),
+        }
+    }
+
     pub(super) fn standings(&self) -> &Standings {
         static EMPTY: Standings = Standings::new();
         match self {
-            Self::Standings(standings) => standings,
+            Self::CallCheck(standings, _) => standings,
             _ => &EMPTY,
         }
     }
@@ -36,6 +43,7 @@ enum Read {
     Workspace,
     WriteCheck,
     Symbol,
+    Renames,
     Standings(String, Vec<langspan_core::StandingQuestion>),
 }
 
@@ -46,6 +54,9 @@ impl Read {
                 return Some(Self::Workspace);
             }
             Command::CheckWrite { .. } => return Some(Self::WriteCheck),
+            Command::CheckCalls { renamed, .. } if !renamed.is_empty() => {
+                return Some(Self::Renames);
+            }
             Command::GraphSymbol { detail: true, .. } => return Some(Self::Symbol),
             Command::CheckCalls {
                 session_id, calls, ..
@@ -163,8 +174,43 @@ impl Read {
                     ),
                 },
             )),
+            (
+                Self::Renames,
+                Command::CheckCalls {
+                    session_id,
+                    calls,
+                    renamed,
+                },
+            ) => {
+                let Ok(asking) = langspan_core::validate_renamed(state, session_id, renamed) else {
+                    return Inputs::None;
+                };
+                let callers = match graph
+                    .map(|graph| {
+                        index_queries::peer_callers(state, graph, &asking.workspace_id, renamed)
+                    })
+                    .transpose()
+                {
+                    Ok(callers) => callers,
+                    Err(e) => {
+                        return Inputs::Answer(Box::new(unix::error(
+                            id.clone(),
+                            state.generation(),
+                            ErrorCode::IndexUnavailable,
+                            e.to_string(),
+                        )));
+                    }
+                };
+                let questions =
+                    langspan_core::standing_questions(state, session_id, calls, unix::now_ms())
+                        .unwrap_or_default();
+                Inputs::CallCheck(
+                    index_queries::standings(state, session_id, questions),
+                    callers,
+                )
+            }
             (Self::Standings(session, questions), _) => {
-                Inputs::Standings(index_queries::standings(state, &session, questions))
+                Inputs::CallCheck(index_queries::standings(state, &session, questions), None)
             }
             _ => Inputs::Answer(Box::new(unix::error(
                 id.clone(),
@@ -211,7 +257,9 @@ impl Reader {
                         refuse(job, &error.to_string());
                         continue;
                     }
-                    if graph.is_none() && matches!(read, Read::WriteCheck | Read::Symbol) {
+                    if graph.is_none()
+                        && matches!(read, Read::WriteCheck | Read::Symbol | Read::Renames)
+                    {
                         graph = Index::open_reader(&directory.join("graph.sqlite3")).ok();
                     }
                     let inputs = read.perform(&state, &directory, graph.as_ref(), &job.request);
@@ -278,7 +326,8 @@ pub(super) fn read_for_test(
     request: &crate::protocol::Request,
 ) -> Inputs {
     Read::for_command(state, &request.command).map_or(Inputs::None, |read| {
-        read.perform(state, directory, None, request)
+        let graph = Index::open_reader(&directory.join("graph.sqlite3")).ok();
+        read.perform(state, directory, graph.as_ref(), request)
     })
 }
 

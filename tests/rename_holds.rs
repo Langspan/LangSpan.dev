@@ -251,6 +251,75 @@ impl Drop for World {
     }
 }
 
+fn removal_after_caller_changes(change: impl FnOnce(&World)) {
+    let w = World::new();
+    let tree = w.root("tree");
+    let caller = "src/main.rs";
+    fs::write(tree.join(caller), CALLER).unwrap();
+    git(&tree, &["add", caller]);
+    git(&tree, &["commit", "-qm", "add caller"]);
+    fs::write(tree.join(caller), format!("{CALLER}\n")).unwrap();
+
+    let file = "src/config.rs";
+    let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
+    let mut attempt = 0;
+    support::wait_for("the live caller to hold the removal", WAIT, || {
+        attempt += 1;
+        let call = format!("before-{attempt}");
+        let run = w.write("app", "before", &call, file, removed);
+        if run.coverage == "held_rename" {
+            assert!(run.reason().contains(caller));
+            return Ok(());
+        }
+        assert_eq!(run.coverage, "admitted", "{}", run.detail);
+        w.failed("app", "before", &call, file, removed);
+        Err(run.detail)
+    });
+    let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+    index.execute_batch("BEGIN IMMEDIATE").unwrap();
+    change(&w);
+    let after = w.write("app", "after", "after-1", file, removed);
+    assert_eq!(after.coverage, "admitted", "{}", after.stdout);
+    assert!(
+        after.detail.contains("rename check: no callers"),
+        "{}",
+        after.detail
+    );
+}
+
+#[test]
+fn removed_worktree_cannot_hold_a_rename() {
+    removal_after_caller_changes(|w| {
+        let tree = w.root("tree");
+        git(
+            &w.root("app"),
+            &["worktree", "remove", "--force", tree.to_str().unwrap()],
+        );
+        assert!(!tree.exists());
+    });
+}
+
+#[test]
+fn committed_caller_cannot_hold_a_rename() {
+    removal_after_caller_changes(|w| {
+        git(&w.root("tree"), &["commit", "-qam", "finish caller edit"]);
+    });
+}
+
+#[test]
+fn reverted_caller_cannot_hold_a_rename() {
+    removal_after_caller_changes(|w| {
+        git(&w.root("tree"), &["restore", "src/main.rs"]);
+    });
+}
+
+#[test]
+fn dirty_file_that_no_longer_calls_the_name_cannot_hold_a_rename() {
+    removal_after_caller_changes(|w| {
+        fs::write(w.root("tree").join("src/main.rs"), "fn main() {}\n").unwrap();
+    });
+}
+
 /// Issue #811: a held rename's names are in the page's own `/api/events`.
 /// Process test: a real coordinator, real Git worktrees, the real hook and
 /// the dashboard's server over TCP.

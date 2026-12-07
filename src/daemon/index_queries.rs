@@ -1732,4 +1732,4 @@ mod frame_tests;
 mod inflight_tests;
 
 mod rename_callers;
-pub(super) use rename_callers::checked_calls;
+pub(super) use rename_callers::{checked_calls, peer_callers};

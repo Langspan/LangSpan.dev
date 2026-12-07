@@ -1365,13 +1365,7 @@ mod unix {
             Route::Index => 'index: {
                 let answer = match &command {
                     Command::CheckCalls { .. } => {
-                        return checked_calls(
-                            store,
-                            graph,
-                            request_id,
-                            &command,
-                            inputs.standings(),
-                        );
+                        return checked_calls(store, graph, request_id, &command, inputs);
                     }
                     Command::GraphPath {
                         workspace_id,
