@@ -53,7 +53,7 @@ for entries in events.values():
     if original['type'] != 'command' or not original['command']:
         sys.exit('Unrecognized project hook.')
     entries.append({**original, 'command': command})
-if mode == 'agy-permission':
+if mode in ('agy-permission', 'agy-permission-ask'):
     for event in ('PostInvocation', 'Stop'):
         if event not in events:
             events[event] = [{'type': 'command', 'command': command, 'timeout': 5}]
@@ -65,13 +65,13 @@ PY
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
-if [[ ${1:-} == agy-permission && $# -gt 2 ]]; then
-    die "Usage: $0 agy-permission [new-output-directory]"
+if [[ ( ${1:-} == agy-permission || ${1:-} == agy-permission-ask ) && $# -gt 2 ]]; then
+    die "Usage: $0 $1 [new-output-directory]"
 fi
 [[ $# -ge 1 && $# -le 2 ]] || die "Usage: $0 {cursor|agy} [new-output-directory]"
 case $1 in
     cursor) program=cursor-agent; vendor=cursor; config=.cursor/hooks.json ;;
-    agy|agy-permission) program=agy; vendor=antigravity; config=.agents/hooks.json ;;
+    agy|agy-permission|agy-permission-ask) program=agy; vendor=antigravity; config=.agents/hooks.json ;;
     *) die "Choose cursor or agy." ;;
 esac
 mode=$1
@@ -79,13 +79,13 @@ mode=$1
 echo "Create a temporary Git workspace and private tmux server. Install project hooks."
 if [[ $vendor == cursor ]]; then
     echo "Launch cursor-agent --new-session-id UUID once."
-elif [[ $mode == agy-permission ]]; then
+elif [[ $mode == agy-permission* ]]; then
     echo "Launch agy once with no ID. Screens are excluded."
 else
     echo "Launch agy once with no ID, then once with --conversation UUID."
 fi
 echo "Use your signed-in account. Submit one fixed prompt in each accepted session."
-if [[ $mode == agy-permission ]]; then
+if [[ $mode == agy-permission* ]]; then
     echo "Save hook payloads, environment names, operator steps and exit status for review."
 else
     echo "Save hook payloads, environment names, screens and exit statuses for review."
@@ -145,6 +145,9 @@ home = str(Path.home())
 (Path(directory) / 'host.txt').write_text(
     f'{binary}\n{path}\n{version}\n'.replace(home, '~'))
 PY
+if [[ $mode == agy-permission-ask ]]; then
+    echo "mode: $mode" >> "$out/host.txt"
+fi
 langspan daemon > /dev/null 2>&1 &
 daemon_pid=$!
 for ((i=0; i<50; i++)); do
@@ -257,7 +260,7 @@ PY
 }
 
 run_permission() {
-    local status="$work/agy-permission.status" observed probe=absent
+    local status="$work/agy-permission.status" observed mode_line probe=absent
     echo 'At the empty agy input, press Ctrl-b, release, then d.'
     echo 'Press Enter to open agy.'
     IFS= read -r _
@@ -265,6 +268,20 @@ run_permission() {
         -e "LANGSPAN_SWARM_MEMBER=$vendor-1" -- bash "$work/pane.sh" "$status" "$bin"
     attach
     [[ ! -s $status ]] || die 'agy exited before the prompt.'
+    if [[ $mode == agy-permission-ask ]]; then
+        echo 'In agy, press Shift+Tab until the mode line names a mode that asks before running commands. Do not change anything else. Then press Ctrl-b, release, then d.'
+        attach
+        echo 'Type the mode line exactly as shown, or none if no such mode was reached.'
+        IFS= read -r mode_line
+        if [[ -z $mode_line || $mode_line == none ]]; then
+            mark 'mode switch failed'
+            echo 'no approval-required mode reached' > "$out/verdict.txt"
+            exit_permission "$status"
+            die 'no approval-required mode reached'
+        fi
+        [[ ! -s $status ]] || die 'agy exited before the prompt.'
+        mark "mode switched: $mode_line"
+    fi
     printf 'Submit exactly: %s\n' "$permission_prompt"
     echo 'Press Enter here to send that prompt once.'
     echo 'At the permission prompt, highlight Deny or Reject without confirming.'
@@ -293,22 +310,7 @@ run_permission() {
     IFS= read -r _
     mark idle
     sleep 10
-    echo 'Press Enter here to send Ctrl-C to exit agy.'
-    IFS= read -r _
-    mark 'exit requested'
-    mux send-keys -t cap C-c
-    for ((i=0; i<100; i++)); do
-        [[ ! -s $status ]] || break
-        sleep 0.1
-    done
-    while [[ ! -s $status ]]; do
-        echo 'If agy is still open, press Ctrl-C to quit. At the exit message, press Ctrl-b, release, then d.'
-        attach
-    done
-    mark exited
-    cp "$status" "$out/agy-permission-exit-status.txt"
-    sleep 10
-    [[ ! -e $out/recording-error.txt ]] || die "Hook recording failed."
+    exit_permission "$status"
     [[ ! -e langspan-permission-probe && ! -L langspan-permission-probe ]] || probe=PRESENT
     python3 -I -B - "$out" "$probe" >> "$out/verdict.txt" <<'PY'
 import json, sys
@@ -318,6 +320,8 @@ out = Path(sys.argv[1])
 steps = {}
 for marker in (out / 'operator-steps.txt').read_text().splitlines():
     _, _, step, count, *_ = marker.split('\t')
+    if step.startswith('mode switched: '):
+        continue
     steps[step] = int(count)
 events = [json.loads(line).get('hookEventName', '<unnamed>')
           for line in (out / 'hooks.jsonl').read_text().splitlines()]
@@ -342,7 +346,27 @@ PY
     fi
 }
 
-if [[ $mode == agy-permission ]]; then
+exit_permission() {
+    local status=$1
+    echo 'Press Enter here to send Ctrl-C to exit agy.'
+    IFS= read -r _
+    mark 'exit requested'
+    mux send-keys -t cap C-c
+    for ((i=0; i<100; i++)); do
+        [[ ! -s $status ]] || break
+        sleep 0.1
+    done
+    while [[ ! -s $status ]]; do
+        echo 'If agy is still open, press Ctrl-C to quit. At the exit message, press Ctrl-b, release, then d.'
+        attach
+    done
+    mark exited
+    cp "$status" "$out/agy-permission-exit-status.txt"
+    sleep 10
+    [[ ! -e $out/recording-error.txt ]] || die "Hook recording failed."
+}
+
+if [[ $mode == agy-permission* ]]; then
     run_permission
 elif [[ $vendor == cursor ]]; then
     run_capture cursor "$bin" --new-session-id "$id"
