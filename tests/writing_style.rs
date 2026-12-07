@@ -133,3 +133,49 @@ fn markdown_uses_the_word_choices_of_the_writing_style() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Message text in Rust string literals: status lines leave out
+/// "successfully" and exclamation marks, and no error says "an error occurred".
+#[test]
+fn rust_messages_leave_out_success_words_and_exclamations() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-files", "-z", "--", "src/*.rs", "crates/*/src/*.rs"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git ls-files failed");
+    let allowed = ["src/dispatch/worker_commit_native.rs: successfully"];
+    let mut hits = Vec::new();
+    for file in String::from_utf8(output.stdout).unwrap().split('\0') {
+        let text = std::fs::read_to_string(root.join(file)).unwrap_or_default();
+        for (line, source) in text.lines().enumerate() {
+            for literal in source.split('"').skip(1).step_by(2) {
+                let lower = literal.to_lowercase();
+                let exclaims = literal.char_indices().any(|(at, c)| {
+                    c == '!'
+                        && literal[..at].ends_with(|p: char| p.is_ascii_alphabetic())
+                        && literal[at + 1..]
+                            .chars()
+                            .next()
+                            .is_none_or(char::is_whitespace)
+                });
+                for (found, word) in [
+                    (lower.contains("successfully"), "successfully"),
+                    (lower.contains("an error occurred"), "an error occurred"),
+                    (exclaims || literal.contains("!\\n"), "exclamation mark"),
+                ] {
+                    if found && !allowed.contains(&format!("{file}: {word}").as_str()) {
+                        hits.push(format!("{file}:{}: {word}", line + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "rewrite as a plain state: {}",
+        hits.join(", ")
+    );
+}
