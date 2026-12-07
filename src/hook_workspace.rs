@@ -1,5 +1,4 @@
 mod deadline;
-pub(crate) mod watch_turn;
 pub(crate) use deadline::HookDeadline;
 
 use crate::{

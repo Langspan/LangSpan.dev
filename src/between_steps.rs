@@ -25,7 +25,6 @@
 use crate::briefing::render::{BRIEFING, interface_impact_line};
 use crate::client;
 use crate::hook_workspace::resolve_workspace;
-use crate::hook_workspace::watch_turn::{self, WatchTurn};
 use crate::hosts::{CLAUDE_CODE_SOURCE, port::Config};
 use crate::ids::{prompt_event_id, wire_id};
 use crate::protocol::Request;
@@ -33,6 +32,7 @@ use langspan_core::{Command, Outcome};
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 mod session;
+pub(crate) mod watch_turn;
 
 /// The value of `--mode` that runs the watcher instead of the hook.
 pub const MODE: &str = "between-steps";
@@ -155,7 +155,7 @@ pub fn watch_within(
         Err(reply) => return Watched::quiet(reply.detail),
     };
     let prompt_id = prompt_event_id(event.prompt_id.as_deref()).map(str::to_owned);
-    let mut turn = match WatchTurn::acquire(
+    let mut turn = match watch_turn::WatchTurn::acquire(
         &config.state_dir,
         &host_session,
         prompt_id.as_deref(),

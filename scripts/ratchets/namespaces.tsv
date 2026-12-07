@@ -115,6 +115,7 @@ role	hook::antigravity	adapter
 role	hook::gemini_removed	adapter
 role	hook::hermes	adapter
 namespace	between_steps	application
+role	between_steps::watch_turn	module
 role	hook::spool	module
 role	hook::wait	module
 namespace	refactor	application
@@ -150,6 +151,8 @@ allow	value	person::tokens
 allow	person::report	person::today
 allow	swarm	hook_workspace
 allow	between_steps	hook_workspace
+allow	between_steps	between_steps::watch_turn
+allow	hook	between_steps::watch_turn
 allow	between_steps	briefing
 allow	hook	hook_workspace
 allow	hook	ownership
