@@ -1,3 +1,14 @@
 {
-  "approvals": []
+  "approvals": [
+    {
+      "path": "crates/langspan-core/tests/golden/decisions/swarm.golden",
+      "blob": "de1933080c608fbd091956771ec937733bce39ee",
+      "decision": "https://github.com/Langspan/LangSpan.dev/issues/1330#issuecomment-7469231084"
+    },
+    {
+      "path": "crates/langspan-core/tests/golden/decisions/swarm.steps.jsonl",
+      "blob": "a4f7cec457862628a35b5d6dbaa37a6aaeb97ecf",
+      "decision": "https://github.com/Langspan/LangSpan.dev/issues/1330#issuecomment-7469231084"
+    }
+  ]
 }
