@@ -143,25 +143,21 @@ pub struct SwarmPane {
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum WaitSource {
+pub enum WaitSource {
     #[default]
     Hooks,
     Inferred,
     Unknown,
 }
 
-type SourceLabel = &'static str;
+type SourceLabel = WaitSource;
 
-fn hooks() -> &'static str {
-    "hooks"
+fn hooks() -> SourceLabel {
+    WaitSource::Hooks
 }
 
-fn read_source<'de, D: serde::Deserializer<'de>>(input: D) -> Result<&'static str, D::Error> {
-    Ok(match WaitSource::deserialize(input)? {
-        WaitSource::Hooks => hooks(),
-        WaitSource::Inferred => "inferred",
-        WaitSource::Unknown => "unknown",
-    })
+fn read_source<'de, D: serde::Deserializer<'de>>(input: D) -> Result<SourceLabel, D::Error> {
+    WaitSource::deserialize(input)
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -169,7 +165,7 @@ pub struct SwarmWait {
     pub kind: WaitKind,
     pub since: Stamp,
     #[serde(default = "hooks", deserialize_with = "read_source")]
-    pub wait_source: SourceLabel,
+    pub wait_source: WaitSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -957,7 +953,9 @@ impl SwarmMember {
         }
         let source = match source {
             None => hooks(),
-            Some("inferred") if matches!(waiting, None | Some(WaitKind::Permission)) => "inferred",
+            Some("inferred") if matches!(waiting, None | Some(WaitKind::Permission)) => {
+                WaitSource::Inferred
+            }
             _ => return Err(invalid("Only a permission wait can be inferred.")),
         };
         if self.waiting.map(|w| (w.kind, w.wait_source)) != waiting.map(|kind| (kind, source)) {
@@ -1009,7 +1007,7 @@ impl SwarmMember {
         if self.departed_lead() {
             return Some(SwarmWait {
                 kind: WaitKind::Question,
-                wait_source: "unknown",
+                wait_source: WaitSource::Unknown,
                 since: self.pane.as_ref()?.started,
             });
         }
@@ -1034,7 +1032,7 @@ impl SwarmMember {
         };
         (age > JOIN_WAIT_MS).then_some(SwarmWait {
             kind: WaitKind::NotJoined,
-            wait_source: "unknown",
+            wait_source: WaitSource::Unknown,
             since: started,
         })
     }

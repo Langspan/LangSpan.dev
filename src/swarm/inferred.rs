@@ -68,7 +68,9 @@ pub(super) fn refresh(
             wall.as_secs().saturating_sub(*output),
         );
         if member.waiting.is_some_and(|w| {
-            w.kind != WaitKind::Idle && w.wait_source != "inferred" && !watcher.reported
+            w.kind != WaitKind::Idle
+                && w.wait_source != langspan_core::WaitSource::Inferred
+                && !watcher.reported
         }) {
             continue;
         }
