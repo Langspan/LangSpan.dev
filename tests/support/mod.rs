@@ -131,6 +131,34 @@ pub fn private_dir(path: &std::path::Path) {
     langspan_windows::create_private_directory(path).unwrap();
 }
 
+#[allow(dead_code)]
+pub fn scratch_dir(prefix: &str) -> std::path::PathBuf {
+    scratch_dir_in(&std::env::temp_dir(), prefix)
+}
+
+#[allow(dead_code)]
+pub fn scratch_dir_in(parent: &std::path::Path, prefix: &str) -> std::path::PathBuf {
+    use std::hash::{BuildHasher, RandomState};
+
+    let parent = std::fs::canonicalize(parent).unwrap();
+    loop {
+        let suffix = RandomState::new().hash_one(()) as u32;
+        let path = parent.join(format!("{prefix}-{suffix:08x}"));
+        #[cfg(unix)]
+        let created = {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().mode(0o700).create(&path)
+        };
+        #[cfg(windows)]
+        let created = langspan_windows::create_private_directory(&path);
+        match created {
+            Ok(()) => return path,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("create {}: {error}", path.display()),
+        }
+    }
+}
+
 /// A path `ls-NAME-PID-N` in the system's temporary directory, canonical
 /// (so it matches what the coordinator records on macOS, where `/tmp` is a
 /// link) and unique to this process and call. It isn't created.
