@@ -14,7 +14,9 @@ crates/langspan-core/src/flaky.rs	85.8
 crates/langspan-core/src/history.rs	99.0
 crates/langspan-core/src/lib.rs	99.1
 crates/langspan-core/src/messages.rs	97.8
+crates/langspan-core/src/messages/reach.rs	97.7
 crates/langspan-core/src/notices.rs	97.0
+crates/langspan-core/src/notices/delivery.rs	97.7
 crates/langspan-core/src/observation.rs	96.5
 crates/langspan-core/src/policy.rs	93.5
 crates/langspan-core/src/rank.rs	100.0
@@ -23,9 +25,7 @@ crates/langspan-core/src/refusal_outcome.rs	94.4
 crates/langspan-core/src/remote.rs	93.9
 crates/langspan-core/src/report.rs	98.2
 crates/langspan-core/src/sessions.rs	93.5
-crates/langspan-core/src/messages/reach.rs	97.7
 crates/langspan-core/src/sessions/activity.rs	97.7
-crates/langspan-core/src/notices/delivery.rs	97.7
 crates/langspan-core/src/shared.rs	97.7
 crates/langspan-core/src/since.rs	88.1
 crates/langspan-core/src/status.rs	87.9
@@ -39,12 +39,12 @@ crates/langspan-graph/src/calls.rs	90.2
 crates/langspan-graph/src/csharp.rs	96.3
 crates/langspan-graph/src/lib.rs	97.5
 crates/langspan-graph/src/resolve.rs	94.0
-src/checks/auto_check.rs	86.1
 src/between_steps.rs	100.0
 src/briefing/recent.rs	98.5
 src/briefing/render.rs	96.6
 src/briefing/since.rs	92.5
 src/briefing/trail.rs	93.6
+src/checks/auto_check.rs	86.1
 src/checks/definitions.rs	92.3
 src/cli/check.rs	93.6
 src/cli/demo.rs	88.9
