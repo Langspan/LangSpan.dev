@@ -20,8 +20,6 @@ pub(super) fn notice(home: Option<&Path>) -> Option<String> {
     Some(format!("{message} {REMEDY}"))
 }
 
-// Accept a subset of TOML. An unsupported line anywhere makes the result unknown.
-// Track implicit parent tables too, so a key cannot double as a table.
 #[derive(PartialEq)]
 enum Entry<'a> {
     Implicit,
@@ -45,7 +43,6 @@ fn mode(text: &str) -> Option<&str> {
             loop {
                 let (name, tail) = key(rest)?;
                 table.push(name);
-                // Each implicit parent keeps its path. Bound the work for deeply nested tables.
                 if table.len() > 16 {
                     return None;
                 }
@@ -81,7 +78,6 @@ fn mode(text: &str) -> Option<&str> {
                 {
                     return None;
                 }
-                // A non-string value cannot select a mode or profile.
                 if matches!(name, "profile" | "sandbox_mode") {
                     return None;
                 }
