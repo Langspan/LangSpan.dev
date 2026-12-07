@@ -5,9 +5,9 @@ check and the evaluation that hold it:
 
 source → principle → rule → skill → verification → enforcement → evaluation.
 
-`python3 -I -B scripts/knowledge-check.py` checks each link in that chain and
-rewrites the [coverage matrix](coverage.md); `tests/engineering_knowledge.rs`
-runs it with `--check` in the test suite.
+[`scripts/knowledge-check.py`](../../scripts/knowledge-check.py) checks that
+chain, skill frontmatter, sections, size and links, and rewrites the
+[coverage matrix](coverage.md). This page keeps only what it can't check.
 
 For a source-level comparison, use the [December semantic audit](semantic-audit.md). It distinguishes methodological preservation, executable enforcement and observed agent behavior.
 
@@ -33,7 +33,6 @@ Antigravity and GitHub Copilot document that they read that directory; only
 Claude Code has been checked here, through the links below. Claude Code reads only
 `.claude/skills/`, so each skill has a relative link there:
 `.claude/skills/NAME` points to `../../.agents/skills/NAME`.
-`scripts/knowledge-check.py` fails when a link is missing or points elsewhere.
 
 Each host decides from a skill's `description` whether to load it, so the
 description names the task and the moment it applies. A description isn't
@@ -71,28 +70,18 @@ only for a guardrail with no positive form, next to the behavior you want.
    criterion. The criterion names the check that enforces it, or starts with
    "Convention:" and says why a person must judge it.
 3. Add a row to the [catalog](catalog.md#principles) with the next free ID in
-   its group, the link and the source.
-4. Name the ID in every skill that should apply it.
-5. Run `scripts/knowledge-check.py` and commit the regenerated coverage
-   matrix.
+   its group, and name the ID in every skill that should apply it.
 
-Never delete or reuse an ID. To retire a principle, mark it superseded in the
-catalog and name its replacement; `scripts/knowledge-check.py` fails when an
-ID disappears.
+Never reuse an ID. To retire a principle, mark it superseded in the catalog
+and name its replacement.
 
 ## Add or change a skill
 
 1. Start from a task the existing skills handle badly, shown by an
    evaluation case that fails. Write the case first.
-2. Create `.agents/skills/NAME/SKILL.md` with the frontmatter the
-   [Agent Skills specification](https://agentskills.io/specification)
-   allows: `name` matching the directory, and a `description` that says what
-   the skill does and "Use when" it applies. Keep it under 500 lines.
-3. Give it these sections: load, protect first, method, tools, examples,
-   evidence and acceptance, continue, stop or escalate, and failure modes.
-4. Link it for Claude Code: `ln -s ../../.agents/skills/NAME .claude/skills/NAME`.
-5. Add it to the catalog's skills and routing tables.
-6. For a routing change, compare discovery on main and the branch. For a
+2. Create `.agents/skills/NAME/SKILL.md`, link it from `.claude/skills/NAME`
+   and add it to the catalog; run the knowledge check until it passes.
+3. For a routing change, compare discovery on main and the branch. For a
    change to engineering behavior, use the [outcomes harness](../../benchmarks/skills/outcomes/README.md).
    Freeze the workload, acceptance checks and budget before the first measured
    trial. Include unsuccessful attempts, resource costs and any outcomes the
