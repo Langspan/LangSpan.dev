@@ -37,6 +37,8 @@ Setup writes these files:
 
 Antigravity's App, CLI and IDE all read these files.
 
+On 7 December 2026, `/hooks` in agy 1.5.25 showed that a user-level group hides a workspace group with the same name. With both installs, look for `langspan` (global) and `langspan-project` (workspace). To update an older project install, run `langspan hooks install antigravity --workspace ID --root DIR --apply` with the workspace's ID and root. [Native observations](https://github.com/Langspan/LangSpan.dev/issues/1339)
+
 ## What the agent sees
 
 Antigravity runs `langspan hook antigravity --event EVENT` at these events,

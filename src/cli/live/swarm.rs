@@ -141,6 +141,10 @@ fn flag(swarm: &SwarmLive) -> Option<String> {
     }
     Some(match lane.wait? {
         WaitKind::Permission if lane.inferred => format!("{name} {INFERRED}"),
+        WaitKind::NotJoined if lane.session_id.starts_with("antigravity.") => format!(
+            "{name} hasn't joined. Its project hooks may not be loaded. Check /hooks for the {} group.",
+            crate::install::ANTIGRAVITY_PROJECT_GROUP
+        ),
         WaitKind::NotJoined => format!(
             "{name} hasn't joined; it may be asking you to trust this folder or to sign in."
         ),

@@ -195,8 +195,8 @@ pub fn findings(
                     Ok(None) => (Vec::new(), Vec::new(), Vec::new()),
                     Ok(Some(settings)) => {
                         let ours = |hook: &serde_json::Value| install::is_managed_for(vendor, hook);
-                        if install::switched_off(vendor, &settings) {
-                            note(false, switched_off_finding(vendor, &path));
+                        for problem in project_group_findings(vendor, &settings, &path) {
+                            note(false, problem);
                         }
                         (
                             install::managed_hooks(&settings, ours)
@@ -1028,8 +1028,8 @@ fn user_level_findings(
                 Ok(Some(settings)) => {
                     let ours =
                         |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
-                    if install::switched_off(vendor, &settings) {
-                        findings.push((false, switched_off_finding(vendor, &files.hooks)));
+                    if let Some(problem) = switched_off_finding(vendor, &files.hooks, &settings) {
+                        findings.push((false, problem));
                     }
                     (
                         install::managed_hooks(&settings, ours)
@@ -1182,15 +1182,40 @@ fn user_level_findings(
     Ok(findings)
 }
 
+fn project_group_findings(
+    vendor: crate::install::Vendor,
+    settings: &serde_json::Value,
+    path: &std::path::Path,
+) -> Vec<String> {
+    use crate::install::{self, Vendor};
+    let mut findings = Vec::new();
+    let table = vendor.installed_table(settings);
+    if vendor == Vendor::Antigravity
+        && table == install::ANTIGRAVITY_HOOK_NAME
+        && let Some(hook) =
+            install::managed_hooks(settings, |entry| install::is_managed_for(vendor, entry))
+                .first()
+                .and_then(|entry| install::parse_project_hook(vendor, entry))
+    {
+        findings.push(format!("Antigravity's legacy project group `{table}` can be shadowed by a user-level group. Run `langspan hooks install antigravity --workspace {} --root {} --apply`.", install::quote(&hook.workspace_id), install::quote(&hook.root.to_string_lossy())));
+    }
+    findings.extend(switched_off_finding(vendor, path, settings));
+    findings
+}
+
 /// What `doctor` says when the host is told not to run LangSpan's hooks in
 /// the file at `path` at all.
-fn switched_off_finding(vendor: crate::install::Vendor, path: &std::path::Path) -> String {
-    format!(
+fn switched_off_finding(
+    vendor: crate::install::Vendor,
+    path: &std::path::Path,
+    settings: &serde_json::Value,
+) -> Option<String> {
+    crate::install::switched_off(vendor, settings).then(|| format!(
         "{}: the `{}` hook definition in {} has \"enabled\": false, so none of LangSpan's hooks there run; remove that line or set it to true.",
         vendor.name(),
-        crate::install::ANTIGRAVITY_HOOK_NAME,
+        vendor.installed_table(settings),
         path.display()
-    )
+    ))
 }
 
 /// What `doctor` says about the LangSpan skill in the file at `path`. Not

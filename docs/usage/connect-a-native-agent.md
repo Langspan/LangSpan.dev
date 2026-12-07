@@ -397,8 +397,8 @@ Linked worktrees, subagents and mixed-host runs are not yet observed.
 An empty `mcp_config.json`, which Antigravity leaves at both levels, is taken as
 an empty configuration. Antigravity's App, CLI and IDE all read these files.
 
-Its `hooks.json` maps hook names to definitions, so LangSpan's entries are the
-definition named `langspan`, beside your own. Each installed command names its
+LangSpan uses the `langspan` hook group at user level and, on trunk,
+`langspan-project` in the workspace. Each installed command names its
 event with `--event`. Each has a 5-second timeout:
 
 | Event | Matcher | What LangSpan does |
@@ -420,7 +420,7 @@ an earlier install wrote it: run the install command again.
 | Other events | Every other event's answer, other than a briefing, is `{}`. |
 | Session | A conversation is one session in each workspace it works in, appearing as `antigravity.<conversationId>.w<digest of the workspace>`; with several workspace folders, each is registered and briefed at `SessionStart` and `PreInvocation`. |
 | Tool call | Identified by its `stepIdx`. |
-| User-level hook | Steps aside for the workspace's `.agents/hooks.json` only while that file's `langspan` definition is not `"enabled": false`. |
+| User-level hook | Steps aside when the workspace's `.agents/hooks.json` contains an enabled LangSpan project hook. |
 | Not registered | Antigravity has no session-end event, and its `Stop` requires a decision, so neither is registered. |
 | Held regions | An `edit_file` or `replace_file_content` holds the region it replaces; `write_to_file` and `multi_replace_file_content` hold the whole file. |
 | Limits | `admit --ttl-ms` is capped at 60 seconds. A resumed conversation (`--conversation`) sends no `SessionStart`, so its first `PreInvocation` registers it. |

@@ -163,12 +163,23 @@ fn shadowed_agy_project_group_refuses_before_opening_a_pane() {
         .arg(f.home())
         .args(["--apply", "--state-dir"])
         .arg(f.base.join("other"))
-        .output().unwrap();
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{out:?}");
-    let out = cli(&f).args(["swarm", "start", "--lead", "antigravity", "--json"]).output().unwrap();
-    assert!(!out.status.success(), "swarm started with shadowed workspace hooks");
+    let out = cli(&f)
+        .args(["swarm", "start", "--lead", "antigravity", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "swarm started with shadowed workspace hooks"
+    );
     let error = String::from_utf8_lossy(&out.stderr);
-    assert!(error.contains("langspan hooks install antigravity --workspace agy-team") && error.contains("--apply"), "{error}");
+    assert!(
+        error.contains("langspan hooks install antigravity --workspace agy-team")
+            && error.contains("--apply"),
+        "{error}"
+    );
     assert!(!f.tmux(&["list-sessions"]).status.success());
 }
 
@@ -205,11 +216,11 @@ fn agy_preflight_refuses_missing_program_and_missing_disabled_or_partial_hooks()
     install_agy(&f);
     let file = f.root().join(".agents/hooks.json");
     let mut hooks: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
-    hooks["langspan"]["enabled"] = false.into();
+    hooks["langspan-project"]["enabled"] = false.into();
     fs::write(&file, hooks.to_string()).unwrap();
     refuse(".agents/hooks.json");
-    hooks["langspan"]["enabled"] = true.into();
-    hooks["langspan"]
+    hooks["langspan-project"]["enabled"] = true.into();
+    hooks["langspan-project"]
         .as_object_mut()
         .unwrap()
         .remove("PreInvocation");

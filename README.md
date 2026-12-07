@@ -113,7 +113,7 @@ You can coordinate sessions you open yourself with any host in this table. The s
 | [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Planned for the CLI |
 | [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Unavailable |
 
-**In development on trunk.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. As of 6 December 2026, only trunk offers Antigravity CLI (`agy`) as a member or lead at swarm start. This feature still awaits native swarm acceptance. After v0.53.0, the launcher gained a warning when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
+**In development on trunk.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. As of 6 December 2026, only trunk offers Antigravity CLI (`agy`) as a member or lead at swarm start. The project installer now writes a separate `langspan-project` hook group so the user-level `langspan` group can load alongside it. Run the project install again to upgrade an existing workspace. This feature still awaits native swarm acceptance. After v0.53.0, the launcher gained a warning when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
 
 <a id="limits"></a>
 

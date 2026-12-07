@@ -84,7 +84,7 @@ const HOSTS: &[Host] = &[
         preflight: |binary, state, root, workspace, env| {
             let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
             if program.is_some() {
-                agy_hooks(state, root, workspace)?;
+                agy_hooks(state, root, workspace, env.home.as_deref())?;
             }
             Ok(program)
         },
@@ -102,7 +102,12 @@ pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
         })
 }
 
-fn agy_hooks(state: &Path, root: &Path, workspace: &str) -> Result<(), crate::Error> {
+fn agy_hooks(
+    state: &Path,
+    root: &Path,
+    workspace: &str,
+    home: Option<&Path>,
+) -> Result<(), crate::Error> {
     use crate::install::{self, Vendor};
 
     let vendor = Vendor::Antigravity;
@@ -123,6 +128,24 @@ fn agy_hooks(state: &Path, root: &Path, workspace: &str) -> Result<(), crate::Er
         && install::missing_events(vendor, &settings, ours).is_empty()
         && install::stale_matchers(vendor, &settings, ours).is_empty()
     {
+        let table = vendor.installed_table(&settings);
+        let home = crate::install::user_install::detect::UserHome::new(home.map(Path::to_owned))?;
+        let global = home.files(vendor).hooks;
+        if install::read(&global)?.is_some_and(|settings| settings.get(table).is_some()) {
+            let remedy = if table == install::ANTIGRAVITY_HOOK_NAME {
+                format!(
+                    "Run `langspan hooks install antigravity --workspace {workspace} --root {} --apply` to install the `{}` project group.",
+                    install::quote(&root.to_string_lossy()),
+                    install::ANTIGRAVITY_PROJECT_GROUP
+                )
+            } else {
+                format!(
+                    "Rename the user-level `{table}` group in {}.",
+                    global.display()
+                )
+            };
+            return Err(format!("Antigravity's user-level `{table}` hook group shadows the project group in {}. {remedy}", file.display()).into());
+        }
         return Ok(());
     }
     Err(format!(

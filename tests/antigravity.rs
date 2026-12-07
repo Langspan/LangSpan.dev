@@ -591,7 +591,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     let owner: Value = serde_json::from_str(OWN_HOOKS).unwrap();
     assert_eq!(installed["format-on-save"], owner["format-on-save"]);
     assert_eq!(installed["notify"], owner["notify"]);
-    let ours = &installed["langspan"];
+    let ours = &installed["langspan-project"];
     for (event, entry) in [
         ("PreToolUse", &ours["PreToolUse"][0]["hooks"][0]),
         ("PostToolUse", &ours["PostToolUse"][0]["hooks"][0]),
@@ -731,7 +731,7 @@ fn doctor_reports_the_project_antigravity_install() {
     // An event removed by hand is reported, with the command that fixes it.
     let path = root.join(".agents/hooks.json");
     let mut installed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    installed["langspan"]
+    installed["langspan-project"]
         .as_object_mut()
         .unwrap()
         .remove("PreInvocation");
@@ -756,7 +756,7 @@ fn doctor_reports_the_project_antigravity_install() {
     );
 
     // A definition switched off runs none of its hooks: doctor says so.
-    installed["langspan"]["enabled"] = json!(false);
+    installed["langspan-project"]["enabled"] = json!(false);
     fs::write(&path, serde_json::to_string_pretty(&installed).unwrap()).unwrap();
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .arg("--state-dir")
@@ -809,7 +809,7 @@ fn the_user_level_hook_decides_where_the_project_definition_is_switched_off() {
     let mut settings: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     // Antigravity runs none of a definition's hooks with `"enabled": false`,
     // so the project install covers nothing and the user-level hook decides.
-    settings["langspan"]["enabled"] = json!(false);
+    settings["langspan-project"]["enabled"] = json!(false);
     fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
     f.bob_holds_a();
     let (coverage, stdout) = user_hook(&state, "PreToolUse", &event("pre-replace.json", &f.root()));
@@ -818,7 +818,7 @@ fn the_user_level_hook_decides_where_the_project_definition_is_switched_off() {
     assert_eq!(reply["decision"], "deny", "{stdout}");
 
     // Switched back on, the project install covers the workspace again.
-    settings["langspan"]["enabled"] = json!(true);
+    settings["langspan-project"]["enabled"] = json!(true);
     fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
     let (coverage, _) = user_hook(&state, "PreToolUse", &event("pre-replace.json", &f.root()));
     assert!(coverage.starts_with("deferred_to_project:"), "{coverage}");
@@ -1412,7 +1412,7 @@ fn the_installed_command_resolves_the_workspace_from_the_event_not_its_directory
     let installed: Value =
         serde_json::from_str(&fs::read_to_string(f.root().join(".agents/hooks.json")).unwrap())
             .unwrap();
-    let command = installed["langspan"]["PreToolUse"][0]["hooks"][0]["command"]
+    let command = installed["langspan-project"]["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
     // Antigravity 1.5.14 runs a hook through a shell, in `<workspace>/.agents`.
@@ -1448,7 +1448,7 @@ fn the_installed_matchers_name_the_tools_antigravity_1_5_14_sends() {
         serde_json::from_str(&fs::read_to_string(root.join(".agents/hooks.json")).unwrap())
             .unwrap();
     let names = |event: &str| -> Vec<String> {
-        installed["langspan"][event][0]["matcher"]
+        installed["langspan-project"][event][0]["matcher"]
             .as_str()
             .unwrap()
             .strip_prefix("^(")
@@ -1566,9 +1566,9 @@ fn doctor_reports_fix_for_matchers_that_name_none_of_the_edit_tools() {
     let mut installed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     // The matchers the first install wrote, which name no tool 1.5.14 edits
     // or reads with.
-    installed["langspan"]["PreToolUse"][0]["matcher"] =
+    installed["langspan-project"]["PreToolUse"][0]["matcher"] =
         json!("^(write_to_file|replace_file_content|multi_replace_file_content|run_command)$");
-    installed["langspan"]["PostToolUse"][0]["matcher"] = json!(
+    installed["langspan-project"]["PostToolUse"][0]["matcher"] = json!(
         "^(write_to_file|replace_file_content|multi_replace_file_content|run_command|view_file)$"
     );
     fs::write(&path, serde_json::to_string_pretty(&installed).unwrap()).unwrap();

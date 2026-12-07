@@ -64,9 +64,9 @@ const HERMES_LIFECYCLE_EVENTS: [&str; 2] = ["pre_llm_call", "on_session_finalize
 /// adapter's `EDIT_TOOLS`, `SHELL_TOOL` and `READ_TOOLS`, which a test checks.
 pub const ANTIGRAVITY_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command)$";
 pub const ANTIGRAVITY_POST_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|read_file|view_file)$";
-/// Antigravity's `hooks.json` maps hook names to definitions. LangSpan's
-/// entries are kept in the definition of this name.
+/// Antigravity's user-level group and the project group used by earlier installs.
 pub const ANTIGRAVITY_HOOK_NAME: &str = "langspan";
+pub(crate) const ANTIGRAVITY_PROJECT_GROUP: &str = "langspan-project";
 /// Cursor's tool hooks, matched by tool type
 /// (<https://cursor.com/docs/agent/hooks>, "Matcher"). `afterFileEdit`,
 /// `beforeShellExecution` and `afterShellExecution` are not used: per the
@@ -109,6 +109,23 @@ impl Vendor {
         match self {
             Self::Antigravity => ANTIGRAVITY_HOOK_NAME,
             _ => "hooks",
+        }
+    }
+
+    pub(crate) fn installed_table(self, settings: &Value) -> &'static str {
+        if self == Self::Antigravity
+            && settings
+                .get(ANTIGRAVITY_PROJECT_GROUP)
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(|group| group.values())
+                .flat_map(|groups| groups.as_array().into_iter().flatten())
+                .flat_map(entries_of)
+                .any(|entry| is_managed_for(self, entry))
+        {
+            ANTIGRAVITY_PROJECT_GROUP
+        } else {
+            self.table()
         }
     }
 
@@ -620,9 +637,9 @@ pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
 
 /// Every hook entry in a settings value that `ours` recognizes: inside a
 /// group's `hooks` (Claude Code, Codex) or listed directly (Cursor), in the
-/// `hooks` table or in Antigravity's `langspan` hook definition.
+/// `hooks` table or in one of Antigravity's LangSpan hook definitions.
 pub fn managed_hooks(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Value> {
-    ["hooks", ANTIGRAVITY_HOOK_NAME]
+    ["hooks", ANTIGRAVITY_HOOK_NAME, ANTIGRAVITY_PROJECT_GROUP]
         .into_iter()
         .filter_map(|table| settings[table].as_object())
         .flatten()
@@ -645,7 +662,8 @@ fn entries_of(group: &Value) -> Vec<&Value> {
 /// Whether the settings switch LangSpan's hooks off as a whole: an
 /// Antigravity hook definition runs none of its hooks with `"enabled": false`.
 pub fn switched_off(vendor: Vendor, settings: &Value) -> bool {
-    vendor == Vendor::Antigravity && settings[vendor.table()]["enabled"] == json!(false)
+    vendor == Vendor::Antigravity
+        && settings[vendor.installed_table(settings)]["enabled"] == json!(false)
 }
 
 /// The tool events whose group holding one of `ours` matches other tools
@@ -657,12 +675,13 @@ pub fn stale_matchers(
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
+    let table = vendor.installed_table(settings);
     vendor
         .events()
         .iter()
         .copied()
         .filter(|event| {
-            settings[vendor.table()][*event]
+            settings[table][*event]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -701,11 +720,12 @@ pub fn missing_events(
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
+    let table = vendor.installed_table(settings);
     vendor
         .hook_events()
         .into_iter()
         .filter(|event| {
-            !settings[vendor.table()][*event]
+            !settings[table][*event]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -1582,7 +1602,8 @@ mod tests {
                 "{vendor:?}"
             );
             let event = vendor.events()[0];
-            let group = &mut settings[vendor.table()][event][0];
+            let table = vendor.installed_table(&settings);
+            let group = &mut settings[table][event][0];
             group["matcher"] = json!("^(nothing)$");
             assert_eq!(
                 stale_matchers(vendor, &settings, ours),
@@ -1683,10 +1704,10 @@ mod tests {
         let vendor = Vendor::Antigravity;
         let project = plan_for(vendor, Some(original.clone()), Some(&registration("/r"))).unwrap();
         let keys: Vec<_> = project.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["format-on-save", ANTIGRAVITY_HOOK_NAME]);
+        assert_eq!(keys, ["format-on-save", ANTIGRAVITY_PROJECT_GROUP]);
         assert_eq!(project["format-on-save"], original["format-on-save"]);
         assert!(project.get("hooks").is_none(), "no `hooks` table");
-        let ours = &project[ANTIGRAVITY_HOOK_NAME];
+        let ours = &project[ANTIGRAVITY_PROJECT_GROUP];
         let registered: Vec<_> = ours.as_object().unwrap().keys().collect();
         assert_eq!(registered, vendor.hook_events());
         for (event, matcher) in [
