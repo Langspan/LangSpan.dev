@@ -78,6 +78,7 @@ export interface ObserveSessionWaitingCommand {
   op: "observe_session_waiting";
   session_id: string;
   waiting: WaitKind | null;
+  wait_source?: string;
 }
 
 export interface WorkspaceRegisterCommand {

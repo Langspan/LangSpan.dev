@@ -73,6 +73,7 @@ export const CAPABILITIES = [
   "swarm_end",
   "swarm_observations",
   "swarm_pane_watcher",
+  "swarm_wait_source",
   "swarms",
   "symbol_findings",
   "task_ledger",
