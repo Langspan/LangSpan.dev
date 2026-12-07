@@ -1,5 +1,5 @@
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
 import io
 import json
@@ -37,13 +37,28 @@ def snapshot(repo, env):
     return tree
 
 
+def finish_reset(receipt, root, state):
+    isolation = receipt["isolation"]
+    isolation.update(participant_files=not root.exists(), host_history=not (root / "home/.codex").exists(),
+                     service_state=isolation["service_state"] and not state.exists())
+    receipt["reset"] = all(isolation.values())
+
+
+def processes_clear(root, state):
+    handles = subprocess.run(["lsof", "-nP", "-Fp", "+D", root, "+D", state], capture_output=True, timeout=20)
+    if handles.returncode != 1 or handles.stdout or handles.stderr:
+        return False
+    commands = subprocess.check_output(["ps", "axeww", "-o", "command="], timeout=10)
+    return os.fsencode(root) not in commands and os.fsencode(state) not in commands
+
+
 @contextmanager
 def arm(name, binary=None, parent=None, native_path=os.defpath):
     if name not in ("A", "B") or (name == "B" and not binary):
         raise ValueError("choose A or supply a LangSpan executable for B")
     if shutil.which("langspan", path=native_path):
         raise ValueError("use a clean native tool path without an existing LangSpan installation")
-    with tempfile.TemporaryDirectory(prefix="c1325-", dir=parent) as scratch, tempfile.TemporaryDirectory(
+    with ExitStack() as finished, tempfile.TemporaryDirectory(prefix="c1325-", dir=parent) as scratch, tempfile.TemporaryDirectory(
             prefix="c1325s-", dir="/tmp") as short_state:
         root = Path(scratch).resolve()
         repo, home, tools, temp = [root / p for p in ("repo", "home", "bin", "tmp")]
@@ -58,6 +73,8 @@ def arm(name, binary=None, parent=None, native_path=os.defpath):
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="Crew", GIT_COMMITTER_NAME="Crew",
                    GIT_AUTHOR_EMAIL="crew@example.invalid", GIT_COMMITTER_EMAIL="crew@example.invalid")
         receipt = dict(branch="target", tree=snapshot(repo, env), installation={}, service="none", arm=name)
+        receipt["isolation"] = dict(participant_files=False, processes=False, host_history=False, service_state=False)
+        finished.callback(finish_reset, receipt, root, Path(short_state))
         options = ["--home", str(home), "--state-dir", short_state, "--hosts", "codex"]
         try:
             if name == "B":
@@ -84,7 +101,8 @@ def arm(name, binary=None, parent=None, native_path=os.defpath):
                         pass
                     else:
                         raise RuntimeError("the disposable coordinator still accepts connections")
-    receipt["reset"] = not root.exists() and not Path(short_state).exists()
+            receipt["isolation"]["service_state"] = True
+            receipt["isolation"]["processes"] = processes_clear(root, Path(short_state))
 
 
 def dry_run(name, binary=None, parent=None):

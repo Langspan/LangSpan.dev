@@ -12,14 +12,15 @@ PINS = dict(host_version="codex-cli 0.174.0", model="gpt-6.2-sol", effort="mediu
 SKILLS = {".codex/AGENTS.md": "0c88df96fc1f00bbc4827f775e5a3df84226905ae75823b700ece3f3636d4664"}
 
 
-def evidence(book, row, amounts, charges):
+def write_receipts(book, row, amounts, charges, setup=None):
     state = book.status()
     directory = book.path.parent / f"slot-{row['slot']:02d}"
     directory.mkdir(exist_ok=True)
     conditions = dict(PINS, candidate=state["candidate"], harness=state["harness"],
                       skill_hashes=SKILLS if row["arm"] == "B" else {})
-    setup = dict(conditions=conditions, isolation=dict.fromkeys(
-        ("participant_files", "processes", "host_history", "service_state"), True))
+    if setup is None:
+        setup = dict(conditions=conditions, isolation=dict.fromkeys(
+            ("participant_files", "processes", "host_history", "service_state"), True))
     provider = dict(slot=row["slot"], receipt="fixture provider record", members=dict(zip(ROLES, ROLES)),
                     threads=amounts, phases=charges)
     for name, record in (("setup", setup), ("provider", provider)):
@@ -32,7 +33,7 @@ def finish(book, amount, status="failed"):
     amounts["lead"] = amount - 3
     book.observe(row["slot"], "first", {k: dict(input=v, cached_input=0, output=0, complete=True)
                                         for k, v in amounts.items()})
-    evidence(book, row, amounts, dict(first=amount, repair=0, evaluation=0, rescue=0))
+    write_receipts(book, row, amounts, dict(first=amount, repair=0, evaluation=0, rescue=0))
     book.close(row["slot"], status, amount, "provider receipt")
     return row["slot"]
 
@@ -41,12 +42,14 @@ class CampaignTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.ledger = Campaign.create(Path(directory.name), "1" * 40, "2" * 40)
+        self.ledger = Campaign.create(Path(directory.name), "11b90284f5c04d35a8a1e4bd522c0439857e7f8c", "2" * 40)
 
     def test_requires_full_pair_even_before_second_arm(self):
         finish(self.ledger, LIMIT - 2 * ESTIMATE + 1)
-        with self.assertRaisesRegex(ValueError, "pair allowance"):
+        with self.assertRaisesRegex(ValueError, "pair allowance") as refused:
             self.ledger.start()
+        state = self.ledger.status()
+        print(f"Budget rehearsal: {state['remaining']} remain, {state['pair_estimate']} required. {refused.exception}")
 
     def test_exact_pair_allowance_is_enough(self):
         finish(self.ledger, LIMIT - 2 * ESTIMATE)
@@ -118,6 +121,36 @@ class CampaignTests(unittest.TestCase):
                     self.assertEqual(len(self.ledger.status()["slots"]), 4)
                     path.write_text(original)
 
+    def test_extra_repair_thread_is_charged_and_stops_admission(self):
+        row = self.ledger.start()
+        meter = dict(input=10, cached_input=0, output=0, complete=True)
+        self.ledger.observe(1, "first", dict.fromkeys(ROLES, meter))
+        self.ledger.observe(1, "repair", {"fifth": meter})
+        write_receipts(self.ledger, row, dict.fromkeys((*ROLES, "fifth"), 10),
+                       dict(first=40, repair=10, evaluation=0, rescue=0))
+        self.ledger.close(1, "failed", 50, "fixture")
+        self.assertEqual(self.ledger.status()["spent"], 50)
+        with self.assertRaisesRegex(ValueError, "repair.*lead"):
+            self.ledger.start()
+
+    def test_all_24_slots_count_and_no_extra_pair_starts(self):
+        for _ in range(24):
+            finish(self.ledger, 600000)
+        self.assertEqual(self.ledger.status()["projected"], 0)
+        with self.assertRaisesRegex(ValueError, "all 24 slots consumed"):
+            self.ledger.start()
+
+    def test_missing_and_invalid_receipt_blocks_admission(self):
+        finish(self.ledger, 100)
+        path = self.ledger.path.parent / "slot-01/provider.json"
+        for invalid in (None, "{", "[]"):
+            if invalid is None:
+                path.unlink()
+            else:
+                path.write_text(invalid)
+            with self.assertRaisesRegex(ValueError, "missing slot usage receipt"):
+                self.ledger.start()
+
     def test_recorded_stop_blocks_admission(self):
         self.ledger.stop("provider cap withdrawn")
         with self.assertRaisesRegex(ValueError, "provider cap withdrawn"):
@@ -125,5 +158,5 @@ class CampaignTests(unittest.TestCase):
 
     def test_cannot_reinitialize_campaign(self):
         with self.assertRaises(FileExistsError):
-            Campaign.create(self.ledger.path.parent, "3" * 40, "4" * 40)
+            Campaign.create(self.ledger.path.parent, "11b90284f5c04d35a8a1e4bd522c0439857e7f8c", "4" * 40)
         self.assertEqual(self.ledger.status()["slots"], [])

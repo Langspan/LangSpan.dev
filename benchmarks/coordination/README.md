@@ -38,9 +38,9 @@ On 6 December, both rehearsals ran four stub roles on branch `target`, starting 
 
 The recorded terminal fixture totals 155,505 tokens (154,441 input including 135,168 cached, plus 1,064 output). The cumulative fixture in `crew1325/rollout-usage.jsonl` retains three usage events from the Codex preparation thread, with a substitute thread ID and only accounting fields. For a resumed lead, observe cumulative usage at both phase boundaries. The ledger charges only the increase.
 
-To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_BENCH_LANGSPAN="$CANDIDATE_BIN" python3 -m unittest discover -s "$crew" -p test_checkpoint.py`. Four local stubs per slot leave the assignments incomplete. The test verifies one repair per slot, charges 3,110,100 fixture tokens to a temporary ledger, and stops for checkpoint review. Replayed counts incur no model usage.
+To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_BENCH_LANGSPAN="$CANDIDATE_BIN" python3 -m unittest discover -s "$crew" -p test_checkpoint.py`. Four local stubs per slot leave the assignments incomplete. The test verifies one repair per slot, charges 3,110,100 fixture tokens to a temporary ledger, and returns the automatic continuation decision. Replayed counts incur no model usage.
 
-### Run the first two pairs after freeze
+### Run the campaign after freeze
 
 1. On the preregistered machine, use a clean frozen harness checkout, an agent-owned sign-in, and a native tool path that excludes LangSpan. Keep the lead's private staging tools and other accounts' configurations off the trial machine. Verify the provider can enforce a dedicated ceiling of 20,000,000 inclusive tokens across all threads and can settle interrupted usage. Record how to retrieve the provider receipt. The CLI's terminal meter alone gives no in-flight ceiling. If enforcement or settlement is unavailable, stop before enrollment.
 2. Set `CAMPAIGN` to a new private directory outside the checkout. Set `CANDIDATE_SHA` to the owner's checked full trunk SHA, `CANDIDATE_BIN` to its verified executable, `AGENT_SIGNIN` to the agent account's Codex authentication file and `NATIVE_PATH` to the clean account's normal executable search path. The harness links only that sign-in into each disposable home. Record the exact provider model revision if exposed. Preserve the candidate build and required-check receipts in the campaign directory.
@@ -71,14 +71,26 @@ python3 "$crew/checkpoint.py" --enroll "$CAMPAIGN" --langspan "$CANDIDATE_BIN" \
 python3 "$crew/campaign.py" "$CAMPAIGN" status
 ```
 
-5. For each slot, compare its ledger threads to the host roster and provider record. Confirm the three workers descend from the lead, their model and effort match, and B's hooks actually ran. Review the journals, target bundles and coordinator events for interventions and false refusals using the preregistered definitions. Keep each event, its classification, time and cost in a private slot review. Replace the unknown intervention and false-refusal counts in `outcome.json` only after that review. Record dollars only when a billing receipt supplies them. A missing terminal usage envelope leaves an open cost question even when the observed subtotal is positive. Retain that slot and suspend admissions.
+5. For each slot, compare its ledger threads to the host roster and provider record. Confirm the three workers descend from the lead, their model and effort match, and B's hooks actually ran. Review the journals, target bundles and coordinator events for interventions and false refusals using the preregistered definitions. Keep each event, its classification, time and cost in a private slot review. Record an active stop condition with `campaign.py "$CAMPAIGN" stop "reason"`. Replace the unknown intervention and false-refusal counts in `outcome.json` only after that review. Record dollars only when a billing receipt supplies them. A missing terminal usage envelope leaves an open cost question even when the observed subtotal is positive. Retain that slot and suspend admissions.
 
 ```sh
 python3 "$crew/campaign.py" "$CAMPAIGN" reconcile "$SLOT" --total "$VERIFIED_SLOT_TOKENS" \
   --receipt "$USAGE_RECEIPT"
 ```
 
-6. Repeat steps 4–5 for slots 1–4 (independent A/B, then interface B/A). If the harness itself was interrupted and the slot is still open, retain its partial evidence, close it with `campaign.py "$CAMPAIGN" close "$SLOT" interrupted --receipt "$INCIDENT"`, and reconcile it. Record any restart as an intervention and charge its new slot. After slot 4, run `status` and report spend, remaining allowance and the ten-pair projection. Stop at the checkpoint for owner review. An infeasible projection refuses continuation. The first four slots count toward the 24.
+Before the next admission, retain the provider settlement as `slot-NN/provider.json`. Use the slot number, the receipt reference, the four native thread IDs and each unique thread's inclusive input plus output. Include any additional evaluation or rescue threads in `threads`. Record all four phase amounts, including zeros. This example uses stub IDs and replayed counts.
+
+```json
+{
+  "slot": 1,
+  "receipt": "provider settlement reference for this slot",
+  "members": {"lead": "L", "worker1": "X", "worker2": "Y", "worker3": "Z"},
+  "threads": {"L": 311010, "X": 155505, "Y": 155505, "Z": 155505},
+  "phases": {"first": 622020, "repair": 155505, "evaluation": 0, "rescue": 0}
+}
+```
+
+6. Repeat steps 4–5 for the scheduled slots. If the harness itself was interrupted and the slot is still open, retain its partial evidence, close it with `campaign.py "$CAMPAIGN" close "$SLOT" interrupted --receipt "$INCIDENT"`, and reconcile it. Record any restart as an intervention and charge its new slot. After slot 4, report the ledger's `checkpoint`, `spent`, `remaining`, `pair_estimate`, `projected` and `reasons`. The next scheduled admission proceeds automatically on `continue`. On `stop`, report every reason and stop. The same admission check protects the remaining slots. The first four slots count toward the 24.
 
 ## What each arm provides
 

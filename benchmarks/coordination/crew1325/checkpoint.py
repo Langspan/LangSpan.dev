@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -13,6 +14,7 @@ from arms import ROOT, arm, run
 from campaign import Campaign
 from grade import grade
 from usage import thread_usage
+from receipts import CANDIDATE, expected_conditions
 from codex_agent import trust
 from driver import EVENT_PAGE, MAX_EVENT_PAGES
 from matrix import stop_trial
@@ -64,6 +66,13 @@ def model_phase(repo, env, text, seconds, log, lead):
         except BaseException:
             stop_trial(proc)
             raise
+        finally:
+            try:
+                os.killpg(proc.pid, 0)
+            except ProcessLookupError:
+                pass
+            else:
+                raise ValueError("isolation: participant processes survived the phase")
     return proc.returncode
 
 
@@ -94,8 +103,13 @@ def capture(book, slot, phase, env, evidence):
                 raise ValueError("duplicate thread rollout in the trial home")
             meters[identity] = meter
             book.observe(slot, phase, {identity: meter})
-            if not contexts or any((c.get("model"), c.get("effort")) != (MODEL, EFFORT) for c in contexts):
-                raise ValueError("model or reasoning effort differs from frozen settings")
+            if not contexts:
+                raise ValueError("missing model and effort in thread rollout")
+            for context in contexts:
+                for key in ("model", "effort", "service_tier"):
+                    default = "default" if key == "service_tier" else None
+                    if (context.get(key) or default) != CANDIDATE[key]:
+                        raise ValueError(f"{key} differs from the frozen setting")
     return meters
 
 
@@ -146,11 +160,27 @@ def coordinator_events(repo, env, destination):
     raise ValueError("coordinator log exceeds the capture bound")
 
 
+def slot_conditions(host, freeze, head, binary_hash, version, setup):
+    config = tomllib.loads((host / "config.toml").read_text())
+    paths = {p for p in setup["installation"] if Path(p).name in ("AGENTS.md", "SKILL.md")}
+    if (host / "AGENTS.md").is_file():
+        paths.add(".codex/AGENTS.md")
+    skills = {p: hashlib.sha256((host.parent / p).read_bytes()).hexdigest()
+              for p in paths if (host.parent / p).is_file()}
+    actual = dict(host_version=version, model=config.get("model"), effort=config.get("model_reasoning_effort"),
+                  service_tier=config.get("service_tier", "default"), candidate=freeze["candidate"],
+                  harness=head, binary_sha256=binary_hash, skill_hashes=skills)
+    for key, expected in expected_conditions(freeze["harness"], setup["arm"]).items():
+        if expected != actual[key]:
+            raise ValueError(f"{key} differs from the freeze receipt")
+    return actual
+
+
 def enroll(directory, binary, signin, native_path):
     book = Campaign(directory)
     state = book.status()
     freeze = json.loads((directory / "freeze.json").read_text())
-    if not freeze["provider_cap_receipt"] or freeze["provider_token_cap"] != 20_000_000:
+    if not str(freeze.get("provider_cap_receipt") or "").strip() or freeze.get("provider_token_cap") != 20_000_000:
         raise ValueError("verify the dedicated campaign-wide provider cap before enrollment")
     for key in ("harness", "candidate"):
         if state[key] != freeze[key]:
@@ -160,7 +190,8 @@ def enroll(directory, binary, signin, native_path):
     if head != state["harness"] or dirty:
         raise ValueError("run the clean frozen harness commit")
     with binary.open("rb") as source:
-        if hashlib.file_digest(source, "sha256").hexdigest() != freeze["binary_sha256"]:
+        binary_hash = hashlib.file_digest(source, "sha256").hexdigest()
+        if binary_hash != freeze["binary_sha256"] or binary_hash != CANDIDATE["binary_sha256"]:
             raise ValueError("candidate binary differs from the freeze receipt")
     if platform.mac_ver()[0] != "27.2.1" or platform.python_version() != "3.15.2":
         raise ValueError("host OS or evaluator version differs from preregistration")
@@ -169,7 +200,8 @@ def enroll(directory, binary, signin, native_path):
     build = subprocess.check_output(["sw_vers", "-buildVersion"], text=True, timeout=5).strip()
     if machine != ["Apple M6", "12", "17179869184"] or build != "26B131":
         raise ValueError("machine differs from preregistration")
-    if subprocess.check_output(["codex", "--version"], text=True, timeout=10).strip() != "codex-cli 0.174.0":
+    version = subprocess.check_output(["codex", "--version"], text=True, timeout=10).strip()
+    if version != CANDIDATE["host_version"]:
         raise ValueError("Codex CLI differs from preregistration")
     signin = signin.resolve(strict=True)
     start = time.monotonic()
@@ -177,6 +209,7 @@ def enroll(directory, binary, signin, native_path):
     evidence = directory / f"slot-{row['slot']:02d}"
     evidence.mkdir(mode=0o700)
     status = "interrupted"
+    setup = {}
     try:
         with arm(row["arm"], binary, native_path=native_path) as (repo, env, setup):
             save(evidence / "setup.json", setup)
@@ -193,15 +226,20 @@ def enroll(directory, binary, signin, native_path):
                 subprocess.run(["codex", "-m", MODEL, "-c", 'model_reasoning_effort="medium"'],
                                cwd=repo, env=env, check=True, timeout=300)
                 setup["reviewed_hook_hashes"] = check_hook_trust(host)
+            setup["conditions"] = slot_conditions(host, freeze, head, binary_hash, version, setup)
             setup["setup_seconds"] = time.monotonic() - start
             try:
                 status = attempts(row, repo, env, evidence, book)
             finally:
+                setup["conditions"] = slot_conditions(host, freeze, head, binary_hash, version, setup)
                 if row["arm"] == "B":
                     coordinator_events(repo, env, evidence / "coordinator.jsonl")
                 save(evidence / "setup.json", setup)
-        save(evidence / "setup.json", setup)
+    except BaseException as error:
+        book.stop(f"slot {row['slot']}: {type(error).__name__}: {error}")
+        raise
     finally:
+        save(evidence / "setup.json", setup)
         save(evidence / "outcome.json", dict(status=status, elapsed_seconds=time.monotonic()-start,
                                              interventions=None, false_refusals=None, usd=None))
         book.close(row["slot"], status, None, "reconcile the retained threads and provider receipt before next slot")

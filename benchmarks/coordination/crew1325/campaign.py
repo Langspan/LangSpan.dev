@@ -6,6 +6,7 @@ import re
 import sqlite3
 
 from usage import read_usage
+from receipts import CANDIDATE, slot_problems
 
 LIMIT = 20_000_000
 ESTIMATE = 722_170
@@ -13,18 +14,36 @@ SCHEDULE = [(bundle, arm) for repetition in range(3) for index, bundle in enumer
             for arm in ("AB" if (index + repetition) % 2 == 0 else "BA")]
 
 
-def summary(data):
+def summary(data, directory):
     slots = data["slots"]
-    spent = sum(row["tokens"] for row in slots)
-    estimate = 2 * ESTIMATE
-    checkpoint = "pending"
-    if len(slots) >= 4 and all(row["status"] != "open" and row["settled"] for row in slots[:4]):
-        costs = [row["tokens"] for row in slots[:4]]
-        estimate = max(estimate, sum(costs[:2]), sum(costs[2:]))
-        checkpoint = "review" if 10 * estimate <= LIMIT - sum(costs) else "stop"
-        if data.get("review"):
-            checkpoint = "resumed"
-    return dict(data, spent=spent, remaining=LIMIT-spent, pair_estimate=estimate, checkpoint=checkpoint)
+    costs = [row["tokens"] for row in slots]
+    remaining = LIMIT - sum(costs)
+    pairs = [a + b for a, b in zip(costs[::2], costs[1::2])]
+    estimate = max([2 * ESTIMATE, *pairs]) if len(pairs) >= 2 else 2 * ESTIMATE
+    projection = (len(SCHEDULE) // 2 - len(pairs)) * estimate
+    if len(costs) % 2:
+        projection -= min(costs[-1], estimate)
+    reasons = list(data.get("stop_reasons", []))
+    for row in slots:
+        prefix = f"slot {row['slot']}: "
+        if row["status"] == "open":
+            reasons.append(prefix + "open slot")
+        elif not row["settled"]:
+            reasons.append(prefix + "unreconciled usage")
+        else:
+            evidence = directory / f"slot-{row['slot']:02d}"
+            reasons.extend(prefix + problem for problem in slot_problems(evidence, row, data["harness"]))
+    if len(slots) == len(SCHEDULE):
+        reasons.append("all 24 slots consumed")
+    elif remaining < estimate:
+        reasons.append("the full pair allowance exceeds remaining tokens")
+    if len(pairs) >= 2 and remaining < projection:
+        reasons.append("insufficient allowance for remaining pairs")
+    decision = "continue" if len(pairs) >= 2 else "pending"
+    if reasons:
+        decision = "stop"
+    return dict(data, spent=sum(costs), remaining=remaining, pair_estimate=estimate, projected=projection,
+                checkpoint=decision, reasons=reasons)
 
 
 class Campaign:
@@ -37,6 +56,8 @@ class Campaign:
     def create(cls, directory, candidate, harness):
         if not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (candidate, harness)):
             raise ValueError("freeze both full Git commit IDs first")
+        if candidate != CANDIDATE["candidate"]:
+            raise ValueError("candidate differs from checked freeze")
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = directory / "crew-1325.sqlite3"
@@ -57,22 +78,14 @@ class Campaign:
 
     def status(self):
         with closing(sqlite3.connect(self.path)) as connection:
-            return summary(json.loads(connection.execute("SELECT data FROM crew").fetchone()[0]))
+            return summary(json.loads(connection.execute("SELECT data FROM crew").fetchone()[0]), self.path.parent)
 
     def start(self):
         with self.edit() as data:
-            state = summary(data)
+            state = summary(data, self.path.parent)
+            if state["reasons"]:
+                raise ValueError("; ".join(state["reasons"]))
             slots = data["slots"]
-            if any(row["status"] == "open" for row in slots):
-                raise ValueError("open slot: settle its usage first")
-            if any(not row["settled"] for row in slots):
-                raise ValueError("unreconciled usage: obtain the provider receipt")
-            if len(slots) >= len(SCHEDULE):
-                raise ValueError("all 24 slots consumed")
-            if state["checkpoint"] in ("review", "stop"):
-                raise ValueError("checkpoint: stop and report the projection")
-            if state["remaining"] < state["pair_estimate"]:
-                raise ValueError("the full pair allowance exceeds remaining tokens")
             bundle, arm = SCHEDULE[len(slots)]
             row = dict(slot=len(slots)+1, bundle=bundle, arm=arm, status="open", first=0, repair=0,
                        evaluation=0, rescue=0, reconciliation=0, tokens=0, threads={}, settled=False, usd=None)
@@ -92,6 +105,10 @@ class Campaign:
                 if meter["cached_input"] > meter["input"]:
                     raise ValueError("cache exceeds inclusive input")
                 delta = sum(meter[k] - previous[k] for k in ("input", "output"))
+                if phase == "first" and identity not in row.setdefault("first_threads", []):
+                    row["first_threads"].append(identity)
+                if phase == "repair" and delta and identity not in row.setdefault("repair_threads", []):
+                    row["repair_threads"].append(identity)
                 row[phase] += delta
                 row["tokens"] += delta
                 row["threads"][identity] = meter
@@ -111,11 +128,11 @@ class Campaign:
                 raise ValueError("expected a closed slot with missing usage")
             settle(row, total, receipt)
 
-    def resume(self, receipt):
+    def stop(self, reason):
+        if not reason.strip():
+            raise ValueError("record the stop reason")
         with self.edit() as data:
-            if summary(data)["checkpoint"] != "review" or not receipt.strip():
-                raise ValueError("cannot fit or checkpoint is not ready for review")
-            data["review"] = receipt
+            data.setdefault("stop_reasons", []).append(reason)
 
 
 def current(data, slot, require_open=True):
@@ -157,7 +174,7 @@ def main():
             command.add_argument("status")
         command.add_argument("--total", type=int, required=name == "reconcile")
         command.add_argument("--receipt", required=True)
-    commands.add_parser("resume").add_argument("receipt")
+    commands.add_parser("stop").add_argument("reason")
     args = parser.parse_args()
     if args.command == "init":
         book = Campaign.create(args.directory, args.candidate, args.harness)
@@ -168,8 +185,8 @@ def main():
         elif args.command == "start":
             print(json.dumps(book.start()))
             return
-        elif args.command == "resume":
-            book.resume(args.receipt)
+        elif args.command == "stop":
+            book.stop(args.reason)
         elif args.command == "close":
             book.close(args.slot, args.status, args.total, args.receipt)
         elif args.command == "reconcile":

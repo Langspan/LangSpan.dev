@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,8 +9,8 @@ import unittest
 
 from arms import arm
 from campaign import Campaign
-from test_campaign import ROLES, evidence
-from checkpoint import attempts, coordinator_events, host_settings, prompt
+from test_campaign import ROLES, write_receipts
+from checkpoint import attempts, coordinator_events, host_settings, prompt, slot_conditions
 
 
 class CheckpointTests(unittest.TestCase):
@@ -19,10 +20,11 @@ class CheckpointTests(unittest.TestCase):
         self.tmp_path = Path(directory.name)
 
     def test_rehearse_two_pairs_with_one_repair_per_slot(self):
-        book = Campaign.create(self.tmp_path, "1"*40, "2"*40)
+        book = Campaign.create(self.tmp_path, "11b90284f5c04d35a8a1e4bd522c0439857e7f8c", "2"*40)
         fixture = Path(__file__).resolve().parents[1] / "testdata/codex/session.jsonl"
         usage = json.loads(fixture.read_text().splitlines()[-1])["usage"]
         calls = []
+        resets = []
 
         def stub(repo, env, text, seconds, log, lead):
             calls.append((text, seconds, lead))
@@ -45,13 +47,25 @@ class CheckpointTests(unittest.TestCase):
             calls.clear()
             row = book.start()
             self.assertEqual((row["arm"], row["bundle"]), (name, bundle))
-            evidence = self.tmp_path / str(row["slot"])
+            evidence = self.tmp_path / f"slot-{row['slot']:02d}"
             evidence.mkdir()
             with arm(name, os.environ.get("LANGSPAN_BENCH_LANGSPAN")) as (repo, env, receipt):
+                host = Path(env["CODEX_HOME"])
+                host.mkdir(exist_ok=True)
+                config = host / "config.toml"
+                installed = config.read_text() if config.exists() else ""
+                config.write_text(host_settings(repo, env, evidence) + installed)
+                binary = Path(os.environ["LANGSPAN_BENCH_LANGSPAN"])
+                with binary.open("rb") as source:
+                    digest = hashlib.file_digest(source, "sha256").hexdigest()
+                version = subprocess.check_output(["codex", "--version"], cwd=repo, env=env, text=True).strip()
+                freeze = book.status()
+                receipt["conditions"] = slot_conditions(host, freeze, freeze["harness"], digest, version, receipt)
                 result = attempts(row, repo, env, evidence, book, stub)
                 if name == "B":
                     coordinator_events(repo, env, evidence / "events.jsonl")
                     self.assertGreater((evidence / "events.jsonl").stat().st_size, 0)
+            resets.append(receipt["isolation"])
             self.assertTrue(result == "failed" and receipt["reset"])
             self.assertEqual(len(calls), 2)
             self.assertEqual(calls[0], (prompt(bundle), 1200, None))
@@ -61,11 +75,18 @@ class CheckpointTests(unittest.TestCase):
                 self.assertFalse(json.loads((evidence / (phase + ".json")).read_text())["combined"])
                 self.assertGreater((evidence / (phase + ".bundle")).stat().st_size, 0)
             self.assertEqual(book.status()["slots"][-1]["repair"], 155505)
-            evidence(book, row, {r: 155505 * (2 if r == "lead" else 1) for r in ROLES},
-                     dict(first=4 * 155505, repair=155505, evaluation=0, rescue=0))
+            write_receipts(book, row, {r: 155505 * (2 if r == "lead" else 1) for r in ROLES},
+                     dict(first=4 * 155505, repair=155505, evaluation=0, rescue=0), receipt)
             book.close(row["slot"], result, 5 * 155505, "fixture")
         self.assertEqual(book.status()["checkpoint"], "continue")
-        self.assertEqual(book.status()["spent"], 20 * 155505)
+        status = book.status()
+        self.assertEqual(status["spent"], 20 * 155505)
+        self.assertEqual(status["projected"], 15_550_500)
+        print(json.dumps(dict(rehearsal="recorded usage, no agents", resets=resets,
+                              slots=[{k: row[k] for k in ("slot", "arm", "first", "repair", "evaluation", "tokens")}
+                                     for row in status["slots"]],
+                              **{k: status[k] for k in ("checkpoint", "spent", "remaining", "pair_estimate",
+                                                         "projected", "reasons")}), indent=2))
 
     @unittest.skipUnless(shutil.which("codex"), "requires the Codex sandbox command")
     def test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_native(self):
