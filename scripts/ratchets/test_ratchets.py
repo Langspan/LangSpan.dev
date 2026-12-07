@@ -646,6 +646,49 @@ class Namespaces(unittest.TestCase):
             "scripts/ratchets/namespaces.tsv: role a::x has no src/a/x.rs; delete its row",
         ])
 
+    def test_a_top_level_module_must_be_in_the_architecture_table(self):
+        self.namespaces("namespace\ta\tutility", "namespace\tb\tutility", "namespace\tc\tutility",
+                        "namespace\td\tinfrastructure", "namespace\te\t-")
+        self.ws.write("docs/architecture.md", "# Architecture\n\n### Module map\n\n"
+                      "| Layer | Namespace | Holds |\n| --- | --- | --- |\n"
+                      "| utility | `a` | `a`, `c` |\n| | `b` | the b things |\n"
+                      "| infrastructure | `f` | `f` |\n\n`d` and `e` are named outside the table.\n")
+        for name in "abcde":
+            self.ws.write(f"src/{name}.rs", "")
+        self.assertEqual(self.failures(), [
+            "src/d.rs: docs/architecture.md's module map doesn't place d in the infrastructure "
+            "layer; move it into a namespace the table lists, or add it to the table",
+            "src/e.rs: docs/architecture.md's module map doesn't place e; move it into a namespace "
+            "the table lists, or add it to the table",
+        ])
+        self.namespaces("namespace\ta\tutility", "namespace\tb\tutility", "namespace\tc\tinfrastructure")
+        self.ws.remove("src/d.rs")
+        self.ws.remove("src/e.rs")
+        self.assertEqual(self.failures(), [
+            "src/c.rs: docs/architecture.md's module map doesn't place c in the infrastructure "
+            "layer; move it into a namespace the table lists, or add it to the table",
+        ])
+
+    def test_a_new_top_level_module_of_the_repository_fails_until_the_table_lists_it(self):
+        from pathlib import Path
+
+        ws = Workspace(self)
+        repo = Path(HERE).parents[1]
+        rows = (repo / ratchets.NAMESPACES).read_text()
+        ws.write(ratchets.NAMESPACES, rows)
+        ws.write(ratchets.ARCHITECTURE, (repo / ratchets.ARCHITECTURE).read_text())
+        namespaces = ratchets.parse_namespaces(rows, ratchets.NAMESPACES)
+        for module in (*namespaces.layer, *namespaces.roles):
+            ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        ws.write("src/lib.rs", "")
+        self.assertEqual(ws.check()[0], [])
+        ws.write(ratchets.NAMESPACES, rows + "namespace\tplanted\tapplication\n")
+        ws.write("src/planted.rs", "")
+        self.assertEqual(ws.check()[0], [
+            "src/planted.rs: docs/architecture.md's module map doesn't place planted in the "
+            "application layer; move it into a namespace the table lists, or add it to the table",
+        ])
+
     def test_a_file_deeper_than_namespace_sub_file_fails(self):
         self.ws.write("src/b/one/two.rs", "")
         self.assertEqual(self.ws.check(), ([], []))

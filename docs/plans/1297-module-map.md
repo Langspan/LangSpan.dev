@@ -40,6 +40,8 @@ The owner delegated the technical choices, approved seven destinations subject t
 | Between-step watcher | Put the watcher and children in `hook::between_steps`. | Preserve CLI mode, wake code, watch result, lifetime tests and the distinct turn-marker dependency node. |
 | Installed task skills | Give the registry, embeds and size tests to `cli::task_skills`. | Keep shipped bytes and installed paths. Move with the trusted size check when its hard-coded source path can change. |
 
+On 7 December 2026 the layout ratchet began failing a top-level module that the module map's table doesn't place in its layer, as a namespace or in the Holds cell of the namespace it will move into. A `namespace` row alone no longer admits a new top-level module. The table now lists `tmux`, `refactor` and `swarm`, and `cli` holds `task_skills`.
+
 The watcher move needs the checker to distinguish `hook::between_steps::watch_turn` from its parent. Its role parser accepts exactly two components. The installed registry needs the trusted size check to read `src/cli/task_skills.rs` and resolve its embeds from there. Schedule both with the relevant checker changes. [Dependency checker](../../scripts/ratchets.py) · [Installed skill size check](../../scripts/skill-size.py)
 
 ### What moved in this branch

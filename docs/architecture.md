@@ -55,7 +55,9 @@ grouped by capability, in four layers. A namespace may depend on namespaces in
 lower layers. Within one layer it may depend only on the namespaces listed
 below. `src/lib.rs` keeps one block per namespace, and
 [`scripts/ratchets/namespaces.tsv`](../scripts/ratchets/namespaces.tsv) gives
-each of today's modules its layer. An edge that breaks these rules is recorded
+each of today's modules its layer. The layout ratchet fails a top-level module
+that this table doesn't place in that layer, as a namespace or in the Holds
+cell of the namespace it will move into. An edge that breaks these rules is recorded
 debt in that module's ratchet baseline
 ([ratchets](development-process.md#ratchets)). Move callers to each new home. Keep a forwarding path only for a named contract or a frozen caller, with its removal condition. [Module decisions and handoffs](plans/1297-module-map.md#decisions-of-6-december-2026)
 
@@ -74,6 +76,7 @@ debt in that module's ratchet baseline
 | | `store` | the SQLite event store |
 | | `graph` | the source index: `graph`, `index_file` |
 | | `shell` | shell command parsing and snapshots |
+| | `tmux` | the terminal multiplexer adapter |
 | | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
@@ -85,9 +88,11 @@ debt in that module's ratchet baseline
 | | `usage` | transcript reading and per-turn offsets |
 | | `dashboard` | the HTTP server and embedded browser assets |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `gemini_removed`, `hermes`, `between_steps`, `spool`, `wait` |
+| | `refactor` | coordinated refactoring |
+| | `swarm` | the swarm launcher |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
-| | `cli` | the CLI, `demo`, `skill` |
+| | `cli` | the CLI, `demo`, `skill`, `task_skills` |
 
 The graph export format lives in `graph::index_file`. Graph imports and token
 transcripts both use the bounded line reader in `text`.

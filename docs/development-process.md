@@ -559,6 +559,11 @@ numbers, each against `scripts/ratchets/baseline/<source path>.tsv`:
   `// layer: utility|infrastructure|application|interface` comment in its
   root file; edges between modules without a layer are checked for cycles
   only.
+- **Top-level modules** of `src/`. Each needs a `namespace` row, and the
+  module map's table must place it: as a namespace of the same layer, or
+  named in the Holds cell of a namespace of that layer while it waits to
+  move there. A new top-level module therefore changes
+  `docs/architecture.md` too.
 
 A failure says what grew, by how much, and what to do: split the code, or
 justify the growth in the pull request and run

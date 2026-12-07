@@ -19,8 +19,10 @@ and lib.rs's compatibility aliases name nodes, and an edge row may name a node
 or an alias. An edge in a cycle, pointing outward, between namespaces of one
 layer without an `allow` row, outside an `only` list or from a pipeline file to
 an adapter beside it fails without an edge row; so does a top-level file that
-isn't a namespace, a file deeper than src/<namespace>/<sub>/<file>.rs and an
-alias nothing uses. A crate's fn and closure return types `-> Result<T, String>`
+isn't a namespace, one docs/architecture.md's module map table doesn't place
+in its layer (as a namespace, or named in the Holds cell of a namespace of the
+same layer while it waits to move), a file deeper than
+src/<namespace>/<sub>/<file>.rs and an alias nothing uses. A crate's fn and closure return types `-> Result<T, String>`
 may not outnumber its row `CRATE N` in scripts/ratchets/string-errors.tsv
 (no row allows none), and a crate's fn signatures with a `workspace_id: &str`
 or `session_id: &str` parameter its row in scripts/ratchets/str-ids.tsv (no
@@ -50,6 +52,7 @@ BASELINE_DIR = os.path.join("scripts", "ratchets", "baseline")
 LAYERS = ("utility", "infrastructure", "application", "interface")
 LAYER_MARK = re.compile(r"^//\s*layer:\s*(\S*)\s*$", re.M)
 NAMESPACES = "scripts/ratchets/namespaces.tsv"
+ARCHITECTURE = "docs/architecture.md"
 STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
@@ -658,6 +661,15 @@ class Workspace:
             for name in sorted(set(self.ns.layer) - set(tops)):
                 failures.append(f"{NAMESPACES}: namespace {name} has no src/{name}.rs or "
                                 f"src/{name}/mod.rs; delete its rows")
+            mapped = load_module_map(self.root)
+            for name in sorted(set(tops) & set(self.ns.layer)) if mapped else ():
+                listed, layer = mapped[0].get(name) or mapped[1].get(name), self.ns.layer[name]
+                if not listed or (layer and listed != layer):
+                    failures.append(
+                        f"{tops[name]}: {ARCHITECTURE}'s module map doesn't place {name}"
+                        f"{' in the ' + layer + ' layer' if layer else ''}; move it into a namespace "
+                        "the table lists, or add it to the table"
+                    )
             for role in sorted(r for r in self.ns.roles if not self.module_root(r)):
                 failures.append(f"{NAMESPACES}: role {role} has no src/{role.replace('::', '/')}.rs; "
                                 "delete its row")
@@ -923,6 +935,33 @@ def parse_namespaces(text, where):
         if name not in ns.roles:
             raise RatchetError(f"{at}: {name} has no role; name a declared role or namespace")
     return ns
+
+
+def load_module_map(root):
+    """({namespace: layer}, {held name: layer}) from the table under docs/architecture.md's
+    "### Module map": each row's Namespace cell, and the bare names in its Holds cell;
+    None in a workspace without the document."""
+    path = os.path.join(root, ARCHITECTURE)
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        section = f.read().partition("\n### Module map\n")[2]
+    names, holds, layer, rows = {}, {}, None, False
+    for line in section.split("\n"):
+        if not line.startswith("|"):
+            if rows:
+                break
+            continue
+        rows = True
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        m = re.fullmatch(r"`(\w+)`", cells[1]) if len(cells) == 3 else None
+        if not m:
+            continue
+        layer = cells[0] or layer
+        names[m.group(1)] = layer
+        for held in re.findall(r"`(\w+)`", cells[2]):
+            holds.setdefault(held, layer)
+    return names, holds
 
 
 def load_namespaces(root):
