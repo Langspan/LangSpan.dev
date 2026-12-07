@@ -243,7 +243,12 @@ mod tests {
 
     #[test]
     fn table_typed_profile_mode_warns() {
-        assert_eq!(mode("sandbox_mode = \"danger-full-access\"\nprofile = \"p\"\n[profiles.p]\n[profiles.p.sandbox_mode]"), None);
+        assert_eq!(
+            mode(
+                "sandbox_mode = \"danger-full-access\"\nprofile = \"p\"\n[profiles.p]\n[profiles.p.sandbox_mode]"
+            ),
+            None
+        );
     }
 
     #[test]
@@ -252,7 +257,9 @@ mod tests {
             for config in [
                 format!("sandbox_mode = {value}"),
                 format!("sandbox_mode = \"danger-full-access\"\nprofile = {value}"),
-                format!("sandbox_mode = \"danger-full-access\"\nprofile = \"p\"\n[profiles.p]\nsandbox_mode = {value}"),
+                format!(
+                    "sandbox_mode = \"danger-full-access\"\nprofile = \"p\"\n[profiles.p]\nsandbox_mode = {value}"
+                ),
             ] {
                 assert_eq!(mode(&config), None, "{config}");
             }
@@ -285,7 +292,7 @@ mod tests {
 
     #[test]
     fn installed_servers_preserve_root_mode() {
-        use crate::user_install::{plan_codex, McpServer};
+        use crate::user_install::{McpServer, plan_codex};
         let server = McpServer {
             executable: "/bin/langspan".into(),
             state_dir: "/state".into(),
