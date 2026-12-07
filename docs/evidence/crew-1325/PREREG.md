@@ -51,6 +51,18 @@ Charge inclusive input plus output across unique threads, including cache reads 
 
 Initial estimate: 722,170 tokens/trial, 1,444,340/pair. The four initial participant totals in the [retained two-arm Codex pilot](../k1-codex/README.md) sum to 605,715. Its single repair used 116,455. Budget one such repair every trial. Native crew overhead, actual repairs, billing and acceptance are unknown. Check remaining allowance against the full pair estimate before **each** admission, including its second arm. Stop if it falls short. A planning estimate cannot cap an in-flight request. Verify an enforceable provider allowance covering all crew requests under the remaining 20,000,000-token campaign ceiling before paid use.
 
-Pause after slots 1–4, which count toward the 24. Use the larger of the initial estimate and either observed pair total for the next pair estimate. If ten more pairs cannot fit, report spend, remaining balance and options to the owner and stop. Require owner review of completeness, receipts and isolation before resuming. Stop on missing metering, reset failure, host drift, exhausted slots or budget. Keep a failed or unmatched pair visible.
+~~Pause after slots 1–4, which count toward the 24. Use the larger of the initial estimate and either observed pair total for the next pair estimate. If ten more pairs cannot fit, report spend, remaining balance and options to the owner and stop. Require owner review of completeness, receipts and isolation before resuming.~~ Stop on missing metering, reset failure, host drift, exhausted slots or budget. Keep a failed or unmatched pair visible.
 
 Count one human intervention per unscheduled answer, permission approval, restart, manual rescue or private staging-script invocation, with actor, time, reason and token/time cost. Scheduled launch, automated grade and the prescribed repair prompt do not count. Classify each refusal using the attempted operation, pre-operation source, active peer work and applicable authority. A false refusal blocks an authorized operation that was current and could complete without disturbing another session's work. Record justified and indeterminate refusals separately. Keep diagnostics and reviewer rationale. Report first and final accepted tasks, combined target status, tokens, elapsed time, interventions and false refusals per slot and matched pair. Twelve pairs support directional findings only.
+
+## Amendment of 6 December 2026
+
+The owner replaces the struck checkpoint rule above before enrollment. Slots 1–4 count toward the 24. After the first two matched pairs, report spend, remaining tokens, pair estimate, projected remaining cost and any stop reasons. Continue automatically when all of these checks pass.
+
+- Every started slot has a terminal status and complete usage receipts for the lead and three distinct workers. Match each thread's inclusive input plus output to its receipt. Match first-pass, repair, evaluation and rescue charges to the provider settlement, including explicit zeros. An unexplained balance stops admission.
+- Each slot records a successful reset of participant files, processes, host history and service state.
+- Each slot matches the frozen host version, model ID, reasoning effort, service tier, candidate SHA, binary SHA-256, harness commit and installed skill hashes for its arm.
+- The remaining allowance covers the remaining pairs at the larger of 1,444,340 tokens and the largest observed matched-pair total. Continue to require the full estimated pair allowance before admitting either arm.
+- No other recorded stop condition is active. A failed check stops admission and reports its named reason. Record all failures and spend.
+
+The provider ceiling, slot count, arm order, crew, tasks and repair policy still apply. The [freeze and validation record](FREEZE.md) identifies the candidate and rehearsal evidence.

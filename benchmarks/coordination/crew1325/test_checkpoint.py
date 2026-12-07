@@ -8,6 +8,7 @@ import unittest
 
 from arms import arm
 from campaign import Campaign
+from test_campaign import ROLES, evidence
 from checkpoint import attempts, coordinator_events, host_settings, prompt
 
 
@@ -60,8 +61,10 @@ class CheckpointTests(unittest.TestCase):
                 self.assertFalse(json.loads((evidence / (phase + ".json")).read_text())["combined"])
                 self.assertGreater((evidence / (phase + ".bundle")).stat().st_size, 0)
             self.assertEqual(book.status()["slots"][-1]["repair"], 155505)
+            evidence(book, row, {r: 155505 * (2 if r == "lead" else 1) for r in ROLES},
+                     dict(first=4 * 155505, repair=155505, evaluation=0, rescue=0))
             book.close(row["slot"], result, 5 * 155505, "fixture")
-        self.assertEqual(book.status()["checkpoint"], "review")
+        self.assertEqual(book.status()["checkpoint"], "continue")
         self.assertEqual(book.status()["spent"], 20 * 155505)
 
     @unittest.skipUnless(shutil.which("codex"), "requires the Codex sandbox command")

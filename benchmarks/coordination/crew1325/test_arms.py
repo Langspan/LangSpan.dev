@@ -35,6 +35,8 @@ class ArmsTests(unittest.TestCase):
         self.assertEqual(receipt["branch"], "target")
         self.assertEqual(receipt["stub_roles"], ["lead", "worker1", "worker2", "worker3"])
         self.assertTrue(receipt["reset"])
+        self.assertEqual(receipt["isolation"], dict.fromkeys(
+            ("participant_files", "processes", "host_history", "service_state"), True))
         self.assertEqual(list(self.tmp_path.iterdir()), [])
         files = receipt["installation"]
         if name == "A":
@@ -45,6 +47,15 @@ class ArmsTests(unittest.TestCase):
             self.assertIn("mcp_servers.langspan", files[".codex/config.toml"])
             self.assertIn("langspan", files[".codex/AGENTS.md"])
             self.assertEqual(receipt["service"], "disposable coordinator, no login service")
+
+    def test_surviving_participant_process_fails_reset(self):
+        with arm("A", None, self.tmp_path) as (repo, env, receipt):
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env=env,
+                                     cwd=repo, start_new_session=True)
+            self.addCleanup(child.wait)
+            self.addCleanup(child.terminate)
+        self.assertFalse(receipt["isolation"]["processes"])
+        self.assertFalse(receipt["reset"])
 
     def test_oracle_reads_only_committed_target(self):
         with arm("A", None, self.tmp_path) as (repo, env, receipt):
