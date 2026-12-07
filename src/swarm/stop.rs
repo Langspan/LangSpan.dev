@@ -63,6 +63,63 @@ enum Pane {
     Gone,
 }
 
+fn group_finished(group: RecordedGroup, _pid: u32, _deadline: Instant) -> bool {
+    match group.exists() {
+        Ok(false) => true,
+        #[cfg(target_os = "linux")]
+        Ok(true) => only_zombies(_pid, _deadline) || matches!(group.exists(), Ok(false)),
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn only_zombies(pgid: u32, deadline: Instant) -> bool {
+    let Ok(mounts) = std::fs::read_to_string("/proc/self/mounts") else {
+        return false;
+    };
+    let mut proc_mounts = mounts.lines().filter_map(|line| {
+        let mut fields = line.split_ascii_whitespace().skip(1);
+        (fields.next() == Some("/proc")).then(|| (fields.next(), fields.next()))
+    });
+    let (Some((Some("proc"), Some(options))), None) = (proc_mounts.next(), proc_mounts.next())
+    else {
+        return false;
+    };
+    if options.split(',').any(|opt| opt.starts_with("hidepid=")) {
+        return false;
+    }
+    let Ok(bounded::BoundedOutput::Exited { status, stdout, .. }) = bounded::run_program(
+        "/bin/ps",
+        &["-eL", "-o", "pgid=,state="],
+        bounded::Environment {
+            clear: true,
+            set: &[],
+        },
+        deadline,
+        bounded::Capture::Complete(1024 * 1024),
+        bounded::Capture::Prefix(0),
+    ) else {
+        return false;
+    };
+    let Ok(listing) = std::str::from_utf8(&stdout) else {
+        return false;
+    };
+    let mut found = false;
+    for row in listing.lines() {
+        let mut fields = row.split_ascii_whitespace();
+        let Some(group) = fields.next().and_then(|p| p.parse::<u32>().ok()) else {
+            return false;
+        };
+        if group == pgid {
+            if fields.next() != Some("Z") {
+                return false;
+            }
+            found = true;
+        }
+    }
+    status.success() && found
+}
+
 fn inspect(
     tmux: &Tmux,
     swarm: &str,
@@ -92,8 +149,12 @@ fn inspect(
         {
             Ok(Pane::Live(group))
         }
+        (true, _)
+            if group_finished(group, pane.pid, Instant::now() + crate::tmux::CALL_TIMEOUT) =>
+        {
+            Ok(Pane::Dead)
+        }
         (true, _) if children.iter().any(|child| group.contains(child)) => Ok(Pane::Live(group)),
-        (true, _) if matches!(group.exists(), Ok(false)) => Ok(Pane::Dead),
         _ => Ok(Pane::Skip),
     }
 }
@@ -150,11 +211,10 @@ pub(super) fn members(
         match inspect(tmux, &swarm.swarm_id, pane, &identity, &witnesses)? {
             Pane::Live(group) => {
                 group.kill()?;
-                let gone = bounded::poll_until(
-                    Instant::now() + crate::tmux::CALL_TIMEOUT,
-                    Duration::from_millis(25),
-                    || Ok((matches!(group.exists(), Ok(false))).then_some(())),
-                )?;
+                let deadline = Instant::now() + crate::tmux::CALL_TIMEOUT;
+                let gone = bounded::poll_until(deadline, Duration::from_millis(25), || {
+                    Ok(group_finished(group, pane.pid, deadline).then_some(()))
+                })?;
                 if gone.is_none() {
                     return Err(format!(
                         "Process group for pane {} is still present after SIGKILL.",
@@ -204,4 +264,40 @@ pub(super) fn close_control(
         Err(error) => return Err(error.into()),
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn a_group_finishes_when_its_last_process_exits_before_reaping() {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    use std::os::unix::process::CommandExt;
+
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let group = RecordedGroup::from_pid(child.id()).unwrap();
+    let mut sibling = std::process::Command::new("sleep")
+        .arg("60")
+        .process_group(child.id().try_into().unwrap())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let finished = || group_finished(group, pid, Instant::now() + crate::tmux::CALL_TIMEOUT);
+    let leader_running = !finished();
+    child.kill().unwrap();
+    waitid(
+        WaitId::Pid(Pid::from_child(&child)),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    )
+    .unwrap();
+    let still_running = !finished();
+    sibling.kill().unwrap();
+    sibling.wait().unwrap();
+    let finished = finished();
+    child.wait().unwrap();
+    assert!(leader_running);
+    assert!(still_running, "another process in the group is running");
+    assert!(finished, "the group contains only an unreaped process");
 }

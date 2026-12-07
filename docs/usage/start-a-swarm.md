@@ -184,6 +184,7 @@ Run Stop from your own terminal or the control pane. LangSpan refuses a member p
 Stop sends `SIGTERM` to each verified agent process group, including background children in that group.
 After five seconds it checks each surviving group again and sends `SIGKILL` if the pane still owns the group.
 It then closes the verified panes. Stop reports panes left open when the launch record, current pane process, or tag does not match.
+On Linux, Stop also closes a verified dead pane if it can confirm that the group contains only zombies (exited processes waiting to be reaped).
 If an older run has no launch record for a pane, review and close that pane yourself.
 
 ## Related documents

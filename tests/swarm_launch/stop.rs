@@ -249,7 +249,7 @@ case " $* " in
     else
       if [ '{change}' = dead ]; then
         "$tmux" -L '{socket}' send-keys -t "$pane" exit Enter
-        while [ "$("$tmux" -L '{socket}' display-message -pt "$pane" '#{{pane_dead}}')" != 1 ] || kill -0 -{pgid} 2>/dev/null; do sleep 0.01; done
+        "$tmux" -L '{socket}' wait-for member-exited
       else
         "$tmux" -L '{socket}' kill-pane -t "$pane"
       fi
@@ -258,9 +258,16 @@ case " $* " in
   fi ;;
 esac
 exec "$tmux" "$@"
-"#, base=f.base.display(), socket=f.socket(), pgid=run.members[0].pid)).unwrap();
+"#, base=f.base.display(), socket=f.socket())).unwrap();
     fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
-    let stopped = stop(&f, &run.swarm_id);
+    let stopped = std::thread::scope(|scope| {
+        let stopping = scope.spawn(|| stop(&f, &run.swarm_id));
+        if change == "dead" {
+            wait_for_dead_member(&f, &run.members[0]);
+            f.tmux_text(&["wait-for", "-S", "member-exited"]);
+        }
+        stopping.join().unwrap()
+    });
     assert!(f.base.join("changed").exists(), "{stopped:?}");
     assert!(
         stopped.status.success(),
@@ -277,4 +284,31 @@ exec "$tmux" "$@"
         report["left"]
     );
     assert!(!f.pane_exists(pane));
+}
+
+fn wait_for_dead_member(f: &Fixture, member: &LaunchedMember) {
+    let group = member.pid.to_string();
+    support::wait_for(
+        "the retained pane and its processes to exit",
+        Duration::from_secs(10),
+        || {
+            let dead = f.tmux_text(&["display-message", "-pt", &member.pane_id, "#{pane_dead}"]);
+            if dead.trim() != "1" {
+                return Err(format!("pane_dead={dead:?}"));
+            }
+            let ps = Process::new("/bin/ps")
+                .args(["-A", "-o", "pgid=,stat="])
+                .output()
+                .unwrap();
+            assert!(ps.status.success(), "{ps:?}");
+            for row in String::from_utf8(ps.stdout).unwrap().lines() {
+                let mut fields = row.split_whitespace();
+                if fields.next() == Some(group.as_str()) && !fields.next().unwrap().starts_with('Z')
+                {
+                    return Err(row.to_owned());
+                }
+            }
+            Ok(())
+        },
+    );
 }
