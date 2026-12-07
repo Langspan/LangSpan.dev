@@ -48,11 +48,11 @@ function repository(message) {
 for (const [message, expected] of [
   ['fix: partial\n\nRefs #123', `, Refs ${issue(123)}`],
   ['fix: follow up (#123)', `* follow up (${issue(123)})`],
-  ['fix: follow up\n\n#123', issue(123)],
   ...['Fix', 'Fixes', 'Fixed', 'Close', 'Closes', 'Closed', 'Resolve', 'Resolves', 'Resolved']
     .map(action => [`fix: finish\n\n${action} #123`, `, ${action} ${issue(123)}`]),
   ['fix: partial\n\nRefs #123\nFixes #456', `, Refs ${issue(123)}, Fixes ${issue(456)}`],
   ['fix: partial\n\nRefs #123 and Fixes #456', `, Refs ${issue(123)}, Fixes ${issue(456)}`],
+  ['fix: partial\n\nRefs #123, Fixes #456', `, Refs ${issue(123)}, Fixes ${issue(456)}`],
   ['fix: partial\n\nFixes #456, #123', `, Fixes ${issue(456)}, Refs ${issue(123)}`],
   ['fix: finish (#123)\n\nFixes #123', `, Fixes ${issue(123)}`],
 ]) {
@@ -62,6 +62,14 @@ for (const [message, expected] of [
     if (!/\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) #123/i.test(message)) {
       assert.doesNotMatch(body, /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+\[?#123\b/i);
     }
+  });
+}
+
+for (const body of ['#123', 'See the example below\n#123\nfor details.', '```text\n#123\n```']) {
+  test(`bare body reference adds no directive: ${body}`, async () => {
+    const pr = await repository(`fix: follow up\n\n${body}`).generate();
+    assert.ok(pr.body.includes('* follow up'), pr.body);
+    assert.doesNotMatch(pr.body, /#123\b/);
   });
 }
 

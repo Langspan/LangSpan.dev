@@ -9,7 +9,7 @@ index 641c2f3..c5b8876 100644
 +  {{~#each references}}, {{#if action}}{{action}} {{/if}}{{#if @root.linkReferences~}}
      [
 diff --git a/dist/index.js b/dist/index.js
-index e05257a..435ba49 100644
+index e05257a..ef01e2a 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -21277,3 +21277,4 @@ function getWriterOpts (config) {
@@ -18,13 +18,7 @@ index e05257a..435ba49 100644
 +        const closesIssue = /^(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)$/i.test(reference.action)
 +        if (closesIssue || !issues.includes(reference.prefix + reference.issue)) {
            return true
-@@ -46098,2 +46099,5 @@ function toConventionalChangelogFormat(ast) {
-         });
-+        for (const [, issue] of headerCommit.body.matchAll(/^#(\d+)\r?$/gm)) {
-+            headerCommit.references.push({prefix: '#', action: 'Refs', issue});
-+        }
-     }
-@@ -46198,2 +46202,11 @@ function toConventionalChangelogFormat(ast) {
+@@ -46198,2 +46199,11 @@ function toConventionalChangelogFormat(ast) {
              headerCommit.references.push(reference);
 +        } else if (hasRefSepartor) {
 +            const footer = reference.action + ' #' + reference.issue;
