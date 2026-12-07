@@ -231,7 +231,8 @@ def unlanded_messages(root):
         "refs/langspan/land/origin/trunk", "refs/remotes/origin/trunk",
     ], text=True).split()
     if not refs:
-        return
+        raise SystemExit("content-check: --committed found no base to compare against, so it would check no commit; "
+                         "fetch origin trunk or set LANGSPAN_GATE_BASE to the target commit")
     log = subprocess.check_output(
         ["git", "-C", root, "log", "--format=%H %P%x00%B%x01",
          f"{refs[0]}..{os.environ.get('LANGSPAN_GATE_TIP') or 'HEAD'}"], text=True)

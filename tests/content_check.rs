@@ -88,10 +88,18 @@ fn the_landing_checks_committed_files_while_cargo_builds_beside_them() {
         Command::new("python3")
             .args(["-I", "-B", "scripts/content-check.py", "--committed"])
             .arg(&t.0)
-            .env_remove("LANGSPAN_GATE_BASE")
+            .env("LANGSPAN_GATE_BASE", "HEAD")
             .output()
             .unwrap()
     };
+    let baseless = Command::new("python3")
+        .args(["-I", "-B", "scripts/content-check.py", "--committed"])
+        .arg(&t.0)
+        .env_remove("LANGSPAN_GATE_BASE")
+        .output()
+        .unwrap();
+    assert!(!baseless.status.success());
+    assert!(String::from_utf8_lossy(&baseless.stderr).contains("found no base"));
     assert!(!check(&t.0).status.success());
     assert!(committed().status.success());
     support::git(&t.0, &["add", "build-output"]);
