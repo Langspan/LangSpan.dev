@@ -11,14 +11,6 @@ import time
 import unittest
 
 
-REMEDY = 'To allow full access, set sandbox_mode = "danger-full-access" in your Codex config.toml (in the active profile if it sets sandbox_mode).'
-UNKNOWN = "LangSpan can't tell which Codex sandbox is active. If it blocks LangSpan's socket, coordination won't work in this member. " + REMEDY
-
-
-def blocked(mode):
-    return f"Codex {mode} blocks LangSpan's socket. Coordination won't work in this member. " + REMEDY
-
-
 def until(probe):
     end = time.monotonic() + 8
     while time.monotonic() < end:
@@ -159,69 +151,7 @@ class Wait(unittest.TestCase):
         self.assertNotIn("not verified", screen())
         self.tmux("send-keys", "-t", pane, "Space")
         self.assertTrue(until(lambda: "Lead: Codex" in screen()), screen())
-        self.assertTrue(until(lambda: "can't tell which Codex sandbox" in screen()), screen())
-        self.assertEqual(self.launch.get("notices"), ["not verified with Codex 9.9.9", UNKNOWN])
-
-    def test_sandbox_preflight(self):
-        root = self.root.parent / "sandbox"
-        run = self.run_cli
-        run("git", "worktree", "add", "--detach", root)
-        run(BINARY, "hooks", "install", "codex", "--workspace", "sandbox", "--root", root, "--apply")
-        config = self.root.parent / "home/.codex/config.toml"
-        config.parent.mkdir(exist_ok=True)
-        full = 'sandbox_mode = "danger-full-access"\n'
-        limited = 'sandbox_mode = "read-only"\n'
-        profile = 'profile = "example"\n'
-        table = '[profiles.example]\n'
-        extra_tables = """# langspan-managed:mcp:v1 begin
-[mcp_servers.langspan]
-command = "example"
-[projects."/home/example/project"]
-trust_level = "example"
-[tui.model_availability_nux]
-"example.model" = 1
-[hooks.example]
-trusted_hash = "example"
-# langspan-managed:mcp:v1 end
-"""
-        for config_text, expected in [
-            (None, UNKNOWN), ("directory", UNKNOWN), ("", UNKNOWN),
-            (full, None), (limited, blocked("read-only")),
-            ('sandbox_mode = "workspace-write"', blocked("workspace-write")),
-            (full + profile + table + limited, blocked("read-only")),
-            (limited + profile + table + full + extra_tables, None),
-            (limited + table + full, blocked("read-only")),
-            (full + limited, UNKNOWN), (full + "invalid line", UNKNOWN),
-            (full + 'notify = ["example"]\n' + extra_tables, UNKNOWN),
-            (full + extra_tables * 2, UNKNOWN),
-            (full + 'profiles.example.sandbox_mode = "read-only"', UNKNOWN),
-            (full + 'example = """text\ntext"""', UNKNOWN),
-            (full + 'example = {key = 42}', UNKNOWN),
-        ]:
-            with self.subTest(config=config_text):
-                if config_text == "directory":
-                    config.mkdir()
-                elif config_text is not None:
-                    config.write_text(config_text)
-                try:
-                    before = config.stat().st_mtime_ns if config.exists() else None
-                    launch = json.loads(run(BINARY, "swarm", "start", "--lead", "codex",
-                                            "--json", cwd=root).stdout)
-                    try:
-                        notices = ["not verified with Codex 9.9.9"]
-                        if expected:
-                            notices.append(expected)
-                        self.assertEqual(launch["notices"], notices)
-                        if config.is_file():
-                            self.assertEqual(config.read_bytes(), config_text.encode())
-                        self.assertEqual(config.stat().st_mtime_ns if config.exists() else None, before)
-                    finally:
-                        run(BINARY, "swarm", "stop", "--json", cwd=root)
-                finally:
-                    if config.is_dir():
-                        config.rmdir()
-                    else:
-                        config.unlink(missing_ok=True)
+        self.assertEqual(self.launch.get("notices"), ["not verified with Codex 9.9.9"])
 
     def test_pane_command(self):
         member, = self.launch["members"]
