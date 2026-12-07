@@ -87,6 +87,31 @@ fn frozen_decisions_authenticate_both_fetches_before_running_candidate_code() {
 }
 
 #[test]
+fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
+    let release = job(&workflow("release.yml"), "release-please");
+    let checks = job(&workflow("check.yml"), "workflows");
+    let prepare = "sh .github/release-please/prepare.sh \"$RUNNER_TEMP/release-please\"";
+    for (job, invoke) in [
+        (
+            release,
+            "node \"$RUNNER_TEMP/release-please/dist/index.js\"",
+        ),
+        (
+            checks,
+            "node tests/ci_workflows/release-references.cjs \"$RUNNER_TEMP/release-please\"",
+        ),
+    ] {
+        let (_, prepared) = job
+            .split_once(prepare)
+            .expect("prepare the pinned generator");
+        assert!(
+            prepared.contains(invoke),
+            "use the prepared generator in {job}"
+        );
+    }
+}
+
+#[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
     for name in ["check.yml", "content.yml"] {
         let text = workflow(name);

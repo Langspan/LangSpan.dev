@@ -910,3 +910,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: pipx run --spec zizmor==1.33.1 zizmor --format github .
+      - name: Check release PR references on creation and regeneration
+        run: |
+          sh .github/release-please/prepare.sh "$RUNNER_TEMP/release-please"
+          node tests/ci_workflows/release-references.cjs "$RUNNER_TEMP/release-please"
