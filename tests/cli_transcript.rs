@@ -34,9 +34,8 @@ struct Transcript {
 
 #[cfg(unix)]
 impl Transcript {
-    fn new(name: &str) -> Self {
-        let base = PathBuf::from(format!("/tmp/lst-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+    fn new(_name: &str) -> Self {
+        let base = support::scratch_dir("lst");
         std::fs::create_dir_all(base.join("work/src")).unwrap();
         std::fs::create_dir_all(base.join("home")).unwrap();
         support::private_dir(&base.join("state"));

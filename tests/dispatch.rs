@@ -57,14 +57,12 @@ struct World {
 }
 
 impl World {
-    fn new(name: &str, mode: &'static str) -> Self {
-        let base = PathBuf::from(format!("/tmp/lsdp-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+    fn new(_name: &str, mode: &'static str) -> Self {
+        let base = support::scratch_dir("lsdp");
         for dir in ["root", "bin", "record", "agents"] {
             fs::create_dir_all(base.join(dir)).unwrap();
         }
         support::private_dir(&base.join("state"));
-        let base = fs::canonicalize(base).unwrap();
         let (root, remote) = (base.join("root"), base.join("remote.git"));
         support::git(
             &base,
@@ -400,14 +398,12 @@ fn codex_dispatch_on_linked_shared_checkout_preserves_queue_parked_limits_and_co
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-    let base = PathBuf::from(format!("/tmp/lsdp-codex-wt-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&base);
+    let base = support::scratch_dir("lsdp-wt");
+    let _cleanup = Cleanup(base.clone());
     for dir in ["primary", "bin", "record", "agents", "fakehome/.codex"] {
         fs::create_dir_all(base.join(dir)).unwrap();
     }
     support::private_dir(&base.join("state"));
-    let base = fs::canonicalize(base).unwrap();
-    let _cleanup = Cleanup(base.clone());
     let primary = base.join("primary");
     let linked = base.join("linked");
     let linked_alias = base.join("linked-alias");

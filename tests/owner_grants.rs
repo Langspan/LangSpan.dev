@@ -30,14 +30,10 @@ struct Coordinator {
 }
 
 impl Coordinator {
-    fn start(name: &str) -> Self {
-        // A Unix socket path is limited to about 100 bytes: keep it short.
-        let base = PathBuf::from(format!("/tmp/lsog-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+    fn start(_name: &str) -> Self {
+        let base = support::scratch_dir("lsog");
         fs::create_dir_all(base.join("state")).unwrap();
         fs::set_permissions(base.join("state"), fs::Permissions::from_mode(0o700)).unwrap();
-        // The coordinator names its state directory by its canonical path.
-        let base = fs::canonicalize(base).unwrap();
         let daemon = support::Owned::spawn(
             Command::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")

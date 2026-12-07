@@ -210,6 +210,7 @@ fn supervised_panics_with_a_coordinator_running() {
         return;
     };
     let root = PathBuf::from(root);
+    support::adopt_scratch_dir(&root);
     let daemon = start(&root, None);
     fs::write(root.join("pid"), daemon.id().to_string()).unwrap();
     panic!("a failure partway through a test");
@@ -263,6 +264,7 @@ fn supervised_hangs_with_a_coordinator_running() {
         return;
     };
     let root = PathBuf::from(root);
+    support::adopt_scratch_dir(&root);
     let idle = std::env::var(IDLE).ok().and_then(|ms| ms.parse().ok());
     let daemon = start(&root, idle);
     fs::write(root.join("pid"), daemon.id().to_string()).unwrap();

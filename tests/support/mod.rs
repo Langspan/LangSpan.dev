@@ -179,6 +179,15 @@ pub fn scratch_dir(prefix: &str) -> std::path::PathBuf {
 
 static SHORT_ROOTS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
 
+#[cfg(unix)]
+#[allow(dead_code)]
+pub fn adopt_scratch_dir(path: &std::path::Path) {
+    let path = std::fs::canonicalize(path).unwrap();
+    if std::fs::canonicalize("/tmp").ok().as_deref() == path.parent() {
+        SHORT_ROOTS.lock().unwrap().push(path);
+    }
+}
+
 #[allow(dead_code)]
 pub fn scratch_dir_in(parent: &std::path::Path, prefix: &str) -> std::path::PathBuf {
     use std::hash::{BuildHasher, RandomState};
@@ -526,6 +535,21 @@ pub const MACOS_TEMP_ROOT: usize = 56;
 pub fn socket_fits<P: AsRef<std::path::Path>>(state_dir: P) -> P {
     #[cfg(unix)]
     {
+        let socket = resolved_socket(state_dir.as_ref());
+        let in_short = SHORT_ROOTS
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|dir| socket.starts_with(dir));
+        let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        assert!(
+            in_short
+                || !std::fs::canonicalize("/tmp")
+                    .ok()
+                    .is_some_and(|tmp| tmp != temp && socket.starts_with(&tmp)),
+            "{}: test state under /tmp must come from support::scratch_dir so its socket length is measured the same on Linux and macOS; use support::scratch_dir(prefix)",
+            state_dir.as_ref().display()
+        );
         let length = socket_length_on_macos(state_dir.as_ref());
         assert!(
             length <= SOCKET_PATH_MAX,
@@ -538,7 +562,7 @@ pub fn socket_fits<P: AsRef<std::path::Path>>(state_dir: P) -> P {
 
 #[cfg(unix)]
 #[allow(dead_code)]
-pub fn socket_length_on_macos(state_dir: &std::path::Path) -> usize {
+fn resolved_socket(state_dir: &std::path::Path) -> std::path::PathBuf {
     let mut existing = std::path::absolute(state_dir).unwrap();
     let mut rest = Vec::new();
     let resolved = loop {
@@ -551,11 +575,16 @@ pub fn socket_length_on_macos(state_dir: &std::path::Path) -> usize {
         }
         existing.pop();
     };
-    let socket = rest
-        .iter()
+    rest.iter()
         .rev()
         .fold(resolved, |path, name| path.join(name))
-        .join("daemon.sock");
+        .join("daemon.sock")
+}
+
+#[cfg(unix)]
+#[allow(dead_code)]
+pub fn socket_length_on_macos(state_dir: &std::path::Path) -> usize {
+    let socket = resolved_socket(state_dir);
     let short = SHORT_ROOTS.lock().unwrap().clone();
     if let Some(dir) = short.iter().find(|dir| socket.starts_with(dir)) {
         let below = socket.strip_prefix(dir.parent().unwrap()).unwrap();

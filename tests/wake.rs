@@ -51,14 +51,12 @@ struct Wake {
 impl Wake {
     /// A repository `demo`, wake on for it with the stand-in host, and a
     /// coordinator whose wake second is 50 ms.
-    fn start(name: &str, mode: &str, extra: &[&str]) -> Self {
-        let base = PathBuf::from(format!("/tmp/lswk-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+    fn start(_name: &str, mode: &str, extra: &[&str]) -> Self {
+        let base = support::scratch_dir("lswk");
         for dir in ["state", "root", "bin", "record"] {
             fs::create_dir_all(base.join(dir)).unwrap();
         }
         fs::set_permissions(base.join("state"), fs::Permissions::from_mode(0o700)).unwrap();
-        let base = fs::canonicalize(base).unwrap();
         let root = base.join("root");
         fs::write(root.join("README.md"), "demo\n").unwrap();
         support::git(&root, &["init", "-q", "-b", "main"]);

@@ -38,14 +38,12 @@ struct LinkedWorld {
 }
 
 impl LinkedWorld {
-    fn new(name: &str) -> Self {
-        let raw = PathBuf::from(format!("/tmp/lswce2e-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&raw);
+    fn new(_name: &str) -> Self {
+        let base = support::scratch_dir("lswc");
         for dir in ["primary", "bin", "record", "agents", "ro-probe"] {
-            fs::create_dir_all(raw.join(dir)).unwrap();
+            fs::create_dir_all(base.join(dir)).unwrap();
         }
-        support::private_dir(&raw.join("state"));
-        let base = fs::canonicalize(&raw).unwrap();
+        support::private_dir(&base.join("state"));
         let primary = base.join("primary");
         let linked = base.join("linked");
         let remote = base.join("remote.git");

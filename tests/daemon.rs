@@ -721,3 +721,30 @@ fn the_socket_check_flags_a_name_too_long_for_macos() {
     assert_eq!(support::socket_length_on_macos(&state), 100);
     support::socket_fits(&state);
 }
+
+#[test]
+fn the_socket_check_requires_scratch_dir_under_tmp() {
+    let managed = support::scratch_dir("lssc");
+    let state = managed.join("state");
+    assert_eq!(
+        support::socket_length_on_macos(&state),
+        "/private/tmp/".len() + managed.file_name().unwrap().len() + "/state/daemon.sock".len()
+    );
+    support::socket_fits(&state);
+    fs::remove_dir_all(&managed).unwrap();
+
+    let raw = std::path::PathBuf::from("/tmp/ls-unmanaged-tmp-check/state");
+    let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
+    if fs::canonicalize("/tmp").ok().as_ref() != Some(&temp) {
+        let err = std::panic::catch_unwind(|| support::socket_fits(&raw)).unwrap_err();
+        let message = err
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| err.downcast_ref::<&str>().copied())
+            .unwrap_or_default();
+        assert!(
+            message.contains("test state under /tmp must come from support::scratch_dir"),
+            "{message}"
+        );
+    }
+}
