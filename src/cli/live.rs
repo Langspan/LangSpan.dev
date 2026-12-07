@@ -1169,7 +1169,7 @@ fn value_reader(
 ) -> Result<(mpsc::Sender<()>, mpsc::Receiver<serde_json::Value>), crate::Error> {
     let (ask, requests) = mpsc::channel::<()>();
     let (send, answers) = mpsc::channel();
-    let sources = crate::value::Sources {
+    let sources = crate::person::value::Sources {
         state_dir: state.to_owned(),
         root: std::env::current_dir()?,
         onto: None,
@@ -1181,7 +1181,7 @@ fn value_reader(
     thread::Builder::new()
         .name("langspan-live-value".into())
         .spawn(move || {
-            let mut log = crate::value::Log::default();
+            let mut log = crate::person::value::Log::default();
             while requests.recv().is_ok() {
                 let answer = crate::dashboard::value_answer(&sources.state_dir, &sources, &mut log);
                 if send.send(answer).is_err() {

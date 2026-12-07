@@ -597,7 +597,7 @@
           "commands": [],
           "live_sections": ["Value"],
           "dashboard_views": ["Value"],
-          "modules": ["src/value/mod.rs", "src/value", "src/dashboard/dashboard-value.js", "src/dashboard/dashboard-value-view.js", "src/cli/live/value.rs", "src/cli/live/value_detail.rs"],
+          "modules": ["src/person/value/mod.rs", "src/person/value", "src/dashboard/dashboard-value.js", "src/dashboard/dashboard-value-view.js", "src/cli/live/value.rs", "src/cli/live/value_detail.rs"],
           "docs": ["docs/concepts/value-view.md", "docs/usage/the-live-dashboard.md#value", "docs/usage/value-first-delivery.md"],
           "tests": ["tests/dashboard_value.rs", "tests/value-view.test.mjs", "src/cli/live/tests.rs"],
           "verify": "curl -H \"X-LangSpan-Token: TOKEN\" http://127.0.0.1:7311/api/value returns version 1 figures"

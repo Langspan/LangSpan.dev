@@ -8,7 +8,11 @@
 //! requests without a body are read, each within a deadline; and at most
 //! `MAX_CONNECTIONS` are served at once. See ADR 0013.
 
-use crate::{client, person::count, protocol::Request, value};
+use crate::{
+    client,
+    person::{count, value},
+    protocol::Request,
+};
 
 mod mobile;
 mod redirect;

@@ -757,8 +757,8 @@ pub(super) mod tests {
     const DAY_S: u64 = 86_400;
 
     /// A temporary Git repository cleaned up on drop.
-    pub(in crate::value) struct TestRepo {
-        pub(in crate::value) root: std::path::PathBuf,
+    pub(in crate::person::value) struct TestRepo {
+        pub(in crate::person::value) root: std::path::PathBuf,
     }
 
     impl Drop for TestRepo {
@@ -768,7 +768,7 @@ pub(super) mod tests {
     }
 
     impl TestRepo {
-        pub(in crate::value) fn new(name: &str) -> Self {
+        pub(in crate::person::value) fn new(name: &str) -> Self {
             let root = std::fs::canonicalize(std::env::temp_dir())
                 .unwrap()
                 .join(format!("ls-value-{name}-{}", std::process::id()));
@@ -779,7 +779,7 @@ pub(super) mod tests {
             repo
         }
 
-        pub(in crate::value) fn git(&self, args: &[&str]) {
+        pub(in crate::person::value) fn git(&self, args: &[&str]) {
             self.git_at(NOW_S, args);
         }
 

@@ -105,12 +105,12 @@ role	person::git_trouble	module
 role	person::tokens	module
 role	person::usage_report	module
 namespace	usage	application
-namespace	value	application
+role	person::value	module
 namespace	work_mix	application
 role	work_mix::issue_areas	module
 role	work_mix::policy	module
 allow	work_mix::policy	work_mix::issue_areas
-allow	value	work_mix::policy
+allow	person::value	work_mix::policy
 role	person::report	module
 role	person::diagnostics	module
 role	person::status_line	module
@@ -147,7 +147,7 @@ allow	landing	checks::definitions
 allow	landing	integrate
 allow	landing	ownership
 allow	landing	rewrite
-allow	landing	value
+allow	landing	person::value
 allow	person::count	person::today
 allow	person::git_trouble	person::today
 allow	person::tokens	person::today
@@ -155,9 +155,9 @@ allow	person::tokens	usage
 allow	usage	person::usage_report
 allow	dashboard	person::count
 allow	dashboard	landing
-allow	dashboard	value
-allow	value	person::today
-allow	value	person::tokens
+allow	dashboard	person::value
+allow	person::value	person::today
+allow	person::value	person::tokens
 allow	person::report	person::today
 allow	swarm	hook_workspace
 allow	between_steps	hook_workspace
@@ -171,7 +171,7 @@ allow	hook	hook::spool
 allow	hook	hook::wait
 allow	hook	usage
 allow	hook	work_mix::issue_areas
-allow	value	work_mix::issue_areas
+allow	person::value	work_mix::issue_areas
 allow	refactor	hook
 allow	refactor	landing
 allow	refactor	rewrite

@@ -82,7 +82,7 @@ pub mod dashboard;
 pub mod dispatch;
 pub mod person;
 pub mod usage;
-mod value;
+use person::value;
 mod work_mix;
 
 // hook

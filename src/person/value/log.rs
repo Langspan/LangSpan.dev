@@ -227,7 +227,7 @@ fn working_time(steps: &[u64], span: Span) -> u64 {
 pub(super) mod tests {
     use super::*;
 
-    pub(in crate::value) fn log(events: &[Value]) -> Log {
+    pub(in crate::person::value) fn log(events: &[Value]) -> Log {
         let mut log = Log::default();
         for (seq, event) in (1..).zip(events) {
             let event = serde_json::from_value(event.clone()).unwrap();
@@ -237,23 +237,23 @@ pub(super) mod tests {
         log
     }
 
-    pub(in crate::value) fn anchor(generation: u64, clock_ms: u64, wall_ms: u64) -> Value {
+    pub(in crate::person::value) fn anchor(generation: u64, clock_ms: u64, wall_ms: u64) -> Value {
         json!({"type": "clock_anchored", "anchor":
             {"generation": generation, "clock_ms": clock_ms, "wall_ms": wall_ms}})
     }
 
-    pub(in crate::value) fn refused(session: &str, path: &str, at_ms: u64) -> Value {
+    pub(in crate::person::value) fn refused(session: &str, path: &str, at_ms: u64) -> Value {
         json!({"type": "write_refused", "session_id": session, "workspace_id": "w",
             "kind": "stale_base", "paths": [path], "at_ms": at_ms, "generation": 1})
     }
 
-    pub(in crate::value) fn lease(session: &str, path: &str) -> Value {
+    pub(in crate::person::value) fn lease(session: &str, path: &str) -> Value {
         json!({"type": "lease_granted", "lease": {"lease_id": "l", "session_id": session,
             "workspace_id": "w", "paths": [path], "generation": 1, "expires_at_ms": 0,
             "status": "active"}})
     }
 
-    pub(in crate::value) fn notice(id: &str, at_ms: u64, dependents: &[&str]) -> Value {
+    pub(in crate::person::value) fn notice(id: &str, at_ms: u64, dependents: &[&str]) -> Value {
         json!({"type": "interface_changed", "notice": {"notice_id": id, "workspace_id": "w",
             "path": "a.rs", "changes": [], "dependents": dependents, "by_session": null,
             "at_ms": at_ms, "generation": 1}})
@@ -264,7 +264,7 @@ pub(super) mod tests {
             "origin": origin, "at_ms": at_ms, "generation": 1})
     }
 
-    pub(in crate::value) fn read(session: &str, at_ms: u64) -> Value {
+    pub(in crate::person::value) fn read(session: &str, at_ms: u64) -> Value {
         observed(session, "read", at_ms)
     }
 

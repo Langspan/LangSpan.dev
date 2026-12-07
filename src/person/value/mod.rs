@@ -381,7 +381,8 @@ mod tests {
     const H: u64 = 3_600_000;
     /// 2026-11-25T20:30Z: the newest window, from 20:00, is partial.
     const NOW: u64 = 1_795_638_600_000;
-    const SLICE: &str = include_str!("../../tests/fixtures/tokens/claude-transcript-slice.jsonl");
+    const SLICE: &str =
+        include_str!("../../../tests/fixtures/tokens/claude-transcript-slice.jsonl");
 
     fn log() -> Log {
         let start = NOW - 4 * H;

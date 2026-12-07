@@ -386,7 +386,7 @@ pub(super) mod tests {
     /// The pages `gh api` answers, as `gh.rs` reads them, in GitHub's REST
     /// shape: the runs, the issues changed since the windows, every open
     /// issue, and the closed pull requests.
-    pub(in crate::value) fn fixtures() -> Github {
+    pub(in crate::person::value) fn fixtures() -> Github {
         let page = |name: &str| {
             let dir = env!("CARGO_MANIFEST_DIR");
             std::fs::read(format!("{dir}/tests/fixtures/github/{name}.json")).unwrap()

@@ -551,7 +551,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** dashboard: Value view, Live terminal: Value (`8`), `GET /api/value`
-- **Code:** `src/value/mod.rs`, `src/value`, `src/dashboard/dashboard-value.js`, `src/dashboard/dashboard-value-view.js`, `src/cli/live/value.rs`, `src/cli/live/value_detail.rs`
+- **Code:** `src/person/value/mod.rs`, `src/person/value`, `src/dashboard/dashboard-value.js`, `src/dashboard/dashboard-value-view.js`, `src/cli/live/value.rs`, `src/cli/live/value_detail.rs`
 - **Docs:** [docs/concepts/value-view.md](concepts/value-view.md), [docs/usage/the-live-dashboard.md#value](usage/the-live-dashboard.md#value), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
 - **Tests:** `tests/dashboard_value.rs`, `tests/value-view.test.mjs`, `src/cli/live/tests.rs`
 - **Verify:** curl -H "X-LangSpan-Token: TOKEN" http://127.0.0.1:7311/api/value returns version 1 figures

@@ -151,7 +151,7 @@ mod tests {
     fn a_ranking_is_version_1_with_known_keys_bounded_scores_and_one_entry_per_issue() {
         let ok = br#"{"version": 1, "ranked": [{"issue": 7, "value": 1, "time": 2, "risk": 3, "size": 1}]}"#;
         assert_eq!(parse(ok).unwrap().len(), 1);
-        let ours = parse(include_bytes!("../../.langspan/wsjf.json")).unwrap();
+        let ours = parse(include_bytes!("../../../.langspan/wsjf.json")).unwrap();
         assert!(!ours.is_empty(), "this repository ranks its backlog");
         let entry = |issue: u64, size: u64| {
             format!(r#"{{"issue": {issue}, "value": 1, "time": 1, "risk": 1, "size": {size}}}"#)
