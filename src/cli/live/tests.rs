@@ -889,6 +889,16 @@ mod control_pane {
     }
 
     #[test]
+    fn unjoined_agy_names_the_loaded_hook_list() {
+        let mut live = Core::swarm(2, 1).live(20_003);
+        let member = &mut live.swarms[0].members[1];
+        member.session_id = "antigravity.reserved".into();
+        member.name = "agy-2".into();
+        let text = screen(&mut control(live), 150, 16);
+        assert!(text.contains("agy-2 hasn't joined. Its project hooks may not be loaded. Check /hooks for the langspan-project group."), "{text}");
+    }
+
+    #[test]
     fn a_member_that_has_not_joined_after_twenty_seconds_is_flagged_with_why() {
         let mut core = Core::swarm(2, 1);
         let mut view = control(core.live(10_000));

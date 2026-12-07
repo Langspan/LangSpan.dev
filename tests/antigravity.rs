@@ -6,6 +6,8 @@
 
 #[path = "antigravity/shell_wait.rs"]
 mod shell_wait;
+#[path = "antigravity/groups.rs"]
+mod groups;
 mod support;
 use support::git;
 

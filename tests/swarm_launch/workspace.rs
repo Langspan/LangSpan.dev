@@ -147,6 +147,32 @@ fn agy_member_uses_fixed_prompt() {
 }
 
 #[test]
+fn shadowed_agy_project_group_refuses_before_opening_a_pane() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    fake_agy(&f, "1.5.25");
+    install_agy(&f);
+    let file = f.root().join(".agents/hooks.json");
+    let settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let group = settings.as_object().unwrap().values().next().unwrap();
+    fs::write(file, serde_json::json!({"langspan": group}).to_string()).unwrap();
+    let out = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args(["install", "--hosts", "antigravity", "--home"])
+        .arg(f.home())
+        .args(["--apply", "--state-dir"])
+        .arg(f.base.join("other"))
+        .output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let out = cli(&f).args(["swarm", "start", "--lead", "antigravity", "--json"]).output().unwrap();
+    assert!(!out.status.success(), "swarm started with shadowed workspace hooks");
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains("langspan hooks install antigravity --workspace agy-team") && error.contains("--apply"), "{error}");
+    assert!(!f.tmux(&["list-sessions"]).status.success());
+}
+
+#[test]
 fn agy_lead_uses_fixed_prompt_and_warns_on_unverified_version() {
     agy_launch(
         "antigravity",
