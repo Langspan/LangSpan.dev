@@ -15,7 +15,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.12"
 langspan = { path = ".." }
 langspan-graph = { path = "../crates/langspan-graph" }
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 [profile.release]
 debug = 1

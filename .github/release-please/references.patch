@@ -1,0 +1,32 @@
+diff --git a/dist/commit1.hbs b/dist/commit1.hbs
+index 641c2f3..c5b8876 100644
+--- a/dist/commit1.hbs
++++ b/dist/commit1.hbs
+@@ -15,4 +15,3 @@
+ {{~#if references~}}
+-  , closes
+-  {{~#each references}} {{#if @root.linkReferences~}}
++  {{~#each references}}, {{#if action}}{{action}} {{/if}}{{#if @root.linkReferences~}}
+     [
+diff --git a/dist/index.js b/dist/index.js
+index e05257a..ef01e2a 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -21277,3 +21277,4 @@ function getWriterOpts (config) {
+       commit.references = commit.references.filter(reference => {
+-        if (issues.indexOf(reference.prefix + reference.issue) === -1) {
++        const closesIssue = /^(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)$/i.test(reference.action)
++        if (closesIssue || !issues.includes(reference.prefix + reference.issue)) {
+           return true
+@@ -46198,2 +46199,11 @@ function toConventionalChangelogFormat(ast) {
+             headerCommit.references.push(reference);
++        } else if (hasRefSepartor) {
++            const footer = reference.action + ' #' + reference.issue;
++            const parts = footer.split(/(?:,\s*(?:and\s+)?|\s+and\s+|\s+(?=[\w-]+:?\s+#))/i);
++            const references = parts.map(part => /^(?:([\w-]+):?\s+)?#(\d+)$/.exec(part));
++            if (references.every(Boolean)) {
++                for (const [, action = 'Refs', issue] of references) {
++                    headerCommit.references.push({prefix: '#', action, issue});
++                }
++            }
+         }

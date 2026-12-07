@@ -87,6 +87,45 @@ fn frozen_decisions_authenticate_both_fetches_before_running_candidate_code() {
 }
 
 #[test]
+fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
+    let release = job(&workflow("release.yml"), "release-please");
+    let checks = job(&workflow("check.yml"), "workflows");
+    assert!(release.contains("\n    permissions: {}\n"));
+    let prepare = "sh .github/release-please/prepare.sh release-please-action";
+    let [release_revision, ci_revision] = [
+        (release, "node release-please-action/dist/index.js"),
+        (
+            checks,
+            "node tests/ci_workflows/release-references.cjs release-please-action",
+        ),
+    ]
+    .map(|(job, invoke)| {
+        let (setup, prepared) = job
+            .split_once(prepare)
+            .expect("prepare the pinned generator");
+        let checkout = steps(setup)
+            .into_iter()
+            .find(|step| step.contains("repository: googleapis/release-please-action"))
+            .expect("check out the generator before patching it");
+        assert!(checkout.contains("uses: actions/checkout@"));
+        assert!(checkout.contains("path: release-please-action"));
+        assert!(checkout.contains("persist-credentials: false"));
+        let revision = checkout
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("ref: "))
+            .and_then(|value| value.split_whitespace().next())
+            .expect("pin the generator revision");
+        assert!(revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(
+            prepared.contains(invoke),
+            "use the prepared generator in {job}"
+        );
+        revision.to_owned()
+    });
+    assert_eq!(release_revision, ci_revision);
+}
+
+#[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
     for name in ["check.yml", "content.yml"] {
         let text = workflow(name);

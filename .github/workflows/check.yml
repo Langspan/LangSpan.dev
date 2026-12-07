@@ -910,3 +910,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: pipx run --spec zizmor==1.33.1 zizmor --format github .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: googleapis/release-please-action
+          ref: 45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+          path: release-please-action
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - name: Check release PR references on creation and regeneration
+        run: |
+          sh .github/release-please/prepare.sh release-please-action
+          node tests/ci_workflows/release-references.cjs release-please-action
