@@ -320,7 +320,12 @@ fn lifecycle(
     };
     if starting {
         if start_source == Some("startup") {
-            crate::setup_connection::hook(&config.state_dir, &config.root, source, &ids.session_id);
+            crate::install::setup_connection::hook(
+                &config.state_dir,
+                &config.root,
+                source,
+                &ids.session_id,
+            );
         }
         attach_wake(&step, &ids.session_id);
     }

@@ -209,9 +209,9 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
         if *host == Vendor::ClaudeCode && claude_plugin {
             println!("Claude Code already enables the LangSpan plugin.");
         } else if status.user_install == detect::UserInstall::Current {
-            if let Some((hook, mcp)) =
-                root.and_then(|root| crate::setup_connection::progress(&state, root, host.name()))
-            {
+            if let Some((hook, mcp)) = root.and_then(|root| {
+                crate::install::setup_connection::progress(&state, root, host.name())
+            }) {
                 connection(
                     *host,
                     "Saved",
@@ -435,13 +435,15 @@ fn verify(host: Vendor, root: Option<&Path>, state: &Path, changed: bool) {
         return;
     };
     let attempt = if changed {
-        crate::setup_connection::restart(state, root, host.name())
+        crate::install::setup_connection::restart(state, root, host.name())
     } else {
-        crate::setup_connection::begin(state, root, host.name())
+        crate::install::setup_connection::begin(state, root, host.name())
     };
     match attempt {
         Ok(()) => {
-            if let Some((hook, mcp)) = crate::setup_connection::progress(state, root, host.name()) {
+            if let Some((hook, mcp)) =
+                crate::install::setup_connection::progress(state, root, host.name())
+            {
                 report(host, root, hook, mcp);
                 return;
             }

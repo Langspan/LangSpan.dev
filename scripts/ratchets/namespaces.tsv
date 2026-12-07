@@ -43,6 +43,7 @@ namespace	install	infrastructure
 namespace	user_install	infrastructure
 role	install::guidance	module
 role	install::service	module
+role	install::setup_connection	module
 role	install::binary_version	module
 # Git constructs the command. The process adapter enforces its deadline and output bounds.
 allow	git	process
@@ -64,6 +65,8 @@ allow	graph	git::observer
 allow	install	fs::settings_file
 allow	install::guidance	fs::settings_file
 allow	user_install	fs
+allow	install::setup_connection	client
+allow	install::setup_connection	fs
 allow	install::service	client
 allow	install::service	user_install
 allow	user_install	install

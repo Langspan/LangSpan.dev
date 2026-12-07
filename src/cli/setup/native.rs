@@ -142,9 +142,9 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
                 }
                 if let Some(root) = root {
                     let start = if old != now {
-                        crate::setup_connection::restart
+                        crate::install::setup_connection::restart
                     } else {
-                        crate::setup_connection::begin
+                        crate::install::setup_connection::begin
                     };
                     if let Err(error) = start(&state, root, host.name()) {
                         println!(
@@ -187,7 +187,8 @@ fn resume(
     if let Some(root) = root {
         for (host, status) in reports {
             if status.user_install == detect::UserInstall::Current
-                && let Some(progress) = crate::setup_connection::progress(state, root, host.name())
+                && let Some(progress) =
+                    crate::install::setup_connection::progress(state, root, host.name())
             {
                 resume.push((*host, progress));
             }
@@ -244,7 +245,7 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
     };
     let mut shown = None;
     loop {
-        let progress = crate::setup_connection::progress(state, root, host.name());
+        let progress = crate::install::setup_connection::progress(state, root, host.name());
         if let Some((hook, mcp)) = progress {
             match shown {
                 None => report(host, root, hook, mcp),
@@ -266,7 +267,9 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
             &["Continue setup", "Exit and resume later"],
             None,
             false,
-            Some(&|| crate::setup_connection::progress(state, root, host.name()) != progress),
+            Some(&|| {
+                crate::install::setup_connection::progress(state, root, host.name()) != progress
+            }),
         )? {
             inline::Answer::Changed => {}
             inline::Answer::Selected(0) => return Ok(true),

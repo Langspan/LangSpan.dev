@@ -11,6 +11,7 @@ pub(crate) mod hermes_profile;
 mod plan;
 pub(crate) mod service;
 mod settings;
+pub(crate) mod setup_connection;
 
 use serde_json::{Map, Value, json};
 use std::{

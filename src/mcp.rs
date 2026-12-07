@@ -907,7 +907,7 @@ impl McpAdapter {
             .forward(args.request_id.clone(), args.command())
             .await?;
         if reply.is_error != Some(true) {
-            crate::setup_connection::brief(
+            crate::install::setup_connection::brief(
                 &self.state_dir,
                 self.cwd.as_deref(),
                 &args.session_id,

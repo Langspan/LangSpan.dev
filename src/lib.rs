@@ -46,7 +46,6 @@ pub mod ipc;
 
 // store
 pub mod store;
-use client::setup_connection;
 
 // graph
 pub mod graph;

@@ -1,7 +1,5 @@
 //! Synchronous local IPC used by the CLI and MCP adapter.
 
-pub(crate) mod setup_connection;
-
 /// The coordinator's log for `state_dir`.
 pub fn log_path(state_dir: &std::path::Path) -> std::path::PathBuf {
     state_dir.join("daemon.log")
