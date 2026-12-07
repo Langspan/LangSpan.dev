@@ -216,11 +216,10 @@ mod codex_sandbox;
 #[cfg(unix)]
 mod hosts;
 #[cfg(unix)]
-pub(crate) fn installed_version_notice(
-    id: &str,
-    cancel: &std::sync::atomic::AtomicBool,
-) -> Option<String> {
-    let host = hosts::get(id).ok()?;
+pub(crate) fn installed_notices(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Vec<String> {
+    let Ok(host) = hosts::get(id) else {
+        return Vec::new();
+    };
     let program = crate::tmux::resolve_program(host.binary, std::env::var_os("PATH").as_deref());
     host.notices(program.as_deref(), Some(cancel), None)
 }
