@@ -58,8 +58,6 @@ except KeyboardInterrupt:
         fire('Stop')
     sys.exit(17)
 """)
-        # Replace only interactive attachments. The host and recorder still run
-        # in the script's private tmux server. Wait for each fake screen state.
         tmux = shlex.quote(shutil.which("tmux"))
         executable(tools / "tmux", f"""#!/bin/bash
 if [[ $5 == attach-session ]]; then
