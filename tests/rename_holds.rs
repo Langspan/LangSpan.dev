@@ -7,6 +7,8 @@
 //! and reply, against a real daemon.
 
 mod support;
+#[path = "rename_holds/continuation.rs"]
+mod continuation;
 use support::git;
 
 use serde_json::{Value, json};
