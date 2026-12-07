@@ -454,16 +454,23 @@ pub fn try_git(root: &std::path::Path, args: &[&str]) -> (bool, String) {
 #[allow(dead_code)]
 #[track_caller]
 pub fn coordinator(state_dir: &std::path::Path) -> Owned {
+    let stderr = std::fs::File::create(daemon_stderr(state_dir)).unwrap();
     let mut daemon = Owned::spawn(
         std::process::Command::new(langspan_executable())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(state_dir)
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null()),
+            .stderr(stderr),
     );
     daemon_started(state_dir, &mut daemon);
     daemon
+}
+
+fn daemon_stderr(state_dir: &std::path::Path) -> std::path::PathBuf {
+    let mut path = state_dir.as_os_str().to_owned();
+    path.push(".stderr");
+    path.into()
 }
 
 /// Waits for the coordinator `daemon` started at `state_dir` to answer a
@@ -482,8 +489,9 @@ pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
         || {
             if let Ok(Some(exit)) = daemon.child().try_wait() {
                 panic!(
-                    "the coordinator at {} exited before it answered: {exit}",
-                    state_dir.display()
+                    "the coordinator at {} exited before it answered: {exit}\n{}",
+                    state_dir.display(),
+                    std::fs::read_to_string(daemon_stderr(state_dir)).unwrap_or_default()
                 );
             }
             langspan::ipc::client::call(state_dir, &status)
