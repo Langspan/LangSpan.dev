@@ -108,6 +108,33 @@ fn space(s: &str) -> &str {
     s.trim_start_matches([' ', '\t'])
 }
 
+fn setting<'a>(name: &str, value: &'a str) -> Option<&'a str> {
+    if value.starts_with('"') {
+        let (s, tail) = quoted(value)?;
+        return finished(tail).then_some(s);
+    }
+    if matches!(name, "profile" | "sandbox_mode") {
+        return None;
+    }
+    if let Some(mut rest) = value.strip_prefix('[') {
+        loop {
+            rest = space(rest);
+            if let Some(tail) = rest.strip_prefix(']') {
+                return finished(tail).then_some(value);
+            }
+            let (_, tail) = quoted(rest)?;
+            let tail = space(tail);
+            if let Some(end) = tail.strip_prefix(']') {
+                return finished(end).then_some(value);
+            }
+            rest = tail.strip_prefix(',')?;
+        }
+    }
+    let token = value.split('#').next()?.trim_end_matches([' ', '\t']);
+    (matches!(token, "true" | "false") || token.parse::<serde_json::Number>().is_ok())
+        .then_some(token)
+}
+
 fn finished(s: &str) -> bool {
     let s = space(s);
     s.is_empty() || s.starts_with('#')
@@ -205,12 +232,105 @@ mod tests {
             "profiles.example.sandbox_mode = \"read-only\"",
             "sandbox_mode = \"read-only\"",
             "profile = \"x\"\nprofile = \"y\"",
-            "notify = [\"example\"]",
+            "notify = [42]",
         ] {
             assert_eq!(
                 mode(&format!("sandbox_mode = \"danger-full-access\"\n{line}")),
                 None,
                 "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn table_typed_profile_warns() {
+        assert_eq!(
+            mode("sandbox_mode = \"danger-full-access\"\n[profile]"),
+            None
+        );
+    }
+
+    #[test]
+    fn table_typed_profile_mode_warns() {
+        assert_eq!(mode("sandbox_mode = \"danger-full-access\"\nprofile = \"p\"\n[profiles.p]\n[profiles.p.sandbox_mode]"), None);
+    }
+
+    #[test]
+    fn non_string_settings_warn() {
+        for value in [r#"["danger-full-access"]"#, "{}", "false", "23"] {
+            for config in [
+                format!("sandbox_mode = {value}"),
+                format!("sandbox_mode = \"danger-full-access\"\nprofile = {value}"),
+                format!("sandbox_mode = \"danger-full-access\"\nprofile = \"p\"\n[profiles.p]\nsandbox_mode = {value}"),
+            ] {
+                assert_eq!(mode(&config), None, "{config}");
+            }
+        }
+    }
+
+    #[test]
+    fn missing_selected_profile_warns() {
+        assert_eq!(
+            mode("sandbox_mode = \"danger-full-access\"\nprofile = \"p\"\n[profiles.other]"),
+            None
+        );
+    }
+
+    #[test]
+    fn escaped_strings_warn() {
+        for value in [r#""danger\u002dfull-access""#, r#""danger\"full-access""#] {
+            assert_eq!(mode(&format!("sandbox_mode = {value}")), None);
+        }
+    }
+
+    #[test]
+    fn only_comments_can_follow_values() {
+        assert_eq!(mode("sandbox_mode = \"danger-full-access\" x"), None);
+        assert_eq!(
+            mode("sandbox_mode = \"danger-full-access\" # ok"),
+            Some("danger-full-access")
+        );
+    }
+
+    #[test]
+    fn installed_servers_preserve_root_mode() {
+        use crate::user_install::{plan_codex, McpServer};
+        let server = McpServer {
+            executable: "/bin/langspan".into(),
+            state_dir: "/state".into(),
+            hooked_host: Some("codex".into()),
+            accept_push: false,
+        };
+        let config =
+            plan_codex(Some("sandbox_mode = \"danger-full-access\""), Some(&server)).unwrap();
+        let end = "# langspan-managed:mcp:v1 end";
+        let appended = config.replace(end, &format!("[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"docs\"]\n[tui.model_availability_nux]\n\"example.model\" = 1\n{end}"));
+        assert_eq!(mode(&appended), Some("danger-full-access"));
+        assert_eq!(mode(&config), Some("danger-full-access"));
+    }
+
+    #[test]
+    fn string_arrays_require_complete_items_and_syntax() {
+        for array in [
+            r#"["a" "b"]"#,
+            r#"["a"] x"#,
+            r#"["a", nope]"#,
+            r#"["a""#,
+            r#"["a",,"b"]"#,
+        ] {
+            assert_eq!(
+                mode(&format!(
+                    "sandbox_mode = \"danger-full-access\"\nargs = {array}"
+                )),
+                None
+            );
+        }
+        for array in ["[]", r##"["#", "a,b", ] # ok"##] {
+            assert_eq!(
+                mode(&format!(
+                    "sandbox_mode = \"danger-full-access\"\nargs = {array}"
+                )),
+                Some("danger-full-access")
             );
         }
     }
