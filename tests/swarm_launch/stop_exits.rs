@@ -138,3 +138,54 @@ fn stop_records_no_exit_for_a_member_whose_pane_it_leaves() {
         [("claude-1".into(), Some(SwarmExitReason::PaneClosed))]
     );
 }
+
+/// A concurrent stop lands while this one waits on its first tmux call, so
+/// the coordinator refuses this stop's pane-closed report.
+#[test]
+fn a_refused_pane_closed_report_still_stops_the_swarm_and_closes_the_control_pane() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let run = f.start(&[], &f.env()).unwrap();
+    super::add::joined(&f, 1);
+    let (paused, go) = (f.base.join("paused"), f.base.join("go"));
+    let real = langspan::install::quote(f.base.join("tools/tmux").to_str().unwrap());
+    let wrapper = f.tmux_stub_path();
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nif [ ! -e '{p}' ]; then\n  : > '{p}'\n  i=0\n  while [ ! -e '{g}' ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done\nfi\nexec {real} \"$@\"\n",
+            p = paused.display(),
+            g = go.display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let stopping = std::thread::spawn({
+        let (state, workspace, env) = (f.state(), f.workspace(), f.env());
+        move || swarm::stop_with(&state, &workspace, &env).map_err(|e| e.to_string())
+    });
+    support::wait_until("the stop reaches tmux", Duration::from_secs(10), || {
+        paused.is_file()
+    });
+    let concurrent = f.call(
+        "concurrent-stop",
+        Command::SwarmStop {
+            swarm_id: run.swarm_id.clone(),
+        },
+    );
+    assert!(
+        matches!(concurrent, Outcome::Swarm { .. }),
+        "{concurrent:?}"
+    );
+    fs::write(&go, "").unwrap();
+    let stopped = stopping.join().unwrap().unwrap();
+
+    assert!(stopped.killed.contains(&run.control_pane), "{stopped:?}");
+    assert!(!f.pane_exists(&run.control_pane));
+    assert!(!f.pane_exists(&run.members[0].pane_id));
+    assert!(exits(&f, &run.swarm_id).is_empty());
+}
