@@ -182,6 +182,11 @@ Dispatch fills reservations in queue order. If a class has too few ready
 issues, another class can use its slots. For each spare slot, dispatch
 chooses the ready class with the highest percentage divided by the number
 of agents it would have after that start. Queue order breaks ties.
+If work becomes ready while another class is borrowing its slot, the
+running agents finish normally. Dispatch fills the reservation when a
+slot opens. The skip reason says when a class has no reserved slots.
+When a class exceeds a nonzero reservation, the reason gives both the
+number of agents working and the reserved count.
 
 The model is the issue's `model: NAME` label on a first attempt. A retry,
 an issue labeled `security`, a `size: L` feature and a

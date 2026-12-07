@@ -222,10 +222,17 @@ fn choose(input: &Input) -> Vec<(u64, Result<Pick, String>)> {
             let share = class.share(&mut shares);
             if share.working >= share.slots {
                 share.waiting.push_back((verdicts.len(), entry));
-                return Err(format!(
-                    "{} agent(s) of its class already work, its share",
-                    share.working
-                ));
+                return Err(match (share.slots, share.working) {
+                    (0, _) => "no slots reserved for its class".into(),
+                    (slots, working) if working > slots => {
+                        format!(
+                            "{working} agents of its class already work, above its share of {slots}"
+                        )
+                    }
+                    (_, working) => {
+                        format!("{working} agent(s) of its class already work, its share")
+                    }
+                });
             }
             share.working += 1;
             working.push(Some(pick.issue));
@@ -1366,24 +1373,77 @@ mod tests {
             (7, issue(&["type: enabler"], "")),
             (8, issue(&["type: enabler"], "")),
         ]);
-        world.mix = [20, 40, 40];
-        for (slots, expected) in [
-            (1, [0, 1, 0]),
-            (2, [0, 1, 1]),
-            (3, [1, 1, 1]),
-            (4, [1, 2, 1]),
+        for (mix, slots, expected) in [
+            ([20, 40, 40], 1, [0, 1, 0]),
+            ([20, 40, 40], 2, [0, 1, 1]),
+            ([20, 40, 40], 3, [1, 1, 1]),
+            ([20, 40, 40], 4, [1, 2, 1]),
+            ([40, 40, 20], 1, [1, 0, 0]),
+            ([40, 20, 40], 1, [1, 0, 0]),
         ] {
+            world.mix = mix;
             world.max = slots;
-            let starts = world.started();
-            let counts = [Class::Feature, Class::Bug, Class::Enabler].map(|class| {
-                starts
-                    .iter()
-                    .filter(|n| world.open[n].class == class)
-                    .count()
-            });
-            assert_eq!(starts.len(), slots);
-            assert_eq!(counts, expected, "{slots} slots");
+            for _ in 0..2 {
+                let starts = world.started();
+                let counts = [Class::Feature, Class::Bug, Class::Enabler].map(|class| {
+                    starts
+                        .iter()
+                        .filter(|n| world.open[n].class == class)
+                        .count()
+                });
+                assert_eq!(starts.len(), slots);
+                assert_eq!(counts, expected, "{slots} slots, mix {mix:?}");
+                world.queue.reverse();
+            }
         }
+    }
+
+    #[test]
+    fn dispatch_explains_a_zero_slot_reservation() {
+        let mut world = World::new(&[
+            (1, issue(&[], "")),
+            (2, issue(&["bug"], "")),
+            (3, issue(&["type: enabler"], "")),
+        ]);
+        world.mix = [20, 40, 40];
+        for slots in [1, 2] {
+            world.max = slots;
+            assert_eq!(
+                world.choose()[0],
+                (1, Err("no slots reserved for its class".into()))
+            );
+        }
+    }
+
+    #[test]
+    fn dispatch_reclaims_a_lent_slot_when_a_running_agent_finishes() {
+        let mut world = World::new(&[
+            (1, issue(&[], "")),
+            (2, issue(&[], "")),
+            (3, issue(&[], "")),
+            (4, issue(&[], "")),
+            (5, issue(&["bug"], "")),
+        ]);
+        world.mix = [20, 40, 40];
+        world.max = 3;
+        world.parked.insert(5);
+        let borrowed = world.started();
+        assert_eq!(borrowed, [1, 2, 3]);
+        world.working = borrowed.into_iter().map(Some).collect();
+        world.parked.remove(&5);
+        assert!(world.choose().is_empty());
+
+        world.open.remove(&3);
+        world.working.retain(|issue| *issue != Some(3));
+        assert_eq!(world.started(), [5]);
+        let verdicts = world.choose();
+        assert_eq!(
+            verdicts[3],
+            (
+                4,
+                Err("2 agents of its class already work, above its share of 1".into())
+            )
+        );
     }
 
     #[test]
