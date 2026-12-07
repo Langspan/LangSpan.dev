@@ -11,16 +11,7 @@ const FIRST_PROMPT: &str = "You are in a LangSpan swarm. Wait for a message from
 
 enum Joins {
     AtLaunch,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "No offered host has evidence for joining at its first prompt yet"
-        )
-    )]
-    AtFirstPrompt {
-        flag: Option<&'static str>,
-    },
+    AtFirstPrompt { flag: Option<&'static str> },
 }
 
 type Preflight = fn(&str, &Path, &Path, &str, &Env) -> Result<Option<PathBuf>, crate::Error>;
@@ -83,12 +74,27 @@ const HOSTS: &[Host] = &[
         },
         argv: |program, _, _| vec![program.into(), "--no-daemon".into()],
     },
+    Host {
+        id: langspan_core::ANTIGRAVITY_HOST,
+        binary: "agy",
+        member_prefix: "agy-",
+        session_prefix: "antigravity.",
+        verified_versions: &[],
+        joins: Joins::AtFirstPrompt { flag: Some("-i") },
+        preflight: |binary, _, _, _, env| {
+            Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()))
+        },
+        argv: |program, _, _| vec![program.into()],
+    },
 ];
 
 pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
-    HOSTS.iter().find(|host| host.id == id).ok_or_else(|| {
-        format!("{id} is not offered for swarms. Choose claude-code or codex.").into()
-    })
+    HOSTS
+        .iter()
+        .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&id))
+        .ok_or_else(|| {
+            format!("{id} is not offered for swarms. Choose claude-code or codex.").into()
+        })
 }
 
 fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>) -> Option<String> {
@@ -206,7 +212,11 @@ impl Host {
 #[test]
 fn host_table_covers_the_offered_hosts() {
     assert_eq!(
-        HOSTS.iter().map(|host| host.id).collect::<Vec<_>>(),
+        HOSTS
+            .iter()
+            .filter(|host| get(host.id).is_ok())
+            .map(|host| host.id)
+            .collect::<Vec<_>>(),
         langspan_core::SWARM_HOSTS
     );
 }
@@ -265,15 +275,25 @@ mod tests {
 
     #[test]
     fn offered_hosts_require_evidence_to_join_at_first_prompt() {
+        let agy = HOSTS.iter().find(|host| host.binary == "agy").expect(
+            "docs/evidence/swarm-host-agy/verdict.txt records the first hook after prompt entry",
+        );
+        assert_eq!(agy.id, langspan_core::ANTIGRAVITY_HOST);
+        assert_eq!(pane_argv(agy), ["program", "-i", FIRST_PROMPT]);
         for host in HOSTS {
-            assert!(
-                matches!(host.joins, Joins::AtLaunch),
-                "{} is marked AtFirstPrompt. That needs its retained join capture \
-                 (docs/plans/0063-slice-4-more-harnesses.md section 5 (a)) and removing \
-                 the expect(dead_code) on Joins::AtFirstPrompt.",
+            assert_eq!(
+                matches!(host.joins, Joins::AtFirstPrompt { .. }),
+                host.id == agy.id,
+                "{} needs a named first-prompt capture",
                 host.id
             );
         }
+    }
+
+    #[test]
+    fn picker_and_launcher_exclude_agy_until_acceptance() {
+        assert!(!langspan_core::SWARM_HOSTS.contains(&langspan_core::ANTIGRAVITY_HOST));
+        assert!(get(langspan_core::ANTIGRAVITY_HOST).is_err());
     }
 
     #[test]
