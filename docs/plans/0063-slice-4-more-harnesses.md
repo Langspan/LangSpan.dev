@@ -104,7 +104,7 @@ Codex and `cursor-agent` get the fixed first prompt only once a retained join-ti
 
 For agy, the lane behaves as follows.
 
-- **Denial before 5 s.** If agy takes its next step before both thresholds hold, the call retires without showing the label. If agy sits idle after printing "Interrupted", the call stays open. Once it is at least 5 s old and the pane has been silent for 3 s, the lane shows a stale "may be asking you" until agy's next step, assuming continued silence.
+- **Denial before 5 s.** If agy takes its next step before both thresholds hold, the call retires without showing the label. After a denial, agy prints "What should Antigravity CLI do instead?" and fires no further hook (no `Stop`). It is waiting for the person's next instruction. Once the call is at least 5 s old and the pane has been silent for at least 3 s, "may be asking you" signals that real wait. Agy's next `PreInvocation` or `PreToolUse` retires the call. See [Permission, idle and exit (6 December 2026)](../evidence/swarm-host-agy/README.md#permission-idle-and-exit-6-december-2026).
 - **Denial after 5 s.** A prompt silent for 3 s already shows the label. Denial output hides it. Silence can bring it back after 3 s if the call is still open. Agy's next step retires the denied call.
 - **Pending prompt with redraws.** Each redraw hides the label while output flows. After 3 s of silence the label returns for the same call, provided it is at least 5 s old. This repeats until the matching post-tool event or agy's next step.
 
@@ -201,7 +201,7 @@ Waves:
 
 **R5, inferred waits.** Use a fake host and a fake pane clock. Admit a call at 0 s. For each agy next-step check, run once with `PreInvocation` and once with a new `PreToolUse`.
 
-- **Early denial.** Print "Interrupted" at 4 s without a post event. Send the next step immediately and check that the lane still has no label after 3 s of silence. Repeat without the next step. Check that the label is absent at 6 s and appears at 7 s despite the denial. Send the next step and check again after 3 s of silence that the label is gone.
+- **Early denial.** Print "Interrupted" at 4 s without a post event. Send the next step immediately and check that the lane still has no label after 3 s of silence. Repeat without the next step. Check that "may be asking you" is absent at 6 s and appears at 7 s, when the call is at least 5 s old and the pane has been silent for 3 s. Send the next `PreInvocation` or `PreToolUse` and check that the label disappears and stays gone after another 3 s of silence.
 - **Late denial.** Leave the prompt silent. Check that the label is absent at 4 s and visible at 5 s. Print the denial at 6 s and check that the label hides immediately. Send the next step and advance 3 s. The denied call stays retired.
 - **Pending prompt.** Leave the prompt silent until the label appears at 5 s. Redraw at 6 s and 8 s. Check that the label hides at 6 s, stays hidden through 10 s and returns at 11 s. Send the matching post-tool event and check that the label stays gone after another 3 s of silence.
 - **Hosts with permission hooks.** For Claude Code and Codex separately, hold an admitted `PreToolUse` open with a silent pane for 9 s. Check that the lane never shows "may be asking you". Send `PermissionRequest` and check that the lane reports a hook-sourced permission wait.
