@@ -80,19 +80,23 @@ impl Replay {
             .as_u64()
             .unwrap();
         let _daemon = registered_coordinator(&self.w, &self.w.base.join("state"));
-        support::wait_for("persisted replay decision", Duration::from_secs(120), || {
-            let state = read(&self.journal)?;
-            if matches!(
-                state["state"].as_str(),
-                Some("holding" | "waiting" | "failed" | "synchronised")
-            ) && state["actor"] == "supervisor"
-                && state["recovery"]["attempts"].as_u64().unwrap_or(0) > attempts
-            {
-                Ok(state)
-            } else {
-                Err(state.to_string())
-            }
-        })
+        support::wait_for(
+            "persisted replay decision",
+            Duration::from_secs(120),
+            || {
+                let state = read(&self.journal)?;
+                if matches!(
+                    state["state"].as_str(),
+                    Some("holding" | "waiting" | "failed" | "synchronised")
+                ) && state["actor"] == "supervisor"
+                    && state["recovery"]["attempts"].as_u64().unwrap_or(0) > attempts
+                {
+                    Ok(state)
+                } else {
+                    Err(state.to_string())
+                }
+            },
+        )
     }
 
     fn intents(&self) -> String {
