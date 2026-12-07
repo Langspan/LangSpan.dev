@@ -861,7 +861,7 @@ mod unix {
             Ok(tmux) => {
                 super::stop::members(state_dir, &tmux, &swarm, &mut stopped)?;
                 for closed in super::stop::closed_live_members(&swarm, &stopped) {
-                    call(
+                    let recorded = call(
                         state_dir,
                         Command::ObserveSwarm {
                             swarm_id: swarm_id.clone(),
@@ -870,7 +870,10 @@ mod unix {
                             },
                         },
                         &[&swarm_id, closed, "stop-closed"],
-                    )?;
+                    );
+                    if let Err(error) = recorded {
+                        eprintln!("Could not record that {closed}'s pane closed: {error}");
+                    }
                 }
                 if let Some(control) = swarm
                     .terminal
