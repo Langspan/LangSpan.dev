@@ -119,7 +119,7 @@ impl World {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_STANDING_BUDGET_MS", "4000")
                 .args(["daemon", "--state-dir"])
-                .arg(&state)
+                .arg(support::socket_fits(&state))
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null()),
         );

@@ -258,9 +258,13 @@ fn registered_coordinator_with(
     env: &[(&str, &str)],
 ) -> support::Owned {
     let mut daemon = support::Owned::spawn(
-        w.command(&["daemon", "--state-dir", state.to_str().unwrap()])
-            .env("LANGSPAN_TEST_IDLE_EXIT_MS", "0")
-            .envs(env.iter().copied()),
+        w.command(&[
+            "daemon",
+            "--state-dir",
+            support::socket_fits(state).to_str().unwrap(),
+        ])
+        .env("LANGSPAN_TEST_IDLE_EXIT_MS", "0")
+        .envs(env.iter().copied()),
     );
     support::daemon_started(state, &mut daemon);
     ok(&w.langspan(&[
