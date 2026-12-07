@@ -140,8 +140,9 @@ pub fn scratch_dir(prefix: &str) -> std::path::PathBuf {
 pub fn scratch_dir_in(parent: &std::path::Path, prefix: &str) -> std::path::PathBuf {
     use std::hash::{BuildHasher, RandomState};
 
+    const ATTEMPTS: u32 = 64;
     let parent = std::fs::canonicalize(parent).unwrap();
-    loop {
+    for _ in 0..ATTEMPTS {
         let suffix = RandomState::new().hash_one(()) as u32;
         let path = parent.join(format!("{prefix}-{suffix:08x}"));
         #[cfg(unix)]
@@ -157,6 +158,10 @@ pub fn scratch_dir_in(parent: &std::path::Path, prefix: &str) -> std::path::Path
             Err(error) => panic!("create {}: {error}", path.display()),
         }
     }
+    panic!(
+        "could not create a fresh {prefix} directory in {} after {ATTEMPTS} attempts",
+        parent.display()
+    )
 }
 
 /// A path `ls-NAME-PID-N` in the system's temporary directory, canonical

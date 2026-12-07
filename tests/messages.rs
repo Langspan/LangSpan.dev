@@ -41,7 +41,7 @@ struct Run {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("msg");
+        let base = support::scratch_dir("ls-msg");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
         for file in ["a.txt", "b.txt"] {

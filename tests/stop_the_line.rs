@@ -61,9 +61,7 @@ impl World {
     /// reaches by a GitHub URL; a coordinator with `work` registered as
     /// workspace `app` and a session `s1` in it.
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!("ls-stop-line-{}-{}", std::process::id(), next()));
+        let base = support::scratch_dir("ls-stop-line");
         fs::create_dir_all(base.join("bin")).unwrap();
         let gh = base.join("bin/gh");
         fs::write(&gh, GH).unwrap();
@@ -231,11 +229,6 @@ impl World {
         let (_, body) = reply.split_once("\r\n\r\n").unwrap();
         serde_json::from_str(body).unwrap()
     }
-}
-
-fn next() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 fn text(output: &Output) -> String {

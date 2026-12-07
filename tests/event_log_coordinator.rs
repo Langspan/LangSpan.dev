@@ -16,21 +16,14 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 mod support;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct World(PathBuf);
 
 impl World {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-log-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let base = support::scratch_dir("ls-log");
         fs::create_dir_all(base.join("work")).unwrap();
         support::private_dir(&base.join("state"));
         Self(base)

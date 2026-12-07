@@ -32,7 +32,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("storage-faults");
+        let base = support::scratch_dir("ls-st-fault");
         fs::create_dir_all(base.join("work")).unwrap();
         support::private_dir(&base.join("state"));
         Self { base, daemon: None }

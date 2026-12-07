@@ -8,6 +8,8 @@
 //! `tests/support/golden.rs`.
 #![cfg(unix)]
 
+mod support;
+
 #[path = "support/golden.rs"]
 mod golden;
 
@@ -21,7 +23,6 @@ use std::io::{Read, Write};
 use std::os::unix::{fs::PermissionsExt, net::UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, net::Shutdown};
 
@@ -29,8 +30,6 @@ use std::{fs, net::Shutdown};
 /// against a hang, not a margin; on a busy machine a start can take far
 /// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(300);
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// A daemon of its own, on a state directory and a workspace directory of
 /// the test's own.
@@ -41,11 +40,7 @@ struct Daemon {
 
 impl Daemon {
     fn start() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-contract-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let base = support::scratch_dir("ls-contract");
         let state = base.join("state");
         fs::create_dir_all(&state).unwrap();
         for dir in [&base, &state] {

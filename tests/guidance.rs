@@ -2,6 +2,8 @@
 //! (roadmap I7, ADR 0018). Real Git repositories with the owner's own
 //! AGENTS.md, and the real executable.
 
+mod support;
+
 use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
@@ -407,8 +409,7 @@ async fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_
     use std::os::unix::fs::PermissionsExt;
     // A short directory, so the daemon's socket path fits the platform's
     // limit (104 bytes on macOS).
-    let repo = Repo(std::env::temp_dir().join(format!("ls-g-{}", std::process::id())));
-    std::fs::create_dir(&repo.0).unwrap();
+    let repo = Repo(support::scratch_dir("ls-g"));
     let base = std::fs::canonicalize(&repo.0).unwrap();
     // The daemon keeps its state only under an owner-only directory.
     std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -551,8 +552,7 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
         time::{Duration, Instant},
     };
 
-    let repo = Repo(std::env::temp_dir().join(format!("ls-gh-{}", std::process::id())));
-    std::fs::create_dir(&repo.0).unwrap();
+    let repo = Repo(support::scratch_dir("ls-gh"));
     let base = std::fs::canonicalize(&repo.0).unwrap();
     std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
     let work = base.join("work");

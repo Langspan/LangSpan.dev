@@ -3,10 +3,11 @@
 //! and a real daemon, with a temporary home. The process, the socket and the
 //! files of a home are what is verified, so these are process tests.
 
+mod support;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use langspan::mcp::TOOL_NAMES;
@@ -22,7 +23,6 @@ use tokio::time::{Instant, sleep, timeout};
 const START_HANG: Duration = Duration::from_secs(300);
 
 const DEADLINE: Duration = Duration::from_secs(30);
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// A temporary home with a state directory in it; removed on drop.
 struct Home(PathBuf);
@@ -31,11 +31,7 @@ impl Home {
     fn new() -> Self {
         // A short name: under macOS's long temporary folder the state
         // directory's `daemon.sock` must still fit in a socket address.
-        let path = std::env::temp_dir().join(format!(
-            "ls-mcpd-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let path = support::scratch_dir("ls-mcpd");
         fs::create_dir_all(path.join(".claude")).expect("create home");
         let home = Self(path);
         // The owner's own command installs the hooks; then the Stop hook is

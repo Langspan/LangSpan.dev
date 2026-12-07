@@ -47,7 +47,7 @@ fn the_catalog_skills_principles_and_coverage_agree() {
 
 /// A scratch copy of everything the knowledge check reads.
 fn knowledge_copy(name: &str) -> std::path::PathBuf {
-    let root = support::scratch_path(name);
+    let root = support::scratch_dir(&format!("ls-k-{name}"));
     let copy = |rel: &str| {
         let to = root.join(rel);
         fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -111,7 +111,7 @@ fn the_knowledge_check_fails_a_description_yaml_would_misread() {
         ("colon", "Use when asked: review a diff."),
         ("comment", "Use when asked to review #1 first."),
     ] {
-        let root = knowledge_copy(&format!("knowledge-yaml-{case}"));
+        let root = knowledge_copy(&format!("y-{case}"));
         let skill = root.join(".agents/skills/test-integrity/SKILL.md");
         let original = fs::read_to_string(&skill).unwrap();
         let line = original
@@ -139,7 +139,7 @@ fn the_knowledge_check_fails_a_description_yaml_would_misread() {
 
 #[test]
 fn a_test_run_that_ran_nothing_is_not_green() {
-    let dir = support::scratch_path("integrity");
+    let dir = support::scratch_dir("ls-integrity");
     fs::create_dir_all(&dir).unwrap();
     let cases = [
         (
@@ -191,7 +191,7 @@ fn a_test_run_that_ran_nothing_is_not_green() {
 
 #[test]
 fn the_experiment_ledger_keeps_rejected_trials() {
-    let dir = support::scratch_path("ledger");
+    let dir = support::scratch_dir("ls-ledger");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("ledger.jsonl");
     let file = file.to_str().unwrap();

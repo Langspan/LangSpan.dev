@@ -5,6 +5,8 @@
 //! release's SHA256SUMS, and an incomplete file writes no formula. The
 //! release job that commits it is checked for its order and token scope.
 
+mod support;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -29,7 +31,7 @@ fn digest(index: usize) -> String {
 
 /// A SHA256SUMS file for `tag` with the archives of `targets` and an SBOM.
 fn sums(name: &str, tag: &str, targets: &[&str]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("langspan-brew-{name}-{}", std::process::id()));
+    let dir = support::scratch_dir(&format!("brew-{name}"));
     fs::create_dir_all(&dir).unwrap();
     let mut text = String::new();
     for target in targets {

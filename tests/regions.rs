@@ -3,6 +3,8 @@
 //! edits of different functions of one file proceed together; edits of one
 //! function are serialized, and the denial names it.
 
+mod support;
+
 use langspan::{client, protocol::Request};
 use langspan_core::{Command, Event, Outcome, Region};
 use serde_json::{Value, json};
@@ -12,7 +14,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -21,7 +22,6 @@ use std::{
 /// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(300);
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CODEX: &str = "00000000-0000-4000-8000-00000000000c";
@@ -43,13 +43,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-regions-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-regions");
         fs::create_dir_all(base.join("work/src")).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(base.join("work/src/lib.rs"), SOURCE).unwrap();

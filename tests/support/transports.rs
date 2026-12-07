@@ -45,11 +45,7 @@ impl Coordinator {
     /// A coordinator of its own with `config` as its `config.json`, once it
     /// is ready; its stderr when it stops before that.
     pub fn try_start(config: Value) -> Result<Self, String> {
-        let base = std::env::temp_dir().join(format!(
-            "ls-tr-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let base = super::support::scratch_dir("ls-tr");
         let state = base.join("state");
         private_dir(&base);
         private_dir(&state);

@@ -17,10 +17,8 @@ use std::{
     io::Write,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SESSION: &str = "00000000-0000-4000-8000-0000000000a1";
 const MARKERS: [&str; 2] = ["PRIVATE-PROMPT-TEXT", "PRIVATE-MODEL-TEXT"];
 
@@ -46,12 +44,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let name = format!(
-            "ls-usage-hook-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let base = fs::canonicalize(std::env::temp_dir()).unwrap().join(name);
+        let base = support::scratch_dir("ls-usage-hook");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
         let daemon = support::coordinator(&base.join("state"));

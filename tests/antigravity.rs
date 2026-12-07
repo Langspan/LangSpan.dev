@@ -1589,7 +1589,7 @@ fn doctor_reports_fix_for_matchers_that_name_none_of_the_edit_tools() {
 
 #[test]
 fn doctor_reports_fix_for_user_level_matchers_that_name_none_of_the_edit_tools() {
-    let base = scratch("user-matchers");
+    let base = scratch("umatch");
     let home = base.join("home");
     let config = home.join(".gemini/config");
     fs::create_dir_all(&config).unwrap();

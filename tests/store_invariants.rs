@@ -2371,7 +2371,7 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
 /// so paging and `verify` recover cleanly.
 #[test]
 fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction() {
-    let scratch = Scratch::new("s11-legacy");
+    let scratch = Scratch::new("s11-old");
     let path = scratch.db("state.sqlite");
     let wall = Wall::at(START_WALL_MS);
 

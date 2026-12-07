@@ -26,7 +26,7 @@ impl Drop for Dir {
 }
 
 fn base() -> Dir {
-    let dir = support::scratch_path("tokens");
+    let dir = support::scratch_dir("ls-tokens");
     fs::create_dir_all(dir.join("work")).unwrap();
     Dir(dir)
 }

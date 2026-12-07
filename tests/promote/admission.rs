@@ -81,7 +81,7 @@ fn one_shot_promote_reports_unreachable_github_on_the_first_failed_read() {
 #[test]
 fn follower_stops_outside_a_repository() {
     use std::{process::Stdio, time::Duration};
-    let root = support::scratch_dir("ls-follow-outside-repo");
+    let root = support::scratch_dir("ls-follow-out");
     let state = root.join("state");
     let mut command = Command::new(support::langspan_executable());
     command

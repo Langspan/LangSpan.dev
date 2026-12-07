@@ -9,6 +9,8 @@
 //! To change a vector's expected replies and log on purpose, run this test
 //! with `LANGSPAN_UPDATE_GOLDEN=1` and review `git diff docs/protocol`.
 
+mod support;
+
 #[path = "support/json_schema.rs"]
 mod json_schema;
 
@@ -211,7 +213,7 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
 /// one logs is what this verifies.
 #[test]
 fn a_new_coordinators_first_event_page_meets_the_schema() {
-    let dir = std::env::temp_dir().join(format!("ls-first-page-{}", std::process::id()));
+    let dir = support::scratch_dir("ls-first-page");
     std::fs::create_dir_all(&dir).unwrap();
     let mut store = langspan::store::Store::open(&dir.join("state.sqlite3")).unwrap();
     let command = Command::Events {
@@ -392,7 +394,7 @@ fn protocol_1_is_wire_10_with_the_four_capabilities_named_alike_everywhere() {
 /// a bound and a keyword it does not implement each fail.
 #[test]
 fn the_schema_checker_refuses_what_the_schema_does_not_allow() {
-    let dir = std::env::temp_dir().join(format!("ls-schema-{}", std::process::id()));
+    let dir = support::scratch_dir("ls-schema");
     std::fs::create_dir_all(&dir).unwrap();
     let schema = json!({
         "type": "object",

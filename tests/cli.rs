@@ -1,3 +1,5 @@
+mod support;
+
 use std::process::Command;
 
 #[test]
@@ -189,7 +191,7 @@ fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
 #[cfg(unix)]
 #[test]
 fn codex_hook_install_names_the_resolved_root_to_start_codex_in() {
-    let base = std::env::temp_dir().join(format!("ls-codex-root-{}", std::process::id()));
+    let base = support::scratch_dir("ls-codex-root");
     std::fs::create_dir_all(base.join("real")).unwrap();
     std::os::unix::fs::symlink(base.join("real"), base.join("link")).unwrap();
     let resolved = std::fs::canonicalize(base.join("real")).unwrap();
@@ -223,7 +225,7 @@ fn codex_hook_install_names_the_resolved_root_to_start_codex_in() {
 
 #[test]
 fn hook_install_is_a_dry_run_unless_applied_and_remove_restores_settings() {
-    let base = std::env::temp_dir().join(format!("ls-install-{}", std::process::id()));
+    let base = support::scratch_dir("ls-install");
     let settings = base.join("root/.claude/settings.local.json");
     std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
     // An event list LangSpan never registers is the owner's and survives

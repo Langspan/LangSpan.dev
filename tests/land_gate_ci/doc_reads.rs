@@ -2,7 +2,7 @@ use std::{fs, path::Path, process::Command};
 
 #[test]
 fn model_read_set_follows_the_named_rust_source() {
-    let root = super::support::scratch_path("model-reads");
+    let root = super::support::scratch_dir("ls-model-reads");
     fs::create_dir_all(root.join("scripts")).unwrap();
     fs::write(root.join("scripts/model-refs.py"), "").unwrap();
     fs::create_dir(root.join("src")).unwrap();
@@ -46,7 +46,7 @@ fn model_read_set_follows_the_named_rust_source() {
 
 #[test]
 fn tier1_refuses_a_generated_docs_child_read_in_either_checkout() {
-    let policy = super::support::scratch_path("doc-policy");
+    let policy = super::support::scratch_dir("ls-doc-policy");
     let scripts = policy.join("scripts");
     fs::create_dir_all(&scripts).unwrap();
     for script in ["doc-read-set.py", "land-tier1.py"] {
@@ -77,7 +77,7 @@ fn tier1_refuses_a_generated_docs_child_read_in_either_checkout() {
 
 #[test]
 fn readers_and_children_can_only_open_declared_repository_inputs() {
-    let root = super::support::scratch_path("doc-reads");
+    let root = super::support::scratch_dir("ls-doc-reads");
     for input in [
         "README.md",
         "docs/claims.json",

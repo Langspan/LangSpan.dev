@@ -15,10 +15,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
-    sync::atomic::{AtomicU64, Ordering},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// The two lists `src/lib.rs` and `fixtures/a-event-v10.json` give.
 const EVENT_TYPES: &str = "alpha\n";
@@ -36,11 +33,7 @@ impl Repo {
     /// A repository carrying `version` in its manifest, with the two scripts,
     /// one event vector and one source file, committed.
     fn new(version: &str) -> Repo {
-        let dir = std::env::temp_dir().join(format!(
-            "ls-release-fixtures-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let dir = support::scratch_dir("ls-release-fixtures");
         let repo = Repo(dir);
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         for script in ["scripts/release-fixtures.sh", "scripts/wire-fields.py"] {

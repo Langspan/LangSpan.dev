@@ -10,12 +10,9 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicU64, Ordering},
 };
 
 mod support;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -219,11 +216,7 @@ impl Drop for Repo {
 
 impl Repo {
     fn new() -> Repo {
-        let dir = std::env::temp_dir().join(format!(
-            "ls-ci-workflows-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let dir = support::scratch_dir("ls-ci-workflows");
         fs::create_dir_all(&dir).unwrap();
         let repo = Repo(dir);
         support::git(&repo.0, &["init", "-q"]);
@@ -2209,13 +2202,8 @@ fn the_suite_runs_under_nextest_with_retries_only_off_pull_requests() {
 
 /// A new empty directory under the system temporary directory.
 fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "ls-{name}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    let label: String = name.chars().take(12).collect();
+    support::scratch_dir(&format!("c-{label}"))
 }
 
 /// Runs scripts/flaky-tests.py on `junit` and returns (stdout, summary,

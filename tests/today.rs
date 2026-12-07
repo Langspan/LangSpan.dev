@@ -25,7 +25,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("today");
+        let base = support::scratch_dir("ls-today");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
         support::private_dir(&state);

@@ -18,10 +18,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Output,
-    sync::atomic::{AtomicU64, Ordering},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     base: PathBuf,
@@ -31,12 +28,7 @@ struct Fixture {
 impl Fixture {
     /// A repository whose `main` and `other` change one line differently.
     fn new() -> Self {
-        let name = format!(
-            "ls-git-trouble-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let base = fs::canonicalize(std::env::temp_dir()).unwrap().join(name);
+        let base = support::scratch_dir("ls-git-trouble");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
         let fixture = Self {

@@ -9,7 +9,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -17,7 +16,6 @@ use std::{
 mod support;
 use support::git;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 
 fn wait_for_graph_daemon(state: &Path, child: &mut Child) {
@@ -66,13 +64,7 @@ impl World {
     }
     /// A repository holding `files`, committed, registered as `app`.
     fn with_files(daemon_env: Vec<(&'static str, String)>, files: &[(&str, &str)]) -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-graph-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-graph");
         let work = base.join("work");
         for (path, content) in files {
             let path = work.join(path);

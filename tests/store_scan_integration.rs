@@ -10,15 +10,12 @@ use std::{
     fs,
     os::unix::fs::symlink,
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 mod support;
 
 use support::git;
-
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     base: PathBuf,
@@ -28,11 +25,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "langspan-store-scan-{}-{}",
-            std::process::id(),
-            NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
-        ));
+        let base = support::scratch_dir("langspan-store-scan");
         let root = base.join("checkout");
         fs::create_dir_all(&root).unwrap();
         let root = fs::canonicalize(root).unwrap();

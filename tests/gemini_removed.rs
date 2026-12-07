@@ -32,7 +32,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-gemini-removed");
+        let base = support::scratch_dir("ls-gemini");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("notes.txt"), "alpha\nbeta\n").unwrap();

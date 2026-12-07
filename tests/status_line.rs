@@ -355,7 +355,7 @@ fn the_command_writes_nothing_to_the_state_directory() {
 
 #[test]
 fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
-    let base = base("statusline-down");
+    let base = base("line-down");
     let work = base.join("work");
     fs::create_dir(&work).unwrap();
     let input = INPUT.replace("__CWD__", &work.to_string_lossy());
@@ -400,7 +400,7 @@ struct Home {
 
 impl Home {
     fn new() -> Self {
-        let base = base("statusline-home");
+        let base = base("line-home");
         fs::create_dir_all(base.join("home/.claude")).unwrap();
         Self { base }
     }

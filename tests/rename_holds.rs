@@ -51,7 +51,7 @@ impl World {
     /// A repository with `src/config.rs` and a linked worktree of it,
     /// registered as workspaces `app` and `tree`.
     fn new() -> Self {
-        let base = support::scratch_path("rename-holds");
+        let base = support::scratch_dir("ls-ren-holds");
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::write(work.join("src/config.rs"), CONFIG).unwrap();

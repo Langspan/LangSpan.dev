@@ -86,7 +86,7 @@ fn dashboard(state_dir: &Path, request: Request) -> (Dashboard, String) {
 
 #[test]
 fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
-    let base = Dir(support::scratch_path("refused"));
+    let base = Dir(support::scratch_dir("ls-refused"));
     let (state_dir, old, new) = (base.0.join("state"), base.0.join("old"), base.0.join("new"));
     checkout(&old);
     checkout(&new);
@@ -158,7 +158,7 @@ fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
 /// hook and coordinator are what decide it.
 #[test]
 fn a_new_worktree_of_the_same_repository_takes_over_a_gone_root() {
-    let base = Dir(support::scratch_path("taken"));
+    let base = Dir(support::scratch_dir("ls-taken"));
     let (state_dir, main, old, new) = (
         base.0.join("state"),
         base.0.join("main"),

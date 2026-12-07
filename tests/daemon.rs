@@ -663,3 +663,313 @@ fn a_no_op_registration_keeps_its_receipt_after_a_coordinator_crash() {
     assert!(matches!(f.call("repeat", other).outcome,
         Outcome::Error { code, .. } if code == "request_id_conflict"));
 }
+
+fn macos_sized_temp_parent() -> PathBuf {
+    let root = fs::canonicalize("/tmp").unwrap();
+    let stem = "ls-sockcap";
+    let root_len = root.as_os_str().as_encoded_bytes().len();
+    let pad = 56_usize
+        .checked_sub(root_len + 1 + stem.len())
+        .expect("canonical /tmp is longer than 56 bytes");
+    let parent = root.join(format!("{stem}{}", "t".repeat(pad)));
+    let _ = fs::remove_dir_all(&parent);
+    fs::create_dir(&parent).unwrap();
+    let canon = fs::canonicalize(&parent).unwrap();
+    assert_eq!(
+        canon.as_os_str().as_encoded_bytes().len(),
+        56,
+        "{}",
+        canon.display()
+    );
+    canon
+}
+
+fn strip_rust_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut chars = src.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '"' {
+            out.push(ch);
+            while let Some(inner) = chars.next() {
+                out.push(inner);
+                if inner == '\\' {
+                    if let Some(escaped) = chars.next() {
+                        out.push(escaped);
+                    }
+                } else if inner == '"' {
+                    break;
+                }
+            }
+            continue;
+        }
+        if ch == '/' && chars.peek() == Some(&'/') {
+            chars.next();
+            for inner in chars.by_ref() {
+                if inner == '\n' {
+                    out.push('\n');
+                    break;
+                }
+            }
+            continue;
+        }
+        if ch == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            let mut prev = '\0';
+            for inner in chars.by_ref() {
+                if prev == '*' && inner == '/' {
+                    break;
+                }
+                if inner == '\n' {
+                    out.push('\n');
+                }
+                prev = inner;
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn has_word_call(src: &str, word: &str) -> bool {
+    let needle = format!("{word}(");
+    let mut rest = src;
+    while let Some(at) = rest.find(&needle) {
+        let boundary = rest[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_');
+        if boundary {
+            return true;
+        }
+        rest = &rest[at + needle.len()..];
+    }
+    false
+}
+
+fn launches_socket(src: &str) -> bool {
+    src.contains("\"--state-dir\"")
+        || src.contains("daemon.sock")
+        || has_word_call(src, "coordinator")
+}
+
+fn collect_rs(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+    let entries = fs::read_dir(dir).unwrap();
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_rs(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn skip_ws(src: &str, mut index: usize) -> usize {
+    while src[index..].starts_with(|ch: char| ch.is_whitespace()) {
+        index += src[index..].chars().next().unwrap().len_utf8();
+    }
+    index
+}
+
+fn rust_string_at(src: &str, index: usize) -> Option<(String, usize)> {
+    let index = skip_ws(src, index);
+    if !src[index..].starts_with('"') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = src[index + 1..].chars();
+    let mut consumed = index + 1;
+    while let Some(ch) = chars.next() {
+        consumed += ch.len_utf8();
+        if ch == '\\' {
+            let escaped = chars.next()?;
+            consumed += escaped.len_utf8();
+            out.push(escaped);
+        } else if ch == '"' {
+            return Some((out, consumed));
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
+fn line_start(src: &str, index: usize) -> usize {
+    src[..index].rfind('\n').map(|at| at + 1).unwrap_or(0)
+}
+
+fn ident_at(line: &str, after: &str) -> Option<String> {
+    let rest = line.trim_start().strip_prefix(after)?.trim_start();
+    let name: String = rest
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+        .collect();
+    if name.is_empty() { None } else { Some(name) }
+}
+
+fn enclosing(src: &str, index: usize) -> (Option<String>, String) {
+    let mut fn_name = None;
+    let mut cursor = index;
+    while fn_name.is_none() && cursor > 0 {
+        let start = line_start(src, cursor.saturating_sub(1));
+        let line = &src[start
+            ..src[start..]
+                .find('\n')
+                .map(|at| start + at)
+                .unwrap_or(src.len())];
+        fn_name = ident_at(line, "fn ");
+        cursor = start;
+        if start == 0 {
+            break;
+        }
+    }
+    let mut owner = None;
+    cursor = line_start(src, index);
+    while cursor > 0 && owner.is_none() {
+        let start = line_start(src, cursor.saturating_sub(1));
+        let end = src[start..]
+            .find('\n')
+            .map(|at| start + at)
+            .unwrap_or(src.len());
+        let line = &src[start..end];
+        if line == "}" {
+            break;
+        }
+        owner = ident_at(line, "impl ");
+        cursor = start;
+        if start == 0 {
+            break;
+        }
+    }
+    (
+        owner,
+        fn_name.expect("scratch_dir call is inside a function"),
+    )
+}
+
+fn call_literals(src: &str, owner: Option<&str>, func: &str) -> (Vec<String>, bool) {
+    let needle = match owner {
+        Some(owner) => format!("{owner}::{func}("),
+        None => format!("{func}("),
+    };
+    let mut literals = Vec::new();
+    let mut unbounded = false;
+    let mut rest_at = 0;
+    while let Some(at) = src[rest_at..].find(&needle) {
+        let at = rest_at + at;
+        let boundary = src[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != ':');
+        let after = at + needle.len();
+        let definition = src[..at].ends_with("fn ");
+        if boundary && !definition {
+            match rust_string_at(src, after) {
+                Some((literal, consumed)) => {
+                    literals.push(literal);
+                    rest_at = consumed;
+                    continue;
+                }
+                None => unbounded = true,
+            }
+        }
+        rest_at = after;
+    }
+    (literals, unbounded)
+}
+
+fn prefixes_in(src: &str, path: &std::path::Path) -> Vec<String> {
+    let call = concat!("scratch_", "dir(");
+    let mut prefixes = Vec::new();
+    let mut rest_at = 0;
+    while let Some(at) = src[rest_at..].find(call) {
+        let at = rest_at + at;
+        let after = skip_ws(src, at + call.len());
+        if let Some((literal, consumed)) = rust_string_at(src, after) {
+            prefixes.push(literal);
+            rest_at = consumed;
+            continue;
+        }
+        let format_at = after;
+        if src[format_at..].starts_with("&format!(") {
+            let quoted = skip_ws(src, format_at + "&format!(".len());
+            let (template, consumed) = rust_string_at(src, quoted)
+                .unwrap_or_else(|| panic!("format template in {}", path.display()));
+            let (owner, func) = enclosing(src, at);
+            let (literals, unbounded) = call_literals(src, owner.as_deref(), &func);
+            assert!(
+                !unbounded && !literals.is_empty(),
+                "{} builds a socket directory as {template} in {func} from a value the length check cannot see",
+                path.display()
+            );
+            let static_prefix = template.split('{').next().unwrap();
+            let fn_at = src[..at].rfind(&format!("fn {func}")).unwrap_or(at);
+            let cap = src[fn_at..at].contains(".take(12)");
+            for literal in literals {
+                let piece = if cap {
+                    literal.chars().take(12).collect()
+                } else {
+                    literal
+                };
+                prefixes.push(format!("{static_prefix}{piece}"));
+            }
+            rest_at = consumed;
+            continue;
+        }
+        rest_at = after;
+    }
+    prefixes
+}
+
+fn fixture_socket_prefixes() -> Vec<String> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut files = Vec::new();
+    collect_rs(&root, &mut files);
+    let mut prefixes = Vec::new();
+    for path in files {
+        if path.ends_with("support/mod.rs") {
+            continue;
+        }
+        let raw = fs::read_to_string(&path).unwrap();
+        let src = strip_rust_comments(&raw);
+        if !launches_socket(&src) {
+            continue;
+        }
+        prefixes.extend(prefixes_in(&src, &path));
+    }
+    prefixes.sort();
+    prefixes.dedup();
+    prefixes
+}
+
+#[test]
+fn fixture_socket_paths_fit_under_a_56_byte_macos_temp_dir() {
+    let parent = macos_sized_temp_parent();
+    let prefixes = fixture_socket_prefixes();
+    let mut longest = 0;
+    let mut shown = String::new();
+    for prefix in &prefixes {
+        let socket = parent
+            .join(format!("{prefix}-00000000"))
+            .join("state")
+            .join("daemon.sock");
+        let len = socket.as_os_str().as_encoded_bytes().len();
+        if len > longest {
+            longest = len;
+            shown = format!("{len} bytes: {}", socket.display());
+        }
+    }
+    fs::remove_dir_all(&parent).unwrap();
+    assert!(
+        prefixes.contains(&"ls-capture-codex".to_string())
+            && prefixes.contains(&"ls-st-hist".to_string())
+            && prefixes.contains(&"ls-gemini".to_string())
+            && prefixes.contains(&"ls-statusline".to_string())
+            && prefixes.contains(&"ls-line-down".to_string()),
+        "scanner missed a fixture that starts a coordinator: {prefixes:?}"
+    );
+    assert!(prefixes.len() >= 20, "scanner saw {}", prefixes.len());
+    assert_eq!(longest, 84 + 16, "{shown}");
+    assert!(longest <= 100, "{shown}");
+}

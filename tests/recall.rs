@@ -26,7 +26,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("recall");
+        let base = support::scratch_dir("ls-recall");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
         support::private_dir(&state);

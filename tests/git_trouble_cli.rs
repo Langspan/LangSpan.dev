@@ -16,11 +16,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const DAY: i64 = 86_400;
 const WEEK: i64 = 7 * DAY;
 
@@ -33,12 +31,7 @@ impl Fixture {
     fn new() -> Self {
         // A short name: under macOS's long temporary folder the state
         // directory's `daemon.sock` must still fit in a socket address.
-        let name = format!(
-            "ls-gt-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let base = fs::canonicalize(std::env::temp_dir()).unwrap().join(name);
+        let base = support::scratch_dir("ls-gt");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
         let fixture = Self {

@@ -6,6 +6,8 @@
 //! through the real MCP adapter over stdio, against a real daemon, and check
 //! that each reply fits, says it was cut and leads to the rest.
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -43,13 +45,7 @@ struct World {
 
 impl World {
     fn start() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-frame-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-frame");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::create_dir(base.join("state")).unwrap();
         fs::set_permissions(base.join("state"), fs::Permissions::from_mode(0o700)).unwrap();

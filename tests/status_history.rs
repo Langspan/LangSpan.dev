@@ -32,7 +32,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = support::scratch_dir("ls-status-history");
+        let root = support::scratch_dir("ls-st-hist");
         fs::create_dir(root.join("workspace")).unwrap();
         fs::create_dir(root.join("state")).unwrap();
         fs::set_permissions(root.join("state"), fs::Permissions::from_mode(0o700)).unwrap();

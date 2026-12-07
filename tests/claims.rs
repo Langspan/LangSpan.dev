@@ -5,12 +5,11 @@
 //! outside that block and a claim whose report command the record doesn't
 //! give must each fail it.
 
+mod support;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 const FILES: &[&str] = &[
     "README.md",
@@ -22,11 +21,7 @@ const FILES: &[&str] = &[
 /// Copies the files the script reads into a temporary root, lets `edit`
 /// change one of them, and returns the script's exit code and stderr.
 fn run(edit: impl Fn(&str, String) -> String) -> (i32, String) {
-    let dir = std::env::temp_dir().join(format!(
-        "ls-claims-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let dir = support::scratch_dir("ls-claims");
     for file in FILES {
         let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file))
             .expect("repository file");
