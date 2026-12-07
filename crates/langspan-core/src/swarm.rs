@@ -143,19 +143,33 @@ pub struct SwarmPane {
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum WaitSource {
+enum WaitSource {
     #[default]
     Hooks,
     Inferred,
     Unknown,
 }
 
+type SourceLabel = &'static str;
+
+fn hooks() -> &'static str {
+    "hooks"
+}
+
+fn read_source<'de, D: serde::Deserializer<'de>>(input: D) -> Result<&'static str, D::Error> {
+    Ok(match WaitSource::deserialize(input)? {
+        WaitSource::Hooks => hooks(),
+        WaitSource::Inferred => "inferred",
+        WaitSource::Unknown => "unknown",
+    })
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SwarmWait {
     pub kind: WaitKind,
     pub since: Stamp,
-    #[serde(default)]
-    pub(crate) wait_source: WaitSource,
+    #[serde(default = "hooks", deserialize_with = "read_source")]
+    pub wait_source: SourceLabel,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -553,19 +567,11 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
             at,
             ..
         } => {
-            let member = swarm.session(state, session_id)?;
-            if member.state != SwarmMemberState::Joined || *waiting == Some(WaitKind::NotJoined) {
-                return Err(invalid(
-                    "Only a joined session can report a permission prompt, question or idle pane.",
-                ));
-            }
-            if member.waiting.map(|w| w.kind) != *waiting {
-                member.waiting = waiting.map(|kind| SwarmWait {
-                    kind,
-                    since: *at,
-                    wait_source: WaitSource::Hooks,
-                });
-            }
+            swarm.session(state, session_id)?.observe_wait(
+                *waiting,
+                wait_source.as_deref(),
+                *at,
+            )?;
         }
         Event::SwarmStopped { .. } => {
             // Keep the last observed pane and member state for cleanup on retry.
@@ -787,6 +793,7 @@ pub(crate) fn decide_swarm(
                 swarm_id: swarm.swarm_id.clone(),
                 session_id: session_id.clone(),
                 waiting: *waiting,
+                wait_source: wait_source.clone(),
                 at,
             }
         }
@@ -937,6 +944,32 @@ impl SwarmMember {
         Ok(())
     }
 
+    fn observe_wait(
+        &mut self,
+        waiting: Option<WaitKind>,
+        source: Option<&str>,
+        at: Stamp,
+    ) -> Result<(), CoreError> {
+        if self.state != SwarmMemberState::Joined || waiting == Some(WaitKind::NotJoined) {
+            return Err(invalid(
+                "Only a joined session can report a permission prompt, question or idle pane.",
+            ));
+        }
+        let source = match source {
+            None => hooks(),
+            Some("inferred") if matches!(waiting, None | Some(WaitKind::Permission)) => "inferred",
+            _ => return Err(invalid("Only a permission wait can be inferred.")),
+        };
+        if self.waiting.map(|w| (w.kind, w.wait_source)) != waiting.map(|kind| (kind, source)) {
+            self.waiting = waiting.map(|kind| SwarmWait {
+                kind,
+                since: at,
+                wait_source: source,
+            });
+        }
+        Ok(())
+    }
+
     // Bound the JSON keys and punctuation, then count the present values.
     // Small lanes keep their previous allowance of 345 bytes plus identifiers.
     fn dashboard_bytes(&self, waiting: Option<SwarmWait>) -> usize {
@@ -976,7 +1009,7 @@ impl SwarmMember {
         if self.departed_lead() {
             return Some(SwarmWait {
                 kind: WaitKind::Question,
-                wait_source: WaitSource::Unknown,
+                wait_source: "unknown",
                 since: self.pane.as_ref()?.started,
             });
         }
@@ -1001,7 +1034,7 @@ impl SwarmMember {
         };
         (age > JOIN_WAIT_MS).then_some(SwarmWait {
             kind: WaitKind::NotJoined,
-            wait_source: WaitSource::Unknown,
+            wait_source: "unknown",
             since: started,
         })
     }

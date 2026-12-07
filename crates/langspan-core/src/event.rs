@@ -514,6 +514,8 @@ pub enum Event {
         swarm_id: String,
         session_id: String,
         waiting: Option<crate::WaitKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wait_source: Option<String>,
         at: crate::Stamp,
     },
     /// The owner turned wake on, or changed it, for the workspace (ADR 0049).
