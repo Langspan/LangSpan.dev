@@ -4239,9 +4239,7 @@ fn blob(text: &str) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
-/// A repository whose base has the domains `a` and `b`, each with steps and
-/// a `v1` golden, and approves `v2` as the expected results for `vector`.
-/// `out/` stands in for the candidate code's decisions.
+/// A base with domains `a` and `b` that approves `v2` for `vector`; `out/` is the candidate.
 fn oracle_repo(vector: &str) -> (Repo, String) {
     let repo = Repo::new();
     let write = |path: &str, text: &str| {
@@ -4275,9 +4273,7 @@ fn oracle_repo(vector: &str) -> (Repo, String) {
     (repo, base)
 }
 
-/// Commits `changes` (domain, decision) to the candidate's `out/` and its
-/// own golden files, then runs the oracle with a stand-in cargo whose test
-/// binary passes only when every golden file in the tree matches `out/`.
+/// Runs the oracle after committing `changes` to the candidate's `out/` and goldens.
 fn run_oracle(repo: &Repo, base: &str, changes: &[(&str, &str)]) -> (bool, String) {
     for (name, text) in changes {
         fs::write(repo.0.join(format!("{VECTORS}/{name}.golden")), text).unwrap();

@@ -23,10 +23,6 @@ cd "$tree"
 harness=crates/langspan-core/tests/decision_golden.rs
 vectors=crates/langspan-core/tests/golden/decisions
 git restore --source="$base" --staged --worktree -- "$harness" "$vectors"
-# The base may approve expected results that it stores itself. An approval
-# replaces one golden file, only while the base's golden and steps are the
-# ones it was generated from. The harness, every steps file and every other
-# vector stay the base's; nothing comes from the candidate.
 approved=()
 excluded=()
 if git cat-file -e "$base:.langspan/decision-approvals.json" 2>/dev/null; then
