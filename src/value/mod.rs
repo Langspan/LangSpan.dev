@@ -14,17 +14,18 @@ pub(crate) mod gh;
 mod github;
 mod history;
 mod log;
-pub(crate) mod policy;
 mod queue;
 mod ranking;
 mod windows;
 mod wip;
+mod work_mix_report;
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use crate::person::tokens;
+use crate::work_mix::policy;
 pub(crate) use log::Log;
 pub(crate) use queue::{Queue, RanLanding};
 use windows::Span;
@@ -201,8 +202,8 @@ fn keep_areas(
         return;
     };
     let per_area = policy.and_then(|policy| policy.per_area);
-    let kept = crate::issue_areas::Areas::new(per_area, github.areas());
-    if let Err(error) = crate::issue_areas::write(&sources.state_dir, &kept) {
+    let kept = crate::work_mix::issue_areas::Areas::new(per_area, github.areas());
+    if let Err(error) = crate::work_mix::issue_areas::write(&sources.state_dir, &kept) {
         eprintln!(
             "{}",
             json!({"level": "warn", "event": "issue_areas_not_written", "detail": error.to_string()})
@@ -309,7 +310,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
                     json!({"batch": history.batch(since)}),
                 ),
                 "mix": history.mix(now_ms),
-                "policy": policy::section(&read.policy, &read.policy_on),
+                "policy": work_mix_report::section(&read.policy, &read.policy_on),
                 "landed_on": read.landed_on,
             }),
         ),
@@ -561,10 +562,10 @@ mod tests {
         let mut page = read();
         page.policy = Err("broken".into());
         keep_areas(&sources, &page.github, &page.policy);
-        assert_eq!(crate::issue_areas::read(&dir), None);
+        assert_eq!(crate::work_mix::issue_areas::read(&dir), None);
         let page = read();
         keep_areas(&sources, &page.github, &page.policy);
-        let kept = crate::issue_areas::read(&dir).unwrap();
+        let kept = crate::work_mix::issue_areas::read(&dir).unwrap();
         assert_eq!(kept.per_area, Some(1));
         let gh::State::On { github, .. } = &page.github else {
             panic!("the fixture has GitHub on");

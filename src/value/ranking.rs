@@ -91,7 +91,7 @@ pub(super) fn read(
     branch: &str,
     deadline: Instant,
 ) -> Result<Option<Vec<Item>>, Error> {
-    super::policy::blob(root, branch, PATH, LIMIT, deadline)?
+    crate::work_mix::policy::blob(root, branch, PATH, LIMIT, deadline)?
         .map(|bytes| parse(&bytes))
         .transpose()
 }

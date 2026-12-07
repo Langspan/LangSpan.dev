@@ -542,8 +542,8 @@ pub fn pass(
         .into());
     }
     let branch = format!("{remote}/{onto}");
-    let policy = crate::value::policy::read(&setup.root, &branch, deadline)?
-        .unwrap_or(crate::value::policy::NONE_DECLARED);
+    let policy = crate::work_mix::policy::read(&setup.root, &branch, deadline)?
+        .unwrap_or(crate::work_mix::policy::NONE_DECLARED);
     let repository = repository(&setup.root, remote, deadline)?;
     let open = open_issues(&repository, deadline)?;
     let landed = landed(&setup.root, &branch, deadline)?;
@@ -758,7 +758,7 @@ fn working(setup: &Setup, records: &[Started]) -> Result<Vec<Option<u64>>, Error
                 .activity()
                 .get(&s.session_id)
                 .and_then(|a| a.summary.as_deref())
-                .and_then(crate::issue_areas::issue_named);
+                .and_then(crate::work_mix::issue_areas::issue_named);
             Some((liveness.process.clone(), issue))
         })
         .unzip();

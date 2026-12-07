@@ -14,8 +14,8 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::policy;
 use super::windows::{DAY_MS, Span, hours, median, min_opt, minute, percent};
+use crate::work_mix::policy;
 use crate::{Error, git};
 
 const GIT_LIMIT: usize = 16 << 20;

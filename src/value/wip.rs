@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use super::{github::Github, policy};
+use super::github::Github;
+use crate::work_mix::policy;
 
 /// The section: how many sessions work now and how many name no issue;
 /// then, with GitHub's issues, each area's sessions and issues against
@@ -63,7 +64,7 @@ pub(super) fn section(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::issue_areas::issue_named;
+    use crate::work_mix::issue_areas::issue_named;
 
     #[test]
     fn a_prompt_names_the_first_issue_number_outside_words() {

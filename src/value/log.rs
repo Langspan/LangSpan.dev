@@ -136,7 +136,7 @@ impl Log {
                 summary,
                 ..
             } => {
-                match crate::issue_areas::issue_named(summary) {
+                match crate::work_mix::issue_areas::issue_named(summary) {
                     Some(issue) => self.issues.insert(session_id.clone(), issue),
                     None => self.issues.remove(session_id),
                 };

@@ -64,7 +64,6 @@ pub mod user_install;
 // Application layer.
 
 // ownership
-mod issue_areas;
 pub mod journal;
 pub mod ownership;
 
@@ -84,6 +83,7 @@ pub mod dispatch;
 pub mod person;
 pub mod usage;
 mod value;
+mod work_mix;
 
 // hook
 pub mod between_steps;

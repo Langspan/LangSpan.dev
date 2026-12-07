@@ -106,7 +106,11 @@ role	person::tokens	module
 role	person::usage_report	module
 namespace	usage	application
 namespace	value	application
-namespace	issue_areas	application
+namespace	work_mix	application
+role	work_mix::issue_areas	module
+role	work_mix::policy	module
+allow	work_mix::policy	work_mix::issue_areas
+allow	value	work_mix::policy
 role	person::report	module
 role	person::diagnostics	module
 role	person::status_line	module
@@ -166,16 +170,16 @@ allow	hook	briefing
 allow	hook	hook::spool
 allow	hook	hook::wait
 allow	hook	usage
-allow	hook	issue_areas
-allow	value	issue_areas
+allow	hook	work_mix::issue_areas
+allow	value	work_mix::issue_areas
 allow	refactor	hook
 allow	refactor	landing
 allow	refactor	rewrite
-allow	dispatch	issue_areas
+allow	dispatch	work_mix::issue_areas
 allow	dispatch	journal
 allow	dispatch	landing
 allow	dispatch	ownership
-allow	dispatch	value
+allow	dispatch	work_mix::policy
 
 # interface
 namespace	daemon	interface
