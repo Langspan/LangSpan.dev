@@ -4,6 +4,8 @@ use std::path::Path;
 #[path = "followed_push.rs"]
 mod followed_push;
 
+const FOLLOW_POLL: &[(&str, &str)] = &[("LANGSPAN_TEST_FOLLOW_POLL_MS", "2000")];
+
 fn record(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
@@ -170,11 +172,12 @@ fn composed(enqueue: Enqueue) {
     let force_handoff = matches!(enqueue, Enqueue::LostReplyAfterHandoff);
     let lose_reply = !matches!(enqueue, Enqueue::Acknowledged);
     let handoff = force_handoff.then(|| hold_follower_lock(&state, &work));
-    let mut daemon = registered_coordinator(&w, &state);
+    let poll = if lose_reply { &[][..] } else { FOLLOW_POLL };
+    let mut daemon = registered_coordinator_with(&w, &state, poll);
     if lose_reply {
         w.github("interrupt", json!("after enqueue"));
     }
-    let landed = land(&w, &state, &mine);
+    let landed = land(&w, &state, &mine, poll);
     assert_eq!(landed["landing"]["result"], "landed", "{landed}");
     let journal = Path::new(landed["promotion"]["following"]["log"].as_str().unwrap())
         .parent()
@@ -320,7 +323,7 @@ fn composed(enqueue: Enqueue) {
     );
 }
 
-fn land(w: &World, state: &Path, commit: &str) -> Value {
+fn land(w: &World, state: &Path, commit: &str, env: &[(&str, &str)]) -> Value {
     let out = w
         .command(&[
             "--state-dir",
@@ -335,6 +338,7 @@ fn land(w: &World, state: &Path, commit: &str) -> Value {
             "LANGSPAN_PROMOTION_BUDGET",
             r#"{"remaining_hosted_runs":20,"costs":{"push":2,"open":3,"enqueue":7,"edit":0}}"#,
         )
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     ok(&out);

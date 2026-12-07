@@ -17,10 +17,10 @@ fn promotes_the_verified_repair(force_handoff: bool) {
     let state = w.base.join("state");
     support::private_dir(&state);
     let handoff = force_handoff.then(|| hold_follower_lock(&state, &w.work()));
-    let _daemon = registered_coordinator(&w, &state);
+    let _daemon = registered_coordinator_with(&w, &state, FOLLOW_POLL);
     w.github("run", json!({"conclusion":"failure"}));
     let first = w.commit("delivery.txt", "feat: original change");
-    let landed = land(&w, &state, &first);
+    let landed = land(&w, &state, &first, FOLLOW_POLL);
     assert_eq!(landed["landing"]["result"], "landed", "{landed}");
     let log = Path::new(landed["promotion"]["following"]["log"].as_str().unwrap());
     if let Some(lock) = handoff {
@@ -67,7 +67,7 @@ fn promotes_the_verified_repair(force_handoff: bool) {
     );
 
     let fix = w.commit("delivery.txt", "fix: repair postsubmit");
-    let repaired = land(&w, &state, &fix);
+    let repaired = land(&w, &state, &fix, FOLLOW_POLL);
     assert_eq!(repaired["landing"]["result"], "landed", "{repaired}");
     let repair = git(&hub, &["rev-parse", "trunk"]).trim().to_owned();
     assert_ne!(pushed, repair);
