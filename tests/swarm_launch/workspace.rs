@@ -5,7 +5,16 @@ fn codex_project_member_joins_and_receives_its_brief() {
     if !require_tmux() {
         return;
     }
+    let parent = support::scratch_path("replay-parent");
+    support::private_dir(&parent);
+    std::os::unix::fs::symlink("/bin/sh", parent.join("langspan-parent-only")).unwrap();
+    let inherited = std::env::var_os("PATH").unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(parent.clone()).chain(std::env::split_paths(&inherited)),
+    )
+    .unwrap();
     let out = Process::new("python3")
+        .env("PATH", path)
         .args([
             "-I",
             "-B",
@@ -15,6 +24,7 @@ fn codex_project_member_joins_and_receives_its_brief() {
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap();
+    fs::remove_dir_all(parent).unwrap();
     assert!(
         out.status.success(),
         "{}",
