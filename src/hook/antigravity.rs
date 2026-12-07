@@ -228,7 +228,10 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
     };
     #[cfg(unix)]
     if pre
-        && reply.coverage == "admitted"
+        && matches!(
+            reply.coverage,
+            "admitted" | "shell_observing" | "shell_unobserved"
+        )
         && let Some(step) = event.step_idx
         && let Some((swarm, session)) = session
     {
