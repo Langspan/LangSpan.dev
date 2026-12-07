@@ -16,6 +16,7 @@ fn promotes_the_verified_repair(force_handoff: bool) {
     automatic_promotion(&w);
     let state = w.base.join("state");
     support::private_dir(&state);
+    let _followers = support::Followers(state.clone());
     let handoff = force_handoff.then(|| hold_follower_lock(&state, &w.work()));
     let _daemon = registered_coordinator_with(&w, &state, FOLLOW_POLL);
     w.github("run", json!({"conclusion":"failure"}));

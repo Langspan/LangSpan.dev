@@ -429,8 +429,21 @@ fn spawn(state_dir: &Path, root: &Path, log: &Path) -> Result<(), crate::Error> 
         .stdin(std::process::Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out);
-    crate::process::group::spawn_detached(&mut command)?;
+    spawn_follower(&mut command)?;
     Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn spawn_follower(command: &mut std::process::Command) -> std::io::Result<()> {
+    if std::env::var_os("LANGSPAN_TEST_FOLLOWER_IN_CALLER_GROUP").is_some() {
+        command.spawn().map(drop)
+    } else {
+        crate::process::group::spawn_detached(command).map(drop)
+    }
+}
+#[cfg(not(debug_assertions))]
+fn spawn_follower(command: &mut std::process::Command) -> std::io::Result<()> {
+    crate::process::group::spawn_detached(command).map(drop)
 }
 
 #[cfg(test)]
