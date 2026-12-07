@@ -1,7 +1,7 @@
 use super::{Destination, Live, Mode, Row, View, theme::focused};
 use crate::swarm::Choice;
 use crossterm::event::KeyCode;
-use langspan_core::{CLAUDE_CODE_HOST, CODEX_HOST, MAX_SWARM, SWARM_HOSTS};
+use langspan_core::{MAX_SWARM, SWARM_HOSTS};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -112,12 +112,13 @@ impl View {
                     .chain(&mut choice.with)
                     .nth(*selected)
                 {
-                    *host = if host == CLAUDE_CODE_HOST {
-                        CODEX_HOST
-                    } else {
-                        CLAUDE_CODE_HOST
+                    let next = SWARM_HOSTS
+                        .iter()
+                        .position(|id| id == host)
+                        .map_or(0, |i| i + 1);
+                    if let Some(id) = SWARM_HOSTS.get(next).or_else(|| SWARM_HOSTS.first()) {
+                        *host = (*id).into();
                     }
-                    .into();
                 }
             }
             KeyCode::Enter if self.tmux_error.is_none() => {

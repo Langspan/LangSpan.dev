@@ -5,16 +5,13 @@ const AGY_SESSION: &str = "antigravity.577e1e33-1536-43d6-a61a-3c7659e5cf60.w000
 fn agy_roster() -> Run {
     let mut r = Run::default();
     r.workspace("w");
-    r.ok(start("s1", "w", 2), 1, 1);
-    r.ok(started(2), 2, 1);
-    let mut snapshot = serde_json::to_value(langspan_core::SnapshotRecord::of(&r.state)).unwrap();
-    let member = snapshot.pointer_mut("/state/swarms/s1/members/1").unwrap();
-    *member.get_mut("name").unwrap() = "agy-2".into();
-    *member.get_mut("host").unwrap() = "antigravity".into();
-    *member.get_mut("session_id").unwrap() = "antigravity.reservation".into();
-    r.state = serde_json::from_value::<langspan_core::SnapshotRecord>(snapshot)
-        .unwrap()
-        .into_state();
+    let mut command = start("s1", "w", 2);
+    command["members"][1] = json!({"name":"agy-2","host":"antigravity",
+        "session_id":"antigravity.reservation","lead":false});
+    r.ok(command, 1, 1);
+    let mut pane = started(2);
+    pane["step"]["member"] = "agy-2".into();
+    r.ok(pane, 2, 1);
     r.ok(
         json!({"op":"session_register","workspace_id":"w","session_id":AGY_SESSION}),
         2,
@@ -24,18 +21,18 @@ fn agy_roster() -> Run {
 }
 
 #[test]
-fn agy_reservation_is_still_refused() {
+fn unknown_swarm_host_is_refused() {
     let mut r = Run::default();
     r.workspace("w");
     let mut command = start("s1", "w", 1);
     let member = command.pointer_mut("/members/0").unwrap();
-    *member.get_mut("host").unwrap() = "antigravity".into();
-    *member.get_mut("session_id").unwrap() = "antigravity.reservation".into();
+    *member.get_mut("host").unwrap() = "unknown".into();
+    *member.get_mut("session_id").unwrap() = "unknown.reservation".into();
     let refusal = r.refuse(command);
     assert_eq!(refusal.get("code").unwrap(), "host_not_offered");
     assert_eq!(
         refusal.get("message").unwrap(),
-        "Choose Claude Code or Codex for this swarm."
+        "Choose Claude Code, Codex or Antigravity for this swarm."
     );
 }
 
