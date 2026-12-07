@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "workspace/ambiguous.rs"]
+mod ambiguous;
+
 #[test]
 fn codex_project_member_joins_and_receives_its_brief() {
     if !require_tmux() {

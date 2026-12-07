@@ -153,15 +153,17 @@ fn agy_hooks(
             };
             return Err(format!("Antigravity's user-level `{table}` hook group shadows the project group in {}. {rename}Run `{project}`.", file.display()).into());
         }
-        for dest in install::agy::older_destinations(&user, state, root, &settings) {
+        let older = install::agy::older_destinations(&user, state, root, &settings)
+            .map_err(|(group, event)| format!("Cannot verify the user-level Antigravity hook in {}, group `{group}`, event `{event}`. Reinstall the user hooks with a build that supports `langspan-project`, or remove the entry.", global.display()))?;
+        for (group, dest) in older {
             let remedy = format!(
                 "With a build that supports `langspan-project`, run `langspan install --hosts antigravity --state-dir {} --apply` and `{project}`.",
                 install::quote(&dest.to_string_lossy())
             );
             if install::same_directory(&dest, state) {
-                return Err(format!("Cannot start an Antigravity member. The older user-level `langspan` group sends duplicate events to this coordinator ({}). A single v0.53.0 install needs an upgrade. {remedy}", state.display()).into());
+                return Err(format!("Cannot start an Antigravity member. The older user-level `{group}` group sends duplicate events to this coordinator ({}). A single v0.53.0 install needs an upgrade. {remedy}", state.display()).into());
             }
-            notices.push(format!("The older user-level `langspan` group also sends this member's events to the coordinator at {} until a release carries this fix. {remedy}", dest.display()));
+            notices.push(format!("The older user-level `{group}` group also sends this member's events to the coordinator at {} until a release carries this fix. {remedy}", dest.display()));
         }
         return Ok(());
     }
