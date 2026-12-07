@@ -51,6 +51,27 @@ class CampaignTests(unittest.TestCase):
         state = self.ledger.status()
         print(f"Budget rehearsal: {state['remaining']} remain, pair estimate {state['pair_estimate']}. {refused.exception}")
 
+    def test_four_terminal_rollouts_settle_the_slot_without_external_billing(self):
+        from usage import read_usage
+        row = self.ledger.start()
+        sessions = self.ledger.path.parent / "slot-01/first-sessions"
+        sessions.mkdir(parents=True)
+        rollout = Path(__file__).with_name("rollout-usage.jsonl").read_text()
+        for role in ROLES:
+            (sessions / (role + ".jsonl")).write_text(rollout.replace("fixture-thread", role) +
+                json.dumps({"type": "event_msg", "payload": {"type": "task_complete"}}) + "\n")
+        receipt = read_usage(sessions.glob("*.jsonl"))
+        self.assertTrue(receipt["complete"])
+        self.ledger.observe(1, "first", receipt["threads"])
+        self.ledger.close(1, "failed", None, "review retained journals")
+        write_receipts(self.ledger, row, dict.fromkeys(ROLES, 107898),
+                       dict(first=431592, repair=0, evaluation=0, rescue=0))
+        index = sessions.parent / "provider.json"
+        index.write_text(json.dumps(dict(json.loads(index.read_text()), receipt="first-sessions/*.jsonl")))
+        self.ledger.reconcile(1, receipt["total"], "slot-01/first-sessions")
+        self.assertIsNone(self.ledger.status()["slots"][0]["usd"])
+        self.assertEqual(self.ledger.start()["slot"], 2)
+
     def test_exact_pair_allowance_lacks_in_flight_margin(self):
         finish(self.ledger, LIMIT - 2 * ESTIMATE)
         with self.assertRaisesRegex(ValueError, "in-flight margin"):

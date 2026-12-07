@@ -24,7 +24,8 @@ def run(command, repo, env):
 
 
 def snapshot(repo, env):
-    packed = subprocess.check_output(["git", "archive", SNAPSHOT], cwd=ROOT, env=env, timeout=20)
+    packed = subprocess.check_output(["git", "-c", f"safe.directory={ROOT}", "archive", SNAPSHOT],
+                                     cwd=ROOT, env=env, timeout=20)
     with tarfile.open(fileobj=io.BytesIO(packed)) as archive:
         archive.extractall(repo, filter="data")
     run(["git", "init", "-q", "-b", "target"], repo, env)

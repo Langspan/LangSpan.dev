@@ -11,12 +11,13 @@ The owner froze trunk commit `11b90284f5c04d35a8a1e4bd522c0439857e7f8c` for both
 | Candidate CI | Linux build, lint and six test shards, Workflows, TypeScript and frozen decisions passed. GitHub skipped macOS. [Workflow run](https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381) and [job URLs](candidate-ci.json). |
 | Linux test counts | The six shards reported 3,929 passes. Two tests in shard 6 passed on their second attempt. [Shard summaries and retry names](linux-shards.txt). |
 | First amendment harness | `ef684462f29674e4e7036f8d33670740fba14bbe`, including the first amended protocol, evaluator and ledger. |
-| Trial harness commit | The trunk commit introducing the second amendment's margin test output. Resolve it once after the lead lands the branch and write its full SHA to the campaign freeze and ledger. |
+| Second amendment trial harness | `614553ef503dc0d937f1fa415a5642adefccc799`, the trunk commit introducing the margin test output. |
+| Third amendment trial harness | Pending owner freeze of the landed split-account harness and designation of its ledger. Retain the earlier stopped ledgers with their recorded pins. |
 | Host | Apple M6, 12 cores, 16 GiB, macOS 27.2.1 (26B131), Python 3.15.2, Git 2.56.0, Codex CLI 0.174.0. |
 | Agent settings | `gpt-6.2-sol`, medium reasoning effort, default service tier. No agent call was made to resolve a provider revision. |
 | Snapshot and arms | Shelf tree `df9313a6fc7ab90c8d72c1458c7f562fe2f79ac0`, local branch `target`, one lead and three workers. |
 
-Resolve the harness in the fetched repository before enrollment.
+To reproduce the second amendment's harness pin from the fetched repository, run:
 
 ```sh
 git log -1 --first-parent --format=%H --diff-filter=A origin/trunk -- docs/evidence/crew-1325/margin-tests.txt
@@ -39,8 +40,12 @@ To reproduce, set `LANGSPAN_BENCH_LANGSPAN` to the retained binary and use the [
 
 ## Second amendment validation
 
-On 6 December 2026, the owner replaced the unmet provider-cap requirement with the local ledger's one-pair in-flight margin. Provider receipts remain mandatory to settle interrupted usage. The lead reviews and lands the amendment before briefing the trial run. [Second preregistration amendment](PREREG.md#second-amendment-of-6-december-2026).
+On 6 December 2026, the owner replaced the unmet provider-cap requirement with the local ledger's one-pair in-flight margin. The third amendment accepts Codex rollout receipts. Missing terminal usage keeps the slot visible and suspends admission. [Second amendment](PREREG.md#second-amendment-of-6-december-2026) and [third amendment](PREREG.md#third-amendment-of-6-december-2026).
 
 Five of the 33 tests failed against the prior harness. All 33 passed with the amended ledger. Before the second arm, the ledger refused 2,888,679 remaining tokens and admitted exactly 2,888,680. After the first observed pair cost 7,000,000 tokens in a test, 13,000,000 remaining tokens could no longer admit the next pair. [Crew test output](margin-tests.txt).
 
 In the two-pair rehearsal, ten remaining pairs plus the reserve required 17,105,550 tokens at the observed estimate of 1,555,050. The temporary ledger had 16,889,900 left. The checkpoint stopped enrollment and reported the shortfall reason. [Rehearsal projection and decision](margin-tests.txt).
+
+## Third amendment validation
+
+All 48 crew tests passed with the retained executable and zero model calls. Four complete rollout fixtures settled 431,592 tokens and admitted the next slot. An interrupted repair with no new lead receipt retained its 52-token first pass and marked the meter incomplete. A separate participant process returned a partial 107,898-token rollout and the operator kept admissions suspended. These tests used temporary ledgers. The [owner's access check](ISOLATION.md#prove-isolation-before-slot-1) still requires the installed Standard account.

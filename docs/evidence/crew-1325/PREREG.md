@@ -74,3 +74,11 @@ Before enrollment, the owner replaced the provider-cap requirement with local le
 Before admitting either arm, use the larger of 1,444,340 tokens and every observed matched-pair total as the pair estimate. Admit only if spend so far plus the next pair estimate plus one equal in-flight margin is at most 20,000,000 tokens. Include that margin once when projecting the allowance for all remaining pairs. At the initial estimate, the 12 scheduled pairs and the margin require 18,776,420 tokens.
 
 Keep the 1,200-second first attempt and the single prescribed repair of up to 600 seconds. All other criteria in the first amendment still apply, including provider settlement of usage.
+
+## Third amendment of 6 December 2026
+
+The owner accepts Codex CLI's own rollout JSONL usage events as the usage receipt for the fresh campaign. The operator retains the session files at each phase boundary, matches the lead and three workers to the native roster, and reconciles the four phase amounts from the unique thread meters with `usage.py`. Use the historical `provider.json` format to index those receipts. An external provider statement is no longer an admission requirement. Dollars still require billing evidence.
+
+If a request ends without its final usage record, retain the slot, its terminal status, the available journals and the observed lower bound. Suspend admissions. A positive subtotal or a terminal record from the lead's earlier attempt cannot settle that request.
+
+Run both arms as the same dedicated Standard macOS user, with its own sign-in. The operator owns the ledger. Before slot 1, retain the trial identity's permission checks for the owner's home, private staging directory and ledger. The [isolation procedure](ISOLATION.md) covers installation, launch and reset.

@@ -41,13 +41,14 @@ To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_
 
 ### Run the campaign after freeze
 
-1. On the preregistered machine, use a clean frozen harness checkout, an agent-owned sign-in, and a native tool path that excludes LangSpan. Keep the lead's private staging tools and other accounts' configurations off the trial machine. Verify the provider can settle interrupted usage and record how to retrieve the receipt. If settlement is unavailable, stop before enrollment. The local ledger enforces admission under the 20,000,000-token ceiling.
-2. Set `CAMPAIGN` to a new private directory outside the checkout. Set `CANDIDATE_SHA` to the owner's checked full trunk SHA, `CANDIDATE_BIN` to its verified executable, `AGENT_SIGNIN` to the agent account's Codex authentication file and `NATIVE_PATH` to the clean account's normal executable search path. The harness links only that sign-in into each disposable home. Record the exact provider model revision if exposed. Preserve the candidate build and required-check receipts in the campaign directory.
+1. Follow the [owner's Standard-account setup and isolation check](../../docs/evidence/crew-1325/ISOLATION.md) on the preregistered machine. Use the newly frozen harness. Codex rollout JSONL provides the usage receipts. The operator's local ledger enforces admission under the 20,000,000-token ceiling.
+2. Set `CAMPAIGN` to the owner-designated private directory outside the checkout, `CANDIDATE_SHA` to the frozen candidate commit and `CANDIDATE_BIN` to its retained executable. Preserve the candidate build and required-check receipts in that directory. Record the resolved model revision if exposed.
 3. Initialize once. Write `$CAMPAIGN/freeze.json` with the fields below. Replace the example strings with the verified values. Retain the rehearsal receipt and the installed skill digest alongside it.
 
 ```sh
-crew=benchmarks/coordination/crew1325
-HARNESS_SHA=$(git rev-parse HEAD)
+installed=/Library/Crew1325/harness
+crew="$installed/benchmarks/coordination/crew1325"
+HARNESS_SHA=$(git -c safe.directory="$installed" -C "$installed" rev-parse HEAD)
 python3 "$crew/campaign.py" "$CAMPAIGN" init "$CANDIDATE_SHA" "$HARNESS_SHA"
 shasum -a 256 "$CANDIDATE_BIN"
 ```
@@ -63,31 +64,30 @@ shasum -a 256 "$CANDIDATE_BIN"
 4. Run the following command **once per slot**. Either arm requires room for the next estimated pair plus one equal in-flight margin. In B, review every installed hook in Codex with `/hooks` and exit that setup screen without submitting a prompt. The lead receives the frozen assignments. A failed combined grade after a completed first pass triggers one repair by the same lead. The harness keeps phase logs, native session journals, Git bundles, independent grades, setup and timing. The evaluator file system stays outside the crew's writable space. Both arms retain native delegation and messaging. B also has access to the installed coordinator's Unix socket.
 
 ```sh
-python3 "$crew/checkpoint.py" --enroll "$CAMPAIGN" --langspan "$CANDIDATE_BIN" \
-  --agent-signin "$AGENT_SIGNIN" --native-path "$NATIVE_PATH"
+python3 -B "$crew/isolated.py" slot "$CAMPAIGN"
 python3 "$crew/campaign.py" "$CAMPAIGN" status
 ```
 
-5. For each slot, compare its ledger threads to the host roster and provider record. Confirm the three workers descend from the lead, their model and effort match, and B's hooks actually ran. Review the journals, target bundles and coordinator events for interventions and false refusals using the preregistered definitions. Keep each event, its classification, time and cost in a private slot review. Record an active stop condition with `campaign.py "$CAMPAIGN" stop "reason"`. Replace the unknown intervention and false-refusal counts in `outcome.json` only after that review. Record dollars only when a billing receipt supplies them. A missing terminal usage envelope leaves an open cost question even when the observed subtotal is positive. Retain that slot and suspend admissions.
+5. For each slot, compare its ledger threads to the host roster and retained rollout journals. Confirm the three workers descend from the lead, their model and effort match, and B's hooks actually ran. Review the journals, target bundles and coordinator events for interventions and false refusals using the preregistered definitions. Keep each event, its classification, time and cost in a private slot review. Record an active stop condition with `campaign.py "$CAMPAIGN" stop "reason"`. Replace the unknown intervention and false-refusal counts in `outcome.json` only after that review. Record dollars only when a billing receipt supplies them. A missing terminal usage envelope leaves an open cost question even when the observed subtotal is positive. Retain that slot and suspend admissions. Run reconciliation only when each request has complete usage.
 
 ```sh
 python3 "$crew/campaign.py" "$CAMPAIGN" reconcile "$SLOT" --total "$VERIFIED_SLOT_TOKENS" \
   --receipt "$USAGE_RECEIPT"
 ```
 
-Before the next admission, retain the provider settlement as `slot-NN/provider.json`. Use the slot number, the receipt reference, the four native thread IDs and each unique thread's inclusive input plus output. Include any additional evaluation or rescue threads in `threads`. Record all four phase amounts, including zeros. This example uses stub IDs and replayed counts.
+Before the next admission, index the rollout receipts in `slot-NN/provider.json`. Run `usage.py` on one journal per participating thread in `first-sessions`, then separately on the latest journals in `repair-sessions` when present. Charge the increase for the resumed lead. Record the slot number, journal references, four native thread IDs and each unique thread's inclusive input plus output. Include any additional evaluation or rescue threads in `threads`. Record all four phase amounts, including zeros. This example uses stub IDs and replayed counts.
 
 ```json
 {
   "slot": 1,
-  "receipt": "provider settlement reference for this slot",
+  "receipt": "slot-01/first-sessions and slot-01/repair-sessions",
   "members": {"lead": "L", "worker1": "X", "worker2": "Y", "worker3": "Z"},
   "threads": {"L": 311010, "X": 155505, "Y": 155505, "Z": 155505},
   "phases": {"first": 622020, "repair": 155505, "evaluation": 0, "rescue": 0}
 }
 ```
 
-6. Repeat steps 4–5 for the scheduled slots. If the harness itself was interrupted and the slot is still open, retain its partial evidence, close it with `campaign.py "$CAMPAIGN" close "$SLOT" interrupted --receipt "$INCIDENT"`, and reconcile it. Record any restart as an intervention and charge its new slot. After slot 4, report the ledger's `checkpoint`, `spent`, `remaining`, `pair_estimate`, `projected` and `reasons`. The next scheduled admission proceeds automatically on `continue`. On `stop`, report every reason and stop. The same admission check protects the remaining slots. The first four slots count toward the 24.
+6. Repeat steps 4–5 for the scheduled slots. If the harness itself was interrupted and the slot is still open, retain its partial evidence and close it with `campaign.py "$CAMPAIGN" close "$SLOT" interrupted --receipt "$INCIDENT"`. Keep admission suspended while usage is incomplete. Record any restart as an intervention and charge its new slot. After slot 4, report the ledger's `checkpoint`, `spent`, `remaining`, `pair_estimate`, `projected` and `reasons`. The next scheduled admission proceeds automatically on `continue`. On `stop`, report every reason and stop. The same admission check protects the remaining slots. The first four slots count toward the 24.
 
 ## What each arm provides
 

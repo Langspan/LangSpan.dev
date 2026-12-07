@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from arms import arm, dry_run, SNAPSHOT
+from arms import arm, dry_run, snapshot, SNAPSHOT
 
 
 def grade(repo, task):
@@ -22,6 +22,15 @@ class ArmsTests(unittest.TestCase):
 
     def test_disposable_install_and_reset_native(self):
         self.disposable_install_and_reset("A")
+
+    def test_export_from_owner_installed_read_only_harness(self):
+        env = dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="Crew", GIT_COMMITTER_NAME="Crew",
+                   GIT_AUTHOR_EMAIL="crew@example.invalid", GIT_COMMITTER_EMAIL="crew@example.invalid")
+        env["GIT_CONFIG_COUNT"] = "1"
+        env["GIT_CONFIG_KEY_0"] = "safe.directory"
+        env["GIT_CONFIG_VALUE_0"] = str(self.tmp_path.resolve())
+        self.assertEqual(snapshot(self.tmp_path, env), SNAPSHOT)
 
     def test_disposable_install_and_reset_installed(self):
         self.disposable_install_and_reset("B")

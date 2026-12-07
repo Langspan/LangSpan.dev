@@ -1756,6 +1756,8 @@ record must not be presented as a current observation.
 
 ## Coordination benchmark driver
 
+For the #1325 crew comparison, the operator owns the admission ledger. A root-owned helper runs the crew, submitted Python and arm B's coordinator under a dedicated Standard account. Its two sudoers commands accept a fixed action and read an operator-written request. A pre-admission probe checks the actual UID and access to protected paths. The operator imports regular evidence files into a new slot directory and rejects links and path traversal. The journals originate under the trial UID, so their provenance depends on the trial host and the operator's roster review. An interrupted transfer or incomplete receipt holds admission. The [account setup and isolation check](../evidence/crew-1325/ISOLATION.md) records the required host verification.
+
 `benchmarks/coordination/driver.py` (issues #172, #188, #193, #208 and #221)
 is an operator tool, not part of the product. It adds six boundaries: it
 launches agent CLIs, it reads every line those CLIs print and stops a session

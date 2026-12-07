@@ -97,6 +97,37 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "harness differs from the campaign ledger"):
             enroll(self.tmp_path, None, None, "")
 
+    def test_single_account_entry_cannot_admit_an_isolated_slot(self):
+        book = Campaign.create(self.tmp_path, "11b90284f5c04d35a8a1e4bd522c0439857e7f8c", "2" * 40)
+        (self.tmp_path / "freeze.json").write_text(json.dumps(book.status()))
+        with self.assertRaisesRegex(ValueError, "isolated.py"):
+            enroll(self.tmp_path, None, None, "")
+        self.assertEqual(book.status()["slots"], [])
+
+    def test_interrupted_repair_cannot_reuse_the_first_terminal_receipt(self):
+        book = Campaign.create(self.tmp_path, "11b90284f5c04d35a8a1e4bd522c0439857e7f8c", "2" * 40)
+        row = book.start()
+        evidence = self.tmp_path / "slot-01"
+        evidence.mkdir()
+        def execute(repo, env, text, seconds, log, lead):
+            if lead:
+                return None
+            log.write_text(json.dumps({"type": "thread.started", "thread_id": "lead"}))
+            sessions = Path(env["CODEX_HOME"]) / "sessions"
+            sessions.mkdir(parents=True)
+            for name in ROLES:
+                events = [{"type": "session_meta", "payload": {"id": name}},
+                          {"type": "turn_context", "payload": {"model": "gpt-6.2-sol", "effort": "medium"}},
+                          {"type": "event_msg", "payload": {"type": "token_count", "info": {
+                              "total_token_usage": {"input_tokens": 11, "cached_input_tokens": 6, "output_tokens": 2}}}},
+                          {"type": "event_msg", "payload": {"type": "task_complete"}}]
+                (sessions / (name + ".jsonl")).write_text("\n".join(map(json.dumps, events)))
+            return 0
+        with arm("A") as (repo, env, setup):
+            self.assertEqual(attempts(row, repo, env, evidence, book, execute), "interrupted")
+        self.assertEqual(book.status()["spent"], 52)
+        self.assertFalse(book.status()["slots"][0]["threads"]["lead"]["complete"])
+
     @unittest.skipUnless(shutil.which("codex"), "requires the Codex sandbox command")
     def test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_native(self):
         self.host_can_commit_and_only_installed_arm_reaches_its_coordinator("A")

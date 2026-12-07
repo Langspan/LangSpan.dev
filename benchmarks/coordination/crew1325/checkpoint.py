@@ -115,7 +115,9 @@ def capture(book, slot, phase, env, evidence):
 
 def attempts(row, repo, env, evidence, book, execute=model_phase):
     text, lead = prompt(row["bundle"]), None
+    meters = {}
     for phase, seconds in (("first", 1200), ("repair", 600)):
+        previous = meters.get(lead)
         log = evidence / (phase + ".jsonl")
         start = time.monotonic()
         try:
@@ -130,6 +132,9 @@ def attempts(row, repo, env, evidence, book, execute=model_phase):
                 save(evidence / (phase + ".json"), report)
             finally:
                 meters = capture(book, row["slot"], phase, env, evidence)
+                if previous and (lead not in meters or meters[lead] == previous):
+                    meters[lead] = dict(previous, complete=False)
+                    book.observe(row["slot"], phase, {lead: meters[lead]})
         if code != 0:
             return "interrupted" if code is None else "failed"
         if len(meters) != 4 or not all(m["complete"] for m in meters.values()):
@@ -176,16 +181,20 @@ def slot_conditions(host, freeze, head, binary_hash, version, setup):
     return actual
 
 
-def enroll(directory, binary, signin, native_path):
+def campaign_freeze(directory):
     book = Campaign(directory)
     state = book.status()
     freeze = json.loads((directory / "freeze.json").read_text())
     for key in ("harness", "candidate"):
         if state[key] != freeze[key]:
             raise ValueError(f"{key} differs from the campaign ledger")
+    return book, freeze
+
+
+def verify_host(freeze, binary):
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, timeout=5).strip()
     dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, timeout=10)
-    if head != state["harness"] or dirty:
+    if head != freeze["harness"] or dirty:
         raise ValueError("run the clean frozen harness commit")
     with binary.open("rb") as source:
         binary_hash = hashlib.file_digest(source, "sha256").hexdigest()
@@ -201,11 +210,16 @@ def enroll(directory, binary, signin, native_path):
     version = subprocess.check_output(["codex", "--version"], text=True, timeout=10).strip()
     if version != CANDIDATE["host_version"]:
         raise ValueError("Codex CLI differs from preregistration")
-    signin = signin.resolve(strict=True)
-    start = time.monotonic()
-    row = book.start()
-    evidence = directory / f"slot-{row['slot']:02d}"
-    evidence.mkdir(mode=0o700)
+    return head, binary_hash, version
+
+
+def enroll(directory, binary, signin, native_path):
+    campaign_freeze(directory)
+    raise ValueError("use isolated.py slot from the operator account")
+
+
+def run_slot(row, book, evidence, directory, binary, signin, native_path, freeze, pins, start):
+    head, binary_hash, version = pins
     status = "interrupted"
     setup = {}
     try:
@@ -233,14 +247,11 @@ def enroll(directory, binary, signin, native_path):
                 if row["arm"] == "B":
                     coordinator_events(repo, env, evidence / "coordinator.jsonl")
                 save(evidence / "setup.json", setup)
-    except BaseException as error:
-        book.stop(f"slot {row['slot']}: {type(error).__name__}: {error}")
-        raise
+        return status
     finally:
         save(evidence / "setup.json", setup)
         save(evidence / "outcome.json", dict(status=status, elapsed_seconds=time.monotonic()-start,
                                              interventions=None, false_refusals=None, usd=None))
-        book.close(row["slot"], status, None, "reconcile the retained threads and provider receipt before next slot")
 
 
 if __name__ == "__main__":
