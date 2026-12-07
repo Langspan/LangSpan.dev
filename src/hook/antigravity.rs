@@ -205,6 +205,7 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
         Ok((operation, resolved)) => hook::execute(operation, &resolved, deadline),
         Err(reply) => reply,
     }
+    reply
 }
 
 /// At most this many workspace folders are registered and briefed at one

@@ -178,6 +178,8 @@ pub fn stop_selected(
 }
 
 #[cfg(unix)]
+pub(crate) mod inferred;
+#[cfg(unix)]
 mod stop;
 
 #[cfg(not(unix))]
@@ -640,6 +642,7 @@ mod unix {
         state: &Path,
         workspace_id: &str,
         swarm_id: &str,
+        watchers: &mut std::collections::BTreeMap<String, super::inferred::Watcher>,
     ) -> Result<(), crate::Error> {
         let swarm = get_swarm(state, workspace_id, Some(swarm_id))?;
         let Some(terminal) = &swarm.terminal else {
@@ -653,6 +656,7 @@ mod unix {
             return Ok(());
         }
         let tmux = Tmux::recorded(terminal, &env.tmux);
+        super::inferred::refresh(state, &swarm, terminal, &tmux, watchers)?;
         if swarm.ended.is_none()
             && swarm
                 .members
@@ -1142,7 +1146,11 @@ mod unix {
     }
 
     /// One coordinator call; a refusal is an error carrying its message.
-    fn call(state_dir: &Path, command: Command, key: &[&str]) -> Result<Outcome, crate::Error> {
+    pub(super) fn call(
+        state_dir: &Path,
+        command: Command,
+        key: &[&str],
+    ) -> Result<Outcome, crate::Error> {
         let kind = match &command {
             Command::WorkspaceRegister { .. } => "swarm-workspace",
             Command::SwarmStart { .. } => "swarm-start",

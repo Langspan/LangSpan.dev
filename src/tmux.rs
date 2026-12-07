@@ -614,6 +614,28 @@ impl Tmux {
         Ok(closed)
     }
 
+    pub(crate) fn pane_output_times(
+        &self,
+        terminal: &langspan_core::SwarmTerminal,
+    ) -> Result<std::collections::BTreeMap<String, u64>, TmuxError> {
+        let rows = self.output("list-panes", self.timeout, COMPLETE, |cmd| {
+            cmd.args([
+                "list-panes",
+                "-t",
+                &terminal.window_id,
+                "-F",
+                "#{pane_id} #{pane_last_output_time}",
+            ]);
+        })?;
+        Ok(rows
+            .lines()
+            .filter_map(|row| {
+                let (pane, output) = row.split_once(' ')?;
+                Some((pane.to_owned(), output.parse().ok()?))
+            })
+            .collect())
+    }
+
     pub(crate) fn control_pid(
         &self,
         terminal: &langspan_core::SwarmTerminal,
