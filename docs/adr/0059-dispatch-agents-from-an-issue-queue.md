@@ -118,7 +118,7 @@ attempt history after another worker starts.
 ready work. The owner approved 20% features, 40% bugs and 40% enablers
 for this engineering phase. Dispatch uses the mix on the integration
 branch. Round each share down, then give the remaining slots to the
-largest fractional remainders. Break ties in feature, bug, enabler order.
+largest fractional remainders. Break ties in bug, enabler, feature order.
 Count agents already working toward their class's reservation.
 
 Fill reservations in queue order. Lend each unused slot to the ready

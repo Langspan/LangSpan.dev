@@ -174,8 +174,8 @@ An issue starts when all of these hold:
 
 Dispatch reserves a share of `--max` for each ready class and counts
 agents already working. It rounds each share down and gives the remaining
-slots to the largest fractional remainders. Ties go to features, then bugs,
-then enablers. For example, with four slots and a 20/40/40 mix, dispatch
+slots to the largest fractional remainders. Ties go to bugs, then enablers,
+then features. For example, with four slots and a 20/40/40 mix, dispatch
 reserves one slot for features, two for bugs and one for enablers.
 
 Dispatch fills reservations in queue order. If a class has too few ready

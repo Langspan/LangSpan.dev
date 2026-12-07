@@ -192,7 +192,8 @@ fn reservations<'a>(input: &Input<'a>) -> [Share<'a>; 3] {
         waiting: VecDeque::new(),
     });
     let extra = max - shares.iter().map(|share| share.slots).sum::<u64>();
-    let mut by_remainder = shares.each_mut();
+    let [feature, bug, enabler] = &mut shares;
+    let mut by_remainder = [bug, enabler, feature];
     by_remainder.sort_by_key(|share| std::cmp::Reverse(max * share.percent % 100));
     for share in by_remainder.into_iter().take(extra as usize) {
         share.slots += 1;
@@ -1378,8 +1379,8 @@ mod tests {
             ([20, 40, 40], 2, [0, 1, 1]),
             ([20, 40, 40], 3, [1, 1, 1]),
             ([20, 40, 40], 4, [1, 2, 1]),
-            ([40, 40, 20], 1, [1, 0, 0]),
-            ([40, 20, 40], 1, [1, 0, 0]),
+            ([40, 40, 20], 1, [0, 1, 0]),
+            ([40, 20, 40], 1, [0, 0, 1]),
         ] {
             world.mix = mix;
             world.max = slots;
