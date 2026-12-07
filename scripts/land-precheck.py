@@ -43,7 +43,8 @@ def precheck(base, tip, scratch):
     print(f"land-precheck: base {base}, candidate tree {tree}", flush=True)
     return subprocess.run(
         [sys.executable, "-I", "-B", "-c", RUN_STATIC_LANE, policy / "scripts/land-tier1.py"],
-        cwd=candidate, env={**os.environ, "LANGSPAN_GATE_BASE": base, "LANGSPAN_GATE_POLICY": str(policy)},
+        cwd=candidate, env={**os.environ, "LANGSPAN_GATE_BASE": base, "LANGSPAN_GATE_TIP": tip,
+             "LANGSPAN_GATE_POLICY": str(policy)},
         start_new_session=True, timeout=65,
     ).returncode
 

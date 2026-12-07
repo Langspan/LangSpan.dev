@@ -129,3 +129,51 @@ fn a_commit_being_landed_may_not_carry_an_agent_session_link() {
     support::git(&t.0, &["commit", "-q", "--amend", "-m", "feat: b"]);
     assert!(committed().status.success());
 }
+
+#[test]
+fn a_commit_being_landed_needs_a_conventional_subject() {
+    let t = tree("subjects");
+    support::git(&t.0, &["init", "-q", "-b", "trunk"]);
+    support::git(&t.0, &["add", "LICENSE", "docs", "relative"]);
+    support::git(&t.0, &["commit", "-qm", "base"]);
+    let base = support::git(&t.0, &["rev-parse", "HEAD"]);
+    let committed = |tip: &str| {
+        Command::new("python3")
+            .args(["-I", "-B", "scripts/content-check.py", "--committed"])
+            .arg(&t.0)
+            .env("LANGSPAN_GATE_BASE", base.trim())
+            .env("LANGSPAN_GATE_TIP", tip)
+            .output()
+            .unwrap()
+    };
+    // Only session links and subjects are checked in messages: an author's
+    // home directory in a trailer is not refused there.
+    let home = format!("feat(cli)!: b\n\nSeen in /{}/carol/b", "Users");
+    for message in [home.as_str(), "Revert \"feat: b\""] {
+        support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", message]);
+    }
+    support::git(&t.0, &["checkout", "-q", "-b", "side", base.trim()]);
+    support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", "test: side"]);
+    support::git(&t.0, &["checkout", "-q", "trunk"]);
+    support::git(
+        &t.0,
+        &["merge", "-q", "--no-ff", "-m", "Merge side", "side"],
+    );
+    let out = committed("HEAD");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    support::git(&t.0, &["checkout", "-q", "-b", "tip"]);
+    support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", "Add b"]);
+    support::git(&t.0, &["checkout", "-q", "trunk"]);
+    let out = committed("tip");
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(":1: subject not in Conventional Commits form"),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+}

@@ -27,9 +27,11 @@ Checks:
 - literal live-key-shaped strings (build test values at run time instead);
 - with --committed, the messages of the commits being landed (from
   LANGSPAN_GATE_BASE, else the first of refs/langspan/land/origin/trunk and
-  origin/trunk, to HEAD): an agent session link or a `Claude-Session:`
-  trailer fails, since a landed commit is public. Other text checks don't
-  apply to messages;
+  origin/trunk, to LANGSPAN_GATE_TIP, else HEAD): an agent session link or a
+  `Claude-Session:` trailer fails, since a landed commit is public, and each
+  one that is not a merge needs a Conventional Commits subject of a type
+  CONTRIBUTING.md lists, or git's `Revert "`. Other text checks don't apply
+  to messages;
 - in the tree only: a file over 1 MiB, a relative Markdown link or a
   CLAUDE.md import that does not resolve, a missing Apache-2.0 licence, and
   a symbolic link to an absolute path (it names one machine's files and
@@ -212,6 +214,9 @@ def committed_files(root):
 
 
 SESSION_TRAILER = re.compile(r"^claude-session:", re.I)
+SUBJECT = re.compile(
+    r'(?:(?:feat|fix|perf|build|revert|docs|test|refactor|ci|chore|style)'
+    r'(?:\([^()\s]+\))?!?: \S|Revert ")')
 
 
 def unlanded_messages(root):
@@ -223,16 +228,20 @@ def unlanded_messages(root):
     if not refs:
         return
     log = subprocess.check_output(
-        ["git", "-C", root, "log", "--format=%H%x00%B%x01", f"{refs[0]}..HEAD"], text=True)
+        ["git", "-C", root, "log", "--format=%H %P%x00%B%x01",
+         f"{refs[0]}..{os.environ.get('LANGSPAN_GATE_TIP') or 'HEAD'}"], text=True)
     for record in log.split("\x01"):
-        sha, _, body = record.strip("\n").partition("\0")
-        if sha:
-            yield sha[:12], body
+        ids, _, body = record.strip("\n").partition("\0")
+        if ids:
+            sha, *parents = ids.split()
+            yield sha[:12], len(parents) > 1, body
 
 
 def check_messages(checker, root):
     session_link = dict(PATTERNS)["agent session link"]
-    for sha, body in unlanded_messages(root):
+    for sha, merge, body in unlanded_messages(root):
+        if not merge and not SUBJECT.match(body):
+            checker.hits.append((f"commit {sha}:1", "subject not in Conventional Commits form"))
         for n, t in enumerate(body.splitlines(), 1):
             if session_link.search(t):
                 checker.hits.append((f"commit {sha}:{n}", "agent session link"))
