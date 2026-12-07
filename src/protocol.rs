@@ -486,6 +486,11 @@ pub fn encode_record_with(
     Ok(serde_json::to_string(&value)?)
 }
 
+pub(crate) fn inferred_wait(wait: langspan_core::SwarmWait) -> bool {
+    serde_json::to_value(wait)
+        .is_ok_and(|v| v.get("wait_source").and_then(Value::as_str) == Some("inferred"))
+}
+
 /// `value` without the fields of each capability `granted` lacks, apart
 /// from those reshaped before it is a value (`without_outline_reads`,
 /// `without_briefing_memory`, a briefing's `inflight_partial`).

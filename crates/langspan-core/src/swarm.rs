@@ -143,7 +143,7 @@ pub struct SwarmPane {
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum WaitSource {
+pub(crate) enum WaitSource {
     #[default]
     Hooks,
     Inferred,
@@ -165,7 +165,7 @@ pub struct SwarmWait {
     pub kind: WaitKind,
     pub since: Stamp,
     #[serde(default = "hooks", deserialize_with = "read_source")]
-    pub wait_source: WaitSource,
+    pub(crate) wait_source: WaitSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
