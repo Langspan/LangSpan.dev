@@ -7,7 +7,8 @@ build, the acceptance criteria that make it done, an example, the outcome and
 the limits, and the decision that governs it (a launch track and the ADR,
 which says what is planned, what waits and what would change the decision).
 The full list is the [roadmap issues](https://github.com/Langspan/LangSpan.dev/issues?q=label%3Aroadmap).
-Pick work from there. What belongs in the open core and what is left open for
+Pick the next issue from the [campaign order](plans/operating-state.md).
+What belongs in the open core and what is left open for
 an optional team layer is fixed in
 [ADR 0057](adr/0057-open-core-and-an-optional-team-layer.md); check a new
 capability against it.

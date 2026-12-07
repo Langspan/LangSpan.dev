@@ -8,8 +8,9 @@ LangSpan command or page that puts each one into practice.
 ([checks and landing](checks-and-landing.md)) and, for the counts, the
 [live dashboard](the-live-dashboard.md).
 
-[Development process](../development-process.md#value-first-delivery) holds
-the limits that apply to this repository.
+For work on LangSpan itself, use the repository's
+[backlog order](../development-process.md#backlog) and
+[work-in-progress limits](../development-process.md#work-in-progress).
 
 | Rule | In practice |
 | --- | --- |

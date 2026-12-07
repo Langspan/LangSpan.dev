@@ -40,7 +40,7 @@ WSJF inputs — value, time criticality, risk reduction, job size; unknowns and 
 Release and outcome evidence — destination, observation window and owner
 ```
 
-For bugs, include version, installation, host/platform, expected/observed behavior and a minimal reproducer. Use the private reporting route for suspected vulnerabilities. Follow the [actual value policy](../development-process.md#value-first-delivery). WSJF uses (value + time criticality + risk reduction) / size; the documented tie-break uses priority labels. Surface a conflicting owner priority for resolution. Never choose inputs to manufacture a rank. Generated roadmaps come from approved GitHub issues.
+For bugs, include version, installation, host/platform, expected/observed behavior and a minimal reproducer. Use the private reporting route for suspected vulnerabilities. Follow the [backlog rule](../development-process.md#backlog). WSJF uses (value + time criticality + risk reduction) / size to break ties within a campaign tier and priority label. Surface a conflicting owner priority for resolution. Never choose inputs to manufacture a rank. Generated roadmaps come from approved GitHub issues.
 
 For linked children show a deliverable, blocker and check per child. Keep coupled slices under one owner. Present the proposed GitHub writes together, including whether to amend existing work. Publish only with authority for that repository and operation. Record returned issue URLs before retrying a partial batch and search again to prevent duplicate children.
 

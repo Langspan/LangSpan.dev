@@ -13,9 +13,12 @@ priority and size:
 - **Type.** Label a capability `roadmap` and a defect `bug`. The
   [roadmap index](roadmap.md) lists the open `roadmap` issues by area; it
   is [generated](#generated-files) from them, not edited by hand.
-- **Priority.** The MoSCoW labels are the source of truth for priority:
-  `moscow: must`, `moscow: should`, `moscow: could` and `moscow: later`.
-  Take a `must` before a `should`, and so on down.
+- **Priority.** Choose ready work by [campaign tier](plans/operating-state.md)
+  first, then by priority label (must, should, could, later). Where only a
+  numbered priority exists, use P0 through P3 in that order. Use the higher
+  weighted shortest job first (WSJF) score only to break a tie within the
+  same tier and priority. For missing labels or scores, use the campaign's
+  recorded order.
 - **Size.** Set `size: S`, `size: M` or `size: L` when work starts. Compare
   the size with the actual cycle time when the pull request merges, to
   calibrate later estimates.
@@ -66,10 +69,9 @@ Work is chosen, batched and finished for the value it delivers. Each rule
 names what puts it into practice here; [Deliver value first](usage/value-first-delivery.md)
 explains them for any team using LangSpan.
 
-- **Rank by the cost of waiting over size.** Take the open issue with the
-  highest weighted shortest job first score in `.langspan/wsjf.json`, shown
-  in the [Value view's Backlog](usage/the-live-dashboard.md). Priority
-  labels break ties ([Backlog](#backlog)).
+- **Choose the next issue** by the [backlog rule](#backlog). The
+  [Value view's Backlog](usage/the-live-dashboard.md) shows the scores from
+  `.langspan/wsjf.json` used for ties.
 - **Keep promote batches small; pack the fat gate.** Do not delay a
   ready tip waiting for more work to *start*. Queue
   [`langspan land`](usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate)
@@ -87,7 +89,7 @@ explains them for any team using LangSpan.
   already at that limit is told so in one line of its next briefing; the line
   names the area, the limit and the sessions in it, and never blocks.
 - **Hold an agreed work mix.** The repository aims for the shares in
-  `.langspan/work-mix.json` (70% features, 20% bugs and 10% enablers), which
+  `.langspan/work-mix.json`, which
   the Value view's Work mix section compares with the landings. A pull
   request that moves the shares says why.
 - **Stop the line on red.** While the integration branch is red, only its fix
