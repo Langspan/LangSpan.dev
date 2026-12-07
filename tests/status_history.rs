@@ -5,7 +5,7 @@
 mod support;
 
 use langspan::{
-    client,
+    ipc::client,
     protocol::{MAX_FRAME_BYTES, Request, Response},
     store::Store,
 };

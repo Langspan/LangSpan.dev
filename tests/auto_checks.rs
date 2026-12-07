@@ -5,7 +5,7 @@
 //! captured from Claude Code 2.1.330 (`fixtures/claude-code-2.1.330`);
 //! Codex's Stop is in its documented shape only.
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{
     CheckRecord, CheckResult, Command, DiskObservation, Event, Outcome, RecordedEvent, ScanSummary,
     State,

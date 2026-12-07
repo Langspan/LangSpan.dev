@@ -8,7 +8,7 @@ mod support;
 mod records;
 
 use langspan::{
-    client,
+    ipc::client,
     protocol::{Request, Response},
 };
 use langspan_core::{

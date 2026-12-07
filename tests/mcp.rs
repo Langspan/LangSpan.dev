@@ -145,7 +145,7 @@ async fn disconnect(client: RunningService<RoleClient, ()>) {
 async fn call_ipc(state_dir: &Path, request_id: &str, command: Operation) -> Response {
     let state_dir = state_dir.to_path_buf();
     let request = Request::new(request_id, command);
-    tokio::task::spawn_blocking(move || langspan::client::call(&state_dir, &request))
+    tokio::task::spawn_blocking(move || langspan::ipc::client::call(&state_dir, &request))
         .await
         .expect("independent IPC task")
         .expect("independent IPC request")
@@ -608,7 +608,7 @@ async fn stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_res
 
     let independent_dir = state_dir.clone();
     let observed = tokio::task::spawn_blocking(move || {
-        langspan::client::call(
+        langspan::ipc::client::call(
             &independent_dir,
             &Request::new("independent-status", Operation::Status),
         )

@@ -588,7 +588,7 @@ pub(super) fn restore(
     };
     let deadline = Instant::now() + GIT_TIMEOUT;
     let top = git::identity(&start, deadline)?.root;
-    let status = match crate::client::status_from(
+    let status = match crate::ipc::client::status_from(
         state_dir,
         &["workspaces", "leases", "adoptions", "activity"],
     ) {

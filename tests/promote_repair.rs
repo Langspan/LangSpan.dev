@@ -240,7 +240,7 @@ impl World {
                 trail: None,
             },
         );
-        let resp = langspan::client::call(&self.base.join("state"), &req).unwrap();
+        let resp = langspan::ipc::client::call(&self.base.join("state"), &req).unwrap();
         assert!(
             matches!(resp.outcome, langspan_core::Outcome::SessionEnded { .. }),
             "{resp:?}"
@@ -328,7 +328,7 @@ impl World {
 
     fn messages(&self) -> Vec<Value> {
         let (state, _) =
-            langspan::client::status_from(&self.base.join("state"), &["messages"]).unwrap();
+            langspan::ipc::client::status_from(&self.base.join("state"), &["messages"]).unwrap();
         state
             .messages()
             .get("app")

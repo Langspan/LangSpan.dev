@@ -5,7 +5,7 @@
 
 mod support;
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Event, Outcome, Region};
 use serde_json::{Value, json};
 use std::{

@@ -13,7 +13,7 @@
 mod guide;
 mod support;
 
-use langspan::client;
+use langspan::ipc::client;
 use serde_json::json;
 use std::{
     fs,

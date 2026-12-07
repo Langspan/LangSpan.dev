@@ -10,7 +10,7 @@ use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
 use langspan::person::{count, today};
 use langspan::{
-    client,
+    ipc::client,
     protocol::{Request, with_tripwire},
 };
 use langspan_core::{Command, Outcome};

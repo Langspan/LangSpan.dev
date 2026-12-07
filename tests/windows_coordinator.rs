@@ -1,7 +1,7 @@
 #![cfg(windows)]
 //! The coordinator and its clients over the named pipe on Windows (issue
 //! #759): a real `langspan daemon` process, reached through
-//! `langspan::client` on the operating system's pipe. A process and the OS
+//! `langspan::ipc::client` on the operating system's pipe. A process and the OS
 //! pipe are what this verifies, so it starts both for real. On Unix the same
 //! calls use the socket, which the rest of the suite covers.
 

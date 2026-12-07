@@ -5,7 +5,7 @@
 #[allow(dead_code)] // Only `output_once_not_busy` and `in_home` are used here.
 mod support;
 
-use langspan::{client, hook::user_workspace_id, protocol::Request};
+use langspan::{hook::user_workspace_id, ipc::client, protocol::Request};
 use langspan_core::{Command, Outcome};
 use serde_json::{Value, json};
 use std::{

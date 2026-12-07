@@ -9,7 +9,7 @@
 //! `MAX_CONNECTIONS` are served at once. See ADR 0013.
 
 use crate::{
-    client,
+    ipc::client,
     person::{count, value},
     protocol::Request,
 };

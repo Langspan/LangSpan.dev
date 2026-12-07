@@ -40,7 +40,6 @@ pub mod remote;
 pub mod process;
 
 // ipc
-pub mod client;
 pub mod ipc;
 
 // store
@@ -107,6 +106,8 @@ pub mod cli;
 pub mod task_skills;
 
 // Compatibility aliases: old paths kept until importers are repointed.
+// The frozen delivery (landing, integrate), host hook and #1152 swarm and Live callers
+// keep `client` until each is released for its move to `ipc::client` (#1297).
 pub use briefing::recent;
 pub use briefing::since;
 use fs::file_state;
@@ -116,4 +117,5 @@ use hosts::tool_names;
 use hosts::vendor;
 use ids::registration;
 use ids::sha256;
+pub use ipc::client;
 pub use ownership::commit;

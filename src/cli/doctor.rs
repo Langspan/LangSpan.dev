@@ -2,7 +2,7 @@
 
 use super::{ask, render::coverage_text};
 #[cfg(unix)]
-use crate::client;
+use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
 use crate::{install::user_install::detect::UserHome, protocol::PROTOCOL_VERSION};
 use in_use::InUse;
@@ -50,13 +50,15 @@ pub fn restore(
 fn status_failure(
     state_dir: &std::path::Path,
     home: &UserHome,
-    error: crate::client::ClientError,
+    error: crate::ipc::client::ClientError,
 ) -> String {
     let directory = state_dir.display();
     match error {
-        crate::client::ClientError::Refused(detail) if detail.contains("state owner") => format!(
-            "Coordinator at {directory} reports {detail}. Run `langspan doctor` again to check whether the queue has drained. A restart ends active leases."
-        ),
+        crate::ipc::client::ClientError::Refused(detail) if detail.contains("state owner") => {
+            format!(
+                "Coordinator at {directory} reports {detail}. Run `langspan doctor` again to check whether the queue has drained. A restart ends active leases."
+            )
+        }
         error if accepts_connections(state_dir) => format!(
             "Coordinator at {directory} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
             restart_hint(home, state_dir, None)
@@ -102,11 +104,11 @@ pub fn findings(
     // Each executable an installed hook or MCP entry for this state
     // directory names, with what names it, in the order found.
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
-    let coordinator_state = match crate::client::status_with(
+    let coordinator_state = match crate::ipc::client::status_with(
         |command| {
             let request = crate::protocol::Request::new("read", command);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
-            crate::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
+            crate::ipc::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
         },
         REQUIRED_STATUS_PARTS,
     ) {

@@ -46,7 +46,7 @@ use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
 use langspan::store::{PAGE_BUDGET_BYTES, ReportReader, Store, event_fits_page};
 #[cfg(unix)]
-use langspan::{client, ipc::autostart};
+use langspan::{ipc::autostart, ipc::client};
 use langspan_core::{
     AutoCheck, CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus,
     LivenessStatus, ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State,

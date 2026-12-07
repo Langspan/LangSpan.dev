@@ -197,7 +197,7 @@ done
 
     fn swarm(&self) -> Option<langspan_core::Swarm> {
         let request = Request::new("dashboard", Command::Dashboard);
-        match langspan::client::call(&self.state(), &request)
+        match langspan::ipc::client::call(&self.state(), &request)
             .unwrap()
             .outcome
         {
@@ -353,7 +353,7 @@ fn member_and_outside_session_cannot_stop_the_owners_panes() {
             })
         });
         let call = |id, cmd| {
-            let outcome = langspan::client::call(&f.state(), &Request::new(id, cmd))
+            let outcome = langspan::ipc::client::call(&f.state(), &Request::new(id, cmd))
                 .unwrap()
                 .outcome;
             assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");

@@ -312,7 +312,7 @@ pub(super) fn workspace_at(
         from_ms: 0,
     };
     let request = crate::protocol::Request::new("read", request);
-    let response = crate::client::call_until(state_dir, &request, deadline)
+    let response = crate::ipc::client::call_until(state_dir, &request, deadline)
         .map_err(|error| format!("coordinator: {error}"))?;
     match response.outcome {
         Outcome::StatusLine { line } => Ok(line.workspace_id),
@@ -454,7 +454,7 @@ fn record_held(
             renamed: Vec::new(),
         },
     );
-    let response = crate::client::call_until(&config.state_dir, &request, deadline)
+    let response = crate::ipc::client::call_until(&config.state_dir, &request, deadline)
         .map_err(|e| format!("coordinator: {e}"))?;
     match response.outcome {
         Outcome::RefusalRecorded { .. } => Ok(()),

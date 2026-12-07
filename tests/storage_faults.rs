@@ -69,7 +69,7 @@ impl World {
         }
     }
     fn call(&self, id: &str, command: Command) -> Result<Outcome, String> {
-        langspan::client::call(&self.state(), &Request::new(id, command))
+        langspan::ipc::client::call(&self.state(), &Request::new(id, command))
             .map(|response| response.outcome)
             .map_err(|error| error.to_string())
     }
@@ -344,7 +344,7 @@ fn sigkill_during_a_burst_of_writes_loses_no_acknowledged_event() {
             std::thread::spawn(move || {
                 for index in 0.. {
                     let id = format!("burst-{writer}-{index:05}");
-                    let reply = langspan::client::call(&state, &Request::new(&id, note(&id)));
+                    let reply = langspan::ipc::client::call(&state, &Request::new(&id, note(&id)));
                     match reply.map(|response| response.outcome) {
                         Ok(outcome @ Outcome::Remembered { .. }) => {
                             acknowledged.lock().unwrap().insert(note_id(&outcome));

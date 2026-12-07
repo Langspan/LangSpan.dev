@@ -100,7 +100,7 @@ transcripts both use the bounded line reader in `text`.
 `install::user_install::detect` reads user MCP registrations and project hook
 registrations from `install`. The host catalog owns directory overrides and
 the removed-host diagnostic. Both startup paths get the daemon log location
-from `client`. Hook planners read and replace bounded settings files through
+from `ipc::client`. Hook planners read and replace bounded settings files through
 `fs::settings_file`, which owns symlink checks, private temporary files and the
 last content comparison before rename.
 
@@ -197,7 +197,7 @@ The table records the original paths at `46bbe84b` and their intended homes. The
 | `src/breaks.rs` | `src/regions/breaks.rs` | implementation | `src/skill.rs:41` |
 | `src/briefing.rs` | Keep | implementation | `src/hook.rs:43` |
 | `src/briefing_stats.rs` | `src/person/briefing_stats.rs` | implementation | `src/mcp.rs:490` |
-| `src/client.rs` | `src/ipc/client.rs` | implementation | `src/briefing_stats.rs:17` |
+| `src/client.rs` | Moved to [`src/ipc/client.rs`](../src/ipc/client.rs) | implementation | `src/briefing_stats.rs:17` |
 | `src/clock.rs` | `src/time/clock.rs` | implementation | `src/autostart.rs:345` |
 | `src/collisions.rs` | `src/person/collisions.rs` | implementation | `src/cli/render.rs:622` |
 | `src/count.rs` | `src/person/count.rs` | implementation | `src/dashboard.rs:11` |

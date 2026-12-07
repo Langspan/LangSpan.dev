@@ -327,7 +327,7 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
             renamed: Vec::new(),
         },
     );
-    let outcome = langspan::client::call(&w.state(), &request)
+    let outcome = langspan::ipc::client::call(&w.state(), &request)
         .unwrap()
         .outcome;
     assert!(

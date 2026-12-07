@@ -474,7 +474,7 @@ mod ipc {
                 verified_overlaps: Vec::new(),
             };
             let mut asked = Vec::new();
-            let (state, summary) = crate::client::status_with(
+            let (state, summary) = crate::ipc::client::status_with(
                 |command| {
                     asked.push(format!("{command:?}"));
                     Ok(match command {
@@ -498,7 +498,7 @@ mod ipc {
             assert!(summary.omitted.is_empty());
             assert_eq!(asked.len(), 2, "{asked:?}");
             // Any other refusal is still the caller's error.
-            let refused = crate::client::status_with(
+            let refused = crate::ipc::client::status_with(
                 |_| {
                     Ok(Outcome::Error {
                         code: "busy".into(),
@@ -514,7 +514,7 @@ mod ipc {
         #[test]
         fn a_refused_status_page_is_told_from_an_unreadable_one() {
             use langspan_core::{Outcome, StatusRecord};
-            let refused = crate::client::read_all(|_| {
+            let refused = crate::ipc::client::read_all(|_| {
                 Ok(Outcome::Error {
                     code: "busy".into(),
                     message: "later".into(),
@@ -523,7 +523,7 @@ mod ipc {
             .unwrap_err();
             assert!(matches!(refused, ClientError::Refused(_)), "{refused:?}");
             assert_eq!(refused.to_string(), "busy: later");
-            let corrupt = crate::client::read_all(|_| {
+            let corrupt = crate::ipc::client::read_all(|_| {
                 Ok(Outcome::StatusRecords {
                     records: vec![StatusRecord::Part {
                         text: "{".into(),
@@ -749,9 +749,10 @@ mod ipc {
                 }
                 asked
             });
-            let mut wire: serde_json::Value =
-                serde_json::from_slice(include_bytes!("../fixtures/record-check-command-v10.json"))
-                    .unwrap();
+            let mut wire: serde_json::Value = serde_json::from_slice(include_bytes!(
+                "../../fixtures/record-check-command-v10.json"
+            ))
+            .unwrap();
             wire["command"]["symbol_findings"] = serde_json::json!({"findings": [], "more": 0,
                 "files_indexed": 1, "files_skipped": 0});
             let command = serde_json::from_value(wire["command"].clone()).unwrap();

@@ -834,7 +834,7 @@ fn working(setup: &Setup, records: &[Started]) -> Result<Vec<Option<u64>>, Error
         }
     }
     let parts = ["workspaces", "sessions", "session_liveness", "activity"];
-    let (state, _) = crate::client::status_from(&setup.state_dir, &parts)
+    let (state, _) = crate::ipc::client::status_from(&setup.state_dir, &parts)
         .map_err(|e| format!("cannot count the agents working: coordinator: {e}"))?;
     let root = std::fs::canonicalize(&setup.root)?;
     let here: BTreeSet<&str> = (state.workspaces().values())
@@ -868,7 +868,7 @@ fn working(setup: &Setup, records: &[Started]) -> Result<Vec<Option<u64>>, Error
 /// Resolves the registered workspace ID for canonical `root` from the
 /// coordinator; fails closed if the checkout is not registered.
 fn registered_workspace_id(state_dir: &Path, canonical_root: &Path) -> Result<String, Error> {
-    let (state, _) = crate::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
+    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
         format!(
             "cannot enroll worker-commit job without registered workspace from coordinator: {e}"
         )
@@ -1045,7 +1045,7 @@ pub fn worker_commit(
             host::verify_codex_policy_boundary_for_prepare(state_dir, worktree_root, &[])?;
             local::private_directory(state_dir)?;
             host::verify_codex_policy_boundary(state_dir, worktree_root, &[])?;
-            let (state, _) = crate::client::status_from(state_dir, &["workspaces"])?;
+            let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces"])?;
             if !state.workspaces().values().any(|workspace| {
                 std::fs::canonicalize(&workspace.root).ok().as_deref() == Some(worktree_root)
             }) {

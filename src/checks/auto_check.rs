@@ -682,15 +682,15 @@ fn still_enabled(
     of: &Registration,
 ) -> bool {
     let ask = |command| match record(Some(of), "read".into(), command) {
-        Some(Outcome::Error { code, message }) => Err(crate::client::ClientError::Refused(
+        Some(Outcome::Error { code, message }) => Err(crate::ipc::client::ClientError::Refused(
             format!("{code}: {message}"),
         )),
         Some(outcome) => Ok(outcome),
-        None => Err(crate::client::ClientError::Unavailable(
+        None => Err(crate::ipc::client::ClientError::Unavailable(
             "the state owner is gone".into(),
         )),
     };
-    crate::client::status_with(ask, &["auto_checks", "workspaces"]).is_ok_and(|(state, _)| {
+    crate::ipc::client::status_with(ask, &["auto_checks", "workspaces"]).is_ok_and(|(state, _)| {
         state.auto_checks().get(&check.workspace_id) == Some(check)
             && state
                 .workspaces()

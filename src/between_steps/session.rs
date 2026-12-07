@@ -1,5 +1,5 @@
 use super::*;
-use crate::client::ClientError;
+use crate::ipc::client::ClientError;
 use langspan_core::State;
 
 pub(super) fn registered(

@@ -50,7 +50,7 @@ Six commits relocate setup receipts, the reusable GitHub operations, automatic c
 
 Two private imports still serve delivery. Remove the root `value` import after `landing/deferred.rs` uses `person::value::{Queue, RanLanding}` and both GitHub callers migrate. Remove the three forwarded GitHub operations from `person::value::gh` after `landing/full_result.rs` and `landing/promote.rs` use `git::github`. The TUI and HTTP report callers already use the new home.
 
-Three delegated moves remain. User installation moved to `install::user_install` on 7 December 2026, with its binary, doctor, setup, swarm and daemon callers. The test that plants `install → install::user_install` still fails the check, as does an import of `daemon` from the new node. The watcher and installed registry need the checker changes above. The IPC client move needs one fixture path updated in `scripts/ratchets/test_ratchets.py`. The existing test plants `client → fs::settings_file`. Move that prohibition to `ipc::client → fs::settings_file` with its implementation. A rehearsal that kept the old fixture names failed both tests.
+Two delegated moves remain. User installation moved to `install::user_install` on 7 December 2026, with its binary, doctor, setup, swarm and daemon callers. The test that plants `install → install::user_install` still fails the check, as does an import of `daemon` from the new node. The IPC client moved to `ipc::client` the same day, with its binary, MCP, setup and other unfrozen callers and the integration tests. The test that plants `ipc::client → fs::settings_file` still fails the check. A crate-root `client` alias serves the frozen delivery (`landing`, `integrate`), host hook and #1152 swarm and Live callers. Remove it when the last of them imports `ipc::client`. The watcher and installed registry need the checker changes above.
 
 ### Frozen destinations
 
@@ -91,7 +91,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `.` | `auto_check.rs` | Automatic checks | Decision · Automatic checks |
 | `.` | `between_steps.rs` | Hook watcher | Decision · Between-step watcher |
 | `.` | `briefing.rs` | Peer briefing | Settled |
-| `.` | `client.rs` | IPC client | Decision · Client calls |
+| `.` | `client.rs` | IPC client | Decision · Client calls (moved) |
 | `.` | `clock.rs` | Time | Decision · Clock (moved) |
 | `.` | `daemon.rs` | Coordinator daemon | Settled |
 | `.` | `dashboard.rs` | Person-facing web dashboard | Decision · Web dashboard |

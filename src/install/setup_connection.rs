@@ -1,7 +1,7 @@
 //! Evidence for a guided connection, scoped to the selected checkout and host.
 //! The baseline excludes sessions that already existed when setup finished.
 
-use crate::{Error, client, ids::wire_id, local};
+use crate::{Error, ids::wire_id, ipc::client, local};
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},

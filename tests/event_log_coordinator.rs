@@ -7,7 +7,7 @@
 //! chain breaks.
 
 use langspan::cli::replay::Told;
-use langspan::client;
+use langspan::ipc::client;
 use langspan::protocol::Request;
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;

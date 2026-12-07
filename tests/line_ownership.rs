@@ -65,7 +65,8 @@ impl Fixture {
     /// The open collisions the recap of `work` and the dashboard carry.
     fn open_items(&self) -> (Vec<langspan_core::Collision>, Vec<langspan_core::Collision>) {
         let state = self.base.join("state");
-        let ask = |command| langspan::client::call(&state, &Request::new("read", command)).unwrap();
+        let ask =
+            |command| langspan::ipc::client::call(&state, &Request::new("read", command)).unwrap();
         let recap = ask(Command::Recap {
             workspace_id: "work".into(),
             tag: None,

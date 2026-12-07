@@ -115,7 +115,7 @@ pub(crate) fn evidence(
     // recorded while the command runs, even one undone before it ends,
     // keeps its test results from being compared. Unreadable, nothing is
     // learned from them.
-    let writes_before = langspan::client::status_from(state_dir, &[])
+    let writes_before = langspan::ipc::client::status_from(state_dir, &[])
         .ok()
         .map(|(state, _)| state.writes().get(workspace).copied().unwrap_or(0));
     let (head, before) = snapshot(&root)?;
@@ -280,7 +280,7 @@ pub(crate) fn auto_check(
             },
         )?
     } else if command.is_empty() && options.is_empty() {
-        let (state, _) = langspan::client::status_from(state_dir, &["auto_checks"])?;
+        let (state, _) = langspan::ipc::client::status_from(state_dir, &["auto_checks"])?;
         if !state.workspaces().contains_key(workspace) {
             return Err(format!("workspace {workspace:?} is not registered").into());
         }

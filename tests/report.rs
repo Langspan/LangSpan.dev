@@ -526,7 +526,9 @@ fn report_requests_match_the_committed_golden_vector() {
 
 fn call(state: &std::path::Path, id: &str, command: Command) -> Outcome {
     let request = Request::new(id, command);
-    langspan::client::call(state, &request).unwrap().outcome
+    langspan::ipc::client::call(state, &request)
+        .unwrap()
+        .outcome
 }
 
 #[tokio::test]

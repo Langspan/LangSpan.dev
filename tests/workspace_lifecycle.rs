@@ -50,7 +50,7 @@ fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
     let active = || {
         let request =
             langspan::protocol::Request::new("dashboard-read", langspan_core::Command::Dashboard);
-        let response = langspan::client::call(&home.state_dir(), &request).unwrap();
+        let response = langspan::ipc::client::call(&home.state_dir(), &request).unwrap();
         let langspan_core::Outcome::Dashboard { dashboard } = response.outcome else {
             panic!("unexpected dashboard response")
         };

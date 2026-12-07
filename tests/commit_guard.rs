@@ -245,7 +245,7 @@ impl Fixture {
                 limit: 1000,
             },
         );
-        match langspan::client::call(&self.state(), &request)
+        match langspan::ipc::client::call(&self.state(), &request)
             .unwrap()
             .outcome
         {

@@ -295,7 +295,7 @@ impl Fixture {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             let request = langspan::protocol::Request::new("read", langspan_core::Command::Status);
-            let state = match langspan::client::call(&self.state(), &request)
+            let state = match langspan::ipc::client::call(&self.state(), &request)
                 .unwrap()
                 .outcome
             {
@@ -693,7 +693,7 @@ fn adopting_an_adopter_that_ended_mid_transfer_credits_the_original_sessions_lin
             same_task: false,
         },
     );
-    let recorded = langspan::client::call(&f.state(), &request)
+    let recorded = langspan::ipc::client::call(&f.state(), &request)
         .unwrap()
         .outcome;
     assert!(
@@ -753,7 +753,7 @@ fn adopting_a_parent_leaves_a_subagent_another_live_session_adopted_with_that_se
             same_task: false,
         },
     );
-    let recorded = langspan::client::call(&f.state(), &request)
+    let recorded = langspan::ipc::client::call(&f.state(), &request)
         .unwrap()
         .outcome;
     assert!(

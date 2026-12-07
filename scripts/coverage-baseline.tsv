@@ -64,7 +64,6 @@ src/cli/run.rs	98.2
 src/cli/run/option_table.rs	99.1
 src/cli/setup.rs	88.5
 src/cli/skill.rs	94.5
-src/client.rs	85.1
 src/daemon.rs	91.7
 src/daemon/index_queries.rs	91.5
 src/daemon/index_worker.rs	86.3
@@ -104,6 +103,7 @@ src/install/user_install.rs	97.1
 src/install/user_install/detect.rs	97.8
 src/integrate.rs	92.0
 src/ipc/autostart.rs	88.0
+src/ipc/client.rs	85.1
 src/journal.rs	95.1
 src/landing.rs	91.6
 src/main.rs	84.8

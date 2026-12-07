@@ -150,7 +150,7 @@ fn adopt_if(
             same_task,
         },
     );
-    let response = crate::client::call_until(state_dir, &request, deadline)?;
+    let response = crate::ipc::client::call_until(state_dir, &request, deadline)?;
     let (adoption, root, recorded, live, earlier, kept) = match response.outcome {
         Outcome::Adopted {
             adoption,

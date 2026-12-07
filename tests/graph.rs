@@ -28,7 +28,7 @@ fn wait_for_graph_daemon(state: &Path, child: &mut Child) {
                 state.display()
             );
         }
-        langspan::client::call_until(state, &status, deadline)
+        langspan::ipc::client::call_until(state, &status, deadline)
             .map(drop)
             .map_err(|error| error.to_string())
     });

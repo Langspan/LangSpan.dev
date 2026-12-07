@@ -4,7 +4,7 @@
 //! bounds, a merge stopped on a conflict, and a checkout that changes under
 //! the sessions working in it.
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Event, Outcome, ScanSummary, State};
 use serde_json::{Value, json};
 use std::{

@@ -111,7 +111,7 @@ fn end(
             summary,
         },
     );
-    let response = langspan::client::call(state, &request)?;
+    let response = langspan::ipc::client::call(state, &request)?;
     if json {
         println!("{}", serde_json::to_string(&response)?);
     } else if let langspan_core::Outcome::Error { code, message } = &response.outcome {
@@ -158,7 +158,7 @@ fn add(
             session_id: session_id.clone(),
         },
     );
-    let response = langspan::client::call(state, &request)?;
+    let response = langspan::ipc::client::call(state, &request)?;
     if json {
         println!("{}", serde_json::to_string(&response)?);
     } else if let langspan_core::Outcome::Error { code, message } = &response.outcome {

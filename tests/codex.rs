@@ -9,7 +9,7 @@ mod fixture_name;
 mod support;
 
 use langspan::{
-    client,
+    ipc::client,
     protocol::{Request, Response},
 };
 use langspan_core::{Command, Event, LeaseStatus, Outcome};

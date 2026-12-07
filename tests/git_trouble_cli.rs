@@ -46,7 +46,7 @@ impl Fixture {
                 root: fixture.work().display().to_string(),
             },
         );
-        langspan::client::call(&fixture.state(), &request).unwrap();
+        langspan::ipc::client::call(&fixture.state(), &request).unwrap();
         fixture
     }
 

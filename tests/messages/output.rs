@@ -92,7 +92,7 @@ fn overlapping_prompts_place_a_pending_message_in_one_reply() {
 
 fn wire(f: &Fixture, id: &str, command: Value) -> langspan::protocol::Response {
     let request = langspan::protocol::Request::new(id, serde_json::from_value(command).unwrap());
-    langspan::client::call(&f.state_dir(), &request).unwrap()
+    langspan::ipc::client::call(&f.state_dir(), &request).unwrap()
 }
 
 #[test]

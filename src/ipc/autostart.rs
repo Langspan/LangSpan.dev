@@ -131,7 +131,7 @@ impl Outcome {
                 "pid": pid,
                 "ready": ready,
                 "state_dir": state_dir,
-                "log": crate::client::log_path(state_dir),
+                "log": crate::ipc::client::log_path(state_dir),
             }),
             Outcome::Skipped(reason) => serde_json::json!({
                 "level": "info",
@@ -172,7 +172,7 @@ pub fn ensure(
     if Instant::now() >= deadline {
         return Outcome::Skipped("no_time_left");
     }
-    if crate::client::accepts(state_dir, probe_deadline(deadline)) {
+    if crate::ipc::client::accepts(state_dir, probe_deadline(deadline)) {
         return Outcome::Running;
     }
     if disabled() {
@@ -234,7 +234,7 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
         if !held(&lock)? {
             return Ok(false);
         }
-        if crate::client::accepts(state_dir, probe_deadline(deadline)) {
+        if crate::ipc::client::accepts(state_dir, probe_deadline(deadline)) {
             break;
         }
         if Instant::now() >= deadline {
@@ -247,7 +247,7 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
         wait_for_deadline(Instant::now() + Duration::from_millis(20));
     }
     let asked = crate::protocol::Request::new("uninstall", langspan_core::Command::Version);
-    let pid = match crate::client::call_until(state_dir, &asked, deadline)?.outcome {
+    let pid = match crate::ipc::client::call_until(state_dir, &asked, deadline)?.outcome {
         langspan_core::Outcome::Version { pid, .. } => pid,
         other => return Err(format!("the coordinator answered {other:?} when asked for its process id; stop it yourself and run this again").into()),
     };
@@ -339,7 +339,7 @@ fn start(
     }
     // Checked again under the lock: the caller that held it may have
     // started one meanwhile.
-    if crate::client::accepts(&directory, probe_deadline(deadline)) {
+    if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
         return Ok(Outcome::Running);
     }
     let now = crate::time::clock::now_ms();
@@ -381,7 +381,7 @@ fn start(
         serde_json::json!({"level":"info","event":"coordinator_started_on_demand","pid":pid,"by":std::process::id()})
     );
     let ready = loop {
-        if crate::client::accepts(&directory, probe_deadline(deadline)) {
+        if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
             break true;
         }
         if Instant::now() >= deadline {
@@ -397,7 +397,7 @@ fn start(
 /// grown past `LOG_LIMIT` is moved aside first, so it stays bounded across
 /// starts.
 pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
-    let path = crate::client::log_path(directory);
+    let path = crate::ipc::client::log_path(directory);
     if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.len() > LOG_LIMIT) {
         fs::rename(&path, path.with_added_extension("1"))?;
     }

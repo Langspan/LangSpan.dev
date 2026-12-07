@@ -80,7 +80,7 @@ impl Fixture {
         );
         let deadline = Instant::now() + support::DAEMON_START_HANG;
         while !self.state_dir().join("daemon.sock").exists()
-            || langspan::client::status_from(&self.state_dir(), &[]).is_err()
+            || langspan::ipc::client::status_from(&self.state_dir(), &[]).is_err()
         {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));

@@ -133,7 +133,7 @@ fn launch_agent(
 ) -> Result<String, crate::Error> {
     let exe = xml_escape(text_of(executable)?);
     let dir = xml_escape(text_of(state_dir)?);
-    let log = xml_escape(text_of(&crate::client::log_path(state_dir))?);
+    let log = xml_escape(text_of(&crate::ipc::client::log_path(state_dir))?);
     let environment = if environment.is_empty() {
         String::new()
     } else {
@@ -191,7 +191,7 @@ fn systemd_unit(
 ) -> Result<String, crate::Error> {
     let exe = unit_word(executable)?;
     let dir = unit_word(state_dir)?;
-    let log_path = crate::client::log_path(state_dir);
+    let log_path = crate::ipc::client::log_path(state_dir);
     let log = unit_word(&log_path)?;
     let environment: String = environment
         .iter()

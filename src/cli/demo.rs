@@ -9,9 +9,9 @@
 //! settings or workspaces: the coordinator's `HOME` is the temporary one.
 
 use crate::{
-    client,
     hosts::port,
     ipc::autostart,
+    ipc::client,
     process::{bounded::poll_until, demo_daemon::DemoDaemon},
 };
 use serde_json::{Value, json};

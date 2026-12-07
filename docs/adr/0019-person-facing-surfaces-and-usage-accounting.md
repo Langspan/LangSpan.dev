@@ -388,7 +388,7 @@ is not among the events read. An outcome not settled yet is counted as
   (`tests/protocol.rs`, against `fixtures/report-response-v5.json` and
   `fixtures/report-response-v4.json`) and
   `a_daemon_of_an_earlier_build_is_asked_again_in_its_version`
-  (`src/client.rs`, for a daemon of version 4 and of version 3).
+  (`src/ipc/client.rs`, for a daemon of version 4 and of version 3).
 
 Nothing reaches a model, and nothing is held or refused because of an
 outcome. The cost is bounded by the events the report already reads. Tests:

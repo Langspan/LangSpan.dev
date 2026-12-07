@@ -75,7 +75,7 @@ impl Fixture {
         // the branch recorded, so a reply does not depend on that timing.
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let state = langspan::client::full_state(&fixture.state()).unwrap();
+            let state = langspan::ipc::client::full_state(&fixture.state()).unwrap();
             if state
                 .workspace_git()
                 .values()
@@ -594,7 +594,7 @@ fn a_shell_commands_write_targets_are_the_files_it_holds() {
         });
         let reply = fixture.reply("claude-code", None, &event.to_string());
         transcript.push_str(&format!("=== {name}: {command}\n{reply}"));
-        let state = langspan::client::full_state(&fixture.state()).unwrap();
+        let state = langspan::ipc::client::full_state(&fixture.state()).unwrap();
         let leases = state
             .leases()
             .values()

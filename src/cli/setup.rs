@@ -884,7 +884,7 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
         return;
     };
     // The usual case, before anything else is looked up.
-    if crate::client::accepts(
+    if crate::ipc::client::accepts(
         &state_dir,
         until.min(std::time::Instant::now() + std::time::Duration::from_millis(100)),
     ) {
@@ -1048,7 +1048,7 @@ fn setup_plan(
         plan::show_service(&service, verbose);
     }
     let service_changes = matches!(service, ServicePlan::Install { .. });
-    let running = crate::client::accepts(
+    let running = crate::ipc::client::accepts(
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
@@ -1217,7 +1217,7 @@ fn install_service(
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut ready = false;
     while Instant::now() < deadline {
-        if crate::client::accepts(state_dir, deadline) {
+        if crate::ipc::client::accepts(state_dir, deadline) {
             ready = true;
             break;
         }
@@ -1231,7 +1231,7 @@ fn install_service(
     } else {
         println!(
             "Started the login service, but the coordinator did not accept connections within 5 seconds; see {}.",
-            brand::literal(crate::client::log_path(state_dir).display())
+            brand::literal(crate::ipc::client::log_path(state_dir).display())
         );
     }
     Ok(())

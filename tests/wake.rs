@@ -274,7 +274,7 @@ fn an_untaken_owner_message_wakes_the_host_in_its_own_worktree_with_no_bypass_fl
             if *message_id == run.message_id && *by == session_id)
     });
     // One wake only: the session's message never started another.
-    let starts = langspan::client::call(
+    let starts = langspan::ipc::client::call(
         &wake.state(),
         &langspan::protocol::Request::new(
             "e",

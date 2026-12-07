@@ -8,7 +8,7 @@
 mod support;
 use support::git;
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{CheckRecord, CheckResult, Command, Outcome, State};
 use serde_json::{Value, json};
 use std::{

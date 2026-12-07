@@ -16,7 +16,7 @@ use std::path::Path;
 use langspan_core::{COUNT_KINDS, Command, Outcome, RefusalCount};
 use serde::Serialize;
 
-use crate::{client, protocol::Request, time};
+use crate::{ipc::client, protocol::Request, time};
 
 /// The line every count carries until refusals are tied to outcomes (H9)
 /// and a measurement.

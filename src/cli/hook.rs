@@ -248,7 +248,7 @@ fn write_reply(
             drop(lock);
             let id = crate::check::unique("waiting", &[session_id]);
             let request = langspan::protocol::Request::new(id, command);
-            let _ = langspan::client::call_until(state_dir, &request, deadline);
+            let _ = langspan::ipc::client::call_until(state_dir, &request, deadline);
             continue;
         }
         let langspan_core::Command::ConfirmMessageOutput {
@@ -273,7 +273,7 @@ fn write_reply(
             langspan::hook::wire_id(prefix, &ids),
             command.clone(),
         );
-        match langspan::client::call_until(state_dir, &request, deadline) {
+        match langspan::ipc::client::call_until(state_dir, &request, deadline) {
             Ok(answer)
                 if matches!(
                     answer.outcome,

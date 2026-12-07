@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::protocol::{MAX_FRAME_BYTES, Request, Response};
 pub use crate::tool_names::TOOL_NAMES;
-use crate::{client, process::bounded::wait_for_deadline_async};
+use crate::{ipc::client, process::bounded::wait_for_deadline_async};
 
 mod activity;
 mod args;

@@ -63,7 +63,10 @@ impl World {
         );
         let deadline = Instant::now() + START_HANG;
         // Ready means what a client checks: an owner-only socket that accepts.
-        while !langspan::client::accepts(&world.state(), Instant::now() + Duration::from_secs(1)) {
+        while !langspan::ipc::client::accepts(
+            &world.state(),
+            Instant::now() + Duration::from_secs(1),
+        ) {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -84,7 +87,7 @@ impl World {
             format!("r{}", NEXT.fetch_add(1, Ordering::Relaxed)),
             command,
         );
-        let outcome = langspan::client::call(&self.state(), &request)
+        let outcome = langspan::ipc::client::call(&self.state(), &request)
             .unwrap()
             .outcome;
         assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");

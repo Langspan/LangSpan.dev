@@ -4,7 +4,7 @@
 //! a daemon, and with one that never answers; and its `install` entry in a
 //! temporary home.
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Event, Outcome, RefusalKind};
 use serde_json::{Value, json};
 use std::{

@@ -31,9 +31,9 @@ role	git::sha1	module
 role	git::observer	module
 namespace	remote	infrastructure
 namespace	process	infrastructure
-namespace	client	infrastructure
 namespace	ipc	infrastructure
 role	ipc::autostart	module
+role	ipc::client	module
 namespace	store	infrastructure
 namespace	graph	infrastructure
 role	graph::index_file	feature
@@ -53,8 +53,8 @@ allow	git::observer	git
 allow	git::observer	git::sha1
 allow	remote	git
 allow	remote	fs
-allow	client	fs
-allow	ipc::autostart	client
+allow	ipc::client	fs
+allow	ipc::autostart	ipc::client
 allow	ipc::autostart	fs
 allow	ipc::autostart	process
 allow	shell	fs
@@ -67,9 +67,9 @@ allow	graph	git::observer
 allow	install	fs::settings_file
 allow	install::guidance	fs::settings_file
 allow	install::user_install	fs
-allow	install::setup_connection	client
+allow	install::setup_connection	ipc::client
 allow	install::setup_connection	fs
-allow	install::service	client
+allow	install::service	ipc::client
 allow	install::service	install::user_install
 allow	install::user_install	install
 allow	install::guidance	install

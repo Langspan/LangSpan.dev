@@ -2,7 +2,7 @@
 
 mod support;
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Outcome};
 use std::{
     fs,

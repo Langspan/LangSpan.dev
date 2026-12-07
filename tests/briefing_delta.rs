@@ -7,7 +7,7 @@
 //! measured in `langspan status` and held to its budget.
 
 use langspan::{
-    client,
+    ipc::client,
     protocol::{PROTOCOL_VERSION, Request},
 };
 use langspan_core::{Command, Outcome, State};

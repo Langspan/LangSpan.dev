@@ -264,7 +264,7 @@ done
     }
 
     fn call(&self, id: &str, command: Command) -> Outcome {
-        langspan::client::call(&self.state(), &Request::new(id, command))
+        langspan::ipc::client::call(&self.state(), &Request::new(id, command))
             .unwrap()
             .outcome
     }

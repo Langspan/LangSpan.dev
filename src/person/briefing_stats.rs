@@ -14,7 +14,7 @@ use langspan_core::{
     BriefingStats, Command, Event, Outcome, RecordedEvent, WorkspaceId, briefing_stats,
 };
 
-use crate::client;
+use crate::ipc::client;
 use crate::protocol::Request;
 
 /// Events per page.

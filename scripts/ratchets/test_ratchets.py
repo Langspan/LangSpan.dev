@@ -858,7 +858,9 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("regions::breaks", "fs")
 
     def test_moved_ipc_modules_reject_unrelated_dependencies(self):
-        self.assert_repository_edge_rejected("ipc::autostart", "daemon")
+        for name in ("autostart", "client"):
+            with self.subTest(name=name):
+                self.assert_repository_edge_rejected(f"ipc::{name}", "daemon")
 
     def test_moved_install_modules_reject_unrelated_dependencies(self):
         for name in ("binary_version", "guidance", "service", "user_install"):
@@ -899,7 +901,7 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("fs::settings_file", "ownership", "hook::codex")
 
     def test_client_cannot_import_settings_files(self):
-        self.assert_repository_edge_rejected("client", "fs::settings_file")
+        self.assert_repository_edge_rejected("ipc::client", "fs::settings_file")
 
     def test_index_format_cannot_import_index_storage_or_other_adapters(self):
         self.assert_repository_edge_rejected("graph::index_file", "graph", "git", "ownership")

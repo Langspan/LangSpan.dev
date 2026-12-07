@@ -136,7 +136,7 @@ listens on `\\.\pipe\langspan-SID-DIGEST` instead of `daemon.sock` (issue
 coordinator and every client of one directory find the same name. The
 coordinator binds and accepts it in `src/daemon/endpoint.rs`
 (`Listener::bind`, `Listener::accept`), which `accept_socket` in
-`src/daemon/connection.rs` serves. Clients connect in `src/client.rs`
+`src/daemon/connection.rs` serves. Clients connect in `src/ipc/client.rs`
 (`connect_endpoint`), which `call`, `call_until` and `accepts` use, after
 `local::check_endpoint` has found the state directory owner-only. A client
 another user runs is refused at accept and logged as `peer_refused`. A

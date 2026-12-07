@@ -309,7 +309,7 @@ impl Fixture {
     /// The conflicts the dashboard lists as refusals.
     fn dashboard_conflicts(&self) -> usize {
         let request = langspan::protocol::Request::new("read", langspan_core::Command::Dashboard);
-        match langspan::client::call(&self.base.join("state"), &request)
+        match langspan::ipc::client::call(&self.base.join("state"), &request)
             .unwrap()
             .outcome
         {

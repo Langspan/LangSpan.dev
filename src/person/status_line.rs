@@ -92,7 +92,7 @@ pub fn input_directory(bytes: &[u8]) -> Option<PathBuf> {
 /// `Unavailable`.
 pub fn ask(state_dir: &Path, dir: &Path, from_ms: u64, deadline: Instant) -> Answer {
     let request = Request::new("read", resolved(&dir.to_string_lossy(), from_ms));
-    match crate::client::call_until(state_dir, &request, deadline) {
+    match crate::ipc::client::call_until(state_dir, &request, deadline) {
         Ok(response) => match response.outcome {
             Outcome::StatusLine { line } => Answer::Line(line),
             _ => Answer::Unavailable,

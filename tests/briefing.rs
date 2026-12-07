@@ -3,7 +3,7 @@
 //! real Git worktrees: who is told about whose work, and when.
 
 use langspan::{
-    client,
+    ipc::client,
     protocol::{Request, Response},
 };
 use langspan_core::{Command, Outcome, State};

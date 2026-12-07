@@ -116,7 +116,9 @@ impl Drop for World {
 
 fn call(state: &Path, id: &str, command: Command) -> Outcome {
     let request = Request::new(id, command);
-    langspan::client::call(state, &request).unwrap().outcome
+    langspan::ipc::client::call(state, &request)
+        .unwrap()
+        .outcome
 }
 
 fn ids(recall: &Value) -> Vec<&str> {

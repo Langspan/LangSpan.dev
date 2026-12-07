@@ -5,7 +5,7 @@
 //! `PATH`, which records each call's arguments. It is a real child process
 //! of the daemon; no LangSpan code is replaced.
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{CheckReport, CheckResult, Command, Outcome};
 use serde_json::{Value, json};
 use std::{

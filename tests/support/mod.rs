@@ -391,7 +391,7 @@ pub fn daemon_ready(state_dir: &std::path::Path) {
         &format!("the coordinator at {} to answer", state_dir.display()),
         DAEMON_START_HANG,
         || {
-            langspan::client::call(state_dir, &status)
+            langspan::ipc::client::call(state_dir, &status)
                 .map(drop)
                 .map_err(|error| error.to_string())
         },
@@ -486,7 +486,7 @@ pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
                     state_dir.display()
                 );
             }
-            langspan::client::call(state_dir, &status)
+            langspan::ipc::client::call(state_dir, &status)
                 .map(drop)
                 .map_err(|error| error.to_string())
         },
@@ -583,7 +583,7 @@ pub fn event_recorded(
                 "events",
                 langspan_core::Command::Events { after, limit: 1000 },
             );
-            let events = match langspan::client::call(state_dir, &page)
+            let events = match langspan::ipc::client::call(state_dir, &page)
                 .map_err(|error| error.to_string())?
                 .outcome
             {

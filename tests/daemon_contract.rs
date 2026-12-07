@@ -13,7 +13,7 @@ mod support;
 #[path = "support/golden.rs"]
 mod golden;
 
-use langspan::client;
+use langspan::ipc::client;
 use langspan::protocol::{
     MAX_FRAME_BYTES, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, Request, Response,
 };

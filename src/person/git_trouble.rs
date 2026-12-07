@@ -166,7 +166,7 @@ pub fn ask_live(state_dir: &Path, workspace: &str) -> Result<LiveTrouble, crate:
             workspace_id: workspace.into(),
         },
     );
-    match crate::client::call(state_dir, &request)?.outcome {
+    match crate::ipc::client::call(state_dir, &request)?.outcome {
         Outcome::GitTrouble { live } => Ok(live),
         Outcome::Error { code, message } => Err(format!("{code}: {message}").into()),
         _ => Err(

@@ -454,7 +454,7 @@ fn verify(host: Vendor, root: Option<&Path>, state: &Path, changed: bool) {
             connection(host, "Saved", "Unchecked", "Unchecked");
             if matches!(
                 error.downcast_ref(),
-                Some(crate::client::ClientError::Unavailable(_))
+                Some(crate::ipc::client::ClientError::Unavailable(_))
             ) {
                 println!("Connection verification could not reach the coordinator.");
             } else {
