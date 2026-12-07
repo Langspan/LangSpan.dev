@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import shutil
 import signal
 import struct
 import subprocess
@@ -36,6 +37,10 @@ fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
 env = dict(os.environ, TERM="xterm-256color", PATH="/usr/bin:/bin")
 if picker:
     state = Path(sys.argv[4])
+    tmux = shutil.which("tmux")
+    if not tmux:
+        sys.exit("The Live picker fixture requires tmux")
+    (state / "tmux").symlink_to(Path(tmux).resolve())
     marker = state / "probe-pid"
     for host in ("claude", "codex"):
         fake = state / host
