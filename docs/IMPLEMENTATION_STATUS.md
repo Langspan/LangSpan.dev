@@ -1,5 +1,12 @@
 # LangSpan implementation status
 
+## In development on trunk (unreleased)
+
+**Antigravity swarm (#1152), 6 December 2026.** The R8 candidate offers
+`agy` as a member or lead at swarm start. It launches with a fixed first
+prompt and checks the installed version against 1.5.25. Native swarm
+acceptance is pending. Its evidence belongs under `docs/evidence/swarm-antigravity/`.
+
 ## Current summary: version 0.53.0, 29 November 2026 <!-- x-release-please-version -->
 
 The crate in `Cargo.toml` is at 0.53.0, the latest release in <!-- x-release-please-version -->
@@ -27,11 +34,6 @@ Codex-only checkout and identified the swarm and lead from its native
 brief. Earlier mixed-host runs recorded a message, a permission prompt,
 the jump to its pane and a sandboxed commit refusal.
 [Native evidence](evidence/swarm-host-codex/README.md).
-
-**Antigravity swarm (#1152).** The R8 candidate offers `agy` as a member or
-lead at swarm start. It launches with a fixed first prompt and checks the
-installed version against 1.5.25. Native swarm acceptance is pending.
-Its evidence belongs under `docs/evidence/swarm-antigravity/`.
 
 **Claude Code swarm (#1146).** On macOS with tmux 3.8, two Claude Code
 2.1.337 panes joined before their first turns, quoted their briefs and
