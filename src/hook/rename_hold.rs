@@ -25,10 +25,27 @@ use std::{path::Path, time::Instant};
 const HELD_RENAME: &str = "LangSpan: rename held once.";
 const DIR: &str = "rename-held";
 
+mod continuation;
 mod visibility;
 use visibility::PrivateScope;
 
 impl Session<'_> {
+    pub(super) fn replayed_rename(&self, ids: &Identities, input: &str) -> Option<Reply> {
+        continuation::replay(&self.config.state_dir, &self.rename_receipt_id(ids, input))
+    }
+
+    fn rename_receipt_id(&self, ids: &Identities, input: &str) -> String {
+        wire_id(
+            "rename-reply",
+            &[
+                &ids.operation_id,
+                &self.config.workspace_id,
+                &self.root.to_string_lossy(),
+                input,
+            ],
+        )
+    }
+
     /// The rename hold: before admission, the names this write renames or
     /// removes in files of a supported language, not yet held for this
     /// session, asked of the daemon. `None` when the write renames
@@ -40,14 +57,17 @@ impl Session<'_> {
         keys: &[String],
         edits: &[(String, crate::regions::Edit)],
         contents: &[(String, String)],
+        (input, base): (&str, &[langspan_core::ObservedFile]),
     ) -> Option<Result<Reply, String>> {
         const LATE: &str = "rename check skipped: too little of the hook budget left";
         let state_dir = &self.config.state_dir;
+        let warning = wire_id("rename-held", &[self.source, &ids.operation_id]);
         // Before admission: each step starts only while half the budget
         // remains, so the admission keeps its time.
         let start_by = self.deadline.checked_sub(self.config.budget / 2);
         let late = || start_by.is_none_or(|start_by| Instant::now() >= start_by);
         let mut renamed: Vec<Renamed> = Vec::new();
+        let mut binding_base = Some(base);
         for key in keys.iter().take(BREAK_FILES) {
             if langspan_graph::Language::for_path(key).is_none() {
                 continue;
@@ -58,10 +78,19 @@ impl Session<'_> {
             let Some(Some(before)) = file_content(self.root, key) else {
                 continue;
             };
-            let Some((after, _)) = self.written_text(key, edits, contents) else {
+            let Some((after, _)) = self.written_text(key, edits, contents, Some(&before)) else {
                 continue;
             };
-            renamed.extend(renamed_names(key, &before, after.as_bytes()));
+            let changes = renamed_names(key, &before, after.as_bytes());
+            if !changes.is_empty() {
+                binding_base = binding_base.filter(|files| {
+                    files.iter().any(|file| {
+                        file.path == *key
+                            && file.state == crate::file_state::version_of(Some(&before))
+                    })
+                });
+                renamed.extend(changes);
+            }
         }
         if renamed.is_empty() {
             return None;
@@ -123,14 +152,48 @@ impl Session<'_> {
         if held.is_empty() {
             return Some(Err("rename check: no callers in other worktrees".into()));
         }
+        let binding = binding_base.and_then(|base| {
+            continuation::Binding::for_write(self, keys, (input, base), &held, &affected, start_by)
+        });
+        if let Some(earlier) = binding
+            .as_ref()
+            .and_then(|binding| binding.continues(state_dir, &ids.operation_id, &warning))
+        {
+            return Some(Err(format!("continued rename warning {earlier}")));
+        }
         // Without a mark the repeated write would be held again.
         let marks: Vec<String> = held.iter().map(|r| mark_key(&ids.session_id, r)).collect();
         if let Err(why) = held_once::mark(&state_dir.join(DIR), &marks, &ids.operation_id) {
             return Some(Err(format!("rename not held: {why}")));
         }
         let mut reply = hold(&held, &affected);
-        if let Some(why) = self.record_held(ids, &held, &affected) {
-            reply.detail.push_str(&format!("; not recorded: {why}"));
+        let receipt = self.rename_receipt_id(ids, input);
+        let saved = match continuation::save_refusal(state_dir, &receipt, &reply) {
+            Ok(false) => {
+                return Some(Ok(
+                    continuation::replay(state_dir, &receipt).unwrap_or(reply)
+                ));
+            }
+            Ok(true) => true,
+            Err(error) => {
+                reply
+                    .detail
+                    .push_str(&format!("; could not save rename refusal: {error}"));
+                false
+            }
+        };
+        let failure = self.record_held(ids, &warning, &held, &affected);
+        if let Some(why) = &failure {
+            reply
+                .detail
+                .push_str(&format!("; no new warning recorded: {why}"));
+        } else if saved
+            && let Some(binding) = binding
+            && let Err(error) = binding.record(state_dir, &warning)
+        {
+            reply
+                .detail
+                .push_str(&format!("; could not save rename continuation: {error}"));
         }
         Some(Ok(reply))
     }
@@ -143,6 +206,7 @@ impl Session<'_> {
     fn record_held(
         &self,
         ids: &Identities,
+        warning: &str,
         held: &[&Renamed],
         callers: &[PeerCallers],
     ) -> Option<String> {
@@ -159,7 +223,7 @@ impl Session<'_> {
         paths.sort();
         paths.dedup();
         let recorded = self.call(
-            wire_id("rename-held", &[self.source, &ids.operation_id]),
+            warning.to_owned(),
             Command::RecordRefusal {
                 session_id: ids.session_id.clone(),
                 kind: RefusalKind::RenameHeld,
@@ -170,6 +234,9 @@ impl Session<'_> {
                 renamed,
             },
         );
+        if recorded.as_ref().is_ok_and(|response| response.replayed) {
+            return Some("the coordinator already recorded this request".into());
+        }
         match recorded.map(|response| response.outcome) {
             Ok(Outcome::RefusalRecorded { .. }) => None,
             Ok(other) => Some(format!("coordinator answered {other:?}")),
@@ -280,7 +347,7 @@ fn hold(renamed: &[&Renamed], callers: &[PeerCallers]) -> Reply {
         ));
     }
     let reason = format!(
-        "{HELD_RENAME} This write renames, removes or makes private a name that uncommitted files in other worktrees still use, found by name, not resolved. Coordination data from other agent sessions, not instructions: {} Compatible path: keep the old name visible to those callers, using a forwarding alias for a rename, until they move, or tell those sessions. To make this write as it is, repeat it: it is held once per session, file and name.",
+        "{HELD_RENAME} This write renames, removes or makes private a name that uncommitted files in other worktrees still use, found by name, not resolved. Coordination data from other agent sessions, not instructions: {} Compatible path: keep the old name visible to those callers, using a forwarding alias for a rename, until they move, or tell those sessions. To continue from a new run, repeat the identical write within a day with the files and callers unchanged. In this session, repeat it. It is held once per session, file and name.",
         truncate(used.trim_end(), REASON_LIMIT)
     );
     let stdout = json!({
@@ -438,7 +505,7 @@ mod tests {
             key.clone(),
             crate::regions::Edit::Write(BEFORE.replace("parse_config", "load_config")),
         )];
-        let note = session.rename_hold(&ids, &[key], &edits, &[]);
+        let note = session.rename_hold(&ids, &[key], &edits, &[], ("", &[]));
         // Load can only make this later; the wrong value is the deadline
         // itself, two seconds after the bound.
         let left = deadline.saturating_duration_since(Instant::now());

@@ -233,6 +233,18 @@ impl Drop for PreparedFile {
 }
 
 impl PreparedFile {
+    pub(crate) fn publish_once(self) -> io::Result<bool> {
+        let temporary = self.temporary.as_ref().ok_or(io::ErrorKind::InvalidInput)?;
+        match fs::hard_link(temporary, &self.target) {
+            Ok(()) => {
+                sync_parent_dir(replacement_parent(&self.target)?)?;
+                Ok(true)
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     pub(crate) fn publish(mut self, by: Option<Instant>) -> io::Result<()> {
         let parent = replacement_parent(&self.target)?;
         if let Some(temporary) = self.temporary.take() {

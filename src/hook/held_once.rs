@@ -22,10 +22,19 @@ impl Session<'_> {
         keys: &[String],
         (edits, contents): Writes,
         break_check: BreakCheck,
+        (input, base): (&str, Option<&[langspan_core::ObservedFile]>),
     ) -> Result<Reply, Vec<String>> {
         let mut notes = Vec::new();
+        if break_check == BreakCheck::Now
+            && let Some(reply) = self.replayed_rename(ids, input)
+        {
+            return Ok(reply);
+        }
+        let Some(base) = base else {
+            return Err(notes);
+        };
         if break_check == BreakCheck::Now {
-            match self.rename_hold(ids, keys, edits, contents) {
+            match self.rename_hold(ids, keys, edits, contents, (input, base)) {
                 Some(Ok(held)) => return Ok(held),
                 Some(Err(note)) => notes.push(note),
                 None => {}
@@ -65,14 +74,10 @@ pub(super) fn unheld(dir: &Path, key: &str, operation_id: &str) -> bool {
 
 /// Mark each of `keys` as held by `operation_id`.
 pub(super) fn mark(dir: &Path, keys: &[String], operation_id: &str) -> Result<(), String> {
-    use std::io::Write;
     crate::local::private_directory(dir).map_err(|e| e.to_string())?;
     super::wait::prune(dir);
     for key in keys {
-        let mut file =
-            crate::local::private_file(&mark_path(dir, key), true).map_err(|e| e.to_string())?;
-        file.set_len(0)
-            .and_then(|()| file.write_all(operation_id.as_bytes()))
+        crate::local::replace_file(&mark_path(dir, key), operation_id.as_bytes(), false)
             .map_err(|e| e.to_string())?;
     }
     Ok(())

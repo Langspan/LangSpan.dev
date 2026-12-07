@@ -202,3 +202,38 @@ fn repositories_on_one_daemon_each_require_a_warning() {
     let resumed = w.write("other", "resumed", "repeat", FILE, &text);
     assert_eq!(resumed.coverage, "admitted", "{}", resumed.detail);
 }
+
+#[test]
+fn the_continuation_record_names_its_warning_and_expiry_preserves_replay() {
+    with_warning(|w, text, original| {
+        let marks = w.base.join("state/rename-continuations");
+        let resumed = w.write("app", "resumed", "repeat", FILE, text);
+        assert_eq!(resumed.coverage, "admitted", "{}", resumed.detail);
+        w.failed("app", "resumed", "repeat", FILE, text);
+        let ids = langspan::hook::identities_for("claude-code", "resumed", "repeat");
+        let record: Value =
+            serde_json::from_slice(&fs::read(marks.join(ids.operation_id)).unwrap()).unwrap();
+        let first = langspan::hook::identities_for("claude-code", "first", "original");
+        let warning = langspan::hook::wire_id("rename-held", &["claude-code", &first.operation_id]);
+        assert_eq!(record["request_id"], warning);
+        let slots: Vec<_> = fs::read_dir(&marks)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("lsh1-rename-targets-")
+            })
+            .collect();
+        let [slot] = slots.as_slice() else {
+            panic!("expected one target set")
+        };
+        let mut expired = record;
+        expired["recorded_ms"] = json!(0);
+        fs::write(slot.path(), serde_json::to_vec(&expired).unwrap()).unwrap();
+        let fresh = w.write("app", "late", "repeat", FILE, text);
+        assert_eq!(fresh.coverage, "held_rename", "{}", fresh.detail);
+        let replay = w.write("app", "first", "original", FILE, text);
+        assert_eq!(replay.stdout, original.stdout);
+    });
+}

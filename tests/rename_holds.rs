@@ -6,9 +6,9 @@
 //! the real observer and index see it, and the real hook executable's exit
 //! and reply, against a real daemon.
 
-mod support;
 #[path = "rename_holds/continuation.rs"]
 mod continuation;
+mod support;
 use support::git;
 
 use serde_json::{Value, json};

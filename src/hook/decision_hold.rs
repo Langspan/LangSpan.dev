@@ -54,7 +54,7 @@ impl Session<'_> {
                 Some(None) => None,
                 None => continue,
             };
-            if let Some((after, _)) = self.written_text(key, edits, contents) {
+            if let Some((after, _)) = self.written_text(key, edits, contents, None) {
                 written.push((key, before, after));
             }
         }

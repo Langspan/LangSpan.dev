@@ -48,6 +48,15 @@ to admission.*
 | How often | Once per session, file and name. The marks are under `STATE/rename-held/` and are removed after a day. |
 | No callers, or no answer | When there are no such callers, or the index or coordinator cannot answer, the write goes on to admission as usual, with a note in the diagnostic. |
 
+If your agent starts a new session on each run, repeat the identical write in
+the same workspace within 24 hours. LangSpan checks the latest warning for
+those targets against their original contents and the current callers. If
+they match, the hook records the warning's request ID and checks ownership
+and source versions as usual. A changed proposal, target or caller can trigger
+a fresh hold. Replaying the original tool call returns its saved refusal.
+The hook keeps continuation marks under `STATE/rename-continuations/` and
+original replies under `STATE/rename-receipts/`.
+
 In TypeScript, removing `export` from a function pauses the write if an
 uncommitted caller in another worktree still uses it. Deleting the exported
 function also triggers the hold when a private function in a namespace

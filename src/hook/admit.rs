@@ -62,12 +62,11 @@ impl Session<'_> {
             )
         };
         let attached = self.attach(ids);
-        let hold_notes = match &attached {
-            Ok(()) => match self.holds(ids, &keys, (edits, contents), break_check) {
-                Ok(held) => return held,
-                Err(notes) => notes,
-            },
-            Err(_) => Vec::new(),
+        let attached_base = attached.is_ok().then_some(base.as_slice());
+        let proposal = (operation.input_digest.as_str(), attached_base);
+        let hold_notes = match self.holds(ids, &keys, (edits, contents), break_check, proposal) {
+            Ok(held) => return held,
+            Err(notes) => notes,
         };
         // A call a wait refused, delivered again: the same refusal (#244).
         if let Some(kept) = super::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
@@ -465,7 +464,7 @@ impl Session<'_> {
             if langspan_graph::Language::for_path(key).is_none() {
                 continue;
             }
-            let Some((content, lines)) = self.written_text(key, edits, contents) else {
+            let Some((content, lines)) = self.written_text(key, edits, contents, None) else {
                 continue;
             };
             if Instant::now() >= start_by {
@@ -492,6 +491,7 @@ impl Session<'_> {
         key: &str,
         edits: &[(String, crate::regions::Edit)],
         contents: &[(String, String)],
+        original: Option<&[u8]>,
     ) -> Option<(String, Option<std::collections::BTreeSet<u32>>)> {
         match contents.iter().find(|(path, _)| path == key) {
             Some((_, content)) => Some((content.clone(), None)),
@@ -502,8 +502,15 @@ impl Session<'_> {
                     if let crate::regions::Edit::Write(content) = edit {
                         return Some((content.clone(), None));
                     }
-                    let bytes = file_content(self.root, key)??;
-                    let text = std::str::from_utf8(&bytes).ok()?;
+                    let disk;
+                    let bytes = match original {
+                        Some(bytes) => bytes,
+                        None => {
+                            disk = file_content(self.root, key)??;
+                            &disk
+                        }
+                    };
+                    let text = std::str::from_utf8(bytes).ok()?;
                     let (content, lines) = match edit {
                         crate::regions::Edit::Replace(list) => {
                             crate::regions::breaks::replaced(text, list)?
