@@ -52,11 +52,11 @@ Four delegated moves remain. The watcher and installed registry need the checker
 
 ### Frozen destinations
 
-Each row waits for the coordinator's Q1 handoff described below. Where a separate host or policy freeze also applies, its owner must release that caller or fixture for the same move.
+Each remaining row waits for the coordinator's Q1 handoff described below. Where a separate host or policy freeze also applies, its owner must release that caller or fixture for the same move.
 
 | Capability | Destination | Handoff work |
 | --- | --- | --- |
-| Clock | `time::clock` | Move the recovery caller, time callers, dependency node and all six prohibited-import checks together when the policy fixture can follow. |
+| Clock | `time::clock` | Done on 7 December 2026. The recovery caller, time callers, dependency node and all six prohibited-import checks moved together. |
 | Integration and landing | `checks::integrate`, `checks::landing` | Use the Q1 recovery checks and a depth-compatible layout. Keep the gate and promotion authorities distinct. |
 | Remote transport | `git::remote` | Move integration's permanent-failure classifier and peer publication callers together. |
 | Write journal | `ownership::journal` | Move the catch-up reader and ownership callers. Landing follow-up has its own journal. |
@@ -90,7 +90,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `.` | `between_steps.rs` | Hook watcher | Decision · Between-step watcher |
 | `.` | `briefing.rs` | Peer briefing | Settled |
 | `.` | `client.rs` | IPC client | Decision · Client calls |
-| `.` | `clock.rs` | Time | Decision · Clock |
+| `.` | `clock.rs` | Time | Decision · Clock (moved) |
 | `.` | `daemon.rs` | Coordinator daemon | Settled |
 | `.` | `dashboard.rs` | Person-facing web dashboard | Decision · Web dashboard |
 | `.` | `dispatch.rs` | Issue dispatch | Decision · Dispatch |

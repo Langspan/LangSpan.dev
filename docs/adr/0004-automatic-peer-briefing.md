@@ -453,7 +453,7 @@ documented shape
 the new labels as intended is not yet observed on the host.
 
 **Time (added 24 November 2026, backlog item 8).** The daemon's `now_ms` is
-milliseconds since boot on a clock that counts sleep (`src/clock.rs`):
+milliseconds since boot on a clock that counts sleep (`src/time/clock.rs`):
 `CLOCK_BOOTTIME` on Linux, `CLOCK_MONOTONIC` on macOS. It used to be
 `Instant` since the daemon started, and `Instant` uses `CLOCK_MONOTONIC` on
 Linux and `CLOCK_UPTIME_RAW` on macOS, which both stop while the machine is

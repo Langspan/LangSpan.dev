@@ -1,7 +1,7 @@
 //! The spans every figure is counted over: four-hour windows, aligned to UTC,
 //! ending with the one that holds now, and the last and previous 24 hours.
 
-use crate::clock;
+use crate::time::clock;
 
 pub(super) const HOUR_MS: u64 = 3_600_000;
 pub(super) const WINDOW_MS: u64 = 4 * HOUR_MS;

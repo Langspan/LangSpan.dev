@@ -10,8 +10,8 @@
 
 use langspan_core::{Today, TodaySession};
 
-use crate::clock::days_from_civil;
 use crate::time;
+use crate::time::clock::days_from_civil;
 
 /// Lines the text shows at most, its last saying what was left out.
 pub const TEXT_LINES: usize = 40;
@@ -153,7 +153,7 @@ pub fn parse_rfc3339(text: &str) -> Result<u64, String> {
     let offset_minutes = match rest {
         "Z" | "z" => 0,
         _ if rest.len() == 6 && rest.as_bytes()[3] == b':' => {
-            crate::clock::parse_offset(&format!("{}{}", &rest[..3], &rest[4..]))
+            crate::time::clock::parse_offset(&format!("{}{}", &rest[..3], &rest[4..]))
                 .ok_or_else(invalid)?
         }
         _ => return Err(invalid()),
@@ -163,7 +163,7 @@ pub fn parse_rfc3339(text: &str) -> Result<u64, String> {
     Ok(u64::try_from(seconds * 1000 + millis).unwrap_or(0))
 }
 
-pub use crate::clock::{civil_from_days, utc};
+pub use crate::time::clock::{civil_from_days, utc};
 
 /// `HH:MM` at the offset.
 fn clock(ms: u64, offset_minutes: i32) -> String {

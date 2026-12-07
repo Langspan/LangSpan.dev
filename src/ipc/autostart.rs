@@ -342,7 +342,7 @@ fn start(
     if crate::client::accepts(&directory, probe_deadline(deadline)) {
         return Ok(Outcome::Running);
     }
-    let now = crate::clock::now_ms();
+    let now = crate::time::clock::now_ms();
     let mut recorded = String::new();
     (&lock).take(64).read_to_string(&mut recorded)?;
     // A record from before a reboot is larger than the clock now and is

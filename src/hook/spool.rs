@@ -41,7 +41,7 @@ const MAX_RESENDS: usize = 20;
 pub(crate) struct Entry {
     /// The report's request ID, and the entry's file name.
     pub request_id: String,
-    /// When it was kept, on `crate::clock` (sleep-inclusive, since boot).
+    /// When it was kept, on `crate::time::clock` (sleep-inclusive, since boot).
     pub created_ms: u64,
     /// The same moment on the wall clock: a reboot restarts the other one.
     pub created_wall_ms: u64,
@@ -140,7 +140,7 @@ pub(crate) fn clocks() -> (u64, u64) {
     let wall = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    (crate::clock::now_ms(), wall)
+    (crate::time::clock::now_ms(), wall)
 }
 
 /// Too old to send, by either clock, or from before a reboot.

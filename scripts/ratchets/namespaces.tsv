@@ -10,8 +10,8 @@
 # utility
 namespace	text	utility
 namespace	ids	utility
-namespace	clock	utility
 namespace	time	utility
+role	time::clock	feature
 role	time::local_day	feature
 role	time::zone	feature
 namespace	protocol	utility
@@ -20,7 +20,6 @@ role	regions::breaks	module
 namespace	hosts	utility
 allow	regions::breaks	regions
 allow	regions::breaks	text
-allow	time	clock
 allow	regions	ids
 
 # infrastructure

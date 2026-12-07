@@ -958,7 +958,7 @@ class Namespaces(unittest.TestCase):
         namespaces = ratchets.load_namespaces(self.ws.root)
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
-        readers = ["clock", "time/local_day", "time/zone"]
+        readers = ["time/clock", "time/local_day", "time/zone"]
         for reader in readers:
             source = f"src/{reader}.rs"
             self.ws.write(source, "")
@@ -971,7 +971,7 @@ class Namespaces(unittest.TestCase):
             node = reader.replace("/", "::")
             owner = reader.split("/")[0]
             source = f"src/{reader}.rs"
-            self.ws.write("src/person/today.rs", f"use crate::{owner};\n")
+            self.ws.write("src/person/today.rs", f"use crate::{node};\n")
             for target, reason in [
                 ("person::today", "cycle"),
                 ("briefing", "outward (utility -> application)"),

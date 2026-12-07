@@ -822,7 +822,7 @@ fn report(
             &check.name,
             &finished.tree,
             &running.run.to_string(),
-            &crate::clock::now_ms().to_string(),
+            &crate::time::clock::now_ms().to_string(),
         ],
     );
     let mut sessions: Vec<String> = running.sessions.into_keys().collect();

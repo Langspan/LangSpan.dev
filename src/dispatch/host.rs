@@ -733,7 +733,7 @@ fn probe_codex_policy_boundary(setup: &Setup) -> Result<(), Error> {
     let canon_state = fs::canonicalize(&setup.state_dir)?;
     let pid = std::process::id();
     let seq = POLICY_PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let nonce = format!("{pid}-{seq}-{}", crate::clock::now_ms());
+    let nonce = format!("{pid}-{seq}-{}", crate::time::clock::now_ms());
     let probe_file = canon_state.join(format!(".worker-commit-boundary-probe-{pid}-{seq}"));
     let create_target = canon_state.join(format!(".worker-commit-create-probe-{pid}-{seq}"));
     let _cleanup = ProbeCleanup {

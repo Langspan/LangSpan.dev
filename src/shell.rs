@@ -128,7 +128,7 @@ pub struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkout: Option<CheckoutLeft>,
     /// When the command started and finished on the daemon's clock
-    /// (`crate::clock`, time since boot, the same in every process on this
+    /// (`crate::time::clock`, time since boot, the same in every process on this
     /// machine), unlike the wall-clock `started_ms` and `finished_ms`. A
     /// checkout report can preserve this window across delayed delivery. `None`
     /// in a record written before they were kept.

@@ -16,7 +16,6 @@ pub mod text;
 mod ids;
 
 // time
-mod clock;
 mod time;
 
 // protocol

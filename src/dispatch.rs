@@ -913,7 +913,7 @@ fn start(
     }
     let dir = setup.state_dir.join(DIR);
     local::private_directory(&dir)?;
-    let at_ms = crate::clock::now_ms();
+    let at_ms = crate::time::clock::now_ms();
     let name = format!("{}-{}-{at_ms}", pick.issue, pick.attempt);
     let prompt_path = dir.join(format!("{name}.prompt"));
     let log_path = dir.join(format!("{name}.log"));

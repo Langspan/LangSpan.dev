@@ -22,7 +22,7 @@ failed to compile with 80 errors, from five causes:
    one.
 3. Files and directories are created with mode 0600 and 0700, and existing
    ones are refused unless they are owner-only.
-4. The monotonic clock (`langspan::clock`) uses `clock_gettime` through
+4. The monotonic clock (`langspan::time::clock`) uses `clock_gettime` through
    `rustix`, which promises to keep counting while the machine sleeps. Other
    platforms are a compile error.
 5. The process probe reads `/proc` on Linux and a process listing on macOS.

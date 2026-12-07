@@ -564,7 +564,7 @@ fn process_wire_frame(
     if ended.load(Ordering::Acquire) {
         return PublishResponse::refused("worker-commit job has ended");
     }
-    if crate::clock::now_ms() >= job.expires_at_ms {
+    if crate::time::clock::now_ms() >= job.expires_at_ms {
         return PublishResponse::refused("worker-commit job has expired");
     }
 
@@ -574,7 +574,7 @@ fn process_wire_frame(
         if ended_flag.load(Ordering::Acquire) {
             return Err("worker-commit job has ended".into());
         }
-        if crate::clock::now_ms() >= expires_at {
+        if crate::time::clock::now_ms() >= expires_at {
             return Err("worker-commit job has expired".into());
         }
         Ok(())
