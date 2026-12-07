@@ -636,7 +636,7 @@ AGENTS.md,56,State assumptions; ask when uncertain,judgment,,keep,manual
 AGENTS.md,58,Least code; no speculative options,judgment,,keep,manual
 AGENTS.md,60,Trace every changed line; extraction is moves,judgment,,keep,manual
 AGENTS.md,62,Define success; check per step,judgment,,keep,manual
-AGENTS.md,64,No session links in public text,enforceable,"scripts/content-check.py (tree only); commit messages: enforce agent, test/agent-rules-as-checks (pending); PR/issue/comment text NOT enforced (content-check allows session links in PR text)",shorten,manual
+AGENTS.md,64,No session links in public text,enforceable,"scripts/content-check.py on test/agent-rules-as-checks: tree, landed commits, PR title+body (tests/content_check.rs::pull_request_text_may_credit_an_agent_but_not_link_its_session); NOT issue bodies, comments, review text",shorten,manual
 CLAUDE.md,7,"Settings deny force push, --no-verify, secret reads; never rephrase around a deny; ask owner (kept)",restates,.claude/settings.json permissions.deny,shorten,manual
 CLAUDE.md,8,Use subagents for broad research; read multi-agent-scaling first,judgment,,keep,manual
 CLAUDE.md,9,Skills reach Claude via .claude/skills links; invoke routed skill before planning (routing kept),restates,scripts/knowledge-check.py (Claude Code's link to each skill resolves),shorten,manual
