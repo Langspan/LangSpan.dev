@@ -749,7 +749,9 @@ pub(crate) fn swarms(snapshot: &langspan_core::Dashboard, id: Option<&str>) -> V
                 state: m.state,
                 pane_id: m.pane.as_ref().map(|p| p.pane_id.clone()),
                 wait: m.waiting.map(|w| w.kind),
-                inferred: m.waiting.is_some_and(|w| w.wait_source == "inferred"),
+                inferred: m
+                    .waiting
+                    .is_some_and(|w| w.wait_source == langspan_core::WaitSource::Inferred),
                 activity: (m.reservation.host == langspan_core::ANTIGRAVITY_HOST).then(|| {
                     agent(&m.reservation.session_id)
                         .and_then(|a| a.active_age_ms)
