@@ -1,7 +1,8 @@
 use crate::swarm::{Swarm, SwarmExitReason, SwarmMember, SwarmMemberState, invalid};
 use crate::{ANTIGRAVITY_HOST, CoreError, ErrorCode, Event, SessionId, State, error};
+use std::borrow::Borrow;
 
-fn agy_reservation<M: std::borrow::Borrow<SwarmMember>>(
+fn agy_reservation<M: Borrow<SwarmMember>>(
     members: impl IntoIterator<Item = M>,
     name: &str,
     pane: &str,
