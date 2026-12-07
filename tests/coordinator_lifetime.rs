@@ -75,7 +75,7 @@ fn spawn_with(root: &Path, idle_ms: Option<u64>, env: &[(&str, &str)]) -> Owned 
         .env("LANGSPAN_AUTOSTART", "off")
         .env_remove(IDLE)
         .args(["daemon", "--state-dir"])
-        .arg(&state_dir)
+        .arg(support::socket_fits(&state_dir))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log)

@@ -132,7 +132,7 @@ impl Daemon {
         command
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         if let Some(files) = files_per_pass {

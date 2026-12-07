@@ -143,7 +143,7 @@ impl Fixture {
         let child = Command::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(self.state_dir())
+            .arg(support::socket_fits(self.state_dir()))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

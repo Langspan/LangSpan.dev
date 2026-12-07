@@ -10,10 +10,7 @@ use std::{
     fs,
     path::PathBuf,
     process::{Command, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Harness {
     base: PathBuf,
@@ -25,12 +22,7 @@ struct Harness {
 
 impl Harness {
     fn new(name: &str) -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-d899-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&base);
+        let base = support::scratch_dir(&format!("ls-d899-{name}"));
         let home = base.join("home");
         let state = base.join("state");
         let repo = base.join("repo");
@@ -49,7 +41,7 @@ impl Harness {
         support::in_home(&mut daemon_cmd, &home)
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());

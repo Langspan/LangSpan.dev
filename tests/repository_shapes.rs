@@ -52,7 +52,7 @@ impl World {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(world.state_dir())
+                .arg(support::socket_fits(world.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

@@ -43,7 +43,7 @@ fn start(state: &Path) -> Child {
     std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["daemon", "--state-dir"])
-        .arg(state)
+        .arg(support::socket_fits(state))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()

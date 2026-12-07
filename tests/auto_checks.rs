@@ -87,7 +87,7 @@ impl Fixture {
             .env_remove("LANGSPAN_TEST_IDLE_EXIT_MS")
             .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         daemon.env_remove("LANGSPAN_TEST_AUTO_CHECK_CLOCK");

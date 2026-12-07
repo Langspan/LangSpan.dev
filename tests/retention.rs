@@ -891,7 +891,7 @@ mod daemon {
             let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
             command
                 .args(["daemon", "--state-dir"])
-                .arg(self.state())
+                .arg(support::socket_fits(self.state()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
             for (key, value) in environment {
@@ -1048,7 +1048,7 @@ mod daemon {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let output = command
             .args(["daemon", "--state-dir"])
-            .arg(daemon.state())
+            .arg(support::socket_fits(daemon.state()))
             .output()
             .unwrap();
         assert!(!output.status.success(), "a 6-day window was accepted");

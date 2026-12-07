@@ -338,7 +338,7 @@ fn the_coordinator_chains_waiting_events_in_the_background_and_logs_progress() {
         std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(world.state_dir())
+            .arg(support::socket_fits(world.state_dir()))
             .stdout(std::process::Stdio::null())
             .stderr(fs::File::create(&log).unwrap()),
     );

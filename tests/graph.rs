@@ -106,7 +106,7 @@ impl World {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
                 .args(["daemon", "--state-dir"])
-                .arg(self.base.join("state"))
+                .arg(support::socket_fits(self.base.join("state")))
                 .envs(self.daemon_env.iter().map(|(key, value)| (key, value)))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -3550,7 +3550,7 @@ impl Second {
         daemon
             .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         if let Some(files) = files_per_pass {

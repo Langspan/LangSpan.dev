@@ -250,7 +250,7 @@ fn daemon(state: &Path) -> Daemon {
     state_dir(state);
     let child = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["daemon", "--state-dir"])
-        .arg(state)
+        .arg(support::socket_fits(state))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

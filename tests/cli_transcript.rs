@@ -53,7 +53,7 @@ impl Transcript {
             .env("TZ", "UTC")
             .arg("daemon")
             .arg("--state-dir")
-            .arg(base.join("state"))
+            .arg(support::socket_fits(base.join("state")))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let daemon = support::Owned::spawn(&mut daemon);

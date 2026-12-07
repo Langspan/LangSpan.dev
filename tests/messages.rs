@@ -66,7 +66,7 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

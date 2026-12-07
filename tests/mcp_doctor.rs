@@ -100,7 +100,7 @@ async fn start_daemon(home: &Home) -> Daemon {
     let child = command
         .arg("daemon")
         .arg("--state-dir")
-        .arg(home.state())
+        .arg(support::socket_fits(home.state()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())

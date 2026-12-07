@@ -64,7 +64,7 @@ impl Fixture {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

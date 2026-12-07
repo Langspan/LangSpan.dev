@@ -42,7 +42,7 @@ impl Coordinator {
             Command::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(base.join("state"))
+                .arg(support::socket_fits(base.join("state")))
                 .stdout(Stdio::null())
                 .stderr(fs::File::create(base.join("daemon.log")).unwrap()),
         );

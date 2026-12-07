@@ -129,7 +129,7 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("daemon")
         .arg("--state-dir")
-        .arg(base.state())
+        .arg(support::socket_fits(base.state()))
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let _daemon = support::Owned::spawn(&mut daemon);

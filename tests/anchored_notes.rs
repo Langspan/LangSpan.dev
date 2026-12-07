@@ -57,7 +57,7 @@ impl World {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
                 .args(["daemon", "--state-dir"])
-                .arg(&state)
+                .arg(support::socket_fits(&state))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

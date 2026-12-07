@@ -110,7 +110,7 @@ impl Fixture {
         support::in_home(&mut daemon, &self.home())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(self.state())
+            .arg(support::socket_fits(self.state()))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut daemon = support::Owned::spawn(&mut daemon);

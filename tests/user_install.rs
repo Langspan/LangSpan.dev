@@ -137,7 +137,7 @@ impl Home {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -1670,7 +1670,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     daemon.env("LANGSPAN_AUTOSTART", "off");
     support::in_home(&mut daemon, &home.home())
         .args(["daemon", "--state-dir"])
-        .arg(home.state_dir())
+        .arg(support::socket_fits(home.state_dir()))
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     home.daemon = Some(daemon.spawn().unwrap());
@@ -1803,7 +1803,7 @@ impl Home {
         daemon.env("LANGSPAN_AUTOSTART", "off");
         support::in_home(&mut daemon, &self.home())
             .args(["daemon", "--state-dir"])
-            .arg(self.state_dir())
+            .arg(support::socket_fits(self.state_dir()))
             .stdout(Stdio::null())
             .stderr(log);
         self.daemon = Some(daemon.spawn().unwrap());

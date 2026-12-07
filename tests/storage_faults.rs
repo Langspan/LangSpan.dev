@@ -307,7 +307,7 @@ fn a_state_directory_made_read_only_while_running_answers_the_hook_and_reopens_i
     world.kill();
     let started = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["daemon", "--state-dir"])
-        .arg(world.state())
+        .arg(support::socket_fits(world.state()))
         .env("LANGSPAN_AUTOSTART", "off")
         .output()
         .unwrap();

@@ -426,7 +426,7 @@ async fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_
     let _daemon = Daemon(
         Command::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -564,7 +564,7 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
     let _daemon = Daemon(
         Command::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

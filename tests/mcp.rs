@@ -62,7 +62,7 @@ impl Daemon {
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("daemon")
             .arg("--state-dir")
-            .arg(state_dir)
+            .arg(support::socket_fits(state_dir))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())

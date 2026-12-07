@@ -80,7 +80,7 @@ impl Wake {
                 .env("WAKE_TEST_ROOT", &root)
                 .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
                 .args(["daemon", "--state-dir"])
-                .arg(&state)
+                .arg(support::socket_fits(&state))
                 .stdout(Stdio::null())
                 .stderr(fs::File::create(base.join("daemon.log")).unwrap()),
         );

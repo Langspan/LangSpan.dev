@@ -68,7 +68,7 @@ impl Fixture {
         let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
+            .arg(support::socket_fits(base.join("state")))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -385,7 +385,7 @@ fn claude(session: &str) -> String {
 
 #[test]
 fn a_fixture_leaves_a_previous_process_directory_intact() {
-    let tmp = fs::canonicalize(std::env::temp_dir()).unwrap();
+    let tmp = fs::canonicalize("/tmp").unwrap();
     let leftover = tmp.join(format!("ls-turn-{}-0", std::process::id()));
     let created = match fs::create_dir(&leftover) {
         Ok(()) => true,

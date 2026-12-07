@@ -119,7 +119,7 @@ fn an_untaken_owner_message_wakes_real_claude_code_headless_and_its_answer_comes
             .env_remove("CLAUDE_CODE_ENTRYPOINT")
             .env_remove("CLAUDECODE")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(fs::File::create(&log).unwrap()),
     );

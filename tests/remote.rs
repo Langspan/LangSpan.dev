@@ -45,7 +45,7 @@ impl Developer {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(&self.state)
+                .arg(support::socket_fits(&self.state))
                 .stdout(Stdio::null())
                 .stderr(
                     fs::OpenOptions::new()

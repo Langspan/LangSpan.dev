@@ -71,7 +71,7 @@ impl Fixture {
         self.child = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .args(["daemon", "--state-dir"])
-                .arg(self.state())
+                .arg(support::socket_fits(self.state()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

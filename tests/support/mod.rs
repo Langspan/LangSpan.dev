@@ -133,8 +133,14 @@ pub fn private_dir(path: &std::path::Path) {
 
 #[allow(dead_code)]
 pub fn scratch_dir(prefix: &str) -> std::path::PathBuf {
-    scratch_dir_in(&std::env::temp_dir(), prefix)
+    #[cfg(unix)]
+    let parent = std::path::PathBuf::from("/tmp");
+    #[cfg(not(unix))]
+    let parent = std::env::temp_dir();
+    scratch_dir_in(&parent, prefix)
 }
+
+static SHORT_ROOTS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 #[allow(dead_code)]
 pub fn scratch_dir_in(parent: &std::path::Path, prefix: &str) -> std::path::PathBuf {
@@ -153,7 +159,12 @@ pub fn scratch_dir_in(parent: &std::path::Path, prefix: &str) -> std::path::Path
         #[cfg(windows)]
         let created = langspan_windows::create_private_directory(&path);
         match created {
-            Ok(()) => return path,
+            Ok(()) => {
+                if std::fs::canonicalize("/tmp").ok().as_ref() == Some(&parent) {
+                    SHORT_ROOTS.lock().unwrap().push(path.clone());
+                }
+                return path;
+            }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => panic!("create {}: {error}", path.display()),
         }
@@ -386,6 +397,7 @@ pub const DAEMON_START_HANG: std::time::Duration = std::time::Duration::from_sec
 #[allow(dead_code)]
 #[track_caller]
 pub fn daemon_ready(state_dir: &std::path::Path) {
+    socket_fits(state_dir);
     let status = langspan::protocol::Request::new("read", langspan_core::Command::Status);
     wait_for(
         &format!("the coordinator at {} to answer", state_dir.display()),
@@ -454,6 +466,7 @@ pub fn try_git(root: &std::path::Path, args: &[&str]) -> (bool, String) {
 #[allow(dead_code)]
 #[track_caller]
 pub fn coordinator(state_dir: &std::path::Path) -> Owned {
+    socket_fits(state_dir);
     let stderr = std::fs::File::create(daemon_stderr(state_dir)).unwrap();
     let mut daemon = Owned::spawn(
         std::process::Command::new(langspan_executable())
@@ -464,7 +477,58 @@ pub fn coordinator(state_dir: &std::path::Path) -> Owned {
             .stderr(stderr),
     );
     daemon_started(state_dir, &mut daemon);
+    let _ = std::fs::remove_file(daemon_stderr(state_dir));
     daemon
+}
+
+pub const SOCKET_PATH_MAX: usize = 100;
+pub const MACOS_TEMP_ROOT: usize = 56;
+
+#[allow(dead_code)]
+#[track_caller]
+pub fn socket_fits<P: AsRef<std::path::Path>>(state_dir: P) -> P {
+    #[cfg(unix)]
+    {
+        let length = socket_length_on_macos(state_dir.as_ref());
+        assert!(
+            length <= SOCKET_PATH_MAX,
+            "{}/daemon.sock would be {length} bytes on macOS (temporary directory {MACOS_TEMP_ROOT} bytes, /tmp 12), over the {SOCKET_PATH_MAX} the coordinator accepts, which is stricter than macOS's 104-byte sun_path.\nUse support::scratch_dir with a short prefix, or shorten the name.",
+            state_dir.as_ref().display()
+        );
+    }
+    state_dir
+}
+
+#[cfg(unix)]
+#[allow(dead_code)]
+pub fn socket_length_on_macos(state_dir: &std::path::Path) -> usize {
+    let mut existing = std::path::absolute(state_dir).unwrap();
+    let mut rest = Vec::new();
+    let resolved = loop {
+        if let Ok(resolved) = std::fs::canonicalize(&existing) {
+            break resolved;
+        }
+        match existing.file_name() {
+            Some(name) => rest.push(name.to_owned()),
+            None => break existing,
+        }
+        existing.pop();
+    };
+    let socket = rest
+        .iter()
+        .rev()
+        .fold(resolved, |path, name| path.join(name))
+        .join("daemon.sock");
+    let short = SHORT_ROOTS.lock().unwrap().clone();
+    if let Some(dir) = short.iter().find(|dir| socket.starts_with(dir)) {
+        let below = socket.strip_prefix(dir.parent().unwrap()).unwrap();
+        return "/private/tmp".len() + 1 + below.as_os_str().len();
+    }
+    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    if let Ok(below) = socket.strip_prefix(&temp) {
+        return temp.as_os_str().len().max(MACOS_TEMP_ROOT) + 1 + below.as_os_str().len();
+    }
+    socket.as_os_str().len()
 }
 
 fn daemon_stderr(state_dir: &std::path::Path) -> std::path::PathBuf {
@@ -482,6 +546,7 @@ fn daemon_stderr(state_dir: &std::path::Path) -> std::path::PathBuf {
 #[allow(dead_code)]
 #[track_caller]
 pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
+    socket_fits(state_dir);
     let status = langspan::protocol::Request::new("read", langspan_core::Command::Status);
     wait_for(
         &format!("the coordinator at {} to answer", state_dir.display()),

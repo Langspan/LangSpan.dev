@@ -98,7 +98,7 @@ impl Fixture {
             .env("LANGSPAN_AUTOSTART", "off")
             .env_remove("LANGSPAN_TEST_NOTIFY_DEADLINE_MS")
             .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
+            .arg(support::socket_fits(base.join("state")))
             .env("PATH", Self::path_with(&base.join("bin")))
             .stdout(Stdio::null())
             .stderr(log);
