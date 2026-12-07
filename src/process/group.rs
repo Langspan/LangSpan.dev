@@ -206,6 +206,8 @@ mod tests {
 use langspan_core::ProcessIdentity;
 #[cfg(unix)]
 use rustix::process::{Pid, Signal};
+#[cfg(unix)]
+use std::time::Instant;
 
 #[cfg(any(target_os = "linux", test))]
 fn parse_proc_group(stat: &str) -> Option<(i32, i32, i32)> {
@@ -286,8 +288,71 @@ impl RecordedGroup {
         rustix::process::getpgid(Some(self.0)) == Ok(self.0)
     }
 
-    pub(crate) fn exists(self) -> io::Result<bool> {
+    fn exists(self) -> io::Result<bool> {
         self.signal_result(rustix::process::test_kill_process_group(self.0))
+    }
+
+    pub(crate) fn has_live_members(self, _deadline: Instant) -> io::Result<bool> {
+        let exists = self.exists()?;
+        #[cfg(target_os = "linux")]
+        if exists {
+            return if self.only_zombies(_deadline) {
+                Ok(false)
+            } else {
+                self.exists()
+            };
+        }
+        Ok(exists)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn only_zombies(self, deadline: Instant) -> bool {
+        use super::bounded;
+
+        let Ok(mounts) = std::fs::read_to_string("/proc/self/mounts") else {
+            return false;
+        };
+        let mut proc_mounts = mounts.lines().filter_map(|line| {
+            let mut fields = line.split_ascii_whitespace().skip(1);
+            (fields.next() == Some("/proc")).then(|| (fields.next(), fields.next()))
+        });
+        let (Some((Some("proc"), Some(options))), None) = (proc_mounts.next(), proc_mounts.next())
+        else {
+            return false;
+        };
+        if options.split(',').any(|opt| opt.starts_with("hidepid=")) {
+            return false;
+        }
+        let Ok(bounded::BoundedOutput::Exited { status, stdout, .. }) = bounded::run_program(
+            "/bin/ps",
+            &["-eL", "-o", "pgid=,state="],
+            bounded::Environment {
+                clear: true,
+                set: &[],
+            },
+            deadline,
+            bounded::Capture::Complete(1024 * 1024),
+            bounded::Capture::Prefix(0),
+        ) else {
+            return false;
+        };
+        let Ok(listing) = std::str::from_utf8(&stdout) else {
+            return false;
+        };
+        let mut found = false;
+        for row in listing.lines() {
+            let mut fields = row.split_ascii_whitespace();
+            let Some(group) = fields.next().and_then(|p| p.parse::<u32>().ok()) else {
+                return false;
+            };
+            if group == self.0.as_raw_pid().cast_unsigned() {
+                if fields.next() != Some("Z") {
+                    return false;
+                }
+                found = true;
+            }
+        }
+        status.success() && found
     }
 
     fn signal_result(self, result: rustix::io::Result<()>) -> io::Result<bool> {
@@ -440,4 +505,43 @@ fn stopping_an_unreaped_group_succeeds() {
     assert!(!existed.unwrap());
     group.kill().unwrap();
     assert!(!group.exists().unwrap());
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn a_group_finishes_when_its_last_process_exits_before_reaping() {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+    use std::os::unix::process::CommandExt;
+
+    let mut child = Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let group = RecordedGroup::from_pid(child.id()).unwrap();
+    let mut sibling = Command::new("sleep")
+        .arg("60")
+        .process_group(child.id().try_into().unwrap())
+        .spawn()
+        .unwrap();
+    let finished = || {
+        !group
+            .has_live_members(Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap()
+    };
+    let leader_running = !finished();
+    child.kill().unwrap();
+    waitid(
+        WaitId::Pid(Pid::from_child(&child)),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    )
+    .unwrap();
+    let still_running = !finished();
+    sibling.kill().unwrap();
+    sibling.wait().unwrap();
+    let finished = finished();
+    child.wait().unwrap();
+    assert!(leader_running);
+    assert!(still_running, "another process in the group is running");
+    assert!(finished, "the group contains only an unreaped process");
 }
