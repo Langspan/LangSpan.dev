@@ -43,7 +43,12 @@ fn mode(text: &str) -> Option<&str> {
             loop {
                 let (name, tail) = key(rest)?;
                 table.push(name);
-                if table.len() > 16 {
+                if table.len() > 16
+                    || matches!(
+                        table.as_slice(),
+                        ["profile" | "sandbox_mode"] | ["profiles", _, "sandbox_mode"]
+                    )
+                {
                     return None;
                 }
                 if let Some(next) = space(tail).strip_prefix('.') {
@@ -68,21 +73,7 @@ fn mode(text: &str) -> Option<&str> {
         } else {
             let (name, tail) = key(line)?;
             let value = space(space(tail).strip_prefix('=')?);
-            let scalar = if value.starts_with('"') {
-                let (s, tail) = quoted(value)?;
-                finished(tail).then_some(s)?
-            } else {
-                let token = value.split('#').next()?.trim_end_matches([' ', '\t']);
-                if !matches!(token, "true" | "false")
-                    && token.parse::<serde_json::Number>().is_err()
-                {
-                    return None;
-                }
-                if matches!(name, "profile" | "sandbox_mode") {
-                    return None;
-                }
-                token
-            };
+            let scalar = setting(name, value)?;
             let mut path = table.clone();
             path.push(name);
             if entries.insert(path, Entry::Scalar(scalar)).is_some() {
