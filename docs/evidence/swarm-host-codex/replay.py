@@ -94,6 +94,9 @@ class Wait(unittest.TestCase):
         claude = base / "bin/claude"
         claude.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.337 (Claude Code)'\n")
         claude.chmod(0o700)
+        agy = base / "bin/agy"
+        agy.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 'agy 1.5.25'\n")
+        agy.chmod(0o700)
         env = dict(PATH=str(fake.parent) + ":" + os.environ["PATH"], HOME=str(base / "home"),
                    TERM="xterm-256color", TMUX_TMPDIR=str(base / "tmux"),
                    LANGSPAN_STATE_DIR=str(base / "state"), LANGSPAN_AUTOSTART="off")
@@ -149,6 +152,8 @@ class Wait(unittest.TestCase):
         self.tmux("send-keys", "-t", pane, "n")
         self.assertTrue(until(lambda: "Lead: Codex" in screen()), screen())
         self.assertTrue(until(lambda: "not verified with Codex 9.9.9" in screen()), screen())
+        self.tmux("send-keys", "-t", pane, "Space")
+        self.assertTrue(until(lambda: "Lead: Antigravity" in screen()), screen())
         self.tmux("send-keys", "-t", pane, "Space")
         self.assertTrue(until(lambda: "Lead: Claude Code" in screen()), screen())
         self.assertNotIn("not verified", screen())
