@@ -91,14 +91,22 @@ Codex and `cursor-agent` get the fixed first prompt only once a retained join-ti
 
 | Host | Permission | Question | Idle | Cleared |
 | --- | --- | --- | --- | --- |
-| Claude Code | `PermissionRequest` (slice 2) | `AskUserQuestion` | `Stop` | `UserPromptSubmit`, `PostToolBatch` |
-| Codex | to capture: whether 0.172.0 has a permission hook event; otherwise inferred | none known | `Stop` (installed: `install.rs` lifecycle events `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`) | `UserPromptSubmit`, `PostToolUse` |
+| Claude Code | [`PermissionRequest` (2.1.336)](../../fixtures/claude-code-2.1.336-swarm/permission-request-bash.json) | `AskUserQuestion` | `Stop` | `UserPromptSubmit`, `PostToolBatch` |
+| Codex | [`PermissionRequest` (0.174.0)](../evidence/swarm-host-codex/wait.json) | none known | `Stop` (installed: `install.rs` lifecycle events `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`) | `UserPromptSubmit`, `PostToolUse` |
 | `cursor-agent` | use the captured permission hook, or infer if a permission prompt produces no hook | none known | `stop`, once a capture shows it fires (today it is not installed: "Cursor's end-of-reply events are not registered until they are checked on a real host") | `beforeSubmitPrompt`, `postToolUse` |
-| `agy` | use the captured permission hook, or infer if a permission prompt produces no hook | none known | none: `Stop` requires a decision and is not installed (ADR 0035) | `PreInvocation`, `PostToolUse` |
+| `agy` | infer; [1.5.25 emitted no permission hook](../evidence/swarm-host-agy/README.md#permission-idle-and-exit-6-december-2026) | none known | `Stop` on Auto completion, no idle hook after denial; LangSpan does not install `Stop` (ADR 0035) | `PreInvocation`, [`PreToolUse` (admission)](../../src/hook/antigravity.rs#L200), `PostToolUse` |
 
-**Inferred permission.** Land R5 with the first of R7 (Cursor) or R8 (`agy`) whose permission-prompt capture shows no permission hook. Both offered hosts report permission requests through hooks, as shown by the [Claude Code 2.1.336 permission request](../../fixtures/claude-code-2.1.336-swarm/permission-request-bash.json) and the Codex 0.174.0 evidence cited in R6. The [`agy` 1.5.25 permission-prompt capture](../evidence/swarm-host-agy/README.md#permission-idle-and-exit-6-december-2026) showed no permission hook. A denied call leaves its `PreToolUse` open with no `PostToolUse` or `Stop`. The watcher clears the inferred wait on the next `PreInvocation`, `PreToolUse` or pane output.
+**Inferred permission.** Land R5 with the first of R7 (Cursor) or R8 (`agy`) whose permission-prompt capture shows no permission hook. The watcher tracks each eligible call in three states.
 
-The pane watcher starts the 5 s clock when it first sees an open, admitted `PreToolUse` (or `preToolUse`). The admission lease needs no schema change. If the call still has no matching post-tool event after 5 s, the watcher checks for at least 3 s of silence using `#{pane_last_output_time}` from `list-panes` (tmux 3.8, `tmux.1`, FORMATS). A long-running, quiet command can satisfy both conditions, so the lane says "may be asking you". The view marks the wait as inferred and the jump key reaches the pane.
+- **Open.** Start the call clock when the watcher first sees an admitted `PreToolUse` (or `preToolUse`) with no matching post-tool event. Enter inferred wait when the call is at least 5 s old and the pane has been silent for at least 3 s, measured by `#{pane_last_output_time}` from `list-panes` (tmux 3.8).
+- **Inferred wait.** The lane shows "may be asking you", marks the wait as inferred and lets the owner jump to the pane. A quiet command can also meet both thresholds. Pane output hides the label and returns the call to open. Each write restarts only the silence clock.
+- **Retired.** From either state, retire the call on its matching post-tool event or on agy's next `PreInvocation` or `PreToolUse`. A retired call never shows the label again. A newly admitted call starts its own clock. The admission lease needs no schema change.
+
+For agy, the lane behaves as follows.
+
+- **Denial before 5 s.** If agy takes its next step before both thresholds hold, the call retires without showing the label. If agy sits idle after printing "Interrupted", the call stays open. Once it is at least 5 s old and the pane has been silent for 3 s, the lane shows a stale "may be asking you" until agy's next step, assuming continued silence.
+- **Denial after 5 s.** A prompt silent for 3 s already shows the label. Denial output hides it. Silence can bring it back after 3 s if the call is still open. Agy's next step retires the denied call.
+- **Pending prompt with redraws.** Each redraw hides the label while output flows. After 3 s of silence the label returns for the same call, provided it is at least 5 s old. This repeats until the matching post-tool event or agy's next step.
 
 The watcher sends `ObserveSessionWaiting` with the optional field `wait_source = inferred`. The client checks `fits_with` first. The command still requires only `swarms`, even when it carries the field. The client sends `wait_source` only to a daemon granting `swarm_wait_source`. Following R2a, `for_capabilities` strips the field otherwise. A pre-R5 daemon can grant `swarm_observations` and still reject the unknown command field.
 
@@ -191,7 +199,12 @@ Waves:
 - Preflight refusals: hooks missing, Codex hooks untrusted (a fixture of the trust record), `features.hooks` off, Cursor signed out (a fake `cursor-agent status`).
 - The pane's working directory equals the resolved workspace root.
 
-**R5, inferred waits:** with the fake host holding a `PreToolUse` open and printing nothing, the lane shows "may be asking you" after 5 s. Printing a line or sending a matching post-tool event clears the wait. To simulate an `agy` denial, leave the `PreToolUse` open and send a new `PreInvocation`. Check that it clears the inferred wait. Repeat with a new `PreToolUse`.
+**R5, inferred waits.** Use a fake host and a fake pane clock. Admit a call at 0 s. For each agy next-step check, run once with `PreInvocation` and once with a new `PreToolUse`.
+
+- **Early denial.** Print "Interrupted" at 4 s without a post event. Send the next step immediately and check that the lane still has no label after 3 s of silence. Repeat without the next step. Check that the label is absent at 6 s and appears at 7 s despite the denial. Send the next step and check again after 3 s of silence that the label is gone.
+- **Late denial.** Leave the prompt silent. Check that the label is absent at 4 s and visible at 5 s. Print the denial at 6 s and check that the label hides immediately. Send the next step and advance 3 s. The denied call stays retired.
+- **Pending prompt.** Leave the prompt silent until the label appears at 5 s. Redraw at 6 s and 8 s. Check that the label hides at 6 s, stays hidden through 10 s and returns at 11 s. Send the matching post-tool event and check that the label stays gone after another 3 s of silence.
+- **Hosts with permission hooks.** For Claude Code and Codex separately, hold an admitted `PreToolUse` open with a silent pane for 9 s. Check that the lane never shows "may be asking you". Send `PermissionRequest` and check that the lane reports a hook-sourced permission wait.
 
 Run the protocol downgrade test with each older grant set: `swarms` alone, and `swarms` plus `swarm_observations`. Neither grants `swarm_wait_source`. In both cases, assert that `fits_with` returns true for `ObserveSessionWaiting` carrying `wait_source = inferred`. Then apply `for_capabilities` and compare the serialized command with the released wire shape, which contains only `session_id` and `waiting` alongside the command tag.
 
