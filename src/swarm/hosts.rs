@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn offered_hosts_require_evidence_to_join_at_first_prompt() {
         let agy = HOSTS.iter().find(|host| host.binary == "agy").expect(
-            "docs/evidence/swarm-host-agy/verdict.txt records the first hook after prompt entry",
+            "docs/evidence/swarm-host-agy/ records first-prompt timing with the prompt typed into the TUI. The -i flag comes from the plan.",
         );
         assert_eq!(agy.id, langspan_core::ANTIGRAVITY_HOST);
         assert_eq!(pane_argv(agy), ["program", "-i", FIRST_PROMPT]);

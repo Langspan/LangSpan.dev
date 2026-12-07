@@ -82,6 +82,10 @@ impl Vendor {
         langspan_core::SWARM_HOSTS.contains(&self.name())
     }
 
+    pub(crate) fn joins_swarm_on_start(self) -> bool {
+        self.supports_swarm() || self == Self::Antigravity
+    }
+
     /// Whether the host is no longer supported: only removal works for it.
     pub fn removed(self) -> bool {
         self == Self::Gemini

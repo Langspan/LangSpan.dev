@@ -533,7 +533,6 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
             ..
         } => {
             rebind::transfer(swarm, state, member, pane_id, from, to)?;
-            swarm.member(member)?.joined = None;
         }
         Event::SwarmPaneClosed { member, .. } => {
             if swarm.member(member)?.state != SwarmMemberState::Exited {
@@ -716,13 +715,14 @@ pub(crate) fn decide_swarm(
             session_id,
             member,
             pane_id,
-            ..
+            join_event,
         } => rebind::attach(
             state,
             swarm_id,
             session_id,
             member.as_deref(),
             pane_id.as_deref(),
+            join_event.as_deref(),
         )?,
         Command::ObserveSwarm { swarm_id, step } => match step {
             SwarmStep::PaneClosed { member }
@@ -920,7 +920,10 @@ impl SwarmMember {
             || at.generation != generation
             || !matches!(
                 (self.reservation.host.as_str(), host_event),
-                (CLAUDE_CODE_HOST | CODEX_HOST, "SessionStart")
+                (
+                    CLAUDE_CODE_HOST | CODEX_HOST | ANTIGRAVITY_HOST,
+                    "SessionStart"
+                )
             )
         {
             return Err(invalid("Expected the joined session's first start hook."));

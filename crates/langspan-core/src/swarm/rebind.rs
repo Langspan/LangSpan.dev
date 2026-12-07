@@ -1,5 +1,28 @@
-use crate::swarm::{Swarm, SwarmExitReason, SwarmMemberState, invalid};
-use crate::{CoreError, ErrorCode, Event, SessionId, State, error};
+use crate::swarm::{Swarm, SwarmExitReason, SwarmMember, SwarmMemberState, invalid};
+use crate::{ANTIGRAVITY_HOST, CoreError, ErrorCode, Event, SessionId, State, error};
+
+fn agy_reservation<M: std::borrow::Borrow<SwarmMember>>(
+    members: impl IntoIterator<Item = M>,
+    name: &str,
+    pane: &str,
+) -> Result<M, CoreError> {
+    let mut matches = members.into_iter().filter(|member| {
+        let m = member.borrow();
+        m.reservation.host == ANTIGRAVITY_HOST
+            && m.reservation.name == name
+            && m.state == SwarmMemberState::Started
+            && m.pane.as_ref().is_some_and(|p| p.pane_id == pane)
+    });
+    let member = matches
+        .next()
+        .ok_or_else(|| invalid("No unbound agy reservation matches this member and pane."))?;
+    if matches.next().is_some() {
+        return Err(invalid(
+            "The agy reservation is ambiguous for this member and pane.",
+        ));
+    }
+    Ok(member)
+}
 
 pub(crate) fn check_replaced(state: &State, id: &str) -> Result<(), CoreError> {
     if state.replaced_sessions.contains_key(id) {
@@ -17,8 +40,59 @@ pub(super) fn attach(
     session_id: &SessionId,
     name: Option<&str>,
     pane_id: Option<&str>,
+    join_event: Option<&str>,
 ) -> Result<Event, CoreError> {
     let session_id = session_id.as_str();
+    if session_id
+        .split_once('.')
+        .is_some_and(|(host, _)| host == ANTIGRAVITY_HOST)
+    {
+        if join_event != Some("SessionStart") {
+            return Err(invalid("Joining agy requires its first SessionStart hook."));
+        }
+        let swarm = state
+            .swarms
+            .get(swarm_id)
+            .ok_or_else(|| invalid("No swarm has that ID."))?;
+        let (name, pane) = name
+            .zip(pane_id)
+            .ok_or_else(|| invalid("Joining agy requires the member name and recorded pane."))?;
+        if let Some(member) = swarm
+            .members
+            .iter()
+            .find(|m| m.reservation.session_id == session_id)
+        {
+            if member.reservation.name != name
+                || member.pane.as_ref().is_none_or(|p| p.pane_id != pane)
+            {
+                return Err(invalid(
+                    "That session belongs to a different member or pane.",
+                ));
+            }
+            if member.state != SwarmMemberState::Joined
+                && agy_reservation(&swarm.members, name, pane)?
+                    .reservation
+                    .session_id
+                    != session_id
+            {
+                return Err(invalid(
+                    "That session differs from the unbound agy reservation.",
+                ));
+            }
+            return Ok(Event::SwarmMemberJoined {
+                swarm_id: swarm_id.into(),
+                session_id: session_id.into(),
+            });
+        }
+        let member = agy_reservation(&swarm.members, name, pane)?;
+        return Ok(Event::SwarmMemberRebound {
+            swarm_id: swarm_id.into(),
+            member: name.into(),
+            pane_id: pane.into(),
+            from: member.reservation.session_id.clone(),
+            to: session_id.into(),
+        });
+    }
     if let Some(name) = name {
         let swarm = state
             .swarms
@@ -78,7 +152,14 @@ pub(super) fn transfer(
         ));
     }
     let has_room = super::add::has_room(swarm);
-    let member = swarm.member(name)?;
+    let member = if to
+        .split_once('.')
+        .is_some_and(|(host, _)| host == ANTIGRAVITY_HOST)
+    {
+        agy_reservation(&mut swarm.members, name, pane_id)?
+    } else {
+        swarm.member(name)?
+    };
     if member.reservation.session_id != from
         || to
             .split_once('.')
@@ -105,6 +186,7 @@ pub(super) fn transfer(
     }
     member.reservation.session_id = to.into();
     member.state = SwarmMemberState::Joined;
+    member.joined = None;
     member.waiting = None;
     member.exit_reason = None;
     if let Some(key) = swarm.session_exit_notices.remove(name) {
