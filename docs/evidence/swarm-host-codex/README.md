@@ -1,5 +1,7 @@
 # Interactive Codex swarm qualification
 
+7 December 2026. The replay's picker steps no longer depend on host order. Its PATH is sealed to the fixture bin, `/usr/bin` and `/bin`. No recorded data changed.
+
 ## Registered launcher on 5 December 2026
 
 At `4a79428c`, the CLI refused untrusted project hooks before opening
