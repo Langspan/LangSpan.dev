@@ -1,6 +1,9 @@
 # ADR 0046: The shared checkout is the default mode
 
-**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the default-branch landing recipe here.
+**Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
+4 December 2026, in part: the default-branch rebase and push recipe in
+"Landing is one step". The shared-checkout default, owned commits and
+explicit isolation exceptions stand.
 Owner decision, 28 November 2026
 ([epic #682](https://github.com/Langspan/LangSpan.dev/issues/682)). Builds on
 [ADR 0026](0026-commit-guard-and-commit-mine.md) (`commit --mine` and the

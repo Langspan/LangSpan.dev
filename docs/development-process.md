@@ -72,13 +72,11 @@ explains them for any team using LangSpan.
 - **Choose the next issue** by the [backlog rule](#backlog). The
   [Value view's Backlog](usage/the-live-dashboard.md) shows the scores from
   `.langspan/wsjf.json` used for ties.
-- **Keep promote batches small; pack the fat gate.** Do not delay a
-  ready tip waiting for more work to *start*. Queue
+- **Land each change when it is ready, and keep promote batches small.** Queue
   [`langspan land`](usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate)
-  as soon as the tip is on the remote the lander fetches, so waiting
-  landings fill each push turn under the repository gate
-  ([ADR 0060](adr/0060-land-throughput-under-a-fat-gate.md)). Promote as
-  soon as the integration branch is green, without waiting for more.
+  for each accepted change at once. Don't hold it back to fill a batch.
+  Promote as soon as the integration branch is green, without waiting for
+  more.
   `langspan promote` reports each promotion's batch and warns above
   `max_batch` (20 landings by default), and the Value view reports the
   batch size.
@@ -99,24 +97,12 @@ explains them for any team using LangSpan.
   carries landed commits to the default branch, and the Value view counts
   what still waits for a release.
 
-## Landing throughput (fat gate)
+## Delivery decision
 
-This repository's gate is expensive. The product already batches landings
-that wait for the same push turn
-([landings in batches](usage/checks-and-landing.md#landings-in-batches)).
-The operating standard that keeps that benefit and raises throughput is
-[ADR 0060](adr/0060-land-throughput-under-a-fat-gate.md). In short:
-
-1. Give the reviewer the producer's session and the exact commits. For a separate clone, make the commits fetchable by the lander.
-2. Submit each accepted change in its [review handoff](usage/checks-and-landing.md#landings-in-batches), including while another gate runs.
-3. Prep the next tips during the current gate; leave no idle turn when
-   ready tips exist.
-4. Treat PR CI as an early signal; only the land gate admits the
-   integration branch.
-5. Promote when green; do not grow a promote batch on purpose.
-
-The supervisor owns each submission after handoff. Follow its receipt to the
-confirmed integration commit. Promotion owns the default branch update.
+The ADR index names the
+[current delivery decision](adr/README.md#current-delivery-decision) for
+landing, trunk verification, promotion and release. Follow that record.
+Earlier delivery records are history.
 
 ## Definition of Done
 

@@ -1,6 +1,10 @@
 # ADR 0007: Check evidence, combined checks and landing
 
-**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the disposable gate checkout and overflow/restart behavior.
+**Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
+4 December 2026, in part: the fresh temporary worktree in "Combining without
+a checkout" and "What is touched", and the landing queue that holds eight and
+empties on a coordinator restart. Tree binding, bounded turn renewal, the
+non-forced push and moved-base retries stand.
 Implementation decision for the owner-directed coordination work,
 24 November 2026; push turn, retries and MCP tools added the same day; the
 landing queue, conflict hunks, followed renames and the merge-versus-rebase and

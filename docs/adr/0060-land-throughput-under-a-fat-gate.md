@@ -1,6 +1,9 @@
 # ADR 0060: Queue ready landings and batch current waiters
 
-**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the fat-gate batching and handoff standard.
+**Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
+4 December 2026, in part: packing landings into each turn of a fat gate, the
+remote-tip handoff to a land session and the long waits. One push turn,
+bounded batching, bisection and prompt promotion stand.
 Accepted process decision for this repository, 1 December 2026.
 Builds on [ADR 0007](0007-check-evidence-integration-and-landing.md) (exact
 tree, push turn) and [ADR 0054](0054-landing-gate-declared-in-the-repository.md)
