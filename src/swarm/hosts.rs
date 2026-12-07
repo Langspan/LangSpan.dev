@@ -91,7 +91,7 @@ pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
     })
 }
 
-fn probe_version(program: &Path) -> Option<String> {
+fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>) -> Option<String> {
     use crate::process::{
         bounded::{self, BoundedOutput},
         group::GroupCommand,
@@ -106,7 +106,7 @@ fn probe_version(program: &Path) -> Option<String> {
         status,
         stdout,
         stderr,
-    } = bounded::probe(command, deadline, OUTPUT_LIMIT, OUTPUT_LIMIT).ok()?
+    } = bounded::probe_cancellable(command, deadline, OUTPUT_LIMIT, OUTPUT_LIMIT, cancel).ok()?
     else {
         return None;
     };
@@ -127,9 +127,13 @@ fn probe_version(program: &Path) -> Option<String> {
 }
 
 impl Host {
-    pub(super) fn version_notice(&self, program: Option<&Path>) -> Option<String> {
+    pub(super) fn version_notice(
+        &self,
+        program: Option<&Path>,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Option<String> {
         let name = crate::hosts::display_name(self.id);
-        match program.and_then(probe_version) {
+        match program.and_then(|path| probe_version(path, cancel)) {
             Some(version) if self.verified_versions.contains(&version.as_str()) => None,
             Some(version) => Some(format!("not verified with {name} {version}")),
             None => Some(format!("could not read the {name} version")),

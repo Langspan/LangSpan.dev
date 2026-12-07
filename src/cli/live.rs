@@ -181,7 +181,7 @@ struct Notice {
 struct View {
     last_swarm: crate::swarm::Choice,
     tmux_error: Option<String>,
-    versions: HashMap<String, std::sync::Arc<std::sync::OnceLock<Option<String>>>>,
+    versions: HashMap<String, start::VersionProbe>,
     data: Option<Live>,
     updated: Option<Instant>,
     error: Option<String>,
@@ -985,7 +985,7 @@ pub fn swarm(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
 fn run_section(state: &Path, section: usize, swarm_id: Option<&str>) -> Result<u8, crate::Error> {
     #[cfg(unix)]
     let had_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
-    let destination = match thread::scope(|scope| interactive(state, section, swarm_id, scope)) {
+    let destination = match interactive(state, section, swarm_id) {
         Ok(Some(destination)) => destination,
         Ok(None) => return Ok(0),
         // The terminal can vanish between the hangup check and a frame write.
@@ -1015,14 +1015,11 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
     Ok((screen, terminal))
 }
 
-fn interactive<'scope>(
+fn interactive(
     state: &Path,
     section: usize,
     swarm_id: Option<&str>,
-    scope: &'scope thread::Scope<'scope, '_>,
 ) -> Result<Option<Destination>, crate::Error> {
-    #[cfg(not(unix))]
-    let _ = scope;
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("LangSpan's terminal interface needs an interactive terminal.".into());
     }
@@ -1131,7 +1128,7 @@ fn interactive<'scope>(
             return Ok(None);
         }
         #[cfg(unix)]
-        view.probe_start_versions(scope);
+        view.probe_start_versions();
         terminal.draw(|f| view.draw(f))?;
         let waiting = match event::poll(Duration::from_millis(150)) {
             Ok(waiting) => waiting,

@@ -214,10 +214,13 @@ mod codex_hooks;
 #[cfg(unix)]
 mod hosts;
 #[cfg(unix)]
-pub(crate) fn installed_version_notice(id: &str) -> Option<String> {
+pub(crate) fn installed_version_notice(
+    id: &str,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Option<String> {
     let host = hosts::get(id).ok()?;
     let program = crate::tmux::resolve_program(host.binary, std::env::var_os("PATH").as_deref());
-    host.version_notice(program.as_deref())
+    host.version_notice(program.as_deref(), Some(cancel))
 }
 
 #[cfg(unix)]
@@ -311,7 +314,7 @@ mod unix {
                         host.binary, host.id
                     )
                 })?;
-            notices.extend(host.version_notice(Some(&program)));
+            notices.extend(host.version_notice(Some(&program), None));
             programs.insert(host.id, program);
         }
         let exe = std::path::absolute(request.exe)?;

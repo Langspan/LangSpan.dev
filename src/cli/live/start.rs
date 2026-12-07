@@ -7,7 +7,14 @@ use ratatui::{
     layout::Rect,
     widgets::{Clear, Paragraph, Wrap},
 };
-use std::{path::Path, process::Command, sync::LazyLock};
+use std::{
+    path::Path,
+    process::Command,
+    sync::{
+        Arc, LazyLock, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 pub(super) const LABEL: &str = "Start a swarm";
 pub(super) const GROUP: usize = super::SECTIONS.len();
@@ -40,29 +47,36 @@ pub(super) fn command(command: &mut Command, state: &Path, choice: &Choice) {
     }
 }
 
+#[derive(Default)]
+pub(super) struct VersionProbe {
+    result: Arc<OnceLock<Option<String>>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for VersionProbe {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
 impl View {
     #[cfg(unix)]
-    pub(super) fn probe_start_versions<'a>(&mut self, scope: &'a std::thread::Scope<'a, '_>) {
+    pub(super) fn probe_start_versions(&mut self) {
         let Mode::Start(choice, _) = &self.mode else {
-            self.versions.retain(|_, answer| answer.get().is_none());
+            self.versions.clear();
             return;
         };
         for id in std::iter::once(&choice.lead).chain(&choice.with) {
-            if !self.versions.contains_key(id) {
-                let answer = std::sync::Arc::<std::sync::OnceLock<_>>::default();
-                let result = answer.clone();
+            self.versions.entry(id.clone()).or_insert_with(|| {
+                let probe = VersionProbe::default();
+                let result = probe.result.clone();
+                let cancel = probe.cancel.clone();
                 let host = id.clone();
-                if std::thread::Builder::new()
-                    .spawn_scoped(scope, move || {
-                        result.get_or_init(|| crate::swarm::installed_version_notice(&host));
-                    })
-                    .is_err()
-                {
-                    let name = crate::hosts::display_name(id);
-                    let _ = answer.set(Some(format!("could not read the {name} version")));
-                }
-                self.versions.insert(id.clone(), answer);
-            }
+                std::thread::spawn(move || {
+                    result.get_or_init(|| crate::swarm::installed_version_notice(&host, &cancel));
+                });
+                probe
+            });
         }
     }
 
@@ -135,7 +149,7 @@ impl View {
                     format!("Member {i}")
                 };
                 let name = crate::hosts::display_name(host);
-                if let Some(Some(notice)) = self.versions.get(host).and_then(|v| v.get())
+                if let Some(Some(notice)) = self.versions.get(host).and_then(|v| v.result.get())
                     && !notices.contains(&notice.as_str())
                 {
                     notices.push(notice.as_str());
