@@ -8,3 +8,4 @@ pub(crate) mod report;
 pub mod status_line;
 pub mod today;
 pub mod tokens;
+pub(crate) mod usage_report;

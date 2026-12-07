@@ -13,7 +13,6 @@
 //! whose lines straddle two calls counts in each; the read ends at a turn's
 //! end, where its lines are complete.
 
-mod report;
 mod turn;
 
 use std::{
@@ -26,7 +25,7 @@ use std::{
 use serde::Deserialize;
 
 use crate::Error;
-pub use report::print;
+pub use crate::person::usage_report::print;
 pub(crate) use turn::read_turn;
 
 /// The most bytes one call reads.

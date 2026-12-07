@@ -97,6 +97,7 @@ role	person::count	module
 role	person::collisions	module
 role	person::git_trouble	module
 role	person::tokens	module
+role	person::usage_report	module
 namespace	usage	application
 namespace	value	application
 namespace	issue_areas	application
@@ -140,6 +141,7 @@ allow	person::count	person::today
 allow	person::git_trouble	person::today
 allow	person::tokens	person::today
 allow	person::tokens	usage
+allow	usage	person::usage_report
 allow	dashboard	person::count
 allow	dashboard	landing
 allow	dashboard	value
