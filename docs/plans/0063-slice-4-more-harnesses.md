@@ -96,7 +96,11 @@ Codex and `cursor-agent` get the fixed first prompt only once a retained join-ti
 | `cursor-agent` | inferred | none known | `stop`, once a capture shows it fires (today it is not installed: "Cursor's end-of-reply events are not registered until they are checked on a real host") | `beforeSubmitPrompt`, `postToolUse` |
 | `agy` | inferred | none known | none: `Stop` requires a decision and is not installed (ADR 0035) | `PreInvocation`, `PostToolUse` |
 
-**Inferred permission.** A `PreToolUse` (or `preToolUse`) that LangSpan admitted, with no matching post-tool event after 5 s, while the pane has printed nothing for 3 s (`#{pane_activity}` from `list-panes`, compared with the clock), shows as "may be asking you". The view marks it `wait_source: Inferred`, and the jump key still reaches it. The hook already records admissions, so the coordinator knows the open call. False positives are a long-running command that prints nothing; the label says "may".
+**Inferred permission.** Defer R5 until R8 offers `agy`. Both offered hosts report permission requests through hooks, as shown by the [Claude Code 2.1.336 permission request](../../fixtures/claude-code-2.1.336-swarm/permission-request-bash.json) and the Codex 0.174.0 evidence cited in R6. The `agy` 1.5.25 capture on branch `docs/1152-agy-evidence` (`docs/evidence/swarm-host-agy/`) showed no permission event.
+
+The pane watcher starts the 5 s clock when it first sees an open, admitted `PreToolUse` (or `preToolUse`). The admission lease needs no schema change. If the call still has no matching post-tool event after 5 s, the watcher checks for at least 3 s of silence using `#{pane_last_output_time}` from `list-panes` (tmux 3.8, `tmux.1`, FORMATS). A long-running, quiet command can satisfy both conditions, so the lane says "may be asking you". The view marks the wait as inferred and the jump key reaches the pane.
+
+The watcher sends `ObserveSessionWaiting` with the optional field `wait_source = inferred`. The client checks `fits_with` first. The command still requires only `swarms`, even when it carries the field. Following R2a, `for_capabilities` then strips the field for a daemon without `swarm_observations`.
 
 **No idle signal.** An `agy` member's lane shows its last activity time instead of "idle". The not-joined and permission flags still work.
 
@@ -150,18 +154,17 @@ Slice 3's Q2 and Q3 (end states and rebinding) precede R2. Codex can proceed ind
 | R2 core bind | Launch-minted ID and existing rebind for Codex, `joins` per host, `wait_source`, replay and refusal tests | protocol | slice 3 Q2, Q3. Cursor and agy joins each need a conclusive R1 capture. The agy exception also needs the landed ADR 0063 change. | R1 for work independent of its captures |
 | R3 hook attach | `attach` on the host's verified event, cache successful prompt attach, host rows in `change`, tests replaying R1's payloads | hook | R1 for the host, its R2 join contract | R4 |
 | R4 host table | `src/swarm/hosts.rs` (argv, first prompt, preflight, Codex trust and sandbox warning, built after the version warning), the pure move of shared home checks into `src/hosts/` | none | R2 | R3 |
-| R5 inferred waits | pane watcher inference, `src/cli/live` label "may be asking you" | cli | R4 | – |
-| R6 Codex offered | `CODEX_HOST` in `SWARM_HOSTS`, evidence under `docs/evidence/swarm-codex/`, `IMPLEMENTATION_STATUS.md` row | protocol | R3, R4, R5, Codex evidence | R7, R8 |
-| R7 `cursor-agent` offered | `CURSOR_HOST`, Cursor `stop` hook added to its install once captured, evidence under `docs/evidence/swarm-cursor-cli/` | protocol | the same, Cursor evidence | R6, R8 |
-| R8 `agy` offered | `ANTIGRAVITY_HOST`, evidence under `docs/evidence/swarm-antigravity/` | protocol | the same, `agy` evidence | R6, R7 |
+| R5 inferred waits (deferred to land with R8) | pane watcher inference, `src/cli/live` label "may be asking you" | cli, protocol | R4 and the R1 `agy` capture showing no permission event | – |
+| R6 Codex offered | `CODEX_HOST` in `SWARM_HOSTS`, evidence under `docs/evidence/swarm-codex/`, `IMPLEMENTATION_STATUS.md` row | protocol | R3, R4, Codex evidence. The Codex 0.174.0 permission hook covers the wait without R5 ([capture](../evidence/swarm-host-codex/wait.json), [replay](../evidence/swarm-host-codex/replay.py)). | R7, R8 |
+| R7 `cursor-agent` offered | `CURSOR_HOST`, Cursor `stop` hook added to its install once captured, evidence under `docs/evidence/swarm-cursor-cli/` | protocol | R3, R4, Cursor evidence | R6, R8 |
+| R8 `agy` offered | `ANTIGRAVITY_HOST`, evidence under `docs/evidence/swarm-antigravity/` | protocol | R3, R4, R5, `agy` evidence | R6, R7 |
 | R9 docs | Threat-model rows name the per-host flags never passed. LangSpan passes no sandbox or permission flags to Codex. Document the start-screen warning for a sandbox that blocks the socket and how the owner can allow access in their config. Launch proceeds. Only for hosts with no permission hook, label inferred waits "may be asking you" and visibly mark them as inferred. Document the fixed first prompt from LangSpan's source, passed only to hosts whose retained capture shows they join at their first prompt. No user or lead text in argv. Usage page per host | none | R6 | – |
 
 Waves:
 1. R1 and the independent parts of R2. Each host follows the dependencies in the table.
 2. R3, R4.
-3. R5.
-4. R6, R7, R8, each when its host passes.
-5. R9.
+3. R6, R7 and R8, each when its host passes. Land R5 with R8.
+4. R9.
 
 ## 4. Test scenarios per unit (real things)
 
@@ -189,6 +192,8 @@ Waves:
 - The pane's working directory equals the resolved workspace root.
 
 **R5, inferred waits:** with the fake host holding a `PreToolUse` open and printing nothing, the lane shows "may be asking you" after 5 s; printing a line clears it; a post-tool event clears it.
+
+For the protocol downgrade test, give the daemon `swarms` without `swarm_observations`. Assert that `fits_with` returns true for `ObserveSessionWaiting` carrying `wait_source = inferred`. Then apply `for_capabilities` and compare the serialized command with the released wire shape, which contains only `session_id` and `waiting` alongside the command tag.
 
 **Acceptance evidence required by the ADR, per host before it is offered** (item 18 and "Acceptance evidence"), under `docs/evidence/swarm-HOST/`:
 - In a fresh checkout, the real agent opened in a `tmux` pane, joining the run, receiving the brief, exchanging a message with another agent in the swarm, and stopping. The coordinator's event log shows which operations the host performed: bind, brief, message sent and read, waiting changes, exit.
