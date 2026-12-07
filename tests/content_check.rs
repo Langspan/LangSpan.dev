@@ -177,3 +177,37 @@ fn a_commit_being_landed_needs_a_conventional_subject() {
     );
     assert_eq!(stdout.lines().count(), 1, "{stdout}");
 }
+
+#[test]
+fn pull_request_text_may_credit_an_agent_but_not_link_its_session() {
+    let t = tree("pr-text");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/content-check.py");
+    let run = |body: &str| {
+        Command::new("python3")
+            .args(["-I", "-B"])
+            .arg(&script)
+            .args(["--text-env", "PR_BODY"])
+            .arg(&t.0)
+            .env("PR_BODY", body)
+            .output()
+            .unwrap()
+    };
+    let credit = "Summary.\n\nGenerated with [Claude Code](https://claude.com/claude-code)\n\n\
+                  Co-Authored-By: Claude <noreply@anthropic.com>";
+    let out = run(credit);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let link = format!("https://{}/code/session_{}", "claude.ai", "0123");
+    let out = run(&format!("{credit}\n{link}\nClaude-Session: {link}"));
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("PR_BODY:6: agent session link"), "{stdout}");
+    assert!(stdout.contains("PR_BODY:7: agent session link"), "{stdout}");
+    assert!(
+        stdout.contains("PR_BODY:7: agent session trailer"),
+        "{stdout}"
+    );
+}

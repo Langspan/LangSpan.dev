@@ -20,8 +20,9 @@ Checks:
   is not a letter or digit, line breaks included;
 - home directories other than the placeholders tests use (/Users/owner,
   /home/user and similar);
-- links to agent sandboxes anywhere, and links to agent sessions in the tree
-  (pull request text may end with one as attribution);
+- links to agent sandboxes and agent sessions anywhere, and a
+  `Claude-Session:` trailer in pull request text (a `Co-Authored-By:`
+  trailer and a "Generated with Claude Code" line are fine);
 - names of the project's earlier repositories, and wording that says this
   repository is closed or needs access;
 - literal live-key-shaped strings (build test values at run time instead);
@@ -59,9 +60,7 @@ PLACEHOLDERS = {
 HOME = re.compile(r"/(?:Users|home)/([A-Za-z0-9._-]+)")
 # Each pattern is written so that it does not match its own text here.
 PATTERNS = [
-    # A session link opens only for the account that owns it. It is the
-    # attribution an agent's pull request ends with, so pull request text may
-    # carry it; a file in the tree may not.
+    # A session link opens only for the account that owns it (PR #391).
     ("agent session link", re.compile(r"claude\.ai/code/session_", re.I)),
     ("agent sandbox link", re.compile(
         r"cursor\.com/agents|/workspace/(?:reports|scratch)", re.I)),
@@ -129,7 +128,7 @@ class Checker:
             self.seen[word] = found
         return self.seen[word]
 
-    def lines(self, located, allowed=()):
+    def lines(self, located):
         """Check (where, text) pairs, one per line of one file or text.
 
         Patterns are matched per line. Blocked terms are matched over the
@@ -143,7 +142,7 @@ class Checker:
                 if m.group(1) not in PLACEHOLDERS:
                     self.hits.append((where, "home directory"))
             for label, pattern in PATTERNS:
-                if label not in allowed and pattern.search(text):
+                if pattern.search(text):
                     self.hits.append((where, label))
         blocked = []
         for i, (w, where) in enumerate(words):
@@ -158,10 +157,11 @@ class Checker:
             self.hits.append((where, "blocked term"))
 
     def text(self, name, value):
-        self.lines(
-            ((f"{name}:{n}", t) for n, t in enumerate(value.splitlines(), 1)),
-            allowed=("agent session link",),
-        )
+        lines = [(f"{name}:{n}", t) for n, t in enumerate(value.splitlines(), 1)]
+        self.lines(lines)
+        for where, t in lines:
+            if SESSION_TRAILER.search(t):
+                self.hits.append((where, "agent session trailer"))
 
 
 def tree_files(root):
