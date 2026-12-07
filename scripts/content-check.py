@@ -214,6 +214,11 @@ def committed_files(root):
 
 
 SESSION_TRAILER = re.compile(r"^claude-session:", re.I)
+FIXES = {
+    "agent session link": "public text never links an agent session; delete the URL (a Co-Authored-By trailer may stay)",
+    "agent session trailer": "public text never links an agent session; delete the Claude-Session: line",
+    "subject not in Conventional Commits form": "reword the subject as type(scope): summary, such as fix(cli): name the missing flag, then amend",
+}
 SUBJECT = re.compile(
     r'(?:(?:feat|fix|perf|build|revert|docs|test|refactor|ci|chore|style)'
     r'(?:\([^()\s]+\))?!?: \S|Revert ")')
@@ -313,7 +318,7 @@ def main(argv):
             return 2
         checker.text(name, os.environ[name])
     for where, label in checker.hits:
-        print(f"{where}: {label}")
+        print(f"{where}: {label}" + (f"; {FIXES[label]}" if label in FIXES else ""))
     if checker.hits:
         print(f"content-check: {len(checker.hits)} hit(s)", file=sys.stderr)
         return 1

@@ -68,5 +68,10 @@ fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
             )
         })
         .collect();
-    assert!(found.is_empty(), "{}", found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "public docs keep out the internal planning form and integrations that aren't built; \
+         reword each line as ordinary prose about built behavior:\n{}",
+        found.join("\n")
+    );
 }

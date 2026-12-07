@@ -147,6 +147,7 @@ fn the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads() {
     .collect();
     assert!(
         missing.is_empty(),
-        "missing from .claude/settings.json deny: {missing:?}"
+        "Claude Code must stay denied force pushes, skipped hooks and secret reads; \
+         add these entries back to permissions.deny in .claude/settings.json: {missing:?}"
     );
 }

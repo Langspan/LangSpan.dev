@@ -133,7 +133,8 @@ fn skills_do_not_shout() {
     }
     assert!(
         found.is_empty(),
-        "state the reason instead of shouting: {found:#?}"
+        "skills give reasons, not all-caps emphasis; rewrite each word in lowercase \
+         and state why the rule holds: {found:#?}"
     );
 }
 
@@ -160,7 +161,8 @@ fn no_diagnostic_tag_is_committed() {
     }
     assert!(
         found.is_empty(),
-        "remove the temporary diagnostic logs: {found:#?}"
+        "temporary diagnostic logs stay out of commits; \
+         delete each tagged line before committing: {found:#?}"
     );
 }
 
@@ -194,7 +196,11 @@ fn dashboard_motion_follows_the_defaults() {
             found.push(format!("{name}:{hit}"));
         }
     }
-    assert!(found.is_empty(), "{found:#?}");
+    assert!(
+        found.is_empty(),
+        "dashboard motion never eases in and never disables zoom; use \
+         cubic-bezier(0.23, 1, 0.32, 1) or ease-out, and drop the zoom limit: {found:#?}"
+    );
     let page = fs::read_to_string(Path::new(&root()).join("src/dashboard/dashboard.html")).unwrap();
     assert!(
         reduced_motion_overrides(&page),

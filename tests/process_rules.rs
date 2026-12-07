@@ -126,7 +126,12 @@ fn toolchain_problem(toolchain: &str) -> Option<String> {
 
 #[test]
 fn the_toolchain_is_pinned_and_the_lockfile_is_committed() {
-    assert_eq!(toolchain_problem(&read("rust-toolchain.toml")), None);
+    let problem = toolchain_problem(&read("rust-toolchain.toml"));
+    assert!(
+        problem.is_none(),
+        "{}; pin channel to an exact release in rust-toolchain.toml",
+        problem.unwrap_or_default()
+    );
     let tracked = Command::new("git")
         .args(["ls-files", "--error-unmatch", "Cargo.lock"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))

@@ -366,7 +366,11 @@ fn shared_instructions_preserve_each_named_review_principle() {
 
 #[test]
 fn ambitious_practices_and_original_prompts_reach_agents_and_reviewers() {
-    assert!(read("AGENTS.md").contains("](docs/engineering-standard.md)"));
+    assert!(
+        read("AGENTS.md").contains("](docs/engineering-standard.md)"),
+        "AGENTS.md must link the engineering standard, which holds the stretch practices; \
+         add a link written as [engineering standard](docs/engineering-standard.md)"
+    );
     let standard = read("docs/engineering-standard.md");
     for term in [
         "Ambitious objectives",
@@ -383,7 +387,8 @@ fn ambitious_practices_and_original_prompts_reach_agents_and_reviewers() {
     ] {
         assert!(
             standard.contains(term),
-            "missing from engineering standard: {term}"
+            "the engineering standard must name each stretch practice and prompt verbatim; \
+             restore \"{term}\" in docs/engineering-standard.md"
         );
     }
 }
