@@ -362,8 +362,11 @@ impl RecordedGroup {
             #[cfg(target_os = "macos")]
             Err(rustix::io::Errno::PERM) => {
                 let pgid = self.0.as_raw_nonzero().to_string();
-                let states =
-                    super::macos::listing("/bin/ps", &["-x", "-g", &pgid, "-o", "state="])?;
+                let states = super::macos::listing(
+                    "/bin/ps",
+                    &["-x", "-g", &pgid, "-o", "state="],
+                    super::LISTING_TIMEOUT,
+                )?;
                 let exited = if states.is_empty() {
                     rustix::process::test_kill_process_group(self.0) == Err(rustix::io::Errno::SRCH)
                 } else {
@@ -403,7 +406,7 @@ impl RecordedGroup {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn members(self) -> io::Result<Vec<ProcessIdentity>> {
-        Ok(super::macos::own_processes()?
+        Ok(super::macos::own_processes(super::STOP_LISTING_TIMEOUT)?
             .into_values()
             .filter(|sample| self.has_member_pid(sample.identity.pid))
             .map(|sample| sample.identity)

@@ -800,7 +800,7 @@ mod unix {
                     .into(),
             );
         }
-        let caller = crate::process::ancestors(64)
+        let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
             .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
         let bindings = crate::client::full_state(state_dir)?;
         if let Some(binding) = bindings

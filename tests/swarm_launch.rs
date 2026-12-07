@@ -811,11 +811,12 @@ fn a_failed_member_kill_keeps_stop_retryable() {
     fs::write(&stub, format!("#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n")).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
     let stop = || swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env());
+    let refused = stop();
     assert!(
-        stop()
-            .unwrap_err()
-            .to_string()
-            .contains("test kill failure")
+        refused
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("test kill failure")),
+        "{refused:?}"
     );
     assert!(fixture.live().unwrap().ended.is_none());
     assert!(fixture.pane_exists(&launched.members[0].pane_id));

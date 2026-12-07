@@ -130,7 +130,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         };
         no_unused_options(&options)?;
         if !(1..=60_000).contains(&config.ttl_ms)
-            || !(1..=4000).contains(&config.budget.as_millis())
+            || !(1..=langspan::hook::MAX_BUDGET.as_millis()).contains(&config.budget.as_millis())
         {
             return Err("hook limits: --ttl-ms 1..60000 and --budget-ms 1..4000".into());
         }
