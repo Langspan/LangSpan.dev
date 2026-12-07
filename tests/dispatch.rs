@@ -1021,6 +1021,28 @@ echo done
 }
 
 #[test]
+fn a_feature_heavy_queue_starts_the_committed_work_mix() {
+    let world = World::new("reserved", "hold");
+    let root = world.root();
+    let policy = json!({"version": 1, "mix": {"feature": 20, "bug": 40, "enabler": 40}});
+    fs::write(root.join(".langspan/work-mix.json"), policy.to_string()).unwrap();
+    support::git(&root, &["commit", "-qam", "Set the work mix"]);
+    support::git(&root, &["push", "-q", "origin", "trunk"]);
+    world.grant(true);
+    world.issues(&[
+        (1, &[]),
+        (2, &[]),
+        (3, &[]),
+        (4, &[]),
+        (5, &["bug"]),
+        (6, &["bug"]),
+        (7, &["type: enabler"]),
+    ]);
+    let pass = world.pass(&world.queue("1\n2\n3\n4\n5\n6\n7"), &["--max", "4"]);
+    assert_eq!(started(&pass), [1, 5, 6, 7]);
+}
+
+#[test]
 fn a_pass_starts_the_queue_in_order_with_a_fixed_command_line_and_no_bypass() {
     let world = World::new("start", "hold");
     world.grant(true);

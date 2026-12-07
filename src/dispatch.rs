@@ -25,7 +25,7 @@ mod worker_commit_safety;
 pub use host::Host;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     io::Write as _,
     path::{Path, PathBuf},
     process::{Child, Stdio},
@@ -77,6 +77,16 @@ enum Class {
     Feature,
     Bug,
     Enabler,
+}
+
+impl Class {
+    fn share<T>(self, [feature, bug, enabler]: &mut [T; 3]) -> &mut T {
+        match self {
+            Self::Feature => feature,
+            Self::Bug => bug,
+            Self::Enabler => enabler,
+        }
+    }
 }
 
 /// What a pass keeps of an open issue.
@@ -166,25 +176,87 @@ pub struct Pick {
     pub effort: &'static str,
 }
 
+struct Share<'a> {
+    percent: u64,
+    slots: u64,
+    working: u64,
+    waiting: VecDeque<(usize, &'a Entry)>,
+}
+
+fn reservations<'a>(input: &Input<'a>) -> [Share<'a>; 3] {
+    let max = input.max as u64;
+    let mut shares = input.mix.map(|percent| Share {
+        percent,
+        slots: max * percent / 100,
+        working: 0,
+        waiting: VecDeque::new(),
+    });
+    let extra = max - shares.iter().map(|share| share.slots).sum::<u64>();
+    let mut by_remainder = shares.each_mut();
+    by_remainder.sort_by_key(|share| std::cmp::Reverse(max * share.percent % 100));
+    for share in by_remainder.into_iter().take(extra as usize) {
+        share.slots += 1;
+    }
+    for issue in input
+        .working
+        .iter()
+        .flatten()
+        .filter_map(|n| input.open.get(n))
+    {
+        issue.class.share(&mut shares).working += 1;
+    }
+    shares
+}
+
 /// For each queued issue looked at, in queue order, the agent to start or
 /// why none starts. Looking stops once every slot is taken.
 fn choose(input: &Input) -> Vec<(u64, Result<Pick, String>)> {
     let mut working: Vec<Option<u64>> = input.working.to_vec();
     let mut verdicts = Vec::new();
+    let mut shares = reservations(input);
     for entry in input.queue {
         if working.len() >= input.max {
             break;
         }
-        let verdict = verdict(input, &working, entry);
-        if let Ok(pick) = &verdict {
+        let verdict = verdict(input, &working, entry).and_then(|(class, pick)| {
+            let share = class.share(&mut shares);
+            if share.working >= share.slots {
+                share.waiting.push_back((verdicts.len(), entry));
+                return Err(format!(
+                    "{} agent(s) of its class already work, its share",
+                    share.working
+                ));
+            }
+            share.working += 1;
             working.push(Some(pick.issue));
-        }
+            Ok(pick)
+        });
         verdicts.push((entry.issue, verdict));
+    }
+    while working.len() < input.max {
+        let Some((_, share)) = shares
+            .iter_mut()
+            .filter_map(|share| Some((share.waiting.front()?.0, share)))
+            .max_by(|(pos_a, a), (pos_b, b)| {
+                (a.percent * (b.working + 1))
+                    .cmp(&(b.percent * (a.working + 1)))
+                    .then_with(|| pos_b.cmp(pos_a))
+            })
+        else {
+            break;
+        };
+        let (position, entry) = share.waiting.pop_front().expect("a queued issue");
+        let (_, result) = verdicts.get_mut(position).expect("the queued verdict");
+        *result = verdict(input, &working, entry).map(|(_, pick)| {
+            working.push(Some(pick.issue));
+            share.working += 1;
+            pick
+        });
     }
     verdicts
 }
 
-fn verdict(input: &Input, working: &[Option<u64>], entry: &Entry) -> Result<Pick, String> {
+fn verdict(input: &Input, working: &[Option<u64>], entry: &Entry) -> Result<(Class, Pick), String> {
     let n = entry.issue;
     let issue = input.open.get(&n).ok_or("not open")?;
     if issue.epic {
@@ -208,29 +280,16 @@ fn verdict(input: &Input, working: &[Option<u64>], entry: &Entry) -> Result<Pick
     {
         return Err(format!("waits for #{need}"));
     }
-    let others = |same: &dyn Fn(&Issue) -> bool| {
-        (working.iter().flatten())
-            .filter(|w| input.open.get(w).is_some_and(same))
-            .count() as u64
-    };
     if let (Some(area), Some(limit)) = (issue.area(), input.per_area)
-        && others(&|other| other.area() == Some(area)) >= limit
+        && working
+            .iter()
+            .flatten()
+            .filter_map(|n| input.open.get(n))
+            .filter(|other| other.area() == Some(area))
+            .count() as u64
+            >= limit
     {
         return Err(format!("{area} has {limit} agent(s) working, its limit"));
-    }
-    let [_, bugs, enablers] = input.mix;
-    let share = match issue.class {
-        Class::Feature => None,
-        Class::Bug => Some(bugs),
-        Class::Enabler => Some(enablers),
-    };
-    if let Some(share) = share {
-        let cap = (input.max as u64 * share / 100).max(1);
-        if others(&|other| other.class == issue.class) >= cap {
-            return Err(format!(
-                "{cap} agent(s) of its class already work, its share"
-            ));
-        }
     }
     let strong = attempts > 0
         || issue.has("security")
@@ -240,13 +299,16 @@ fn verdict(input: &Input, working: &[Option<u64>], entry: &Entry) -> Result<Pick
     let (model, effort) = input
         .models
         .select(labeled.filter(|_| attempts == 0), strong);
-    Ok(Pick {
-        host: input.models.host,
-        issue: n,
-        attempt: attempts + 1,
-        model,
-        effort,
-    })
+    Ok((
+        issue.class,
+        Pick {
+            host: input.models.host,
+            issue: n,
+            attempt: attempts + 1,
+            model,
+            effort,
+        },
+    ))
 }
 
 /// The queue file: one issue a line, `ISSUE [NEEDS]`, where NEEDS is `-` or
@@ -1179,6 +1241,8 @@ mod tests {
         queue: Vec<Entry>,
         open: BTreeMap<u64, Issue>,
         landed: BTreeSet<u64>,
+        parked: BTreeSet<u64>,
+        mix: [u64; 3],
         working: Vec<Option<u64>>,
         attempts: BTreeMap<u64, u32>,
         max: usize,
@@ -1192,6 +1256,8 @@ mod tests {
                 queue: open.iter().map(|(n, _)| entry(*n, &[])).collect(),
                 open: open.iter().cloned().collect(),
                 landed: BTreeSet::new(),
+                parked: BTreeSet::new(),
+                mix: [70, 20, 10],
                 working: Vec::new(),
                 attempts: BTreeMap::new(),
                 max: 10,
@@ -1209,11 +1275,11 @@ mod tests {
                 queue: &self.queue,
                 open: &self.open,
                 landed: &self.landed,
-                parked: &BTreeSet::new(),
+                parked: &self.parked,
                 working: &self.working,
                 attempts: &self.attempts,
                 max: self.max,
-                mix: [70, 20, 10],
+                mix: self.mix,
                 per_area: self.per_area,
                 models: &self.models,
             })
@@ -1289,7 +1355,123 @@ mod tests {
     }
 
     #[test]
-    fn areas_and_the_work_mix_cap_what_runs_together() {
+    fn dispatch_rounds_reservations_to_the_slot_count() {
+        let mut world = World::new(&[
+            (1, issue(&[], "")),
+            (2, issue(&[], "")),
+            (3, issue(&[], "")),
+            (4, issue(&[], "")),
+            (5, issue(&["bug"], "")),
+            (6, issue(&["bug"], "")),
+            (7, issue(&["type: enabler"], "")),
+            (8, issue(&["type: enabler"], "")),
+        ]);
+        world.mix = [20, 40, 40];
+        for (slots, expected) in [
+            (1, [0, 1, 0]),
+            (2, [0, 1, 1]),
+            (3, [1, 1, 1]),
+            (4, [1, 2, 1]),
+        ] {
+            world.max = slots;
+            let starts = world.started();
+            let counts = [Class::Feature, Class::Bug, Class::Enabler].map(|class| {
+                starts
+                    .iter()
+                    .filter(|n| world.open[n].class == class)
+                    .count()
+            });
+            assert_eq!(starts.len(), slots);
+            assert_eq!(counts, expected, "{slots} slots");
+        }
+    }
+
+    #[test]
+    fn dispatch_reserves_the_last_slot_for_a_ready_retry() {
+        let mut world = World::new(&[
+            (1, issue(&["area: A"], "")),
+            (2, issue(&["bug"], "")),
+            (3, issue(&["type: enabler"], "")),
+            (4, issue(&["area: A", "bug"], "")),
+            (5, issue(&["needs-owner", "bug"], "")),
+            (6, issue(&["bug"], "")),
+            (7, issue(&[], "")),
+            (8, issue(&["bug", "model: haiku"], "")),
+        ]);
+        world.mix = [20, 40, 40];
+        world.max = 4;
+        world.per_area = Some(1);
+        world.working = vec![Some(1), Some(2), Some(3)];
+        world.queue[5].needs.push(4);
+        world.attempts.insert(8, 1);
+        let verdicts = world.choose();
+        let result = |n| &verdicts.iter().find(|(issue, _)| *issue == n).unwrap().1;
+        assert_eq!(
+            result(4).as_ref().err().map(String::as_str),
+            Some("area: A has 1 agent(s) working, its limit")
+        );
+        assert_eq!(
+            result(5).as_ref().err().map(String::as_str),
+            Some("labeled needs-owner")
+        );
+        assert_eq!(
+            result(6).as_ref().err().map(String::as_str),
+            Some("waits for #4")
+        );
+        assert_eq!(
+            result(7).as_ref().err().map(String::as_str),
+            Some("1 agent(s) of its class already work, its share")
+        );
+        let retry = result(8).as_ref().unwrap();
+        assert_eq!(
+            (retry.attempt, retry.model.as_str(), retry.effort),
+            (2, "opus", "high")
+        );
+    }
+
+    #[test]
+    fn dispatch_lends_idle_slots_to_the_underrepresented_ready_class() {
+        for other in ["bug", "type: enabler"] {
+            let mut world = World::new(&[
+                (1, issue(&[], "")),
+                (2, issue(&[], "")),
+                (3, issue(&[], "")),
+                (4, issue(&[], "")),
+                (5, issue(&[other], "")),
+                (6, issue(&[other], "")),
+                (7, issue(&[other], "")),
+            ]);
+            world.mix = [20, 40, 40];
+            world.max = 4;
+            assert_eq!(world.started(), [1, 5, 6, 7], "{other}");
+        }
+    }
+
+    #[test]
+    fn dispatch_lends_idle_reservations_to_each_ready_class() {
+        for label in ["type: story", "bug", "type: enabler"] {
+            let mut world = World::new(&[
+                (1, issue(&["bug", "blocked"], "")),
+                (2, issue(&["type: enabler", "needs-owner"], "")),
+                (3, issue(&["bug"], "")),
+                (4, issue(&["type: enabler"], "")),
+                (5, issue(&[label], "")),
+                (6, issue(&[label], "")),
+                (7, issue(&[label], "")),
+                (8, issue(&[label], "")),
+            ]);
+            world.mix = [20, 40, 40];
+            world.max = 4;
+            world.parked.insert(3);
+            world.queue[3].needs.push(1);
+            assert_eq!(world.started(), [5, 6, 7, 8], "{label}");
+            world.mix = [100, 0, 0];
+            assert_eq!(world.started(), [5, 6, 7, 8], "{label} alone");
+        }
+    }
+
+    #[test]
+    fn the_area_limit_also_applies_when_classes_borrow_slots() {
         let mut world = World::new(&[
             (1, issue(&["area: A"], "one")),
             (2, issue(&["area: A"], "two")),
@@ -1302,16 +1484,16 @@ mod tests {
         ]);
         assert_eq!(
             world.started(),
-            [1, 2, 3, 4, 6, 8],
-            "10 slots: 2 bugs, 1 enabler"
+            [1, 2, 3, 4, 5, 6, 7, 8],
+            "all eight ready issues fit"
         );
         world.per_area = Some(1);
-        assert_eq!(world.started(), [1, 3, 4, 6, 8]);
+        assert_eq!(world.started(), [1, 3, 4, 5, 6, 7, 8]);
         world.max = 4;
         assert_eq!(
             world.started(),
-            [1, 3, 6, 8],
-            "4 slots: still 1 bug and 1 enabler"
+            [1, 3, 4, 8],
+            "the next bug borrows the unused feature slot"
         );
     }
 

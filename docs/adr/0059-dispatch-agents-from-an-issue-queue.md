@@ -114,6 +114,18 @@ attempt or `dispatch retry ISSUE` releases it. Replaying the original
 report preserves the release. Status keeps transient failures in the
 attempt history after another worker starts.
 
+**Amended 6 December 2026.** Reserve working slots for each class with
+ready work. The owner approved 20% features, 40% bugs and 40% enablers
+for this engineering phase. Dispatch uses the mix on the integration
+branch. Round each share down, then give the remaining slots to the
+largest fractional remainders. Break ties in feature, bug, enabler order.
+Count agents already working toward their class's reservation.
+
+Fill reservations in queue order. Lend each unused slot to the ready
+class with the largest percentage divided by its agent count after the
+proposed start. On a tie, take the earlier queued issue. Apply the same
+area and issue checks to every start.
+
 ## Consequences
 
 - The dispatcher's rules are the product's, tested with real Git, a real
