@@ -1,0 +1,14 @@
+{
+  "approvals": [
+    {
+      "vector": "crates/langspan-core/tests/golden/decisions/swarm.golden",
+      "artifact": ".langspan/decision-approvals/swarm.golden",
+      "base_golden": "3afa335e07e0e4f4295fc785df1f143ec089fdb6",
+      "base_steps": "d2d320fc0e9a3369591efc03a8678783dbc739b6",
+      "decisions": [
+        "https://github.com/Langspan/LangSpan.dev/pull/1365#issuecomment-7493013859",
+        "https://github.com/Langspan/LangSpan.dev/issues/1330#issuecomment-7469231084"
+      ]
+    }
+  ]
+}
