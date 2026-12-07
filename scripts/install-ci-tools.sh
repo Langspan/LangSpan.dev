@@ -13,7 +13,7 @@
 #
 # The digests were taken from the downloaded assets and agree with the
 # digest GitHub records for each asset and with the .sha256 file published
-# beside it. To bump a version: change it here and in docs/engineering.md,
+# beside it. To bump nextest, change it here and in .config/nextest.toml,
 # then replace each digest the same way.
 set -euo pipefail
 
