@@ -37,7 +37,6 @@ tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std"
 rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "time", "stdio", "termios"] }
 
 [target.'cfg(unix)'.dependencies]
-semver = "=1.0.28"
 signal-hook = "=0.3.18"
 
 # Safe wrappers for the Win32 calls LangSpan needs on Windows (ADR 0055).

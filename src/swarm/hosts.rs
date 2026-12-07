@@ -120,10 +120,35 @@ fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>)
         } else {
             text
         };
-        text.split_ascii_whitespace()
-            .find(|word| semver::Version::parse(word).is_ok())
-            .map(str::to_owned)
+        first_version(text).map(str::to_owned)
     })
+}
+
+fn first_version(text: &str) -> Option<&str> {
+    text.split_ascii_whitespace().find(|word| is_version(word))
+}
+
+fn is_version(word: &str) -> bool {
+    let valid_suffix = |suffix: &str| {
+        !suffix.is_empty()
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+    };
+    let (version, build) = word
+        .split_once('+')
+        .map_or((word, None), |(v, b)| (v, Some(b)));
+    let (core, pre) = version
+        .split_once('-')
+        .map_or((version, None), |(v, p)| (v, Some(p)));
+    let mut parts = core.split('.');
+    (0..3).all(|_| {
+        parts
+            .next()
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    }) && parts.next().is_none()
+        && pre.is_none_or(valid_suffix)
+        && build.is_none_or(valid_suffix)
 }
 
 impl Host {
@@ -189,6 +214,36 @@ fn host_table_covers_the_offered_hosts() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_version_words() {
+        for word in [
+            "0.174.0",
+            "2.1.337",
+            "1.2.3-beta.1",
+            "1.2.3+abc",
+            "1.2.3-rc.1+build-2",
+            "01.2.3",
+        ] {
+            assert!(is_version(word), "{word:?}");
+        }
+        for word in [
+            "1.2",
+            "1.2.3.",
+            "v1.2.3",
+            "a.b.c",
+            "",
+            "1.2.3-",
+            "1.2.3+",
+            "1.2.3-+x",
+            "1.2.3+x+y",
+            "1.2.3-x_y",
+        ] {
+            assert!(!is_version(word), "{word:?}");
+        }
+        assert_eq!(first_version("codex-cli 0.174.0"), Some("0.174.0"));
+        assert_eq!(first_version("2.1.337 (Claude Code)"), Some("2.1.337"));
+    }
 
     fn pane_argv(host: &Host) -> Vec<OsString> {
         let member = SwarmReservation {
