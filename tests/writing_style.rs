@@ -49,7 +49,21 @@ const TERMS: &[(&str, &str, usize)] = &[
     ("labelled", "labeled (American English)", 11),
     ("modelled", "modeled (American English)", 0),
     ("artefact", "artifact (American English)", 0),
+    ("very", "nothing: cut the intensifier or give the number", 4),
+    ("really", "nothing: cut the intensifier", 2),
+    (
+        "extremely",
+        "nothing: cut the intensifier or give the number",
+        0,
+    ),
+    ("fairly", "nothing: cut the hedge or give the number", 1),
 ];
+
+const PROPER_NOUNS: &[&str] = &["Claude", "Code", "Cursor", "Codex", "Antigravity"];
+
+const TITLE_CASE_HEADINGS: usize = 9;
+
+const BARE_URLS: usize = 24;
 
 fn markdown_files(root: &Path) -> Vec<String> {
     let output = Command::new("git")
@@ -142,7 +156,7 @@ fn markdown_uses_the_word_choices_of_the_writing_style() {
     for ((term, instead, allowed), (count, places)) in TERMS.iter().zip(style_hits(root)) {
         if count > *allowed {
             failures.push(format!(
-                "\"{term}\" appears {count} times (at most {allowed}); write \"{instead}\" instead: {places}"
+                "Markdown follows docs/writing-style.md: \"{term}\" appears {count} times (at most {allowed}); write \"{instead}\" instead: {places}"
             ));
         } else if count < *allowed {
             failures.push(format!(
@@ -194,7 +208,151 @@ fn rust_messages_leave_out_success_words_and_exclamations() {
     }
     assert!(
         hits.is_empty(),
-        "rewrite as a plain state: {}",
+        "Rust messages leave out \"successfully\", \"an error occurred\" and exclamation marks; \
+         rewrite each as a plain state, such as \"Landed 3 commits.\": {}",
         hits.join(", ")
     );
+}
+
+fn title_case(heading: &str) -> bool {
+    let words: Vec<&str> = heading
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '\'' || c == '-'))
+        .filter(|word| word.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
+        .skip(1)
+        .filter(|word| word.len() >= 4)
+        .collect();
+    let capitalized = words
+        .iter()
+        .filter(|word| {
+            word.starts_with(|c: char| c.is_ascii_uppercase())
+                && word[1..] == word[1..].to_lowercase()
+                && !PROPER_NOUNS.contains(word)
+        })
+        .count();
+    capitalized >= 2 && capitalized * 2 >= words.len()
+}
+
+fn vague_link(text: &str) -> bool {
+    let text = text.trim().to_lowercase();
+    [
+        "here",
+        "click here",
+        "this page",
+        "this link",
+        "link",
+        "this",
+    ]
+    .contains(&text.as_str())
+        || text.starts_with("http://")
+        || text.starts_with("https://")
+}
+
+fn bare_urls(prose: &str) -> usize {
+    ["http://", "https://"]
+        .iter()
+        .flat_map(|scheme| prose.match_indices(scheme))
+        .filter(|(at, _)| {
+            !prose[..*at].ends_with("](") && !prose[..*at].ends_with(['<', '(', '"', '\'', '='])
+        })
+        .count()
+}
+
+fn link_texts(line: &str) -> Vec<&str> {
+    line.split('[')
+        .skip(1)
+        .filter_map(|rest| rest.split_once("]("))
+        .map(|(text, _)| text)
+        .collect()
+}
+
+fn link_and_heading_hits(root: &Path) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let (mut headings, mut links, mut bare) = (Vec::new(), Vec::new(), Vec::new());
+    for file in markdown_files(root) {
+        let text = std::fs::read_to_string(root.join(&file)).unwrap_or_default();
+        let mut fenced = false;
+        for (index, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+                continue;
+            }
+            if fenced {
+                continue;
+            }
+            let place = format!("{file}:{}", index + 1);
+            let prose: String = line.split('`').step_by(2).collect::<Vec<_>>().join(" ");
+            if let Some(heading) = prose.trim_start_matches('#').strip_prefix(' ')
+                && prose.starts_with('#')
+                && title_case(heading)
+            {
+                headings.push(place.clone());
+            }
+            if link_texts(&prose).into_iter().any(vague_link) {
+                links.push(place.clone());
+            }
+            for _ in 0..bare_urls(&prose) {
+                bare.push(place.clone());
+            }
+        }
+    }
+    (headings, links, bare)
+}
+
+#[test]
+fn headings_links_and_urls_are_found() {
+    assert!(title_case("Agentic Workflows Router"));
+    assert!(!title_case("Use the Claude Code plugin"));
+    assert!(!title_case("LangSpan with Claude Code"));
+    assert!(vague_link("click here"));
+    assert!(vague_link("https://example.com"));
+    assert!(!vague_link("the install guide"));
+    assert_eq!(
+        link_texts("see [here](a.md) and [the guide](b.md)"),
+        ["here", "the guide"]
+    );
+    assert_eq!(
+        bare_urls("go to https://x.dev or <https://y.dev> or [y](https://z.dev)"),
+        1
+    );
+}
+
+#[test]
+fn markdown_headings_use_sentence_case_and_links_say_where_they_go() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let (headings, links, bare) = link_and_heading_hits(root);
+    let mut failures = Vec::new();
+    for (what, found, allowed, fix) in [
+        (
+            "title-case headings",
+            &headings,
+            TITLE_CASE_HEADINGS,
+            "capitalize only the first word and proper nouns",
+        ),
+        (
+            "links whose text is a URL, \"here\" or \"this page\"",
+            &links,
+            0,
+            "make the link text say where the link goes",
+        ),
+        (
+            "bare URLs",
+            &bare,
+            BARE_URLS,
+            "put each URL behind link text that says where it goes",
+        ),
+    ] {
+        if found.len() > allowed {
+            failures.push(format!(
+                "Markdown follows docs/writing-style.md: {} {what} (at most {allowed}); {fix}: {}",
+                found.len(),
+                found.join(", ")
+            ));
+        } else if found.len() < allowed {
+            failures.push(format!(
+                "{what} now number {}; lower the allowance from {allowed} to {} in tests/writing_style.rs",
+                found.len(),
+                found.len()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
