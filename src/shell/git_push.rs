@@ -96,7 +96,7 @@ fn is_git(word: &Word) -> bool {
 
 /// Whether the words `git` and `push` appear, in `text`.
 fn names_a_push(text: &str) -> bool {
-    let tokens = || text.split(|c: char| !c.is_ascii_alphanumeric());
+    let tokens = || text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
     tokens().any(|token| token == "git") && tokens().any(|token| token == "push")
 }
 
@@ -349,6 +349,31 @@ mod tests {
             "gitk --all; pushd x",
         ] {
             assert_eq!(git_push(command), Ok(None), "{command}");
+        }
+    }
+
+    #[test]
+    fn issue_1336_a_file_name_joined_by_underscores_names_no_push() {
+        for command in [
+            "sed -n 1,400p src/shell/git_push.rs",
+            "rg -n 'git_push' src/shell",
+            "nl -ba src/shell/git_push.rs",
+            "grep -rn names_a_push src/shell/git_push.rs src/hook/push_route.rs",
+            "gh issue create --title 'refuses git_push.rs reads' --body-file notes.md",
+        ] {
+            assert_eq!(git_push(command), Ok(None), "{command}");
+        }
+        for command in [
+            "sh -c '/usr/libexec/git-core/git-push origin main'",
+            "xargs /usr/bin/git push",
+            "bash -c 'git.exe push origin main'",
+            "sh -c 'git_push.sh; git push'",
+        ] {
+            let why = git_push(command).unwrap_err().0;
+            assert!(
+                why.contains("does not read as a Git command"),
+                "{command}: {why}"
+            );
         }
     }
 
