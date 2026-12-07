@@ -415,6 +415,35 @@ fn commit_mine_commits_only_this_sessions_file_and_leaves_the_others_edit_unstag
     assert_eq!(f.read("a.txt"), "alpha, by Alice\n");
 }
 
+fn assert_commit_message(first: &str, more: &[&str], expected: &str) {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "Alice");
+    f.edit(BOB, "bob-1", "b.txt", "beta", "Bob");
+    let output = f.commit_command(ALICE, first).args(more).output().unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(
+        git(&f.work(), &["log", "-1", "--format=format:%B"]),
+        expected
+    );
+    assert_eq!(git(&f.work(), &["show", "HEAD:b.txt"]), "beta\n");
+    assert_eq!(f.status(), " M b.txt\n");
+}
+
+#[test]
+fn commit_mine_repeated_messages_form_ordered_paragraphs() {
+    assert_commit_message("A", &["-m", "B", "-m", "C"], "A\n\nB\n\nC\n");
+}
+
+#[test]
+fn commit_mine_mixed_message_flags_keep_their_order() {
+    assert_commit_message("A", &["--message", "B"], "A\n\nB\n");
+}
+
+#[test]
+fn commit_mine_single_multiline_message_keeps_its_bytes() {
+    assert_commit_message("A\nline two\n\nB", &[], "A\nline two\n\nB\n");
+}
+
 #[test]
 fn of_two_sessions_hunks_in_one_file_only_this_sessions_are_committed() {
     let f = Fixture::new();

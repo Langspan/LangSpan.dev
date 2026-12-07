@@ -120,6 +120,8 @@ An enrolled worker requests one local commit through its private channel:
 langspan dispatch worker-commit request --request-id save-1 -m "Save the validated change" --path src/example.rs
 ```
 
+Repeat `-m` or `--message` for each paragraph of the commit message.
+
 The trusted writer compares completed Codex patch events with the proposed
 Git tree and preserves other work in the shared index. The optional path
 limits the request. Unobserved shell changes, a changed preimage, or a

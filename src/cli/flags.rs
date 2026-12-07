@@ -681,19 +681,16 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                 {
                     return Err(format!("{arg} must not contain a line break").into());
                 }
-                // `decide` repeats `--keep`/`--avoid`, `dashboard` repeats
-                // `--allow-host`, `review handoff` repeats `--concern`, and worker commit repeats `--path`;
-                // none of their values holds a line break, so a line break
-                // joins the values unambiguously.
-                if matches!(
-                    arg.as_str(),
-                    "--keep" | "--avoid" | "--allow-host" | "--concern" | "--path"
-                ) && let Some(earlier) = options.get_mut(&arg)
-                {
-                    earlier.push('\n');
+                if let Some(earlier) = options.get_mut(&arg) {
+                    let separator = match arg.as_str() {
+                        "--message" => "\n\n",
+                        "--keep" | "--avoid" | "--allow-host" | "--concern" | "--path" => "\n",
+                        _ => return Err(format!("duplicate option {arg}").into()),
+                    };
+                    earlier.push_str(separator);
                     earlier.push_str(&value);
-                } else if options.insert(arg.clone(), value).is_some() {
-                    return Err(format!("duplicate option {arg}").into());
+                } else {
+                    options.insert(arg, value);
                 }
             }
             _ if arg.starts_with('-') => {
@@ -816,6 +813,34 @@ mod option_tests {
         super::parse_options(input.iter().map(|s| s.to_string()).collect())
             .unwrap()
             .options
+    }
+
+    #[test]
+    fn worker_commit_request_joins_message_paragraphs_and_preserves_paths() {
+        let options = parsed(&[
+            "dispatch",
+            "worker-commit",
+            "request",
+            "-m",
+            "A",
+            "--path",
+            "one",
+            "--message",
+            "B",
+            "--path",
+            "two",
+        ]);
+        assert_eq!(options["--message"], "A\n\nB");
+        assert_eq!(options["--path"], "one\ntwo");
+    }
+
+    #[test]
+    fn duplicate_session_keeps_its_error() {
+        let args = ["commit", "--mine", "--session", "one", "--session", "two"];
+        let error = super::parse_options(args.into_iter().map(String::from).collect())
+            .err()
+            .expect("duplicate --session must fail");
+        assert_eq!(error.to_string(), "duplicate option --session");
     }
 
     #[test]
