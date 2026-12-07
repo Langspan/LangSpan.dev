@@ -195,6 +195,7 @@ Waves:
 - The host as a member under a Claude Code lead, and as lead with a Claude Code member.
 - A permission prompt in that host's pane that the owner answers, and one left waiting while the control pane flags it (by hook or inferred, labeled which) and the jump key reaches it.
 - For Codex: a commit refused without ADR 0062's permission, and the lead committing for it.
+- agy launched with -i FIRST_PROMPT registers and receives the brief
 - The host's version, the date, the machine and the owner's settings that mattered (sandbox, approval policy), as the [evidence rules](../engineering.md#evidence) ask.
 
 ## 5. Owner questions
