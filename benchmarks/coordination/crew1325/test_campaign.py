@@ -49,7 +49,7 @@ class CampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pair allowance") as refused:
             self.ledger.start()
         state = self.ledger.status()
-        print(f"Budget rehearsal: {state['remaining']} remain, {state['pair_estimate']} required. {refused.exception}")
+        print(f"Budget rehearsal: {state['remaining']} remain, pair estimate {state['pair_estimate']}. {refused.exception}")
 
     def test_exact_pair_allowance_lacks_in_flight_margin(self):
         finish(self.ledger, LIMIT - 2 * ESTIMATE)

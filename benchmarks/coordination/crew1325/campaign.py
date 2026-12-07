@@ -19,8 +19,10 @@ def summary(data, directory):
     costs = [row["tokens"] for row in slots]
     remaining = LIMIT - sum(costs)
     pairs = [a + b for a, b in zip(costs[::2], costs[1::2])]
-    estimate = max([2 * ESTIMATE, *pairs]) if len(pairs) >= 2 else 2 * ESTIMATE
-    projection = (len(SCHEDULE) // 2 - len(pairs)) * estimate
+    estimate = max([2 * ESTIMATE, *pairs])
+    remaining_pairs = len(SCHEDULE) // 2 - len(pairs)
+    margin = estimate if remaining_pairs else 0
+    projection = remaining_pairs * estimate + margin
     if len(costs) % 2:
         projection -= min(costs[-1], estimate)
     reasons = list(data.get("stop_reasons", []))
@@ -37,8 +39,10 @@ def summary(data, directory):
         reasons.append("all 24 slots consumed")
     elif remaining < estimate:
         reasons.append("the full pair allowance exceeds remaining tokens")
+    elif remaining < estimate + margin:
+        reasons.append("insufficient allowance for next pair and in-flight margin")
     if len(pairs) >= 2 and remaining < projection:
-        reasons.append("insufficient allowance for remaining pairs")
+        reasons.append("insufficient allowance for remaining pairs and in-flight margin")
     decision = "continue" if len(pairs) >= 2 else "pending"
     if reasons:
         decision = "stop"

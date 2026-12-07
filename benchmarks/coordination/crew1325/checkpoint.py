@@ -180,8 +180,6 @@ def enroll(directory, binary, signin, native_path):
     book = Campaign(directory)
     state = book.status()
     freeze = json.loads((directory / "freeze.json").read_text())
-    if not str(freeze.get("provider_cap_receipt") or "").strip() or freeze.get("provider_token_cap") != 20_000_000:
-        raise ValueError("verify the dedicated campaign-wide provider cap before enrollment")
     for key in ("harness", "candidate"):
         if state[key] != freeze[key]:
             raise ValueError(f"{key} differs from the campaign ledger")

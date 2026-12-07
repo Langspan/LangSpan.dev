@@ -38,11 +38,11 @@ On 6 December, both rehearsals ran four stub roles on branch `target`, starting 
 
 The recorded terminal fixture totals 155,505 tokens (154,441 input including 135,168 cached, plus 1,064 output). The cumulative fixture in `crew1325/rollout-usage.jsonl` retains three usage events from the Codex preparation thread, with a substitute thread ID and only accounting fields. For a resumed lead, observe cumulative usage at both phase boundaries. The ledger charges only the increase.
 
-To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_BENCH_LANGSPAN="$CANDIDATE_BIN" python3 -m unittest discover -s "$crew" -p test_checkpoint.py`. Four local stubs per slot leave the assignments incomplete. The test verifies one repair per slot, charges 3,110,100 fixture tokens to a temporary ledger, and returns the automatic continuation decision. Replayed counts incur no model usage.
+To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_BENCH_LANGSPAN="$CANDIDATE_BIN" python3 -m unittest discover -s "$crew" -p test_checkpoint.py`. Four local stubs per slot leave the assignments incomplete. The test verifies one repair per slot and charges 3,110,100 fixture tokens to a temporary ledger. The checkpoint stops because the remaining ten pairs and the in-flight margin exceed the balance. Replayed counts incur no model usage.
 
 ### Run the campaign after freeze
 
-1. On the preregistered machine, use a clean frozen harness checkout, an agent-owned sign-in, and a native tool path that excludes LangSpan. Keep the lead's private staging tools and other accounts' configurations off the trial machine. Verify the provider can enforce a dedicated ceiling of 20,000,000 inclusive tokens across all threads and can settle interrupted usage. Record how to retrieve the provider receipt. The CLI's terminal meter alone gives no in-flight ceiling. If enforcement or settlement is unavailable, stop before enrollment.
+1. On the preregistered machine, use a clean frozen harness checkout, an agent-owned sign-in, and a native tool path that excludes LangSpan. Keep the lead's private staging tools and other accounts' configurations off the trial machine. Verify the provider can settle interrupted usage and record how to retrieve the receipt. If settlement is unavailable, stop before enrollment. The local ledger enforces admission under the 20,000,000-token ceiling.
 2. Set `CAMPAIGN` to a new private directory outside the checkout. Set `CANDIDATE_SHA` to the owner's checked full trunk SHA, `CANDIDATE_BIN` to its verified executable, `AGENT_SIGNIN` to the agent account's Codex authentication file and `NATIVE_PATH` to the clean account's normal executable search path. The harness links only that sign-in into each disposable home. Record the exact provider model revision if exposed. Preserve the candidate build and required-check receipts in the campaign directory.
 3. Initialize once. Write `$CAMPAIGN/freeze.json` with the fields below. Replace the example strings with the verified values. Retain the rehearsal receipt and the installed skill digest alongside it.
 
@@ -57,13 +57,11 @@ shasum -a 256 "$CANDIDATE_BIN"
 {
   "candidate": "full checked candidate SHA",
   "harness": "full harness SHA",
-  "binary_sha256": "candidate executable SHA-256",
-  "provider_token_cap": 20000000,
-  "provider_cap_receipt": "reference to the verified campaign-wide cap"
+  "binary_sha256": "candidate executable SHA-256"
 }
 ```
 
-4. Run the following command **once per slot**. It admits the next scheduled arm only if the full estimated pair still fits. In B, review every installed hook in Codex with `/hooks` and exit that setup screen without submitting a prompt. The lead receives the frozen assignments. A failed combined grade after a completed first pass triggers one repair by the same lead. The harness keeps phase logs, native session journals, Git bundles, independent grades, setup and timing. The evaluator file system stays outside the crew's writable space. Both arms retain native delegation and messaging. B also has access to the installed coordinator's Unix socket.
+4. Run the following command **once per slot**. Either arm requires room for the next estimated pair plus one equal in-flight margin. In B, review every installed hook in Codex with `/hooks` and exit that setup screen without submitting a prompt. The lead receives the frozen assignments. A failed combined grade after a completed first pass triggers one repair by the same lead. The harness keeps phase logs, native session journals, Git bundles, independent grades, setup and timing. The evaluator file system stays outside the crew's writable space. Both arms retain native delegation and messaging. B also has access to the installed coordinator's Unix socket.
 
 ```sh
 python3 "$crew/checkpoint.py" --enroll "$CAMPAIGN" --langspan "$CANDIDATE_BIN" \

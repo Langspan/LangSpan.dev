@@ -10,8 +10,8 @@ The owner froze trunk commit `11b90284f5c04d35a8a1e4bd522c0439857e7f8c` for both
 | Local build | Clean candidate checkout, Rust 1.100.0, `heavy.sh cargo build --locked --bin langspan`, dev profile. The retained binary is `/Volumes/Data/claude-remote/lsd/tmp/crew1325-11b90284.B4xeBl/langspan`. |
 | Candidate CI | Linux build, lint and six test shards, Workflows, TypeScript and frozen decisions passed. GitHub skipped macOS. [Workflow run](https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381) and [job URLs](candidate-ci.json). |
 | Linux test counts | The six shards reported 3,929 passes. Two tests in shard 6 passed on their second attempt. [Shard summaries and retry names](linux-shards.txt). |
-| Harness implementation | `ef684462f29674e4e7036f8d33670740fba14bbe`, including the amended protocol, evaluator and ledger. The final branch tip also includes these validation outputs. |
-| Trial harness commit | The landed amendment, identified by the first trunk commit introducing this record. Resolve it once after the lead lands the branch and write its full SHA to the campaign freeze and ledger. |
+| First amendment harness | `ef684462f29674e4e7036f8d33670740fba14bbe`, including the first amended protocol, evaluator and ledger. |
+| Trial harness commit | The trunk commit introducing the second amendment's margin test output. Resolve it once after the lead lands the branch and write its full SHA to the campaign freeze and ledger. |
 | Host | Apple M6, 12 cores, 16 GiB, macOS 27.2.1 (26B131), Python 3.15.2, Git 2.56.0, Codex CLI 0.174.0. |
 | Agent settings | `gpt-6.2-sol`, medium reasoning effort, default service tier. No agent call was made to resolve a provider revision. |
 | Snapshot and arms | Shelf tree `df9313a6fc7ab90c8d72c1458c7f562fe2f79ac0`, local branch `target`, one lead and three workers. |
@@ -19,12 +19,12 @@ The owner froze trunk commit `11b90284f5c04d35a8a1e4bd522c0439857e7f8c` for both
 Resolve the harness in the fetched repository before enrollment.
 
 ```sh
-git log -1 --first-parent --format=%H --diff-filter=A origin/trunk -- docs/evidence/crew-1325/FREEZE.md
+git log -1 --first-parent --format=%H --diff-filter=A origin/trunk -- docs/evidence/crew-1325/margin-tests.txt
 ```
 
 Arm A installed no files or service. Arm B installed the Codex skill in `.codex/AGENTS.md`, SHA-256 `0c88df96fc1f00bbc4827f775e5a3df84226905ae75823b700ece3f3636d4664`. It added the LangSpan MCP entry in `.codex/config.toml` and seven hook events in `.codex/hooks.json`. Setup started a disposable coordinator with no login service. The receipts retain the exact installed text, commands, version, service and teardown. The setup and uninstall messages use `$TRIAL_HOME` for the generated home path. [Machine-readable pins](candidate.json), [native inventory](rehearsal-A.json), [installed inventory](rehearsal-B.json).
 
-## Validation before enrollment
+## First amendment validation
 
 | Check | Observed result |
 | --- | --- |
@@ -37,4 +37,10 @@ Arm A installed no files or service. Arm B installed the Codex skill in `.codex/
 
 To reproduce, set `LANGSPAN_BENCH_LANGSPAN` to the retained binary and use the [rehearsal commands](../../../benchmarks/coordination/README.md#rehearse-without-agents). Run the full crew suite with `python3 -B -m unittest discover -s benchmarks/coordination/crew1325 -v`.
 
+## Second amendment validation
+
 On 6 December 2026, the owner replaced the unmet provider-cap requirement with the local ledger's one-pair in-flight margin. Provider receipts remain mandatory to settle interrupted usage. The lead reviews and lands the amendment before briefing the trial run. [Second preregistration amendment](PREREG.md#second-amendment-of-6-december-2026).
+
+Five of the 33 tests failed against the prior harness. All 33 passed with the amended ledger. Before the second arm, the ledger refused 2,888,679 remaining tokens and admitted exactly 2,888,680. After the first observed pair cost 7,000,000 tokens in a test, 13,000,000 remaining tokens could no longer admit the next pair. [Crew test output](margin-tests.txt).
+
+In the two-pair rehearsal, ten remaining pairs plus the reserve required 17,105,550 tokens at the observed estimate of 1,555,050. The temporary ledger had 16,889,900 left. The checkpoint stopped enrollment and reported the shortfall reason. [Rehearsal projection and decision](margin-tests.txt).

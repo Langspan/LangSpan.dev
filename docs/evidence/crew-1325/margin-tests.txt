@@ -1,0 +1,123 @@
+test_all_frozen_tasks_fail_on_starting_tree (test_arms.ArmsTests.test_all_frozen_tasks_fail_on_starting_tree) ... ok
+test_disposable_install_and_reset_installed (test_arms.ArmsTests.test_disposable_install_and_reset_installed) ... ok
+test_disposable_install_and_reset_native (test_arms.ArmsTests.test_disposable_install_and_reset_native) ... ok
+test_independent_grader_accepts_complete_control_and_rejects_squashed_delivery (test_arms.ArmsTests.test_independent_grader_accepts_complete_control_and_rejects_squashed_delivery) ... Switched to a new branch 'combined'
+Updating 0be9e56..c363440
+Fast-forward
+Squash commit -- not updating HEAD
+ shelf/decode.py   | 6 ++++++
+ shelf/encode.py   | 2 ++
+ shelf/transfer.py | 4 ++++
+ 3 files changed, 12 insertions(+)
+ create mode 100644 shelf/decode.py
+ create mode 100644 shelf/encode.py
+ create mode 100644 shelf/transfer.py
+ok
+test_oracle_reads_only_committed_target (test_arms.ArmsTests.test_oracle_reads_only_committed_target) ... [target df0a13f] Implement open names
+ 1 file changed, 3 insertions(+)
+ok
+test_surviving_participant_process_fails_reset (test_arms.ArmsTests.test_surviving_participant_process_fails_reset) ... ok
+test_all_24_slots_count_and_no_extra_pair_starts (test_campaign.CampaignTests.test_all_24_slots_count_and_no_extra_pair_starts) ... ok
+test_cannot_reinitialize_campaign (test_campaign.CampaignTests.test_cannot_reinitialize_campaign) ... ok
+test_checkpoint_counts_four_slots_and_continues_without_review (test_campaign.CampaignTests.test_checkpoint_counts_four_slots_and_continues_without_review) ... ok
+test_checkpoint_names_each_broken_receipt_and_refuses_slot_five (test_campaign.CampaignTests.test_checkpoint_names_each_broken_receipt_and_refuses_slot_five) ... ok
+test_crash_blocks_another_admission_and_charges_repair (test_campaign.CampaignTests.test_crash_blocks_another_admission_and_charges_repair) ... ok
+test_exact_pair_allowance_lacks_in_flight_margin (test_campaign.CampaignTests.test_exact_pair_allowance_lacks_in_flight_margin) ... ok
+test_exact_pair_plus_margin_admits_second_arm (test_campaign.CampaignTests.test_exact_pair_plus_margin_admits_second_arm) ... ok
+test_extra_repair_thread_is_charged_and_stops_admission (test_campaign.CampaignTests.test_extra_repair_thread_is_charged_and_stops_admission) ... ok
+test_first_observed_pair_sets_both_estimates (test_campaign.CampaignTests.test_first_observed_pair_sets_both_estimates) ... ok
+test_infeasible_checkpoint_cannot_resume (test_campaign.CampaignTests.test_infeasible_checkpoint_cannot_resume) ... ok
+test_missing_and_invalid_receipt_blocks_admission (test_campaign.CampaignTests.test_missing_and_invalid_receipt_blocks_admission) ... ok
+test_one_token_short_of_pair_plus_margin_refuses_second_arm (test_campaign.CampaignTests.test_one_token_short_of_pair_plus_margin_refuses_second_arm) ... ok
+test_recorded_stop_blocks_admission (test_campaign.CampaignTests.test_recorded_stop_blocks_admission) ... ok
+test_requires_full_pair_even_before_second_arm (test_campaign.CampaignTests.test_requires_full_pair_even_before_second_arm) ... ok
+test_unknown_interrupted_charge_keeps_lower_bound (test_campaign.CampaignTests.test_unknown_interrupted_charge_keeps_lower_bound) ... ok
+test_freeze_without_provider_cap_still_checks_harness (test_checkpoint.CheckpointTests.test_freeze_without_provider_cap_still_checks_harness) ... ok
+test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_installed (test_checkpoint.CheckpointTests.test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_installed) ... ok
+test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_native (test_checkpoint.CheckpointTests.test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_native) ... ok
+test_rehearse_two_pairs_with_one_repair_per_slot (test_checkpoint.CheckpointTests.test_rehearse_two_pairs_with_one_repair_per_slot) ... ok
+test_cumulative_snapshots_are_not_added (test_usage.UsageTests.test_cumulative_snapshots_are_not_added) ... ok
+test_duplicate_thread_is_rejected (test_usage.UsageTests.test_duplicate_thread_is_rejected) ... ok
+test_estimate_replays_all_five_recorded_threads (test_usage.UsageTests.test_estimate_replays_all_five_recorded_threads) ... ok
+test_incomplete_turn_keeps_spend_and_marks_gap (test_usage.UsageTests.test_incomplete_turn_keeps_spend_and_marks_gap) ... ok
+test_invalid_usage_cannot_close_a_turn_excess_cached_input (test_usage.UsageTests.test_invalid_usage_cannot_close_a_turn_excess_cached_input) ... ok
+test_invalid_usage_cannot_close_a_turn_missing (test_usage.UsageTests.test_invalid_usage_cannot_close_a_turn_missing) ... ok
+test_later_completed_task_without_its_own_meter_stays_unknown (test_usage.UsageTests.test_later_completed_task_without_its_own_meter_stays_unknown) ... ok
+test_recorded_cache_and_reasoning_are_subsets (test_usage.UsageTests.test_recorded_cache_and_reasoning_are_subsets) ... ok
+
+----------------------------------------------------------------------
+Ran 33 tests in 12.837s
+
+OK
+Budget rehearsal: 1444339 remain, pair estimate 1444340. the full pair allowance exceeds remaining tokens
+{
+  "rehearsal": "recorded usage, no agents",
+  "resets": [
+    {
+      "participant_files": true,
+      "processes": true,
+      "host_history": true,
+      "service_state": true
+    },
+    {
+      "participant_files": true,
+      "processes": true,
+      "host_history": true,
+      "service_state": true
+    },
+    {
+      "participant_files": true,
+      "processes": true,
+      "host_history": true,
+      "service_state": true
+    },
+    {
+      "participant_files": true,
+      "processes": true,
+      "host_history": true,
+      "service_state": true
+    }
+  ],
+  "slots": [
+    {
+      "slot": 1,
+      "arm": "A",
+      "first": 622020,
+      "repair": 155505,
+      "evaluation": 0,
+      "tokens": 777525
+    },
+    {
+      "slot": 2,
+      "arm": "B",
+      "first": 622020,
+      "repair": 155505,
+      "evaluation": 0,
+      "tokens": 777525
+    },
+    {
+      "slot": 3,
+      "arm": "B",
+      "first": 622020,
+      "repair": 155505,
+      "evaluation": 0,
+      "tokens": 777525
+    },
+    {
+      "slot": 4,
+      "arm": "A",
+      "first": 622020,
+      "repair": 155505,
+      "evaluation": 0,
+      "tokens": 777525
+    }
+  ],
+  "checkpoint": "stop",
+  "spent": 3110100,
+  "remaining": 16889900,
+  "pair_estimate": 1555050,
+  "projected": 17105550,
+  "reasons": [
+    "insufficient allowance for remaining pairs and in-flight margin"
+  ]
+}
