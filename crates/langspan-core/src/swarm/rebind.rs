@@ -194,6 +194,7 @@ pub(super) fn transfer(
     if !(session_ended || live && from != to) {
         return Err(invalid("Only a member with a surviving pane can rejoin."));
     }
+    let joined_as_worker = !member.reservation.lead;
     member.reservation.session_id = to.into();
     member.state = SwarmMemberState::Joined;
     member.joined = None;
@@ -211,7 +212,7 @@ pub(super) fn transfer(
         swarm
             .agy_member_by_reserved_id
             .insert(from.into(), name.into());
-        if swarm.running() {
+        if joined_as_worker && swarm.running() {
             swarm.notice(format!("{name} joined as {to}."));
         }
     }
