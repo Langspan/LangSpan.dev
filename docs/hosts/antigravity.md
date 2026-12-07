@@ -37,7 +37,9 @@ Setup writes these files:
 
 Antigravity's App, CLI and IDE all read these files.
 
-On 7 December 2026, `/hooks` in agy 1.5.25 showed that a user-level group hides a workspace group with the same name. With both installs, look for `langspan` (global) and `langspan-project` (workspace). To update an older project install, run `langspan hooks install antigravity --workspace ID --root DIR --apply` with the workspace's ID and root. [Native observations](https://github.com/Langspan/LangSpan.dev/issues/1339)
+On 7 December 2026, `/hooks` in agy 1.5.25 showed that a user-level group hides a workspace group with the same name. With both installs, look for `langspan` (global) and `langspan-project` (workspace). [Native observations](https://github.com/Langspan/LangSpan.dev/issues/1339)
+
+With a v0.53.0 user hook on the swarm's coordinator, the trunk launcher refuses to start an Antigravity member because both hooks would record its events. With a user hook on a separate coordinator, the launcher proceeds and warns that the member's events also reach that coordinator. To upgrade, use a build that supports `langspan-project` for both commands. Run `langspan install --hosts antigravity --state-dir 'USER_STATE' --apply`, then `langspan hooks install antigravity --workspace 'ID' --root 'DIR' --state-dir 'SWARM_STATE' --apply`. Use each install's own state directory. On a single install both commands use the same directory.
 
 ## What the agent sees
 

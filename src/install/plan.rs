@@ -45,7 +45,11 @@ fn remove_managed(
             hooks.shift_remove(event);
         }
     }
-    if prune_empty && removed > 0 && hooks.is_empty() {
+    if prune_empty
+        && removed > 0
+        && (hooks.is_empty()
+            || vendor == Vendor::Antigravity && hooks.keys().all(|key| key == "enabled"))
+    {
         // Cursor's `version` stays: LangSpan cannot tell whether it added it.
         // A user-level file left holding only it is removed by `uninstall`
         // (`json_left_empty`).

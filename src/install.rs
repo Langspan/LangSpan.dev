@@ -5,6 +5,7 @@
 //! an executable named `langspan`; other unmarked commands remain user-owned.
 //! Settings-file symlinks are refused rather than silently replaced.
 
+pub(crate) mod agy;
 pub(crate) mod binary_version;
 pub mod guidance;
 pub(crate) mod hermes_profile;
@@ -246,7 +247,7 @@ impl Vendor {
             Self::Codex => " # langspan-managed:codex:user:v1",
             Self::Cursor => " # langspan-managed:cursor:user:v1",
             Self::Gemini => " # langspan-managed:gemini-cli:user:v1",
-            Self::Antigravity => " # langspan-managed:antigravity:user:v1",
+            Self::Antigravity => " # langspan-managed:antigravity:user:v2",
             Self::Hermes => " # langspan-managed:hermes:user:v1",
         }
     }
@@ -271,6 +272,9 @@ impl Vendor {
             (Self::Cursor, false) => command.strip_prefix(CURSOR_PROJECT_MARK),
             (Self::Cursor, true) => command.strip_prefix(CURSOR_USER_MARK),
             (_, false) => command.strip_suffix(self.marker()),
+            (Self::Antigravity, true) => command
+                .strip_suffix(self.user_marker())
+                .or_else(|| command.strip_suffix(agy::LEGACY_MARK)),
             (_, true) => command.strip_suffix(self.user_marker()),
         }
     }
@@ -633,6 +637,7 @@ pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration>
 
 pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
     parse_user_hook(vendor, hook).is_some()
+        || vendor == Vendor::Antigravity && agy::implicit_legacy_user_hook(hook)
 }
 
 /// Every hook entry in a settings value that `ours` recognizes: inside a

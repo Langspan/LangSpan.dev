@@ -36,8 +36,17 @@ pub(crate) fn resolve_workspace(
     deadline: impl Into<HookDeadline>,
 ) -> Result<Config, Reply> {
     let deadline = deadline.into();
+    resolve_event_workspace(config, cwd, deadline, None)
+}
+
+pub(crate) fn resolve_event_workspace(
+    config: &Config,
+    cwd: Option<&str>,
+    deadline: HookDeadline,
+    event: Option<&str>,
+) -> Result<Config, Reply> {
     if config.user_level {
-        return resolve_user_workspace(config, cwd, deadline);
+        return resolve_user_event(config, cwd, deadline, event);
     }
     let anchor = fs::canonicalize(&config.root)
         .map_err(|e| unsupported(format!("cannot resolve installed root: {e}")))?;
@@ -105,7 +114,16 @@ pub(crate) fn resolve_user_workspace(
     cwd: Option<&str>,
     deadline: HookDeadline,
 ) -> Result<Config, Reply> {
-    let root = user_hook_root(config.vendor, cwd, deadline.by)?;
+    resolve_user_event(config, cwd, deadline, None)
+}
+
+fn resolve_user_event(
+    config: &Config,
+    cwd: Option<&str>,
+    deadline: HookDeadline,
+    event: Option<&str>,
+) -> Result<Config, Reply> {
+    let root = user_event_root(config.vendor, cwd, deadline.by, event)?;
     let mut resolved = config.clone();
     resolved.workspace_id =
         adopted_workspace_id(config, &root, deadline).unwrap_or_else(|| user_workspace_id(&root));
@@ -118,13 +136,22 @@ pub(crate) fn user_hook_root(
     cwd: Option<&str>,
     deadline: Instant,
 ) -> Result<PathBuf, Reply> {
+    user_event_root(vendor, cwd, deadline, None)
+}
+
+fn user_event_root(
+    vendor: Vendor,
+    cwd: Option<&str>,
+    deadline: Instant,
+    event: Option<&str>,
+) -> Result<PathBuf, Reply> {
     let cwd = cwd
         .filter(|cwd| !cwd.is_empty())
         .ok_or_else(|| unsupported("a user-level hook needs the event's cwd"))?;
     let cwd = canonical_cwd(cwd)?;
     let git = crate::git::identity(&cwd, deadline)
         .map_err(|_| unsupported("host cwd is not inside a Git repository"))?;
-    if let Some(file) = project_install(vendor, &cwd, &git)? {
+    if let Some(file) = project_install(vendor, &cwd, &git, event)? {
         return Err(Reply::none(
             "deferred_to_project",
             format!(
@@ -164,13 +191,14 @@ fn project_install(
     vendor: Vendor,
     cwd: &Path,
     git: &crate::git::Identity,
+    event: Option<&str>,
 ) -> Result<Option<PathBuf>, Reply> {
     // Antigravity reads `.agents/hooks.json` at the workspace root, passed as `cwd`.
     if vendor.project_hooks_at_cwd_only() {
         return vendor
             .project_hook_files()
             .first()
-            .map_or(Ok(None), |file| covered(vendor, cwd.join(file)));
+            .map_or(Ok(None), |file| covered(vendor, cwd, file, event));
     }
     let mut roots: Vec<PathBuf> = cwd
         .ancestors()
@@ -187,7 +215,7 @@ fn project_install(
     }
     for root in roots {
         for file in vendor.project_hook_files() {
-            if let Some(path) = covered(vendor, root.join(file))? {
+            if let Some(path) = covered(vendor, &root, file, None)? {
                 return Ok(Some(path));
             }
         }
@@ -196,7 +224,13 @@ fn project_install(
 }
 
 /// Returns `path` if it holds an active LangSpan project hook for `vendor`.
-fn covered(vendor: Vendor, path: PathBuf) -> Result<Option<PathBuf>, Reply> {
+fn covered(
+    vendor: Vendor,
+    root: &Path,
+    file: &str,
+    event: Option<&str>,
+) -> Result<Option<PathBuf>, Reply> {
+    let path = root.join(file);
     let settings = crate::install::read(&path).map_err(|error| {
         unsupported(format!(
             "cannot tell whether a project install covers this repository: {error}"
@@ -205,6 +239,13 @@ fn covered(vendor: Vendor, path: PathBuf) -> Result<Option<PathBuf>, Reply> {
     Ok(settings
         .filter(|settings| !crate::install::switched_off(vendor, settings))
         .filter(|settings| {
+            if vendor == Vendor::Antigravity {
+                return event
+                    .zip(std::env::current_exe().ok())
+                    .is_some_and(|(event, exe)| {
+                        crate::install::agy::covers(settings, root, event, &exe)
+                    });
+            }
             !crate::install::managed_hooks(settings, |hook| {
                 crate::install::is_managed_for(vendor, hook)
             })

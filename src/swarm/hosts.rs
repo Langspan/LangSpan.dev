@@ -14,7 +14,8 @@ enum Joins {
     AtFirstPrompt { flag: Option<&'static str> },
 }
 
-type Preflight = fn(&str, &Path, &Path, &str, &Env) -> Result<Option<PathBuf>, crate::Error>;
+type Preflight =
+    fn(&str, &Path, &Path, &str, &Env, &mut Vec<String>) -> Result<Option<PathBuf>, crate::Error>;
 
 pub(super) struct Host {
     pub(super) id: &'static str,
@@ -34,7 +35,7 @@ pub(super) const CLAUDE: Host = Host {
     session_prefix: "claude-code.",
     verified_versions: &["2.1.337"],
     joins: Joins::AtLaunch,
-    preflight: |binary, state, root, _, env| {
+    preflight: |binary, state, root, _, env, _| {
         hooked(state, root, env)?;
         Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()))
     },
@@ -58,7 +59,7 @@ const HOSTS: &[Host] = &[
         session_prefix: "codex.",
         verified_versions: &["0.174.0"],
         joins: Joins::AtLaunch,
-        preflight: |binary, state, root, workspace, env| {
+        preflight: |binary, state, root, workspace, env, _| {
             let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
             if let Some(path) = &program {
                 codex_hooks::preflight(
@@ -81,10 +82,10 @@ const HOSTS: &[Host] = &[
         session_prefix: "antigravity.",
         verified_versions: &["1.5.25"],
         joins: Joins::AtFirstPrompt { flag: Some("-i") },
-        preflight: |binary, state, root, workspace, env| {
+        preflight: |binary, state, root, workspace, env, notices| {
             let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
             if program.is_some() {
-                agy_hooks(state, root, workspace, env.home.as_deref())?;
+                agy_hooks(state, root, workspace, env.home.as_deref(), notices)?;
             }
             Ok(program)
         },
@@ -107,6 +108,7 @@ fn agy_hooks(
     root: &Path,
     workspace: &str,
     home: Option<&Path>,
+    notices: &mut Vec<String>,
 ) -> Result<(), crate::Error> {
     use crate::install::{self, Vendor};
 
@@ -131,20 +133,35 @@ fn agy_hooks(
         let table = vendor.installed_table(&settings);
         let home = crate::install::user_install::detect::UserHome::new(home.map(Path::to_owned))?;
         let global = home.files(vendor).hooks;
-        if install::read(&global)?.is_some_and(|settings| settings.get(table).is_some()) {
-            let remedy = if table == install::ANTIGRAVITY_HOOK_NAME {
+        let Some(user) = install::read(&global)? else {
+            return Ok(());
+        };
+        let project = format!(
+            "langspan hooks install antigravity --workspace {} --root {} --state-dir {} --apply",
+            install::quote(workspace),
+            install::quote(&root.to_string_lossy()),
+            install::quote(&state.to_string_lossy())
+        );
+        if user.get(table).is_some() {
+            let rename = if table == install::ANTIGRAVITY_PROJECT_GROUP {
                 format!(
-                    "Run `langspan hooks install antigravity --workspace {workspace} --root {} --apply` to install the `{}` project group.",
-                    install::quote(&root.to_string_lossy()),
-                    install::ANTIGRAVITY_PROJECT_GROUP
-                )
-            } else {
-                format!(
-                    "Rename the user-level `{table}` group in {}.",
+                    "Rename the user-level `{table}` group in {}. ",
                     global.display()
                 )
+            } else {
+                String::new()
             };
-            return Err(format!("Antigravity's user-level `{table}` hook group shadows the project group in {}. {remedy}", file.display()).into());
+            return Err(format!("Antigravity's user-level `{table}` hook group shadows the project group in {}. {rename}Run `{project}`.", file.display()).into());
+        }
+        for dest in install::agy::older_destinations(&user, state, root, &settings) {
+            let remedy = format!(
+                "With a build that supports `langspan-project`, run `langspan install --hosts antigravity --state-dir {} --apply` and `{project}`.",
+                install::quote(&dest.to_string_lossy())
+            );
+            if install::same_directory(&dest, state) {
+                return Err(format!("Cannot start an Antigravity member. The older user-level `langspan` group sends duplicate events to this coordinator ({}). A single v0.53.0 install needs an upgrade. {remedy}", state.display()).into());
+            }
+            notices.push(format!("The older user-level `langspan` group also sends this member's events to the coordinator at {} until a release carries this fix. {remedy}", dest.display()));
         }
         return Ok(());
     }
@@ -248,8 +265,9 @@ impl Host {
         root: &Path,
         workspace: &str,
         env: &Env,
+        notices: &mut Vec<String>,
     ) -> Result<Option<PathBuf>, crate::Error> {
-        (self.preflight)(self.binary, state, root, workspace, env)
+        (self.preflight)(self.binary, state, root, workspace, env, notices)
     }
 
     pub(super) fn pane<'a>(

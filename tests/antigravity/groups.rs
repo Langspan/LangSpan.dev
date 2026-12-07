@@ -188,6 +188,93 @@ fn both_groups_deliver_only_to_their_own_coordinator() {
     both_groups(true);
 }
 
+fn uncovered_project(change: impl FnOnce(&mut Value, &Fixture)) {
+    let f = Fixture::new();
+    let state = f.base.join("state");
+    hooks(&state, &f.root(), "install", &["--apply"]);
+    let file = f.root().join(".agents/hooks.json");
+    let mut settings = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    change(&mut settings, &f);
+    fs::write(file, settings.to_string()).unwrap();
+    let (coverage, _) = user_hook(&state, "PreToolUse", &event("pre-replace.json", &f.root()));
+    assert!(coverage.starts_with("admitted:"), "{coverage}");
+    assert!(
+        recorded_events(&state)
+            .iter()
+            .any(|e| e["type"] == "lease_granted")
+    );
+}
+
+#[test]
+fn other_root_does_not_cover_event() {
+    uncovered_project(|settings, f| {
+        let command = &mut settings["langspan-project"]["PreToolUse"][0]["hooks"][0]["command"];
+        *command = json!(
+            command
+                .as_str()
+                .unwrap()
+                .replace(f.root().to_str().unwrap(), "/other-root")
+        );
+    });
+}
+
+#[test]
+fn stale_executable_does_not_cover_event() {
+    uncovered_project(|settings, _| {
+        let command = &mut settings["langspan-project"]["PreToolUse"][0]["hooks"][0]["command"];
+        *command = json!(
+            command
+                .as_str()
+                .unwrap()
+                .replace(env!("CARGO_BIN_EXE_langspan"), "/old/langspan")
+        );
+    });
+}
+
+#[test]
+fn unmatched_tool_does_not_cover_event() {
+    uncovered_project(|settings, _| {
+        settings["langspan-project"]["PreToolUse"][0]["matcher"] = json!("read_file")
+    });
+}
+
+#[test]
+fn legacy_group_does_not_cover_event() {
+    uncovered_project(|settings, _| {
+        settings["langspan"] = settings
+            .as_object_mut()
+            .unwrap()
+            .remove("langspan-project")
+            .unwrap();
+    });
+}
+
+#[test]
+fn disabled_legacy_group_is_pruned_on_migrate_and_remove() {
+    let f = Fixture::new();
+    let root = f.root();
+    let state = f.base.join("state");
+    let file = root.join(".agents/hooks.json");
+    hooks(&state, &root, "install", &["--apply"]);
+    let installed: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let mut legacy = json!({"langspan": installed["langspan-project"], "owner":{"enabled":false}});
+    legacy["langspan"]["enabled"] = json!(false);
+    for action in ["install", "remove"] {
+        fs::write(&file, legacy.to_string()).unwrap();
+        hooks(&state, &root, action, &["--apply"]);
+        let remaining: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert!(
+            remaining.get("langspan").is_none(),
+            "{action} left {}",
+            remaining["langspan"]
+        );
+        assert_eq!(remaining["owner"], json!({"enabled":false}));
+        if action == "install" {
+            assert_eq!(remaining["langspan-project"]["enabled"], false);
+        }
+    }
+}
+
 #[test]
 fn legacy_project_group_migrates_and_either_group_can_be_removed() {
     let f = Fixture::new();

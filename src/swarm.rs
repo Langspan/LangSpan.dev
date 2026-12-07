@@ -310,7 +310,13 @@ mod unix {
                 continue;
             }
             let program = host
-                .program(request.state_dir, request.root, request.workspace_id, env)?
+                .program(
+                    request.state_dir,
+                    request.root,
+                    request.workspace_id,
+                    env,
+                    &mut notices,
+                )?
                 .ok_or_else(|| {
                     format!(
                         "{} is not on PATH: install {} to start a swarm.",
@@ -723,7 +729,7 @@ mod unix {
                     return Err("Choose Claude Code for the new pane.".into());
                 }
                 let program = host
-                    .program(state, &root, &swarm.workspace_id, env)?
+                    .program(state, &root, &swarm.workspace_id, env, &mut Vec::new())?
                     .ok_or("Claude Code is missing from PATH.")?;
                 launcher.open(&terminal.control_pane, &program, reservation)?;
                 Ok(())
