@@ -64,8 +64,7 @@ That awareness can travel as metadata about tasks and local activity without
 copying unpublished source. SQLite can remain local while a shared transport
 announces work separately from source pushes. This requirement does not select
 a central database, streaming service or hosted architecture. Jira epics and
-GitHub issues describe the intended task workflow; their integration with
-LangSpan is not claimed as built.
+GitHub issues describe the intended task workflow.
 
 Here, timely awareness means information arrives before the decision it could
 change. A short delivery time alone does not establish that benefit. An update
@@ -87,8 +86,7 @@ faster time to market nor financial ROI is yet proven by outside teams.
 
 ## Internal planning form
 
-Use this form for planning, research and acceptance criteria. Public advertising
-uses ordinary prose and a concrete example, not this template.
+Use this form for planning, research and acceptance criteria.
 
 | Prompt | Statement |
 | --- | --- |
