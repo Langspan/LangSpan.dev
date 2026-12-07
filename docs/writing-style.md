@@ -23,8 +23,7 @@ other document wins:
    matter.
 2. **Use present tense.** "The daemon records the event", not "will record".
    Keep "will" for something that happens later, and drop "would".
-3. **Address the reader as "you".** Use "we" only for the LangSpan project,
-   and never "let's".
+3. **Address the reader as "you".** Use "we" only for the LangSpan project.
 4. **Write steps in the imperative.** Start each step with a verb: "Run the
    check", not "You should run the check".
 5. **Put the condition or goal before the instruction.** "To skip the release
@@ -34,10 +33,9 @@ other document wins:
    that join separate ideas with "and", "which" or a semicolon.
 7. **Lead with the point.** The first sentence gives the result, the action or
    the answer. Background follows.
-8. **Cut filler, hedging and intensifiers.** Drop "simply", "just", "very",
-   "basically", "in order to", "please note that" and "at this time".
-9. **Don't overclaim.** Replace "seamless", "powerful", "easy" and "robust"
-   with the fact. Describe only behavior that exists and has been checked;
+8. **Cut filler, hedging and intensifiers,** such as "just", "very" and "at
+   this time".
+9. **Don't overclaim.** Replace "powerful", "easy" and "robust" with the fact. Describe only behavior that exists and has been checked;
    don't announce planned features as if they ship.
 10. **Use sentence case for headings.** "Catch overlapping edits", not "Catch
     Overlapping Edits".
@@ -59,8 +57,7 @@ Write for readers whose first language may not be English: no idioms, jokes,
 exclamation marks or culture-specific references. Replace an unclear "it" or
 "this" with the noun. Write dates as 25 November 2026 or 2026-11-25.
 
-**Spelling.** Use American English (license, behavior, color, canceled,
-organize) for all new and changed text. Identifiers, file names, paths, config
+**Spelling.** Use American English for all new and changed text. Identifiers, file names, paths, config
 keys, command output and quoted text keep their exact form, even when they use
 another spelling. Existing text is converted separately in
 [#167](https://github.com/Langspan/LangSpan.dev/issues/167).
@@ -225,29 +222,27 @@ Answer each with yes before you commit, post or reply:
 4. Does it address the reader as "you", with steps in the imperative?
 5. Does each condition or goal come before its instruction?
 6. Is every sentence one idea, and short?
-7. Is the filler gone ("simply", "just", "very", "in order to")?
-8. Is every claim checked, with limits stated and no marketing adjectives?
-9. Are headings in sentence case, and is every link's text specific?
-10. Are commands, paths, flags and values in code font?
-11. Does every error message say what failed and what to do next?
-12. Does the content checker pass on it?
+7. Is every claim checked, with limits stated and no marketing adjectives?
+8. Are headings in sentence case, and is every link's text specific?
+9. Are commands, paths, flags and values in code font?
+10. Does every error message say what failed and what to do next?
+11. Do the content checker and `tests/writing_style.rs` pass on it?
 
 ## Word choices
+
+`tests/writing_style.rs` refuses the words it lists in Markdown, and names
+the replacement. Its allowance for each word only goes down. The rest are
+judged by the reader:
 
 | Use | Instead of |
 | --- | --- |
 | select; click | check; click on; hit |
 | turn on, turn off (or enable, used consistently) | disable for something broken (say unavailable) |
-| allowlist, denylist (nouns) | whitelist, blacklist |
-| primary, replica | master, slave |
+| primary | master |
 | sign in (verb), sign-in (noun) | log in, login (unless a host's interface says so) |
-| for example; such as; that is | e.g.; i.e. |
-| including (or name the items) | etc.; and so on |
+| including (or name the items) | and so on |
 | stop, exit, cancel, end | abort; kill (outside signal names) |
 | run | execute |
-| use | utilize; leverage |
-| placeholder | dummy |
-| final check | sanity check |
 | built-in | native, for software (a host's "native" hooks keep the host's word) |
 | repository; configuration | repo; config (outside code) |
 | can; might; must | may; should (when the meaning is ambiguous) |
