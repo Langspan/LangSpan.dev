@@ -4,10 +4,19 @@ use std::process::Command;
 const INTERNAL: &[&str] = &["docs/mission.md", "docs/evidence/"];
 
 const REFUSED: &[(&str, &str)] = &[
-    ("| as a |", "the internal planning form (docs/mission.md); write ordinary prose with an example"),
-    ("| i want |", "the internal planning form (docs/mission.md); write ordinary prose with an example"),
+    (
+        "| as a |",
+        "the internal planning form (docs/mission.md); write ordinary prose with an example",
+    ),
+    (
+        "| i want |",
+        "the internal planning form (docs/mission.md); write ordinary prose with an example",
+    ),
     ("jira integration", "a Jira integration, which is not built"),
-    ("integrates with jira", "a Jira integration, which is not built"),
+    (
+        "integrates with jira",
+        "a Jira integration, which is not built",
+    ),
     ("jira support", "a Jira integration, which is not built"),
 ];
 
@@ -53,7 +62,10 @@ fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
     let found: Vec<String> = public_markdown(root)
         .iter()
         .flat_map(|file| {
-            refusals(file, &std::fs::read_to_string(root.join(file)).unwrap_or_default())
+            refusals(
+                file,
+                &std::fs::read_to_string(root.join(file)).unwrap_or_default(),
+            )
         })
         .collect();
     assert!(found.is_empty(), "{}", found.join("\n"));
