@@ -1,0 +1,4 @@
+No permission prompt observed; no denial recorded.
+prompt submitted to idle: SessionStart, PreInvocation, PreToolUse, PostToolUse, PostInvocation, PreInvocation, PostInvocation, Stop
+after exit requested: none
+langspan-permission-probe: PRESENT

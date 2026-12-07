@@ -1,0 +1,4 @@
+/opt/homebrew/bin/agy
+/opt/homebrew/Caskroom/antigravity-cli/1.5.25,4542227695927296/.homebrew-command-wrappers/agy
+1.5.25,4542227695927296
+mode: agy-permission-ask
