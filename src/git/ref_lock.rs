@@ -42,13 +42,23 @@ pub(crate) fn fetch(
     remote: &str,
     deadline: Instant,
 ) -> Result<(), FetchError> {
+    fetch_with_git_selection(root, args, remote, deadline, ["-c", "git"])
+}
+
+fn fetch_with_git_selection(
+    root: &Path,
+    args: &[&str],
+    remote: &str,
+    deadline: Instant,
+    git_selection: [&str; 2],
+) -> Result<(), FetchError> {
     let mut env = super::network_env(root, deadline)?;
     env.push(("LC_ALL", "C".as_ref()));
     let (status, _, errors) = super::run(root, args, &env, deadline, 64 * 1024)?;
     if status.success() {
         return Ok(());
     }
-    if let Some(lock) = blocking_lock(root, remote, &errors, deadline) {
+    if let Some(lock) = blocking_lock(root, remote, &errors, deadline, git_selection) {
         return Err(FetchError::Locked(lock));
     }
     let said = super::said(&errors);
@@ -60,7 +70,13 @@ pub(crate) fn fetch(
     Err(GitError::Failed(format!("could not fetch from Git remote {remote:?}; check that it is reachable and that you are signed in to it.{detail}")).into())
 }
 
-fn blocking_lock(root: &Path, remote: &str, errors: &[u8], deadline: Instant) -> Option<RefLock> {
+fn blocking_lock(
+    root: &Path,
+    remote: &str,
+    errors: &[u8],
+    deadline: Instant,
+    git_selection: [&str; 2],
+) -> Option<RefLock> {
     let diagnostic = String::from_utf8_lossy(errors);
     let (reference, reported) = diagnostic.lines().find_map(|line| {
         let (_, lock) = line
@@ -82,9 +98,12 @@ fn blocking_lock(root: &Path, remote: &str, errors: &[u8], deadline: Instant) ->
     #[cfg(unix)]
     let removed = file.is_file()
         && age > Duration::from_secs(600)
-        && local::remove_if_idle(&common, &relative, &file, deadline);
+        && local::remove_if_idle(&common, &relative, &file, deadline, git_selection);
     #[cfg(not(unix))]
-    let removed = false;
+    let removed = {
+        let _ = git_selection;
+        false
+    };
     Some(RefLock { path, age, removed })
 }
 
@@ -136,6 +155,7 @@ mod local {
         relative: &Path,
         file: &fs::Metadata,
         deadline: Instant,
+        git_selection: [&str; 2],
     ) -> bool {
         let Some(dir) = open_parent(common, relative) else {
             return false;
@@ -147,7 +167,7 @@ mod local {
             || file.nlink() != 1
             || !local_filesystem(&dir)
             || dir.try_lock().is_err()
-            || !idle(&common.join(relative), deadline)
+            || !idle(&common.join(relative), deadline, git_selection)
         {
             return false;
         }
@@ -182,7 +202,7 @@ mod local {
         false
     }
 
-    fn idle(path: &Path, deadline: Instant) -> bool {
+    fn idle(path: &Path, deadline: Instant, [option, value]: [&str; 2]) -> bool {
         let lsof = if cfg!(target_os = "macos") {
             "/usr/sbin/lsof"
         } else {
@@ -191,8 +211,8 @@ mod local {
         let args: [&OsStr; 6] = [
             "-nP".as_ref(),
             "-Fp".as_ref(),
-            "-c".as_ref(),
-            "git".as_ref(),
+            option.as_ref(),
+            value.as_ref(),
             "--".as_ref(),
             path.as_os_str(),
         ];
@@ -211,3 +231,6 @@ mod local {
             if status.code() == Some(1) && stdout.is_empty() && stderr.is_empty())
     }
 }
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests;

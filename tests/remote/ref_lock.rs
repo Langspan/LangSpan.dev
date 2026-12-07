@@ -38,19 +38,31 @@ fn enable(w: &World) {
     );
 }
 
-fn locked(w: &World, path: &Path) -> Value {
-    let log = w
-        .alice
-        .wait_for_log("a blocked fetch", |log| log.contains(r#""event":"remote_"#));
-    let event = log
-        .lines()
+fn first_remote_event(log: &str) -> Option<Value> {
+    log.lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .find(|event| {
             event["event"]
                 .as_str()
                 .is_some_and(|e| e.starts_with("remote_"))
         })
-        .unwrap();
+}
+
+#[test]
+fn ref_lock_log_waits_for_a_complete_remote_event() {
+    assert!(first_remote_event(r#"{"event":"remote_ref_locked""#).is_none());
+    let log = "{\"event\":\"remote_unavailable\"}\n{\"event\":\"remote_ref_locked\"}";
+    assert_eq!(
+        first_remote_event(log).unwrap()["event"],
+        "remote_unavailable"
+    );
+}
+
+fn locked(w: &World, path: &Path) -> Value {
+    let log = w
+        .alice
+        .wait_for_log("a blocked fetch", |log| first_remote_event(log).is_some());
+    let event = first_remote_event(&log).unwrap();
     assert_eq!(event["event"], "remote_ref_locked", "{log}");
     assert_eq!(event["lock_path"], path.to_str().unwrap(), "{log}");
     assert_eq!(event["retry_in_ms"], 0, "{log}");
@@ -80,7 +92,7 @@ fn ref_lock_fresh_is_named_and_publication_resumes_after_manual_removal() {
 }
 
 #[test]
-fn ref_lock_old_live_transaction_survives_then_abandoned_lock_recovers() {
+fn ref_lock_old_live_transaction_survives_until_its_abandoned_lock_is_cleared() {
     let w = World::new();
     let path = setup(&w);
     let foreign = w.alice.clone.join(".git/refs/heads/main.lock");
@@ -111,6 +123,7 @@ fn ref_lock_old_live_transaction_survives_then_abandoned_lock_recovers() {
     holder.kill().unwrap();
     holder.wait().unwrap();
     assert!(path.is_file(), "killing Git left the prepared lock");
+    fs::remove_file(&path).unwrap();
     drop(open);
     published(&w);
     assert!(!path.exists());
