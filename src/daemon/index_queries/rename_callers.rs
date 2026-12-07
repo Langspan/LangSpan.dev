@@ -86,7 +86,6 @@ pub(in crate::daemon) fn peer_callers(
     if renamed.is_empty() {
         return Ok(callers);
     }
-    let names: Vec<&str> = renamed.iter().map(String::as_str).collect();
     let deadline = Instant::now() + super::standing_budget();
     for (other, registration) in inflight_worktrees(state, workspace_id)
         .into_iter()
@@ -96,7 +95,7 @@ pub(in crate::daemon) fn peer_callers(
     {
         let (found, coverage) = graph.with_coverage(&registration, |graph| {
             let mut found = Vec::new();
-            if graph.dependents(other, None, &names)?.is_empty() {
+            if !graph.has_inflight_callers(&registration, renamed)? {
                 return Ok(found);
             }
             let Some(dirty) = crate::git::observer::worktree_changes(
@@ -320,6 +319,46 @@ mod tests {
             ..entry(0, 0)
         }];
         assert_eq!(within_budget(small.clone()), small);
+    }
+
+    #[test]
+    fn checking_a_clean_indexed_peer_starts_no_git_process() {
+        const TRACE: &str = "LANGSPAN_TEST_RENAME_TRACE";
+        let Some(trace) = std::env::var_os(TRACE) else {
+            let scratch = Scratch::new("clean-rename-trace");
+            let trace = scratch.0.join("trace.json");
+            let test = std::thread::current();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", test.name().unwrap(), "--nocapture"])
+                .env(TRACE, &trace)
+                .env("GIT_TRACE2_EVENT", &trace)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+            return;
+        };
+        let scratch = Scratch::new("clean-rename-peer");
+        let (main, tree) = scratch.linked();
+        let state = state(&[("main", &main), ("tree", &tree)]);
+        let mut index = crate::graph::Index::open(&scratch.0.join("graph.sqlite3")).unwrap();
+        scan(&mut index, "tree", &tree, &[("src/clean.rs", CALLER)], &[]);
+        let before = fs::metadata(&trace).unwrap().len();
+        assert!(before > 0);
+        assert!(
+            peer_callers(&state, &index, "main", &["parse_config".into()])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            fs::metadata(trace).unwrap().len(),
+            before,
+            "clean peer started Git"
+        );
     }
 
     #[test]

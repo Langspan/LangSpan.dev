@@ -251,14 +251,14 @@ impl Drop for World {
     }
 }
 
-fn removal_after_caller_changes(change: impl FnOnce(&World)) {
+fn with_indexed_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
     let w = World::new();
     let tree = w.root("tree");
-    let caller = "src/main.rs";
-    fs::write(tree.join(caller), CALLER).unwrap();
+    fs::create_dir_all(tree.join(caller).parent().unwrap()).unwrap();
+    fs::write(tree.join(caller), text).unwrap();
     git(&tree, &["add", caller]);
     git(&tree, &["commit", "-qm", "add caller"]);
-    fs::write(tree.join(caller), format!("{CALLER}\n")).unwrap();
+    fs::write(tree.join(caller), format!("{text}\n")).unwrap();
 
     let file = "src/config.rs";
     let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
@@ -277,14 +277,137 @@ fn removal_after_caller_changes(change: impl FnOnce(&World)) {
     });
     let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
     index.execute_batch("BEGIN IMMEDIATE").unwrap();
-    change(&w);
-    let after = w.write("app", "after", "after-1", file, removed);
-    assert_eq!(after.coverage, "admitted", "{}", after.stdout);
-    assert!(
-        after.detail.contains("rename check: no callers"),
-        "{}",
-        after.detail
+    check(&w);
+}
+
+fn removal_after_caller_changes(change: impl FnOnce(&World)) {
+    with_indexed_caller("src/main.rs", CALLER, |w| {
+        change(w);
+        let after = w.write(
+            "app",
+            "after",
+            "after-1",
+            "src/config.rs",
+            "pub fn other_name(x: u32) -> u32 { x }\n",
+        );
+        assert_eq!(after.coverage, "admitted", "{}", after.stdout);
+        assert!(
+            after.detail.contains("rename check: no callers"),
+            "{}",
+            after.detail
+        );
+    });
+}
+
+#[test]
+fn narrowing_with_an_outside_caller_holds() {
+    with_indexed_caller("src/main.rs", CALLER, |w| {
+        let private = CONFIG.replace("pub fn parse_config", "fn parse_config");
+        let run = w.write("app", "after", "narrow", "src/config.rs", &private);
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+        assert!(run.reason().contains("made private"));
+    });
+}
+
+#[test]
+fn narrowing_with_only_an_inside_caller_is_admitted() {
+    let inside = format!("{CONFIG}\nfn run() {{ parse_config(\"a\"); }}\n");
+    with_indexed_caller("src/config.rs", &inside, |w| {
+        let private = CONFIG.replace("pub fn parse_config", "fn parse_config");
+        let run = w.write("app", "after", "narrow", "src/config.rs", &private);
+        assert_eq!(run.coverage, "admitted", "{}", run.stdout);
+    });
+}
+
+#[test]
+fn narrowing_with_only_a_child_module_caller_is_admitted() {
+    with_indexed_caller(
+        "src/config/child.rs",
+        "fn run() { super::parse_config(\"a\"); }",
+        |w| {
+            let public = format!("mod child;\n{CONFIG}");
+            fs::write(w.root("app").join("src/config.rs"), &public).unwrap();
+            let run = w.write(
+                "app",
+                "after",
+                "narrow",
+                "src/config.rs",
+                &public.replace("pub fn parse_config", "fn parse_config"),
+            );
+            assert_eq!(run.coverage, "admitted", "{}", run.stdout);
+        },
     );
+}
+
+#[test]
+fn narrowing_with_a_peer_declared_child_caller_is_admitted() {
+    let path = "src/detail.rs";
+    with_indexed_caller(path, "fn run() { super::parse_config(\"a\"); }", |w| {
+        fs::write(
+            w.root("tree").join("src/config.rs"),
+            format!("#[path = \"detail.rs\"] mod child;\n{CONFIG}"),
+        )
+        .unwrap();
+        let run = w.write(
+            "app",
+            "after",
+            "narrow",
+            "src/config.rs",
+            &CONFIG.replace("pub fn parse_config", "fn parse_config"),
+        );
+        assert_eq!(run.coverage, "admitted", "{}", run.stdout);
+    });
+}
+
+#[test]
+fn a_private_homonym_in_another_module_cannot_preserve_a_removed_item() {
+    let public = "mod api { pub fn parse_config() {} } mod client { fn parse_config() {} }";
+    let peer = public.replace(
+        "mod client {",
+        "mod client { fn run() { super::api::parse_config(); }",
+    );
+    with_indexed_caller("src/config.rs", &peer, |w| {
+        fs::write(w.root("app").join("src/config.rs"), public).unwrap();
+        let run = w.write(
+            "app",
+            "after",
+            "remove",
+            "src/config.rs",
+            &public.replace("pub fn parse_config() {}", ""),
+        );
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+    });
+}
+
+#[test]
+fn narrowing_with_a_sibling_inline_module_caller_holds() {
+    let public = "mod api { pub fn parse_config() {} }";
+    let peer = format!("{public} mod client {{ fn run() {{ super::api::parse_config(); }} }}");
+    with_indexed_caller("src/config.rs", &peer, |w| {
+        fs::write(w.root("app").join("src/config.rs"), public).unwrap();
+        let run = w.write(
+            "app",
+            "after",
+            "narrow",
+            "src/config.rs",
+            &public.replace("pub fn", "fn"),
+        );
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+    });
+}
+
+#[test]
+fn an_edited_dirty_caller_still_holds() {
+    with_indexed_caller("src/main.rs", CALLER, |w| {
+        fs::write(
+            w.root("tree").join("src/main.rs"),
+            CALLER.replace("\"a\"", "\"b\""),
+        )
+        .unwrap();
+        let run = w.write("app", "after", "remove", "src/config.rs", "");
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+        assert!(run.reason().contains("src/main.rs"));
+    });
 }
 
 #[test]

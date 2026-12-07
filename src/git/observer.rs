@@ -395,13 +395,14 @@ pub fn scan_with_limits(
 }
 
 #[cfg(unix)]
-pub(crate) fn regular_digest(
+pub(crate) fn regular_content(
     root: &Path,
     path: &str,
     max: usize,
     deadline: Instant,
-) -> Option<String> {
+) -> Option<(String, Vec<u8>)> {
     use rustix::fs::{Mode, OFlags, open};
+    path_text(path.as_bytes()).ok()?;
     let directory = open(
         root,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
@@ -413,9 +414,21 @@ pub(crate) fn regular_digest(
         ..Limits::default()
     };
     match observe_file(&directory, path, deadline, limits, max as u64, None, &mut 0).ok()? {
-        Reading::File(file) if file.version.kind == FileKind::Regular => file.version.digest,
+        Reading::File(file) if file.version.kind == FileKind::Regular => {
+            Some((file.version.digest?, file.bytes))
+        }
         _ => None,
     }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn regular_content(
+    _root: &Path,
+    _path: &str,
+    _max: usize,
+    _deadline: Instant,
+) -> Option<(String, Vec<u8>)> {
+    None
 }
 
 pub(crate) fn worktree_changes(
@@ -802,6 +815,7 @@ fn parse_branches(bytes: &[u8], limit: usize) -> Result<Vec<BranchRecord>, Strin
 #[cfg(unix)]
 struct Observed {
     version: FileVersion,
+    bytes: Vec<u8>,
     executable: bool,
     /// The bytes as a Git blob ID, when the caller asked for one.
     blob: Option<String>,
@@ -839,6 +853,7 @@ pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
 impl Observed {
     fn missing() -> Self {
         Self {
+            bytes: Vec::new(),
             version: FileVersion {
                 digest: None,
                 kind: FileKind::Missing,
@@ -899,7 +914,19 @@ fn observe_file(
     if size > budget {
         return Ok(Reading::OverBudget);
     }
-    let blob = |bytes: &[u8]| blob_object_length.and_then(|length| blob_id(bytes, length));
+    let observed = |bytes: Vec<u8>, kind, executable| {
+        Ok(Reading::File(Observed {
+            version: FileVersion {
+                digest: Some(content_digest(&bytes, deadline)?),
+                kind,
+                dirty: false,
+                conflicted: false,
+            },
+            executable,
+            blob: blob_object_length.and_then(|length| blob_id(&bytes, length)),
+            bytes,
+        }))
+    };
     let kind = FileType::from_raw_mode(before.st_mode);
     match kind {
         FileType::Symlink => {
@@ -922,16 +949,7 @@ fn observe_file(
             {
                 return Err("symlink changed during observation; observation is incomplete".into());
             }
-            Ok(Reading::File(Observed {
-                version: FileVersion {
-                    digest: Some(content_digest(&buffer, deadline)?),
-                    kind: FileKind::Symlink,
-                    dirty: false,
-                    conflicted: false,
-                },
-                executable: false,
-                blob: blob(&buffer),
-            }))
+            observed(buffer, FileKind::Symlink, false)
         }
         FileType::RegularFile => {
             let fd = openat(
@@ -993,16 +1011,7 @@ fn observe_file(
             {
                 return Err("file changed during observation; observation is incomplete".into());
             }
-            Ok(Reading::File(Observed {
-                version: FileVersion {
-                    digest: Some(content_digest(&bytes, deadline)?),
-                    kind: FileKind::Regular,
-                    dirty: false,
-                    conflicted: false,
-                },
-                executable: initial.mode() & 0o111 != 0,
-                blob: blob(&bytes),
-            }))
+            observed(bytes, FileKind::Regular, initial.mode() & 0o111 != 0)
         }
         _ => Err("special file is unsupported; observation is incomplete".into()),
     }

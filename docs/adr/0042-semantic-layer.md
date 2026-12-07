@@ -87,6 +87,11 @@ any failure (no index, an older daemon, a mark that cannot be written)
 lets the write through. Callers committed on a peer's branch, changed
 signatures and shell writes are not held yet.
 
+[Issue #1335](https://github.com/Langspan/LangSpan.dev/issues/1335) qualifies
+the removal rule for Rust visibility. A same-kind definition made private
+can trigger the hold when a live uncommitted caller is outside the new
+visibility. Callers inside the module can keep using it.
+
 **No planning or reasoning engine.** The agents own execution: they choose
 tasks, plan and write code. LangSpan owns coordination. LangSpan does not
 assign, sequence or run agent work, and it does not host an agent runtime.

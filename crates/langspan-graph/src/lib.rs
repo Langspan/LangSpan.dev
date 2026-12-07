@@ -16,6 +16,7 @@ mod kotlin;
 mod php;
 mod resolve;
 mod ruby;
+mod rust_scope;
 mod sites;
 mod swift;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
@@ -230,6 +231,7 @@ pub struct Reference {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileGraph {
+    pub rust_module_paths: std::collections::BTreeMap<usize, String>,
     pub symbols: Vec<Symbol>,
     pub references: Vec<Reference>,
     /// Import targets as written: a module path or a quoted specifier.
@@ -265,6 +267,14 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
     // child.
     let mut names = std::collections::HashSet::new();
     while let Some((node, in_type)) = stack.pop() {
+        if language == Language::Rust
+            && node.kind() == "mod_item"
+            && let Some(path) = rust_scope::module_path(node, source)
+        {
+            graph
+                .rust_module_paths
+                .insert(node.start_byte(), path.to_owned());
+        }
         names.extend(visit(language, node, in_type, source, &mut graph));
         let child_in_type = in_type || is_type_body(language, node.kind());
         let mut cursor = node.walk();
