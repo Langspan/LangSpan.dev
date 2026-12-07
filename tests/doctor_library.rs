@@ -1,11 +1,13 @@
 //! `doctor` called as a library function, without spawning the binary
 //! (issue #355).
 
+mod support;
+
 use langspan::{cli::doctor::doctor, user_install::detect::UserHome};
 
 #[test]
 fn doctor_runs_as_a_function_and_needs_attention_without_a_coordinator() {
-    let base = std::env::temp_dir().join(format!("ls-doctor-library-{}", std::process::id()));
+    let base = support::scratch_dir("ls-doctor-library");
     let home = base.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let home = UserHome::new(Some(home)).unwrap();

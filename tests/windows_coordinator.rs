@@ -5,6 +5,8 @@
 //! pipe are what this verifies, so it starts both for real. On Unix the same
 //! calls use the socket, which the rest of the suite covers.
 
+mod support;
+
 use langspan::{
     client::{self, ClientError},
     protocol::Request,
@@ -25,12 +27,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(tag: &str) -> Self {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .subsec_nanos();
-        let path = std::env::temp_dir().join(format!("ls-{tag}-{}-{nanos}", std::process::id()));
-        std::fs::create_dir(&path).unwrap();
+        let path = support::scratch_dir(&format!("ls-{tag}"));
         Self(path)
     }
 }

@@ -6,6 +6,8 @@
 //! (or set to an isolated owner server), and a unique `-L` socket cleaned up
 //! by a `Drop` guard that runs `kill-server` and verifies no server remains.
 
+mod support;
+
 use langspan::tmux::{
     CALL_TIMEOUT, OptionScope, PRIVATE_OPTIONS, PaneSpec, SWARM_PANE_OPTION, Target, Tmux, TmuxEnv,
     TmuxError, TmuxVersion, install_command_for, install_command_for_os_release, parse_version,
@@ -78,12 +80,11 @@ impl TmuxSandbox {
     fn new(prefix: &str) -> Self {
         // Keep TMUX_TMPDIR short so macOS's 104-byte Unix socket path limit is
         // never exceeded (std::env::temp_dir() on macOS is already ~57 bytes).
-        let base = if cfg!(target_os = "macos") {
-            PathBuf::from("/tmp")
+        let root = if cfg!(target_os = "macos") {
+            support::scratch_dir_in(Path::new("/tmp"), prefix)
         } else {
-            std::env::temp_dir()
+            support::scratch_dir(prefix)
         };
-        let root = base.join(unique_tag(prefix));
         let tmux_tmpdir = root.join("t");
         let home = root.join("h");
         let state_dir = root.join("s");
