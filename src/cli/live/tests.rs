@@ -993,6 +993,8 @@ mod control_pane {
             state: SwarmMemberState::Joined,
             pane_id: Some(format!("%{n}")),
             wait,
+            inferred: false,
+            activity: None,
             work: Some("Editing src/auth/session.ts".into()),
         }
     }

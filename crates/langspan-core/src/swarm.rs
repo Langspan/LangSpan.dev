@@ -549,6 +549,7 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
         Event::SessionWaitingObserved {
             session_id,
             waiting,
+            wait_source,
             at,
             ..
         } => {
@@ -777,6 +778,7 @@ pub(crate) fn decide_swarm(
         Command::ObserveSessionWaiting {
             session_id,
             waiting,
+            wait_source,
         } => {
             let session = current_session(state, session_id)?;
             let swarm = live_in(state, &session.workspace_id)
@@ -979,7 +981,9 @@ impl SwarmMember {
             });
         }
         if self.state != SwarmMemberState::Started {
-            return self.waiting;
+            return self.waiting.filter(|w| {
+                self.reservation.host != crate::ANTIGRAVITY_HOST || w.kind != WaitKind::Idle
+            });
         }
         let pane = self.pane.as_ref()?;
         let started = pane.started;
