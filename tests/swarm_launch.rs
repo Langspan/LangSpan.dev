@@ -24,6 +24,8 @@ mod interruption;
 mod start_order;
 #[path = "swarm_launch/stop.rs"]
 mod stop;
+#[path = "swarm_launch/stop_exits.rs"]
+mod stop_exits;
 mod support;
 #[path = "swarm_launch/watcher.rs"]
 mod watcher;
@@ -183,6 +185,10 @@ impl Fixture {
             .as_str()
             .unwrap();
         fs::write(self.base.join("session-start.cmd"), command).unwrap();
+        let command = settings["hooks"]["SessionEnd"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        fs::write(self.base.join("session-end.cmd"), command).unwrap();
     }
 
     /// The recorded event `name`, with this repository as its cwd and
@@ -211,6 +217,11 @@ impl Fixture {
         fs::write(
             self.base.join("permission.json"),
             self.event_template("permission-request-bash"),
+        )
+        .unwrap();
+        fs::write(
+            self.base.join("session-end.json"),
+            self.event_template("session-end"),
         )
         .unwrap();
         let script = format!(
@@ -248,6 +259,7 @@ while read -r line; do
     orphan) sh -c 'trap "" TERM HUP; sleep 1000 & printf "%s\n" "$!" > "{base}/child.$$.tmp" && mv "{base}/child.$$.tmp" "{base}/child"';;
     stubborn) trap '' TERM; sh -c 'sleep 1000 & printf "%s\n" "$!" > "{base}/child.$$.tmp" && mv "{base}/child.$$.tmp" "{base}/child"';;
     heartbeat) printf '%s\n' "$$" > "{base}/heartbeat.$$.tmp" && mv "{base}/heartbeat.$$.tmp" "{base}/heartbeat" ;;
+    ends-on-term) trap 'send session-end "$(cat "{base}/session-end.cmd")"; exit 0' TERM; echo "$$" >> "{base}/ends-on-term" ;;
     exit) exit 0 ;;
     permission) send permission "$(cat "{base}/permission.cmd")" ;;
   esac
