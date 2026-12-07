@@ -1,4 +1,5 @@
 //! Read-only Git operations with bounded output and a caller-owned deadline.
+pub(crate) mod github;
 pub(crate) mod landing_policy;
 pub mod observer;
 pub(crate) mod ref_lock;

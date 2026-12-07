@@ -663,7 +663,7 @@ fn repository(root: &Path, remote: &str, deadline: Instant) -> Result<String, Er
     let key = format!("remote.{remote}.url");
     let url = crate::git::output(root, &["config", "--get", &key], deadline, 4096)
         .map_err(|e| format!("{root:?} has no remote {remote}: {e}"))?;
-    crate::value::gh::repository(String::from_utf8_lossy(&url).trim()).ok_or_else(|| {
+    crate::git::github::repository(String::from_utf8_lossy(&url).trim()).ok_or_else(|| {
         format!("the remote {remote} is not a GitHub repository; dispatch reads its issues").into()
     })
 }
@@ -685,13 +685,13 @@ struct GhLabel {
 /// The open issues, through `gh api`, a page of 100 at a time, at most 1,000.
 fn open_issues(repository: &str, deadline: Instant) -> Result<BTreeMap<u64, Issue>, Error> {
     let path = std::env::var_os("PATH");
-    let gh = crate::value::gh::find(path.as_deref())
+    let gh = crate::git::github::find(path.as_deref())
         .ok_or("gh is not on PATH; dispatch reads the open issues with the person's own gh")?;
     let mut open = BTreeMap::new();
     for page in 1..=10 {
         let endpoint = format!("repos/{repository}/issues?state=open&per_page=100&page={page}");
         let args = ["api", "--method", "GET", &endpoint];
-        let (code, out) = crate::value::gh::run(&gh, &args, deadline, true)?;
+        let (code, out) = crate::git::github::run(&gh, &args, deadline, true)?;
         if code != Some(0) {
             return Err(
                 format!("gh api {endpoint} failed; check that gh auth status passes").into(),
