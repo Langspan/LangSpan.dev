@@ -549,6 +549,42 @@ mod tests {
         assert!(added.whole && added.sessions[ME].added == keys(&["b\n"]));
     }
 
+    fn rewrites_of_bobs_line_credited_to_bob(cases: &[(&str, &str, &str)]) -> Vec<String> {
+        cases
+            .iter()
+            .filter_map(|&(path, before, after)| {
+                let language = crate::text::source_tokens::language(path);
+                let credited = credit(before, after, language, false, &[(before, session("bob"))]);
+                (!credited.sessions.is_empty() || credited.whole)
+                    .then(|| format!("{path}: {before:?} -> {after:?} gave {credited:?}"))
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "reproduces #1353"]
+    fn respacing_a_quoted_yaml_value_or_unknown_file_in_anothers_line_is_not_credited_to_its_writer()
+     {
+        let credited = rewrites_of_bobs_line_credited_to_bob(&[
+            ("config.yaml", "name: \"a b\"\n", "name: \"a  b\"\n"),
+            ("Cargo.toml", "name = \"a b\"\n", "name = \"a  b\"\n"),
+        ]);
+        assert!(credited.is_empty(), "{credited:#?}");
+    }
+
+    #[test]
+    fn changing_a_rust_one_element_tuple_in_anothers_line_is_not_credited_to_its_writer() {
+        let credited = rewrites_of_bobs_line_credited_to_bob(&[
+            (
+                "src/a.rs",
+                "pub fn f(x: (u32,)) {}\n",
+                "pub fn f(x: (u32)) {}\n",
+            ),
+            ("src/a.rs", "let t = (x,);\n", "let t = (x);\n"),
+        ]);
+        assert!(credited.is_empty(), "{credited:#?}");
+    }
+
     #[test]
     fn committed_lines_count_as_the_commands_only_when_nothing_overlapped() {
         let before = "fn a(x,y) {}\n";

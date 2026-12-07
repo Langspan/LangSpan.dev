@@ -1109,6 +1109,81 @@ fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_not_repla
 }
 
 #[test]
+#[ignore = "reproduces #1352"]
+fn following_the_unreadable_receipt_instruction_does_not_repeat_an_effect_that_happened() {
+    let message = Command::SendMessage {
+        workspace_id: "workspace".into(),
+        from: None,
+        to: Some("session".into()),
+        text: "refresh now returns a new token".into(),
+        paths: vec![],
+        to_paths: vec![],
+        to_symbol: None,
+        remote: false,
+        sender_source: None,
+        now: false,
+    };
+    let turn = Command::TakeTurn {
+        workspace_id: "workspace".into(),
+        onto: "main".into(),
+        session_id: Some("session".into()),
+        ttl_ms: 60_000,
+        turn_id: None,
+        queue: None,
+    };
+    let mut repeated = Vec::new();
+    for (name, command) in [("message", message), ("turn", turn)] {
+        let database = Database::new();
+        let mut store = Store::open(&database.path()).unwrap();
+        register(&mut store);
+        execute(&mut store, "first", command.clone(), 1);
+        drop(store);
+        database
+            .connection()
+            .execute(
+                "UPDATE receipts SET outcome_json = '{broken' WHERE request_id = 'first'",
+                [],
+            )
+            .unwrap();
+        let mut store = Store::open(&database.path()).unwrap();
+        let Outcome::Error { code, message } = execute(&mut store, "first", command.clone(), 2)
+        else {
+            panic!("{name}: the retry was not refused");
+        };
+        assert_eq!(code, "receipt_unreadable", "{name}");
+        assert!(message.contains("new request ID"), "{name}: {message}");
+        let followed = execute(&mut store, "second", command, 3);
+        let Outcome::Events { events } = execute(
+            &mut store,
+            "events",
+            Command::Events {
+                after: 0,
+                limit: 1000,
+            },
+            4,
+        ) else {
+            panic!("expected an event page");
+        };
+        let effects = events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    (name, &e.event),
+                    ("message", langspan_core::Event::MessageSent { .. })
+                        | ("turn", langspan_core::Event::TurnTaken { .. })
+                )
+            })
+            .count();
+        if effects != 1 {
+            repeated.push(format!(
+                "{name}: {effects} effects, retry answered {followed:?}"
+            ));
+        }
+    }
+    assert!(repeated.is_empty(), "{repeated:#?}");
+}
+
+#[test]
 fn unsupported_schema_is_rejected_and_wal_is_enabled() {
     let database = Database::new();
     {
