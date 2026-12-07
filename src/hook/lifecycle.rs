@@ -329,7 +329,8 @@ fn lifecycle(
         }
         attach_wake(&step, &ids.session_id);
     }
-    let (in_swarm, swarm_room) = super::swarm::attach(&step, starting, source, &ids.session_id);
+    let join_event = super::swarm::join_event(&kind, source, event_name);
+    let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
     let mut prompt_text = None;
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {

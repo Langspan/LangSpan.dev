@@ -41,8 +41,6 @@ fn agy_attach() -> Value {
         "session_id":AGY_SESSION,"join_event":"SessionStart"})
 }
 
-/// The same attach from the first model call of a prompt: agy 1.5.25 can
-/// start a swarm pane's conversation without a `SessionStart` (issue #1347).
 fn agy_invocation() -> Value {
     let mut command = agy_attach();
     command["join_event"] = "PreInvocation".into();
@@ -77,12 +75,11 @@ fn agy_later_invocation_of_the_bound_conversation_changes_nothing() {
     let mut r = agy_roster();
     r.ok(agy_invocation(), 3, 2);
     let before = r.state.clone();
-    // A repeated delivery, or the conversation's next prompt, finds the
-    // member joined: it neither rebinds nor delivers the brief again.
-    r.refuse(agy_invocation());
+    let repeated_delivery_or_next_prompt = agy_invocation();
+    r.refuse(repeated_delivery_or_next_prompt);
     assert_eq!(before, r.state);
-    // A start hook of the bound conversation still rejoins as before.
-    r.ok(agy_attach(), 4, 0);
+    let start_of_the_bound_conversation = agy_attach();
+    r.ok(start_of_the_bound_conversation, 4, 0);
     assert_eq!(before, r.state);
 }
 
@@ -106,8 +103,7 @@ fn agy_later_conversation_never_binds_by_invocation() {
 fn agy_invocation_of_another_member_or_pane_does_not_bind() {
     let mut r = agy_roster();
     let before = r.state.clone();
-    // Refused for the member and pane, not merely for the hook's name.
-    let refuse = |r: &mut Run, command: Value| {
+    let refuse_for_member_or_pane_not_hook = |r: &mut Run, command: Value| {
         let refusal = r.refuse(command);
         let message = refusal["message"].as_str().unwrap();
         assert!(
@@ -123,13 +119,13 @@ fn agy_invocation_of_another_member_or_pane_does_not_bind() {
     ] {
         let mut command = agy_invocation();
         command[key] = value.into();
-        refuse(&mut r, command);
+        refuse_for_member_or_pane_not_hook(&mut r, command);
         assert_eq!(before, r.state);
     }
     for key in ["member", "pane_id"] {
         let mut command = agy_invocation();
         command.as_object_mut().unwrap().remove(key);
-        refuse(&mut r, command);
+        refuse_for_member_or_pane_not_hook(&mut r, command);
         assert_eq!(before, r.state);
     }
 }

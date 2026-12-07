@@ -1,6 +1,3 @@
-//! An agy swarm member joins at the first hook that delivers its briefing:
-//! `SessionStart` or, when agy sends none, the first model call of a prompt
-//! (issue #1347). Each event goes through the installed project command.
 use super::groups::{deliver, recorded_events, reserve};
 use super::*;
 
@@ -30,8 +27,7 @@ impl Member {
         }
     }
 
-    /// The project group's reply to `body` and whether it holds the brief.
-    fn send(&self, name: &str, body: &Value) -> bool {
+    fn reply_holds_the_brief(&self, name: &str, body: &Value) -> bool {
         let (reply, _) = deliver(
             &self.project[ANTIGRAVITY_PROJECT_GROUP],
             name,
@@ -53,8 +49,7 @@ impl Member {
             .collect()
     }
 
-    /// A tool call of the same conversation.
-    fn tool_call(&self) -> Value {
+    fn tool_call_of_the_same_conversation(&self) -> Value {
         let mut post = captured_event("post-edit-file.json", &self.f.root());
         post["conversationId"] = self.invocation["conversationId"].clone();
         before(post)
@@ -66,7 +61,7 @@ const ANTIGRAVITY_PROJECT_GROUP: &str = "langspan-project";
 #[test]
 fn the_first_invocation_binds_the_reserved_member_and_briefs_it_once() {
     let m = Member::new();
-    assert!(m.send("PreInvocation", &m.invocation), "the brief");
+    assert!(m.reply_holds_the_brief("PreInvocation", &m.invocation));
     let joins = m.joins();
     assert_eq!(
         joins
@@ -77,15 +72,14 @@ fn the_first_invocation_binds_the_reserved_member_and_briefs_it_once() {
         "{joins:?}"
     );
     assert_eq!(joins[1]["host_event"], "PreInvocation");
-    // The same delivery again, a later model call and the next prompt bind
-    // nothing new and repeat no brief.
-    let mut later = m.invocation.clone();
-    later["invocationNum"] = 1.into();
-    let mut next = m.invocation.clone();
-    next["lastUserInput"] = "Now add a docstring to multiply.".into();
-    next["initialNumSteps"] = 7.into();
-    for body in [&m.invocation, &later, &next] {
-        assert!(!m.send("PreInvocation", body), "{body}");
+    let repeated_delivery = m.invocation.clone();
+    let mut later_model_call = m.invocation.clone();
+    later_model_call["invocationNum"] = 1.into();
+    let mut next_prompt = m.invocation.clone();
+    next_prompt["lastUserInput"] = "Now add a docstring to multiply.".into();
+    next_prompt["initialNumSteps"] = 7.into();
+    for body in [&repeated_delivery, &later_model_call, &next_prompt] {
+        assert!(!m.reply_holds_the_brief("PreInvocation", body), "{body}");
     }
     assert_eq!(m.joins(), joins);
 }
@@ -93,19 +87,19 @@ fn the_first_invocation_binds_the_reserved_member_and_briefs_it_once() {
 #[test]
 fn a_tool_call_before_the_first_invocation_does_not_bind() {
     let m = Member::new();
-    m.send("PreToolUse", &m.tool_call());
+    m.reply_holds_the_brief("PreToolUse", &m.tool_call_of_the_same_conversation());
     assert!(m.joins().is_empty(), "{:?}", m.joins());
-    assert!(m.send("PreInvocation", &m.invocation), "the brief");
+    assert!(m.reply_holds_the_brief("PreInvocation", &m.invocation));
     assert_eq!(m.joins().len(), 2);
 }
 
 #[test]
 fn a_second_conversation_in_the_pane_does_not_bind() {
     let m = Member::new();
-    assert!(m.send("PreInvocation", &m.invocation));
+    assert!(m.reply_holds_the_brief("PreInvocation", &m.invocation));
     let joins = m.joins();
     let mut other = m.invocation.clone();
     other["conversationId"] = "00000000-0000-4000-8000-0000000000b2".into();
-    assert!(!m.send("PreInvocation", &other));
+    assert!(!m.reply_holds_the_brief("PreInvocation", &other));
     assert_eq!(m.joins(), joins);
 }

@@ -928,7 +928,7 @@ impl SwarmMember {
                 (
                     CLAUDE_CODE_HOST | CODEX_HOST | ANTIGRAVITY_HOST,
                     "SessionStart"
-                )
+                ) | (ANTIGRAVITY_HOST, "PreInvocation")
             )
         {
             return Err(invalid("Expected the joined session's first start hook."));

@@ -110,25 +110,41 @@ pub(crate) fn observe(
     let _stale_flag_at_worst = client::call_until(state_dir, &request, deadline);
 }
 
-/// At a session's start in a swarm pane, join the swarm the launcher
-/// reserved this session in. True when the coordinator accepted it, so the
-/// start briefing makes room for the brief, which comes first; the rest
-/// shares what is left. A session the swarm did not reserve, or a swarm that
-/// stopped, is refused and starts as any other.
+pub(super) fn join_event<'a>(
+    kind: &LifecycleKind,
+    source: &str,
+    event_name: &'a str,
+) -> Option<&'a str> {
+    match kind {
+        LifecycleKind::Start => Some("SessionStart"),
+        LifecycleKind::Prompt {
+            prompt: Some(_prompt_text_comes_only_with_its_first_model_call),
+        } if Vendor::from_name(source).is_some_and(Vendor::joins_swarm_at_first_prompt) => {
+            Some(event_name)
+        }
+        _ => None,
+    }
+}
+
+/// At a join hook in a swarm pane, join the swarm the launcher reserved this
+/// session in. True when the coordinator accepted it, so the briefing makes
+/// room for the brief, which comes first; the rest shares what is left. A
+/// session the swarm did not reserve, or a swarm that stopped, is refused
+/// and goes on as any other.
 pub(super) fn attach<T>(
     step: &impl Fn(&str, Command) -> Result<T, Failure>,
-    starting: bool,
+    join_event: Option<&str>,
     source: &str,
     session_id: &str,
 ) -> (bool, usize) {
-    let joined = starting
-        && swarm_id()
+    let joined = join_event.is_some_and(|join_event| {
+        swarm_id()
             .filter(|_| Vendor::from_name(source).is_some_and(Vendor::joins_swarm_on_start))
             .is_some_and(|swarm_id| {
                 let member = std::env::var("LANGSPAN_SWARM_MEMBER").ok();
-                let named = member.is_some();
+                let refusal_worth_reporting = member.is_some() && join_event == "SessionStart";
                 let join = Command::SwarmAttach {
-                    join_event: Some("SessionStart".into()),
+                    join_event: Some(join_event.into()),
                     swarm_id,
                     member,
                     pane_id: std::env::var("TMUX_PANE").ok(),
@@ -136,7 +152,7 @@ pub(super) fn attach<T>(
                 };
                 step("swarm-attach", join)
                     .inspect_err(|failure| {
-                        if named && let Failure::Rejected(reason) = failure {
+                        if refusal_worth_reporting && let Failure::Rejected(reason) = failure {
                             eprintln!(
                                 "{}",
                                 serde_json::json!({"event":"swarm_attach_refused","detail":reason})
@@ -144,7 +160,8 @@ pub(super) fn attach<T>(
                         }
                     })
                     .is_ok()
-            });
+            })
+    });
     (joined, if joined { context::SWARM_BRIEF_ROOM } else { 0 })
 }
 

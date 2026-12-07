@@ -273,6 +273,13 @@ session belongs to that member as for other hosts. Rebinding a later agy
 conversation in the same pane is outside this exception until a capture
 shows what agy reports. Land this amendment before any agy join code.
 
+On 7 December 2026 an agy 1.5.25 member trusted in the same launch ran its
+startup prompt with no hook, then sent `PreInvocation` without `SessionStart`
+([issue #1347](https://github.com/Langspan/LangSpan.dev/issues/1347)). The
+first hook that binds is therefore the first `SessionStart` or the first
+`PreInvocation` of a prompt, the two hooks that deliver the brief. No other
+hook binds, and a joined conversation's later prompts bind nothing.
+
 agy registered at its first prompt in both runs. `SessionStart` and then
 `PreInvocation` fired after submission, with “0 before prompt entry”.
 That makes agy an `AtFirstPrompt` candidate under section 5(a) of the slice

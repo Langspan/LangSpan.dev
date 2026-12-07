@@ -48,8 +48,11 @@ pub(super) fn attach(
         .split_once('.')
         .is_some_and(|(host, _)| host == ANTIGRAVITY_HOST)
     {
-        if join_event != Some("SessionStart") {
-            return Err(invalid("Joining agy requires its first SessionStart hook."));
+        let delivers_the_brief = matches!(join_event, Some("SessionStart" | "PreInvocation"));
+        if !delivers_the_brief {
+            return Err(invalid(
+                "Joining agy requires its first SessionStart or PreInvocation hook.",
+            ));
         }
         let swarm = state
             .swarms
@@ -68,6 +71,12 @@ pub(super) fn attach(
             {
                 return Err(invalid(
                     "That session belongs to a different member or pane.",
+                ));
+            }
+            let later_prompt = join_event == Some("PreInvocation");
+            if later_prompt && member.state == SwarmMemberState::Joined {
+                return Err(invalid(
+                    "This agy session has already joined; a later prompt does not join again.",
                 ));
             }
             if member.state != SwarmMemberState::Joined

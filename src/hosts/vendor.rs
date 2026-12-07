@@ -82,6 +82,10 @@ impl Vendor {
         langspan_core::SWARM_HOSTS.contains(&self.name())
     }
 
+    pub(crate) fn joins_swarm_at_first_prompt(self) -> bool {
+        self == Self::Antigravity
+    }
+
     pub(crate) fn joins_swarm_on_start(self) -> bool {
         self.supports_swarm() || self == Self::Antigravity
     }
