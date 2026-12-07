@@ -7,6 +7,7 @@
 // `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
+pub(crate) mod activity;
 mod adoptable;
 pub(crate) mod process;
 

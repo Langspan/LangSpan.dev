@@ -134,7 +134,10 @@ pub use keys::{
 };
 pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub use message_symbol::ToSymbol;
+pub(crate) use messages::reach::*;
 pub use messages::*;
+pub use notices::delivery::in_flight_delivered;
+pub(crate) use notices::delivery::*;
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
@@ -171,8 +174,8 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
+pub(crate) use sessions::activity::*;
 pub use sessions::*;
-pub use shared::in_flight_delivered;
 pub(crate) use shared::*;
 pub use since::{
     AWAY_AFTER_MS, MAX_AWAY_AFTER_MS, SINCE_EVENTS, SINCE_ITEMS, Since, SinceChecks, SinceFailure,

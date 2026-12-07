@@ -4,6 +4,7 @@
 
 use crate::*;
 mod output;
+pub(crate) mod reach;
 pub(crate) use output::{apply_message_output, briefing_message_events};
 
 /// When an event that has no time of its own was decided: the daemon's
@@ -741,28 +742,6 @@ fn validate_message(message: &Message) -> Result<(), CoreError> {
 pub fn owed_messages<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item = &'a Message> {
     (state.messages.get(&me.workspace_id).into_iter().flatten())
         .filter(move |message| owed_to(message, &me.session_id, takes_handoff(state, me, message)))
-}
-
-/// Whether `me` may take `message` if it is a handoff. A handoff is meant
-/// for the next session a person works in, so a headless session (`claude
-/// -p`) takes one only when a headless session wrote it: then the next
-/// headless run is the kind of session that will carry the work on, as in a
-/// scripted pipeline. A person's handoff waits for an interactive session,
-/// however many scripted runs start first. A subagent never takes one: it
-/// works for its parent, which takes it if it is owed.
-pub(crate) fn takes_handoff(state: &State, me: &Session, message: &Message) -> bool {
-    if !matches!(message.to, Recipient::NextSession { .. }) {
-        return true;
-    }
-    if me.parent.is_some() {
-        return false;
-    }
-    !me.headless
-        || message
-            .from
-            .as_deref()
-            .and_then(|from| state.sessions.get(from))
-            .is_some_and(|sender| sender.headless)
 }
 
 /// An upper bound on the bytes an adapter renders for one message: a label

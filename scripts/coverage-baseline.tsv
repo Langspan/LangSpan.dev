@@ -23,6 +23,9 @@ crates/langspan-core/src/refusal_outcome.rs	94.4
 crates/langspan-core/src/remote.rs	93.9
 crates/langspan-core/src/report.rs	98.2
 crates/langspan-core/src/sessions.rs	93.5
+crates/langspan-core/src/messages/reach.rs	97.7
+crates/langspan-core/src/sessions/activity.rs	97.7
+crates/langspan-core/src/notices/delivery.rs	97.7
 crates/langspan-core/src/shared.rs	97.7
 crates/langspan-core/src/since.rs	88.1
 crates/langspan-core/src/status.rs	87.9
