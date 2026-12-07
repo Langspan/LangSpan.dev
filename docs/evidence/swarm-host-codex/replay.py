@@ -201,7 +201,7 @@ trusted_hash = "example"
             with self.subTest(config=config_text):
                 if config_text == "directory":
                     config.mkdir()
-+                elif config_text is not None:
+                elif config_text is not None:
                     config.write_text(config_text)
                 try:
                     before = config.stat().st_mtime_ns if config.exists() else None
