@@ -9,7 +9,7 @@ mod notices;
 mod rebind;
 pub(crate) use add::expired_requests;
 pub(crate) use notices::{confirm_notices, wait_notice};
-pub(crate) use rebind::check_replaced;
+pub(crate) use rebind::{check_replaced, message_recipient};
 
 pub const MAX_SWARM: usize = 4;
 pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST, ANTIGRAVITY_HOST];
@@ -215,6 +215,8 @@ pub struct Swarm {
     session_exit_notices: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "crate::is_zero_u64")]
     notice_sequence: u64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    agy_member_by_reserved_id: BTreeMap<String, String>,
 }
 
 /// Only the reserved roster enters a member's brief.
@@ -342,6 +344,7 @@ fn reserve(
         pending_notices: Vec::new(),
         session_exit_notices: BTreeMap::new(),
         notice_sequence: 0,
+        agy_member_by_reserved_id: BTreeMap::new(),
         swarm_id: swarm_id.into(),
         workspace_id: workspace.into(),
         started,
@@ -370,6 +373,7 @@ impl Swarm {
             pending_notices: Vec::new(),
             session_exit_notices: BTreeMap::new(),
             notice_sequence: 0,
+            agy_member_by_reserved_id: BTreeMap::new(),
             swarm_id: self.swarm_id.clone(),
             workspace_id: self.workspace_id.clone(),
             members: self.members.clone(),
