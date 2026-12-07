@@ -25,6 +25,11 @@ Checks:
 - names of the project's earlier repositories, and wording that says this
   repository is closed or needs access;
 - literal live-key-shaped strings (build test values at run time instead);
+- with --committed, the messages of the commits being landed (from
+  LANGSPAN_GATE_BASE, else the first of refs/langspan/land/origin/trunk and
+  origin/trunk, to HEAD): an agent session link or a `Claude-Session:`
+  trailer fails, since a landed commit is public. Other text checks don't
+  apply to messages;
 - in the tree only: a file over 1 MiB, a relative Markdown link or a
   CLAUDE.md import that does not resolve, a missing Apache-2.0 licence, and
   a symbolic link to an absolute path (it names one machine's files and
@@ -206,6 +211,35 @@ def committed_files(root):
             yield path, os.path.islink(path)
 
 
+SESSION_TRAILER = re.compile(r"^claude-session:", re.I)
+
+
+def unlanded_messages(root):
+    base = os.environ.get("LANGSPAN_GATE_BASE")
+    refs = [base] if base else subprocess.check_output([
+        "git", "-C", root, "for-each-ref", "--sort=refname", "--format=%(refname)",
+        "refs/langspan/land/origin/trunk", "refs/remotes/origin/trunk",
+    ], text=True).split()
+    if not refs:
+        return
+    log = subprocess.check_output(
+        ["git", "-C", root, "log", "--format=%H%x00%B%x01", f"{refs[0]}..HEAD"], text=True)
+    for record in log.split("\x01"):
+        sha, _, body = record.strip("\n").partition("\0")
+        if sha:
+            yield sha[:12], body
+
+
+def check_messages(checker, root):
+    session_link = dict(PATTERNS)["agent session link"]
+    for sha, body in unlanded_messages(root):
+        for n, t in enumerate(body.splitlines(), 1):
+            if session_link.search(t):
+                checker.hits.append((f"commit {sha}:{n}", "agent session link"))
+            if SESSION_TRAILER.search(t):
+                checker.hits.append((f"commit {sha}:{n}", "agent session trailer"))
+
+
 def check_tree(checker, root, files=tree_files):
     for path, link in files(root):
         rel = os.path.relpath(path, root)
@@ -262,6 +296,8 @@ def main(argv):
         print(f"content-check: cannot read the blocklist: {e}", file=sys.stderr)
         return 2
     check_tree(checker, args[0], committed_files if committed else tree_files)
+    if committed:
+        check_messages(checker, args[0])
     for name in envs:
         if name not in os.environ:
             print(f"content-check: environment variable {name} is not set", file=sys.stderr)

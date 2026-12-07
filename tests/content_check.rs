@@ -88,6 +88,7 @@ fn the_landing_checks_committed_files_while_cargo_builds_beside_them() {
         Command::new("python3")
             .args(["-I", "-B", "scripts/content-check.py", "--committed"])
             .arg(&t.0)
+            .env_remove("LANGSPAN_GATE_BASE")
             .output()
             .unwrap()
     };
@@ -98,4 +99,33 @@ fn the_landing_checks_committed_files_while_cargo_builds_beside_them() {
     let output = committed();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stdout).contains("build-output: symbolic link"));
+}
+
+#[test]
+fn a_commit_being_landed_may_not_carry_an_agent_session_link() {
+    let t = tree("messages");
+    support::git(&t.0, &["init", "-q"]);
+    support::git(&t.0, &["add", "LICENSE", "docs", "relative"]);
+    support::git(&t.0, &["commit", "-qm", "base"]);
+    let base = support::git(&t.0, &["rev-parse", "HEAD"]);
+    let committed = || {
+        Command::new("python3")
+            .args(["-I", "-B", "scripts/content-check.py", "--committed"])
+            .arg(&t.0)
+            .env("LANGSPAN_GATE_BASE", base.trim())
+            .output()
+            .unwrap()
+    };
+    fs::write(t.0.join("docs/b.txt"), "b\n").unwrap();
+    support::git(&t.0, &["add", "docs/b.txt"]);
+    let link = format!("{}/code/session_{}", "claude.ai", "0123");
+    let message = format!("feat: b\n\nClaude-Session: https://{link}");
+    support::git(&t.0, &["commit", "-qm", &message]);
+    let output = committed();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains(":3: agent session link"), "{stdout}");
+    assert!(stdout.contains(":3: agent session trailer"), "{stdout}");
+    support::git(&t.0, &["commit", "-q", "--amend", "-m", "feat: b"]);
+    assert!(committed().status.success());
 }
