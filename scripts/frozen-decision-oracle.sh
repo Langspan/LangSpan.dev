@@ -23,28 +23,42 @@ cd "$tree"
 harness=crates/langspan-core/tests/decision_golden.rs
 vectors=crates/langspan-core/tests/golden/decisions
 git restore --source="$base" --staged --worktree -- "$harness" "$vectors"
-# The base may approve a candidate's vector file by its exact blob; the
-# harness and every other vector stay the base's.
+# The base may approve expected results that it stores itself. An approval
+# replaces one golden file, only while the base's golden and steps are the
+# ones it was generated from. The harness, every steps file and every other
+# vector stay the base's; nothing comes from the candidate.
 approved=()
 excluded=()
 if git cat-file -e "$base:.langspan/decision-approvals.json" 2>/dev/null; then
-  while IFS=$'\t' read -r path blob decision; do
-    [[ $path == "$vectors"/* && $path != *..* && $blob =~ ^[0-9a-f]{40}$ &&
-       $decision == https://github.com/* ]] ||
-      { echo "invalid decision approval: $path $blob $decision" >&2; exit 1; }
-    if [[ $(git ls-tree "$candidate" -- "$path") == "100644 blob $blob"$'\t'"$path" ]]; then
-      git restore --source="$candidate" --staged --worktree -- ":(literal)$path"
-      approved+=("$path")
-      excluded+=(":(exclude,literal)$path")
-      printf 'Using approved %s %s from %s (%s)\n' "$path" "$blob" "$candidate" "$decision"
+  while IFS=$'\t' read -r vector artifact base_golden base_steps decisions; do
+    steps=${vector%.golden}.steps.jsonl
+    [[ $vector == "$vectors"/*.golden && $vector != *..* &&
+       $artifact == .langspan/decision-approvals/* && $artifact != *..* &&
+       $base_golden =~ ^[0-9a-f]{40}$ && $base_steps =~ ^[0-9a-f]{40}$ &&
+       -n $decisions ]] ||
+      { echo "invalid decision approval: $vector $artifact" >&2; exit 1; }
+    for decision in $decisions; do
+      [[ $decision == https://github.com/* ]] ||
+        { echo "invalid decision link: $decision" >&2; exit 1; }
+    done
+    if [[ $(git rev-parse --verify --quiet "$base:$vector") != "$base_golden" ||
+          $(git rev-parse --verify --quiet "$base:$steps") != "$base_steps" ]]; then
+      printf 'Not using the approval for %s: the base has other inputs\n' "$vector"
+      continue
     fi
-  done < <(git show "$base:.langspan/decision-approvals.json" |
-    jq -r '.approvals[] | [.path, .blob, .decision] | @tsv')
+    git show "$base:$artifact" > "$vector"
+    approved+=("$vector=$artifact")
+    excluded+=(":(exclude,literal)$vector")
+    printf 'Using approved %s from %s:%s (%s)\n' "$vector" "$base" "$artifact" "$decisions"
+  done < <(git show "$base:.langspan/decision-approvals.json" | jq -r '.approvals[] |
+    [.vector, .artifact, .base_golden, .base_steps, (.decisions | join(" "))] | @tsv')
 fi
 unchanged() {
   git diff --exit-code "$base" -- "$harness" "$vectors" ${excluded[@]+"${excluded[@]}"}
-  for path in ${approved[@]+"${approved[@]}"}; do
-    git diff --exit-code "$candidate" -- ":(literal)$path"
+  for entry in ${approved[@]+"${approved[@]}"}; do
+    expected=$(git rev-parse "$base:${entry#*=}")
+    [[ $(git hash-object --no-filters -- "${entry%%=*}") == "$expected" ]] ||
+      { echo "${entry%%=*} differs from its approved expected results" >&2; exit 1; }
   done
 }
 unchanged
