@@ -290,7 +290,7 @@ fn control_reports_unstarted_when_tmux_cannot_split_the_window() {
     }
     let f = Fixture::new();
     f.install_hooks();
-    let wrapper = f.base.join("bin/tmux");
+    let wrapper = f.tmux_stub_path();
     let flag = f.base.join("refuse-split");
     fs::write(
         &wrapper,

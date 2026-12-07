@@ -33,7 +33,7 @@ master, slave = pty.openpty()
 picker = sys.argv[1] == "picker-quit"
 size = (30, 100) if picker or sys.argv[1] == "swarm" else (4, 16)
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
-env = dict(os.environ, TERM="xterm-256color")
+env = dict(os.environ, TERM="xterm-256color", PATH="/usr/bin:/bin")
 if picker:
     state = Path(sys.argv[4])
     marker = state / "probe-pid"
@@ -41,7 +41,7 @@ if picker:
         fake = state / host
         fake.write_text('#!/bin/sh\n[ "$1" = --version ] || exit 1\necho $$ > "$PROBE_PID"\nexec /bin/sleep 120\n')
         fake.chmod(0o700)
-    env.update(PATH=f"{state}:{env['PATH']}", PROBE_PID=str(marker))
+    env.update(PATH=f"{state}:/usr/bin:/bin", PROBE_PID=str(marker))
 child = subprocess.Popen(sys.argv[2:], stdin=slave, stdout=slave, stderr=slave, env=env)
 try:
     if picker:

@@ -47,11 +47,7 @@ fn scratch(output: &str, code: i32) -> Scratch {
 
 /// Run the script with `codex_home` as `CODEX_HOME`, or with it unset.
 fn capture(base: &Path, codex_home: Option<&Path>) -> Output {
-    let path = format!(
-        "{}:{}",
-        base.join("bin").display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
+    let path = support::launch_path(&base.join("bin"));
     let mut command = Command::new("bash");
     command
         .arg(concat!(
@@ -303,14 +299,7 @@ fn the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one() {
                 "/scripts/capture-codex.sh"
             ))
             .arg(base.0.join("out"))
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    base.0.join("bin").display(),
-                    std::env::var("PATH").unwrap_or_default()
-                ),
-            )
+            .env("PATH", support::launch_path(&base.0.join("bin")))
             .env("LANGSPAN", env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_STATE_DIR", &state)
             .env("LANGSPAN_AUTOSTART", "off")

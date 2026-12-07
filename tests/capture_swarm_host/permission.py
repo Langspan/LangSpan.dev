@@ -100,7 +100,9 @@ exec {tmux} "$@"
         executable(tools / "sleep", """#!/bin/sh
 if [ "$1" = 10 ]; then echo grace >> "$HOME/graces"; else exec /bin/sleep "$@"; fi
 """)
-        env = dict(HOME=str(home), PATH=f"{tools}:{os.environ['PATH']}", TERM="xterm")
+        for tool in ("git", "uuidgen", "python3"):
+            (tools / tool).symlink_to(Path(shutil.which(tool)).resolve())
+        env = dict(HOME=str(home), PATH=f"{tools}:/usr/bin:/bin", TERM="xterm")
         out = home / "out"
         master, slave = pty.openpty()
         try:

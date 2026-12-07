@@ -3,7 +3,7 @@ use std::os::unix::process::ExitStatusExt;
 
 fn interrupt(f: &Fixture, checkpoint: &str, extra: &[&str]) {
     let real = f.base.join("tools/tmux");
-    let wrapper = f.base.join("bin/tmux");
+    let wrapper = f.tmux_stub_path();
     fs::write(
         &wrapper,
         format!(

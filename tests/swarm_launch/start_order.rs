@@ -29,7 +29,7 @@ fn assert_first_start(order: SessionStart) {
     let real_tmux = real_tmux.display();
     let await_pane = match order {
         SessionStart::BeforePaneRecord => {
-            let wrapper = f.base.join("bin/tmux");
+            let wrapper = f.tmux_stub_path();
             fs::write(
                 &wrapper,
                 format!(

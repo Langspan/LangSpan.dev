@@ -94,6 +94,7 @@ impl Fixture {
         let tmux =
             langspan::tmux::resolve_program("tmux", std::env::var_os("PATH").as_deref()).unwrap();
         std::os::unix::fs::symlink(tmux, fixture.base.join("tools/tmux")).unwrap();
+        fixture.link_tmux();
         let root = fixture.root();
         fs::create_dir(&root).unwrap();
         fs::write(root.join("README.md"), "demo\n").unwrap();
@@ -105,9 +106,19 @@ impl Fixture {
         fixture.write_fake_claude();
         fixture
     }
+    fn link_tmux(&self) {
+        std::os::unix::fs::symlink(self.base.join("tools/tmux"), self.base.join("bin/tmux"))
+            .unwrap();
+    }
+    fn tmux_stub_path(&self) -> PathBuf {
+        let path = self.base.join("bin/tmux");
+        fs::remove_file(&path).unwrap();
+        path
+    }
     fn start_daemon(&mut self) {
         let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut daemon, &self.home())
+            .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(self.state()))
@@ -133,9 +144,7 @@ impl Fixture {
         private_socket_name(&self.state())
     }
     fn path(&self) -> OsString {
-        let mut dirs = vec![self.base.join("bin"), self.base.join("tools")];
-        dirs.extend(std::env::split_paths(&support::path_without_agents()));
-        std::env::join_paths(dirs).unwrap()
+        support::launch_path(&self.base.join("bin"))
     }
     fn env(&self) -> Env {
         Env {
@@ -157,6 +166,7 @@ impl Fixture {
         fs::write(self.home().join(".claude.json"), "{}").unwrap();
         let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let output = support::in_home(&mut install, &self.home())
+            .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.state())
@@ -282,7 +292,8 @@ done
     }
 
     fn tmux(&self, args: &[&str]) -> std::process::Output {
-        Process::new("tmux")
+        Process::new(self.base.join("tools/tmux"))
+            .env("PATH", self.path())
             .args(["-L", &self.socket()])
             .args(args)
             .env_remove("TMUX")
@@ -580,12 +591,9 @@ fn a_start_is_refused_before_anything_opens() {
 
     // No tmux on PATH: the exact install command.
     let mut env = fixture.env();
-    let mut dirs = vec![fixture.base.join("bin"), fixture.base.join("empty")];
-    dirs.extend(
-        std::env::split_paths(&support::path_without_agents())
-            .filter(|dir| !dir.join("tmux").exists()),
-    );
-    env.tmux.path = Some(std::env::join_paths(dirs).unwrap());
+    let empty = fixture.base.join("empty");
+    std::os::unix::fs::symlink(fixture.base.join("bin/claude"), empty.join("claude")).unwrap();
+    env.tmux.path = Some(empty.into_os_string());
     let error = fixture.start(&with, &env).unwrap_err().to_string();
     assert!(
         error.contains(&format!(
@@ -710,6 +718,7 @@ fn a_linked_worktree_joins_through_the_main_checkouts_local_hooks() {
     );
     let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
     let out = support::in_home(&mut install, &fixture.home())
+        .env("PATH", fixture.path())
         .arg("--state-dir")
         .arg(fixture.state())
         .args([
@@ -806,7 +815,7 @@ fn a_failed_member_kill_keeps_stop_retryable() {
     let fixture = Fixture::new();
     fixture.install_hooks();
     let launched = add::start_with_paused_control(&fixture);
-    let stub = fixture.base.join("bin/tmux");
+    let stub = fixture.tmux_stub_path();
     let real = langspan::install::quote(fixture.base.join("tools/tmux").to_str().unwrap());
     fs::write(&stub, format!("#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n")).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
@@ -821,6 +830,7 @@ fn a_failed_member_kill_keeps_stop_retryable() {
     assert!(fixture.live().unwrap().ended.is_none());
     assert!(fixture.pane_exists(&launched.members[0].pane_id));
     fs::remove_file(stub).unwrap();
+    fixture.link_tmux();
     assert_eq!(stop().unwrap().killed.len(), 2);
 }
 
@@ -1043,6 +1053,7 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
             Duration::from_secs(8),
             || {
                 let screen = Process::new("tmux")
+                    .env("PATH", f.path())
                     .arg("-S")
                     .arg(&term)
                     .args(["capture-pane", "-p", "-t", "screen:"])
@@ -1054,6 +1065,7 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
         );
         assert!(
             Process::new("tmux")
+                .env("PATH", f.path())
                 .arg("-S")
                 .arg(&term)
                 .args(["send-keys", "-t", "screen:", "Enter"])
@@ -1074,6 +1086,7 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
     f.tmux_text(&["detach-client", "-s", &expected]);
     support::wait_until("recorder client exited", Duration::from_secs(8), || {
         !Process::new("tmux")
+            .env("PATH", f.path())
             .arg("-S")
             .arg(&term)
             .arg("list-sessions")
@@ -1316,7 +1329,7 @@ fn unreadable_and_timed_out_probes_keep_claim_until_confirmed_loss() {
     f.claim(lead);
     let before = f.live().unwrap();
     let task = f.claimed_task(lead);
-    let stub = f.base.join("bin/tmux");
+    let stub = f.tmux_stub_path();
     for (body, error) in [
         ("echo unexpected", "unexpected output"),
         ("exec sleep 30", "timed out"),
@@ -1332,6 +1345,7 @@ fn unreadable_and_timed_out_probes_keep_claim_until_confirmed_loss() {
         assert_eq!(f.claimed_task(lead), task);
     }
     fs::remove_file(stub).unwrap();
+    f.link_tmux();
     f.tmux_text(&["kill-server"]);
     let out = f.attach_cli().output().unwrap();
     assert!(

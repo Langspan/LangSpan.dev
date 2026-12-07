@@ -72,6 +72,16 @@ pub fn path_without_agents() -> std::ffi::OsString {
     std::env::join_paths(kept.collect::<Vec<_>>()).unwrap()
 }
 
+#[allow(dead_code)]
+pub fn launch_path(bin: &std::path::Path) -> std::ffi::OsString {
+    std::env::join_paths([
+        bin,
+        std::path::Path::new("/usr/bin"),
+        std::path::Path::new("/bin"),
+    ])
+    .unwrap()
+}
+
 /// A child process a test started, such as a coordinator, killed and reaped
 /// when this is dropped: on success, a failed assertion or any other panic
 /// (issue #239). `std::process::Child` alone does neither, so a test that

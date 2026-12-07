@@ -14,7 +14,9 @@ fn expire_wait(f: &Fixture, run: &Launched) -> String {
             &f.root(),
             &["--budget-ms", "4000"],
         );
-        support::in_home(&mut command, &f.home()).env("LANGSPAN_SWARM", &run.swarm_id);
+        support::in_home(&mut command, &f.home())
+            .env("PATH", f.path())
+            .env("LANGSPAN_SWARM", &run.swarm_id);
         let body = serde_json::json!({"session_id":member.session_id.trim_start_matches("claude-code."),"cwd":f.root(),"hook_event_name":"PreToolUse","tool_name":"Write","tool_use_id":format!("held-{idx}"),"tool_input":{"file_path":f.root().join("src/auth/session.ts"),"content":"demo"}});
         let out = support::hook_output(&mut command, &body);
         assert!(out.status.success(), "{out:?}");
@@ -60,7 +62,9 @@ pub(super) fn prompt(f: &Fixture, run: &Launched, prompt_id: &str) -> String {
     let lead = &run.members[0];
     let mut command =
         support::hook_command(&f.state(), "claude-code", &f.workspace(), &f.root(), &[]);
-    support::in_home(&mut command, &f.home()).env("LANGSPAN_SWARM", &run.swarm_id);
+    support::in_home(&mut command, &f.home())
+        .env("PATH", f.path())
+        .env("LANGSPAN_SWARM", &run.swarm_id);
     let mut body: Value = serde_json::from_str(&f.event_template("user-prompt-submit")).unwrap();
     body["session_id"] = lead.session_id.trim_start_matches("claude-code.").into();
     body["prompt_id"] = prompt_id.into();
@@ -222,7 +226,7 @@ fn watcher_reads_local_tags_for_control_and_retained_member() {
     }
     let f = Fixture::new();
     f.install_hooks();
-    let wrapper = f.base.join("bin/tmux");
+    let wrapper = f.tmux_stub_path();
     let trace = f.base.join("tmux.log");
     let script = format!(
         "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
@@ -380,7 +384,7 @@ fn inherited_swarm_tag_does_not_confirm_the_control_pane() {
         trace.display(),
         f.base.join("tools/tmux").display()
     );
-    let wrapper = f.base.join("bin/tmux");
+    let wrapper = f.tmux_stub_path();
     fs::write(&wrapper, script).unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     let run = f.start(&["claude-code".into()], &f.env()).unwrap();
@@ -438,7 +442,9 @@ fn check_exit_notice(order: ExitOrder) {
     let session_end = || {
         let mut command =
             support::hook_command(&f.state(), "claude-code", &f.workspace(), &f.root(), &[]);
-        support::in_home(&mut command, &f.home()).env("LANGSPAN_SWARM", &run.swarm_id);
+        support::in_home(&mut command, &f.home())
+            .env("PATH", f.path())
+            .env("LANGSPAN_SWARM", &run.swarm_id);
         let mut body: Value = serde_json::from_str(&f.event_template("session-end")).unwrap();
         body["session_id"] = member.session_id.trim_start_matches("claude-code.").into();
         let out = support::hook_output(&mut command, &body);

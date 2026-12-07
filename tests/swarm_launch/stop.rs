@@ -253,7 +253,7 @@ fn stop_during_inspection(change: &str) {
     } else {
         &run.members[0].pane_id
     };
-    let wrapper = f.base.join("bin/tmux");
+    let wrapper = f.tmux_stub_path();
     fs::write(&wrapper, format!(r#"#!/bin/sh
 set -eu
 tmux='{base}/tools/tmux'
