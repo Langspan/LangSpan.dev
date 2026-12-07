@@ -8,6 +8,10 @@ mod support;
 use std::fs;
 use std::process::Command;
 
+fn repo() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
         // -I: ignore the environment and the user's site packages; -B: write
@@ -51,7 +55,7 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
     let copy = |rel: &str| {
         let to = root.join(rel);
         fs::create_dir_all(to.parent().unwrap()).unwrap();
-        fs::copy(rel, &to).unwrap();
+        fs::copy(repo().join(rel), &to).unwrap();
     };
     for rel in [
         "docs/engineering/catalog.md",
@@ -67,7 +71,7 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
     let skills = root.join(".agents/skills");
     let links = root.join(".claude/skills");
     fs::create_dir_all(&links).unwrap();
-    for entry in fs::read_dir(".agents/skills").unwrap() {
+    for entry in fs::read_dir(repo().join(".agents/skills")).unwrap() {
         let name = entry.unwrap().file_name();
         let name = name.to_str().unwrap();
         copy(&format!(".agents/skills/{name}/SKILL.md"));
@@ -81,7 +85,7 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
 
 #[test]
 fn the_knowledge_check_fails_when_a_principle_disappears() {
-    if !std::path::Path::new("docs/engineering/catalog.md").is_file() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
         eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
         return;
     }
@@ -108,7 +112,7 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
 
 #[test]
 fn the_knowledge_check_names_each_catalog_skill_that_is_missing() {
-    if !std::path::Path::new("docs/engineering/catalog.md").is_file() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
         eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to check");
         return;
     }
@@ -136,7 +140,7 @@ fn the_knowledge_check_names_each_catalog_skill_that_is_missing() {
 // e2e-inc/e2e's skill test guards (packages/e2e/tests/unit/skill.test.ts).
 #[test]
 fn the_knowledge_check_fails_a_description_yaml_would_misread() {
-    if !std::path::Path::new("docs/engineering/catalog.md").is_file() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
         eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
         return;
     }
@@ -251,4 +255,40 @@ fn the_experiment_ledger_keeps_rejected_trials() {
     let _ = fs::remove_dir_all(&dir);
     assert!(ok, "{report}");
     assert!(report.contains("2 trials, 1 kept, 1 rejected"), "{report}");
+}
+
+#[test]
+fn the_knowledge_check_skips_only_when_the_catalog_and_skills_are_both_absent() {
+    let root = support::scratch_dir("ls-k-absent");
+    fs::create_dir_all(&root).unwrap();
+    let check = |dir: &std::path::Path| {
+        python(&[
+            "scripts/knowledge-check.py",
+            "--check",
+            dir.to_str().unwrap(),
+        ])
+    };
+    let (ok, report) = check(&root);
+    assert!(ok, "{report}");
+    assert!(
+        report.contains("no engineering knowledge to check"),
+        "{report}"
+    );
+    fs::create_dir_all(root.join(".agents/skills/x")).unwrap();
+    let (ok, report) = check(&root);
+    assert!(!ok, "skills without a catalog passed the check");
+    assert!(
+        report.contains(
+            ".agents/skills exists but docs/engineering/catalog.md is missing; restore the catalog or remove the skills"
+        ),
+        "{report}"
+    );
+    let typo = root.join("no-such-root");
+    let (ok, report) = check(&typo);
+    assert!(!ok, "a root that does not exist passed the check");
+    assert!(
+        report.contains("is not a directory; pass the repository root"),
+        "{report}"
+    );
+    let _ = fs::remove_dir_all(&root);
 }

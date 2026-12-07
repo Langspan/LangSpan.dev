@@ -32,9 +32,7 @@ REQUIRED = {
     ),
     "langspan::engineering_knowledge": (
         "scripts/knowledge-check.py", "scripts/test-integrity.py", "scripts/experiment-ledger.py",
-        "docs/engineering.md", "docs/engineering-standard.md", "docs/engineering/catalog.md",
-        "docs/engineering/sources.md", "docs/engineering/coverage.md", "docs/engineering/examples.md",
-        ".agents/skills", ".claude/skills", "benchmarks/skills/cases.json",
+        "benchmarks/skills/cases.json",
         "benchmarks/skills/test_run.py", "benchmarks/skills/run.py", "benchmarks/skills/summary.py",
         "benchmarks/skills/outcomes", "benchmarks/skills/outcomes/test_fixtures.py", "benchmarks/skills/outcomes/fixtures.py",
         "benchmarks/skills/outcomes/executor.py",
@@ -49,6 +47,13 @@ REQUIRED = {
     "langspan::versions_in_docs": (
         "src/store.rs", "CHANGELOG.md", "docs/IMPLEMENTATION_STATUS.md", "release-please-config.json",
         "docs/security/threat-model.md", "docs/usage.md", "docs/usage",
+    ),
+}
+OPTIONAL = {
+    "langspan::engineering_knowledge": (
+        "docs/engineering.md", "docs/engineering-standard.md", "docs/engineering/catalog.md",
+        "docs/engineering/sources.md", "docs/engineering/coverage.md", "docs/engineering/examples.md",
+        ".agents/skills", ".claude/skills",
     ),
 }
 MEMBERS = {
@@ -81,14 +86,15 @@ def sandbox(reader, command):
 
     def allow_input(relative):
         path = root / relative
-        if not path.exists() and not path.is_symlink():
-            return
         if Path(relative).is_absolute() or path.resolve(strict=True) != path:
             raise ValueError(f"{relative} resolves to another input; review its read set")
         allow("literal", path)
 
     for relative in REQUIRED[reader]:
         allow_input(relative)
+    for relative in OPTIONAL.get(reader, ()):
+        if os.path.lexists(root / relative):
+            allow_input(relative)
     if reader == "langspan::formal_model_sources":
         rust_transitions = run_path(str(policy / "scripts/model-refs.py"))["rust_transitions"]
         sources = {source for readme in MODEL_READMES for source, _ in rust_transitions(root / readme)}

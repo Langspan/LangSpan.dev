@@ -375,8 +375,15 @@ def main(argv):
     write = "--check" not in argv
     args = [a for a in argv if not a.startswith("--")]
     root = args[0] if args else "."
-    if not os.path.isfile(os.path.join(root, "docs/engineering/catalog.md")):
-        print("knowledge-check: no docs/engineering/catalog.md, so no engineering knowledge to check")
+    if not os.path.isdir(root):
+        print(f"knowledge-check: {root} is not a directory; pass the repository root", file=sys.stderr)
+        return 2
+    if not os.path.isfile(os.path.join(root, CATALOG)):
+        if os.path.lexists(os.path.join(root, SKILLS)):
+            print(f"knowledge-check: {SKILLS} exists but {CATALOG} is missing; restore the catalog or remove the skills",
+                  file=sys.stderr)
+            return 1
+        print(f"knowledge-check: no {CATALOG} and no {SKILLS}, so no engineering knowledge to check")
         return 0
     errors = run(root, write)
     for e in errors:
