@@ -24,39 +24,23 @@ fn parse_implicit(hook: &Value, body: &str) -> Option<(UserRegistration, String)
 }
 
 fn looks_like_langspan(command: &str) -> bool {
-    let mut previous = "";
-    command.contains("langspan-managed")
-        || command
-            .split(|c: char| c.is_whitespace() || "'\";&|()`<>".contains(c))
-            .filter(|s| !s.is_empty())
-            .any(|word| {
-                let matched = word.rsplit('/').next() == Some("langspan")
-                    || previous == "hook" && word == "antigravity";
-                previous = word;
-                matched
-            })
+    command.to_ascii_lowercase().contains("langspan")
 }
 
-fn older_destination(
-    entry: &Value,
-    command: &str,
-    event: &str,
-    state: &Path,
-    root: &Path,
-) -> Option<PathBuf> {
+fn older_destination(entry: &Value, command: &str, event: &str, state: &Path) -> Option<PathBuf> {
     let vendor = Vendor::Antigravity;
     let body = command.strip_suffix(LEGACY_MARK).unwrap_or(command);
     let mut marked = entry.clone();
     *marked.get_mut("command")? = format!("{body}{LEGACY_MARK}").into();
     let (hook, dest) = if let Some(hook) = parse_user_hook(vendor, &marked) {
-        if hook.command_body(vendor, Some(event)) != body || hook.state_dir.as_os_str().is_empty() {
+        if hook.command_body(vendor, Some(event)) != body || !hook.state_dir.is_absolute() {
             return None;
         }
-        let dir = root.join(".agents").join(&hook.state_dir);
-        (hook, resolve_state(&dir)?)
+        let dest = resolve_state(&hook.state_dir)?;
+        (hook, dest)
     } else {
         let (hook, parsed_event) = parse_implicit(entry, body)?;
-        if parsed_event != event {
+        if parsed_event != event || !state.is_absolute() {
             return None;
         }
         (hook, state.to_owned())
@@ -102,7 +86,7 @@ pub(crate) fn older_destinations<'a>(
                 }) {
                     continue;
                 }
-                let dest = older_destination(entry, command, event, state, root)
+                let dest = older_destination(entry, command, event, state)
                     .ok_or((name.as_str(), event.as_str()))?;
                 older.insert((name.as_str(), dest));
             }
