@@ -218,9 +218,23 @@ impl Failure {
     }
 }
 
+#[cfg(debug_assertions)]
+fn deadline() -> Duration {
+    std::env::var("LANGSPAN_TEST_NOTIFY_DEADLINE_MS")
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (1000..=60_000).contains(ms))
+        .map_or(DEADLINE, Duration::from_millis)
+}
+#[cfg(not(debug_assertions))]
+fn deadline() -> Duration {
+    DEADLINE
+}
+
 /// Run the notifier once, killing its process group at `DEADLINE`.
 pub fn show(program: &Path, args: &[String]) -> Result<(), (Failure, String)> {
-    let deadline = Instant::now() + DEADLINE;
+    let limit = deadline();
+    let deadline = Instant::now() + limit;
     let result = retry_busy(deadline, || {
         bounded::run_program(
             program,
@@ -238,7 +252,7 @@ pub fn show(program: &Path, args: &[String]) -> Result<(), (Failure, String)> {
         }
         Ok(BoundedOutput::TimedOut { .. }) => Err((
             Failure::TimedOut,
-            format!("killed after {} ms", DEADLINE.as_millis()),
+            format!("killed after {} ms", limit.as_millis()),
         )),
         Err(RunError::Spawn(error)) => Err((Failure::Failed, format!("cannot start: {error}"))),
         Err(error) => Err((Failure::Failed, std::io::Error::from(error).to_string())),

@@ -65,6 +65,12 @@ impl Fixture {
     /// A daemon with `config` in its `config.json` (none when `None`) and
     /// the stand-in first on its `PATH`.
     fn new(config: Option<Value>) -> Self {
+        Self::start(config, None)
+    }
+    fn patient(config: Option<Value>) -> Self {
+        Self::start(config, Some("20000"))
+    }
+    fn start(config: Option<Value>, deadline_ms: Option<&str>) -> Self {
         let base = support::scratch_dir("ls-notify");
         for dir in ["work", "bin", "calls", "state"] {
             support::private_dir(&base.join(dir));
@@ -87,15 +93,19 @@ impl Fixture {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         }
         let log = fs::File::create(base.join("daemon.log")).unwrap();
-        let daemon = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        daemon
             .env("LANGSPAN_AUTOSTART", "off")
+            .env_remove("LANGSPAN_TEST_NOTIFY_DEADLINE_MS")
             .args(["daemon", "--state-dir"])
             .arg(base.join("state"))
             .env("PATH", Self::path_with(&base.join("bin")))
             .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap();
+            .stderr(log);
+        if let Some(ms) = deadline_ms {
+            daemon.env("LANGSPAN_TEST_NOTIFY_DEADLINE_MS", ms);
+        }
+        let daemon = daemon.spawn().unwrap();
         let fixture = Self {
             base,
             daemon: Some(daemon),
@@ -286,7 +296,7 @@ fn with_notices_off_no_notifier_is_started() {
 
 #[test]
 fn a_refusal_starts_one_notifier_and_a_second_within_five_minutes_none() {
-    let fixture = Fixture::new(None);
+    let fixture = Fixture::patient(None);
     // Switched on while the daemon runs: no restart is needed.
     let status = fixture.notify(&["on"]);
     assert!(status.contains("notices: on"), "{status}");
@@ -344,7 +354,7 @@ fn a_refusal_starts_one_notifier_and_a_second_within_five_minutes_none() {
 
 #[test]
 fn sound_is_an_argument_of_the_one_call_only_when_switched_on() {
-    let fixture = Fixture::new(None);
+    let fixture = Fixture::patient(None);
     let status = fixture.notify(&["on", "--sound", "on"]);
     assert!(status.contains("sound: on"), "{status}");
     fixture.refuse(&[ALICE]);
@@ -362,7 +372,7 @@ fn sound_is_an_argument_of_the_one_call_only_when_switched_on() {
 
 #[test]
 fn with_sound_off_a_linux_notice_asks_the_desktop_for_silence() {
-    let fixture = Fixture::new(None);
+    let fixture = Fixture::patient(None);
     let status = fixture.notify(&["on", "--sound", "off"]);
     assert!(status.contains("sound: off"), "{status}");
     fixture.refuse(&[ALICE]);
@@ -406,12 +416,16 @@ fn a_hung_notifier_is_killed_after_two_seconds_and_the_daemon_keeps_answering() 
         fixture.logged("notice_dropped")[0]["reason"],
         "notifier_timed_out"
     );
+    assert_eq!(
+        fixture.logged("notifier_timed_out")[0]["detail"],
+        "killed after 2000 ms"
+    );
     client::call(&fixture.state(), &status()).unwrap();
 }
 
 #[test]
 fn a_failed_automatic_check_and_a_waiting_handoff_each_get_a_notice() {
-    let fixture = Fixture::new(Some(json!({
+    let fixture = Fixture::patient(Some(json!({
         "notify": true,
         "notify_kind_interval_ms": 1000,
         "notify_handoff_after_ms": 1000,
