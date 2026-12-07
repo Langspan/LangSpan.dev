@@ -65,8 +65,8 @@ impl Fixture {
     /// A daemon with `config` in its `config.json` (none when `None`) and
     /// the stand-in first on its `PATH`.
     fn new(config: Option<Value>) -> Self {
-        let base = support::scratch_path("notify");
-        for dir in ["", "work", "bin", "calls", "state"] {
+        let base = support::scratch_dir("ls-notify");
+        for dir in ["work", "bin", "calls", "state"] {
             support::private_dir(&base.join(dir));
         }
         fs::write(base.join("work/a.txt"), "line 1\nline 2\nline 3\n").unwrap();

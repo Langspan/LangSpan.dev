@@ -40,8 +40,7 @@ impl Drop for World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("catch-up");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-catch-up");
         let hub = base.join("hub.git");
         let hub = hub.to_str().unwrap();
         git_out(

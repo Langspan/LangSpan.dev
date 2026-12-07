@@ -7,7 +7,6 @@ use std::{
     os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -17,8 +16,6 @@ mod support;
 
 use support::git;
 
-static NEXT_REPOSITORY: AtomicU64 = AtomicU64::new(0);
-
 struct Repo {
     base: PathBuf,
     root: PathBuf,
@@ -26,12 +23,7 @@ struct Repo {
 
 impl Repo {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "langspan-git-observer-{}-{}",
-            std::process::id(),
-            NEXT_REPOSITORY.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&base).unwrap();
+        let base = support::scratch_dir("langspan-git-observer");
         let root = base.join("checkout");
         fs::create_dir(&root).unwrap();
         git(&root, &["init", "--quiet", "--initial-branch=main"]);

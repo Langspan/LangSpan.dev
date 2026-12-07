@@ -85,8 +85,7 @@ impl Fixture {
     /// registered and `bob` working on the file that calls `parse_upload`,
     /// and the index current at that content.
     fn new() -> Self {
-        let base = support::scratch_path("wider");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-wider");
         let work = base.join("work");
         for (path, text) in FILES {
             let full = work.join(path);

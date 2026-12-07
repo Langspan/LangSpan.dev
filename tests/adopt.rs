@@ -51,8 +51,7 @@ fn said(output: &Output) -> String {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("adopt");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-adopt");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "alpha\n").unwrap();

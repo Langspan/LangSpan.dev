@@ -18,8 +18,7 @@ struct Base(PathBuf);
 
 impl Base {
     fn new() -> Self {
-        let base = support::scratch_path("cli-coverage");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-cli-coverage");
         Self(base)
     }
     fn state(&self) -> PathBuf {

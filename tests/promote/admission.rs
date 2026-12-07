@@ -81,8 +81,7 @@ fn one_shot_promote_reports_unreachable_github_on_the_first_failed_read() {
 #[test]
 fn follower_stops_outside_a_repository() {
     use std::{process::Stdio, time::Duration};
-    let root = support::scratch_path("follow-outside-repo");
-    support::private_dir(&root);
+    let root = support::scratch_dir("ls-follow-outside-repo");
     let state = root.join("state");
     let mut command = Command::new(support::langspan_executable());
     command
@@ -383,8 +382,7 @@ done"#);
 #[test]
 fn the_daemon_records_an_expired_hold_after_the_follower_exits() {
     use std::time::Duration;
-    let state = support::scratch_path("orphan");
-    support::private_dir(&state);
+    let state = support::scratch_dir("ls-orphan");
     let parent = state.join("promote-follow");
     support::private_dir(&parent);
     let checkout = parent.join("checkout");

@@ -28,9 +28,7 @@ const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
 const INPUT: &str = include_str!("../fixtures/claude-code-statusline-constructed.json");
 
 fn base(name: &str) -> PathBuf {
-    let base = support::scratch_path(name);
-    support::private_dir(&base);
-    base
+    support::scratch_dir(&format!("ls-{name}"))
 }
 
 /// `langspan statusline` with `input` on stdin, and how long it took.

@@ -14,11 +14,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SESSION: &str = "00000000-0000-4000-8000-0000000000c1";
 
 const CLAUDE_SETTINGS: &str = r#"{
@@ -80,13 +78,7 @@ struct Home {
 
 impl Home {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-user-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
-        let base = fs::canonicalize(base).unwrap();
+        let base = support::scratch_dir("ls-user");
         fs::create_dir(base.join("home")).unwrap();
         Self { base, daemon: None }
     }

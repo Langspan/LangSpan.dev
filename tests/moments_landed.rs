@@ -26,8 +26,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("moments");
-        fs::create_dir(&base).unwrap();
+        let base = support::scratch_dir("ls-moments");
         let (hub, work) = (base.join("hub.git"), base.join("work"));
         git(
             &base,

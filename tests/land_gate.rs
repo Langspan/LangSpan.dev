@@ -39,14 +39,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = loop {
-            let path = support::scratch_path("land-gate");
-            match fs::create_dir(&path) {
-                Ok(()) => break path,
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("cannot create {}: {error}", path.display()),
-            }
-        };
+        let base = support::scratch_dir("ls-land-gate");
         let hub = base.join("hub.git");
         git(
             &base,

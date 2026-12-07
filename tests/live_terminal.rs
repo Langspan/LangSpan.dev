@@ -22,8 +22,7 @@ fn quitting_picker_with_hanging_version_probe_returns_promptly() {
 }
 
 fn exercise_terminal(mode: &str) {
-    let state = support::scratch_path("live-hangup");
-    support::private_dir(&state);
+    let state = support::scratch_dir("ls-live-hangup");
     let out = Command::new("python3")
         .args(["-I", "-B", "-c", include_str!("live_terminal/hangup.py")])
         .arg(mode)

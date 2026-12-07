@@ -29,8 +29,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("backoff");
-        fs::create_dir(&base).unwrap();
+        let base = support::scratch_dir("ls-backoff");
         let hub = base.join("hub.git");
         git(
             &base,

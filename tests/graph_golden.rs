@@ -19,11 +19,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 
 /// A directory of the test's own, removed when it is dropped.
@@ -31,15 +29,7 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new() -> Self {
-        let path = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-graph-golden-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir(&path).unwrap();
+        let path = support::scratch_dir("ls-graph-golden");
         Self(path)
     }
 }

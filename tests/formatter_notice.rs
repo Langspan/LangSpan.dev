@@ -47,8 +47,7 @@ struct Run {
 
 impl Fixture {
     fn new(files: &[&str]) -> Self {
-        let base = support::scratch_path("formatter");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-formatter");
         let work = base.join("work");
         for file in files {
             let path = work.join(file);

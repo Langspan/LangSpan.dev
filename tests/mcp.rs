@@ -1,11 +1,11 @@
 #![cfg(unix)]
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use langspan::protocol::{MAX_FRAME_BYTES, Request, Response};
@@ -24,20 +24,12 @@ use tokio::time::{Instant, sleep, timeout};
 const START_HANG: Duration = Duration::from_secs(300);
 
 const DEADLINE: Duration = Duration::from_secs(10);
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "langspan-mcp-{}-{}",
-            std::process::id(),
-            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).expect("create isolated MCP test directory");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
-            .expect("restrict MCP test directory permissions");
+        let path = support::scratch_dir("langspan-mcp");
         Self(path)
     }
 

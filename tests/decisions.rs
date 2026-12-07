@@ -40,8 +40,7 @@ impl Fixture {
     /// A Git checkout with `src/types.ts` and `src/other.ts` committed, a
     /// daemon, and Alice's session known to it; Alice records the decision.
     fn new(decide: &[&str]) -> Self {
-        let base = support::scratch_path("decisions");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-decisions");
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::write(work.join("src/types.ts"), TYPES).unwrap();

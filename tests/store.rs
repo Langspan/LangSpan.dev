@@ -1,11 +1,10 @@
+mod support;
+
 use langspan::store::Store;
 use langspan_core::{Command, LeaseStatus, Outcome};
 use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct Database {
     directory: PathBuf,
@@ -13,20 +12,7 @@ struct Database {
 
 impl Database {
     fn new() -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-store-test-{}-{}",
-            std::process::id(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder
-            .create(&directory)
-            .expect("create isolated test directory");
+        let directory = support::scratch_dir("langspan-store-test");
         Self { directory }
     }
 

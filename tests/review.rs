@@ -18,8 +18,7 @@ struct ReviewFixture {
 
 impl ReviewFixture {
     fn new(name: &str) -> Self {
-        let base = support::scratch_path(name);
-        support::private_dir(&base);
+        let base = support::scratch_dir(&format!("ls-{name}"));
         let repo = base.join("repo");
         let state = base.join("state");
         let home = base.join("home");

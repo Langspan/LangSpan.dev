@@ -15,11 +15,9 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
 const ALICE_LATER: &str = "00000000-0000-4000-8000-0000000000a2";
 const BOB: &str = "00000000-0000-4000-8000-0000000000b1";
@@ -93,13 +91,7 @@ struct Home {
 
 impl Home {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-g6-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
-        let base = fs::canonicalize(base).unwrap();
+        let base = support::scratch_dir("ls-g6");
         fs::create_dir(base.join("home")).unwrap();
         Self { base, daemon: None }
     }

@@ -169,8 +169,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(files: &[(&str, &str)]) -> Self {
-        let base = support::scratch_path("swarm-hook");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-swarm-hook");
         let mut fixture = Self { base, daemon: None };
         let root = fixture.root();
         fs::create_dir_all(&root).unwrap();

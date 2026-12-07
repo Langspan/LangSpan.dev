@@ -69,8 +69,7 @@ impl Drop for Held {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("shell-edit");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-shell-edit");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "a line\n").unwrap();

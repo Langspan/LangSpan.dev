@@ -7,13 +7,13 @@
 //! The quiet period is shortened with `LANGSPAN_TEST_HOOK_QUIET_MS`, which
 //! also shortens how often the server asks the daemon.
 
+mod support;
+
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use langspan::mcp::{HIDDEN_WHEN_HOOKED, TOOL_NAMES};
@@ -31,7 +31,6 @@ use tokio::time::{Instant, sleep, timeout};
 const START_HANG: Duration = Duration::from_secs(300);
 
 const DEADLINE: Duration = Duration::from_secs(30);
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const CLAUDE_SESSION: &str = "claude-code.00000000-0000-4000-8000-000000000001";
 
 /// Counts `notifications/tools/list_changed`.
@@ -125,15 +124,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-mcp-hooked-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_dir("ls-mcp-hooked");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::write(base.join("work/a.txt"), "hello\n").unwrap();
         fs::write(base.join("work/README.md"), "# demo\n").unwrap();

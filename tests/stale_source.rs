@@ -2,11 +2,12 @@
 //! Stale-source refusal through the real hook executable and a real daemon,
 //! with the files really changing on disk between a read and an edit.
 
+mod support;
+
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -18,7 +19,6 @@ use std::{
 /// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(300);
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
@@ -37,15 +37,7 @@ struct Run {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-stale-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_dir("ls-stale");
         fs::create_dir(base.join("work")).unwrap();
         fs::write(base.join("work/a.txt"), "hello\n").unwrap();
         fs::write(base.join("work/b.txt"), "hello\n").unwrap();

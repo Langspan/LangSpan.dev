@@ -241,8 +241,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("remote");
-        fs::create_dir(&base).unwrap();
+        let base = support::scratch_dir("ls-remote");
         let hub = base.join("hub.git");
         git(
             &base,

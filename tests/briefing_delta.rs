@@ -45,8 +45,7 @@ struct Run {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("delta");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-delta");
         let root = base.join("work");
         fs::create_dir_all(root.join("src")).unwrap();
         let files = [

@@ -2,6 +2,8 @@
 //! `status` stays within one frame however much history the coordinator
 //! holds, and `status --all` pages through every record of it.
 
+mod support;
+
 use langspan::{
     client,
     protocol::{MAX_FRAME_BYTES, Request, Response},
@@ -17,11 +19,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SESSIONS: usize = 50;
 const PER_SESSION: usize = 200;
 
@@ -32,13 +32,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "ls-status-history-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let root = support::scratch_dir("ls-status-history");
         fs::create_dir(root.join("workspace")).unwrap();
         fs::create_dir(root.join("state")).unwrap();
         fs::set_permissions(root.join("state"), fs::Permissions::from_mode(0o700)).unwrap();

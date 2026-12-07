@@ -34,13 +34,7 @@ impl Base {
         // Not `temp_dir()`: on macOS it is a long path under `/var/folders`,
         // and the home's `.local/state/langspan/daemon.sock` would not fit
         // in a Unix socket address.
-        let base = Path::new("/tmp").join(format!(
-            "ls-setup-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
-        let base = Base(fs::canonicalize(base).unwrap());
+        let base = Base(support::scratch_dir_in(Path::new("/tmp"), "ls-setup"));
         fs::create_dir_all(base.home().join(".claude")).unwrap();
         // Where Claude Code keeps it with `--home`, and with
         // `CLAUDE_CONFIG_DIR` set (as `support::in_home` sets it).

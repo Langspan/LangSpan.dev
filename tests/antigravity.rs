@@ -70,10 +70,7 @@ fn event(name: &str, root: &Path) -> Value {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let base = support::scratch_path(&format!("agy-{name}"));
-    let _ = fs::remove_dir_all(&base);
-    support::private_dir(&base);
-    base
+    support::scratch_dir(&format!("ls-agy-{name}"))
 }
 
 /// A new Git repository at `root` with `a.txt` committed.

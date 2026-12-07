@@ -40,8 +40,7 @@ fn stderr(output: &Output) -> String {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("githook");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-githook");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("db.txt"), "alpha\n").unwrap();

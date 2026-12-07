@@ -20,7 +20,6 @@ use std::{
 };
 use support::Owned;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 /// Names the folder a supervised test works in. Unset, a supervised test
 /// does nothing, so `cargo test -- --ignored` runs it harmlessly.
 const SUPERVISED: &str = "LANGSPAN_TEST_SUPERVISED_ROOT";
@@ -29,12 +28,7 @@ const IDLE: &str = "LANGSPAN_TEST_IDLE_EXIT_MS";
 struct Root(PathBuf);
 impl Root {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "ls-life-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&root);
+        let root = support::scratch_dir("ls-life");
         Self(root)
     }
 }

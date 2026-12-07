@@ -49,9 +49,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("replies");
-        let _ = fs::remove_dir_all(&base);
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-replies");
         // Owned before anything can panic, so `Drop` removes it.
         let mut fixture = Self { daemon: None, base };
         let root = fixture.root();

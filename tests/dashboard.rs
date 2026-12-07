@@ -36,8 +36,7 @@ struct Http {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("dash");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-dash");
         let root = base.join("work");
         fs::create_dir_all(&root).unwrap();
         for file in ["a.txt", "b.txt"] {

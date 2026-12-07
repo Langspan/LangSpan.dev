@@ -13,14 +13,12 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
@@ -85,15 +83,7 @@ impl Fixture {
     /// The checkout as a plain directory: Git reports no working tree, so a
     /// shell command's snapshot is incomplete.
     fn without_git() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-lines-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_dir("ls-lines");
         fs::create_dir(base.join("work")).unwrap();
         fs::write(base.join("work/a.txt"), FILE).unwrap();
         let child = Process::new(env!("CARGO_BIN_EXE_langspan"))

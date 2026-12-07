@@ -31,8 +31,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("sender");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-sender");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "alpha\n").unwrap();

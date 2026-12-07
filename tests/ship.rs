@@ -34,8 +34,7 @@ impl Drop for World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("ship");
-        fs::create_dir(&base).unwrap();
+        let base = support::scratch_dir("ls-ship");
         let hub = base.join("hub.git");
         git_out(
             &base,

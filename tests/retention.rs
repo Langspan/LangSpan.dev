@@ -9,10 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-#[cfg(unix)]
 mod support;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const DAY_MS: u64 = 86_400_000;
 /// 1 January 2026, as the wall clock the generated history starts at.
@@ -22,17 +19,7 @@ struct Directory(PathBuf);
 
 impl Directory {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "ls-retention-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        let path = support::scratch_dir("ls-retention");
         Self(path)
     }
     fn file(&self, name: &str) -> PathBuf {

@@ -11,23 +11,14 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Base(PathBuf);
 
 impl Base {
     fn new() -> Self {
         // Not `temp_dir()`: on macOS it is a long path under `/var/folders`.
-        let base = Path::new("/tmp").join(format!(
-            "ls-demo-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
-        let base = Base(fs::canonicalize(base).unwrap());
+        let base = Base(support::scratch_dir_in(Path::new("/tmp"), "ls-demo"));
         fs::create_dir_all(base.home().join(".claude")).unwrap();
         fs::write(base.home().join(".claude/settings.json"), "{}\n").unwrap();
         fs::create_dir(base.tmp()).unwrap();

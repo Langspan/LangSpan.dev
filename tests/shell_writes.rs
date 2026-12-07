@@ -34,8 +34,7 @@ struct Run {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("shell");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-shell");
         let mut fixture = Self { base, child: None };
         fixture.repository("work");
         fixture.start_daemon();

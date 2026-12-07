@@ -57,8 +57,7 @@ fn load(folder: &str, placeholder: &str, name: &str, root: &Path) -> Value {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("hermes");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-hermes");
         let root = base.join("work");
         fs::create_dir(&root).unwrap();
         git(&root, &["init", "--quiet", "-b", "main"]);

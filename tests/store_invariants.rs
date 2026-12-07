@@ -33,6 +33,8 @@
 //!   refusal for directory and state files, and coordinator exit when opened to
 //!   others or replaced.
 
+mod support;
+
 #[cfg(unix)]
 use langspan::daemon::issue_token;
 use langspan::daemon::{coordinator_wire_id, internal_request_id, wake_step_request_id};
@@ -67,26 +69,13 @@ const SESSIONS: [&str; 2] = ["alice", "bob"];
 const PATHS: [&str; 3] = ["src/a.rs", "src/b.rs", "src/c.rs"];
 const ONTO: [&str; 2] = ["main", "trunk"];
 
-static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
-
 struct Scratch {
     dir: PathBuf,
 }
 
 impl Scratch {
     fn new(label: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "ls-inv-{label}-{}-{}",
-            std::process::id(),
-            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&dir).expect("create temp dir");
+        let dir = support::scratch_dir(&format!("ls-inv-{label}"));
         Self { dir }
     }
 
@@ -3038,19 +3027,9 @@ struct ShortScratch {
 #[cfg(unix)]
 impl ShortScratch {
     fn new(label: &str) -> Self {
-        use std::os::unix::fs::DirBuilderExt;
         // Short `/tmp` path so `daemon.sock` always fits within the 100-byte
         // Unix socket path limit on macOS.
-        let root = PathBuf::from("/tmp").join(format!(
-            "ls-{label}-{}-{}",
-            std::process::id(),
-            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&root);
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&root)
-            .expect("create short scratch dir");
+        let root = support::scratch_dir_in(Path::new("/tmp"), &format!("ls-{label}"));
         Self { root }
     }
 }
@@ -3074,9 +3053,10 @@ impl DaemonGuard {
         use std::process::{Command as Process, Stdio};
         use std::time::{Duration, Instant};
 
+        static NEXT_LOG: AtomicU64 = AtomicU64::new(0);
         let log_path = root.join(format!(
             "daemon-{}.log",
-            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+            NEXT_LOG.fetch_add(1, Ordering::Relaxed)
         ));
         let log = fs::File::create(&log_path).expect("create daemon log");
         let child = Process::new(env!("CARGO_BIN_EXE_langspan"))

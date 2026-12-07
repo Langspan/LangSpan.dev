@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+mod support;
+
 use langspan::{client, protocol::Request};
 use langspan_core::{Command, Outcome};
 use std::{
@@ -7,11 +9,8 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[path = "daemon/slow_reads.rs"]
 mod slow_reads;
@@ -22,13 +21,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "ls-daemon-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let root = support::scratch_dir("ls-daemon");
         fs::create_dir(root.join("workspace")).unwrap();
         Self { root, child: None }
     }

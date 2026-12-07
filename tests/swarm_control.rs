@@ -23,7 +23,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -59,13 +58,7 @@ impl Fixture {
         } else {
             std::env::temp_dir()
         };
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let base = fs::canonicalize(tmp).unwrap().join(format!(
-            "lsc-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
+        let base = support::scratch_dir_in(&tmp, "lsc");
         for dir in ["home", "bin", "tools", "t"] {
             fs::create_dir(base.join(dir)).unwrap();
         }
