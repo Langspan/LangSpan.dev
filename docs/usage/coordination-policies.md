@@ -55,7 +55,9 @@ they match, the hook records the warning's request ID and checks ownership
 and source versions as usual. A changed proposal, target or caller can trigger
 a fresh hold. Replaying the original tool call returns its saved refusal.
 The hook keeps continuation marks under `STATE/rename-continuations/` and
-original replies under `STATE/rename-receipts/`.
+original replies under `STATE/rename-receipts/`. It removes a reply, and a
+temporary file left beside a reply, after a day. Each pass reads at most
+10,000 entries.
 
 In TypeScript, removing `export` from a function pauses the write if an
 uncommitted caller in another worktree still uses it. Deleting the exported

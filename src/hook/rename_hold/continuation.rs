@@ -96,7 +96,9 @@ impl Binding {
 }
 
 pub(super) fn replay(state: &Path, request: &str) -> Option<Reply> {
-    let bytes = local::read_private(&state.join(RECEIPTS).join(request), 64 * 1024).ok()??;
+    let dir = state.join(RECEIPTS);
+    super::super::wait::prune(&dir);
+    let bytes = local::read_private(&dir.join(request), 64 * 1024).ok()??;
     let (stdout, detail) = serde_json::from_slice(&bytes).ok()?;
     Some(Reply {
         stdout,
@@ -114,6 +116,7 @@ pub(super) fn save_refusal(
     let receipt = serde_json::to_vec(&(&reply.stdout, &reply.detail))?;
     let dir = state.join(RECEIPTS);
     local::private_directory(&dir)?;
+    super::super::wait::prune(&dir);
     Ok(local::prepare_file(&dir.join(receipt_id), &receipt)?.publish_once()?)
 }
 
@@ -139,6 +142,47 @@ mod tests {
             let kept = replay(&state, "same-request").unwrap();
             assert_eq!(kept.detail, if first { "first" } else { "second" });
         });
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn receipts_and_temporary_files_older_than_a_day_are_removed() {
+        let state = std::env::temp_dir().join(format!("ls-rename-receipts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        local::private_directory(&state).unwrap();
+        let reply = Reply::none("held_rename", "kept");
+        assert!(save_refusal(&state, "fresh", &reply).unwrap());
+        assert!(save_refusal(&state, "stale", &reply).unwrap());
+        let dir = state.join(RECEIPTS);
+        let stale = dir.join("stale");
+        let leftover = dir.join(".stale.tmp-1-1");
+        let young = dir.join(".fresh.tmp-1-2");
+        std::fs::write(&leftover, b"partial").unwrap();
+        std::fs::write(&young, b"partial").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&leftover)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(save_refusal(&state, "newer", &reply).unwrap());
+        assert!(dir.join("fresh").is_file(), "a receipt from today stays");
+        assert!(dir.join("newer").is_file(), "the receipt just saved stays");
+        assert!(young.is_file(), "a temporary file from today stays");
+        assert!(!stale.exists(), "a receipt older than a day is removed");
+        assert!(
+            !leftover.exists(),
+            "a temporary file older than a day is removed"
+        );
+        assert_eq!(replay(&state, "fresh").unwrap().detail, "kept");
+        assert!(replay(&state, "stale").is_none());
         std::fs::remove_dir_all(state).unwrap();
     }
 }

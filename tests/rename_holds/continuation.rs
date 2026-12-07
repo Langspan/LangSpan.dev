@@ -23,6 +23,91 @@ fn a_new_session_records_which_warning_it_continues() {
 }
 
 #[test]
+fn a_different_workspace_at_the_same_root_needs_a_fresh_decision() {
+    with_live_caller("src/main.rs", CALLER, |w| {
+        let text = CONFIG.replace("parse_config", "load_config");
+        let held = w.write("app", "first", "original", FILE, &text);
+        assert_eq!(held.coverage, "held_rename", "{}", held.detail);
+        let continued = w.write("app", "resumed", "repeat", FILE, &text);
+        assert_eq!(continued.coverage, "admitted", "{}", continued.detail);
+        w.failed("app", "resumed", "repeat", FILE, &text);
+        let root = w.root("app");
+        let state = w.base.join("state");
+        support::owner_grants(&state, true);
+        let removed = w.cli(&[
+            "workspace",
+            "remove",
+            "app",
+            "--apply",
+            "--request-id",
+            "drop-app",
+        ]);
+        assert_eq!(removed.0, 0, "{}", removed.1);
+        let added = w.cli(&[
+            "workspace",
+            "add",
+            "alias",
+            root.to_str().unwrap(),
+            "--request-id",
+            "add-alias",
+        ]);
+        assert_eq!(added.0, 0, "{}", added.1);
+        support::owner_grants(&state, false);
+        let mut attempt = 0;
+        support::wait_for("another workspace id at the same root", WAIT, || {
+            attempt += 1;
+            let session = format!("alias-{attempt}");
+            let call = format!("alias-{attempt}");
+            let run = w.write_in("alias", &root, &session, &call, FILE, &text);
+            if run.coverage == "held_rename" {
+                assert!(run.reason().contains("src/main.rs"), "{}", run.reason());
+                return Ok(());
+            }
+            if run.coverage == "admitted" {
+                w.failed_in("alias", &root, &session, &call, FILE, &text);
+                return Err(run.detail);
+            }
+            Err(format!("{} {}", run.coverage, run.detail))
+        });
+    });
+}
+
+#[test]
+fn a_new_outside_caller_between_runs_holds_again() {
+    with_live_caller("src/main.rs", CALLER, |w| {
+        let text = CONFIG.replace("parse_config", "load_config");
+        let held = w.write("app", "first", "original", FILE, &text);
+        assert_eq!(held.coverage, "held_rename", "{}", held.detail);
+        let continued = w.write("app", "resumed", "repeat", FILE, &text);
+        assert_eq!(continued.coverage, "admitted", "{}", continued.detail);
+        w.failed("app", "resumed", "repeat", FILE, &text);
+        let extra = w.root("tree").join("src/extra.rs");
+        fs::write(
+            &extra,
+            "fn later() {\n    let _ = config::parse_config(\"z\");\n}\n",
+        )
+        .unwrap();
+        let mut attempt = 0;
+        support::wait_for("a new outside caller to hold the rename", WAIT, || {
+            attempt += 1;
+            let session = format!("later-{attempt}");
+            let call = format!("later-{attempt}");
+            let run = w.write("app", &session, &call, FILE, &text);
+            if run.coverage == "held_rename" && run.reason().contains("extra.rs") {
+                return Ok(());
+            }
+            if run.coverage == "admitted" || run.coverage == "held_rename" {
+                if run.coverage == "admitted" {
+                    w.failed("app", &session, &call, FILE, &text);
+                }
+                return Err(run.detail);
+            }
+            Err(format!("{} {}", run.coverage, run.detail))
+        });
+    });
+}
+
+#[test]
 fn changed_inputs_require_their_own_warning() {
     with_warning(|w, text, _| {
         let proposal = format!("{text}\n");

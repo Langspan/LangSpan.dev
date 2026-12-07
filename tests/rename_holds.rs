@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
 };
@@ -155,12 +155,15 @@ impl World {
         serde_json::from_str(body).unwrap()
     }
     fn hook(&self, vendor: &str, workspace: &str, event: Value) -> Run {
+        self.hook_in(vendor, workspace, &self.root(workspace), event)
+    }
+    fn hook_in(&self, vendor: &str, workspace: &str, root: &Path, event: Value) -> Run {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", vendor, "--state-dir"])
             .arg(self.base.join("state"))
             .args(["--workspace", workspace, "--root"])
-            .arg(self.root(workspace))
+            .arg(root)
             // The largest budget the hook allows: the default 1.5 s runs
             // out on a loaded machine before the hook reaches the daemon.
             .args(["--budget-ms", "4000"])
@@ -189,12 +192,23 @@ impl World {
     /// A present file is read first so this is the write itself, not the
     /// one-time refusal of a file the session has never seen.
     fn write(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) -> Run {
-        let root = self.root(workspace);
+        self.write_in(workspace, &self.root(workspace), session, call, file, text)
+    }
+    fn write_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        text: &str,
+    ) -> Run {
         let path = root.join(file);
         if path.is_file() {
-            let read = self.hook(
+            let read = self.hook_in(
                 "claude-code",
                 workspace,
+                root,
                 json!({
                     "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
                     "tool_name": "Read", "tool_use_id": format!("{call}-read"),
@@ -203,7 +217,7 @@ impl World {
             );
             assert_eq!(read.coverage, "read_recorded", "{}", read.stdout);
         }
-        self.claude(workspace, session, call, file, text, "PreToolUse")
+        self.claude_in(workspace, root, session, call, file, (text, "PreToolUse"))
     }
     fn claude(
         &self,
@@ -214,10 +228,29 @@ impl World {
         text: &str,
         phase: &str,
     ) -> Run {
-        let root = self.root(workspace);
-        self.hook(
+        self.claude_in(
+            workspace,
+            &self.root(workspace),
+            session,
+            call,
+            file,
+            (text, phase),
+        )
+    }
+    fn claude_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        text_phase: (&str, &str),
+    ) -> Run {
+        let (text, phase) = text_phase;
+        self.hook_in(
             "claude-code",
             workspace,
+            root,
             json!({
                 "session_id": session, "cwd": root, "hook_event_name": phase,
                 "tool_name": "Write", "tool_use_id": call,
@@ -228,6 +261,24 @@ impl World {
     /// The write did not land: its admission ends, the file is unchanged.
     fn failed(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) {
         self.claude(workspace, session, call, file, text, "PostToolUseFailure");
+    }
+    fn failed_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        text: &str,
+    ) {
+        self.claude_in(
+            workspace,
+            root,
+            session,
+            call,
+            file,
+            (text, "PostToolUseFailure"),
+        );
     }
     fn codex_patch(&self, session: &str, call: &str, patch: &str) -> Run {
         self.hook(
@@ -253,7 +304,7 @@ impl Drop for World {
     }
 }
 
-fn with_indexed_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
+fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
     let w = World::new();
     let tree = w.root("tree");
     fs::create_dir_all(tree.join(caller).parent().unwrap()).unwrap();
@@ -277,9 +328,15 @@ fn with_indexed_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
         w.failed("app", "before", &call, file, removed);
         Err(run.detail)
     });
-    let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
-    index.execute_batch("BEGIN IMMEDIATE").unwrap();
     check(&w);
+}
+
+fn with_indexed_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
+    with_live_caller(caller, text, |w| {
+        let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+        index.execute_batch("BEGIN IMMEDIATE").unwrap();
+        check(w);
+    });
 }
 
 fn removal_after_caller_changes(change: impl FnOnce(&World)) {
