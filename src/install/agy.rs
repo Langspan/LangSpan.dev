@@ -55,10 +55,10 @@ pub(crate) fn older_destinations(
             {
                 return None;
             }
-            let explicit = words.get(3..)?.chunks_exact(2).find_map(|pair| match pair {
-                [flag, value] if flag == "--state-dir" => Some(value),
-                _ => None,
-            });
+            let (options, _) = words.get(3..)?.as_chunks::<2>();
+            let explicit = options
+                .iter()
+                .find_map(|[flag, value]| (flag == "--state-dir").then_some(value));
             Some(explicit.map_or_else(|| state.to_owned(), |dir| root.join(".agents").join(dir)))
         })
         .collect()
