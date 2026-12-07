@@ -106,6 +106,31 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
     assert!(report.contains("principle VER-007 disappeared"), "{report}");
 }
 
+#[test]
+fn the_knowledge_check_names_each_catalog_skill_that_is_missing() {
+    if !std::path::Path::new("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to check");
+        return;
+    }
+    let root = knowledge_copy("no-skills");
+    fs::remove_dir_all(root.join(".agents/skills")).unwrap();
+    fs::remove_dir_all(root.join(".claude/skills")).unwrap();
+    let (ok, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        root.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&root);
+    assert!(!ok, "a catalog without its skills passed the check");
+    assert!(!report.contains("Traceback"), "{report}");
+    assert!(
+        report.contains(
+            "catalog names skill test-integrity but .agents/skills/test-integrity/SKILL.md is missing; add the skill or remove it from the catalog"
+        ),
+        "{report}"
+    );
+}
+
 // A plain YAML scalar ends at ": " (a mapping) or " #" (a comment), so a
 // host with a real YAML parser reads a different description or none, as
 // e2e-inc/e2e's skill test guards (packages/e2e/tests/unit/skill.test.ts).

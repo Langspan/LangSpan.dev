@@ -219,11 +219,11 @@ def run(root, write):
 
     skill_dir = os.path.join(root, SKILLS)
     present = sorted(d for d in os.listdir(skill_dir)
-                     if os.path.isdir(os.path.join(skill_dir, d)))
+                     if os.path.isdir(os.path.join(skill_dir, d))) if os.path.isdir(skill_dir) else []
     for name in sorted(set(present) - set(listed)):
         errors.append(f"{SKILLS}/{name}: not in the catalog's skills table")
     for name in sorted(set(listed) - set(present)):
-        errors.append(f"{CATALOG}: skill {name} has no directory in {SKILLS}")
+        errors.append(f"catalog names skill {name} but {SKILLS}/{name}/SKILL.md is missing; add the skill or remove it from the catalog")
 
     carried = {pid: [] for pid in by_id}
     for name in present:
@@ -284,7 +284,7 @@ def run(root, write):
             continue
         for skill in [cells[1]] + [s.strip() for s in cells[2].split(",")]:
             if skill and skill not in present:
-                errors.append(f"{CATALOG}: routing names a missing skill {skill}")
+                errors.append(f"{CATALOG}: routing names a missing skill {skill}; add the skill or change the routing row")
 
     for pid, names in carried.items():
         if not names and pid in by_id:
