@@ -1,8 +1,9 @@
 use super::*;
 
-const AGY_SESSION: &str = "antigravity.577e1e33-1536-43d6-a61a-3c7659e5cf60.w000000000001";
+pub(super) const AGY_SESSION: &str =
+    "antigravity.577e1e33-1536-43d6-a61a-3c7659e5cf60.w000000000001";
 
-fn agy_roster() -> Run {
+pub(super) fn agy_roster() -> Run {
     let mut r = Run::default();
     r.workspace("w");
     let mut command = start("s1", "w", 2);
@@ -36,7 +37,7 @@ fn unknown_swarm_host_is_refused() {
     );
 }
 
-fn agy_attach() -> Value {
+pub(super) fn agy_attach() -> Value {
     json!({"op":"swarm_attach","swarm_id":"s1","member":"agy-2","pane_id":"%2",
         "session_id":AGY_SESSION,"join_event":"SessionStart"})
 }

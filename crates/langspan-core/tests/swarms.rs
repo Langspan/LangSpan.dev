@@ -12,6 +12,9 @@ mod join_observation;
 #[path = "swarms/rebind.rs"]
 mod rebind;
 
+#[path = "swarms/reserved_recipient.rs"]
+mod reserved_recipient;
+
 #[test]
 fn a_pane_closing_after_session_end_confirms_one_exit_and_one_placed_notice() {
     let mut r = Run::default();
