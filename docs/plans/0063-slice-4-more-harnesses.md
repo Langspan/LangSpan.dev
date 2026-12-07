@@ -31,7 +31,7 @@ R1 must verify the flags below on the builds it captures. The planned capture ve
 | Each host's preflight | – | `src/swarm/hosts.rs::preflight`: installed hooks cover the workspace (`install::detect::inspect`), Codex hook trust, Cursor sign-in | start screen and `swarm start` errors |
 | Waiting detection | `WaitKind` gains nothing; a `SwarmView` member gets `wait_source: Hooks | Inferred | Unknown` | `src/hook/swarm.rs::change` gains host rows; `src/swarm.rs` pane watcher infers | the lane shows "may be asking you" for inferred waits |
 | The brief | unchanged `SwarmBrief` | `src/hook/codex.rs`, `src/hook/cursor.rs`, `src/hook/antigravity.rs` already put start context in each host's field (`additionalContext`, `additional_context`, `injectSteps`) | – |
-| Reaching LangSpan from a sandboxed shell | – | Codex: a `-c` override that allows only the coordinator's socket path (section 2.4) | – |
+| Reaching LangSpan from a sandboxed shell | – | Codex preflight reads the effective sandbox (section 2.4) | start-screen warning when the sandbox blocks the socket |
 
 **Single owners kept:**
 - Each adapter owns the ID it reports. Codex uses `session_id`, Cursor uses `conversation_id`, and `src/hook/antigravity.rs::scoped_session` scopes `conversationId` to the workspace.
@@ -75,7 +75,7 @@ Pane commands are argv after `--`, with `-e LANGSPAN_SWARM`, `-e LANGSPAN_SWARM_
 
 | Host | argv (Your settings) | Never passed in this mode |
 | --- | --- | --- |
-| Codex | `codex -C ROOT [-c ...socket allowance, section 2.4] FIRST_PROMPT` | `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `-a never`, `-s danger-full-access`, `--approve-for-me`, `--worktree` |
+| Codex | `codex -C ROOT FIRST_PROMPT` | `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `-a never`, `-s danger-full-access`, `--approve-for-me`, `--worktree` |
 | `cursor-agent` | `cursor-agent --workspace ROOT FIRST_PROMPT` | `--force`, `--yolo`, `--trust`, `--approve-mcps`, `--sandbox disabled`, `--worktree` |
 | `agy` | `agy -i FIRST_PROMPT` with the pane's working directory set to `ROOT` | `--dangerously-skip-permissions`, `--mode auto`, `--remote-agent`, `--new-project` |
 
@@ -102,10 +102,9 @@ Pane commands are argv after `--`, with `-e LANGSPAN_SWARM`, `-e LANGSPAN_SWARM_
 
 Agents run `langspan message`, `langspan task` and `langspan commit --mine` through their shell tool. The coordinator listens on a Unix socket in the state directory.
 
-- Codex's default `workspace-write` sandbox blocks Unix sockets unless they are allowed. `dispatch` allows the state directory and the temporary directory with `-c permissions={...network={unix_sockets=...}}` (`src/dispatch/host.rs::codex`).
-- In "Your settings" mode, every such call would stop at a Codex approval prompt in the pane.
+**Superseded on 6 December 2026.** The owner replaced the proposed socket override. With no active permissions profile, a single `-c` allowance for the `langspan` profile had no effect. Codex reported that any `-c` forces embedded mode. See the [Codex socket capture](../evidence/swarm-host-codex-socket/README.md).
 
-Pass one `-c` override that allows only the coordinator's socket path, using the form from `dispatch`, and nothing else: no Git metadata writes, no other network. This narrows nothing the owner set and widens one path; the start screen says so ("Codex agents may reach LangSpan's socket"). See the decision in section 5 (b).
+Pass no sandbox or permission flags to Codex. Preflight reads the effective sandbox from `sandbox_mode` and any per-launch setting. LangSpan supplies none. For `workspace-write` or `read-only`, the start screen says Codex members can't reach LangSpan under that sandbox and explains how the owner can allow socket access in their own config. Launch proceeds.
 
 `cursor-agent` and `agy` sandboxes are off unless the owner turned them on. If a capture shows a sandboxed shell can't reach the socket, the same question applies to them; neither has a documented per-path allowance, so the answer would be to name the limit in the start screen.
 
@@ -148,12 +147,12 @@ Slice 3's Q2 and Q3 (end states and rebinding) precede R2. Codex can proceed ind
 | R1 captures | `scripts/capture-swarm-host.sh HOST` (owner runs it): opens the host in a private `tmux` pane with the swarm variables, records every hook payload and the hook's environment names (not values), then the pane's screen at a permission prompt (`capture-pane -p`, kept only in the capture, reviewed before commit); fixtures `fixtures/codex-0.172.0-swarm/`, `fixtures/cursor-cli-2026.12.01-swarm/`, `fixtures/antigravity-1.5.14-swarm/` with READMEs | none | – | R2 |
 | R2 core bind | Launch-minted ID and existing rebind for Codex, `joins` per host, `wait_source`, replay and refusal tests | protocol | slice 3 Q2, Q3. Cursor and agy joins each need a conclusive R1 capture. The agy exception also needs the landed ADR 0063 change. | R1 for work independent of its captures |
 | R3 hook attach | `attach` on the host's verified event, cache successful prompt attach, host rows in `change`, tests replaying R1's payloads | hook | R1 for the host, its R2 join contract | R4 |
-| R4 host table | `src/swarm/hosts.rs` (argv, first prompt, preflight, Codex trust and socket allowance), the pure move of shared home checks into `src/hosts/` | none | R2 | R3 |
+| R4 host table | `src/swarm/hosts.rs` (argv, first prompt, preflight, Codex trust and sandbox warning, built after the version warning), the pure move of shared home checks into `src/hosts/` | none | R2 | R3 |
 | R5 inferred waits | pane watcher inference, `src/cli/live` label "may be asking you" | cli | R4 | – |
 | R6 Codex offered | `CODEX_HOST` in `SWARM_HOSTS`, evidence under `docs/evidence/swarm-codex/`, `IMPLEMENTATION_STATUS.md` row | protocol | R3, R4, R5, Codex evidence | R7, R8 |
 | R7 `cursor-agent` offered | `CURSOR_HOST`, Cursor `stop` hook added to its install once captured, evidence under `docs/evidence/swarm-cursor-cli/` | protocol | the same, Cursor evidence | R6, R8 |
 | R8 `agy` offered | `ANTIGRAVITY_HOST`, evidence under `docs/evidence/swarm-antigravity/` | protocol | the same, `agy` evidence | R6, R7 |
-| R9 docs | threat-model rows: the per-host flags never passed, exactly one `-c` override for exactly the coordinator's socket path (no wildcard or other path) only for Codex members in "Your settings", and the start-screen notice "Codex agents may reach LangSpan's socket". Only for hosts with no permission hook, label inferred waits "may be asking you" and visibly mark them as inferred. Document the fixed first prompt from LangSpan's source, passed only to hosts whose retained capture shows they join at their first prompt. No user or lead text in argv. Usage page per host | none | R6 | – |
+| R9 docs | Threat-model rows name the per-host flags never passed. LangSpan passes no sandbox or permission flags to Codex. Document the start-screen warning for a sandbox that blocks the socket and how the owner can allow access in their config. Launch proceeds. Only for hosts with no permission hook, label inferred waits "may be asking you" and visibly mark them as inferred. Document the fixed first prompt from LangSpan's source, passed only to hosts whose retained capture shows they join at their first prompt. No user or lead text in argv. Usage page per host | none | R6 | – |
 
 Waves:
 1. R1 and the independent parts of R2. Each host follows the dependencies in the table.
@@ -183,7 +182,7 @@ Waves:
 - The waiting rows from the capture set and clear the state.
 
 **R4, host table:** a fake program per host on `PATH`, recording argv and environment, with real `tmux` and a real daemon:
-- `swarm start --lead claude-code --with codex` opens two panes; Codex's argv has `-C ROOT`, the socket allowance and the first prompt, and none of the never-passed flags (assert on the full list from section 2.2).
+- `swarm start --lead claude-code --with codex` opens two panes. Check Codex's argv against section 2.2, including the absence of sandbox and permission flags. For both `workspace-write` and `read-only`, check that the start screen names the sandbox, explains how the owner can allow access in their config, and lets launch proceed.
 - Preflight refusals: hooks missing, Codex hooks untrusted (a fixture of the trust record), `features.hooks` off, Cursor signed out (a fake `cursor-agent status`).
 - The pane's working directory equals the resolved workspace root.
 
@@ -199,7 +198,7 @@ Waves:
 ## 5. Owner questions
 
 - **(a) A fixed first prompt for hosts that join at their first prompt.** Decided 6 December 2026: pass the fixed text from LangSpan's source ("You are in a LangSpan swarm. Wait for a message from the lead.") as the host's own startup prompt. Use it only for hosts recorded as `joins: AtFirstPrompt` on retained evidence. Codex waits for its join timing capture. Never pass user or lead text in argv.
-- **(b) The Codex socket allowance in "Your settings".** Decided 6 December 2026: allow it. Exactly one `-c` override for exactly the coordinator's socket path (`dispatch`'s form), only for Codex members in "Your settings". The start screen says "Codex agents may reach LangSpan's socket". A test asserts exactly that one override, with no wildcard and no other path.
+- **(b) The Codex socket allowance in "Your settings".** Superseded by the owner on 6 December 2026. The single `-c` allowance had no effect without an active permissions profile, and any `-c` forces embedded mode. Pass no sandbox or permission flags. For an effective sandbox of `workspace-write` or `read-only`, show the socket warning and the owner's config remedy from section 2.4. Launch proceeds. See the [Codex socket capture](../evidence/swarm-host-codex-socket/README.md).
 - **(c) Inferred permission waits.** Decided 6 December 2026: show them, labeled "may be asking you" and visibly marked as inferred, only for hosts with no permission hook.
 - **(d) `agy` without an idle signal.** Recommended: offer `agy` once its evidence passes, with the lane showing last activity instead of "idle". Alternative: hold `agy` until it has an idle event. Still open: waits for agy's capture (6 December 2026).
 - **(e) Order.** Recommended: Codex first (the owner's most common second agent, and the trust and socket questions are known), then `cursor-agent`, then `agy`.
