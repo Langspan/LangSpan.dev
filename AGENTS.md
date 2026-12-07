@@ -34,7 +34,7 @@ Each capability still to build is a GitHub issue labeled `roadmap`; the issue is
 
 In order: correctness, security, data integrity, authorization, privacy and supported behavior; then an independent acceptance check before a material change, honest tests and evidence as observed; then the authorized scope and budget. Agreement between agents is not proof or approval.
 
-Load the skill [the catalog's routing](docs/engineering/catalog.md#routing) names; for ship requests, load `engineering-review` and `test-integrity`. Take a baseline first, check against something you can't edit, and keep failures. Freeze acceptance criteria before implementation. Record the owner’s decision on contract changes. Use the four stretch prompts in the engineering standard only for scoped, authorized objectives.
+Load the skill [the catalog's routing](docs/engineering/catalog.md#routing) names before planning, with the Skill tool where the host has one, even if the user didn’t name it. Take a baseline first, check against something you can't edit, and keep failures. Freeze acceptance criteria before implementation. Record the owner’s decision on contract changes. Use the four stretch prompts in the engineering standard only for scoped, authorized objectives.
 
 ## Where things are
 
