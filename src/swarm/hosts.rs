@@ -158,7 +158,20 @@ fn is_version(word: &str) -> bool {
 }
 
 impl Host {
-    pub(super) fn version_notice(
+    pub(super) fn notices(
+        &self,
+        program: Option<&Path>,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+        home: Option<&Path>,
+    ) -> Vec<String> {
+        let mut notices: Vec<_> = self.version_notice(program, cancel).into_iter().collect();
+        if self.id == CODEX_HOST {
+            notices.extend(super::codex_sandbox::notice(home));
+        }
+        notices
+    }
+
+    fn version_notice(
         &self,
         program: Option<&Path>,
         cancel: Option<&std::sync::atomic::AtomicBool>,

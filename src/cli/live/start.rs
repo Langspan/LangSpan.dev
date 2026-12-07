@@ -49,7 +49,7 @@ pub(super) fn command(command: &mut Command, state: &Path, choice: &Choice) {
 
 #[derive(Default)]
 pub(super) struct VersionProbe {
-    result: Arc<OnceLock<Option<String>>>,
+    result: Arc<OnceLock<Vec<String>>>,
     cancel: Arc<AtomicBool>,
 }
 
@@ -73,7 +73,7 @@ impl View {
                 let cancel = probe.cancel.clone();
                 let host = id.clone();
                 std::thread::spawn(move || {
-                    result.get_or_init(|| crate::swarm::installed_version_notice(&host, &cancel));
+                    result.get_or_init(|| crate::swarm::installed_notices(&host, &cancel));
                 });
                 probe
             });
@@ -149,10 +149,12 @@ impl View {
                     format!("Member {i}")
                 };
                 let name = crate::hosts::display_name(host);
-                if let Some(Some(notice)) = self.versions.get(host).and_then(|v| v.result.get())
-                    && !notices.contains(&notice.as_str())
-                {
-                    notices.push(notice.as_str());
+                if let Some(messages) = self.versions.get(host).and_then(|v| v.result.get()) {
+                    for notice in messages {
+                        if !notices.contains(&notice.as_str()) {
+                            notices.push(notice.as_str());
+                        }
+                    }
                 }
                 let cursor = if i == selected { "›" } else { " " };
                 rows.push(format!("{cursor} {role}: {name}"));

@@ -212,6 +212,8 @@ impl Control {
 #[cfg(unix)]
 mod codex_hooks;
 #[cfg(unix)]
+mod codex_sandbox;
+#[cfg(unix)]
 mod hosts;
 #[cfg(unix)]
 pub(crate) fn installed_version_notice(
@@ -220,7 +222,7 @@ pub(crate) fn installed_version_notice(
 ) -> Option<String> {
     let host = hosts::get(id).ok()?;
     let program = crate::tmux::resolve_program(host.binary, std::env::var_os("PATH").as_deref());
-    host.version_notice(program.as_deref(), Some(cancel))
+    host.notices(program.as_deref(), Some(cancel), None)
 }
 
 #[cfg(unix)]
@@ -314,7 +316,7 @@ mod unix {
                         host.binary, host.id
                     )
                 })?;
-            notices.extend(host.version_notice(Some(&program), None));
+            notices.extend(host.notices(Some(&program), None, env.home.as_deref()));
             programs.insert(host.id, program);
         }
         let exe = std::path::absolute(request.exe)?;

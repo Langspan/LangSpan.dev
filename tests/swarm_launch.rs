@@ -14,6 +14,8 @@
 
 #[path = "swarm_launch/add.rs"]
 mod add;
+#[path = "swarm_launch/codex_sandbox.rs"]
+mod codex_sandbox;
 #[path = "swarm_launch/end.rs"]
 mod end;
 #[path = "swarm_launch/interruption.rs"]
