@@ -37,4 +37,4 @@ Arm A installed no files or service. Arm B installed the Codex skill in `.codex/
 
 To reproduce, set `LANGSPAN_BENCH_LANGSPAN` to the retained binary and use the [rehearsal commands](../../../benchmarks/coordination/README.md#rehearse-without-agents). Run the full crew suite with `python3 -B -m unittest discover -s benchmarks/coordination/crew1325 -v`.
 
-The local refusal establishes ledger enforcement. A dedicated provider cap across all crew threads and settlement of interrupted requests still require provider receipts before paid enrollment. The lead reviews and lands this amendment before briefing the trial run.
+On 6 December 2026, the owner replaced the unmet provider-cap requirement with the local ledger's one-pair in-flight margin. Provider receipts remain mandatory to settle interrupted usage. The lead reviews and lands the amendment before briefing the trial run. [Second preregistration amendment](PREREG.md#second-amendment-of-6-december-2026).

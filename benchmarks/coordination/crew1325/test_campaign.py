@@ -51,9 +51,27 @@ class CampaignTests(unittest.TestCase):
         state = self.ledger.status()
         print(f"Budget rehearsal: {state['remaining']} remain, {state['pair_estimate']} required. {refused.exception}")
 
-    def test_exact_pair_allowance_is_enough(self):
+    def test_exact_pair_allowance_lacks_in_flight_margin(self):
         finish(self.ledger, LIMIT - 2 * ESTIMATE)
+        with self.assertRaisesRegex(ValueError, "in-flight margin"):
+            self.ledger.start()
+
+    def test_one_token_short_of_pair_plus_margin_refuses_second_arm(self):
+        finish(self.ledger, LIMIT - 2_888_679)
+        with self.assertRaisesRegex(ValueError, "in-flight margin"):
+            self.ledger.start()
+        self.assertEqual(len(self.ledger.status()["slots"]), 1)
+
+    def test_exact_pair_plus_margin_admits_second_arm(self):
+        finish(self.ledger, LIMIT - 2_888_680)
         self.assertEqual(self.ledger.start()["arm"], "B")
+
+    def test_first_observed_pair_sets_both_estimates(self):
+        for amount in (3_500_000, 3_500_000):
+            finish(self.ledger, amount)
+        self.assertEqual(self.ledger.status()["pair_estimate"], 7_000_000)
+        with self.assertRaisesRegex(ValueError, "in-flight margin"):
+            self.ledger.start()
 
     def test_crash_blocks_another_admission_and_charges_repair(self):
         slot = self.ledger.start()["slot"]

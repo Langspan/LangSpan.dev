@@ -49,7 +49,7 @@ Start the clock at admission and stop after the final independent grade. Record 
 
 Charge inclusive input plus output across unique threads, including cache reads once and reasoning output once. Retain every member's usage, any evaluation and rescue usage, and separate first-pass and repair charges. An interrupted transcript can provide a lower bound. Stop enrollment pending authoritative reconciliation of missing usage. Keep unknown dollars null. Record all started slots regardless of outcome.
 
-Initial estimate: 722,170 tokens/trial, 1,444,340/pair. The four initial participant totals in the [retained two-arm Codex pilot](../k1-codex/README.md) sum to 605,715. Its single repair used 116,455. Budget one such repair every trial. Native crew overhead, actual repairs, billing and acceptance are unknown. Check remaining allowance against the full pair estimate before **each** admission, including its second arm. Stop if it falls short. A planning estimate cannot cap an in-flight request. Verify an enforceable provider allowance covering all crew requests under the remaining 20,000,000-token campaign ceiling before paid use.
+Initial estimate: 722,170 tokens/trial, 1,444,340/pair. The four initial participant totals in the [retained two-arm Codex pilot](../k1-codex/README.md) sum to 605,715. Its single repair used 116,455. Budget one such repair every trial. Native crew overhead, actual repairs, billing and acceptance are unknown. Check remaining allowance against the full pair estimate before **each** admission, including its second arm. Stop if it falls short. A planning estimate cannot cap an in-flight request. ~~Verify an enforceable provider allowance covering all crew requests under the remaining 20,000,000-token campaign ceiling before paid use.~~ See the [second amendment](#second-amendment-of-6-december-2026).
 
 ~~Pause after slots 1â€“4, which count toward the 24. Use the larger of the initial estimate and either observed pair total for the next pair estimate. If ten more pairs cannot fit, report spend, remaining balance and options to the owner and stop. Require owner review of completeness, receipts and isolation before resuming.~~ Stop on missing metering, reset failure, host drift, exhausted slots or budget. Keep a failed or unmatched pair visible.
 
@@ -66,3 +66,11 @@ The owner replaces the struck checkpoint rule above before enrollment. Slots 1â€
 - No other recorded stop condition is active. A failed check stops admission and reports its named reason. Record all failures and spend.
 
 The provider ceiling, slot count, arm order, crew, tasks and repair policy still apply. The [freeze and validation record](FREEZE.md) identifies the candidate and rehearsal evidence.
+
+## Second amendment of 6 December 2026
+
+Before enrollment, the owner replaced the provider-cap requirement with local ledger enforcement. The provider has no cap for this campaign. Only the running pair can overshoot because the ledger cannot stop a request already in flight.
+
+Before admitting either arm, use the larger of 1,444,340 tokens and every observed matched-pair total as the pair estimate. Admit only if spend so far plus the next pair estimate plus one equal in-flight margin is at most 20,000,000 tokens. Include that margin once when projecting the allowance for all remaining pairs. At the initial estimate, the 12 scheduled pairs and the margin require 18,776,420 tokens.
+
+Keep the 1,200-second first attempt and the single prescribed repair of up to 600 seconds. All other criteria in the first amendment still apply, including provider settlement of usage.
