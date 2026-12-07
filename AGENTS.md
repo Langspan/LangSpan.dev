@@ -50,4 +50,4 @@ Trace every changed line to the task. Keep an extraction to moves.
 
 Define success and verify it. For multi-step work, plan a check per step.
 
-**No session links in public text.** Don't put a link to an agent session (a `Claude-Session:` trailer or any `claude.ai/code/session` URL) in pull requests, issues or comments. `scripts/content-check.py --committed` refuses one in the tree and in commits being landed. A `Co-Authored-By:` trailer and a "Generated with Claude Code" line are fine.
+**No agent session links in issue bodies, comments or review text.** No check sees those surfaces; `scripts/content-check.py` covers the tree, landed commits and pull request titles and bodies.
