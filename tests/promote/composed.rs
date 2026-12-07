@@ -169,10 +169,11 @@ fn composed(enqueue: Enqueue) {
     assert_eq!(record(&server.join("open.json")), json!([]));
     let state = w.base.join("state");
     support::private_dir(&state);
+    let _followers = support::Followers(state.clone());
     let force_handoff = matches!(enqueue, Enqueue::LostReplyAfterHandoff);
     let lose_reply = !matches!(enqueue, Enqueue::Acknowledged);
     let handoff = force_handoff.then(|| hold_follower_lock(&state, &work));
-    let poll = if lose_reply { &[][..] } else { FOLLOW_POLL };
+    let poll = if force_handoff { &[][..] } else { FOLLOW_POLL };
     let mut daemon = registered_coordinator_with(&w, &state, poll);
     if lose_reply {
         w.github("interrupt", json!("after enqueue"));
@@ -338,6 +339,7 @@ fn land(w: &World, state: &Path, commit: &str, env: &[(&str, &str)]) -> Value {
             "LANGSPAN_PROMOTION_BUDGET",
             r#"{"remaining_hosted_runs":20,"costs":{"push":2,"open":3,"enqueue":7,"edit":0}}"#,
         )
+        .env("LANGSPAN_TEST_FOLLOWER_IN_CALLER_GROUP", "1")
         .envs(env.iter().copied())
         .output()
         .unwrap();
