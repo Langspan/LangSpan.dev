@@ -235,9 +235,9 @@ send() {{
 send session-start "$(cat "{base}/session-start.cmd")"
 while read -r line; do
   case "$line" in
-    orphan) sh -c 'trap "" TERM HUP; sleep 1000 & echo $! > "{base}/child"';;
-    stubborn) trap '' TERM; sh -c 'sleep 1000 & echo $! > "{base}/child"';;
-    heartbeat) echo "$$" >> "{base}/heartbeat" ;;
+    orphan) sh -c 'trap "" TERM HUP; sleep 1000 & printf "%s\n" "$!" > "{base}/child.$$.tmp" && mv "{base}/child.$$.tmp" "{base}/child"';;
+    stubborn) trap '' TERM; sh -c 'sleep 1000 & printf "%s\n" "$!" > "{base}/child.$$.tmp" && mv "{base}/child.$$.tmp" "{base}/child"';;
+    heartbeat) printf '%s\n' "$$" > "{base}/heartbeat.$$.tmp" && mv "{base}/heartbeat.$$.tmp" "{base}/heartbeat" ;;
     exit) exit 0 ;;
     permission) send permission "$(cat "{base}/permission.cmd")" ;;
   esac
