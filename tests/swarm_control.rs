@@ -71,7 +71,7 @@ impl Fixture {
         }
         let tmux =
             langspan::tmux::resolve_program("tmux", std::env::var_os("PATH").as_deref()).unwrap();
-        std::os::unix::fs::symlink(tmux, base.join("tools/tmux")).unwrap();
+        std::os::unix::fs::symlink(tmux, base.join("bin/tmux")).unwrap();
         let mut fixture = Self { base, daemon: None };
         let root = fixture.root();
         fs::create_dir(&root).unwrap();
@@ -81,6 +81,7 @@ impl Fixture {
         support::git_fixed_date(&root, &["commit", "--quiet", "-m", "init"]);
         let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut daemon, &fixture.home())
+            .env("PATH", fixture.path())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(fixture.state())
@@ -101,9 +102,7 @@ impl Fixture {
         self.base.join("home")
     }
     fn path(&self) -> OsString {
-        let mut dirs = vec![self.base.join("bin"), self.base.join("tools")];
-        dirs.extend(std::env::split_paths(&support::path_without_agents()));
-        std::env::join_paths(dirs).unwrap()
+        support::launch_path(&self.base.join("bin"))
     }
     fn env(&self) -> Env {
         Env {
@@ -127,6 +126,7 @@ impl Fixture {
         fs::write(self.home().join(".claude.json"), "{}").unwrap();
         let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let output = support::in_home(&mut install, &self.home())
+            .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.state())
@@ -189,6 +189,7 @@ done
 
     fn tmux(&self, args: &[&str]) -> String {
         let out = Process::new("tmux")
+            .env("PATH", self.path())
             .args(["-L", &private_socket_name(&self.state())])
             .args(args)
             .env_remove("TMUX")
@@ -219,6 +220,7 @@ done
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = Process::new("tmux")
+            .env("PATH", self.path())
             .args(["-L", &private_socket_name(&self.state()), "kill-server"])
             .env("TMUX_TMPDIR", self.base.join("t"))
             .env_remove("TMUX")
@@ -390,6 +392,7 @@ fn member_and_outside_session_cannot_stop_the_owners_panes() {
         );
         let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let result = support::in_home(&mut cli, &f.home())
+            .env("PATH", f.path())
             .current_dir(f.root())
             .env_remove("LANGSPAN_SWARM_MEMBER")
             .arg("--state-dir")

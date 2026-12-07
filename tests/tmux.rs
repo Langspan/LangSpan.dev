@@ -6,6 +6,8 @@
 //! (or set to an isolated owner server), and a unique `-L` socket cleaned up
 //! by a `Drop` guard that runs `kill-server` and verifies no server remains.
 
+mod support;
+
 use langspan::tmux::{
     CALL_TIMEOUT, OptionScope, PRIVATE_OPTIONS, PaneSpec, SWARM_PANE_OPTION, Target, Tmux, TmuxEnv,
     TmuxError, TmuxVersion, install_command_for, install_command_for_os_release, parse_version,
@@ -90,6 +92,13 @@ impl TmuxSandbox {
         fs::create_dir_all(&tmux_tmpdir).unwrap();
         fs::create_dir_all(&home).unwrap();
         fs::create_dir_all(&state_dir).unwrap();
+        let bin = root.join("bin");
+        fs::create_dir(&bin).unwrap();
+        if let Some(tmux) =
+            langspan::tmux::resolve_program("tmux", std::env::var_os("PATH").as_deref())
+        {
+            std::os::unix::fs::symlink(tmux, bin.join("tmux")).unwrap();
+        }
         Self {
             root,
             tmux_tmpdir,
@@ -111,7 +120,7 @@ impl TmuxSandbox {
             tmux_pane: None,
             tmux_tmpdir: Some(self.tmux_tmpdir.clone()),
             home: Some(self.home.clone()),
-            path: std::env::var_os("PATH"),
+            path: Some(support::launch_path(&self.root.join("bin"))),
         }
     }
 
@@ -119,6 +128,7 @@ impl TmuxSandbox {
     /// `TMUX_TMPDIR`, with `TMUX` unset.
     fn raw_tmux(&self, socket: &str, args: &[&str]) -> std::process::Output {
         Command::new("tmux")
+            .env("PATH", support::launch_path(&self.root.join("bin")))
             .arg("-L")
             .arg(socket)
             .args(args)
@@ -174,6 +184,7 @@ impl Drop for TmuxSandbox {
     fn drop(&mut self) {
         for socket in &self.sockets {
             let _ = Command::new("tmux")
+                .env("PATH", support::launch_path(&self.root.join("bin")))
                 .arg("-L")
                 .arg(socket)
                 .arg("kill-server")
@@ -551,6 +562,7 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
     //    differ from a bare `-f /dev/null` server ONLY by PRIVATE_OPTIONS.
     let baseline_socket = sandbox.track_socket(unique_tag("bare"));
     let bare = Command::new("tmux")
+        .env("PATH", support::launch_path(&sandbox.root.join("bin")))
         .args([
             "-L",
             &baseline_socket,
@@ -809,6 +821,7 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
 
     // Start the owner server with that config file.
     let started = Command::new("tmux")
+        .env("PATH", support::launch_path(&sandbox.root.join("bin")))
         .args([
             "-L",
             &owner_socket,
@@ -996,12 +1009,8 @@ fn tmux_stub(sandbox: &TmuxSandbox, script: &str) -> Tmux {
     fs::write(&stub, format!("#!/bin/sh\n{script}\n")).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let mut paths = vec![sandbox.root.clone()];
-    if let Some(existing) = std::env::var_os("PATH") {
-        paths.extend(std::env::split_paths(&existing));
-    }
     let mut env = sandbox.base_env();
-    env.path = Some(std::env::join_paths(paths).unwrap());
+    env.path = Some(support::launch_path(&sandbox.root));
 
     Tmux::private_with_env(unique_tag("stub"), env)
 }
