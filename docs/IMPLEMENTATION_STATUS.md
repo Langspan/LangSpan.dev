@@ -492,28 +492,31 @@ marketplace has run.
   a Codex or Antigravity run.
 - Comparative evidence of reduced rework or manual relay is still open. The
   first live matrix of the [coordination benchmark](../benchmarks/coordination/README.md)
-  ([K1 evidence](evidence/k1-benchmark/README.md), 65 trials, Claude Code,
-  two families at N = 2 and 5) shows worktrees alone failing every combined
+  ([K1 evidence](evidence/k1-benchmark/README.md), 29 November 2026 at
+  `efcd8097`, 65 trials, Claude Code on one Mac,
+  two families at N = 2 and 5) showed separate clones failing every combined
   build, and awareness only and LangSpan passing every one. LangSpan used
   more tokens and showed no gain over plain awareness on those families, and
   the cross-machine arm delivered no interface notice. A second matrix
-  ([private_decision](evidence/k1-private-decision/README.md), 30 trials, N = 2
-  and 5) uses a change whose form only its author's session knows. There
-  LangSpan passed 10 of 10 combined builds, and awareness only and worktrees
-  alone passed 0 of 20, at about 1.25 to 1.54 times awareness only's tokens.
+  ([private_decision](evidence/k1-private-decision/README.md), 29 November
+  2026 at `0c32b413`, 30 trials, N = 2 and 5) used a change whose form
+  only its author's session knew. There
+  LangSpan passed 10 of 10 combined builds. Clones with peer task text and
+  plain clones passed 0 of 20 between them. Including repairs, LangSpan used 1.25 to 1.54
+  times the total tokens of the clones given peer task descriptions.
   It is one family built for that case, and it does not measure rework in
   real work. A third matrix ([shared checkout](evidence/k1-shared-checkout/README.md),
-  120 trials, three families at N = 2 and 5) adds one checkout for every
+  29–30 November 2026 at `34860451`, 120 trials, three families at N = 2
+  and 5) added one checkout for every
   session, with and without LangSpan. There the combined build passed in
   every compared trial of both, so LangSpan made no difference to it, and
   LangSpan used about 1.45 times the tokens per accepted task. Its holds
   acted only in `same_file_edits`, 8 times, each write admitted later. The
   duplicate-pickup family has seeded tasks and an oracle, tested in dry runs
-  only. Every matrix so far ran Claude Code. The driver also runs Codex in
-  the arms without LangSpan ([Codex check](evidence/k1-codex/README.md), 2
-  trials) and in the LangSpan arms ([Codex with LangSpan](evidence/k1-codex-langspan/README.md),
-  2 trials, LangSpan's briefings in every session); a comparison on Codex
-  is open.
+  only. These matrices used Claude Code. On 30 November 2026 the driver
+  ran two two-session Codex harness checks [without LangSpan](evidence/k1-codex/README.md)
+  (modified `45fd0d9f`). It ran two cells twice [with LangSpan](evidence/k1-codex-langspan/README.md)
+  (modified `2df53f2b`). These runs checked the harness.
 - Windows support is partly built. Of [ADR 0055](adr/0055-windows.md)'s
   slices, (a) to (c) are built in `langspan-windows`: the clock, the
   owner-only file helpers, job objects that end a check's processes

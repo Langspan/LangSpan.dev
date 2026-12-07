@@ -80,8 +80,11 @@ result, without an edit refusal on that basis.
 Earlier product illustrations use a signature change, not an inferred rename.
 The [released-binary fixture](https://github.com/Langspan/langspan.github.io/blob/main/review/source-awareness-proof.mjs)
 uses constructed hook events, real Git and the local coordinator, without a
-live model. Separate [observed interface-notice trials](evidence/k1-told-first-calls/README.md)
-record notices reaching affected sessions before their next relevant writes.
+live model. On 30 November 2026, in ten completed private-signature trials with
+Claude Code on one Mac (`a32d7bb5`, two or five agents), all 25 callers heard
+about the change before their first relevant post-change write. One still wrote
+the old call. An eleventh attempt stopped during setup.
+[Interface-notice study](evidence/k1-told-first-calls/README.md).
 Neither evidence type proves reduced customer delivery time.
 
 Use the four-part architecture to explain the responsibilities: existing
@@ -131,8 +134,11 @@ symbol publication is not a released capability. See
   integration to tagged release in equivalent real-team workflows.
   [External field study](https://github.com/Langspan/LangSpan.dev/issues/934)
   and [cost comparison](https://github.com/Langspan/LangSpan.dev/issues/935)
-  require evidence. Do not claim LangSpan saves tokens: existing controlled
-  comparisons show higher token consumption in some setups.
+  require evidence. Do not claim LangSpan saves tokens. On 30 November 2026,
+  ten Claude Code agents on one Mac shared a checkout for a private-signature
+  task (`7a7a57da`, five trials per setup). Both setups passed every first
+  build. Per accepted task, LangSpan used 327,102 tokens against 182,492
+  without it, including repair. [Trial results](evidence/k1-shared-checkout-n10/README.md).
 - The current core is Apache-2.0. Do not announce enterprise features, a
   hosted service, a pricing commitment, or unshipped roadmap work. Say
   "open source"; make no promise about what stays free
@@ -142,7 +148,7 @@ symbol publication is not a released capability. See
 
 - [Product website](https://langspan.dev/) — the shipping-layer category, customer pain, installed product, working examples, and proof.
 - [How it works](https://langspan.dev/#how-it-works) — coordinated edits, messages, integration gates and releases, with each example attributed to its evidence type.
-- [Recorded evidence](https://langspan.dev/#proof) — supported local behavior and benchmark limits, including extra token cost.
+- [Recorded evidence](https://langspan.dev/#proof) — supported local behavior and the token costs observed in the November 2026 trials.
 - [First-run setup](https://langspan.dev/#onboarding) — native onboarding preview, distinct from live agent handshakes.
 - [Live dashboard](https://langspan.dev/#dashboard) — agent activity and the Value view.
 - [Latest stable release](https://github.com/Langspan/LangSpan.dev/releases/latest) — installation and release notes, separate from planned work on `trunk`.

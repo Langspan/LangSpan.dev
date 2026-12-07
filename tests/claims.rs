@@ -68,6 +68,25 @@ fn the_real_readme_and_records_pass() {
 }
 
 #[test]
+fn readme_comparisons_identify_the_study_that_produced_each_ratio() {
+    let readme = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md"))
+        .expect("repository README");
+    for (ratio, date, build) in [
+        ("1.25 to 1.54", "29 November 2026", "0c32b413"),
+        ("1.79 times", "30 November 2026", "7a7a57da"),
+    ] {
+        let paragraph = readme
+            .split("\n\n")
+            .find(|paragraph| paragraph.contains(ratio))
+            .expect("the historical token comparison remains visible");
+        assert!(
+            paragraph.contains(date) && paragraph.contains(build),
+            "attribute {ratio} to its study on {date} at {build}"
+        );
+    }
+}
+
+#[test]
 fn a_figure_outside_the_generated_block_fails() {
     fails_after(
         "README.md",

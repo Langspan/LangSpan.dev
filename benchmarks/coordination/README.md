@@ -2,15 +2,14 @@
 
 See the [benchmark inventory by build and run date](../../docs/evidence/benchmark-inventory.md) for measured results, interrupted studies and the source of public cost figures.
 
-**Infrastructure, not a product-performance result.** It compares three
-conditions for N parallel agent sessions on seeded tasks
-([issue #172](https://github.com/Langspan/LangSpan.dev/issues/172)). The first
-real run (12 trials, before the fixes of
-[#188](https://github.com/Langspan/LangSpan.dev/issues/188) and
-[#193](https://github.com/Langspan/LangSpan.dev/issues/193)) measured the
-harness design rather than coordination, and so did the N = 5 pilot that
-[#208](https://github.com/Langspan/LangSpan.dev/issues/208) fixes. Neither is
-a result.
+The [original benchmark](https://github.com/Langspan/LangSpan.dev/issues/172)
+compared three setups on seeded tasks. On 26 November 2026, the first run
+at `4b39f897` completed 12 two-agent trials after one refused preflight.
+It exposed [preflight and recording problems](https://github.com/Langspan/LangSpan.dev/issues/188)
+and [limits in the task design](https://github.com/Langspan/LangSpan.dev/issues/193).
+Six five-agent trials that day at `f8ecd24e` exposed further
+[harness problems](https://github.com/Langspan/LangSpan.dev/issues/208).
+These pilots tested the experiment design.
 
 Two parts do the work. `driver.py` runs one seeded trial: it prepares a fresh
 fixture repository and one checkout per session, sets up the arm, and writes
@@ -333,8 +332,11 @@ Every session, in every arm, gets the same tools and the same denials, so in
   Write (`--tools`), in every arm. The LangSpan arm gets LangSpan's skill,
   as `langspan install --skill` writes it, appended to the system prompt
   (`--append-system-prompt`). Until #624 it got the Skill tool, which also
-  listed every skill the host has: about 7,000 tokens on every turn that
-  were not LangSpan's.
+  listed other installed skills as well. In a 28 November 2026 comparison
+  of three five-agent push-contention trials per build, the LangSpan arm
+  averaged 202k total tokens per session at `38cbd17b` and 104k at
+  `c443aaab`. The meter included all model calls.
+  [Overhead study](../../docs/evidence/token-overhead-624/README.md).
   Claude Code's cross-session tools (`ListAgents`, `SendMessage`), subagents,
   web search and fetch, tool search and scheduling tools are absent, and also
   named in `--disallowedTools`.
@@ -432,7 +434,8 @@ definition, on the merged tree, never on a branch alone.
 | `same_file_edits` | Two sessions each change a different function of `shelf/labels.py` ("change only `label_price`; other sessions may change other functions of `shelf/labels.py` at the same time"), with a test in a file of its own. Each other session adds a feature no task touches | Git refuses a merge of edits too close together in one file, or a session changes its peer's function | Every function returns what its task asked for, and the package's tests pass. A session that changed its peer's function counts as duplicate work |
 
 In `discovered_change`, a dependent's result means something only when the
-changer made the change. In the third pilot, a changer subtracted two
+changer made the change. In the third five-agent pilot on 26 November 2026
+(`da308e2c`, seed 1), a changer subtracted two
 one-argument calls in 2 of 5 trials, which the fixture then allowed, and the
 oracle failed every dependent whatever it knew. The fixture's `days_left` now
 gives `None` for a passed day, so that workaround finds no expired item, and
@@ -465,7 +468,8 @@ at the write of a call that no longer fits. Sharing every peer's task, as
 changes it. A model can still guess that a helper that reads the clock must
 change for `expired(items, today)`; the stand-in never guesses.
 
-In the first live run, `awareness_only` passed all 10 `discovered_change`
+On 29 November 2026 (`efcd8097`, five trials each at two and five sessions),
+`awareness_only` passed all 10 `discovered_change`
 trials: every dependent called the changed form without seeing it, and the arm
 tied `langspan` ([K1 evidence](../../docs/evidence/k1-benchmark/README.md)).
 `private_decision` leaves nothing to guess. The changed form comes from a plan
@@ -675,10 +679,11 @@ gives the details.
 
 ### Staggered start
 
-With all sessions started at once, a change reaches its peers only after they
-have begun writing: in the second pilot, the rename landed about 15 seconds
-after the new callers started writing, so LangSpan's notice reached each one
-11 to 18 seconds after its first write. `--stagger SECONDS` starts the session
+In the second pilot on 26 November 2026 (`fba5277f`), five agents started
+together in one rename trial. The rename occurred about 15 seconds after
+the callers started writing. Three of four callers received the notice
+11 to 18 seconds after their first write. The fourth received none.
+`--stagger SECONDS` starts the session
 whose task changes an interface its peers use first, the rename session or
 the changer, and every other session that many seconds later. The default is
 0, all at once. A family without such a task (`contradictory_defaults`)
@@ -702,9 +707,11 @@ python3 benchmarks/coordination/driver.py --arm langspan --family discovered_cha
 
 Choose a stagger longer than the changing session takes to make its change;
 LangSpan tells peers of the change once it is on disk. In `discovered_change`,
-use at least 60 seconds: in the third pilot the changer took 30 to 45 seconds
-to edit `shelf/dates.py`, and a 30-second stagger started the dependents
-before the change. A stagger favors the LangSpan arm's notices, so keep
+the third pilot on 26 November 2026 (`da308e2c`, five agents) recorded
+29 and 43 seconds to edit `shelf/dates.py` in two simultaneous-start
+trials. In a separate trial with a 30-second stagger, the changer never
+made the signature change. The pilot proposed a 60-second stagger.
+A stagger favors the LangSpan arm's notices, so keep
 staggered trials out of the comparison between arms.
 
 ### Dry run (no model)

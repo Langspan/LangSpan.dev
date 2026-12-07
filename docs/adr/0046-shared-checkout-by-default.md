@@ -18,7 +18,8 @@ LangSpan supports two ways to run several agents on one repository:
   own admission domain, so no edit in one is held for an edit in another.
 
 The docs, the README and `langspan install` described both and favored
-neither. Two measurements now favor one checkout.
+neither. The owner based the November decision on one push-contention
+benchmark and an observation from development.
 
 **The coordination benchmark.** In the push-contention family
 ([benchmark README](../../benchmarks/coordination/README.md#push-contention-push_contention)),
@@ -35,43 +36,48 @@ reads, cache writes and output, from the host's usage report:
 | Setup | Tokens | Mean time until all tasks landed | Rejected pushes |
 |---|---|---|---|
 | `shared` | 989,114 | 28.8 s | 0 |
-| `worktrees` | 1,378,008 | 40.5 s | 4 |
+| `worktrees` (separate clones) | 1,378,008 | 40.5 s | 4 |
 | `langspan_shared` | 1,957,821 | 36.7 s | 0 |
 | `langspan` | 1,706,957 | 49.0 s | 0 |
 
-- A shared checkout used 28% fewer tokens than worktrees and landed every
-  task 29% sooner, with no rejected pushes where worktrees had 4 in 41
+- A plain shared checkout used 28% fewer tokens than separate clones and landed every
+  task 29% sooner, with no rejected pushes where clones had 4 in 41
   attempts.
 - LangSpan in a shared checkout landed every task 25% sooner than LangSpan
   with worktrees, and used 15% more tokens.
 
-This is 3 trials per setup, one machine and one agent, and no confidence
-interval is computed on these differences; the trials varied (worktrees
-landed after 34 to 47 s). The per-trial results are retained outside this
-repository, in the run's `results.md` and `matrix.jsonl` on the owner's
-machine, and aren't published yet. Read the figures as a small experiment,
-not a general speed or cost claim.
+The three clone trials landed after 34 to 47 s. The report gave no confidence
+interval for the differences. The owner retained the twelve trial records
+locally in `contention-exp-20261128-1133/results.md` and `matrix.jsonl`.
+[Benchmark inventory](../evidence/benchmark-inventory.md#coordination-and-token-cost).
 
-**Our own development.** On the owner's Mac, 10 agents in one checkout ran
-in about half the machine's memory. Six agents in worktrees used all of it.
-The difference is the build: one checkout has one `target/` folder and one
-build, and each worktree has its own. This is one observation, not a
-repeated measurement.
+**Our own development.** On 28 November 2026, the owner reported that ten
+agents sharing a checkout and build directory used about half of one Mac's
+memory, while six agents building in separate worktrees exhausted it. The
+owner gave this estimate for one observation with different crew sizes and
+build directories. The report includes no memory trace.
+[Owner's account](https://github.com/Langspan/LangSpan.dev/issues/682).
 
-**Not measured yet:**
+**Outside the 28 November benchmark:**
 
 - 16 or more agents in one checkout;
 - any benchmark family other than push contention;
 - quality and review effort, compared between the two setups.
 
-Since then, the [shared-checkout run](../evidence/k1-shared-checkout/README.md)
-measured three more families at 2 and 5 agents, 5 seeds each. One checkout
-passed every compared combined build, with or without LangSpan, and needed
-no repair; worktrees alone failed every trial of the two families with a
-changed signature. This doesn't meet the condition for revisiting below.
-The [run at 10 agents](../evidence/k1-shared-checkout-n10/README.md) (5 seeds)
-failed one of 15 `shared` combined builds and none of 15 with LangSpan; it is
-also below 16 agents.
+On 29–30 November 2026, Claude Code on one Mac ran 120 trials across three
+task families, four setups and five seeds at each of two and five agents
+(`34860451`). The plain shared checkout passed 29 of 29 compared builds
+before repair. One trial never made the required change. With LangSpan,
+the shared checkout passed 30 of 30 and used about 1.45 times the tokens
+per accepted task, including repair. Separate clones failed every first
+build in the two signature-change families. [Shared-checkout study](../evidence/k1-shared-checkout/README.md).
+
+On 30 November 2026, the same four setups and three families at ten agents
+produced 60 completed trials (`7a7a57da`, five seeds). One interrupted
+attempt was repeated. Before repair, the plain shared checkout failed one
+of 15 builds and the LangSpan shared checkout failed none of 15. LangSpan
+used more tokens per accepted task in all three shared-checkout comparisons.
+[Ten-agent study](../evidence/k1-shared-checkout-n10/README.md).
 
 **Amended 4 December 2026.** Use a shared checkout by default on verified host
 paths. The hook can hold a recognized formatter. List the commands and hosts
