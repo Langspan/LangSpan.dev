@@ -327,6 +327,15 @@ fn execute(
         .stdin(Stdio::null())
         .stdout(stdout_limit.stdio())
         .stderr(stderr_limit.stdio());
+    #[cfg(unix)]
+    let (mut child, group, _watch) = if cancel.is_some() {
+        parent_watch::ParentWatch::spawn(command)
+            .map(|(child, group, watch)| (child, group, Some(watch)))
+    } else {
+        super::group::spawn(command).map(|(child, group)| (child, group, None))
+    }
+    .map_err(RunError::Spawn)?;
+    #[cfg(windows)]
     let (mut child, group) = super::group::spawn(command).map_err(RunError::Spawn)?;
     let result = (|| {
         let mut status = None;
