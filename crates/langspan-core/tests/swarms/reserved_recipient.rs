@@ -107,4 +107,90 @@ fn the_lead_is_told_once_which_session_an_agy_member_joined_as() {
     assert_eq!(texts, [format!("agy-2 joined as {AGY_SESSION}.")]);
     let member = r.ok(brief(1), 6, 0)["briefing"]["swarm"]["members"][1].clone();
     assert_eq!(member["session_id"], AGY_SESSION);
+    let workers_brief =
+        json!({"op":"brief","session_id":AGY_SESSION,"max_peers":4,"deliver":false});
+    let worker = r.ok(workers_brief, 7, 0)["briefing"]["swarm"].clone();
+    assert_eq!(worker["is_lead"], false);
+    assert!(worker.get("notices").is_none(), "{worker}");
+    let mut deliver = brief(1);
+    deliver["deliver"] = true.into();
+    deliver["confirm"] = true.into();
+    deliver["changes_only"] = true.into();
+    let delivered = serde_json::to_value(r.send(deliver, 8).outcome).unwrap();
+    assert_eq!(delivered["briefing"]["swarm"]["notices"], notices);
+    r.ok(
+        json!({"op":"confirm_told","session_id":id(1),"keys":[notices[0][0]]}),
+        8,
+        1,
+    );
+    assert!(
+        r.ok(brief(1), 9, 0)["briefing"]["swarm"]
+            .get("notices")
+            .is_none()
+    );
+}
+
+#[test]
+fn an_agy_lead_is_not_told_it_joined() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(
+        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
+            {"name":"agy-1","host":"antigravity","session_id":RESERVED,"lead":true},
+            {"name":"claude-2","host":"claude-code","session_id":id(2),"lead":false}]}),
+        1,
+        1,
+    );
+    r.ok(
+        json!({"op":"observe_swarm","swarm_id":"s1",
+            "step":{"step":"started","member":"agy-1","pane_id":"%1","pid":1}}),
+        2,
+        1,
+    );
+    r.ok(
+        json!({"op":"session_register","workspace_id":"w","session_id":AGY_SESSION}),
+        2,
+        1,
+    );
+    r.ok(
+        json!({"op":"swarm_attach","swarm_id":"s1","member":"agy-1","pane_id":"%1",
+            "session_id":AGY_SESSION,"join_event":"PreInvocation"}),
+        3,
+        2,
+    );
+    let leads_brief = json!({"op":"brief","session_id":AGY_SESSION,"max_peers":4,"deliver":false});
+    let lead = r.ok(leads_brief, 4, 0)["briefing"]["swarm"].clone();
+    assert_eq!(lead["is_lead"], true);
+    assert!(lead.get("notices").is_none(), "{lead}");
+}
+
+#[test]
+fn the_reserved_id_map_is_left_out_when_empty_and_round_trips_in_a_snapshot() {
+    use langspan_core::SnapshotRecord;
+    let swarm_of = |state: &State| {
+        serde_json::to_value(SnapshotRecord::of(state)).unwrap()["state"]["swarms"]["s1"].clone()
+    };
+    let mut r = lead_joined();
+    assert!(
+        swarm_of(&r.state)
+            .get("agy_member_by_reserved_id")
+            .is_none()
+    );
+    r.ok(agy_attach(), 4, 2);
+    let snapshot = serde_json::to_value(SnapshotRecord::of(&r.state)).unwrap();
+    assert_eq!(
+        snapshot["state"]["swarms"]["s1"]["agy_member_by_reserved_id"],
+        json!({RESERVED: "agy-2"})
+    );
+    let restored: SnapshotRecord = serde_json::from_value(snapshot.clone()).unwrap();
+    assert_eq!(restored.into_state(), r.state);
+    let mut older = snapshot;
+    older["state"]["swarms"]["s1"]
+        .as_object_mut()
+        .unwrap()
+        .remove("agy_member_by_reserved_id");
+    let read: SnapshotRecord = serde_json::from_value(older).expect("an older snapshot reads");
+    let state = read.into_state();
+    assert!(swarm_of(&state).get("agy_member_by_reserved_id").is_none());
+    assert_eq!(swarm_of(&state)["members"], swarm_of(&r.state)["members"]);
 }
