@@ -9,6 +9,22 @@
 use super::*;
 use langspan_core::WaitKind;
 
+#[cfg(unix)]
+pub(super) use crate::fs::swarm_call::Step;
+
+#[cfg(unix)]
+pub(super) fn record(state: &Path, swarm: &str, session: &str, event: Step, deadline: Instant) {
+    let _ = crate::process::bounded::poll_until(deadline, Duration::from_millis(2), || {
+        let result = crate::fs::swarm_call::record(state, swarm, session, event);
+        let busy = result
+            .as_ref()
+            .err()
+            .and_then(|e| e.downcast_ref::<std::io::Error>())
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
+        Ok((!busy).then_some(()))
+    });
+}
+
 /// The variable the launcher sets in each pane: the swarm's ID.
 pub(crate) const SWARM_ENV: &str = "LANGSPAN_SWARM";
 
@@ -71,6 +87,7 @@ pub(crate) fn observe(
     let command = Command::ObserveSessionWaiting {
         session_id: session_id.clone(),
         waiting,
+        wait_source: None,
     };
     // A slow report can consume the entire deadline. If the reply carries
     // a message, let the host write and acknowledge it first.

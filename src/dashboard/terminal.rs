@@ -106,6 +106,8 @@ pub(crate) struct SwarmLane {
     pub(crate) state: langspan_core::SwarmMemberState,
     pub(crate) pane_id: Option<String>,
     pub(crate) wait: Option<langspan_core::WaitKind>,
+    pub(crate) inferred: bool,
+    pub(crate) activity: Option<String>,
     /// The session's task or intent and the file it is editing, when known.
     pub(crate) work: Option<String>,
 }
