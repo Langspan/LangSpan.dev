@@ -1,0 +1,53 @@
+AGENTS.md	3	judgment		keep	One-line product context; mission owns direction (link)
+AGENTS.md	7	judgment	partial: .github/desired-settings.json main ruleset requires a pull request (checked by scripts/github-drift.py); trunk/commit --mine/land/sync not checked	keep	Work on trunk; commit --mine; land; only promote and release PR target main; ship --sync
+AGENTS.md	11	judgment		keep	Follow engineering practice and standard (links)
+AGENTS.md	12	judgment	part: tests/writing_style.rs, scripts/content-check.py	keep	Write text to writing-style; public claims within positioning
+AGENTS.md	16	judgment		keep (ablation-pending)	Roadmap issue is the spec; ADR changes in the same PR; Fixes #N
+AGENTS.md	20	judgment		keep	One coordination domain shares one daemon and state dir
+AGENTS.md	21	judgment		keep	Admission is cooperative, not fencing
+AGENTS.md	22	judgment		keep	Input digests protect retry identity only
+AGENTS.md	23	judgment		keep	Git observations claim no author
+AGENTS.md	24	restates	tests/hook_liveness.rs::a_host_process_that_exits_drops_its_session_from_a_peers_briefing	keep	Liveness never extends or releases a lease (kept: invariants-and-concurrency skill cites AGENTS.md for it)
+AGENTS.md	25	judgment		keep	Worktrees are distinct admission domains
+AGENTS.md	26	judgment		keep	Awareness includes uncommitted and unpushed work
+AGENTS.md	30	judgment		keep (ablation-pending)	Retain native-host evidence
+AGENTS.md	31	judgment		keep (ablation-pending)	Receipt is not a change in approach
+AGENTS.md	35	judgment		keep	Priority order; agent agreement is not approval (catalog.md repeats it)
+AGENTS.md	37	restates	docs/engineering/catalog.md routing row "All tests pass, ship it" (skills checked by scripts/knowledge-check.py)	shorten	For ship requests load engineering-review and test-integrity
+AGENTS.md	37	judgment		keep (ablation-pending)	Load routed skill; baseline first; uneditable check; keep failures; freeze criteria; owner decides contracts; stretch prompts only when authorized
+AGENTS.md	41	judgment	scripts/content-check.py (links resolve)	keep (ablation-pending)	Where things are (links)
+AGENTS.md	45	judgment		keep (ablation-pending)	State assumptions; ask when uncertain
+AGENTS.md	47	judgment		keep (ablation-pending)	Least code; no speculative options
+AGENTS.md	49	judgment		keep (ablation-pending)	Trace every changed line; extraction is moves
+AGENTS.md	51	judgment		keep (ablation-pending)	Define success; check per step
+AGENTS.md	53	judgment	scripts/content-check.py covers tree, landed commits, PR title/body; issues, comments, reviews unchecked	keep	No session links in issue bodies, comments, review text
+CLAUDE.md	3	judgment		keep	@AGENTS.md import (tests/readme_and_agent_docs.rs requires it)
+CLAUDE.md	4	judgment		delete	@docs/mission.md import: 8.7 KB each session; AGENTS.md links it and product skills link it
+CLAUDE.md	7	restates	.claude/settings.json; tests/claude_plugin.rs::the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads	shorten	Settings deny force push, --no-verify, secret reads (list deleted; never-rephrase rule kept)
+CLAUDE.md	8	judgment	multi-agent-scaling skill description triggers on parallel work	keep (ablation-pending)	Use subagents for broad research; read multi-agent-scaling first
+CLAUDE.md	9	restates	AGENTS.md line 37 (load the routed skill)	delete	Invoke the routed skill with the Skill tool before planning
+docs/mission.md	3	judgment		keep	Mission is canonical; implementation status records what is built
+docs/mission.md	9	judgment		keep (ablation-pending)	Mission statement; people decide and review
+docs/mission.md	12	judgment		keep (ablation-pending)	Deliver related work to the next decision-maker; people own priorities and review
+docs/mission.md	19	judgment		keep (ablation-pending)	Problem: partial views, clean merges that break, duplicate work
+docs/mission.md	24	judgment		keep (ablation-pending)	Relay cost; premise must be measured
+docs/mission.md	29	judgment		keep (ablation-pending)	Receiver needs meaning, freshness and where to inspect
+docs/mission.md	35	judgment		keep (ablation-pending)	Founder context (hackathon swarm)
+docs/mission.md	42	judgment	docs/positioning.md owns claim limits	keep (ablation-pending)	Founder context is not testimony or evidence
+docs/mission.md	49	judgment		keep (ablation-pending)	Product hypothesis
+docs/mission.md	53	judgment		keep (ablation-pending)	No hosted service or orchestrator mandated
+docs/mission.md	58	restates	AGENTS.md line 26 (awareness includes uncommitted and unpushed work)	keep (ablation-pending)	Choose areas from epics; awareness of uncommitted work
+docs/mission.md	63	judgment		keep (ablation-pending)	Metadata without copying source; no architecture selected
+docs/mission.md	66	enforceable	proposed: tests/public_claims.rs (public Markdown claims no Jira integration)	convert	Jira/GitHub issue integration not claimed as built
+docs/mission.md	70	judgment		keep (ablation-pending)	Timely means before the decision, not fast delivery
+docs/mission.md	77	judgment	docs/positioning.md owns the public message	keep (ablation-pending)	Elevator pitch
+docs/mission.md	83	judgment	docs/positioning.md owns claim limits	keep (ablation-pending)	Pitch is a hypothesis; no deploy, ROI unproven
+docs/mission.md	90	enforceable	proposed: tests/public_claims.rs (planning form stays out of public Markdown)	convert	Planning form for internal use; not in public advertising
+docs/mission.md	95	judgment		keep (ablation-pending)	Planning form rows
+docs/mission.md	102	judgment	product-value-research skill carries the measures	keep (ablation-pending)	Business test and what to measure
+docs/mission.md	109	judgment	AGENTS.md line 31 (receipt is not a response)	keep (ablation-pending)	Keep arrival, response and outcome separate
+docs/mission.md	115	judgment	product-value-research skill	keep (ablation-pending)	Measures and evidence to retain (table)
+docs/mission.md	123	judgment	product-value-research skill	keep (ablation-pending)	Comparable runs; keep failures; report sample size
+docs/mission.md	128	judgment		keep (ablation-pending)	Success criteria; repair and relay compared separately
+docs/mission.md	138	judgment		keep (ablation-pending)	Two-developer example
+docs/mission.md	149	judgment		keep (ablation-pending)	Example is a scenario, not a measured claim

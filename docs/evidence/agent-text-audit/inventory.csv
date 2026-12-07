@@ -37,11 +37,88 @@ path,bytes,claims_total,restates_code,enforceable,judgment,already_enforced_by,r
 .agents/skills/web-design-engineering/references/motion.md,4635,24,0,1,23,,linked from docs/engineering/sources.md
 .claude/agents/lead.md,1946,15,0,0,15,,linked from docs/engineering/sources.md
 .claude/agents/worker.md,1306,10,0,0,10,,no link path from AGENTS.md or CLAUDE.md
+.claude/settings.json,762,0,0,0,0,,no link path from AGENTS.md or CLAUDE.md
 .github/skills/agentic-workflows/SKILL.md,9530,22,0,2,20,,no link path from AGENTS.md or CLAUDE.md
-AGENTS.md,4921,30,8,1,21,"docs/engineering-standard.md (pinned by tests/readme_and_agent_docs.rs); scripts/gen-docs.py --roadmap (generated header: change an issue, not this list); tests/hook_liveness.rs::a_host_process_that_exits_drops_its_session_from_a_peers_briefing; tests/readme_and_agent_docs.rs::ambitious_practices_and_original_prompts_reach_agents_and_reviewers (names live in docs/engineering-standard.md); tests/readme_and_agent_docs.rs::every_rule_in_the_engineering_standard_names_a_check_that_exists",root
-CLAUDE.md,790,3,2,0,1,.claude/settings.json permissions.deny; scripts/knowledge-check.py (Claude Code's link to each skill resolves),root
-docs/architecture.md,28223,47,2,0,45,generated; ratchet,linked from AGENTS.md
-docs/development-process.md,44699,226,14,2,210,generated; scripts/check.sh; scripts/ci-changes.sh; scripts/install-ci-tools.sh; scripts/land-precheck.py; scripts/ratchets.py; scripts/release-fixtures.sh; tests/benchmark_harness.rs; tests/ratchets.rs,linked from AGENTS.md
+AGENTS.md,3585,23,2,0,21,"docs/engineering/catalog.md routing row ""All tests pass, ship it"" (skills checked by scripts/knowledge-check.py); tests/hook_liveness.rs::a_host_process_that_exits_drops_its_session_from_a_peers_briefing",root
+CLAUDE.md,690,5,2,0,3,.claude/settings.json; tests/claude_plugin.rs::the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads; AGENTS.md line 37 (load the routed skill),root
+docs/IMPLEMENTATION_STATUS.md,73580,227,4,6,217,scripts/check.sh; tests/commit_guard.rs; tests/graph.rs; tests/refactor.rs,linked from AGENTS.md
+docs/README.md,10215,15,0,0,15,,linked from README.md
+docs/adr/0001-local-coordination.md,5815,22,1,0,21,enforces,linked from AGENTS.md
+docs/adr/0002-claude-code-adapter.md,8872,16,1,2,13,tests/live/claude_headless.rs,linked from docs/architecture.md
+docs/adr/0003-native-coordination-observation.md,30926,105,0,0,105,,linked from docs/architecture.md
+docs/adr/0004-automatic-peer-briefing.md,36673,146,0,8,138,,linked from docs/architecture.md
+docs/adr/0005-source-versions-and-stale-writes.md,8905,29,1,3,25,holds its own versions. A sibling's write to,linked from docs/architecture.md
+docs/adr/0006-remote-awareness-through-git-refs.md,17183,54,0,6,48,,linked from docs/architecture.md
+docs/adr/0007-check-evidence-integration-and-landing.md,37560,161,1,10,150,tests/landing.rs,linked from docs/architecture.md
+docs/adr/0008-derived-source-index.md,64292,240,1,12,227,holds a host's write to,linked from docs/positioning.md
+docs/adr/0009-agent-messages-and-handoff.md,16018,51,0,2,49,,linked from docs/security/threat-model.md
+docs/adr/0010-user-level-install.md,12657,52,0,0,52,,linked from docs/security/threat-model.md
+docs/adr/0011-shell-writes.md,43752,168,0,4,164,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0012-region-admission.md,8228,27,0,1,26,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0013-dashboard.md,19403,87,0,4,83,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0014-observation-spool.md,6407,39,0,0,39,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0015-version-tolerance.md,8441,38,0,1,37,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0016-hosted-service-features-out-of-scope.md,3650,7,0,0,7,,linked from docs/adr/0057-open-core-and-an-optional-team-layer.md
+docs/adr/0017-large-coordination-features-wait-for-measurement.md,10408,35,1,1,33,"holds (up to 4 `keep` and 4 `avoid` lines of at most 200 bytes, on 1 to 8 files) and which of its lines a write reverses, compared by line content. Built: the stored events (`decided`, `decision_forgotten`, capability `standing_decisions`), `langspan decide`, `decisions` and `forget` by ID, and the hold at the pre-tool write hooks (edit tools and quoted heredocs, once per session, decision, file and line, coverage `denied_decision`, issue #863), and MCP `langspan_decide` and `langspan_decisions` (#864). On Claude Code, three runs where the agent was asked to",linked from docs/security/threat-model.md
+docs/adr/0018-other-hosts-after-launch.md,11503,45,0,0,45,,linked from docs/security/threat-model.md
+docs/adr/0019-person-facing-surfaces-and-usage-accounting.md,40519,152,1,4,147,.claude/settings.json,linked from docs/security/threat-model.md
+docs/adr/0020-source-graph-depth-after-launch.md,10365,21,0,2,19,,linked from docs/adr/0029-break-alerts-at-write-time.md
+docs/adr/0021-no-badge-in-pull-requests.md,1231,3,0,0,3,,linked from docs/adr/README.md
+docs/adr/0022-a-conflicted-file-is-refused-once.md,2809,13,0,0,13,,linked from docs/architecture.md
+docs/adr/0023-messages-presence-and-session-continuity-after-launch.md,23903,82,0,5,77,,linked from docs/security/threat-model.md
+docs/adr/0024-write-check-and-landing-depth-beyond-the-launch-bar.md,8269,15,1,0,14,"holds a commit once when its staged lines are a live session's, and fails open. It is installed only on request, and refuses to replace a hook LangSpan did not write. The real-host run (a terminal commit while a Claude Code session has uncommitted lines) is still to",linked from docs/adr/0030-automatic-checks-after-write-batches.md
+docs/adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md,31809,132,0,4,128,,linked from docs/architecture.md
+docs/adr/0026-commit-guard-and-commit-mine.md,31647,133,0,2,131,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0027-turn-and-batch-events.md,16063,62,0,1,61,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0028-line-ownership.md,17361,58,0,1,57,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0029-break-alerts-at-write-time.md,29218,145,2,5,138,tests/renames.rs; the check fails,linked from docs/positioning.md
+docs/adr/0030-automatic-checks-after-write-batches.md,33334,238,2,16,220,tests/auto_checks.rs,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0031-releases.md,5912,10,0,0,10,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0032-cursor-adapter.md,15986,37,2,0,35,"holds `notes.txt` from a second session through the CLI and runs a second turn that asks for another edit. That turn should produce a `preToolUse` the adapter denies, and whatever Cursor reports next. To; scripts/capture-cursor.sh",linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0033-gemini-cli-adapter.md,11768,33,0,4,29,,linked from docs/architecture.md
+docs/adr/0034-langspan-skill.md,11320,47,0,1,46,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0035-antigravity-adapter.md,20483,61,1,4,56,generated,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0035-one-command-setup.md,334,0,0,0,0,,no link path from AGENTS.md or CLAUDE.md
+docs/adr/0035-semantic-layer.md,326,0,0,0,0,,no link path from AGENTS.md or CLAUDE.md
+docs/adr/0036-coordination-policies.md,9407,44,0,0,44,,linked from benchmarks/coordination/README.md
+docs/adr/0037-protocol-capabilities.md,18900,39,0,0,39,,linked from docs/development-process.md
+docs/adr/0038-store-rollback.md,5445,22,0,0,22,,linked from docs/architecture.md
+docs/adr/0039-caller-authority.md,6361,19,0,0,19,,linked from docs/architecture.md
+docs/adr/0040-one-command-setup.md,10635,45,1,0,44,generated,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0041-cross-machine-messages.md,21447,49,0,6,43,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0042-semantic-layer.md,11734,52,0,2,50,,linked from docs/adr/0008-derived-source-index.md
+docs/adr/0043-coordination-protocol.md,39013,145,0,3,142,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0044-reserved-numbers.md,3883,6,0,2,4,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0045-dashboard-value-view.md,16186,50,0,1,49,,linked from docs/security/threat-model.md
+docs/adr/0046-shared-checkout-by-default.md,9830,34,0,0,34,,linked from README.md
+docs/adr/0047-coordinating-planned-work.md,10661,38,0,0,38,,linked from docs/adr/README.md
+docs/adr/0048-push-a-message-into-an-open-session.md,8302,25,0,0,25,,linked from docs/security/threat-model.md
+docs/adr/0049-wake-an-agent-for-an-untaken-message.md,22130,78,0,2,76,,linked from docs/security/threat-model.md
+docs/adr/0053-hermes-agent-adapter.md,12094,37,0,0,37,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0054-landing-gate-declared-in-the-repository.md,23991,98,2,4,92,clippy; ratchet,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0055-windows.md,8445,39,0,0,39,,linked from docs/architecture.md
+docs/adr/0057-open-core-and-an-optional-team-layer.md,3896,15,0,0,15,,linked from docs/positioning.md
+docs/adr/0058-a-release-pull-request-carries-its-fixtures.md,6480,25,1,1,23,scripts/release-fixtures.sh,linked from docs/development-process.md
+docs/adr/0059-dispatch-agents-from-an-issue-queue.md,10274,42,0,0,42,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0060-land-throughput-under-a-fat-gate.md,7210,28,0,1,27,,linked from docs/adr/0061-land-gate-matches-ci-full-lane.md
+docs/adr/0061-land-gate-matches-ci-full-lane.md,10509,36,2,1,33,generated; scripts/check.sh,linked from docs/IMPLEMENTATION_STATUS.md
+docs/adr/0062-codex-worker-commit-permission.md,17455,42,0,2,40,,linked from docs/security/threat-model.md
+docs/adr/0063-start-a-crew-from-langspan.md,21098,121,0,1,120,,linked from docs/security/threat-model.md
+docs/adr/0064-block-code-comments-in-favor-of-checks.md,6039,24,1,0,23,ratchet,linked from docs/engineering-standard.md
+docs/adr/0065-delivery-pipeline.md,15844,27,0,4,23,,linked from docs/adr/0007-check-evidence-integration-and-landing.md
+docs/adr/README.md,7521,19,1,0,18,tests/adr_numbers.rs,linked from docs/development-process.md
+docs/architecture.md,28615,47,2,0,45,generated; ratchet,linked from AGENTS.md
+docs/assets/brand/README.md,1074,1,0,0,1,,linked from docs/README.md
+docs/common-tasks.md,5547,19,0,0,19,,linked from docs/feature-map.md
+docs/concepts/commit-mine.md,4987,14,0,0,14,,linked from docs/feature-map.md
+docs/concepts/how-langspan-works.md,7073,19,0,0,19,,linked from README.md
+docs/concepts/land-and-promote.md,6973,17,0,2,15,,linked from docs/feature-map.md
+docs/concepts/limits.md,3849,9,0,0,9,,linked from README.md
+docs/concepts/message-delivery.md,7061,9,0,0,9,,linked from docs/feature-map.md
+docs/concepts/shared-checkout.md,7741,32,0,0,32,,linked from docs/troubleshooting.md
+docs/concepts/value-view.md,3865,14,0,1,13,,linked from docs/feature-map.md
+docs/dependencies.md,21571,29,9,0,20,generated,linked from docs/IMPLEMENTATION_STATUS.md
+docs/development-process.md,44980,227,14,2,211,generated; scripts/check.sh; scripts/ci-changes.sh; scripts/install-ci-tools.sh; scripts/land-precheck.py; scripts/ratchets.py; scripts/release-fixtures.sh; tests/benchmark_harness.rs; tests/ratchets.rs,linked from AGENTS.md
 docs/engineering-standard.md,53547,97,23,4,70,clippy; enforces; ratchet; scripts/check.sh; scripts/fixed-sleeps.py; scripts/ratchets.py; tests/cli_transcript.rs; tests/daemon.rs; tests/decision_golden.rs; tests/landing.rs; tests/ratchets.rs; tests/support/mod.rs; tests/tmux.rs,linked from AGENTS.md
 docs/engineering.md,25438,64,11,4,49,Generated; clippy; deny.toml; enforces; ratchet; scripts/advisory-ignores.py; scripts/check.sh; scripts/gen-docs.py; scripts/github-drift.py; tests/cli_golden.rs,linked from AGENTS.md
 docs/engineering/audit-methods.md,19739,7,0,0,7,,linked from docs/engineering/semantic-audit.md
@@ -54,6 +131,215 @@ docs/engineering/maintaining.md,5795,48,5,7,36,enforces; scripts/knowledge-check
 docs/engineering/restricted-api-migration.md,10026,6,0,0,6,,linked from docs/engineering-standard.md
 docs/engineering/semantic-audit.md,25752,19,2,4,13,generated; scripts/knowledge-check.py,linked from docs/engineering/maintaining.md
 docs/engineering/sources.md,54024,46,0,1,45,,linked from docs/engineering-standard.md
-docs/mission.md,8711,20,0,0,20,,linked from AGENTS.md
+docs/evidence/a11-outline/README.md,2734,15,0,0,15,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/activity-resource/README.md,1607,7,0,0,7,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/antigravity-whole-file-write/README.md,4809,14,0,0,14,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/benchmark-inventory.md,54608,31,3,4,24,generated; holds on writes that call a changed name. The ratios and first-pass results apply to; scripts/experiment-ledger.py,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/between-steps/README.md,2967,8,0,0,8,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/bug-properties/README.md,16213,18,1,1,16,holds only event types that client reads. | Property test | `protocol::a_page_encoded_for_a_frozen_version_holds_only_event_types_it_reads` and `capability_filtering_is_monotone_and_counts_withheld_events`. The first fails without the fix (mutation: `NoteAnchorChanged` mapped to,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/bug-properties/dashboard-714.md,5594,8,3,0,5,generated,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/bug-properties/interfaces-118.md,3833,4,1,0,3,generated,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/bug-properties/status-687.md,3094,6,1,1,4,generated,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/bug-properties/status-888.md,3567,5,1,1,3,generated,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/bug-properties/status-97.md,4844,9,3,1,5,generated,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/README.md,9548,43,2,0,41,scripts/ci-cache-size.sh; scripts/measure-ci.sh,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/advisories.md,1815,15,0,0,15,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/balance.md,8106,23,0,0,23,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/bench-scope.md,3555,14,1,0,13,tests/benchmark_harness.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/critical-path-40m.md,7622,24,1,0,23,scripts/check.sh,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/fixed-sleeps.md,10224,38,1,0,37,scripts/fixed-sleeps.py,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/lanes.md,6075,27,0,0,27,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/pipeline.md,6593,28,1,0,27,scripts/check.sh,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ci/shards.md,6110,18,0,0,18,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/claude-code-plugin/README.md,2091,7,0,0,7,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/codex-mid-turn/README.md,5275,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/codex-real-host/README.md,17959,90,0,2,88,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/codex-turn-events/README.md,5718,13,0,0,13,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/collisions-dashboard/README.md,2121,8,0,0,8,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/crew-1325/FREEZE.md,6211,4,0,0,4,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/crew-1325/ISOLATION.md,9081,14,0,3,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/crew-1325/PREREG.md,12471,22,0,5,17,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/cursor-12-refusal/README.md,2203,5,0,0,5,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/d6-languages/c/README.md,2649,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/d6-languages/cpp/README.md,2832,10,0,0,10,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/d6-languages/csharp/README.md,2906,12,0,0,12,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/d6-languages/java/README.md,2685,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/d6-languages/php/README.md,2816,10,0,0,10,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/d6-languages/ruby/README.md,2842,10,0,0,10,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/dashboard-live/README.md,1709,5,0,0,5,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/decision-hold/README.md,4209,20,1,0,19,tests/decisions.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/demo/README.md,2444,5,1,0,4,scripts/check.sh,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/doctor-over-mcp/README.md,1800,11,1,0,10,tests/live/claude_doctor.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/e1-anchored-note/README.md,2549,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/ember-terminal/README.md,4096,17,0,0,17,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/fast-gate/checkout-and-discovery.md,4244,14,0,0,14,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/fast-gate/refusals.md,5310,10,0,1,9,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/front-door/README.md,2669,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/git-trouble/README.md,2481,8,1,0,7,tests/live/claude_git_trouble.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/guided-codex/README.md,1544,6,0,0,6,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/heredoc-rewrite/README.md,5028,22,0,0,22,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/homebrew/README.md,5512,9,0,0,9,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/README.md,6504,23,0,0,23,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/contract.md,5167,9,2,1,6,generated,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/digest-simplification.md,2484,1,0,0,1,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/kani/README.md,2197,1,0,0,1,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/model/README.md,2963,4,1,0,3,tests/storage_faults.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/profile.md,3046,3,0,1,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/registration-experiment.md,10569,17,2,2,13,tests/daemon.rs; tests/messages/output.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/status-simplification.md,2299,3,1,0,2,generated,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/turn-schedules.md,2084,3,0,0,3,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/hot-path/upstream-lookup.md,5055,6,1,2,3,tests/main_moved.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/interface-change-django/README.md,4657,7,0,0,7,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/interface-change-preflight/README.md,11018,16,0,2,14,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/interface-change-prereg/README.md,32161,32,0,0,32,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-benchmark/README.md,9066,31,0,0,31,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-benchmark/results.md,26321,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-codex-langspan/README.md,6466,23,0,0,23,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-codex-langspan/results.md,3473,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-codex/README.md,3496,15,0,0,15,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-codex/results.md,3511,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-cost-per-change/PROTOCOL.md,4142,20,0,0,20,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-notice-on-read/README.md,2202,15,0,0,15,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-private-decision/README.md,6399,26,0,0,26,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-private-decision/results.md,13104,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-rework/README.md,6068,18,1,0,17,"holds the figures, and `langspan to",no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-rework/results.md,8610,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-shared-checkout-n10/README.md,5706,13,0,0,13,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-shared-checkout-n10/results.md,24700,3,0,0,3,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-shared-checkout/README.md,13573,32,1,0,31,holds only to,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-shared-checkout/context-split.md,1330,1,0,0,1,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-shared-checkout/results.md,45481,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-told-first-calls/README.md,5415,23,0,0,23,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-told-first-calls/results.md,5966,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-told-first/README.md,5532,23,0,0,23,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/k1-told-first/results.md,5773,2,0,0,2,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/land-skill/README.md,2195,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/legacy-gate-refusals/README.md,2688,7,2,0,5,clippy; ratchet,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/live-view-scenes/README.md,3438,15,0,0,15,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/m2-claude-code/README.md,7123,14,1,1,12,"holds each tool call, tool result and hook record, including the host's copy of each hook's exit code, stdout and stderr diagnostic. Paths are rewritten to",no link path from AGENTS.md or CLAUDE.md
+docs/evidence/m3-codex/README.md,5045,9,0,0,9,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/m4-briefing/README.md,2986,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/m6-stale-source/README.md,2347,12,0,0,12,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/mcp-token-cost/README.md,9121,22,0,0,22,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/message-delivery/README.md,1877,9,0,3,6,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/message-paths/README.md,1969,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/mixed-hosts/README.md,3060,5,0,0,5,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/models/concurrent-landing-and-promotion/README.md,5307,3,1,0,2,tests/promote_merge_back.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/models/conflicting-edits/README.md,4076,4,1,0,3,tests/interface_hold.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/models/lease-ownership/README.md,3346,6,1,0,5,tests/coordination.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/models/stale-agent-recovery/README.md,4057,5,1,1,3,tests/adoption.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/native-terminal/README.md,5491,22,0,0,22,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/notice-latency/README.md,4186,13,0,0,13,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/plan-work/README.md,2654,7,0,0,7,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/promotion-repair.md,1139,4,0,0,4,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/queue-drill-round2/qualification-reconciliation-2026-12-06.md,20313,10,0,0,10,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/queue-drill-round2/scratch-variation/README.md,10512,18,0,0,18,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/release-install/README.md,4306,9,0,0,9,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/revert-hold/README.md,4507,20,0,0,20,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/review-delta.md,3274,6,2,0,4,tests/hook_batch.rs; tests/spool.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/second-repository-briefing/README.md,1973,7,0,0,7,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/sender-source/README.md,1629,8,1,0,7,tests/sender.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/shared-review-fix/README.md,3808,17,0,0,17,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/since-briefing/README.md,1652,6,1,0,5,tests/live/claude_since.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/skill-general/README.md,2443,14,0,0,14,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/staggered-first-write/README.md,3701,16,0,0,16,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/swarm-claude-code/README.md,3683,9,0,0,9,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/swarm-control-pane/README.md,2419,6,0,0,6,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/swarm-detach/README.md,22335,44,2,2,40,content-check; tests/swarm_launch/watcher.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/swarm-host-agy/README.md,5499,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/swarm-host-codex-socket/README.md,3066,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/swarm-host-codex/README.md,9021,23,0,0,23,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/swarm-host-codex/verification.md,3843,10,2,0,8,ratchet; tests/swarm_launch.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/swarm-rebind/README.md,4491,5,2,0,3,ratchet; tests/swarms/rebind.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/task-line-repeats-880/README.md,1406,5,0,0,5,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/token-accounting/README.md,3733,20,1,1,18,tests/live/claude_usage.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/token-overhead-624/README.md,1789,4,0,0,4,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/tripwire-note/README.md,2031,10,1,0,9,tests/live/claude_tripwire.rs,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/turn-events/README.md,3943,14,0,0,14,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/two-machine/README.md,21144,48,0,0,48,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/typed-intents/README.md,3034,12,0,0,12,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/typed-refactor/README.md,3629,12,0,0,12,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/value-page/README.md,4760,11,0,0,11,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/wake-claude-code/README.md,3122,7,0,0,7,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/worked-examples/README.md,5119,19,0,0,19,,no link path from AGENTS.md or CLAUDE.md
+docs/evidence/worker-commit-authority/README.md,13619,39,0,0,39,,no link path from AGENTS.md or CLAUDE.md
+docs/factory/README.md,6213,8,0,1,7,,linked from docs/engineering/catalog.md
+docs/factory/idea-to-issue.md,5571,13,1,0,12,Generated,linked from docs/factory/README.md
+docs/factory/pilot/dashboard.md,4012,3,0,0,3,,linked from docs/factory/README.md
+docs/factory/pilot/factory.md,7612,8,0,0,8,,linked from docs/factory/README.md
+docs/factory/pilot/intake-evaluation.md,4512,5,0,1,4,,linked from docs/factory/pilot/factory.md
+docs/factory/pilot/onboarding.md,3849,3,0,0,3,,linked from docs/factory/scorecard.md
+docs/factory/release-to-market.md,11509,12,0,2,10,,linked from docs/engineering/sources.md
+docs/factory/scorecard.md,2334,2,0,0,2,,linked from docs/factory/README.md
+docs/factory/sources.md,9234,1,0,0,1,,linked from docs/engineering/sources.md
+docs/feature-map.md,40069,95,0,1,94,,linked from docs/engineering-standard.md
+docs/hosts/antigravity.md,4273,20,0,0,20,,linked from README.md
+docs/hosts/claude-code.md,4521,17,0,0,17,,linked from README.md
+docs/hosts/codex.md,4218,17,0,0,17,,linked from README.md
+docs/hosts/cursor.md,3885,12,1,0,11,tests/cursor_pilot_marker.rs,linked from README.md
+docs/hosts/hermes.md,3471,12,0,0,12,,linked from README.md
+docs/install.md,12730,28,2,0,26,"holds a launcher, an install step and the SHA-256 of each archive of its release; it has no dependencies. When npm installs it, the install step downloads your target's archive from the package version's release and checks it against the digest the package holds before it extracts anything. That archive is the only download, and nothing is sent. A failed download or a checksum that doesn't match installs nothing, and the install fails with a message that says what to do. The launcher then runs that binary with your arguments, standard input and output, and ends with its exit status or signal. The install step doesn't run `langspan setup` or change any agent's configuration. With `--ignore-scripts`, npm skips it; run `npm rebuild langspan` to; scripts/install.sh",linked from docs/IMPLEMENTATION_STATUS.md
+docs/invariants.md,27820,31,22,0,9,Generated; generated; tests/file_durability.rs; tests/store_invariants.rs,linked from docs/adr/0008-derived-source-index.md
+docs/lessons.md,5493,16,1,1,14,scripts/delivery_report/test_cohort.py,linked from docs/writing-style.md
+docs/mission.md,8711,25,1,2,22,AGENTS.md line 26 (awareness includes uncommitted and unpushed work),linked from AGENTS.md
+docs/plans/0063-slice-2-swarm-start.md,27227,85,0,5,80,,linked from docs/usage/start-a-swarm.md
+docs/plans/0063-slice-3-panes-and-end.md,27743,76,1,7,68,tests/command_vectors.rs,linked from docs/plans/0063-slice-4-more-harnesses.md
+docs/plans/0063-slice-4-more-harnesses.md,30775,61,1,1,59,scripts/capture-swarm-host.sh,linked from README.md
+docs/plans/0063-slice-5-run-limits.md,26624,73,3,2,68,generated; scripts/land-gate.sh; scripts/ratchets.py,linked from docs/plans/operating-state.md
+docs/plans/1152-first-additional-host.md,8998,21,1,0,20,ratchet,linked from docs/plans/0063-slice-4-more-harnesses.md
+docs/plans/1297-module-map.md,29226,17,2,0,15,scripts/ratchets.py; tests/architecture.rs,linked from docs/architecture.md
+docs/plans/dashboard-retirement.md,4344,4,0,0,4,,linked from docs/plans/1297-module-map.md
+docs/plans/delivery-pipeline.md,42199,42,4,8,30,generated; ratchet; scripts/land-gate.sh; scripts/test-integrity.py,linked from docs/adr/0065-delivery-pipeline.md
+docs/plans/fast-landing-gate.md,35199,131,1,5,125,ratchet,linked from docs/adr/0007-check-evidence-integration-and-landing.md
+docs/plans/hosted-qualification-window.md,11619,16,0,1,15,,no link path from AGENTS.md or CLAUDE.md
+docs/plans/merge-queue-qualification.md,6535,34,0,0,34,,linked from docs/usage/checks-and-landing.md
+docs/plans/operating-state.md,20963,54,2,0,52,generated; ratchet,linked from docs/development-process.md
+docs/plans/public-figures-audit.md,24475,15,1,2,12,holds concerned same-file edits. In linked LangSpan worktrees the five-agent private-signature result fell to 4/5. [Four-setup study](../evidence/k1-shared-checkout/README.md) | Preserve both the excluded comparison and the later miss. Retain mixed timing results and the exception where LangSpan used fewer to,linked from docs/adr/0036-coordination-policies.md
+docs/plans/rescue-log.md,16364,15,0,1,14,,linked from docs/plans/operating-state.md
+docs/plans/terminal-experience.md,38048,52,0,1,51,,no link path from AGENTS.md or CLAUDE.md
 docs/positioning.md,11001,29,0,1,28,,linked from AGENTS.md
-docs/writing-style.md,12838,91,5,21,65,scripts/content-check.py; tests/readme_and_agent_docs.rs::the_agent_file_stays_within_its_word_budget; tests/readme_and_agent_docs.rs::the_readme_reaches_setup_within_its_first_words; tests/readme_and_agent_docs.rs::the_readme_stays_within_its_word_budget,linked from AGENTS.md
+docs/protocol/README.md,48143,162,1,9,152,holds its new name to,linked from docs/architecture.md
+docs/protocol/embedding.md,11184,51,0,0,51,,linked from docs/security/threat-model.md
+docs/quickstart.md,6561,27,0,0,27,,linked from docs/feature-map.md
+docs/reference-overview.md,26253,72,1,0,71,"holds is refused, naming that session and function; LangSpan's own stale-source refusal fires and the retry after a re-read is admitted; a linked worktree with its own install is coordinated; the skill's `AGENTS.md` section is read; `langspan commit --mine` from Codex's shell commits only its hunks once Codex's sandbox may write `.git`. [Codex real-host evidence](evidence/codex-real-host/README.md). Codex reports no reads, so its first edit of a file is not compared. Codex ties hook trust to the exact path: a session resumed under another path to",linked from docs/writing-style.md
+docs/reference/cli.md,25009,19,0,1,18,,linked from docs/feature-map.md
+docs/reference/what-leaves-your-machine.md,5150,18,1,1,16,holds the URL's to,linked from README.md
+docs/roadmap.md,7974,7,0,0,7,,linked from docs/IMPLEMENTATION_STATUS.md
+docs/security/threat-model.md,356400,698,42,120,536,".claude/settings.json; enforces; generated; holds 256 and never blocks the state owner; output kept while running is 8 KiB. Each run takes two snapshots of the working tree, plus one per trigger while it runs. If the daemon stops, a running check's process group is not killed and runs to; holds CRLF, `cat-file blob OID` there, read no further than the file's LF-normalized length plus one byte and compared with at most 1 MiB of the file, opened without following a link; `rev-list -1 HEAD -- PATH` there, and `merge-base --is-ancestor OID HEAD` in the session's checkout. `PATH` is the notice's validated relative path, refused if empty, absolute, starting with `-` or holding a newline; each answer is bounded to; holds `actions: write` to start `rerun-failed.yml`. That workflow checks out nothing and runs no repository code: with `actions: write` alone, it takes a run id (refused unless all digits, and passed through the environment), refuses any run but a `check.yml` push run on `main`, waits at most 30 minutes for it to end and reruns its failed jobs only on the first attempt of a failed run, so one rerun at most. The flaky test and nightly reports check out nothing and run no repository code; so does `bench.yml`'s nightly report, its only writer, with `issues: write` alone. `main-red` checks out the pushed commit of `main` (or, for a manual dry run, which writes nothing, the branch it was started on) without keeping credentials and runs `scripts/ci-main-red.py`, which reads the run's jobs, logs and JUnit reports and the commits since the last green run as public data. Every child call has a timeout and is read as it runs, never past a cap: a log to its first 32 MiB, other output to 16 MiB (more fails the call), errors to; holds `id-token: write`, checked only against the lockfile's integrity hashes; such code could request an OIDC to; holds a control character. The guard's Git runs read-only with `--no-optional-locks` and bounded output. `commit --mine` builds the commit in a private index under the Git directory, runs the owner's commit hooks, and moves the branch with a compare-and-swap `git update-ref` from the `HEAD` it read, so a commit another session made meanwhile is never undone (it plans again on to; holds a current admission there or a landing holds or waits for its push turn, so it cannot end work in progress. A removal ends the workspace's sessions, notes, messages and automatic check in the derived state; removal is an owner grant, so a same-user process can do this to; holds a hook past its budget, or a failing coordinator is restarted from every hook | A hook spends at most half of its remaining budget, including the lock wait, then answers as before; `langspan mcp` waits at most 2 seconds. A start within the last 30 seconds is not repeated. The started process has standard input and output on `/dev/null`, so the host never waits on it. Every `launchctl` and `systemctl` call is bounded to 10 seconds. | A coordinator that crashes at start is tried again every 30 seconds by hooks, or every 5 seconds (systemd) or 10 (launchd) by the service, each adding to; holds a landing ID or a short reason with file paths; the reason told to; holds a secret, and an automatic check refuses such a command, so the digest cannot be used to test guesses at a secret redaction hid from the command line. `check run` passes its output on to; holds and admits nothing. Denial of service: the read is bounded, runs after the shell post-hook's own work, and is skipped with less than 100 ms of the budget left; one request per to; holds at most 8 landings per target (a ninth is told the line is full, exit 7), each asks every 0.5 s and writes one event about every 7.5 s while it waits, and one that stops asking for 15 s (killed, suspended) is dropped, so a dead waiter holds up the line for at most 15 s. A daemon restart empties every line. A same-user process can fill the line or stay at its head by asking; as with holding the turn, that blocks landing through LangSpan, never a plain `git push`. Each ask is a request with a receipt, so a long wait adds up to two small receipt rows a second to; holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to; holds for its whole life; if the lock is free no coordinator runs, the id may be reused, and no signal is sent (`tests/user_install.rs`, `uninstall_signals_no_process_when_no_coordinator_holds_the_lock`). The kernel delivers the signal only to; holds for the line of landings waiting for a turn: a waiting landing's ticket is its request ID, visible in `status`, `land-queue` and the dashboard, and any local client can cancel it (`land-cancel`, `langspan_land_cancel`) or join the line under any session name. A canceled landing pushes nothing; it is not a way to; holds names, signatures, line numbers and content digests, not file bodies. It is an owner-only file beside the event store. Nothing in it is published to; holds no path, identity or state from the machine: every copy is the same text. Only the named file is read. | A dry run prints the changed lines to; holds no path, identity or state from the machine: every copy is the same text. Reading `AGENTS.md` or `GEMINI.md` looks only for LangSpan's marker lines. | A dry run of a section install prints the owner's whole `AGENTS.md` or `GEMINI.md` with the section in it, to; holds one of the dashboard's request slots for up to; holds only `state.json`, so CI that reads its configuration from the pushed commit finds none; a host whose CI is configured elsewhere may run a pipeline for it. A hosting rule on branches (protection, required reviews, naming) applies to; holds only the read-only to; holds only the tag, the run URL and fixed text. | The to; holds or refuses nothing. The in-flight candidates reach the core only in a prepared command the daemon builds (`BriefPrepared`, absent from the wire), so a socket client cannot supply them; the core refuses more than 32. `inflight_delivered` names 1 to 3 keys of at most 64 ASCII bytes. A same-user process that writes the event log or the index can still shape what is to; holds prompt summaries, task lines, message and note text and publication payloads. Each row is an allowlist built in the dashboard server: seq, type, the first session ID, workspace ID and time, and file paths, at most 8 and each clipped to 240 characters. Every other field, including one a later event adds, is dropped. Version 2 (issue #491, reviewed with no new boundary) adds only typed facts, each read from one event type by `DashboardEvent::detail`: a refusal's peer session ID and kind, an operation's to; holds the host's account and project state, the dry run shows only LangSpan's entry. The MCP entry carries only the executable path and state directory. | A dry run prints the whole planned `settings.json`, `hooks.json` and `config.toml`, including any value the user keeps in them (for example an `env` block), to; scripts/ci-cache-prune.sh; scripts/ci-cache-size.sh; scripts/cla.py; scripts/homebrew-formula.sh; scripts/install-ci-tools.sh; scripts/release-fixtures.sh; tests/protocol.rs; tests/setup.rs; tests/user_install.rs; tests/wake.rs",linked from AGENTS.md
+docs/testing/test-budget.md,10673,21,0,0,21,,linked from docs/README.md
+docs/troubleshooting.md,9067,25,0,0,25,,linked from docs/feature-map.md
+docs/usage.md,21585,12,0,0,12,,linked from docs/writing-style.md
+docs/usage/automatic-peer-briefings.md,31938,90,0,4,86,,linked from docs/feature-map.md
+docs/usage/build-from-source.md,2445,8,2,0,6,scripts/check.sh,linked from docs/usage.md
+docs/usage/checks-and-landing.md,63545,196,0,10,186,,linked from docs/development-process.md
+docs/usage/collisions.md,4943,12,0,0,12,,linked from docs/feature-map.md
+docs/usage/commits-in-a-shared-checkout.md,31645,69,0,1,68,,linked from docs/feature-map.md
+docs/usage/configuration-and-limits.md,16277,41,0,2,39,,linked from docs/usage.md
+docs/usage/connect-a-native-agent.md,38624,94,0,2,92,,linked from docs/engineering/sources.md
+docs/usage/coordination-policies.md,9692,25,0,1,24,,linked from docs/feature-map.md
+docs/usage/delivery-report.md,4894,23,0,0,23,,linked from docs/usage/checks-and-landing.md
+docs/usage/desktop-notices.md,4625,6,0,0,6,,linked from docs/feature-map.md
+docs/usage/dispatch-agents.md,11982,53,0,0,53,,linked from docs/engineering/sources.md
+docs/usage/git-trouble.md,4651,15,0,0,15,,linked from docs/feature-map.md
+docs/usage/install-a-release.md,1806,8,0,0,8,,linked from docs/feature-map.md
+docs/usage/look-up-symbols-and-affected-files.md,49705,138,0,7,131,,linked from docs/feature-map.md
+docs/usage/mcp.md,15539,22,0,1,21,,linked from docs/feature-map.md
+docs/usage/move-switch-and-remove-a-workspace.md,7337,16,0,0,16,,linked from docs/feature-map.md
+docs/usage/person-touches-per-merged-change.md,4428,11,0,0,11,,linked from docs/development-process.md
+docs/usage/recap-notes-and-messages.md,28989,81,1,2,78,holds once a write by any session that adds an avoid line to,linked from docs/feature-map.md
+docs/usage/refusals-this-month.md,4869,10,0,0,10,,linked from docs/feature-map.md
+docs/usage/retries-and-recovery.md,14834,39,0,1,38,,linked from docs/development-process.md
+docs/usage/set-up-in-one-command.md,8731,23,0,0,23,,linked from docs/feature-map.md
+docs/usage/share-context-through-a-git-remote.md,10183,23,0,2,21,,linked from docs/feature-map.md
+docs/usage/source-versions.md,15342,45,0,2,43,,linked from docs/feature-map.md
+docs/usage/start-a-swarm.md,9633,52,0,2,50,,linked from docs/positioning.md
+docs/usage/start-the-coordinator.md,5492,32,0,0,32,,linked from docs/feature-map.md
+docs/usage/the-coordination-report.md,9464,25,0,0,25,,linked from benchmarks/coordination/README.md
+docs/usage/the-day-so-far.md,3667,6,0,0,6,,linked from docs/feature-map.md
+docs/usage/the-live-dashboard.md,34945,75,0,3,72,,linked from docs/development-process.md
+docs/usage/tokens-per-merged-change.md,5842,9,0,0,9,,linked from docs/feature-map.md
+docs/usage/tokens-per-session.md,4643,18,0,0,18,,linked from docs/feature-map.md
+docs/usage/try-the-coordination-loop-with-the-cli.md,7131,19,0,0,19,,linked from docs/feature-map.md
+docs/usage/value-first-delivery.md,7137,19,1,0,18,enforces,linked from docs/development-process.md
+docs/usage/wake-an-agent.md,4666,12,0,0,12,,linked from docs/feature-map.md
+docs/writing-style.md,12600,81,3,9,69,holds it to; scripts/content-check.py,linked from AGENTS.md

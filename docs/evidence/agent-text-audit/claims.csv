@@ -607,86 +607,81 @@ path,line,claim,class,enforcement,action,provenance
 .github/skills/agentic-workflows/SKILL.md,157,"- Add skills or agent plugins requested by the user (skills: / plugins: frontmatter, never on-the-fly installs",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
 .github/skills/agentic-workflows/SKILL.md,160,"When the task involves OTEL, OTLP, traces, observability backends, or telemetry-driven analysis, also read and",judgment,,keep,heuristic: validate before converting or deleting
 .github/skills/agentic-workflows/SKILL.md,162,"When creating, updating, diagnosing or upgrading a workflow that uses tools.work-queue, also load .github/aw/w",judgment,,keep,heuristic: validate before converting or deleting
-AGENTS.md,3,Hypothesis restated; mission owns it,judgment,,shorten,manual
-AGENTS.md,7,Work on trunk; commit --mine; land; promote targets main; ship --sync,judgment,,keep,manual
-AGENTS.md,11,Follow engineering practice/standard; each principle needs enforcement or a reason,restates,tests/readme_and_agent_docs.rs::every_rule_in_the_engineering_standard_names_a_check_that_exists,shorten,manual
-AGENTS.md,12,Write text to writing-style; public claims within positioning,judgment,"proposed+built: tests/writing_style.rs [enforce agent, pending] (word choices only)",keep,manual
-AGENTS.md,16,Roadmap issues are the spec and name the ADR,judgment,,shorten,manual
-AGENTS.md,18,Read issue and ADR; pick planned work or revisit condition,judgment,,keep,manual
-AGENTS.md,19,Propose decision changes as ADR change; update the issue,judgment,,keep,manual
-AGENTS.md,20,"Fixes #N; roadmap index is generated, not edited",restates,"scripts/gen-docs.py --roadmap (generated header: change an issue, not this list)",shorten,manual
-AGENTS.md,24,One coordination domain shares one daemon and state dir,judgment,,keep,manual
-AGENTS.md,25,"Admission is cooperative, not fencing",judgment,,keep,manual
-AGENTS.md,26,Input digests protect retry identity only,judgment,,keep,manual
-AGENTS.md,27,Git observations claim no author,judgment,,keep,manual
-AGENTS.md,28,Liveness never extends or releases a lease (kept: invariants-and-concurrency skill cites it),restates,tests/hook_liveness.rs::a_host_process_that_exits_drops_its_session_from_a_peers_briefing,keep,manual
-AGENTS.md,29,Worktrees are distinct admission domains,judgment,,keep,manual
-AGENTS.md,30,Awareness includes uncommitted/unpushed work,judgment,,keep,manual
-AGENTS.md,34,Retain native-host evidence,judgment,,keep,manual
-AGENTS.md,35,Receipt is not a change in approach,judgment,,keep,manual
-AGENTS.md,39,Priority order; agent agreement is not approval,judgment,,keep,manual
-AGENTS.md,41,Load catalog skill; ship loads review+test-integrity; practice names; baseline first; freeze criteria; owner decision,restates,tests/readme_and_agent_docs.rs::ambitious_practices_and_original_prompts_reach_agents_and_reviewers (names live in docs/engineering-standard.md),shorten,manual
-AGENTS.md,43,"Lauren's prompts only for scoped, authorized objectives",judgment,,shorten,manual
-AGENTS.md,45,Prompt: Make this 100x faster,restates,docs/engineering-standard.md (pinned by tests/readme_and_agent_docs.rs),delete,manual
-AGENTS.md,46,Prompt: Delete half the codebase,restates,docs/engineering-standard.md (pinned by tests/readme_and_agent_docs.rs),delete,manual
-AGENTS.md,47,Prompt: Every bug into a property test,restates,docs/engineering-standard.md (pinned by tests/readme_and_agent_docs.rs),delete,manual
-AGENTS.md,48,Prompt: Find all implicit invariants,restates,docs/engineering-standard.md (pinned by tests/readme_and_agent_docs.rs),delete,manual
-AGENTS.md,52,Where things are (link index),judgment,scripts/content-check.py (links resolve),shorten,manual
-AGENTS.md,56,State assumptions; ask when uncertain,judgment,,keep,manual
-AGENTS.md,58,Least code; no speculative options,judgment,,keep,manual
-AGENTS.md,60,Trace every changed line; extraction is moves,judgment,,keep,manual
-AGENTS.md,62,Define success; check per step,judgment,,keep,manual
-AGENTS.md,64,No session links in public text,enforceable,"scripts/content-check.py on test/agent-rules-as-checks: tree, landed commits, PR title+body (tests/content_check.rs::pull_request_text_may_credit_an_agent_but_not_link_its_session); NOT issue bodies, comments, review text",shorten,manual
-CLAUDE.md,7,"Settings deny force push, --no-verify, secret reads; never rephrase around a deny; ask owner (kept)",restates,.claude/settings.json permissions.deny,shorten,manual
-CLAUDE.md,8,Use subagents for broad research; read multi-agent-scaling first,judgment,,keep,manual
-CLAUDE.md,9,Skills reach Claude via .claude/skills links; invoke routed skill before planning (routing kept),restates,scripts/knowledge-check.py (Claude Code's link to each skill resolves),shorten,manual
+AGENTS.md,3,One-line product context; mission owns direction (link),judgment,,keep,manual
+AGENTS.md,7,Work on trunk; commit --mine; land; only promote and release PR target main; ship --sync,judgment,partial: .github/desired-settings.json main ruleset requires a pull request (checked by scripts/github-drift.py); trunk/commit --mine/land/sync not checked,keep,manual
+AGENTS.md,11,Follow engineering practice and standard (links),judgment,,keep,manual
+AGENTS.md,12,Write text to writing-style; public claims within positioning,judgment,"part: tests/writing_style.rs, scripts/content-check.py",keep,manual
+AGENTS.md,16,Roadmap issue is the spec; ADR changes in the same PR; Fixes #N,judgment,,keep (ablation-pending),manual
+AGENTS.md,20,One coordination domain shares one daemon and state dir,judgment,,keep,manual
+AGENTS.md,21,"Admission is cooperative, not fencing",judgment,,keep,manual
+AGENTS.md,22,Input digests protect retry identity only,judgment,,keep,manual
+AGENTS.md,23,Git observations claim no author,judgment,,keep,manual
+AGENTS.md,24,Liveness never extends or releases a lease (kept: invariants-and-concurrency skill cites AGENTS.md for it),restates,tests/hook_liveness.rs::a_host_process_that_exits_drops_its_session_from_a_peers_briefing,keep,manual
+AGENTS.md,25,Worktrees are distinct admission domains,judgment,,keep,manual
+AGENTS.md,26,Awareness includes uncommitted and unpushed work,judgment,,keep,manual
+AGENTS.md,30,Retain native-host evidence,judgment,,keep (ablation-pending),manual
+AGENTS.md,31,Receipt is not a change in approach,judgment,,keep (ablation-pending),manual
+AGENTS.md,35,Priority order; agent agreement is not approval (catalog.md repeats it),judgment,,keep,manual
+AGENTS.md,37,For ship requests load engineering-review and test-integrity,restates,"docs/engineering/catalog.md routing row ""All tests pass, ship it"" (skills checked by scripts/knowledge-check.py)",shorten,manual
+AGENTS.md,37,Load routed skill; baseline first; uneditable check; keep failures; freeze criteria; owner decides contracts; stretch prompts only when authorized,judgment,,keep (ablation-pending),manual
+AGENTS.md,41,Where things are (links),judgment,scripts/content-check.py (links resolve),keep (ablation-pending),manual
+AGENTS.md,45,State assumptions; ask when uncertain,judgment,,keep (ablation-pending),manual
+AGENTS.md,47,Least code; no speculative options,judgment,,keep (ablation-pending),manual
+AGENTS.md,49,Trace every changed line; extraction is moves,judgment,,keep (ablation-pending),manual
+AGENTS.md,51,Define success; check per step,judgment,,keep (ablation-pending),manual
+AGENTS.md,53,"No session links in issue bodies, comments, review text",judgment,"scripts/content-check.py covers tree, landed commits, PR title/body; issues, comments, reviews unchecked",keep,manual
+CLAUDE.md,3,@AGENTS.md import (tests/readme_and_agent_docs.rs requires it),judgment,,keep,manual
+CLAUDE.md,4,@docs/mission.md import: 8.7 KB each session; AGENTS.md links it and product skills link it,judgment,,delete,manual
+CLAUDE.md,7,"Settings deny force push, --no-verify, secret reads (list deleted; never-rephrase rule kept)",restates,.claude/settings.json; tests/claude_plugin.rs::the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads,shorten,manual
+CLAUDE.md,8,Use subagents for broad research; read multi-agent-scaling first,judgment,multi-agent-scaling skill description triggers on parallel work,keep (ablation-pending),manual
+CLAUDE.md,9,Invoke the routed skill with the Skill tool before planning,restates,AGENTS.md line 37 (load the routed skill),delete,manual
 docs/architecture.md,5,"the rules agents must follow stay there. For current verification, prefer",judgment,,keep,heuristic: validate before converting or deleting
 docs/architecture.md,40,"build's store until it meets a record it doesn't know, then refuses with one",judgment,,keep,heuristic: validate before converting or deleting
 docs/architecture.md,45,"The daemon answers only its owner's user, and every command is either",judgment,,keep,heuristic: validate before converting or deleting
 docs/architecture.md,47,"authority beyond the coordination state, which it carries out only while",judgment,,keep,heuristic: validate before converting or deleting
 docs/architecture.md,55,lower layers. Within one layer it may depend only on the namespaces listed,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,60,"). Move callers to each new home. Keep a forwarding path only for a named contract or a frozen caller, with it",restates,ratchet,shorten,heuristic: validate before converting or deleting
-docs/architecture.md,93,transcripts both use the bounded line reader in text.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,98,from client. Hook planners read and replace bounded settings files through,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,106,supplied by their callers. They and the journal use line comparisons and keys,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,109,ids derives the admission and record request IDs for a waited tool call.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,110,The store and hook read those IDs directly. The hook owns wait markers.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,116,and which edits belong in a session trail. Only ownership reads the,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,119,identify live writers in reach and record whether this hold was shown.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,120,Commit handling and host hooks stay outside the formatter's dependencies.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,122,"The shared hook calls ownership::worktree to locate edits, record writes,",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,123,"check commit and formatter holds, and find work left for adoption. Ownership",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,135,flat tokens for ownership and the graph index using only the standard library.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,137,argument counts for index notices and combined-check findings. It uses the,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,143,"hook to ownership and briefing; and cli to daemon. Only daemon may name store and graph, and only cli",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,144,may name hook and daemon. The binary starts mcp.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,146,same-layer permissions. A host adapter in hook depends only on,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,148,"The hook pipeline, between-step watcher and swarm preflight use hook_workspace",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,156,and MCP use the same reader and the JSON form owned by diagnostics.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,157,Setup and MCP tool selection read the hooked host list from hosts.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,165,depends only on the standard library and the region edit and hunk types.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,171,scripts/ at trunk revision 46bbe84b. Read each consumer citation at,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,172,that revision. The home column gives the target path. “Keep” means the,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,275,Keep the commands at the paths their callers use. Qualification freezes,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,278,"callers select, including helpers they load from the same directory.",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,279,"The table places private helpers with the check, CI job or release step",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,280,that uses them. Keep a documented command at its supported path. The,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,281,dashboard browser check waits on the dashboard retirement decision.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,283,"shard planner reads generated timing rows, and the coverage check compares",restates,generated,shorten,heuristic: validate before converting or deleting
-docs/architecture.md,351,the current state.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,353,- The M2 Claude Code adapter covers Edit and Write,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,361,briefings: session-start and prompt hooks register each session and place,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,368,for a write that replaces a whole file: a file on disk that the session,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,374,- ADR 0007 binds checks,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,375,to exact trees and lands only on current evidence.,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,376,"- ADR 0008 adds a derived, name-matching",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,382,"When M3 and M4 merged, the record of pending acceptance read:",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,386,independently of unit tests and CI. A real Codex run on 25 November 2026,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,389,"- Briefing delivery was observed on Claude Code only, with Codex delivery",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,391,- Claude completed-Read capture had native evidence; LangSpan's own,judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,394,"- Checks, landing and source-index use still needed native-agent evidence.",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,402,"permission behavior, post observations and bypass edits. Retain actual",judgment,,keep,heuristic: validate before converting or deleting
-docs/architecture.md,407,across machines without their owners relaying context. Shared facts must,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,62,"). Move callers to each new home. Keep a forwarding path only for a named contract or a frozen caller, with it",restates,ratchet,shorten,heuristic: validate before converting or deleting
+docs/architecture.md,98,transcripts both use the bounded line reader in text.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,103,from ipc::client. Hook planners read and replace bounded settings files through,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,111,supplied by their callers. They and the journal use line comparisons and keys,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,114,ids derives the admission and record request IDs for a waited tool call.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,115,The store and hook read those IDs directly. The hook owns wait markers.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,121,and which edits belong in a session trail. Only ownership reads the,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,124,identify live writers in reach and record whether this hold was shown.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,125,Commit handling and host hooks stay outside the formatter's dependencies.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,127,"The shared hook calls ownership::worktree to locate edits, record writes,",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,128,"check commit and formatter holds, and find work left for adoption. Ownership",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,140,flat tokens for ownership and the graph index using only the standard library.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,142,argument counts for index notices and combined-check findings. It uses the,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,148,"hook to ownership and briefing; and cli to daemon. Only daemon may name store and graph, and only cli",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,149,may name hook and daemon. The binary starts mcp.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,151,same-layer permissions. A host adapter in hook depends only on,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,153,"The hook pipeline, between-step watcher and swarm preflight use hook_workspace",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,161,and MCP use the same reader and the JSON form owned by diagnostics.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,162,Setup and MCP tool selection read the hooked host list from hosts.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,170,depends only on the standard library and the region edit and hunk types.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,176,scripts/ at trunk revision 46bbe84b. Read each consumer citation at,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,177,that revision. The home column gives the target path. “Keep” means the,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,280,Keep the commands at the paths their callers use. Qualification freezes,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,283,"callers select, including helpers they load from the same directory.",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,284,"The table places private helpers with the check, CI job or release step",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,285,that uses them. Keep a documented command at its supported path. The,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,286,dashboard browser check waits on the dashboard retirement decision.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,288,"shard planner reads generated timing rows, and the coverage check compares",restates,generated,shorten,heuristic: validate before converting or deleting
+docs/architecture.md,356,the current state.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,358,- The M2 Claude Code adapter covers Edit and Write,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,366,briefings: session-start and prompt hooks register each session and place,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,373,for a write that replaces a whole file: a file on disk that the session,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,379,- ADR 0007 binds checks,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,380,to exact trees and lands only on current evidence.,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,381,"- ADR 0008 adds a derived, name-matching",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,387,"When M3 and M4 merged, the record of pending acceptance read:",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,391,independently of unit tests and CI. A real Codex run on 25 November 2026,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,394,"- Briefing delivery was observed on Claude Code only, with Codex delivery",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,396,- Claude completed-Read capture had native evidence; LangSpan's own,judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,399,"- Checks, landing and source-index use still needed native-agent evidence.",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,407,"permission behavior, post observations and bypass edits. Retain actual",judgment,,keep,heuristic: validate before converting or deleting
+docs/architecture.md,412,across machines without their owners relaying context. Shared facts must,judgment,,keep,heuristic: validate before converting or deleting
 docs/development-process.md,13,- Type. Label a capability roadmap and a defect bug. The,judgment,,keep,heuristic: validate before converting or deleting
 docs/development-process.md,16,- Priority. Choose ready work by campaign tier,judgment,,keep,heuristic: validate before converting or deleting
 docs/development-process.md,17,"first, then by priority label (must, should, could, later). Where only a",judgment,,keep,heuristic: validate before converting or deleting
@@ -856,63 +851,64 @@ docs/development-process.md,553,module map). An allow row may name a,judgment,,k
 docs/development-process.md,557,after a move. Name its full path in allow and only rows.,judgment,,keep,heuristic: validate before converting or deleting
 docs/development-process.md,558,A module whose row says - can state its layer with a,judgment,,keep,heuristic: validate before converting or deleting
 docs/development-process.md,561,only.,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,564,justify the growth in the pull request and run,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,565,python3 -I -B scripts/ratchets.py --record FILE. A number that improves,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,566,"passes, and the check names the file; run",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,567,"python3 -I -B scripts/ratchets.py --tighten FILE for that file only, in",restates,scripts/ratchets.py,shorten,heuristic: validate before converting or deleting
-docs/development-process.md,568,"the pull request that moved the code. --tighten never raises a number,",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,569,and it deletes a baseline that has nothing left to record. The checker's,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,576,the check prints the new number; lower the row by hand in the same pull,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,582,parameter. Only a crate with a row is measured; today that is,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,589,"Fixtures, fuzz corpora, vendored code and docs/evidence/ don't count, and",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,594,"names the new lines, uncommitted ones first, and says how to put the",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,595,"comment's content into code. When a count falls, run",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,602,"files. Use support::git for a Git command in a test repository,",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,603,support::coordinator to start a coordinator and support::hook_call for,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,609,on the command is added in that file and not in every test that never sets it.,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,616,"check.yml, coverage, macOS, releases, fuzzing, Scorecard and the agentic",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,619,GitHub's runners they run side by side. Coverage stays there until a timing,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,620,test it runs passes on the machine: in tests/report.rs an admission waits,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,621,about 1.8 s while a report reads (issue #581).,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,623,The runner is used only for a trusted event: any event except,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,629,installs from one job to the next. Code from a fork could leave something,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,630,"behind that a later run on main executes, or read what other jobs left on",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,633,"checks that only this job names the runner, with that expression, and that",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,634,coverage and the check.yml shards don't.,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,636,"Because the machine keeps its state, the job doesn't assume a fresh one.",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,640,run into ~/.cache/langspan-ci-tools. actions/checkout removes untracked,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,642,check.yml's Linux entry with the same key as on GitHub's runners and save,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,643,"no cache, so a trusted pull request's run on the machine can't write an",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,654,"still matches it, run:",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,662,"values need an admin's gh login to read. To change a setting, change it",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,671,"release. While its checks run, hold other merges so they don't restart the",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,673,checks run like any other pull request's.,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,678,"the commit that raises the version, and the tag, hold them. The tests ask",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,686,"result to the release branch as the release app, so its checks run again.",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,691,stores' state snapshots with LANGSPAN_UPDATE_GOLDEN=1 on,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,697,capability list when the release's requests name the same capabilities.,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,698,"When they name others, it writes a new NAMED_X_Y list (NAMED_X_Y_Z for",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,701,"and any new NAMED_ list (add why it changed, with the issue).",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,702,"If the job fails, run the script by hand on the release branch and push the",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,703,"result to it. When only the row is missing, the script has written",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,704,everything else: add the row with the protocol version and the capabilities,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,705,the release's requests name.,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,708,"bash scripts/release-fixtures.sh --check VERSION at the tag, which fails",restates,scripts/release-fixtures.sh,shorten,heuristic: validate before converting or deleting
-docs/development-process.md,722,"row, and for a list without a row. Neither reads the tags, so a run gives the",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,739,links the run. The install script's latest URL then serves the previous,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,744,"2. Put a first line in the release notes saying it is withdrawn, why, and",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,745,"which version to use. If it changed the store's schema marker, say that",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,746,"the earlier version can't read a store this one wrote, and fix forward.",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,747,3. Keep the release and its tag: pinned installs and the golden stores,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,749,4. Land the fix with a fix: pull request and merge the next release pull,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,750,request as usual. Close the issue with a link to the fixed release.,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,752,"If the failure was the runner or the network, re-run the failed jobs; once",judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,758,Review every metric in each status report. The metrics come in three,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,766,- Change failure rate: the share of merges after which the check on,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,768,- Time to restore: the time from main failing its check to main,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,784,scripts/evidence-report.py.,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,792,- Flaky tests: the number of tests that failed only sometimes in the,judgment,,keep,heuristic: validate before converting or deleting
-docs/development-process.md,794,"- Open review follow-ups: the number of open ""Review follow-ups from #N""",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,563,"module map's table must place it: as a namespace of the same layer, or",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,569,justify the growth in the pull request and run,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,570,python3 -I -B scripts/ratchets.py --record FILE. A number that improves,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,571,"passes, and the check names the file; run",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,572,"python3 -I -B scripts/ratchets.py --tighten FILE for that file only, in",restates,scripts/ratchets.py,shorten,heuristic: validate before converting or deleting
+docs/development-process.md,573,"the pull request that moved the code. --tighten never raises a number,",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,574,and it deletes a baseline that has nothing left to record. The checker's,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,581,the check prints the new number; lower the row by hand in the same pull,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,587,parameter. Only a crate with a row is measured; today that is,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,594,"Fixtures, fuzz corpora, vendored code and docs/evidence/ don't count, and",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,599,"names the new lines, uncommitted ones first, and says how to put the",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,600,"comment's content into code. When a count falls, run",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,607,"files. Use support::git for a Git command in a test repository,",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,608,support::coordinator to start a coordinator and support::hook_call for,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,614,on the command is added in that file and not in every test that never sets it.,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,621,"check.yml, coverage, macOS, releases, fuzzing, Scorecard and the agentic",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,624,GitHub's runners they run side by side. Coverage stays there until a timing,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,625,test it runs passes on the machine: in tests/report.rs an admission waits,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,626,about 1.8 s while a report reads (issue #581).,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,628,The runner is used only for a trusted event: any event except,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,634,installs from one job to the next. Code from a fork could leave something,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,635,"behind that a later run on main executes, or read what other jobs left on",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,638,"checks that only this job names the runner, with that expression, and that",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,639,coverage and the check.yml shards don't.,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,641,"Because the machine keeps its state, the job doesn't assume a fresh one.",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,645,run into ~/.cache/langspan-ci-tools. actions/checkout removes untracked,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,647,check.yml's Linux entry with the same key as on GitHub's runners and save,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,648,"no cache, so a trusted pull request's run on the machine can't write an",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,659,"still matches it, run:",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,667,"values need an admin's gh login to read. To change a setting, change it",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,676,"release. While its checks run, hold other merges so they don't restart the",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,678,checks run like any other pull request's.,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,683,"the commit that raises the version, and the tag, hold them. The tests ask",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,691,"result to the release branch as the release app, so its checks run again.",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,696,stores' state snapshots with LANGSPAN_UPDATE_GOLDEN=1 on,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,702,capability list when the release's requests name the same capabilities.,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,703,"When they name others, it writes a new NAMED_X_Y list (NAMED_X_Y_Z for",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,706,"and any new NAMED_ list (add why it changed, with the issue).",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,707,"If the job fails, run the script by hand on the release branch and push the",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,708,"result to it. When only the row is missing, the script has written",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,709,everything else: add the row with the protocol version and the capabilities,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,710,the release's requests name.,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,713,"bash scripts/release-fixtures.sh --check VERSION at the tag, which fails",restates,scripts/release-fixtures.sh,shorten,heuristic: validate before converting or deleting
+docs/development-process.md,727,"row, and for a list without a row. Neither reads the tags, so a run gives the",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,744,links the run. The install script's latest URL then serves the previous,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,749,"2. Put a first line in the release notes saying it is withdrawn, why, and",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,750,"which version to use. If it changed the store's schema marker, say that",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,751,"the earlier version can't read a store this one wrote, and fix forward.",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,752,3. Keep the release and its tag: pinned installs and the golden stores,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,754,4. Land the fix with a fix: pull request and merge the next release pull,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,755,request as usual. Close the issue with a link to the fixed release.,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,757,"If the failure was the runner or the network, re-run the failed jobs; once",judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,763,Review every metric in each status report. The metrics come in three,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,771,- Change failure rate: the share of merges after which the check on,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,773,- Time to restore: the time from main failing its check to main,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,789,scripts/evidence-report.py.,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,797,- Flaky tests: the number of tests that failed only sometimes in the,judgment,,keep,heuristic: validate before converting or deleting
+docs/development-process.md,799,"- Open review follow-ups: the number of open ""Review follow-ups from #N""",judgment,,keep,heuristic: validate before converting or deleting
 docs/engineering-standard.md,3,"The design principles LangSpan's code follows, and the check that enforces",restates,enforces,shorten,heuristic: validate before converting or deleting
 docs/engineering-standard.md,9,"Every principle requires an enforcement mechanism, an acceptance test, or an explanation of the judgment a per",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
 docs/engineering-standard.md,12,"2. Systems correctness covers safety, liveness, consistency and invariants. State the forbidden outcome, condi",judgment,,keep,heuristic: validate before converting or deleting
@@ -1254,26 +1250,31 @@ docs/engineering/sources.md,290,"| mattpocock/skills | MIT; notice below | Adapt
 docs/engineering/sources.md,338,| SQLite WAL and query plans | SQLite project documentation. The project dedicates SQLite source to the public,judgment,,keep,heuristic: validate before converting or deleting
 docs/engineering/sources.md,342,"These supporting materials were read as documentation. The workspace examples link the locked Tokio, rusqlite,",judgment,,keep,heuristic: validate before converting or deleting
 docs/engineering/sources.md,345,"The factory source decisions record reviewed revisions, rights, execution permissions and adoption decisions. ",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,20,agent sees only part of the work. One changes an interface while another builds,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,24,"Developers then have to relay updates, reconcile the results or separate",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,27,"costly. How often it happens, and how much LangSpan helps, must be measured.",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,29,Knowing who is touching a file is a start. The receiving participant also needs,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,37,documentation or unrelated work to avoid interference. One person's harness,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,42,The owner also described solo swarms in separate worktrees that defer conflicts,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,55,general agent orchestrator. Developers keep their tools and agent sessions;,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,58,Participants should be able to choose broad areas from a shared epic or issue,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,60,edits overlap. Awareness must include uncommitted and unpushed work; waiting for,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,81,and AI investment into releasable changes that customers can use sooner.,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,84,"does not deploy software or replace production release systems, and neither",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,90,"Use this form for planning, research and acceptance criteria. Public advertising",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,109,"Keep three questions separate: did the information arrive, did it affect an",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,111,transport or a quoted briefing answers only the first.,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,116,"| A useful response | An observable read, changed edit, new check or choice of other work that responds to the",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,123,"Compare repeated runs with and without LangSpan using the same tasks, starting",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,124,"code, agent versions and permission settings. Keep failures and incomplete runs",judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,125,with the successful ones. Report individual results and sample size; do not,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,130,Compare repair and relay separately; a gain in one must not conceal an increase,judgment,,keep,heuristic: validate before converting or deleting
-docs/mission.md,151,not establish a reduction in repair or manual relay. Use the measures above to,judgment,,keep,heuristic: validate before converting or deleting
+docs/mission.md,3,Mission is canonical; implementation status records what is built,judgment,,keep,manual
+docs/mission.md,9,Mission statement; people decide and review,judgment,,keep (ablation-pending),manual
+docs/mission.md,12,Deliver related work to the next decision-maker; people own priorities and review,judgment,,keep (ablation-pending),manual
+docs/mission.md,19,"Problem: partial views, clean merges that break, duplicate work",judgment,,keep (ablation-pending),manual
+docs/mission.md,24,Relay cost; premise must be measured,judgment,,keep (ablation-pending),manual
+docs/mission.md,29,"Receiver needs meaning, freshness and where to inspect",judgment,,keep (ablation-pending),manual
+docs/mission.md,35,Founder context (hackathon swarm),judgment,,keep (ablation-pending),manual
+docs/mission.md,42,Founder context is not testimony or evidence,judgment,docs/positioning.md owns claim limits,keep (ablation-pending),manual
+docs/mission.md,49,Product hypothesis,judgment,,keep (ablation-pending),manual
+docs/mission.md,53,No hosted service or orchestrator mandated,judgment,,keep (ablation-pending),manual
+docs/mission.md,58,Choose areas from epics; awareness of uncommitted work,restates,AGENTS.md line 26 (awareness includes uncommitted and unpushed work),keep (ablation-pending),manual
+docs/mission.md,63,Metadata without copying source; no architecture selected,judgment,,keep (ablation-pending),manual
+docs/mission.md,66,Jira/GitHub issue integration not claimed as built,enforceable,proposed: tests/public_claims.rs (public Markdown claims no Jira integration),convert,manual
+docs/mission.md,70,"Timely means before the decision, not fast delivery",judgment,,keep (ablation-pending),manual
+docs/mission.md,77,Elevator pitch,judgment,docs/positioning.md owns the public message,keep (ablation-pending),manual
+docs/mission.md,83,"Pitch is a hypothesis; no deploy, ROI unproven",judgment,docs/positioning.md owns claim limits,keep (ablation-pending),manual
+docs/mission.md,90,Planning form for internal use; not in public advertising,enforceable,proposed: tests/public_claims.rs (planning form stays out of public Markdown),convert,manual
+docs/mission.md,95,Planning form rows,judgment,,keep (ablation-pending),manual
+docs/mission.md,102,Business test and what to measure,judgment,product-value-research skill carries the measures,keep (ablation-pending),manual
+docs/mission.md,109,"Keep arrival, response and outcome separate",judgment,AGENTS.md line 31 (receipt is not a response),keep (ablation-pending),manual
+docs/mission.md,115,Measures and evidence to retain (table),judgment,product-value-research skill,keep (ablation-pending),manual
+docs/mission.md,123,Comparable runs; keep failures; report sample size,judgment,product-value-research skill,keep (ablation-pending),manual
+docs/mission.md,128,Success criteria; repair and relay compared separately,judgment,,keep (ablation-pending),manual
+docs/mission.md,138,Two-developer example,judgment,,keep (ablation-pending),manual
+docs/mission.md,149,"Example is a scenario, not a measured claim",judgment,,keep (ablation-pending),manual
 docs/positioning.md,4,"Use it for the website, GitHub About descriptions, READMEs, organization profile,",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
 docs/positioning.md,12,- Customer-facing hero: Your agents write code faster. Get working software to customers sooner.,judgment,,keep,heuristic: validate before converting or deleting
 docs/positioning.md,16,"- Developer explanation: Keep your existing coding agents, Git and CI. LangSpan links their work as they edit,",judgment,,keep,heuristic: validate before converting or deleting
@@ -1311,86 +1312,76 @@ docs/writing-style.md,21,"1. Use active voice. Name who acts: ""The hook denies 
 docs/writing-style.md,22,"edit is denied"". Use the passive only when the actor is unknown or doesn't",judgment,,keep,heuristic: validate before converting or deleting
 docs/writing-style.md,24,"2. Use present tense. ""The daemon records the event"", not ""will record"".",judgment,,keep,heuristic: validate before converting or deleting
 docs/writing-style.md,25,"Keep ""will"" for something that happens later, and drop ""would"".",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,26,"3. Address the reader as ""you"". Use ""we"" only for the LangSpan project,",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,27,"Never ""let's""",enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",shorten,manual
-docs/writing-style.md,28,"4. Write steps in the imperative. Start each step with a verb: ""Run the",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,29,"check"", not ""You should run the check"".",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,30,"5. Put the condition or goal before the instruction. ""To skip the release",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,31,"half, set LANGSPAN_CHECK_RELEASE=false."" ""If the socket is missing, start",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,33,"6. Keep one idea per sentence, and keep sentences short. Split sentences",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,34,"that join separate ideas with ""and"", ""which"" or a semicolon.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,37,"Cut filler: simply, basically, in order to, please note",enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",shorten,manual
-docs/writing-style.md,39,Don't overclaim: seamless (others judged),enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",shorten,manual
-docs/writing-style.md,40,with the fact. Describe only behavior that exists and has been checked;,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,41,don't announce planned features as if they ship.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,42,Sentence case headings,enforceable,proposed: heading case lint (not built; proper nouns make it noisy),keep,manual
-docs/writing-style.md,44,11. Write specific link text. The text says where the link goes and reads,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,45,Specific link text,enforceable,proposed: lint for click here/this page (click here built),keep,manual
-docs/writing-style.md,46,"12. Use code font for code. Commands, flags, filenames, paths, environment",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
-docs/writing-style.md,49,13. Use numbered lists for sequences and bullets for sets. Introduce each,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,50,"list with a sentence, keep items parallel, and don't list a single item.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,51,14. Define a term once and keep it. The domain words in,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,53,"workspace, worktree, coordinator) mean one thing each. Don't swap in a",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,55,"15. Prefer plain words. Use, not utilize; start, not commence; after, not",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
-docs/writing-style.md,58,"Write for readers whose first language may not be English: no idioms, jokes,",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,59,"exclamation marks or culture-specific references. Replace an unclear ""it"" or",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
-docs/writing-style.md,60,"""this"" with the noun. Write dates as 25 November 2026 or 2026-11-25.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,62,American English,enforceable,"tests/writing_style.rs [enforce agent, pending] (colour, behaviour)",shorten,manual
-docs/writing-style.md,64,"keys, command output and quoted text keep their exact form, even when they use",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,72,"- Lead with what the reader can do, then how. Keep the detailed evidence and",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,74,the lessons record for public copy.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,75,"- State limits exactly: what was observed, on which host and version, and what",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,84,"comments, doc comments included, outside a short allowlist. Put the",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,85,"information in a name, a type, a test or a check's diagnostic instead.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,87,"- Write an allowed comment, such as // SAFETY: or a tool directive's",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,89,the check doesn't apply.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,90,- Start a doc comment on a published crate's public API with what the item,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,98,"- Name what failed and the value involved, then the cause: ""cannot create a",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,100,- Add the next step when one exists. The core's lease_expired error is the,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,103,"- Keep a stable code next to the words, not instead of them, so scripts can",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,104,match the code and people can read the words.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,105,"- Don't write ""an error occurred"", don't blame the reader, and don't suggest a",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,107,Status lines without successfully/exclamation,enforceable,"proposed: lint CLI string literals for ""successfully"" and ""!""",keep,manual
-docs/writing-style.md,108,"""successfully"" and exclamation marks. Use the same word for a state on every",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
-docs/writing-style.md,114,Conventional Commits title under 72 chars,enforceable,"proposed: commit-msg subject lint (Conventional Commits, 72 chars)",keep,manual
-docs/writing-style.md,118,"run and their results, with a failing test quoted as printed.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,119,"- Separate what you verified from what you assumed or skipped, and say why.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,125,"README cards, stills, loops and films follow the website's",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,129,"- Write briefs in numbers, not adjectives: an easing curve, a duration in",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,131,- Judge every visual at phone width (390 pixels) as well as desktop.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,132,"- Measure motion, not only stills: check for unplanned freezes and watch",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,134,"- Render a loop from frame 0 to frame N-1, never frame N, so the seam",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,136,"- Label a simulation as simulated, and keep authored illustrations distinct",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,138,"- Never show an outcome that wasn't measured. Link the evidence, as for any",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,144,"then any action they must take. Release notes come from commit titles, so a",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,150,content checker runs over the tree and over,restates,scripts/content-check.py,shorten,heuristic: validate before converting or deleting
-docs/writing-style.md,154,"don't resolve. Text that fails it is rewritten, not exempted. To check a draft",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,155,"before you post it, run the checker with --text-env, as its usage line shows.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,158,label it and cap its length (engineering practice).,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,165,"1. Open with one sentence on who LangSpan is for and the problem it solves,",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,167,2. Show real LangSpan output near the top. Label an authored illustration as,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,169,Quickstart within first 200 words,restates,tests/readme_and_agent_docs.rs::the_readme_reaches_setup_within_its_first_words,shorten,manual
-docs/writing-style.md,171,README 800-1500 words (upper bound tested),restates,tests/readme_and_agent_docs.rs::the_readme_stays_within_its_word_budget,shorten,manual
-docs/writing-style.md,172,"5. State each real constraint once, plainly, in one place.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,173,"6. Keep status tables, evidence, research, edge cases and long caveats in",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,175,7. Link to the full docs for everything else.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,176,8. Present only measured outcomes as measured.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,183,Agents read three tiers of text. Put each fact in the cheapest tier that works.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,186,imports it) loads on every turn. It holds only what an agent can't infer,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,188,AGENTS.md word budget,restates,tests/readme_and_agent_docs.rs::the_agent_file_stays_within_its_word_budget,keep,manual
-docs/writing-style.md,191,"whether an agent loads it, so name the task and the moment it applies.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,192,Keep the body to the steps for that task.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,197,"When you move text out of the root file, move it intact and leave a link.",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,206,should not do this.,judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,207,"- After: If agents must not run these tools, deny them in your host's",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,224,"3. Is it in present tense, with ""will"" only for later events?",judgment,,keep,heuristic: validate before converting or deleting
-docs/writing-style.md,228,Before you send: filler gone,enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",delete,manual
-docs/writing-style.md,230,"9. Are headings in sentence case, and is every link's text specific?",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
-docs/writing-style.md,241,allowlist/denylist,enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",delete,manual
-docs/writing-style.md,242,primary/replica,enforceable,"tests/writing_style.rs [enforce agent, pending] (slave; master stays judged)",shorten,manual
-docs/writing-style.md,244,e.g./i.e.,enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",delete,manual
-docs/writing-style.md,245,including / etc.,enforceable,"tests/writing_style.rs [enforce agent, pending] (etc.)",shorten,manual
-docs/writing-style.md,248,utilize; leverage,enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",delete,manual
-docs/writing-style.md,249,dummy,enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",delete,manual
-docs/writing-style.md,250,sanity check,enforceable,"tests/writing_style.rs [enforce agent, pending]::markdown_uses_the_word_choices_of_the_writing_style",delete,manual
-docs/writing-style.md,253,| can; might; must | may; should (when the meaning is ambiguous) |,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,26,"3. Address the reader as ""you"". Use ""we"" only for the LangSpan project.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,27,"4. Write steps in the imperative. Start each step with a verb: ""Run the",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,28,"check"", not ""You should run the check"".",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,29,"5. Put the condition or goal before the instruction. ""To skip the release",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,30,"half, set LANGSPAN_CHECK_RELEASE=false."" ""If the socket is missing, start",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,32,"6. Keep one idea per sentence, and keep sentences short. Split sentences",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,33,"that join separate ideas with ""and"", ""which"" or a semicolon.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,36,"8. Cut filler, hedging and intensifiers, such as ""just"", ""very"" and ""at",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,38,"9. Don't overclaim. Replace ""powerful"", ""easy"" and ""robust"" with the fact. Describe only behavior that exists ",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,39,don't announce planned features as if they ship.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,40,"10. Use sentence case for headings. ""Catch overlapping edits"", not ""Catch",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,42,11. Write specific link text. The text says where the link goes and reads,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,43,"well alone. Never ""click here"", ""this page"" or a bare URL.",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,44,"12. Use code font for code. Commands, flags, filenames, paths, environment",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,47,13. Use numbered lists for sequences and bullets for sets. Introduce each,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,48,"list with a sentence, keep items parallel, and don't list a single item.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,49,14. Define a term once and keep it. The domain words in,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,51,"workspace, worktree, coordinator) mean one thing each. Don't swap in a",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,53,"15. Prefer plain words. Use, not utilize; start, not commence; after, not",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,56,"Write for readers whose first language may not be English: no idioms, jokes,",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,57,"exclamation marks or culture-specific references. Replace an unclear ""it"" or",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,58,"""this"" with the noun. Write dates as 25 November 2026 or 2026-11-25.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,60,"Spelling. Use American English for all new and changed text. Identifiers, file names, paths, config",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,61,"keys, command output and quoted text keep their exact form, even when they use",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,69,"- Lead with what the reader can do, then how. Keep the detailed evidence and",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,71,the lessons record for public copy.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,72,"- State limits exactly: what was observed, on which host and version, and what",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,81,"comments, doc comments included, outside a short allowlist. Put the",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,82,"information in a name, a type, a test or a check's diagnostic instead.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,84,"- Write an allowed comment, such as // SAFETY: or a tool directive's",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,86,the check doesn't apply.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,87,- Start a doc comment on a published crate's public API with what the item,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,95,"- Name what failed and the value involved, then the cause: ""cannot create a",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,97,- Add the next step when one exists. The core's lease_expired error is the,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,100,"- Keep a stable code next to the words, not instead of them, so scripts can",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,101,match the code and people can read the words.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,102,"- Don't write ""an error occurred"", don't blame the reader, and don't suggest a",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,104,"- Status lines are short and factual: a state, a count, a time. Leave out",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,105,"""successfully"" and exclamation marks. Use the same word for a state on every",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,115,"run and their results, with a failing test quoted as printed.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,116,"- Separate what you verified from what you assumed or skipped, and say why.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,122,"README cards, stills, loops and films follow the website's",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,126,"- Write briefs in numbers, not adjectives: an easing curve, a duration in",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,128,- Judge every visual at phone width (390 pixels) as well as desktop.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,129,"- Measure motion, not only stills: check for unplanned freezes and watch",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,131,"- Render a loop from frame 0 to frame N-1, never frame N, so the seam",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,133,"- Label a simulation as simulated, and keep authored illustrations distinct",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,135,"- Never show an outcome that wasn't measured. Link the evidence, as for any",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,141,"then any action they must take. Release notes come from commit titles, so a",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,147,content checker runs over the tree and over,restates,scripts/content-check.py,shorten,heuristic: validate before converting or deleting
+docs/writing-style.md,151,"don't resolve. Text that fails it is rewritten, not exempted. To check a draft",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,152,"before you post it, run the checker with --text-env, as its usage line shows.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,155,label it and cap its length (engineering practice).,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,162,"1. Open with one sentence on who LangSpan is for and the problem it solves,",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,164,2. Show real LangSpan output near the top. Label an authored illustration as,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,166,"3. Reach the quickstart early: install, langspan, then one example that",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,168,4. Keep the README above about 800 words.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,169,"5. State each real constraint once, plainly, in one place.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,170,"6. Keep status tables, evidence, research, edge cases and long caveats in",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,172,7. Link to the full docs for everything else.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,173,8. Present only measured outcomes as measured.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,180,Agents read three tiers of text. Put each fact in the cheapest tier that works.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,183,imports it) loads on every turn. It holds only what an agent can't infer,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,185,Don't describe code the agent can read. The same test holds it to a word,restates,holds it to,shorten,heuristic: validate before converting or deleting
+docs/writing-style.md,188,"whether an agent loads it, so name the task and the moment it applies.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,189,Keep the body to the steps for that task.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,194,"When you move text out of the root file, move it intact and leave a link.",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,203,should not do this.,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,204,"- After: If agents must not run these tools, deny them in your host's",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,221,"3. Is it in present tense, with ""will"" only for later events?",judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,226,"8. Are headings in sentence case, and is every link's text specific?",enforceable,proposed: lint (not built),keep,heuristic: validate before converting or deleting
+docs/writing-style.md,234,the replacement. Its allowance for each word only goes down. The rest are,judgment,,keep,heuristic: validate before converting or deleting
+docs/writing-style.md,248,| can; might; must | may; should (when the meaning is ambiguous) |,judgment,,keep,heuristic: validate before converting or deleting
