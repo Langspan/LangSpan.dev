@@ -13,7 +13,7 @@ AGENTS.md	26	judgment		keep	Awareness includes uncommitted and unpushed work
 AGENTS.md	30	judgment		keep (ablation-pending)	Retain native-host evidence
 AGENTS.md	31	judgment		keep (ablation-pending)	Receipt is not a change in approach
 AGENTS.md	35	judgment		keep	Priority order; agent agreement is not approval (catalog.md repeats it)
-AGENTS.md	37	restates	docs/engineering/catalog.md routing row "All tests pass, ship it" (skills checked by scripts/knowledge-check.py)	shorten	For ship requests load engineering-review and test-integrity
+AGENTS.md	37	restates	docs/engineering/catalog.md routing row "All tests pass, ship it" (skills checked by scripts/knowledge-check.py)	shorten (done 0976ded3)	For ship requests load engineering-review and test-integrity
 AGENTS.md	37	judgment		keep (ablation-pending)	Load routed skill; baseline first; uneditable check; keep failures; freeze criteria; owner decides contracts; stretch prompts only when authorized
 AGENTS.md	41	judgment	scripts/content-check.py (links resolve)	keep (ablation-pending)	Where things are (links)
 AGENTS.md	45	judgment		keep (ablation-pending)	State assumptions; ask when uncertain
@@ -22,10 +22,10 @@ AGENTS.md	49	judgment		keep (ablation-pending)	Trace every changed line; extract
 AGENTS.md	51	judgment		keep (ablation-pending)	Define success; check per step
 AGENTS.md	53	judgment	scripts/content-check.py covers tree, landed commits, PR title/body; issues, comments, reviews unchecked	keep	No session links in issue bodies, comments, review text
 CLAUDE.md	3	judgment		keep	@AGENTS.md import (tests/readme_and_agent_docs.rs requires it)
-CLAUDE.md	4	judgment		delete	@docs/mission.md import: 8.7 KB each session; AGENTS.md links it and product skills link it
-CLAUDE.md	7	restates	.claude/settings.json; tests/claude_plugin.rs::the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads	shorten	Settings deny force push, --no-verify, secret reads (list deleted; never-rephrase rule kept)
+CLAUDE.md	4	judgment		delete (done 0976ded3)	@docs/mission.md import: 8.7 KB each session; AGENTS.md links it and product skills link it
+CLAUDE.md	7	restates	.claude/settings.json; tests/claude_plugin.rs::the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads	shorten (done 0976ded3)	Settings deny force push, --no-verify, secret reads (list deleted; never-rephrase rule kept)
 CLAUDE.md	8	judgment	multi-agent-scaling skill description triggers on parallel work	keep (ablation-pending)	Use subagents for broad research; read multi-agent-scaling first
-CLAUDE.md	9	restates	AGENTS.md line 37 (load the routed skill)	delete	Invoke the routed skill with the Skill tool before planning
+CLAUDE.md	9	restates	AGENTS.md line 37 (load the routed skill)	delete (done 0976ded3)	Invoke the routed skill with the Skill tool before planning
 docs/mission.md	3	judgment		keep	Mission is canonical; implementation status records what is built
 docs/mission.md	9	judgment		keep (ablation-pending)	Mission statement; people decide and review
 docs/mission.md	12	judgment		keep (ablation-pending)	Deliver related work to the next decision-maker; people own priorities and review
@@ -38,11 +38,11 @@ docs/mission.md	49	judgment		keep (ablation-pending)	Product hypothesis
 docs/mission.md	53	judgment		keep (ablation-pending)	No hosted service or orchestrator mandated
 docs/mission.md	58	restates	AGENTS.md line 26 (awareness includes uncommitted and unpushed work)	keep (ablation-pending)	Choose areas from epics; awareness of uncommitted work
 docs/mission.md	63	judgment		keep (ablation-pending)	Metadata without copying source; no architecture selected
-docs/mission.md	66	enforceable	proposed: tests/public_claims.rs (public Markdown claims no Jira integration)	convert	Jira/GitHub issue integration not claimed as built
+docs/mission.md	66	enforceable	tests/public_claims.rs::public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out	delete (done bbf6b2c7)	Jira/GitHub issue integration not claimed as built
 docs/mission.md	70	judgment		keep (ablation-pending)	Timely means before the decision, not fast delivery
 docs/mission.md	77	judgment	docs/positioning.md owns the public message	keep (ablation-pending)	Elevator pitch
 docs/mission.md	83	judgment	docs/positioning.md owns claim limits	keep (ablation-pending)	Pitch is a hypothesis; no deploy, ROI unproven
-docs/mission.md	90	enforceable	proposed: tests/public_claims.rs (planning form stays out of public Markdown)	convert	Planning form for internal use; not in public advertising
+docs/mission.md	90	enforceable	tests/public_claims.rs::public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out	delete (done bbf6b2c7)	Planning form for internal use; not in public advertising
 docs/mission.md	95	judgment		keep (ablation-pending)	Planning form rows
 docs/mission.md	102	judgment	product-value-research skill carries the measures	keep (ablation-pending)	Business test and what to measure
 docs/mission.md	109	judgment	AGENTS.md line 31 (receipt is not a response)	keep (ablation-pending)	Keep arrival, response and outcome separate

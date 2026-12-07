@@ -622,7 +622,7 @@ AGENTS.md,26,Awareness includes uncommitted and unpushed work,judgment,,keep,man
 AGENTS.md,30,Retain native-host evidence,judgment,,keep (ablation-pending),manual
 AGENTS.md,31,Receipt is not a change in approach,judgment,,keep (ablation-pending),manual
 AGENTS.md,35,Priority order; agent agreement is not approval (catalog.md repeats it),judgment,,keep,manual
-AGENTS.md,37,For ship requests load engineering-review and test-integrity,restates,"docs/engineering/catalog.md routing row ""All tests pass, ship it"" (skills checked by scripts/knowledge-check.py)",shorten,manual
+AGENTS.md,37,For ship requests load engineering-review and test-integrity,restates,"docs/engineering/catalog.md routing row ""All tests pass, ship it"" (skills checked by scripts/knowledge-check.py)",shorten (done 0976ded3),manual
 AGENTS.md,37,Load routed skill; baseline first; uneditable check; keep failures; freeze criteria; owner decides contracts; stretch prompts only when authorized,judgment,,keep (ablation-pending),manual
 AGENTS.md,41,Where things are (links),judgment,scripts/content-check.py (links resolve),keep (ablation-pending),manual
 AGENTS.md,45,State assumptions; ask when uncertain,judgment,,keep (ablation-pending),manual
@@ -631,10 +631,10 @@ AGENTS.md,49,Trace every changed line; extraction is moves,judgment,,keep (ablat
 AGENTS.md,51,Define success; check per step,judgment,,keep (ablation-pending),manual
 AGENTS.md,53,"No session links in issue bodies, comments, review text",judgment,"scripts/content-check.py covers tree, landed commits, PR title/body; issues, comments, reviews unchecked",keep,manual
 CLAUDE.md,3,@AGENTS.md import (tests/readme_and_agent_docs.rs requires it),judgment,,keep,manual
-CLAUDE.md,4,@docs/mission.md import: 8.7 KB each session; AGENTS.md links it and product skills link it,judgment,,delete,manual
-CLAUDE.md,7,"Settings deny force push, --no-verify, secret reads (list deleted; never-rephrase rule kept)",restates,.claude/settings.json; tests/claude_plugin.rs::the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads,shorten,manual
+CLAUDE.md,4,@docs/mission.md import: 8.7 KB each session; AGENTS.md links it and product skills link it,judgment,,delete (done 0976ded3),manual
+CLAUDE.md,7,"Settings deny force push, --no-verify, secret reads (list deleted; never-rephrase rule kept)",restates,.claude/settings.json; tests/claude_plugin.rs::the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads,shorten (done 0976ded3),manual
 CLAUDE.md,8,Use subagents for broad research; read multi-agent-scaling first,judgment,multi-agent-scaling skill description triggers on parallel work,keep (ablation-pending),manual
-CLAUDE.md,9,Invoke the routed skill with the Skill tool before planning,restates,AGENTS.md line 37 (load the routed skill),delete,manual
+CLAUDE.md,9,Invoke the routed skill with the Skill tool before planning,restates,AGENTS.md line 37 (load the routed skill),delete (done 0976ded3),manual
 docs/architecture.md,5,"the rules agents must follow stay there. For current verification, prefer",judgment,,keep,heuristic: validate before converting or deleting
 docs/architecture.md,40,"build's store until it meets a record it doesn't know, then refuses with one",judgment,,keep,heuristic: validate before converting or deleting
 docs/architecture.md,45,"The daemon answers only its owner's user, and every command is either",judgment,,keep,heuristic: validate before converting or deleting
@@ -1262,11 +1262,11 @@ docs/mission.md,49,Product hypothesis,judgment,,keep (ablation-pending),manual
 docs/mission.md,53,No hosted service or orchestrator mandated,judgment,,keep (ablation-pending),manual
 docs/mission.md,58,Choose areas from epics; awareness of uncommitted work,restates,AGENTS.md line 26 (awareness includes uncommitted and unpushed work),keep (ablation-pending),manual
 docs/mission.md,63,Metadata without copying source; no architecture selected,judgment,,keep (ablation-pending),manual
-docs/mission.md,66,Jira/GitHub issue integration not claimed as built,enforceable,proposed: tests/public_claims.rs (public Markdown claims no Jira integration),convert,manual
+docs/mission.md,66,Jira/GitHub issue integration not claimed as built,enforceable,tests/public_claims.rs::public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out,delete (done bbf6b2c7),manual
 docs/mission.md,70,"Timely means before the decision, not fast delivery",judgment,,keep (ablation-pending),manual
 docs/mission.md,77,Elevator pitch,judgment,docs/positioning.md owns the public message,keep (ablation-pending),manual
 docs/mission.md,83,"Pitch is a hypothesis; no deploy, ROI unproven",judgment,docs/positioning.md owns claim limits,keep (ablation-pending),manual
-docs/mission.md,90,Planning form for internal use; not in public advertising,enforceable,proposed: tests/public_claims.rs (planning form stays out of public Markdown),convert,manual
+docs/mission.md,90,Planning form for internal use; not in public advertising,enforceable,tests/public_claims.rs::public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out,delete (done bbf6b2c7),manual
 docs/mission.md,95,Planning form rows,judgment,,keep (ablation-pending),manual
 docs/mission.md,102,Business test and what to measure,judgment,product-value-research skill carries the measures,keep (ablation-pending),manual
 docs/mission.md,109,"Keep arrival, response and outcome separate",judgment,AGENTS.md line 31 (receipt is not a response),keep (ablation-pending),manual
