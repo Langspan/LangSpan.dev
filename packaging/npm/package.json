@@ -1,6 +1,6 @@
 {
   "name": "langspan",
-  "version": "0.53.0",
+  "version": "0.53.1",
   "private": true,
   "description": "LangSpan: the shipping layer for AI coding agents. Installs the verified native CLI for macOS and Linux.",
   "license": "Apache-2.0",
