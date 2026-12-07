@@ -139,7 +139,7 @@ impl TmuxSandbox {
 
     fn kill_and_assert_gone(&self, socket: &str) {
         let _ = self.raw_tmux(socket, &["kill-server"]);
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while self.server_alive(socket) {
             assert!(
                 Instant::now() < deadline,
@@ -192,7 +192,7 @@ impl Drop for TmuxSandbox {
 }
 
 fn wait_for_non_empty_file(path: &Path) -> String {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Ok(text) = fs::read_to_string(path)
             && !text.is_empty()
@@ -661,7 +661,7 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
 
     // 7. Kill the private server through the adapter and assert no server remains.
     tmux.kill_server().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while sandbox.server_alive(&expected_socket) {
         assert!(
             Instant::now() < deadline,

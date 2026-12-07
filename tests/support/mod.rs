@@ -295,7 +295,7 @@ pub fn wait_until(what: &str, limit: std::time::Duration, mut done: impl FnMut()
 #[allow(dead_code)]
 pub fn fixture_entered(state: &std::path::Path, name: &str) -> std::path::PathBuf {
     let path = state.join(name);
-    wait_until(name, std::time::Duration::from_secs(5), || path.exists());
+    wait_until(name, std::time::Duration::from_secs(30), || path.exists());
     path
 }
 

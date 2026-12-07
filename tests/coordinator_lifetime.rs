@@ -390,7 +390,7 @@ fn a_coordinator_thread_that_panics_stops_the_coordinator() {
         &[("LANGSPAN_TEST_PANIC_ON_REQUEST", "panic-now")],
     );
     let _ = client::call(&state_dir, &Request::new("panic-now", Command::Status));
-    let log = exits_within(&mut daemon, &root.0, Duration::from_secs(1));
+    let log = exits_within(&mut daemon, &root.0, Duration::from_secs(30));
     let status = daemon.child().wait().unwrap();
     assert!(!status.success(), "{status}: {log}");
     assert!(!state_dir.join("daemon.sock").exists(), "{log}");

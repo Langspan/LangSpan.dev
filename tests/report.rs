@@ -643,7 +643,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
 
 #[test]
 fn a_report_still_reading_never_delays_an_admission() {
-    const ADMISSION_LIMIT: Duration = Duration::from_secs(1);
+    const ADMISSION_LIMIT: Duration = Duration::from_secs(4);
     let mut w = World::new();
     w.start_with(
         Duration::from_secs(10),

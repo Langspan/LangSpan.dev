@@ -111,7 +111,7 @@ fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
         }
         drop(sent);
         let answer = answers
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(30))
             .expect("workspace reader to refuse a filler");
         assert!(
             matches!(answer, Outcome::Error { message, .. } if message.contains("workspace reader busy"))

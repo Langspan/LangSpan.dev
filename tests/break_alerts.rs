@@ -114,7 +114,17 @@ impl World {
             retried: RefCell::default(),
             checkout: Cell::new(("app", "work")),
         };
-        world.daemon = Some(support::coordinator(&state));
+        let mut daemon = support::Owned::spawn(
+            Process::new(env!("CARGO_BIN_EXE_langspan"))
+                .env("LANGSPAN_AUTOSTART", "off")
+                .env("LANGSPAN_TEST_STANDING_BUDGET_MS", "4000")
+                .args(["daemon", "--state-dir"])
+                .arg(&state)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null()),
+        );
+        support::daemon_started(&state, &mut daemon);
+        world.daemon = Some(daemon);
         let root = world.work();
         let added = world.cli(&[
             "workspace",
