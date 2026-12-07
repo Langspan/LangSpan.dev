@@ -4,7 +4,7 @@ use super::{
 };
 use crate::process::{bounded, group::RecordedGroup};
 use crate::tmux::{Tmux, TmuxError};
-use langspan_core::{ProcessIdentity, Swarm, SwarmPane};
+use langspan_core::{ProcessIdentity, Swarm, SwarmMemberState, SwarmPane};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -104,6 +104,25 @@ fn inspect(
         (true, _) if children.iter().any(|child| group.contains(child)) => Ok(Pane::Live(group)),
         _ => Ok(Pane::Skip),
     }
+}
+
+pub(super) fn closed_live_members<'a>(
+    swarm: &'a Swarm,
+    stopped: &Stopped,
+) -> impl Iterator<Item = &'a str> {
+    swarm
+        .members
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.state,
+                SwarmMemberState::Started | SwarmMemberState::Joined
+            ) && m
+                .pane
+                .as_ref()
+                .is_some_and(|p| !stopped.left.contains(&p.pane_id))
+        })
+        .map(|m| m.reservation.name.as_str())
 }
 
 pub(super) fn members(

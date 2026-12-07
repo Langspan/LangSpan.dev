@@ -860,6 +860,18 @@ mod unix {
         match server(state_dir, env, record.as_ref(), &swarm) {
             Ok(tmux) => {
                 super::stop::members(state_dir, &tmux, &swarm, &mut stopped)?;
+                for closed in super::stop::closed_live_members(&swarm, &stopped) {
+                    call(
+                        state_dir,
+                        Command::ObserveSwarm {
+                            swarm_id: swarm_id.clone(),
+                            step: SwarmStep::PaneClosed {
+                                member: closed.into(),
+                            },
+                        },
+                        &[&swarm_id, closed, "stop-closed"],
+                    )?;
+                }
                 if let Some(control) = swarm
                     .terminal
                     .as_ref()
