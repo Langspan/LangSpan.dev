@@ -33,11 +33,13 @@ hookless host gains a mediated write boundary or a capture changes the install o
 event contract. [ADR 0053](0053-hermes-agent-adapter.md)
 [ADR 0034](0034-langspan-skill.md)
 
-In the four-condition trial, Claude Code measured before editing on zero of six
+On 3 December 2026, Claude Code (Sonnet 5.5) and Codex (`gpt-6.2-sol`, low
+reasoning) each ran six fixture tasks once in each of four conditions with
+runner `5bfc11f6`. Claude Code measured before editing on zero of six
 tasks with the skill alone, five with visible checkpoints and six with enforced
-checkpoints. All 48 agents passed the independent final checks. The measured
+checkpoints. All 48 submissions passed the independent final checks. The measured
 difference was in when the agents checked their work.
-[Trial and results](../../benchmarks/skills/outcomes/README.md)
+[Trial and results](../../benchmarks/skills/outcomes/results/2026-12-03/README.md)
 
 The Gemini CLI part of row A6 was launch track L10, not this ADR; it was
 dropped with the removal of Gemini CLI support.
@@ -121,9 +123,10 @@ nothing is held or refused through the text.
 
 ### I11, as built
 
-The hooked-host part of row I11 is built, after measuring what it saves:
-about 2.6 KB of a 32 KB tool list (8.1% of the full list in `TOOL_NAMES` at the time), as recorded in
-[benchmarks/mcp-tools](../../benchmarks/mcp-tools/README.md).
+On 25 November 2026, one macOS comparison of LangSpan 0.1.0 (debug) measured
+32,334 bytes for all 28 tools and server instructions. With hooks reporting,
+the server sent 24 tools and instructions in 29,731 bytes, 8.1% fewer.
+[MCP tool-list measurement](../../benchmarks/mcp-tools/README.md).
 
 - `langspan mcp --tools all|hooked --host claude-code|codex`. The default is
   `all`. `hooked` is accepted only for Claude Code and Codex; Cursor follows

@@ -155,14 +155,15 @@ them by area.
 A capability counted as built exists in the code; that does not mean a host
 has been seen using it.
 
-**Launch validation.** Recorded on `9eaf3a8` with Claude Code 2.1.330 on
-macOS 27.2 arm64. Its evidence files were not published with this
-repository; the results were:
+**Launch validation, 25 November 2026.** The operator tested LangSpan 0.1.0
+(`9eaf3a8`, release) on a 12-core Apple M6 with 16 GB of memory and macOS
+27.2. The native sessions used Claude Code 2.1.330. The operator retained
+the launch report outside this repository. [Study inventory](evidence/benchmark-inventory.md#product-and-delivery-timings).
 
-- Hook latency, fresh state: every event within the 25 ms p99 **Target**
-  (worst p99 13.51 ms, PreToolUse Write, two concurrent sessions). As the
-  line journal grew, PreToolUse of a write grew by about 1.3 ms per 100
-  entries; PR #57 removed most of that growth (below).
+- With a fresh repository per mode and a warm daemon, every measured event
+  met the 25 ms p99 **Target**. The highest p99 was 13.51 ms across 500
+  PreToolUse Write processes from two concurrent sessions. In a separate
+  4,300-turn run, write latency grew by about 1.3 ms per 100 journal entries.
 - Real Claude Code sessions: a conflicting edit refused with the holder and
   symbol named; LangSpan's own stale-source refusal, the first on a real
   host; `git commit -am` held once and `commit --mine` committing only the
@@ -170,23 +171,28 @@ repository; the results were:
   landing, run from the terminal and not by an agent, refused on a failing
   combined tree and done once the check passed on exactly that tree; briefings between live sessions in a linked
   worktree.
-- Scenario bench, LangSpan only: 13 of 14 scenarios pass (9 of 14 at
-  `4e7d013`). The one fail is the heredoc rewrite (scenario 5s), which
-  passed 3 of 3 runs when re-run after issue #24 on 29 November. The bench
-  feeds host-shaped events to the installed binary and is not a live host. In that harness's
-  user-level install, PreToolUse p50 was 18.8 to 19.0 ms, against 3 to 5 ms
-  for the project-level hook on the same machine; the cause was not
-  isolated.
+- The installed binary passed 13 of 14 scripted scenarios, up from 9 of 14
+  at `4e7d013`. The heredoc rewrite still lost a peer's edit. On 29 November
+  2026, three repeats of that scenario passed with the 0.21.0 debug build
+  containing the fix. [Heredoc rerun](evidence/heredoc-rewrite/README.md#the-constructed-event-scenario-re-run).
+- In the 25 November release build, the user-level install had PreToolUse
+  medians of 18.8 and 19.0 ms in two trials of 200 synthetic calls each.
+  The same report summarized the project-level hook as 3–5 ms. Its idle
+  PreToolUse Write median was 4.76 ms across 250 calls on the same Mac.
+  The study did not isolate the cause of the difference.
 - Codex could not be driven (no sign-in under a temporary `CODEX_HOME`, and
   project hooks need the owner's trust approval).
 
 Fixed on `main` since the validation:
 
-- PR #57: a write hook reads only the line-journal entries of the paths it
-  writes. Measured in PR #57 at 4,000 to 4,300 entries: PreToolUse Write p50
-  60.3 ms before, 6.8 ms after (n = 300, Apple M6, under load). Some cost
-  still grows with the written file's own entries, which line ownership
-  needs, and the commit guard still reads the whole workspace's journal.
+- On 25 November 2026, PR #57 compared LangSpan 0.1.0 release builds on
+  the same M6 under load. One session cycled through 50 files for 4,300
+  writes. At 4,000–4,300 entries, the PreToolUse Write median fell from
+  60.3 ms with a full journal scan to 6.8 ms with a per-path scan (300
+  calls per build in that band). [Journal growth comparison](adr/0028-line-ownership.md).
+  At that revision, cost still grew with the written file's own entries,
+  which line ownership needs, and the commit guard still read the whole
+  workspace's journal.
 - PR #58: Stop, StopFailure, SubagentStop and SessionEnd close a session's
   open shell runs, so a host-refused `commit --mine` call no longer blocks a
   later one; `commit --mine` under another state directory names it; in a
@@ -443,8 +449,9 @@ marketplace has run.
 - **Hook timeouts on a stalled disk.** A hook's daemon call has a 1.5 s
   budget. Under heavy disk-flush contention, a single SQLite
   `synchronous=FULL` commit can stall past that, and the hook answers
-  `timeout`. PR #50 reproduced it in a constrained Linux container (4 of 20
-  runs of `tests/graph.rs` under heavy disk load, 0 of 20 without), traced two
+  `timeout`. On 25 November 2026, PR #50 reported timeouts on LangSpan 0.1.0
+  in a constrained Linux container (4 of 20 runs of `tests/graph.rs` under
+  heavy disk load, 0 of 20 without). The report traced two
   contributors (queueing behind scan recording, and the request's own commit
   stalling), and measured one candidate fix that did not help (5 of 20 after).
   Nobody has measured fsync latency on GitHub's runners. The ways forward
@@ -454,8 +461,8 @@ marketplace has run.
 - **A heredoc that rewrites a file** (`cat > path <<'EOF'`) from an old read
   is now refused once as stale before it runs (issue #24), tested with the
   real hook, daemon and Git, and one line after the closing line is read by
-  the same rules. The launch validation's scenario bench passed it in 3 of 3
-  runs (scenario 5s, constructed events). A real Claude Code 2.1.332
+  the same rules. On 29 November 2026, the 0.21.0 debug build passed 3 of 3
+  repeats of scenario 5s with constructed events on an Apple M6. A real Claude Code 2.1.332
   session's heredoc rewrite from an old read was refused once and admitted
   after a reread, keeping the peer's line, in 3 of 3 runs of the final
   prompt; in 2 earlier runs the agent added commands after the heredoc,
@@ -970,7 +977,10 @@ The M2 evidence records `sh scripts/check.sh` passing in its Linux environment, 
 - a daemon restart between pre and post, recorded as invalidated;
 - daemon unavailable, with no decision.
 
-Hook-path spawn-to-exit time with a warm daemon: PreToolUse 2.61 ms p50 / 3.70 ms p95 (n = 200), on the hardware named there.
+On 24 November 2026, the LangSpan 0.1.0 release build of the M2 adapter
+(`9c6f6be` and `a38dff1`) ran against a warm daemon in a four-CPU Linux
+Xeon container. After five warmups, 200 PreToolUse processes took 2.61 ms
+at p50 and 3.70 ms at p95 from spawn to exit. [Per-process timings](evidence/m2-claude-code/hook-path.csv).
 
 #### Limits recorded at M2
 

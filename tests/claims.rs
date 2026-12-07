@@ -87,6 +87,35 @@ fn readme_comparisons_identify_the_study_that_produced_each_ratio() {
 }
 
 #[test]
+fn linked_public_measurements_have_dated_audit_rows() {
+    let audit = include_str!("../docs/plans/public-figures-audit.md");
+    for (location, figure, date) in [
+        (
+            "usage/connect-a-native-agent.md",
+            "2,603",
+            "25 November 2026",
+        ),
+        ("IMPLEMENTATION_STATUS.md", "13.51", "25 November 2026"),
+        ("IMPLEMENTATION_STATUS.md", "2.61", "24 November 2026"),
+        (
+            "0026-commit-guard-and-commit-mine.md",
+            "142",
+            "26 November 2026",
+        ),
+        ("0028-line-ownership.md", "60.3", "25 November 2026"),
+        ("0065-delivery-pipeline.md", "134.594", "4 December 2026"),
+    ] {
+        assert!(
+            audit.lines().any(|row| row.starts_with('|')
+                && row.contains(location)
+                && row.contains(figure)
+                && row.contains(date)),
+            "missing audit row for {figure} in {location} ({date})"
+        );
+    }
+}
+
+#[test]
 fn a_figure_outside_the_generated_block_fails() {
     fails_after(
         "README.md",

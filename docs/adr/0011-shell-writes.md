@@ -247,11 +247,11 @@ bytes; past that the differing middle is one change), tokenizes each changed
 line once and then examines at most 4,000,000 tokens (`MAX_WORK` in
 [`src/ownership/reformat.rs`](../../src/ownership/reformat.rs)). Past that, or past the
 journal's 8,192 lines per side of one entry, nothing in the file is
-credited by this rule and it stays `contested`. Measured in a debug test
-build on an arm64 macOS machine, one run, toolchain 1.100.0: 8,000 lines
-(170 KiB), every one re-indented, took 149 ms
-(`a_large_reformat_is_compared_within_the_bound`); a release build is
-faster.
+credited by this rule and it stays `contested`. On 25 November 2026,
+[PR #154](https://github.com/Langspan/LangSpan.dev/pull/154) reported one
+run of `a_large_reformat_is_compared_within_the_bound` on arm64 macOS.
+Comparing 8,000 re-indented lines (170 KiB) took 149 ms in a LangSpan 0.1.0
+debug test build with Rust 1.100.0.
 
 Tests (two sessions' real hooks, a real daemon, a real Git repository, a
 real `cargo fmt --all` running `rustfmt`, and `commit --mine` for each

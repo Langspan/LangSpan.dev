@@ -158,11 +158,13 @@ another session's, and attributes each hunk. Until issue #25 the guard read
 the whole workspace's journal first; its cost now grows with the files the
 command would take, not with the journal (unit test
 `the_guard_reads_only_the_journal_entries_of_the_paths_it_would_take` counts
-the entry files read). Measured with 4,000 entries over 50 files and a
-commit of 2 files, one held and then told once, the whole hook process
-(spawn, Git listings, coordinator call, attribution) took a p95 of 50 ms
-over 20 runs, against 142 ms when it read every entry, on the development
-Mac (macOS, CPU model not recorded), debug build, under `cargo test`
+the entry files read). On 26 November 2026,
+[PR #233](https://github.com/Langspan/LangSpan.dev/pull/233) reported 20
+runs per lookup method on a Mac (CPU model unrecorded) with LangSpan 0.2.0
+debug builds. A two-file commit used a journal of 4,000 entries over 50 files.
+The first attempt was held. Whole-process p95, including spawn, Git listings,
+the coordinator call and attribution, was 142 ms with a full scan and 50 ms
+when reading only the two paths. The timing came from `cargo test`
 (`the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_journal`,
 which prints one row per run and fails past the default 1,500 ms budget).
 The guard runs the same way on every host's shell tool; the hold's text and
