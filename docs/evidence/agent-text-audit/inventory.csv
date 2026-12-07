@@ -1,59 +1,59 @@
-path,bytes,claims_total,restates_code,enforceable,judgment,already_enforced_by
-.agents/product-marketing.md,3818,10,0,1,9,
-.agents/skills/architectural-simplification/SKILL.md,4152,12,3,0,9,ratchet; scripts/ratchets.py; tests/cli_golden.rs
-.agents/skills/backlog-refinement/SKILL.md,2918,8,0,0,8,
-.agents/skills/behavioral-equivalence/SKILL.md,4986,24,1,0,23,tests/cli_transcript.rs
-.agents/skills/behavioral-equivalence/references/lease-consumers.md,2226,4,0,0,4,
-.agents/skills/compounding/SKILL.md,3168,22,2,0,20,ratchet; tests/land_gate.rs
-.agents/skills/defect-diagnosis/SKILL.md,6533,39,1,1,37,the check fails
-.agents/skills/delivery-engineering/SKILL.md,4051,19,0,1,18,
-.agents/skills/engineering-review/SKILL.md,5654,31,0,1,30,
-.agents/skills/engineering-review/references/implementation-boundaries.md,2069,5,0,1,4,
-.agents/skills/invariants-and-concurrency/SKILL.md,4949,26,0,0,26,
-.agents/skills/invariants-and-concurrency/references/bounded-check.md,927,4,0,0,4,
-.agents/skills/multi-agent-scaling/SKILL.md,6593,36,0,0,36,
-.agents/skills/multi-agent-scaling/references/lead-and-workers.md,2853,17,0,0,17,
-.agents/skills/multi-agent-scaling/references/worker-economics.md,989,2,0,1,1,
-.agents/skills/performance-engineering/SKILL.md,6406,30,0,1,29,
-.agents/skills/performance-engineering/references/prompt-cache.md,6479,34,0,0,34,
-.agents/skills/performance-engineering/references/sqlite-store.md,2158,6,0,1,5,
-.agents/skills/product-discovery/SKILL.md,2837,7,0,0,7,
-.agents/skills/product-storytelling/SKILL.md,2664,12,0,1,11,
-.agents/skills/product-value-research/SKILL.md,2853,9,0,0,9,
-.agents/skills/regression-elimination/SKILL.md,5610,22,0,0,22,
-.agents/skills/regression-elimination/references/permanent-defenses.md,4532,8,2,0,6,ratchet; scripts/check.sh
-.agents/skills/rust-engineering/SKILL.md,4071,11,0,0,11,
-.agents/skills/rust-engineering/references/boundaries.md,4206,7,1,0,6,tests/golden_stores.rs
-.agents/skills/rust-engineering/references/sources.md,3385,1,0,0,1,
-.agents/skills/software-architecture/SKILL.md,3467,9,1,0,8,scripts/ratchets.py
-.agents/skills/software-architecture/references/design-decisions.md,5074,9,1,0,8,tests/report.rs
-.agents/skills/software-architecture/references/sources.md,2540,3,0,0,3,
-.agents/skills/terminal-design/SKILL.md,4521,25,0,1,24,
-.agents/skills/test-integrity/SKILL.md,4993,22,0,0,22,
-.agents/skills/test-integrity/references/guidance-ablation.md,4372,29,1,0,28,enforces
-.agents/skills/usability-research/SKILL.md,2637,11,0,0,11,
-.agents/skills/web-design-engineering/SKILL.md,3428,16,0,0,16,
-.agents/skills/web-design-engineering/references/comparing-interactions.md,3767,7,0,0,7,
-.agents/skills/web-design-engineering/references/motion.md,4635,24,0,1,23,
-.claude/agents/lead.md,1946,15,0,0,15,
-.claude/agents/worker.md,1306,10,0,0,10,
-.github/skills/agentic-workflows/SKILL.md,9530,22,0,2,20,
-AGENTS.md,4921,30,8,1,21,"docs/engineering-standard.md (pinned by tests/readme_and_agent_docs.rs); scripts/gen-docs.py --roadmap (generated header: change an issue, not this list); tests/hook_liveness.rs::a_host_process_that_exits_drops_its_session_from_a_peers_briefing; tests/readme_and_agent_docs.rs::ambitious_practices_and_original_prompts_reach_agents_and_reviewers (names live in docs/engineering-standard.md); tests/readme_and_agent_docs.rs::every_rule_in_the_engineering_standard_names_a_check_that_exists"
-CLAUDE.md,790,3,2,0,1,.claude/settings.json permissions.deny; scripts/knowledge-check.py (Claude Code's link to each skill resolves)
-docs/architecture.md,28223,47,2,0,45,generated; ratchet
-docs/development-process.md,44699,226,14,2,210,generated; scripts/check.sh; scripts/ci-changes.sh; scripts/install-ci-tools.sh; scripts/land-precheck.py; scripts/ratchets.py; scripts/release-fixtures.sh; tests/benchmark_harness.rs; tests/ratchets.rs
-docs/engineering-standard.md,53547,97,23,4,70,clippy; enforces; ratchet; scripts/check.sh; scripts/fixed-sleeps.py; scripts/ratchets.py; tests/cli_transcript.rs; tests/daemon.rs; tests/decision_golden.rs; tests/landing.rs; tests/ratchets.rs; tests/support/mod.rs; tests/tmux.rs
-docs/engineering.md,25438,64,11,4,49,Generated; clippy; deny.toml; enforces; ratchet; scripts/advisory-ignores.py; scripts/check.sh; scripts/gen-docs.py; scripts/github-drift.py; tests/cli_golden.rs
-docs/engineering/audit-methods.md,19739,7,0,0,7,
-docs/engineering/audit-trace.md,7720,5,0,0,5,
-docs/engineering/catalog.md,23179,26,1,0,25,scripts/knowledge-check.py
-docs/engineering/coverage.md,19720,2,1,0,1,Generated
-docs/engineering/domain-intake.md,3150,6,0,1,5,
-docs/engineering/examples.md,19247,15,0,0,15,
-docs/engineering/maintaining.md,5795,48,5,7,36,enforces; scripts/knowledge-check.py
-docs/engineering/restricted-api-migration.md,10026,6,0,0,6,
-docs/engineering/semantic-audit.md,25752,19,2,4,13,generated; scripts/knowledge-check.py
-docs/engineering/sources.md,54024,46,0,1,45,
-docs/mission.md,8711,20,0,0,20,
-docs/positioning.md,11001,29,0,1,28,
-docs/writing-style.md,12838,91,5,21,65,scripts/content-check.py; tests/readme_and_agent_docs.rs::the_agent_file_stays_within_its_word_budget; tests/readme_and_agent_docs.rs::the_readme_reaches_setup_within_its_first_words; tests/readme_and_agent_docs.rs::the_readme_stays_within_its_word_budget
+path,bytes,claims_total,restates_code,enforceable,judgment,already_enforced_by,reachable_via
+.agents/product-marketing.md,3818,10,0,1,9,,no link path from AGENTS.md or CLAUDE.md
+.agents/skills/architectural-simplification/SKILL.md,4152,12,3,0,9,ratchet; scripts/ratchets.py; tests/cli_golden.rs,linked from docs/engineering/catalog.md
+.agents/skills/backlog-refinement/SKILL.md,2918,8,0,0,8,,linked from docs/engineering/catalog.md
+.agents/skills/behavioral-equivalence/SKILL.md,4986,24,1,0,23,tests/cli_transcript.rs,linked from docs/engineering/catalog.md
+.agents/skills/behavioral-equivalence/references/lease-consumers.md,2226,4,0,0,4,,linked from docs/engineering/domain-intake.md
+.agents/skills/compounding/SKILL.md,3168,22,2,0,20,ratchet; tests/land_gate.rs,linked from docs/engineering.md
+.agents/skills/defect-diagnosis/SKILL.md,6533,39,1,1,37,the check fails,linked from docs/engineering/catalog.md
+.agents/skills/delivery-engineering/SKILL.md,4051,19,0,1,18,,linked from docs/engineering/catalog.md
+.agents/skills/engineering-review/SKILL.md,5654,31,0,1,30,,linked from docs/engineering/catalog.md
+.agents/skills/engineering-review/references/implementation-boundaries.md,2069,5,0,1,4,,linked from docs/engineering/domain-intake.md
+.agents/skills/invariants-and-concurrency/SKILL.md,4949,26,0,0,26,,linked from docs/engineering/catalog.md
+.agents/skills/invariants-and-concurrency/references/bounded-check.md,927,4,0,0,4,,linked from .agents/skills/invariants-and-concurrency/SKILL.md
+.agents/skills/multi-agent-scaling/SKILL.md,6593,36,0,0,36,,linked from docs/engineering/catalog.md
+.agents/skills/multi-agent-scaling/references/lead-and-workers.md,2853,17,0,0,17,,linked from .agents/skills/performance-engineering/references/prompt-cache.md
+.agents/skills/multi-agent-scaling/references/worker-economics.md,989,2,0,1,1,,linked from .agents/skills/multi-agent-scaling/SKILL.md
+.agents/skills/performance-engineering/SKILL.md,6406,30,0,1,29,,linked from docs/engineering/catalog.md
+.agents/skills/performance-engineering/references/prompt-cache.md,6479,34,0,0,34,,linked from docs/engineering-standard.md
+.agents/skills/performance-engineering/references/sqlite-store.md,2158,6,0,1,5,,linked from docs/engineering/domain-intake.md
+.agents/skills/product-discovery/SKILL.md,2837,7,0,0,7,,linked from docs/engineering/catalog.md
+.agents/skills/product-storytelling/SKILL.md,2664,12,0,1,11,,linked from docs/engineering/catalog.md
+.agents/skills/product-value-research/SKILL.md,2853,9,0,0,9,,linked from docs/engineering/catalog.md
+.agents/skills/regression-elimination/SKILL.md,5610,22,0,0,22,,linked from docs/engineering/catalog.md
+.agents/skills/regression-elimination/references/permanent-defenses.md,4532,8,2,0,6,ratchet; scripts/check.sh,linked from docs/engineering-standard.md
+.agents/skills/rust-engineering/SKILL.md,4071,11,0,0,11,,linked from docs/engineering/catalog.md
+.agents/skills/rust-engineering/references/boundaries.md,4206,7,1,0,6,tests/golden_stores.rs,linked from docs/engineering/sources.md
+.agents/skills/rust-engineering/references/sources.md,3385,1,0,0,1,,linked from docs/engineering/sources.md
+.agents/skills/software-architecture/SKILL.md,3467,9,1,0,8,scripts/ratchets.py,linked from docs/engineering/catalog.md
+.agents/skills/software-architecture/references/design-decisions.md,5074,9,1,0,8,tests/report.rs,linked from .agents/skills/software-architecture/SKILL.md
+.agents/skills/software-architecture/references/sources.md,2540,3,0,0,3,,linked from docs/engineering/sources.md
+.agents/skills/terminal-design/SKILL.md,4521,25,0,1,24,,linked from docs/engineering/catalog.md
+.agents/skills/test-integrity/SKILL.md,4993,22,0,0,22,,linked from docs/engineering/catalog.md
+.agents/skills/test-integrity/references/guidance-ablation.md,4372,29,1,0,28,enforces,linked from .agents/skills/test-integrity/SKILL.md
+.agents/skills/usability-research/SKILL.md,2637,11,0,0,11,,linked from docs/engineering/catalog.md
+.agents/skills/web-design-engineering/SKILL.md,3428,16,0,0,16,,linked from docs/engineering/catalog.md
+.agents/skills/web-design-engineering/references/comparing-interactions.md,3767,7,0,0,7,,linked from .agents/skills/terminal-design/SKILL.md
+.agents/skills/web-design-engineering/references/motion.md,4635,24,0,1,23,,linked from docs/engineering/sources.md
+.claude/agents/lead.md,1946,15,0,0,15,,linked from docs/engineering/sources.md
+.claude/agents/worker.md,1306,10,0,0,10,,no link path from AGENTS.md or CLAUDE.md
+.github/skills/agentic-workflows/SKILL.md,9530,22,0,2,20,,no link path from AGENTS.md or CLAUDE.md
+AGENTS.md,4921,30,8,1,21,"docs/engineering-standard.md (pinned by tests/readme_and_agent_docs.rs); scripts/gen-docs.py --roadmap (generated header: change an issue, not this list); tests/hook_liveness.rs::a_host_process_that_exits_drops_its_session_from_a_peers_briefing; tests/readme_and_agent_docs.rs::ambitious_practices_and_original_prompts_reach_agents_and_reviewers (names live in docs/engineering-standard.md); tests/readme_and_agent_docs.rs::every_rule_in_the_engineering_standard_names_a_check_that_exists",root
+CLAUDE.md,790,3,2,0,1,.claude/settings.json permissions.deny; scripts/knowledge-check.py (Claude Code's link to each skill resolves),root
+docs/architecture.md,28223,47,2,0,45,generated; ratchet,linked from AGENTS.md
+docs/development-process.md,44699,226,14,2,210,generated; scripts/check.sh; scripts/ci-changes.sh; scripts/install-ci-tools.sh; scripts/land-precheck.py; scripts/ratchets.py; scripts/release-fixtures.sh; tests/benchmark_harness.rs; tests/ratchets.rs,linked from AGENTS.md
+docs/engineering-standard.md,53547,97,23,4,70,clippy; enforces; ratchet; scripts/check.sh; scripts/fixed-sleeps.py; scripts/ratchets.py; tests/cli_transcript.rs; tests/daemon.rs; tests/decision_golden.rs; tests/landing.rs; tests/ratchets.rs; tests/support/mod.rs; tests/tmux.rs,linked from AGENTS.md
+docs/engineering.md,25438,64,11,4,49,Generated; clippy; deny.toml; enforces; ratchet; scripts/advisory-ignores.py; scripts/check.sh; scripts/gen-docs.py; scripts/github-drift.py; tests/cli_golden.rs,linked from AGENTS.md
+docs/engineering/audit-methods.md,19739,7,0,0,7,,linked from docs/engineering/semantic-audit.md
+docs/engineering/audit-trace.md,7720,5,0,0,5,,linked from docs/engineering/semantic-audit.md
+docs/engineering/catalog.md,23179,26,1,0,25,scripts/knowledge-check.py,linked from AGENTS.md
+docs/engineering/coverage.md,19720,2,1,0,1,Generated,linked from docs/engineering/catalog.md
+docs/engineering/domain-intake.md,3150,6,0,1,5,,linked from docs/engineering/catalog.md
+docs/engineering/examples.md,19247,15,0,0,15,,linked from docs/engineering/semantic-audit.md
+docs/engineering/maintaining.md,5795,48,5,7,36,enforces; scripts/knowledge-check.py,linked from docs/engineering/catalog.md
+docs/engineering/restricted-api-migration.md,10026,6,0,0,6,,linked from docs/engineering-standard.md
+docs/engineering/semantic-audit.md,25752,19,2,4,13,generated; scripts/knowledge-check.py,linked from docs/engineering/maintaining.md
+docs/engineering/sources.md,54024,46,0,1,45,,linked from docs/engineering-standard.md
+docs/mission.md,8711,20,0,0,20,,linked from AGENTS.md
+docs/positioning.md,11001,29,0,1,28,,linked from AGENTS.md
+docs/writing-style.md,12838,91,5,21,65,scripts/content-check.py; tests/readme_and_agent_docs.rs::the_agent_file_stays_within_its_word_budget; tests/readme_and_agent_docs.rs::the_readme_reaches_setup_within_its_first_words; tests/readme_and_agent_docs.rs::the_readme_stays_within_its_word_budget,linked from AGENTS.md
