@@ -985,6 +985,54 @@ mod control_pane {
         assert_eq!(screen(&mut view, 120, 16), waiting);
     }
 
+    #[test]
+    fn inferred_permission_names_the_uncertainty_and_jumps_to_the_pane() {
+        let mut core = Core::swarm(2, 1);
+        let mut snapshot =
+            serde_json::to_value(langspan_core::SnapshotRecord::of(&core.0)).unwrap();
+        let agy = &mut snapshot["state"]["swarms"]["s1"]["members"][1];
+        agy["name"] = "agy-2".into();
+        agy["host"] = "antigravity".into();
+        agy["session_id"] = "antigravity.reserved".into();
+        core.0 = serde_json::from_value::<langspan_core::SnapshotRecord>(snapshot)
+            .unwrap()
+            .into_state();
+        let mut view = control(core.live(22_000));
+        assert_eq!(view.waiting_title(), Some(("agy-2", "not joined")));
+        let session = "antigravity.agent";
+        core.send(
+            json!({"op":"session_register","workspace_id":"w","session_id":session}),
+            22_001,
+        );
+        core.send(
+            json!({"op":"swarm_attach","swarm_id":"s1","member":"agy-2","pane_id":"%2",
+            "session_id":session, "join_event":"SessionStart"}),
+            22_002,
+        );
+        core.send(json!({"op":"session_seen","session_id":session}), 23_000);
+        core.send(
+            json!({"op":"observe_session_waiting","session_id":session,"waiting":"idle"}),
+            24_000,
+        );
+        view.update(Ok(core.live(28_000)));
+        let activity = screen(&mut view, 100, 16);
+        assert!(activity.contains("last activity 5s ago"), "{activity}");
+        assert!(view.waiting_title().is_none(), "{activity}");
+        core.send(
+            json!({"op":"observe_session_waiting","session_id":session,
+            "waiting":"permission","wait_source":"inferred"}),
+            29_000,
+        );
+        view.update(Ok(core.live(30_000)));
+        let text = screen(&mut view, 100, 16);
+        assert!(
+            text.contains("may be asking you") && text.contains("inferred"),
+            "{text}"
+        );
+        press(&mut view, KeyCode::Char('w'));
+        assert!(matches!(&jobs(&mut view)[..], [Job::Focus { pane_id, .. }] if pane_id == "%2"));
+    }
+
     fn lane(n: usize, name: String, wait: Option<WaitKind>) -> SwarmLane {
         SwarmLane {
             name,

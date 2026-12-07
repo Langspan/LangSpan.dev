@@ -201,9 +201,44 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
         "PostToolUse" => false,
         _ => return Reply::none("unsupported", "unsupported Antigravity hook event"),
     };
-    match tool_call(&event, &conversation, pre, config, deadline) {
+    let parsed = tool_call(&event, &conversation, pre, config, deadline);
+    #[cfg(unix)]
+    let session = super::swarm::swarm_id().and_then(|swarm| {
+        use super::swarm::{Step, record};
+        let workspace = match &parsed {
+            Ok((_, resolved)) => resolved.workspace_id.clone(),
+            Err(_) => {
+                crate::hook_workspace::resolve_workspace(config, event.directory(None), deadline)
+                    .ok()?
+                    .workspace_id
+            }
+        };
+        let session = format!("{SOURCE}.{}", scoped_session(&conversation, &workspace));
+        let step = if pre {
+            Step::PreToolUse(event.step_idx)
+        } else {
+            Step::PostToolUse(event.step_idx?)
+        };
+        record(&config.state_dir, &swarm, &session, step, deadline);
+        Some((swarm, session))
+    });
+    let reply = match parsed {
         Ok((operation, resolved)) => hook::execute(operation, &resolved, deadline),
         Err(reply) => reply,
+    };
+    #[cfg(unix)]
+    if pre
+        && reply.coverage == "admitted"
+        && let Some(step) = event.step_idx
+        && let Some((swarm, session)) = session
+    {
+        super::swarm::record(
+            &config.state_dir,
+            &swarm,
+            &session,
+            super::swarm::Step::Admitted(step),
+            deadline,
+        );
     }
     reply
 }
@@ -263,6 +298,22 @@ fn lifecycle(
         };
         if workspaces.contains(&resolved.workspace_id) {
             continue;
+        }
+        #[cfg(unix)]
+        if event_name == "PreInvocation"
+            && let Some(swarm) = super::swarm::swarm_id()
+        {
+            let session = format!(
+                "{SOURCE}.{}",
+                scoped_session(conversation, &resolved.workspace_id)
+            );
+            super::swarm::record(
+                &resolved.state_dir,
+                &swarm,
+                &session,
+                super::swarm::Step::PreInvocation,
+                deadline,
+            );
         }
         let separator = if used == 0 { 0 } else { 2 };
         let reply = hook::lifecycle_resolved(

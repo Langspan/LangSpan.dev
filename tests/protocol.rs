@@ -10,6 +10,49 @@ use langspan_core::Command;
 mod releases;
 
 #[test]
+fn inferred_wait_downgrades_for_each_pre_r5_daemon() {
+    let released = serde_json::json!({"op":"observe_session_waiting",
+        "session_id":"antigravity.agent","waiting":"permission"});
+    for caps in [
+        vec!["swarms".into()],
+        vec!["swarms".into(), "swarm_observations".into()],
+    ] {
+        let mut wire = released.clone();
+        wire["wait_source"] = "inferred".into();
+        let mut command: Command = serde_json::from_value(wire).unwrap();
+        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
+        assert!(fits_with(granted, &command));
+        for_capabilities(granted, &mut command);
+        assert_eq!(serde_json::to_value(command).unwrap(), released);
+    }
+}
+
+#[test]
+fn inferred_wait_source_reaches_granted_writers_and_event_readers() {
+    let released = serde_json::json!({"op":"observe_session_waiting","session_id":"antigravity.agent",
+        "waiting":"permission","wait_source":"inferred"});
+    let mut command = serde_json::from_value(released.clone()).unwrap();
+    let current = Capabilities::negotiate(
+        PROTOCOL_VERSION,
+        Some(&["swarms".into(), "swarm_wait_source".into()]),
+    );
+    assert!(fits_with(current, &command));
+    for_capabilities(current, &mut command);
+    assert_eq!(serde_json::to_value(command).unwrap(), released);
+    let with = include_bytes!("../fixtures/capabilities/swarm_wait_source/with.json");
+    let without = include_bytes!("../fixtures/capabilities/swarm_wait_source/without.json");
+    let page: Response = serde_json::from_slice(with).unwrap();
+    assert_eq!(&encode_with(current, None, &page).unwrap(), with);
+    for caps in [
+        vec!["swarms".into()],
+        vec!["swarms".into(), "swarm_observations".into()],
+    ] {
+        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
+        assert_eq!(&encode_with(granted, None, &page).unwrap(), without);
+    }
+}
+
+#[test]
 fn swarm_attach_with_join_event_downgrades_for_a_swarms_only_daemon() {
     let released = include_bytes!("../fixtures/swarm-attach-command-v10.json");
     let mut request: Request = serde_json::from_slice(released).unwrap();

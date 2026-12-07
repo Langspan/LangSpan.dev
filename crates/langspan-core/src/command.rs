@@ -474,6 +474,8 @@ pub enum Command {
     ObserveSessionWaiting {
         session_id: String,
         waiting: Option<WaitKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wait_source: Option<String>,
     },
     /// Start the host headless for an owner message nobody took (ADR 0049).
     /// An owner grant, from the CLI only. Replaces any earlier setting.

@@ -749,6 +749,15 @@ pub(crate) fn swarms(snapshot: &langspan_core::Dashboard, id: Option<&str>) -> V
                 state: m.state,
                 pane_id: m.pane.as_ref().map(|p| p.pane_id.clone()),
                 wait: m.waiting.map(|w| w.kind),
+                inferred: m.waiting.is_some_and(|w| w.wait_source == "inferred"),
+                activity: (m.reservation.host == langspan_core::ANTIGRAVITY_HOST).then(|| {
+                    agent(&m.reservation.session_id)
+                        .and_then(|a| a.active_age_ms)
+                        .map_or_else(
+                            || "last activity unknown".into(),
+                            |age| format!("last activity {}", crate::text::age(age)),
+                        )
+                }),
                 work: agent(&m.reservation.session_id).and_then(|a| {
                     let said: Vec<&str> =
                         [a.task.as_ref().or(a.intent.as_ref()), a.editing.first()]
