@@ -1,4 +1,4 @@
-use crate::{install, user_install::detect::UserHome};
+use crate::{install, install::user_install::detect::UserHome};
 use std::{collections::BTreeMap, path::Path};
 
 const REMEDY: &str = "To allow it, set sandbox_mode = \"danger-full-access\" in Codex's config.toml (in the active profile if it sets one).";
@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn installed_servers_preserve_root_mode() {
-        use crate::user_install::{McpServer, plan_codex};
+        use crate::install::user_install::{McpServer, plan_codex};
         let server = McpServer {
             executable: "/bin/langspan".into(),
             state_dir: "/state".into(),

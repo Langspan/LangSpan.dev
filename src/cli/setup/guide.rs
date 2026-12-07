@@ -6,7 +6,7 @@ mod native;
 pub use native::interactive;
 #[path = "repository.rs"]
 mod repository;
-use crate::{install::Vendor, user_install::detect};
+use crate::{install::Vendor, install::user_install::detect};
 pub(super) use brand::heading;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
@@ -486,7 +486,7 @@ impl ClaudeSetup {
             && settings
                 .as_ref()
                 .and_then(|settings| settings.get("statusLine"))
-                .is_none_or(crate::user_install::is_langspan_status_line);
+                .is_none_or(crate::install::user_install::is_langspan_status_line);
         Ok(Self {
             plugin,
             offer_status_line,

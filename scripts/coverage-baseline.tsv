@@ -100,6 +100,8 @@ src/install/guidance.rs	85.7
 src/install/plan.rs	98.7
 src/install/service.rs	84.6
 src/install/settings.rs	94.9
+src/install/user_install.rs	97.1
+src/install/user_install/detect.rs	97.8
 src/integrate.rs	92.0
 src/ipc/autostart.rs	88.0
 src/journal.rs	95.1
@@ -142,5 +144,3 @@ src/test_output.rs	98.3
 src/text/bounded_line.rs	98.8
 src/text/redact.rs	99.2
 src/time/zone.rs	94.5
-src/user_install.rs	97.1
-src/user_install/detect.rs	97.8

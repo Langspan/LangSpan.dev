@@ -40,11 +40,11 @@ role	graph::index_file	feature
 namespace	shell	infrastructure
 namespace	tmux	infrastructure
 namespace	install	infrastructure
-namespace	user_install	infrastructure
 role	install::guidance	module
 role	install::service	module
 role	install::setup_connection	module
 role	install::binary_version	module
+role	install::user_install	module
 # Git constructs the command. The process adapter enforces its deadline and output bounds.
 allow	git	process
 allow	git::github	process
@@ -66,12 +66,12 @@ allow	graph	git
 allow	graph	git::observer
 allow	install	fs::settings_file
 allow	install::guidance	fs::settings_file
-allow	user_install	fs
+allow	install::user_install	fs
 allow	install::setup_connection	client
 allow	install::setup_connection	fs
 allow	install::service	client
-allow	install::service	user_install
-allow	user_install	install
+allow	install::service	install::user_install
+allow	install::user_install	install
 allow	install::guidance	install
 allow	install::service	install
 allow	install::service	process

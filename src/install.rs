@@ -12,6 +12,7 @@ mod plan;
 pub(crate) mod service;
 mod settings;
 pub(crate) mod setup_connection;
+pub mod user_install;
 
 use serde_json::{Map, Value, json};
 use std::{

@@ -11,7 +11,7 @@ mod plan;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch, usage};
-use crate::user_install::detect::UserHome;
+use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub fn hooks(
@@ -50,14 +50,12 @@ pub fn hooks(
     }
     // Cursor reads MCP servers from the project too: register `langspan
     // mcp` beside the hooks.
-    let server = registration
-        .as_ref()
-        .map(|registration| crate::user_install::McpServer {
-            executable: registration.executable.clone(),
-            state_dir: registration.state_dir.clone(),
-            hooked_host: None,
-            accept_push: false,
-        });
+    let server = registration.as_ref().map(|registration| McpServer {
+        executable: registration.executable.clone(),
+        state_dir: registration.state_dir.clone(),
+        hooked_host: None,
+        accept_push: false,
+    });
     let registration = registration.as_ref();
     let server = server.as_ref();
     type Plan<'a> =
@@ -74,9 +72,9 @@ pub fn hooks(
             root.join(mcp),
             Box::new(move |existing| {
                 if vendor == install::Vendor::Antigravity {
-                    crate::user_install::plan_antigravity(existing, server)
+                    crate::install::user_install::plan_antigravity(existing, server)
                 } else {
-                    crate::user_install::plan_claude(
+                    crate::install::user_install::plan_claude(
                         existing.unwrap_or_else(|| serde_json::json!({})),
                         server,
                     )
@@ -233,7 +231,7 @@ pub fn hosts_report(
     state_dir: &std::path::Path,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    let reports = crate::user_install::detect::report(home, state_dir);
+    let reports = crate::install::user_install::detect::report(home, state_dir);
     if json {
         println!("{}", serde_json::json!({ "hosts": reports }));
         return Ok(0);
@@ -245,7 +243,7 @@ pub fn hosts_report(
                 host.error.as_deref().unwrap_or("not readable")
             ),
             (Some(false), _) => "not present".to_owned(),
-            (Some(true), crate::user_install::detect::UserInstall::Unknown) => format!(
+            (Some(true), crate::install::user_install::detect::UserInstall::Unknown) => format!(
                 "present; install unknown: {}",
                 host.error.as_deref().unwrap_or("not readable")
             ),
@@ -288,7 +286,7 @@ type FilePlan<'a> = (
 /// hooks added (`registration`) or taken out (ADR 0053). It holds its MCP
 /// servers too, so no other plan writes it.
 fn hermes_plan<'a>(
-    files: &crate::user_install::HostFiles,
+    files: &crate::install::user_install::HostFiles,
     registration: Option<&'a crate::install::UserRegistration>,
 ) -> Result<FilePlan<'a>, crate::Error> {
     use crate::install::{self as hooks, hermes_profile};
@@ -427,7 +425,7 @@ fn found_hosts(
     home: &UserHome,
     state_dir: &std::path::Path,
 ) -> Result<Vec<crate::install::Vendor>, crate::Error> {
-    use crate::{install::Vendor, user_install::detect};
+    use crate::{install::Vendor, install::user_install::detect};
     let mut selected = Vec::new();
     let mut elsewhere = Vec::new();
     for vendor in Vendor::ALL {
@@ -477,7 +475,7 @@ pub fn user_install(
     options: &mut BTreeMap<String, String>,
     mode: Mode,
 ) -> Result<usize, crate::Error> {
-    use crate::{install as hooks, install::Vendor, user_install};
+    use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
@@ -1309,7 +1307,7 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
 /// only. The rest of the file can hold the owner's MCP server credentials
 /// and is neither shown nor changed.
 fn gemini_shown(planned: &serde_json::Value, user: bool) -> Result<String, crate::Error> {
-    use crate::{install, user_install};
+    use crate::{install, install::user_install};
     let ours = install::managed_hooks(planned, |hook| {
         if user {
             install::is_user_managed_for(install::Vendor::Gemini, hook)

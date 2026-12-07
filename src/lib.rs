@@ -58,7 +58,6 @@ pub mod tmux;
 
 // install
 pub mod install;
-pub mod user_install;
 
 // Application layer.
 

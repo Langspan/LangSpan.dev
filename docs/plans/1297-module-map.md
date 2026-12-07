@@ -48,7 +48,7 @@ Six commits relocate setup receipts, the reusable GitHub operations, automatic c
 
 Two private imports still serve delivery. Remove the root `value` import after `landing/deferred.rs` uses `person::value::{Queue, RanLanding}` and both GitHub callers migrate. Remove the three forwarded GitHub operations from `person::value::gh` after `landing/full_result.rs` and `landing/promote.rs` use `git::github`. The TUI and HTTP report callers already use the new home.
 
-Four delegated moves remain. The watcher and installed registry need the checker changes above. The IPC client and user-install moves each need one fixture path updated in `scripts/ratchets/test_ratchets.py`. The existing tests plant `client → fs::settings_file` and `install → user_install`. Move those same prohibitions to `ipc::client → fs::settings_file` and `install → install::user_install` with their implementations. A rehearsal that kept the old fixture names failed both tests.
+Three delegated moves remain. User installation moved to `install::user_install` on 7 December 2026, with its binary, doctor, setup, swarm and daemon callers. The test that plants `install → install::user_install` still fails the check, as does an import of `daemon` from the new node. The watcher and installed registry need the checker changes above. The IPC client move needs one fixture path updated in `scripts/ratchets/test_ratchets.py`. The existing test plants `client → fs::settings_file`. Move that prohibition to `ipc::client → fs::settings_file` with its implementation. A rehearsal that kept the old fixture names failed both tests.
 
 ### Frozen destinations
 
@@ -125,7 +125,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `.` | `time.rs` | Time | Settled |
 | `.` | `tmux.rs` | Terminal multiplexer | Settled |
 | `.` | `usage.rs` | Usage accounting | Decision · Transcript reader |
-| `.` | `user_install.rs` | Host installation | Decision · User installation |
+| `.` | `user_install.rs` | Host installation | Decision · User installation (moved) |
 | `auto_check` | `build_errors.rs`, `timing.rs` | Automatic checks | Decision · Automatic checks |
 | `between_steps` | `session.rs` | Hook watcher | Decision · Between-step watcher |
 | `between_steps` | `watch_turn.rs` | Hook watcher | Unambiguous (moved) |
@@ -198,7 +198,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `time` | `local_day.rs`, `zone.rs` | Time | Settled |
 | `tmux` | `handoff.rs` | Terminal multiplexer | Settled |
 | `usage` | `turn.rs` | Usage accounting | Decision · Transcript reader |
-| `user_install` | `detect.rs` | Host installation | Decision · User installation |
+| `user_install` | `detect.rs` | Host installation | Decision · User installation (moved) |
 | `value` | `dora.rs`, `github.rs`, `history.rs`, `log.rs`, `mod.rs`, `queue.rs`, `ranking.rs`, `windows.rs`, `wip.rs` | Value reporting | Decision · Value |
 | `value` | `gh.rs` | GitHub access | Decision · GitHub operations |
 | `value` | `policy.rs` | Work-mix policy | Decision · Issue areas |

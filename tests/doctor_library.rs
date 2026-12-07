@@ -3,7 +3,7 @@
 
 mod support;
 
-use langspan::{cli::doctor::doctor, user_install::detect::UserHome};
+use langspan::{cli::doctor::doctor, install::user_install::detect::UserHome};
 
 #[test]
 fn doctor_runs_as_a_function_and_needs_attention_without_a_coordinator() {

@@ -818,7 +818,7 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("ipc::autostart", "daemon")
 
     def test_moved_install_modules_reject_unrelated_dependencies(self):
-        for name in ("binary_version", "guidance", "service"):
+        for name in ("binary_version", "guidance", "service", "user_install"):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"install::{name}", "daemon")
 
@@ -990,7 +990,7 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("ipc::autostart", "install::service")
 
     def test_hook_install_cannot_use_user_installation(self):
-        self.assert_repository_edge_rejected("install", "user_install")
+        self.assert_repository_edge_rejected("install", "install::user_install")
 
     def test_hook_install_cannot_open_private_files_directly(self):
         self.assert_repository_edge_rejected("install", "fs")

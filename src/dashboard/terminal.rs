@@ -399,7 +399,7 @@ fn about(snapshot: &langspan_core::Dashboard, path: &str) -> Vec<String> {
 fn attention(snapshot: &langspan_core::Dashboard, state_dir: &Path) -> Vec<Row> {
     let mut rows = Vec::new();
     for host in &snapshot.uninstalled_hosts {
-        let command = crate::user_install::detect::preview_command(host, state_dir);
+        let command = crate::install::user_install::detect::preview_command(host, state_dir);
         rows.push(
             Row::new(
                 format!("host {host}"),

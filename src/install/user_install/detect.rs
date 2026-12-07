@@ -4,7 +4,7 @@
 //! hook and MCP files, bounded as `install` reads them, and never writes.
 //! `langspan hosts`, `doctor` and the daemon's hourly check all use it.
 
-use crate::{install, install::Vendor, user_install};
+use crate::{install, install::Vendor, install::user_install};
 use serde::Serialize;
 use std::{
     io,

@@ -1173,7 +1173,7 @@ fn value_reader(
         state_dir: state.to_owned(),
         root: std::env::current_dir()?,
         onto: None,
-        claude_dir: crate::user_install::detect::UserHome::new(None)
+        claude_dir: crate::install::user_install::detect::UserHome::new(None)
             .map(|home| home.files(crate::install::Vendor::ClaudeCode).config_dir)
             .map_err(|error| error.to_string()),
         github: Default::default(),

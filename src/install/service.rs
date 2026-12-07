@@ -7,8 +7,8 @@
 //! in that state directory. LangSpan recognizes its own file by the marker
 //! line it writes and leaves any other file at the same path alone.
 
+use crate::install::user_install::detect::UserHome;
 use crate::process::bounded::{self, BoundedOutput, Capture, Environment, RunError};
-use crate::user_install::detect::UserHome;
 use std::{
     io::Read,
     path::{Path, PathBuf},

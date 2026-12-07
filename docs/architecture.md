@@ -92,7 +92,7 @@ debt in that module's ratchet baseline
 The graph export format lives in `graph::index_file`. Graph imports and token
 transcripts both use the bounded line reader in `text`.
 
-`user_install::detect` reads user MCP registrations and project hook
+`install::user_install::detect` reads user MCP registrations and project hook
 registrations from `install`. The host catalog owns directory overrides and
 the removed-host diagnostic. Both startup paths get the daemon log location
 from `client`. Hook planners read and replace bounded settings files through
@@ -266,7 +266,7 @@ The table records the original paths at `46bbe84b` and their intended homes. The
 | `src/today.rs` | `src/person/today.rs` | implementation | `src/tokens.rs:20` |
 | `src/tokens.rs` | `src/person/tokens.rs` | implementation | `src/value/mod.rs:27` |
 | `src/usage.rs` | Keep | implementation | `src/tokens.rs:19` |
-| `src/user_install.rs` | `src/install/user_install.rs` | implementation | `src/service.rs:11` |
+| `src/user_install.rs` | Moved to [`src/install/user_install.rs`](../src/install/user_install.rs) | implementation | `src/service.rs:11` |
 | `src/wait.rs` | `src/hook/wait.rs` | implementation | `src/hook/admit.rs:73` |
 | `src/zone.rs` | `src/time/zone.rs` | implementation | `src/tokens.rs:20` |
 

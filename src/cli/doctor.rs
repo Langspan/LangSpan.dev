@@ -4,7 +4,7 @@ use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::client;
 use crate::person::diagnostics::findings_json;
-use crate::{protocol::PROTOCOL_VERSION, user_install::detect::UserHome};
+use crate::{install::user_install::detect::UserHome, protocol::PROTOCOL_VERSION};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
@@ -310,8 +310,8 @@ pub fn findings(
                     config
                         .as_ref()
                         .and_then(|config| config.get("mcpServers"))
-                        .and_then(|servers| servers.get(crate::user_install::SERVER_NAME))
-                        .map(crate::user_install::parse_claude_entry)
+                        .and_then(|servers| servers.get(crate::install::user_install::SERVER_NAME))
+                        .map(crate::install::user_install::parse_claude_entry)
                 }) {
                     Err(error) => note(false, format!("{}: {error}", mcp.display())),
                     Ok(None) => note(
@@ -875,7 +875,7 @@ fn version_findings(
 /// cannot read (Gemini CLI accepts comments in its settings) holds nothing
 /// LangSpan wrote, so it says nothing.
 fn gemini_leftovers(home: &UserHome, root: Option<&std::path::Path>) -> Vec<String> {
-    use crate::{install, install::Vendor, user_install};
+    use crate::{install, install::Vendor, install::user_install};
     let vendor = Vendor::Gemini;
     let name = vendor.name();
     let mut found = Vec::new();
@@ -963,7 +963,7 @@ fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool,
 
 fn user_skill_findings(
     vendor: crate::install::Vendor,
-    files: &crate::user_install::HostFiles,
+    files: &crate::install::user_install::HostFiles,
     findings: &mut Vec<(bool, String)>,
 ) {
     let name = vendor.name();
@@ -988,7 +988,7 @@ fn user_level_findings(
     in_use: Option<&InUse>,
     binaries: &mut Vec<(String, PathBuf)>,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
-    use crate::{install, install::Vendor, user_install};
+    use crate::{install, install::Vendor, install::user_install};
     let mut findings = Vec::new();
     let check = |executable: &std::path::Path, dir: &std::path::Path| -> String {
         let mut problems = String::new();
@@ -1085,7 +1085,7 @@ fn user_level_findings(
                 format!(
                     "{name}: no user-level install under {}; repositories need a project install, or run `{}`.{}",
                     home.home.display(),
-                    crate::user_install::detect::install_command(vendor, home, state_dir),
+                    crate::install::user_install::detect::install_command(vendor, home, state_dir),
                     if uncovered.is_some() {
                         " Sessions of another host use this coordinator and no registered workspace has a project install for this one, so its edits are not coordinated."
                     } else {

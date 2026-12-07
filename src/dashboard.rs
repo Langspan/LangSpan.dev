@@ -650,7 +650,8 @@ fn state(context: &Context) -> Reply {
                 .map(|host| {
                     (
                         host.clone(),
-                        crate::user_install::detect::preview_command(host, state_dir).into(),
+                        crate::install::user_install::detect::preview_command(host, state_dir)
+                            .into(),
                     )
                 })
                 .collect();

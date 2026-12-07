@@ -27,7 +27,8 @@ pub(super) fn run(home: &UserHome, state: &Path) -> Result<bool, crate::Error> {
             brand::literal(files.hooks.display())
         );
         println!("To switch this profile, preview the change with");
-        let command = crate::user_install::detect::install_command(Vendor::Hermes, home, state);
+        let command =
+            crate::install::user_install::detect::install_command(Vendor::Hermes, home, state);
         println!("  {}", brand::literal(command.replacen(" --apply", "", 1)));
         return Ok(false);
     }
