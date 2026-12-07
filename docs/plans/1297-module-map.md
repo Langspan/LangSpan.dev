@@ -1,12 +1,12 @@
 # Module ownership for issue 1297
 
-Keep dispatch with the code that starts workers. Give Value and dispatch one owner for the work-mix policy. Keep the dashboard's browser assets until the owner decides which browser, phone and replay operations still ship. These choices affect different callers and can be decided separately.
+The owner settled the engineering destinations on 6 December 2026. The dashboard retirement scope remains with the owner.
 
 | Placement at the start of this slice | Rust files | Result |
 | --- | ---: | --- |
 | Settled | 372 | Keep the current home. |
 | Unambiguous | 2 | Both moves are complete. |
-| Owner decision | 91 | Decide 21 questions. Children that move with a parent share its decision. |
+| Reviewed | 91 | 13 delegated choices, seven frozen destinations and one customer decision. |
 | Total | 465 | 390 adapter and binary files, 75 pure-core files. |
 
 The baseline is trunk `151484f3`. Trunk still had the same source paths at `614553ef`. The inventory shows the paths after the two moves. Count one tracked `.rs` file per placement, including crate roots and test modules. Inline modules belong to their enclosing file. The 19 assets have a separate inventory. The earlier path map records the 85 top-level files at `46bbe84b`. This baseline has 41, including `skill.md`. [Original path map and script consumers](../architecture.md#path-map) · [Issue 1297](https://github.com/Langspan/LangSpan.dev/issues/1297)
@@ -18,54 +18,53 @@ The baseline is trunk `151484f3`. Trunk still had the same source paths at `6145
 
 Each implementation moved byte for byte. Each has its own dependency node. Planting `use crate::mcp::serve;` in each implementation produced a cycle failure before and after the move. The usage table's public-item baseline followed the file. The watcher role permits the hook and watcher to reach the turn marker. Nine focused tests passed, including the CLI price-file case and all five watcher lifetime cases. [Usage command test](../../tests/usage_hook.rs) · [Watcher lifetime tests](../../tests/between_steps/lifetime.rs)
 
-## Decisions for the owner
+## Decisions of 6 December 2026
 
-Read each choice once for all the files that name it in the inventory. For a subtree move, keep the child names and relative paths. A public-interface choice concerns a Rust path that the separate binary, tests or another crate can import. Keep the current entry until its named callers have migrated and the owner approves removing that path. Use the CLI, hook and wire contracts as independent checks. [Compatibility policy](../adr/0038-store-rollback.md#compatibility-policy)
+The owner delegated the technical choices, approved seven destinations subject to the existing freezes, and retained the customer decision about dashboard retirement. The inventory below describes the starting tree. A destination in this table records ownership. Each implementation commit moves its callers and dependency checks with it.
 
-### Ownership
+### Adopted engineering choices
 
-| Choice | Recommendation | Why |
+| Capability | Owner and scope | Contract or constraint |
 | --- | --- | --- |
-| Dispatch | Keep `src/dispatch.rs` and its children as the dispatch application. Amend the old `person/dispatch` target. | `cli/dispatch.rs` calls a worker launcher. Dispatch owns admission to its queue, worker processes, commit evidence and publication. A report reader needs none of that authority. [Dispatch decision](../adr/0059-dispatch-agents-from-an-issue-queue.md) |
-| Issue areas | Give `src/issue_areas.rs` and `src/value/policy.rs` one application owner for work mix. Place them at `src/work_mix/issue_areas.rs` and `src/work_mix/policy.rs`. | Value writes the bounded label cache, the hook reads it for a limit and dispatch reads the policy to select work. The historical line-ownership target would force the hook through the worktree API for an issue label. [Work-mix consumers](../adr/0059-dispatch-agents-from-an-issue-queue.md#decision) |
-| Value | Place the shared reporting code at `src/person/value/`. Keep the queue projection with the report. Move its GitHub and policy helpers under their separate decisions. | The terminal and web server consume the same answer. Landing supplies queue facts. Neither display owns their calculation. Coordinate landing's import after qualification. [Value decision](../adr/0045-dashboard-value-view.md) |
-| GitHub operations | Give bounded GitHub CLI access in `value/gh.rs` an infrastructure home at `src/git/github.rs`. Keep report-specific caching with Value if the interface is split. | Dispatch uses repository identification, executable discovery and command execution. Promotion uses repository identification, too. Moving all three callers through person-facing reports would give reporting an infrastructure responsibility. [GitHub boundary](../adr/0045-dashboard-value-view.md#stride-for-the-gh-boundary) |
-| Connection evidence | Put `client/setup_connection.rs` under `src/install/setup_connection.rs`. Let setup start an attempt and let hook and MCP record their own receipts. | The guide accepts a new hook session followed by a matching MCP receipt. A socket connection alone cannot verify setup. The current client child calls `client::full_state` as one input. |
-| Workspace resolution | Keep `src/hook_workspace.rs` and `hook_workspace/deadline.rs` as the shared application owner for resolving an installed workspace. Amend the old `hook/hook_workspace` target. | Host adapters, the watcher and swarm preflight use the resolver. Moving it behind the hook pipeline would broaden the import permissions those callers need. Keep session entry in `hook/workspace.rs`. [Adapter import rules](../architecture.md#module-map) |
-| Transcript reader | Keep transcript parsing and per-turn offsets in `src/usage.rs` and `src/usage/turn.rs`. Keep the report under `person`. | `hook/usage.rs` records turns. `person/tokens.rs` reads counts for reports. The public reader `usage::read_new` has integration callers. Approve this narrower assignment in place of moving the whole accounting module under reports. |
-| Shared core operations | Keep the single `decide`, `apply` and crate-root exports. Give message reachability and sent outcomes in `shared.rs` to `messages`, session activity reads to `sessions`, and notice validation and delivery to `notices`. Leave shared serialization defaults at the core boundary until their field owners are reviewed. | `reaches`, `activity_mut` and `validate_notice` serve different decisions. Moving the file whole would give one domain all three responsibilities. A split needs an agreed owner for each operation and the same replay and public-name goldens. [Core boundary](../adr/0001-local-coordination.md) |
+| Dispatch | Keep `dispatch` as the application that starts workers, admits queue work and publishes results. | The CLI requests dispatch through this entry. |
+| Issue areas | Put the bounded issue-area cache and work-mix policy in `work_mix::{issue_areas,policy}`. | Value writes the cache, the hook reads it and dispatch reads policy. Report formatting stays with Value. |
+| Value | Put the report and queue projection in `person::value`. | The TUI and HTTP must return the same figures. Migrate the landing and Live imports when their callers are released. |
+| GitHub operations | Extract executable lookup, bounded command execution and repository identification to `git::github`. | Value owns its opt-in setting, credentials-free reporting, refresh cache, pagination and errors presented by the report. Move dispatch to the adapter. Remove any private forwarding used by frozen promotion callers as part of their Q1 migration. |
+| Connection evidence | Put `setup_connection` under `install`. | Setup starts an attempt. Only a new hook session and matching MCP receipt complete it. |
+| Workspace resolution | Keep `hook_workspace` and its deadline as the resolver for host adapters, the watcher and swarm preflight. | Hook session entry stays in `hook::workspace`. |
+| Transcript reader | Keep `usage::read_new` and turn offsets in `usage`. | Hooks and integration callers read turns. The person-facing table already lives under `person`. |
+| Shared core operations | Give reachability and sent outcomes to `messages`, session activity reads to `sessions`, notice validation and delivery to `notices`. | Keep serde defaults, the single decide/apply pair, crate-root public names and replay vectors. |
+| Client calls | Put transport calls, deadlines and errors in `ipc::client`. | Migrate binary, MCP and setup callers. Migrate frozen delivery and host imports when released. |
+| User installation | Put configuration planning and detection under `install::user_install`. | Move binary, doctor and swarm callers of `detect::UserHome` together with their type. |
+| Automatic checks | Put the worker, timing and build-error parser in `checks::auto_check`. | The daemon starts the worker and the CLI calls its command validator. |
+| Between-step watcher | Put the watcher and children in `hook::between_steps`. | Preserve CLI mode, wake code, watch result, lifetime tests and the distinct turn-marker dependency node. |
+| Installed task skills | Give the registry, embeds and size tests to `cli::task_skills`. | Keep shipped bytes and installed paths. Move with the trusted size check when its hard-coded source path can change. |
 
-### Public interface
+### Frozen destinations
 
-| Choice | Recommendation | Why |
+Each row waits for the coordinator's Q1 handoff described below. Where a separate host or policy freeze also applies, its owner must release that caller or fixture for the same move.
+
+| Capability | Destination | Handoff work |
 | --- | --- | --- |
-| Client calls | Make `ipc::client` the canonical home for calls, deadlines and errors. Keep the `client` entry for callers during migration. | The binary, MCP, setup and landing use these calls. `ipc::autostart` already belongs to the same transport. Migrate the frozen callers after qualification. |
-| User installation | Put `user_install.rs` and its `detect` child under `install::user_install`. Preserve `user_install::detect::UserHome` until the binary and doctor callers migrate. | Install owns the user configuration layout. The CLI guide, doctor and swarm inspect it. Detection also supplies the same home abstraction to the installer. |
-| Automatic checks | Move the worker and its children to `checks::auto_check`. Keep the command-validation operation reachable from the binary. | `cli/check.rs` calls `auto_check::refuse_secrets`. The daemon starts the worker. Timing and compiler output parsing change with the worker. [Automatic check decision](../adr/0030-automatic-checks-after-write-batches.md) |
-| Between-step watcher | Put the watcher and its children under `hook::between_steps` when the CLI path is agreed. Preserve the mode, wake code and watch result that `cli/hook.rs` uses. | The binary selects this mode before ordinary hook handling. It imports `between_steps::MODE`, `watch` and `Watched`. The private turn-marker move works under either public path. |
+| Clock | `time::clock` | Move the recovery caller, time callers, dependency node and all six prohibited-import checks together when the policy fixture can follow. |
+| Integration and landing | `checks::integrate`, `checks::landing` | Use the Q1 recovery checks and a depth-compatible layout. Keep the gate and promotion authorities distinct. |
+| Remote transport | `git::remote` | Move integration's permanent-failure classifier and peer publication callers together. |
+| Write journal | `ownership::journal` | Move the catch-up reader and ownership callers. Landing follow-up has its own journal. |
+| Rename adaptation | `checks::rewrite` | Move integration's `find`, `adapt` and exposed `Notes` type with the landing consumers. |
+| Test output | `checks::test_output` | Migrate the integration byte cap, CLI and automatic-check parser together. |
+| Terminal dashboard data | `person::terminal`, `person::steps` | Also wait for the #1152 Live/swarm caller freeze to lift. Keep snapshot, lane and activity behavior through any web retirement. |
 
-### Frozen code
+### Q1 handoff evidence
 
-| Choice | Recommendation | Why and when |
-| --- | --- | --- |
-| Clock | Finish `src/time/clock.rs` first when delivery qualification releases its caller and the policy fixture can move. | `landing/follow/recovery.rs` calls `crate::clock::utc`. The planted time-dependency test names `clock` as a node. Move the node, all six prohibited imports and its time callers together. `local_day` and `zone` already live in `time/`. |
-| Integration and landing | After qualification, put integration under `src/checks/integrate/` and landing under `src/checks/landing/`, with their existing entry files under `src/checks/`. Keep the gate and promotion authorities distinct. | The CLI and dispatch call these public modules. Promotion and follow-up already have children at the depth limit. Approve the destinations and a depth-compatible layout before moving either tree. [Delivery decision](../adr/0065-delivery-pipeline.md) |
-| Remote transport | After qualification, put `remote.rs` under `git::remote`. Retain the old Rust path while its call sites migrate. | Peer publication uses Git refs. The frozen integration transport also calls `remote::permanent` to classify failures. [Remote awareness decision](../adr/0006-remote-awareness-through-git-refs.md) |
-| Write journal | Move `journal.rs` to `ownership::journal` after the frozen catch-up caller can migrate. Keep the journal separate from the history of a landing. | `integrate/catch_up.rs` reads journal entries and writers. Ownership also uses those file versions to attribute lines. `landing/follow/journal.rs` records a different operation. |
-| Rename adaptation | Move `rewrite.rs` to `checks::rewrite` in a qualified integration slice. Preserve `Notes` until the callers move. | `integrate.rs` exposes that type and calls `find` and `adapt`. Landing consumes the same notes. |
-| Test output | Put `test_output.rs` in `checks::test_output` after integration can use the same public parser path as the CLI. | Integration names the output cap. Automatic checks and `cli/check.rs` use the parser. Keep the byte cap and test-result semantics together. |
+1. **Campaign reconciliation is complete.** Preserve the stopped campaign's unresolved effects, interventions and budget (41 of 50 runs spent). On a new baseline, attach the same reconciliation and identify the candidate it accompanies. This requires no new hosted run.
+2. **Local recovery is complete on `e552257b`.** The lead recorded 87 first-attempt passes including the composed and lost-reply cases. On `35f05915`, run the relevant recovery cases and the ordinary accepted landing → snapshot → PR → enqueue → terminal follower case. Retain receipts showing automatic follow-up, one effect per obligation, original deadlines and no lost obligations.
+3. **Only the configured macOS full pass is missing on `e552257b`.** The #1305 break-alert case passed only on retry. The lead's `drill/proof-35f05915/` run can supply receipt 3 **for `35f05915`** if `scripts/verify-promotion.sh` passes there with the required tools and zero retry-only passes. A started run is pending evidence.
 
-The freeze also covers `src/swarm/hosts.rs`, `src/cli/live/**`, `src/process/**`, `src/hook/swarm.rs` and `crates/langspan-core/src/swarm/**`. Their current owners are settled. Keep the host table with the launcher, terminal rendering with the CLI, process cleanup in the process adapter, hook enrollment in the hook, and membership and replay in core. The next host slice can use these homes without relocating them. [Swarm decision](../adr/0063-start-a-crew-from-langspan.md)
+During each trial pin the candidate, follower and supervisor binaries, restart paths and trusted policy. The coordinator hands Q1 over automatically with all three receipts bound to one repaired baseline. Hosted qualification and the five genuine eligible production heads remain separate. After Q1, verify the migrated delivery version before E1 removes the remaining allowances. E1 closes the bounded migration and #1161. The other #1159 objectives remain separate. [Handoff amendment](https://github.com/Langspan/LangSpan.dev/issues/1159#issuecomment-7457535741)
 
-Keep `.github`, delivery policy and policy scripts at their qualified paths. For later source moves, carry the dependency node, incoming permissions, coverage floor and public-item counts with their files. Rerun a forbidden import against the old and new paths. The earlier inventory names the script entry points, generated timing data and retained coverage measurements. [Repository script map](../architecture.md#repository-scripts)
+### Customer decision
 
-### Retained assets
-
-| Choice | Recommendation | Why and when |
-| --- | --- | --- |
-| Web dashboard | Retain `src/dashboard.rs`, `mobile.rs`, `redirect.rs`, `replay.rs` and the 14 embedded assets under the dashboard owner. Keep the web entry until the owner signs off each replacement. | The server still serves authenticated web and phone clients, demo scenes and replay. The terminal view alone cannot establish retirement for those consumers. [Dashboard operations](../usage/the-live-dashboard.md) |
-| Terminal dashboard data | Preserve `dashboard/terminal.rs` and `dashboard/steps.rs` independently of the web retirement decision. Give the terminal snapshot reader and lane model a home under `person` when the frozen Live caller can migrate. | `terminal.rs` reads events and builds lanes. The TUI consumes them even if an owner retires a web route. |
-| Installed task skills | Keep the registry and its size test with the installed skill bodies. Approve `cli::task_skills` as their eventual source owner and migrate registry, embeds and size checks in the same slice. | `task_skills.rs` embeds three Markdown files, exposes the renderer and feeds installation. The always-loaded skill has its own embed and byte budget. Keep its content and the installed paths. [Skill decision](../adr/0034-langspan-skill.md) |
+Retain the supported dashboard routes and fourteen embedded assets pending the owner's browser, phone and benchmark Replay decision. The table identifies the TUI replacements, the shared readers and the cost of each remaining operation. [Dashboard retirement](dashboard-retirement.md)
 
 ## Find an adapter or binary module
 
