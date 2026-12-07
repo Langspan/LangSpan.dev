@@ -1024,7 +1024,7 @@ pub fn worker_commit(
         "status" => Ok((0, worker_commit_status(state_dir, root, branch, json)?)),
         "request" => worker_commit_request(request_id, message, paths, json),
         _ => Err(
-            "usage: langspan dispatch worker-commit enable|disable|status [--root DIR] [--branch BRANCH], or dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]..."
+            "usage: langspan dispatch worker-commit enable|disable|status [--root DIR] [--branch BRANCH], or dispatch worker-commit request --request-id ID -m MESSAGE [-m MESSAGE]... [--path PATH]...\nRepeat -m or --message for each paragraph."
                 .into(),
         ),
     }
@@ -1037,7 +1037,9 @@ fn worker_commit_request(
     json: bool,
 ) -> Result<(u8, String), Error> {
     let request_id = request_id.ok_or("--request-id ID is required for worker-commit requests")?;
-    let message = message.ok_or("-m MESSAGE (or --message MESSAGE) is required")?;
+    let message = message.ok_or(
+        "a commit message is required: use -m MESSAGE or --message MESSAGE for each paragraph",
+    )?;
     let response = worker_commit_channel::request_from_env(request_id, message, paths)?;
     let code = response.exit_code();
     if json {

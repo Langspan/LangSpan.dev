@@ -440,6 +440,11 @@ fn commit_mine_mixed_message_flags_keep_their_order() {
 }
 
 #[test]
+fn commit_mine_skips_empty_and_whitespace_only_paragraphs() {
+    assert_commit_message("A", &["-m", "", "--message", " \t ", "-m", "B"], "A\n\nB\n");
+}
+
+#[test]
 fn commit_mine_single_multiline_message_keeps_its_bytes() {
     assert_commit_message("A\nline two\n\nB", &[], "A\nline two\n\nB\n");
 }

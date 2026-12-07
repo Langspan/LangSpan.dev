@@ -294,11 +294,12 @@ Usage: langspan --help
   dispatch worker-commit status [--root DIR] [--branch BRANCH]
                                  Show active worker-commit policy grants, or whether one
                                  canonical worktree and local branch is on or off
-  dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]...
+  dispatch worker-commit request --request-id ID -m MESSAGE [-m MESSAGE]... [--path PATH]...
                                  Send one typed commit request from an enrolled Codex
                                  worker over its confined per-job socket
                                  (LANGSPAN_WORKER_COMMIT_SOCKET and
-                                 LANGSPAN_WORKER_COMMIT_TOKEN)
+                                 LANGSPAN_WORKER_COMMIT_TOKEN). Repeat -m or --message
+                                 for each paragraph, in order
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID
@@ -479,11 +480,12 @@ Usage: langspan --help
                                  case; with --path, only notes about PATH or the whole
                                  workspace. Best first, --limit 1 to 50 (default 10).
                                  Reads only; no briefing changes
-  commit --mine -m MESSAGE [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]
+  commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]
                                  Commit only this session's own uncommitted changes in
                                  a checkout other sessions share: whole files that are
                                  all its own, its hunks of files that hold others'
-                                 too. Staged in a private index, committed with your
+                                 too. Repeat -m or --message for each paragraph, in
+                                 order. Staged in a private index, committed with your
                                  identity and hooks; other changes stay as they are,
                                  staged or not. Exit 3 means it committed some changes
                                  and lists the hunks it refused. With PATH..., it checks

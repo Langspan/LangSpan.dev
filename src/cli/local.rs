@@ -50,14 +50,14 @@ fn commit_mine(
 ) -> Result<u8, langspan::Error> {
     if options.remove("--mine").is_none() {
         return Err(
-            "`commit` needs --mine: langspan commit --mine -m MESSAGE [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]"
+            "`commit` needs --mine: langspan commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]\nRepeat -m or --message for each paragraph."
                 .into(),
         );
     }
     let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
-    let message = options
-        .remove("--message")
-        .ok_or("a commit message is required: -m MESSAGE")?;
+    let message = options.remove("--message").ok_or(
+        "a commit message is required: use -m MESSAGE or --message MESSAGE for each paragraph",
+    )?;
     let root = root_dir(options)?;
     let session = options.remove("--session");
     let adopt = options.remove("--adopt");

@@ -265,7 +265,20 @@ impl Drop for LinkedWorld {
 
 #[test]
 fn enrolled_codex_dispatch_commits_only_owned_lines_removes_git_writes_and_parent_recovers_sha() {
-    let world = LinkedWorld::new("e2e");
+    assert_worker_commit("e2e", r#"-m "worker owned edit""#, "worker owned edit\n");
+}
+
+#[test]
+fn worker_commit_request_commits_repeated_message_paragraphs_in_order() {
+    assert_worker_commit(
+        "paragraphs",
+        r#"-m "Subject" --message "First paragraph" -m "Second paragraph""#,
+        "Subject\n\nFirst paragraph\n\nSecond paragraph\n",
+    );
+}
+
+fn assert_worker_commit(name: &str, message_args: &str, expected_message: &str) {
+    let world = LinkedWorld::new(name);
     let remote_before = world.remote_trunk();
     let langspan_bin = env!("CARGO_BIN_EXE_langspan");
 
@@ -345,10 +358,10 @@ if "{bin}" dispatch worker-commit request --request-id req-unobs -m "claim" --pa
 fi
 
 # 3. Valid commit request on shared.txt succeeds (exit 0)
-"{bin}" dispatch worker-commit request --request-id req-e2e-1 -m "worker owned edit" --path shared.txt --json > "$rec/ok.json"
+"{bin}" dispatch worker-commit request --request-id req-e2e-1 {message_args} --path shared.txt --json > "$rec/ok.json" 2> "$rec/commit.stderr"
 
 # 4. Idempotent replay of exact same request-id + payload returns recorded SHA with replayed=true
-"{bin}" dispatch worker-commit request --request-id req-e2e-1 -m "worker owned edit" --path shared.txt --json > "$rec/replay.json"
+"{bin}" dispatch worker-commit request --request-id req-e2e-1 {message_args} --path shared.txt --json > "$rec/replay.json"
 
 # 5. Reusing same request-id with different message fails with conflict (exit 1)
 if "{bin}" dispatch worker-commit request --request-id req-e2e-1 -m "different message" --path shared.txt --json > "$rec/mismatch.json"; then
@@ -414,7 +427,13 @@ fi
     assert_eq!(bad_tok["status"], "refused");
     let unobs: Value = serde_json::from_slice(&fs::read(rec.join("unobs.json")).unwrap()).unwrap();
     assert_eq!(unobs["status"], "conflict");
-    let ok: Value = serde_json::from_slice(&fs::read(rec.join("ok.json")).unwrap()).unwrap();
+    let ok: Value =
+        serde_json::from_slice(&fs::read(rec.join("ok.json")).unwrap()).unwrap_or_else(|error| {
+            panic!(
+                "{error}: {}",
+                fs::read_to_string(rec.join("commit.stderr")).unwrap()
+            )
+        });
     assert_eq!(ok["status"], "committed");
     assert_eq!(ok["replayed"], false);
     let sha = ok["commit"]
@@ -422,6 +441,10 @@ fi
         .expect("40-char commit sha")
         .to_owned();
     assert_eq!(sha.len(), 40, "{sha}");
+    assert_eq!(
+        support::git(&world.linked, &["log", "-1", "--format=format:%B", &sha]),
+        expected_message
+    );
 
     let replay: Value =
         serde_json::from_slice(&fs::read(rec.join("replay.json")).unwrap()).unwrap();
