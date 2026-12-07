@@ -124,8 +124,8 @@ nothing is held or refused through the text.
 ### I11, as built
 
 On 25 November 2026, one macOS comparison of LangSpan 0.1.0 (debug) measured
-32,334 bytes for all 28 tools and server instructions. With hooks reporting,
-the server sent 24 tools and instructions in 29,731 bytes, 8.1% fewer.
+32,334 bytes for the full tool list and server instructions. With `--tools hooked`
+and hooks reporting, the shorter list and its instructions totaled 29,731 bytes, 8.1% fewer.
 [MCP tool-list measurement](../../benchmarks/mcp-tools/README.md).
 
 - `langspan mcp --tools all|hooked --host claude-code|codex`. The default is
