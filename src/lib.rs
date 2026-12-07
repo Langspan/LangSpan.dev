@@ -69,7 +69,6 @@ pub mod journal;
 pub mod ownership;
 
 // checks
-pub mod auto_check;
 pub mod checks;
 pub mod integrate;
 pub mod landing;

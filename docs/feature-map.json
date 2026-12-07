@@ -504,7 +504,7 @@
           "summary": "Run a command and bind its result to the exact tree it ran on; run one after each batch of writes; find tests that flip on unchanged code.",
           "where": ["`langspan check run|status|auto|flaky WORKSPACE`", "a failed automatic check in the next briefing"],
           "commands": ["check"],
-          "modules": ["src/cli/check.rs", "src/auto_check.rs", "src/auto_check", "crates/langspan-core/src/checks.rs", "crates/langspan-core/src/flaky.rs"],
+          "modules": ["src/cli/check.rs", "src/checks/auto_check.rs", "src/checks/auto_check", "crates/langspan-core/src/checks.rs", "crates/langspan-core/src/flaky.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
           "tests": ["tests/auto_checks.rs", "tests/wider_checks.rs", "tests/build_errors_protocol.rs"],
           "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"

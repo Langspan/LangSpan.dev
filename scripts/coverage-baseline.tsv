@@ -36,7 +36,7 @@ crates/langspan-graph/src/calls.rs	90.2
 crates/langspan-graph/src/csharp.rs	96.3
 crates/langspan-graph/src/lib.rs	97.5
 crates/langspan-graph/src/resolve.rs	94.0
-src/auto_check.rs	86.1
+src/checks/auto_check.rs	86.1
 src/between_steps.rs	100.0
 src/briefing/recent.rs	98.5
 src/briefing/render.rs	96.6

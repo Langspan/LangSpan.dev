@@ -3,7 +3,7 @@
 //! completion or time budget, and reports each step as `observe_wake`.
 
 use super::unix::{Job, ask, now_ms};
-use crate::auto_check::Runs;
+use crate::checks::auto_check::Runs;
 use langspan_core::{
     Command, DueWake, Outcome, State, WakeFailure, WakeResult, WakeStep, due_wake,
 };

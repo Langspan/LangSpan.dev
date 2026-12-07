@@ -470,7 +470,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan check run|status|auto|flaky WORKSPACE`, a failed automatic check in the next briefing
-- **Code:** `src/cli/check.rs`, `src/auto_check.rs`, `src/auto_check`, `crates/langspan-core/src/checks.rs`, `crates/langspan-core/src/flaky.rs`
+- **Code:** `src/cli/check.rs`, `src/checks/auto_check.rs`, `src/checks/auto_check`, `crates/langspan-core/src/checks.rs`, `crates/langspan-core/src/flaky.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/auto_checks.rs`, `tests/wider_checks.rs`, `tests/build_errors_protocol.rs`
 - **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies

@@ -89,7 +89,7 @@ role	ownership::worktree	feature
 namespace	integrate	application
 namespace	landing	application
 namespace	rewrite	application
-namespace	auto_check	application
+role	checks::auto_check	module
 namespace	test_output	application
 namespace	checks	application
 role	checks::definitions	module
@@ -134,9 +134,9 @@ allow	ownership::adopt	ownership
 allow	briefing	ownership
 allow	ownership::formatter	ownership
 allow	ownership	ownership::reformat
-allow	auto_check	integrate
-allow	auto_check	landing
-allow	auto_check	test_output
+allow	checks::auto_check	integrate
+allow	checks::auto_check	landing
+allow	checks::auto_check	test_output
 allow	integrate	test_output
 allow	integrate	journal
 allow	landing	checks::definitions

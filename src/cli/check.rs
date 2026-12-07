@@ -301,9 +301,9 @@ pub(crate) fn auto_check(
         if command.is_empty() {
             return Err("give the check command after --, for example: -- cargo test".into());
         }
-        langspan::auto_check::refuse_secrets(command)?;
+        langspan::checks::auto_check::refuse_secrets(command)?;
         if let Some(wider) = &wider {
-            langspan::auto_check::refuse_secrets(&wider.argv)?;
+            langspan::checks::auto_check::refuse_secrets(&wider.argv)?;
         }
         ask(
             state_dir,

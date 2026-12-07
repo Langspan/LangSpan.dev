@@ -1,5 +1,5 @@
 //! The automatic check after a session's writes
-//! ([ADR 0030](../docs/adr/0030-automatic-checks-after-write-batches.md)).
+//! ([ADR 0030](../../docs/adr/0030-automatic-checks-after-write-batches.md)).
 //!
 //! The daemon's state owner sends a [`Message::Wrote`] when a session that
 //! wrote files reaches a tool batch or a stop in a workspace whose owner
