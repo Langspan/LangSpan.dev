@@ -163,17 +163,17 @@ LangSpan. Success is that person reaching a working result, not a star count.
    then the value, within [the positioning](positioning.md).
 2. Show real LangSpan output near the top. Label an authored illustration as
    one.
-3. Reach the quickstart within the first 200 words: install, `langspan`,
-   then one example that shows coordination happening.
-4. Keep the README between about 800 and 1,500 words.
+3. Reach the quickstart early: install, `langspan`, then one example that
+   shows coordination happening.
+4. Keep the README above about 800 words.
 5. State each real constraint once, plainly, in one place.
 6. Keep status tables, evidence, research, edge cases and long caveats in
    linked docs, such as the [product reference](reference-overview.md).
 7. Link to the full docs for everything else.
 8. Present only measured outcomes as measured.
 
-`tests/readme_and_agent_docs.rs` holds the word budget and the quickstart
-position.
+`tests/readme_and_agent_docs.rs` holds the upper word budget and the
+quickstart's position.
 
 ## Docs for agents
 
