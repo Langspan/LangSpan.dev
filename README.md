@@ -6,7 +6,7 @@
 
 **The shipping layer for AI coding agents.**
 
-LangSpan gives developers a terminal user interface (TUI) to run coding agents together in one checkout. Start Claude Code and Codex in their own panes, see which agent needs you, and follow their changes through checks and landing. Keep your existing agents, Git, CI, and code review.
+LangSpan helps developers take a task from parallel edits in one checkout to a combined change ready for review. Give a lead agent the task. LangSpan tells agents when a peer changes code they use, shows you which pane needs a decision, and checks their work together before it lands. You keep your agents, Git, CI, and release process.
 
 **Recorded terminal output** · [Two Claude Code sessions on macOS](docs/evidence/swarm-claude-code/README.md)
 
@@ -25,56 +25,33 @@ LangSpan gives developers a terminal user interface (TUI) to run coding agents t
 
 ## Quickstart
 
-You need macOS or Linux, Git, and an installed agent. From the Git checkout where your agents will work, run the installer. It opens setup in an interactive terminal.
+For a first swarm, you need macOS or Linux, Git, `tmux` 3.2 or later, and Claude Code or Codex. Start your agent once and sign in. From the Git checkout where the agents will work, install LangSpan. The installer opens setup in an interactive terminal.
 
 ```shell
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-You can also install and open LangSpan with Homebrew:
-
-```shell
-brew install langspan/tap/langspan && langspan
-```
-
-Or install it with npm (Node.js 18 or later):
-
-```shell
-npm install -g langspan && langspan
-```
-
-On first use, `langspan` opens setup. After an agent is configured, it opens the TUI. To reopen setup:
+If setup didn't open, follow any PATH instructions the installer printed, then run:
 
 ```shell
 langspan setup --interactive
 ```
 
-In **Choose agents**, use Space to select hosts and Enter to continue. Review the proposed changes, then follow the connection steps. For Codex, enable `features.hooks` and review the LangSpan hooks with `/hooks`. Choose **Open LangSpan** when explicit setup finishes.
-
-The [install guide](docs/install.md) covers the install script, verified archives, platform requirements, and removal.
-
-Check that everything is connected:
-
-```shell
-langspan doctor
-```
-
-Each line starts with `ok` or `FIX`, and a `FIX` line names the command that fixes it. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one.
+In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
 
 ## Start a swarm
 
-A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work. Install `tmux` 3.2 or later and configure Claude Code or Codex before starting.
+A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work.
 
-1. Run `langspan` in your checkout. Select **Start a swarm** or press `n`.
-2. Choose a lead and up to three other agents. Use left and right arrows to change the number of agents, up and down to select a role, and Space to choose Claude Code or Codex for that role.
-3. Press Enter. LangSpan opens each agent's own interface in a `tmux` pane, with a control pane above them on wider terminals.
-4. Give the lead your task in its pane. Each agent keeps its host's permission prompts. LangSpan coordinates edits, messages, and the shared task ledger.
+1. In LangSpan, press `n` for **Start a swarm**. To return here later, run `langspan` in your checkout.
+2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.
+3. Give the lead a task with a check you can review. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” In the control pane, watch who claimed each task. Press `w` when an agent needs your input.
 
-Agents you start separately remain coordinated. See [starting a swarm](docs/usage/start-a-swarm.md) for host setup, terminal layouts, and recovery.
+The launcher supports a lead and up to three other agents. In v0.53.0 the lead can also request another Claude Code member while the control pane is open. If setup needs attention, `langspan doctor` names the fix. See [starting a swarm](docs/usage/start-a-swarm.md) for layouts and recovery.
 
 ## Follow the work in the terminal
 
-The TUI shows active agents, held edits, messages, checks, and delivery status. The **Swarm** view shows members and their tasks. **Lanes** shows each session's recent activity. **Value** shows recorded delivery figures.
+The terminal user interface (TUI) shows active agents, held edits, messages, checks, and delivery status. The **Swarm** view shows members and their tasks. **Lanes** shows each session's recent activity. **Value** shows recorded delivery figures.
 
 | Key | Action |
 | --- | --- |
@@ -112,12 +89,13 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 
 ## How it works
 
-- **Checks on the combined code.** `langspan land` tests the actual integration tree using your repository's gate. It pushes only after the check passes; a red branch blocks ordinary landings.
+- **Checks on the combined code.** Choose the command that must pass for your repository. Landing requires a passing check for the exact tree the agents' commits produce together. A change to that tree needs fresh evidence. [Checks and landing](docs/usage/checks-and-landing.md)
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
 - **Session-owned commits.** `langspan commit --mine` commits only the lines attributable to that session.
 - **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
+- **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
 
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
@@ -125,17 +103,17 @@ The terminal interface, hooks, CLI, and MCP tools use the same local coordinator
 
 <a id="supported-agents"></a>
 
-The swarm launcher starts Claude Code and Codex. Setup also connects Cursor and Antigravity for sessions you open yourself. Hermes is installed only when named.
+You can coordinate sessions you open yourself with any host below. The swarm picker starts Claude Code and Codex. [Release v0.53.0, 6 December 2026](https://github.com/Langspan/LangSpan.dev/releases/tag/v0.53.0)
 
-| Host | Status |
-| --- | --- |
-| Claude Code | Verified on a real host |
-| Codex | Verified on a real host (codex-cli 0.171.0) |
-| Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), with [two limits](docs/usage/connect-a-native-agent.md#antigravity) |
-| Cursor | CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not yet verified |
-| Hermes agent | Checked against a real run of Hermes v0.23.5; installed only when named |
+| Host | Coordination in v0.53.0 | Swarm picker in v0.53.0 |
+| --- | --- | --- |
+| [Claude Code](docs/hosts/claude-code.md) | Hooks and briefings. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Lead or member |
+| [Codex](docs/hosts/codex.md) | Requires enabled, trusted hooks. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Lead or member |
+| [Antigravity](docs/hosts/antigravity.md) | CLI edits verified on `agy` 1.5.14, with [limits](docs/usage/connect-a-native-agent.md#antigravity) | Unavailable |
+| [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Planned for the CLI |
+| [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Unavailable |
 
-Each host has a page: [Claude Code](docs/hosts/claude-code.md), [Codex](docs/hosts/codex.md), [Cursor](docs/hosts/cursor.md), [Antigravity](docs/hosts/antigravity.md) and [Hermes](docs/hosts/hermes.md). [Host evidence](docs/reference-overview.md#current-availability) lists what each run covered.
+**In development on trunk.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It stays out of the picker until its real-host swarm checks pass. For Codex, the planned launcher warning explains when the sandbox blocks the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
 
 <a id="limits"></a>
 
