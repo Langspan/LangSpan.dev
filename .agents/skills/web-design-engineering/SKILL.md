@@ -22,7 +22,6 @@ website repository's own instructions and checks.
 
 - Recordings show the real product, labeled Recorded, Simulated or
   Illustration, within [the positioning](../../../docs/positioning.md).
-- Never disable zoom or ignore `prefers-reduced-motion`.
 
 ## Method
 
@@ -30,7 +29,7 @@ website repository's own instructions and checks.
    before changing anything.
 2. **Match motion to frequency.** Frequent controls don't animate; occasional
    ones use the defaults; a rare moment may take longer, with a reason.
-3. **Apply the defaults:** the fast-start curve, no ease-in, named properties
+3. **Apply the defaults:** the fast-start curve, named properties
    instead of `transition: all`, popovers that grow from their trigger near
    scale 0.95, a press near scale 0.97.
 4. **Make it work on touch:** hover only behind `(hover: hover) and (pointer:
@@ -50,9 +49,7 @@ website repository's own instructions and checks.
 - A browser's device emulation and a real phone; the browser's performance
   panel for frame and input timing.
 - The reduced-motion setting of the operating system.
-- The [feature map](../../../docs/feature-map.md): each feature's shared name,
-  where a user meets it, and the command or browser check that shows it
-  working.
+- The [feature map](../../../docs/feature-map.md).
 
 For a live comparison, use the [worked interaction review](references/comparing-interactions.md).
 For anything that plays on its own, write the brief, the clock and the
