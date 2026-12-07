@@ -76,10 +76,10 @@ Pane commands are argv after `--`, with `-e LANGSPAN_SWARM`, `-e LANGSPAN_SWARM_
 | Host | argv (Your settings) | Never passed in this mode |
 | --- | --- | --- |
 | Codex | `codex --no-daemon` | `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `-a never`, `-s danger-full-access`, `--approve-for-me`, `--worktree` |
-| `cursor-agent` | `cursor-agent --workspace ROOT FIRST_PROMPT` | `--force`, `--yolo`, `--trust`, `--approve-mcps`, `--sandbox disabled`, `--worktree` |
+| `cursor-agent` | `cursor-agent --workspace ROOT` | `--force`, `--yolo`, `--trust`, `--approve-mcps`, `--sandbox disabled`, `--worktree` |
 | `agy` | `agy -i FIRST_PROMPT` with the pane's working directory set to `ROOT` | `--dangerously-skip-permissions`, `--mode auto`, `--remote-agent`, `--new-project` |
 
-Codex gets the fixed first prompt only once a retained join-timing capture shows that it joins at its first prompt (section 5, decision (a)).
+Codex and `cursor-agent` get the fixed first prompt only once a retained join-timing capture shows that the host joins at its first prompt (section 5, decision (a)).
 
 - `--worktree` on Codex and `cursor-agent` would put the agent in a different checkout. ADR item 5 and [AGENTS.md](../../AGENTS.md) keep every member in the shared checkout; distinct worktrees stay distinct admission domains.
 - `agy --settings` takes session-only settings as JSON. Whether those settings can add hooks is to capture; slice 4 does not use it unless the capture shows a need (section 2.3).
