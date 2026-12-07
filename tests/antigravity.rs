@@ -1224,7 +1224,7 @@ fn user_install_round_trips_the_global_files_and_doctor_reports_them() {
         .as_str()
         .unwrap();
     assert!(
-        command.ends_with(" # langspan-managed:antigravity:user:v1"),
+        command.ends_with(" # langspan-managed:antigravity:user:v2"),
         "{command}"
     );
     assert!(!command.contains("--root"), "{command}");
