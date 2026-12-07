@@ -366,7 +366,7 @@ fn shared_instructions_preserve_each_named_review_principle() {
 
 #[test]
 fn ambitious_practices_and_original_prompts_reach_agents_and_reviewers() {
-    let shared = read("AGENTS.md");
+    assert!(read("AGENTS.md").contains("](docs/engineering-standard.md)"));
     let standard = read("docs/engineering-standard.md");
     for term in [
         "Ambitious objectives",
@@ -381,10 +381,6 @@ fn ambitious_practices_and_original_prompts_reach_agents_and_reviewers() {
         "Turn every bug we’ve ever fixed into a property test.",
         "Find all implicit invariants. Formally prove them or find counterexamples.",
     ] {
-        assert!(
-            shared.contains(term),
-            "missing from agent instructions: {term}"
-        );
         assert!(
             standard.contains(term),
             "missing from engineering standard: {term}"
