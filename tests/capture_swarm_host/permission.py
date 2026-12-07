@@ -40,7 +40,7 @@ class PermissionCapture(unittest.TestCase):
 import json, os, subprocess, sys
 from pathlib import Path
 assert len(sys.argv) == 1
-config = json.loads(Path('.agents/hooks.json').read_text())['langspan']
+config = json.loads(Path('.agents/hooks.json').read_text())['langspan-project']
 def fire(event):
     entry = config[event][0]
     command = entry.get('hooks', config[event])[-1]['command']
