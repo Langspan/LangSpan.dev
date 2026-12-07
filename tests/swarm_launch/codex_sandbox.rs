@@ -19,6 +19,7 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
         f.install_hooks();
         let mut hooks = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let out = support::in_home(&mut hooks, &f.home())
+            .env("PATH", f.path())
             .arg("--state-dir")
             .arg(f.state())
             .args(["hooks", "install", "codex", "--workspace"])
