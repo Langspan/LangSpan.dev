@@ -103,7 +103,7 @@ The terminal interface, hooks, CLI, and MCP tools use the same local coordinator
 
 <a id="supported-agents"></a>
 
-You can coordinate sessions you open yourself with any host below. The swarm picker starts Claude Code and Codex. [Release v0.53.0, 6 December 2026](https://github.com/Langspan/LangSpan.dev/releases/tag/v0.53.0)
+You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code and Codex. [Release v0.53.0, 6 December 2026](https://github.com/Langspan/LangSpan.dev/releases/tag/v0.53.0)
 
 | Host | Coordination in v0.53.0 | Swarm picker in v0.53.0 |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ You can coordinate sessions you open yourself with any host below. The swarm pic
 | [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Planned for the CLI |
 | [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Unavailable |
 
-**In development on trunk.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It stays out of the picker until its real-host swarm checks pass. For Codex, the planned launcher warning explains when the sandbox blocks the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
+**In development on trunk.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It stays out of the picker until its real-host swarm checks pass. After v0.53.0, the launcher gained a warning when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
 
 <a id="limits"></a>
 
