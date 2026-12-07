@@ -79,10 +79,14 @@ const HOSTS: &[Host] = &[
         binary: "agy",
         member_prefix: "agy-",
         session_prefix: "antigravity.",
-        verified_versions: &[],
+        verified_versions: &["1.5.25"],
         joins: Joins::AtFirstPrompt { flag: Some("-i") },
-        preflight: |binary, _, _, _, env| {
-            Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()))
+        preflight: |binary, state, root, workspace, env| {
+            let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
+            if program.is_some() {
+                agy_hooks(state, root, workspace)?;
+            }
+            Ok(program)
         },
         argv: |program, _, _| vec![program.into()],
     },
@@ -93,8 +97,39 @@ pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
         .iter()
         .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&id))
         .ok_or_else(|| {
-            format!("{id} is not offered for swarms. Choose claude-code or codex.").into()
+            format!("{id} is not offered for swarms. Choose claude-code, codex or antigravity.")
+                .into()
         })
+}
+
+fn agy_hooks(state: &Path, root: &Path, workspace: &str) -> Result<(), crate::Error> {
+    use crate::install::{self, Vendor};
+
+    let vendor = Vendor::Antigravity;
+    let file = root.join(".agents/hooks.json");
+    let settings = install::read(&file)?.unwrap_or_default();
+    let ours = |entry: &serde_json::Value| {
+        install::parse_project_hook(vendor, entry).is_some_and(|hook| {
+            hook.workspace_id == workspace
+                && install::same_directory(&hook.root, root)
+                && install::same_directory(&hook.state_dir, state)
+                && hook
+                    .executable
+                    .metadata()
+                    .is_ok_and(|m| crate::fs::local::is_executable(&m))
+        })
+    };
+    if !install::switched_off(vendor, &settings)
+        && install::missing_events(vendor, &settings, ours).is_empty()
+        && install::stale_matchers(vendor, &settings, ours).is_empty()
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "Install and enable LangSpan's Antigravity hooks for this workspace and coordinator in {}.",
+        file.display()
+    )
+    .into())
 }
 
 fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>) -> Option<String> {
@@ -304,9 +339,11 @@ mod tests {
     }
 
     #[test]
-    fn picker_and_launcher_exclude_agy_until_acceptance() {
-        assert!(!langspan_core::SWARM_HOSTS.contains(&langspan_core::ANTIGRAVITY_HOST));
-        assert!(get(langspan_core::ANTIGRAVITY_HOST).is_err());
+    fn offered_agy_uses_the_fixed_first_prompt() {
+        assert_eq!(
+            pane_argv(get(langspan_core::ANTIGRAVITY_HOST).unwrap()),
+            ["program", "-i", FIRST_PROMPT]
+        );
     }
 
     #[test]

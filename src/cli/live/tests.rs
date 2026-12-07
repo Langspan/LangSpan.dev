@@ -36,16 +36,20 @@ fn inspected(view: &View) -> String {
 
 #[cfg(unix)]
 #[test]
-fn start_picker_assigns_codex_to_a_member_and_the_lead() {
+fn start_picker_offers_codex_and_agy_for_member_and_lead() {
     let mut view = View::default();
     press(&mut view, KeyCode::Char('n'));
     press(&mut view, KeyCode::Right);
     press(&mut view, KeyCode::Down);
     press(&mut view, KeyCode::Char(' '));
     assert!(screen(&mut view, 80, 24).contains("Member 1: Codex"));
+    press(&mut view, KeyCode::Char(' '));
+    assert!(screen(&mut view, 80, 24).contains("Member 1: Antigravity"));
     press(&mut view, KeyCode::Up);
     press(&mut view, KeyCode::Char(' '));
     assert!(screen(&mut view, 80, 24).contains("Lead: Codex"));
+    press(&mut view, KeyCode::Char(' '));
+    assert!(screen(&mut view, 80, 24).contains("Lead: Antigravity"));
     assert!(press(&mut view, KeyCode::Enter));
     let Some(Destination::Start(choice)) = view.destination else {
         panic!("Missing swarm choice")
@@ -60,9 +64,9 @@ fn start_picker_assigns_codex_to_a_member_and_the_lead() {
             "swarm",
             "start",
             "--lead",
-            "codex",
+            "antigravity",
             "--with",
-            "codex,claude-code"
+            "antigravity,claude-code"
         ]
     );
 }

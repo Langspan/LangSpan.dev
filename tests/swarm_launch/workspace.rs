@@ -22,25 +22,27 @@ fn codex_project_member_joins_and_receives_its_brief() {
     );
 }
 
+fn cli(fixture: &Fixture) -> Process {
+    let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut cmd, &fixture.home())
+        .current_dir(fixture.root())
+        .env("PATH", fixture.path())
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .env_remove("LANGSPAN_SWARM")
+        .env("TMUX_TMPDIR", fixture.base.join("t"))
+        .arg("--state-dir")
+        .arg(fixture.state());
+    cmd
+}
+
 #[test]
 fn conflicting_project_workspaces_refuse_before_start() {
     if !require_tmux() {
         return;
     }
     let fixture = Fixture::new();
-    let cli = || {
-        let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        support::in_home(&mut cmd, &fixture.home())
-            .current_dir(fixture.root())
-            .env("PATH", fixture.path())
-            .env_remove("TMUX")
-            .env_remove("TMUX_PANE")
-            .env_remove("LANGSPAN_SWARM")
-            .env("TMUX_TMPDIR", fixture.base.join("t"))
-            .arg("--state-dir")
-            .arg(fixture.state());
-        cmd
-    };
+    let cli = || cli(&fixture);
     for (host, id) in [("claude-code", "team-a"), ("codex", "team-b")] {
         let out = cli()
             .args([
@@ -67,4 +69,114 @@ fn conflicting_project_workspaces_refuse_before_start() {
         assert!(error.contains(expected), "{error}");
     }
     assert!(!fixture.tmux(&["list-sessions"]).status.success());
+}
+
+fn install_agy(f: &Fixture) {
+    let out = cli(f)
+        .args([
+            "hooks",
+            "install",
+            "antigravity",
+            "--workspace",
+            "agy-team",
+            "--root",
+            ".",
+            "--apply",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+fn fake_agy(f: &Fixture, version: &str) {
+    let path = f.base.join("bin/agy");
+    fs::write(&path, format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'agy {version}'; exit 0; fi\nprintf '%s\\n' \"$PWD\" \"$@\" > \"$LANGSPAN_SWARM_MEMBER.argv\"\nexec sleep 60\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn agy_launch(lead: &str, version: &str, warnings: &[&str]) {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    install_agy(&f);
+    fake_agy(&f, version);
+    let mut cmd = cli(&f);
+    cmd.args(["swarm", "start", "--lead", lead, "--json"]);
+    let member = if lead == "claude-code" {
+        f.install_hooks();
+        cmd.args(["--with", "antigravity"]);
+        "agy-2"
+    } else {
+        "agy-1"
+    };
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let launch: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(launch["workspace_id"], "agy-team");
+    assert_eq!(
+        launch["notices"].as_array().cloned().unwrap_or_default(),
+        warnings
+    );
+    let record = f.root().join(format!("{member}.argv"));
+    support::wait_until("agy recorded argv", Duration::from_secs(10), || {
+        record.exists()
+    });
+    assert_eq!(
+        fs::read_to_string(record).unwrap(),
+        format!(
+            "{}\n-i\nYou are in a LangSpan swarm. Wait for a message from the lead.\n",
+            f.root().display()
+        )
+    );
+}
+
+#[test]
+fn agy_member_uses_fixed_prompt() {
+    agy_launch("claude-code", "1.5.25", &[]);
+}
+
+#[test]
+fn agy_lead_uses_fixed_prompt_and_warns_on_unverified_version() {
+    agy_launch(
+        "antigravity",
+        "1.5.26",
+        &["not verified with Antigravity 1.5.26"],
+    );
+}
+
+#[test]
+fn agy_preflight_refuses_missing_program_and_missing_disabled_or_partial_hooks() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    let refuse = |reason: &str| {
+        let out = cli(&f)
+            .args(["swarm", "start", "--lead", "antigravity"])
+            .output()
+            .unwrap();
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+        assert!(f.live().is_none());
+        assert!(!f.tmux(&["list-sessions"]).status.success());
+    };
+    refuse("agy is not on PATH");
+    fake_agy(&f, "1.5.25");
+    refuse(".agents/hooks.json");
+    install_agy(&f);
+    let file = f.root().join(".agents/hooks.json");
+    let mut hooks: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    hooks["langspan"]["enabled"] = false.into();
+    fs::write(&file, hooks.to_string()).unwrap();
+    refuse(".agents/hooks.json");
+    hooks["langspan"]["enabled"] = true.into();
+    hooks["langspan"]
+        .as_object_mut()
+        .unwrap()
+        .remove("PreInvocation");
+    fs::write(file, hooks.to_string()).unwrap();
+    refuse(".agents/hooks.json");
 }

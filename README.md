@@ -105,6 +105,8 @@ The terminal interface, hooks, CLI, and MCP tools use the same local coordinator
 
 You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code and Codex. [Release v0.53.0, 6 December 2026](https://github.com/Langspan/LangSpan.dev/releases/tag/v0.53.0)
 
+On trunk (unreleased), Antigravity CLI (`agy`) can also join at `swarm start` as a member or lead.
+
 | Host | Coordination in v0.53.0 | Swarm picker in v0.53.0 |
 | --- | --- | --- |
 | [Claude Code](docs/hosts/claude-code.md) | Hooks and briefings. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Lead or member |
