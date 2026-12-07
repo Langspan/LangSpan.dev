@@ -45,11 +45,12 @@ impl Call {
     }
 }
 
+fn directory(state: &Path) -> PathBuf {
+    state.join("swarm").join("calls")
+}
+
 fn path(state: &Path, swarm: &str, session: &str) -> PathBuf {
-    state
-        .join("swarm")
-        .join("calls")
-        .join(crate::ids::wire_id("call", &[swarm, session]))
+    directory(state).join(crate::ids::wire_id("call", &[swarm, session]))
 }
 
 fn read(path: &Path) -> Result<Call, crate::Error> {
@@ -70,7 +71,7 @@ pub(crate) fn record(
     event: Step,
 ) -> Result<(), crate::Error> {
     let path = path(state, swarm, session);
-    local::private_directory(path.parent().unwrap())?;
+    local::private_directory(&directory(state))?;
     let lock = local::private_file(&path.with_extension("lock"), true)?;
     lock.try_lock().map_err(std::io::Error::from)?;
     let mut call = read(&path)?;
