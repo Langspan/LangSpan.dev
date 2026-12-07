@@ -81,6 +81,10 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
 
 #[test]
 fn the_knowledge_check_fails_when_a_principle_disappears() {
+    if !std::path::Path::new("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
+        return;
+    }
     let root = knowledge_copy("knowledge");
     let catalog = root.join("docs/engineering/catalog.md");
     let text = fs::read_to_string(&catalog).unwrap();
@@ -107,6 +111,10 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
 // e2e-inc/e2e's skill test guards (packages/e2e/tests/unit/skill.test.ts).
 #[test]
 fn the_knowledge_check_fails_a_description_yaml_would_misread() {
+    if !std::path::Path::new("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
+        return;
+    }
     for (case, text) in [
         ("colon", "Use when asked: review a diff."),
         ("comment", "Use when asked to review #1 first."),

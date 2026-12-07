@@ -40,8 +40,7 @@ REQUIRED = {
         "benchmarks/skills/outcomes/executor.py",
     ),
     "langspan::readme_and_agent_docs": (
-        "README.md", "AGENTS.md", "CLAUDE.md", "docs/install.md",
-        "docs/usage/set-up-in-one-command.md", "docs/engineering.md", "docs/engineering-standard.md",
+        "README.md", "docs/install.md", "docs/usage/set-up-in-one-command.md",
     ),
     "langspan::tool_count_in_docs": GENERATED + (
         "src/cli/run/option_table.rs", "src/cli/live.rs", "src/dashboard/dashboard.html", "docs/reference/cli.md",
@@ -49,7 +48,7 @@ REQUIRED = {
     ),
     "langspan::versions_in_docs": (
         "src/store.rs", "CHANGELOG.md", "docs/IMPLEMENTATION_STATUS.md", "release-please-config.json",
-        "docs/security/threat-model.md", "docs/architecture.md", "docs/usage.md", "docs/usage",
+        "docs/security/threat-model.md", "docs/usage.md", "docs/usage",
     ),
 }
 MEMBERS = {
@@ -58,7 +57,7 @@ MEMBERS = {
     "langspan::protocol_conformance": (r"docs/protocol/(schema|vectors)/[^/]+[.]json",),
     "langspan::engineering_knowledge": (r"[.]agents/skills/[^/]+/SKILL[.]md", r"[.]claude/skills/[^/]+"),
     "langspan::tool_count_in_docs": ROWS + (r".*[.]md", r"scripts/gen-docs/test_[^/]+[.]py"),
-    "langspan::versions_in_docs": (r"docs/(architecture|security/threat-model|usage)(/[^/]+[.]md)?",),
+    "langspan::versions_in_docs": (r"docs/(security/threat-model|usage)(/[^/]+[.]md)?",),
 }
 
 
@@ -82,6 +81,8 @@ def sandbox(reader, command):
 
     def allow_input(relative):
         path = root / relative
+        if not path.exists() and not path.is_symlink():
+            return
         if Path(relative).is_absolute() or path.resolve(strict=True) != path:
             raise ValueError(f"{relative} resolves to another input; review its read set")
         allow("literal", path)

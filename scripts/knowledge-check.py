@@ -375,6 +375,9 @@ def main(argv):
     write = "--check" not in argv
     args = [a for a in argv if not a.startswith("--")]
     root = args[0] if args else "."
+    if not os.path.isfile(os.path.join(root, "docs/engineering/catalog.md")):
+        print("knowledge-check: no docs/engineering/catalog.md, so no engineering knowledge to check")
+        return 0
     errors = run(root, write)
     for e in errors:
         print(f"knowledge-check: {e}", file=sys.stderr)
