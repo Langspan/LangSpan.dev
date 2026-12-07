@@ -48,6 +48,11 @@ to admission.*
 | How often | Once per session, file and name. The marks are under `STATE/rename-held/` and are removed after a day. |
 | No callers, or no answer | When there are no such callers, or the index or coordinator cannot answer, the write goes on to admission as usual, with a note in the diagnostic. |
 
+In TypeScript, removing `export` from a function pauses the write if an
+uncommitted caller in another worktree still uses it. Deleting the exported
+function also triggers the hold when a private function in a namespace
+keeps the same name.
+
 Making a Rust item private can also pause a write. A caller in the defining
 module or its children can still use the item. A caller outside that module
 can trigger the hold. The hook matches the definition's name and kind and

@@ -309,6 +309,37 @@ fn narrowing_with_an_outside_caller_holds() {
     });
 }
 
+fn assert_typescript_export_removal_holds(before: &str, after: &str) {
+    let caller = "src/main.ts";
+    let text = "import { parse_config } from './config';\nparse_config();\n";
+    with_indexed_caller(caller, text, |w| {
+        let file = "src/config.ts";
+        fs::write(w.root("app").join(file), before).unwrap();
+        let run = w.write("app", "after", "remove", file, after);
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+        let reason = run.reason();
+        assert!(reason.contains(r#""parse_config" (removed)"#), "{reason}");
+        assert!(reason.contains(caller), "{reason}");
+    });
+}
+
+#[test]
+fn typescript_unexport_with_an_outside_caller_holds() {
+    assert_typescript_export_removal_holds(
+        "export function parse_config() {}",
+        "function parse_config() {}",
+    );
+}
+
+#[test]
+fn typescript_export_deletion_with_a_namespace_private_homonym_holds() {
+    let namespace = "namespace Internal { function parse_config() {} }";
+    assert_typescript_export_removal_holds(
+        &format!("export function parse_config() {{}}\n{namespace}"),
+        namespace,
+    );
+}
+
 #[test]
 fn narrowing_with_only_an_inside_caller_is_admitted() {
     let inside = format!("{CONFIG}\nfn run() {{ parse_config(\"a\"); }}\n");

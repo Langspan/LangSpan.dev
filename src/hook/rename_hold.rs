@@ -214,12 +214,6 @@ fn renamed_names(path: &str, before: &[u8], after: &[u8]) -> Vec<Renamed> {
         };
         let private = if language == langspan_graph::Language::Rust {
             PrivateScope::narrowing(path, &change, &old, &new, after)
-        } else if new
-            .symbols
-            .iter()
-            .any(|s| s.kind == change.kind && s.name == change.name)
-        {
-            continue;
         } else {
             None
         };
