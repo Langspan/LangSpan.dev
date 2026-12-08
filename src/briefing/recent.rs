@@ -39,18 +39,19 @@ pub fn confirm_left(
         crate::ownership::uncommitted::remaining_paths(state_dir, root, &paths, me, deadline);
     let mut kept = Vec::new();
     for mut left in std::mem::take(&mut recent.left_uncommitted) {
-        if Instant::now() >= deadline {
-            return Err("its share of the hook's deadline passed".into());
+        let mut remaining = Vec::with_capacity(left.paths.len());
+        for path in left.paths {
+            if remains(&left.session_id, &path)
+                .map_err(|_| "its share of the hook's deadline passed")?
+            {
+                remaining.push(path);
+            }
         }
-        left.paths.retain(|path| remains(&left.session_id, path));
-        left.paths.truncate(BRIEF_PATHS);
+        remaining.truncate(BRIEF_PATHS);
+        left.paths = remaining;
         if !left.paths.is_empty() {
             kept.push(left);
         }
-    }
-    // A Git read cut short by the deadline reads as unknown, which could name committed files.
-    if Instant::now() >= deadline {
-        return Err("its share of the hook's deadline passed".into());
     }
     let extra = kept.len().saturating_sub(RECENT_LEFT);
     kept.truncate(RECENT_LEFT);

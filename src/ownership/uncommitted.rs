@@ -124,35 +124,56 @@ pub(crate) fn credit_adopted<'a>(
     Ok(moved.into_iter().collect())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DeadlineExceeded;
+
 pub(crate) fn remaining_paths<'a>(
     state_dir: &Path,
     root: &'a Path,
     paths: &[String],
     me: &'a str,
     deadline: Instant,
-) -> impl FnMut(&str, &str) -> bool + 'a {
+) -> impl FnMut(&str, &str) -> Result<bool, DeadlineExceeded> + 'a {
     let entries = journal::entries_for(state_dir, root, paths);
     let mut differs = BTreeMap::new();
     let mut changes = BTreeMap::new();
     move |session, path| {
-        entries
+        if Instant::now() >= deadline {
+            return Err(DeadlineExceeded);
+        }
+        if !entries
             .iter()
             .any(|entry| entry.path == path && entry.session_id == session)
-            && *differs
-                .entry(path.to_owned())
-                .or_insert_with(|| differs_from_head(root, path, deadline))
-            && still_changed(
-                me,
-                session,
-                path,
-                &entries,
-                changes
-                    .entry(path.to_owned())
-                    .or_insert_with(|| {
-                        journal::uncommitted_lines(root, path, Some("HEAD"), deadline)
-                    })
-                    .as_ref(),
-            )
+        {
+            return Ok(false);
+        }
+        let differs_now = if let Some(&cached) = differs.get(path) {
+            cached
+        } else {
+            let value = differs_from_head(root, path, deadline);
+            if Instant::now() >= deadline {
+                return Err(DeadlineExceeded);
+            }
+            differs.insert(path.to_owned(), value);
+            value
+        };
+        if !differs_now {
+            return Ok(false);
+        }
+        if !changes.contains_key(path) {
+            let lines = journal::uncommitted_lines(root, path, Some("HEAD"), deadline);
+            if Instant::now() >= deadline {
+                return Err(DeadlineExceeded);
+            }
+            changes.insert(path.to_owned(), lines);
+        }
+        Ok(still_changed(
+            me,
+            session,
+            path,
+            &entries,
+            changes.get(path).and_then(Option::as_ref),
+        ))
     }
 }
 
@@ -230,5 +251,15 @@ mod tests {
             &unknown,
             Some(&changed(&["bob"], &[]))
         ));
+    }
+
+    #[test]
+    fn remaining_paths_propagates_deadline_exceeded() {
+        let dir = std::env::temp_dir();
+        let expired = Instant::now()
+            .checked_sub(std::time::Duration::from_secs(1))
+            .unwrap_or_else(Instant::now);
+        let mut remains = remaining_paths(&dir, &dir, &["a.rs".into()], "me", expired);
+        assert_eq!(remains("peer", "a.rs"), Err(DeadlineExceeded));
     }
 }
