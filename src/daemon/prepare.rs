@@ -423,9 +423,6 @@ pub(super) fn prepare(
             process,
             status,
         } => {
-            // The same incarnation seen alive within the poll's
-            // coalescing window is not probed again on the writer: on
-            // macOS each probe starts a process listing.
             *status = match state.session_liveness().get(session_id) {
                 Some(prior)
                     if prior.process == *process
@@ -435,7 +432,7 @@ pub(super) fn prepare(
                 {
                     langspan_core::LivenessStatus::Alive
                 }
-                _ => crate::process::probe(process),
+                _ => langspan_core::LivenessStatus::Unknown,
             };
         }
         _ => {}
@@ -443,36 +440,31 @@ pub(super) fn prepare(
     Ok(prepared)
 }
 
-/// Sample both incarnations on the writer. A resume can arrive before the
-/// periodic probe notices the exit, or while the old host is still alive.
-/// A resume that replaces no binding is prepared as a plain observation.
+/// Fallback when a resume command reaches `prepare` directly without the liveness worker.
 fn prepare_resume(
     state: &State,
     session_id: &str,
     process: &langspan_core::ProcessIdentity,
 ) -> Result<Command, crate::Error> {
-    use langspan_core::LivenessStatus::{Alive, Exited};
     let prior = state
         .session_liveness()
         .get(session_id)
         .filter(|prior| prior.generation == state.generation() && prior.process != *process);
-    let Some(prior) = prior else {
+    if prior.is_none() {
         return prepare(
             state,
             &Command::ObserveSessionLiveness {
                 session_id: session_id.into(),
                 process: process.clone(),
-                status: Alive,
+                status: langspan_core::LivenessStatus::Unknown,
             },
             &Default::default(),
         );
-    };
-    let pair = [prior.process.clone(), process.clone()];
+    }
     Ok(Command::SessionResume {
         session_id: session_id.into(),
         process: process.clone(),
-        exited: (crate::process::probe_all(&pair).as_slice() == [Exited, Alive])
-            .then(|| prior.process.clone()),
+        exited: None,
     })
 }
 

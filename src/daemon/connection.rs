@@ -279,6 +279,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                 );
                 let transfer = is_transfer(&request.command);
                 let (tx, rx) = oneshot::channel();
+                let queued_at = Instant::now();
                 match sender.try_send(Job::new(request, tx)) {
                     Ok(()) => {
                         let wait = if transfer {
@@ -288,16 +289,29 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                         };
                         match timeout(wait, rx).await {
                             Ok(Ok(reply)) => reply,
-                            _ => error(
-                                id,
-                                0,
-                                ErrorCode::CoordinationUnavailable,
-                                if status {
-                                    "the state owner did not answer the status request before its deadline"
-                                } else {
-                                    "request outcome is unknown; retry the identical request ID"
-                                },
-                            ),
+                            late => {
+                                let reason = if late.is_err() { "timeout" } else { "closed" };
+                                eprintln!(
+                                    "{}",
+                                    serde_json::json!({
+                                        "level": "warn",
+                                        "event": "owner_reply_late",
+                                        "request_id": id,
+                                        "reason": reason,
+                                        "queue_age_ms": u64::try_from(queued_at.elapsed().as_millis()).unwrap_or(u64::MAX),
+                                    })
+                                );
+                                error(
+                                    id,
+                                    0,
+                                    ErrorCode::CoordinationUnavailable,
+                                    if status {
+                                        "the state owner did not answer the status request before its deadline"
+                                    } else {
+                                        "request outcome is unknown; retry the identical request ID"
+                                    },
+                                )
+                            }
                         }
                     }
                     Err(_) => error(

@@ -12,6 +12,7 @@ use std::{
 
 pub(super) enum Inputs {
     None,
+    Prepared(Box<Command>),
     Workspace(Box<WorkspaceRead>),
     CallCheck(Standings, Option<Vec<langspan_core::PeerCallers>>),
     Answer(Box<Response>),

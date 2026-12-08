@@ -7,6 +7,7 @@ mod endpoint;
 mod example_lookup;
 mod index_queries;
 mod index_worker;
+mod liveness_worker;
 mod plan_query;
 mod prepare;
 mod refusals;
@@ -36,6 +37,7 @@ mod unix {
     use super::index_worker::{
         IndexJob, Transfer, forward_transfer, index_worker, is_transfer, open_index,
     };
+    use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::remote_worker::{host_worker, remote_worker};
     use super::report_worker::{forward_report, is_report, start_report_reader};
@@ -109,7 +111,7 @@ mod unix {
         fn default() -> Self {
             Self {
                 io_timeout_ms: 2000,
-                request_timeout_ms: 5000,
+                request_timeout_ms: 4000,
                 max_clients: 32,
                 remote_pass_ms: 5000,
                 auto_check_debounce_ms: 2000,
@@ -197,6 +199,7 @@ mod unix {
         /// unhandled, once the workspace is no longer in it.
         of: Option<Registration>,
         pub(super) completed: Option<Completed>,
+        pub(super) probed: Option<Probed>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
@@ -207,6 +210,7 @@ mod unix {
                 reply,
                 of,
                 completed: None,
+                probed: None,
             }
         }
     }
@@ -526,6 +530,7 @@ mod unix {
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
         let workspace_reader = Reader::start(directory.clone(), sender.clone())?;
+        let mut liveness_worker = LivenessWorker::start(sender.clone())?;
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
         std::thread::Builder::new()
@@ -643,7 +648,13 @@ mod unix {
                                 forward_transfer(store.state(), &transfer_sender, job);
                             } else if is_report(&job.request.command) {
                                 forward_report(&store, &report_sender, job);
-                            } else if let Some((job, inputs)) = workspace_reader.dispatch(&store, job) {
+                            } else if let Some((job, probed)) = liveness_worker.dispatch(&store, job)
+                                && let Some((job, inputs)) = workspace_reader.dispatch(&store, job)
+                            {
+                            let inputs = match probed {
+                                Some(prepared) => Inputs::Prepared(Box::new(prepared)),
+                                None => inputs,
+                            };
                             let touched = touched_workspace(store.state(), &job.request.command);
                             let check_before = auto_check_of(store.state(), &job.request.command);
                             let boundary = boundary_session(&job.request.command);
@@ -743,8 +754,9 @@ mod unix {
                         next_compaction = Instant::now() + COMPACTION_EVERY;
                         compact_daily(&mut store, days);
                     }
+                    liveness_worker.drain_periodic(&mut store, now);
                     if Instant::now() >= next_liveness {
-                        observe_processes(&mut store, &mut previous_session, now);
+                        liveness_worker.poll_periodic(store.state(), &mut previous_session);
                         let _ = promotion_tick.send(());
                         wakes.tick(store.state());
                         for notice in handoffs.due(store.state(), Instant::now(), handoff_after) {
@@ -858,6 +870,7 @@ mod unix {
                 reply,
                 of,
                 completed: None,
+                probed: None,
             })
             .ok()?;
         receive
@@ -1118,63 +1131,19 @@ mod unix {
     /// An unchanged process observation younger than this is not recorded
     /// again, nor re-probed when a hook reports it.
     pub(super) const LIVENESS_COALESCE_MS: u64 = 15_000;
+    #[cfg(all(test, target_os = "linux"))]
     fn observe_processes(store: &mut Store, after: &mut Option<String>, now: u64) {
-        use std::ops::Bound::{Excluded, Unbounded};
-        let mut observations: Vec<_> = if let Some(cursor) = after.as_ref() {
-            store
-                .state()
-                .session_liveness()
-                .range((Excluded(cursor.clone()), Unbounded))
-                .take(64)
-                .map(|(_, value)| value.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if observations.is_empty() {
-            observations = store
-                .state()
-                .session_liveness()
-                .values()
-                .take(64)
-                .cloned()
-                .collect();
-        }
+        let observations = super::liveness_worker::select_batch(store.state(), after);
         let processes: Vec<_> = observations
             .iter()
             .map(|prior| prior.process.clone())
             .collect();
         let statuses = crate::process::probe_all(&processes);
-        for (prior, status) in observations.into_iter().zip(statuses) {
-            *after = Some(prior.session_id.clone());
-            let same = prior.generation == store.state().generation() && prior.status == status;
-            if same
-                && (status == langspan_core::LivenessStatus::Exited
-                    || now.saturating_sub(prior.observed_at_ms) < LIVENESS_COALESCE_MS)
-            {
-                continue;
-            }
-            let command = Command::ObserveSessionLiveness {
-                session_id: prior.session_id,
-                process: prior.process,
-                status,
-            };
-            let id = super::internal_request_id("liveness", store.state().generation(), now);
-            let failure = match store.execute(&id, &command, &command, now) {
-                Ok(Execution {
-                    outcome: Outcome::Error { code, message },
-                    ..
-                }) => Some(format!("{code}: {message}")),
-                Ok(_) => None,
-                Err(error) => Some(error.to_string()),
-            };
-            if let Some(detail) = failure {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"process_observation_failed","detail":detail})
-                );
-            }
-        }
+        super::liveness_worker::record_batch(
+            store,
+            observations.into_iter().zip(statuses).collect(),
+            now,
+        );
     }
     fn current_response(store: &Store, id: String, mut execution: Execution) -> Response {
         if let Outcome::Admitted { lease } = &execution.outcome {
@@ -1404,7 +1373,9 @@ mod unix {
             }
         }
         let mut repository = None;
-        let prepared = if let Inputs::Workspace(read) = inputs {
+        let prepared = if let Inputs::Prepared(command) = inputs {
+            *command
+        } else if let Inputs::Workspace(read) = inputs {
             repository = read.repository;
             match read.prepared {
                 Ok(command) => command,

@@ -31,6 +31,7 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
             reply,
             of: Some(of.clone()),
             completed: None,
+            probed: None,
         }
     };
     let refused = |store: &Store, of: &Registration| {

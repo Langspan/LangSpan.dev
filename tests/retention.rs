@@ -863,12 +863,19 @@ mod daemon {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         }
         fn start(&mut self, environment: &[(&str, &str)]) {
+            self.start_with_stderr(environment, Stdio::null());
+        }
+        fn start_logged(&mut self, environment: &[(&str, &str)], log: &Path) {
+            let file = fs::File::create(log).unwrap();
+            self.start_with_stderr(environment, Stdio::from(file));
+        }
+        fn start_with_stderr(&mut self, environment: &[(&str, &str)], stderr: Stdio) {
             let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
             command
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state()))
                 .stdout(Stdio::null())
-                .stderr(Stdio::null());
+                .stderr(stderr);
             for (key, value) in environment {
                 command.env(key, value);
             }
@@ -1064,6 +1071,44 @@ mod daemon {
         assert!(applied.status.success());
         assert!(String::from_utf8_lossy(&applied.stdout).starts_with("deleted "));
         assert_eq!(count(&daemon.database(), "snapshots"), 1);
+    }
+
+    #[test]
+    fn busy_owner_answers_with_coordination_unavailable_before_client_deadline() {
+        let mut daemon = Daemon::with_history(120, 10);
+        let log = daemon.directory.file("daemon.log");
+        daemon.start_logged(&[("LANGSPAN_TEST_COMPACT_GATE", "1")], &log);
+        daemon.configure(r#"{"owner_grants":true}"#);
+        let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
+            .arg(daemon.state())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        support::fixture_entered(&daemon.state(), "compacting");
+        let answer = langspan::ipc::client::call(
+            &daemon.state(),
+            &langspan::protocol::Request::new("busy-status", Command::Status),
+        );
+        daemon.stop();
+        let _ = compaction.wait();
+        let response = answer
+            .unwrap_or_else(|error| panic!("client timed out before the daemon answered: {error}"));
+        assert!(
+            matches!(
+                &response.outcome,
+                Outcome::Error { code, .. } if code == "coordination_unavailable"
+            ),
+            "{:?}",
+            response.outcome
+        );
+        let stderr = fs::read_to_string(&log).unwrap();
+        assert!(
+            stderr.contains("\"event\":\"owner_reply_late\""),
+            "{stderr}"
+        );
+        assert!(stderr.contains("\"queue_age_ms\":"), "{stderr}");
     }
 }
 
