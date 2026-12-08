@@ -40,7 +40,6 @@ fn hunk_claims<'a, 'b>(
 }
 
 pub(super) fn hunk_owner(me: &str, hunk: &Hunk, path: Option<&journal::FileLines<'_>>) -> Owner {
-    // A piece split off as other sessions' takes lines this session also wrote (`split_hunk`).
     let theirs_piece = hunk.piece.is_some_and(|piece| piece.side == Side::Theirs);
     let (mut total, mut own, mut shared) = (0, 0, 0);
     let mut others = BTreeSet::new();
@@ -382,14 +381,12 @@ fn split_hunk<'a>(
             .map(|key| side(me, claims.get(key.as_str())))
             .collect::<Option<Vec<Side>>>()
     };
-    // A line no session wrote keeps the hunk whole: it is not known.
     let (Some(mut removed), Some(mut added)) = (
         sides(&hunk.removed, &path.removed),
         sides(&hunk.added, &path.added),
     ) else {
         return Ok(None);
     };
-    // Lines both this session and another wrote go with surrounding lines while own copies remain.
     let mut given = false;
     if let Some(shared) = shared {
         let resolve = |keys: &'a [String], claims: &BTreeMap<&str, BTreeSet<&str>>, s: &[Side]| {
@@ -428,7 +425,6 @@ fn split_hunk<'a>(
     }
     let has = |target| removed.iter().chain(&added).any(|&s| s == target);
     if !has(Side::Mine) {
-        // Wholly peers' once shared lines go with them: emit one Theirs piece so they stay theirs.
         return Ok(given.then(|| {
             cut(
                 hunk,
@@ -614,7 +610,6 @@ impl<'a> Copies<'a> {
         {
             return Err(COMMITTED_COPY);
         }
-        // Take the larger count between the command's diff and HEAD..worktree.
         let count = |key: &str, side: fn(&Hunk) -> &Vec<String>| {
             [file, full]
                 .into_iter()
@@ -681,7 +676,6 @@ fn committed_since(
             Some((commit, seconds))
         })
         .collect::<Option<_>>()?;
-    // With no reflog, no move since the write can be ruled out.
     if moves.is_empty() {
         return None;
     }
@@ -721,8 +715,6 @@ pub(super) fn file_owners(
     reading: Reading,
 ) -> FileOwners {
     let path = claims.get(file.path.as_str());
-    // Oversize files or own unknown-line edits are attributed whole; peers' unknown-line
-    // edits still allow per-hunk attribution guarded by copy counts (#99).
     let oversize = fs::symlink_metadata(root.join(&file.path))
         .is_ok_and(|m| m.len() > journal::MAX_FILE_BYTES);
     let unknown_own = path.is_some_and(|p| p.unknown.iter().any(|s| is_own(me, s)));
@@ -814,7 +806,6 @@ pub(crate) fn is_live(live: &BTreeSet<String>, session: &str) -> bool {
             return true;
         }
         match name.rsplit_once('.') {
-            // `source.host` is the shortest session ID.
             Some((parent, _)) if parent.contains('.') => name = parent,
             _ => return false,
         }

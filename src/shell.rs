@@ -36,10 +36,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-// ---------------------------------------------------------------------------
-// Run records: the "before" of each command, and what each run changed
-// ---------------------------------------------------------------------------
-
 /// The longest a shell call is supported to run: two hours, the longest
 /// Claude Code lets a `run_in_background` command run (a foreground call
 /// stops at ten minutes). Until then an unfinished run counts as running,
@@ -368,8 +364,6 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
         .unwrap_or(now);
     let mut kept = 0;
     for (path, done, modified) in entries {
-        // A finished background command may still be running: its record is
-        // kept while it can still contest.
         let background = done
             && now.saturating_sub(modified) < RUN_LIFETIME_MS
             && read_json::<Record>(&path).is_some_and(|record| record.background);
@@ -443,7 +437,6 @@ pub fn contested(
         {
             continue;
         }
-        // A background command's call returning does not mean it stopped.
         let still_running = |started: u64| now.saturating_sub(started) < RUN_LIFETIME_MS;
         let overlapping = match other.finished_ms {
             Some(_) if other.background => still_running(other.started_ms),
@@ -453,7 +446,6 @@ pub fn contested(
         if !overlapping {
             continue;
         }
-        // What this command names and the other does not is this command's.
         let theirs_too = |path: &&String| !run.named.contains(path) || other.named.contains(path);
         match (&other.finished_ms, &other.changed) {
             (Some(_), Some(theirs)) if !other.background => contested.extend(
@@ -468,10 +460,6 @@ pub fn contested(
     }
     contested.into_iter().collect()
 }
-
-// ---------------------------------------------------------------------------
-// Change notes: the last shell command that changed each file (issue #107)
-// ---------------------------------------------------------------------------
 
 /// The command text a run record and a change note keep, at most, in bytes,
 /// after redaction.
@@ -586,10 +574,6 @@ pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNo
     (now_ms().saturating_sub(note.at_ms) <= NOTE_LIFETIME_MS).then_some(note)
 }
 
-// ---------------------------------------------------------------------------
-// Edit marks: hooked edits a shell run must not take for its own
-// ---------------------------------------------------------------------------
-
 /// One file of an edit tool call: its version just before the call and, once
 /// it finished, after it. `None` is a version that is not known.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -694,7 +678,6 @@ pub(crate) fn prepare_edit(
     crate::fs::local::private_directory(&marks(state_dir))
         .map_err(|e| format!("edit marks: {e}"))?;
     let now = now_ms();
-    // The earliest start of a shell run that may still be going.
     let earliest_running = listing(state_dir)
         .iter()
         .filter(|(_, _, modified)| now.saturating_sub(*modified) < RUN_LIFETIME_MS)
@@ -802,8 +785,6 @@ pub fn edit_finished(
         None => {
             crate::fs::local::private_directory(&marks(state_dir))
                 .map_err(|e| format!("edit marks: {e}"))?;
-            // A new mark file: bounded like `edit_started`, so that the
-            // directory never holds more marks than a listing reads.
             if !path.exists() && mark_listing(state_dir).len() >= MAX_RECORDS {
                 return Err(mark_overflowed(state_dir, now));
             }
@@ -975,15 +956,12 @@ mod parser {
             ["a.txt"],
             "a redirection is written"
         );
-        // The pattern of a search is skipped, whatever it looks like.
         assert_eq!(words("grep -rn 'src/secret.rs' src"), ["src"]);
         assert_eq!(
             words("rg --hidden token_refresh -- src lib"),
             ["src", "lib"]
         );
         assert_eq!(words("grep pattern"), Vec::<String>::new());
-        // An option that may take a value could hide which word is the
-        // pattern: nothing is taken.
         for command in [
             "grep -e foo src",
             "rg -g '*.rs' foo src",
@@ -993,7 +971,6 @@ mod parser {
         ] {
             assert!(words(command).is_empty(), "{command}");
         }
-        // Other programs, and what the parser does not take, give nothing.
         for command in [
             "cargo test",
             "python3 src/a.py",
@@ -1011,8 +988,6 @@ mod parser {
 
     #[test]
     fn a_search_option_that_takes_a_value_for_one_program_records_nothing() {
-        // `rg -E` names an encoding and `rg -r` a replacement: the word after
-        // either is a value, so the pattern would otherwise be taken as a path.
         for command in [
             "rg -E utf-8 src/auth.rs src",
             "rg -r x src/auth.rs src",
@@ -1023,7 +998,6 @@ mod parser {
         ] {
             assert!(looked_at(command).is_empty(), "{command}");
         }
-        // Each program keeps its own flags without a value.
         assert_eq!(looked_at("grep -rE 'a|b' src"), ["src"]);
         assert_eq!(looked_at("rg -uS foo src"), ["src"]);
     }
@@ -1092,9 +1066,7 @@ mod parser {
         assert_eq!(targets(r#"echo "a;b" > "c d.txt""#), ["c d.txt"]);
         assert_eq!(targets("echo x > ./src/./a.txt"), ["src/a.txt"]);
         assert_eq!(targets("echo x > /tmp/abs.txt"), ["/tmp/abs.txt"]);
-        // A quoted `2` is a word, not a descriptor.
         assert_eq!(targets("echo '2'> f.txt"), ["f.txt"]);
-        // Single quotes keep `$` and `*` literal, so the script is fine.
         assert_eq!(targets("sed -i 's/a*$/b/' a.txt"), ["a.txt"]);
     }
 
@@ -1157,11 +1129,8 @@ mod parser {
 
     #[test]
     fn a_heredoc_body_is_never_read_as_shell() {
-        // An apostrophe in the body must not open a quote that swallows the
-        // rest, and a command in the body names nothing: the body is skipped.
         assert_eq!(targets("cat <<'EOF' > a.txt\ndon't\nEOF"), ["a.txt"]);
         assert_eq!(targets("cat > a.txt <<'EOF'\nx; rm x\n> y\nEOF"), ["a.txt"]);
-        // A heredoc of any other shape stops the parse at `<<`.
         assert_eq!(
             write_targets("cat <<'EOF' > a.txt; rm x\nbody\nEOF"),
             Err("input redirection, a heredoc or process substitution")
@@ -1176,26 +1145,20 @@ mod parser {
             "cat > notes.md <<'EOF'\n# Notes\n- old content\nEOF",
             "cat <<'EOF' > notes.md\n$HOME `date` \\\nEOF\n",
             "cat > ./notes.md <<\"EOF\"\nx\nEOF",
-            // An unquoted delimiter expands nothing in a body without `$`,
-            // a backquote or a backslash.
             "cat > notes.md <<EOF\nplain text\nEOF",
             "cat <<EOF > notes.md\nEOF",
         ] {
             assert_eq!(targets(command), ["notes.md"], "{command}");
         }
         for command in [
-            // An unquoted delimiter whose body the shell would expand.
             "cat > a.txt <<EOF\n$HOME\nEOF",
             "cat > a.txt <<EOF\n`rm x`\nEOF",
             "cat > a.txt <<EOF\nx\\\nEOF\nEOF",
-            // A second heredoc, an unknown command or more than one line
-            // after the closing line, or the line not exactly the delimiter.
             "cat > a.txt <<'EOF' <<'TWO'\nx\nEOF\ny\nTWO",
             "cat > a.txt <<'EOF'\nx\nEOF\npython3 fix.py",
             "cat > a.txt <<'EOF'\nx\nEOF\ncat a.txt\nrm b.txt",
             "cat > a.txt <<'EOF'\nx\n EOF",
             "cat > a.txt <<'EOF'\nx",
-            // Forms not in the first fix.
             "cat >> a.txt <<'EOF'\nx\nEOF",
             "cat > a.txt <<-'EOF'\nx\nEOF",
             "cat > a.txt <<-EOF\nx\nEOF",
@@ -1205,8 +1168,6 @@ mod parser {
         ] {
             unknown(command);
         }
-        // A line after the closing one runs next and is read by the same
-        // rules (a real Claude Code session wrote `cat notes.md` there).
         assert_eq!(
             targets("cat > notes.md <<'EOF'\nx\nEOF\ncat notes.md"),
             ["notes.md"]
@@ -1215,9 +1176,6 @@ mod parser {
             targets("cat > a.txt <<'EOF'\nx\nEOF\nrm b.txt"),
             ["a.txt", "b.txt"]
         );
-        // Only an unquoted delimiter is widened: the break check still
-        // reads the body of a quoted one alone, and not when a later
-        // command could change the file again.
         assert_eq!(heredoc_write("cat > a.txt <<EOF\nx\nEOF"), None);
         assert_eq!(
             heredoc_write("cat > a.txt <<'EOF'\nx\nEOF\ncat a.txt"),
@@ -1242,24 +1200,18 @@ mod parser {
             targets("A=a.txt; B=b.txt; mv $A \"$B\""),
             ["a.txt", "b.txt"]
         );
-        // A word like an assignment after the command's name is a word.
         assert_eq!(targets("echo k=v > k=v.txt"), ["k=v.txt"]);
-        // After `;` the next part always runs, whatever came before.
         assert_eq!(
             targets("touch b.txt | cat && echo; F=a.txt; touch $F"),
             ["a.txt", "b.txt"]
         );
         for command in [
-            // Never assigned here: its value comes from the environment.
             "sed -i s/a/b/ \"$F\"",
             "G=a.txt; touch $F",
-            // A prefix assignment is expanded after the word is.
             "F=a.txt touch $F",
-            // Assigned only on some paths, or in a pipeline's subshell.
             "touch b.txt && F=a.txt; touch $F",
             "F=a.txt | touch $F",
             "true | F=b.txt; F=a.txt; touch $F",
-            // A value or a use the shell would split, glob or expand.
             "F='a b.txt'; touch $F",
             "F='*.txt'; touch \"$F\"",
             "F=; touch \"$F\"",
@@ -1275,7 +1227,6 @@ mod parser {
         ] {
             unknown(command);
         }
-        // A variable reaches no heredoc body, which is never read as shell.
         unknown("F=a.txt; cat > $F <<'EOF'\nx\nEOF");
     }
 
@@ -1436,7 +1387,6 @@ mod change_notes {
         );
         assert!(change_note(&state, &one, "g").is_none(), "another file");
 
-        // An expired note is not read, and the next write removes it.
         let directory = notes_dir(&state, &one);
         let path = note_path(&directory, "f");
         let old = ChangeNote {
@@ -1501,10 +1451,7 @@ mod diff {
         let after = snap(&[
             ("dirty.txt", " M", present("3")),
             ("same.txt", " M", present("2")),
-            // Only the index moved: `git add` changes no content.
             ("staged.txt", "M ", present("5")),
-            // A clean tracked file deleted, a clean one edited, a new file,
-            // and a staged-then-written one.
             ("gone.txt", " D", FileState::Missing),
             ("edited.txt", " M", present("6")),
             ("new.txt", "??", present("4")),
@@ -1531,8 +1478,6 @@ mod diff {
             ("new.txt", "??", present("2")),
         ]);
         let after = snap(&[]);
-        // reverted.txt is back to HEAD's content; new.txt became ignored
-        // with the same content, so it did not change.
         let disk = |path: &str| {
             Some(if path == "new.txt" {
                 present("2")
@@ -1575,20 +1520,13 @@ mod diff {
     #[test]
     fn an_edit_that_alone_explains_a_change_is_the_editors_and_anything_else_is_unknown() {
         let marks = [
-            // Edited from the run's "before" to what is on disk now.
             edit(1, Some(2), &[("theirs.txt", Some("0"), Some("1"))]),
-            // Two edits in a row, each from the last one's result.
             edit(1, Some(2), &[("chain.txt", Some("0"), Some("1"))]),
             edit(3, Some(4), &[("chain.txt", Some("1"), Some("2"))]),
-            // Changed again after the edit: by the command, or someone.
             edit(1, Some(2), &[("after.txt", Some("0"), Some("1"))]),
-            // Changed before the edit started.
             edit(1, Some(2), &[("before.txt", Some("5"), Some("1"))]),
-            // Still going.
             edit(1, None, &[("going.txt", Some("0"), None)]),
-            // Finished with what it left unknown (closed with no result).
             edit(1, Some(2), &[("closed.txt", Some("0"), None)]),
-            // A start that was not kept.
             edit(1, Some(2), &[("unkept.txt", None, Some("1"))]),
         ];
         let changed: Vec<String> = [
@@ -1622,11 +1560,9 @@ mod diff {
                 "unkept.txt"
             ]
         );
-        // The version before the run is not known: no chain can be shown.
         let (theirs, unknown) = classify_edits(&marks[..1], &changed, |_| None, now);
         assert!(theirs.is_empty());
         assert_eq!(unknown, ["theirs.txt"]);
-        // No edit touched a path: nothing is said about it.
         assert_eq!(
             classify_edits(&[], &changed, |_| None, now),
             (vec![], vec![])
@@ -1639,10 +1575,8 @@ mod diff {
         let mut after = snap(&[]);
         after.head = Some("other".into());
         assert!(changed(&before, &after, |_| None).is_err());
-        // Both columns changed: content compared with HEAD is unknown.
         let after = snap(&[("both.txt", "MM", present("1"))]);
         assert!(changed(&before, &after, |_| None).is_err());
-        // `git rm --cached`: deleted from the index and now untracked.
         let mut after = snap(&[("kept.txt", "D ", present("1"))]);
         after
             .files
@@ -1694,27 +1628,22 @@ mod diff {
         let note = marks(&state).join(OVERFLOW);
         assert!(!overlapping_edits(&state, &run).incomplete);
 
-        // An overflow longer than a shell call's lifetime before the run.
         write_overflow(&note, now - RUN_LIFETIME_MS - 1).unwrap();
         assert!(!overlapping_edits(&state, &run).incomplete);
-        // One the run may have overlapped, and one while it ran.
         write_overflow(&note, now - RUN_LIFETIME_MS + 1_000).unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
         write_overflow(&note, now + 1).unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
-        // An unreadable note counts as a recent overflow.
         fs::write(&note, "not a time").unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
         fs::remove_file(&note).unwrap();
 
-        // More marks than a listing reads, as an older build could leave.
         let bytes = serde_json::to_vec(&edit(now, None, &[])).unwrap();
         for n in 0..=MAX_RECORDS {
             crate::fs::local::replace_file(&mark_path(&state, &format!("m{n}")), &bytes, false)
                 .unwrap();
         }
         assert!(overlapping_edits(&state, &run).incomplete);
-        // A late post hook at the cap adds no mark and notes the overflow.
         fs::remove_file(mark_path(&state, "m0")).unwrap();
         let after = BTreeMap::from([("a.txt".to_owned(), Some(present("1")))]);
         let error = edit_finished(&state, "late", "peer", Path::new("/w"), after).unwrap_err();
@@ -1743,13 +1672,10 @@ mod checkout_timing {
     fn durations_come_from_the_daemons_clock_and_an_older_record_reports_now() {
         let mut record = older();
         assert_eq!(record.started_clock_ms, None);
-        // No readings: the wall-clock duration, finished as reported.
         assert_eq!(record.checkout_timing(5_000), (300, 0));
-        // Both readings: the run on the daemon's clock, and its age now.
         record.started_clock_ms = Some(1_000);
         record.finished_clock_ms = Some(1_250);
         assert_eq!(record.checkout_timing(5_000), (250, 3_750));
-        // A finish reading later than the clock now: finished now.
         assert_eq!(record.checkout_timing(100), (250, 0));
         assert_eq!(record.checkout_finish_clock(5_000), Some(1_250));
         assert_eq!(record.checkout_finish_clock(100), None);

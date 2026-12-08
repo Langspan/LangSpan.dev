@@ -262,7 +262,6 @@ struct ReceiptRecord {
     paths: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reconciliation_error: Option<String>,
-    // Present between the durable intent and the final reconciliation receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     expected_parent: Option<String>,
     recorded_at_ms: u64,
@@ -1245,8 +1244,6 @@ fn try_publish_once(
         hook(attempt);
     }
 
-    // Publish-time revocation, liveness, and branch recheck immediately before
-    // moving the branch ref (ADR 0062).
     if let Err(error) = verify_live_authority(state_dir, job, live_check) {
         return Ok(AttemptResult::Done(PublishResponse::refused(format!(
             "revoked or expired before publish: {error}"
@@ -1320,8 +1317,6 @@ fn publish_ref(
         return Err("simulated interrupt before publishing the branch".into());
     }
 
-    // Serialize the final check and Git CAS with the owner's enable and disable.
-    // Once disable returns, this request either already moved the ref or must refuse.
     let policy_guard = worker_commit_policy::lock_policy(state_dir)?;
     let current = verify_live_authority(state_dir, job, live_check)
         .and_then(|()| verify_head_branch(root, &job.branch, safe_prefix, deadline));
@@ -1683,7 +1678,6 @@ mod tests {
         let base_remote = fx.remote_trunk();
         let before = fs::read(fx.linked.join("shared.txt")).unwrap();
 
-        // 1. Peer stages hunk at line 2 into the shared Git index.
         let v1 = String::from_utf8(before.clone())
             .unwrap()
             .replace("line 2\n", "line 2 PEER_STAGED_SECRET\n");
@@ -1696,7 +1690,6 @@ mod tests {
         );
         run_git(&fx.linked, &["add", "shared.txt"]);
 
-        // 2. Peer also adds an unstaged hunk at line 7.
         let v2 = v1.replace("line 7\n", "line 7 PEER_UNSTAGED_SECRET\n");
         fx.journal_edit(
             "claude-code.peer",
@@ -1706,11 +1699,9 @@ mod tests {
             v2.as_bytes(),
         );
 
-        // 3. Unobserved edit (no journal entry) at line 12.
         let v3 = v2.replace("line 12\n", "line 12 UNOBSERVED_OWNER\n");
         fs::write(fx.linked.join("shared.txt"), &v3).unwrap();
 
-        // 4. Worker edits line 18 (positively attributed to worker).
         let v4 = v3.replace("line 18\n", "line 18 WORKER_OWNED\n");
         fx.journal_edit(
             "codex.worker-1",
@@ -1720,7 +1711,6 @@ mod tests {
             v4.as_bytes(),
         );
 
-        // Also create an unobserved file.
         fs::write(fx.linked.join("unobserved.txt"), "unobserved content\n").unwrap();
 
         let live = live_set(&["codex.worker-1", "claude-code.peer"]);
@@ -1729,7 +1719,6 @@ mod tests {
             ..PublishHooks::default()
         };
 
-        // Naming the unobserved file must NOT claim it (claimed disabled).
         let claim_try = publish_with_hooks(
             &fx.state,
             &job,
@@ -1744,7 +1733,6 @@ mod tests {
         assert_eq!(claim_try.status, "conflict", "{claim_try:?}");
         assert!(claim_try.commit.is_none());
 
-        // Now commit with path filter narrowing to shared.txt.
         let resp = publish_with_hooks(
             &fx.state,
             &job,
@@ -1760,8 +1748,6 @@ mod tests {
         let sha = resp.commit.clone().expect("commit sha");
         assert_eq!(fx.head(), sha);
 
-        // Committed blob contains ONLY worker's line 18; peer staged, peer
-        // unstaged, and unobserved lines are absent from the commit.
         let committed_blob =
             String::from_utf8(run_git(&fx.linked, &["show", &format!("{sha}:shared.txt")]))
                 .unwrap();
@@ -1782,13 +1768,10 @@ mod tests {
             "{committed_blob}"
         );
 
-        // Shared index still has peer's staged hunk, and does NOT show worker's
-        // committed line 18 as a staged reversal!
         let cached_diff = String::from_utf8(run_git(&fx.linked, &["diff", "--cached"])).unwrap();
         assert!(cached_diff.contains("PEER_STAGED_SECRET"), "{cached_diff}");
         assert!(!cached_diff.contains("WORKER_OWNED"), "{cached_diff}");
 
-        // Working tree still has all four edits intact and unobserved.txt untouched.
         let wt = fs::read_to_string(fx.linked.join("shared.txt")).unwrap();
         assert!(wt.contains("PEER_STAGED_SECRET"));
         assert!(wt.contains("PEER_UNSTAGED_SECRET"));
@@ -1799,7 +1782,6 @@ mod tests {
             "unobserved content\n"
         );
 
-        // Remote refs are completely untouched.
         assert_eq!(fx.remote_trunk(), base_remote);
     }
 
@@ -1813,7 +1795,6 @@ mod tests {
             ..PublishHooks::default()
         };
 
-        // 1. Adopted entries from an ended session are excluded even after journal::reassign.
         let other_before = fs::read(fx.linked.join("other.txt")).unwrap();
         let other_after = b"other base 1\nended session line\nother base 2\n";
         fx.journal_edit(
@@ -1845,7 +1826,6 @@ mod tests {
         assert_eq!(adopted_try.status, "conflict", "{adopted_try:?}");
         assert!(adopted_try.commit.is_none());
 
-        // 2. Unsplit mixed hunk returns recoverable conflict without leaking peer line content.
         let before = fs::read(fx.linked.join("shared.txt")).unwrap();
         let v1 = String::from_utf8(before.clone())
             .unwrap()
@@ -1857,7 +1837,6 @@ mod tests {
             &before,
             v1.as_bytes(),
         );
-        // Worker replaces the peer's own added line -> REPLACED unsplit mixed hunk!
         let v2 = v1.replace(
             "line 5 PEER_CONFIDENTIAL_TOKEN_999\n",
             "line 5 worker_replacement\n",
@@ -1888,8 +1867,6 @@ mod tests {
             "conflict must never leak peer line content: {serialized}"
         );
 
-        // 3. Live-peer revert hold is NEVER overridden on retry.
-        // Restore shared.txt and create a live-peer commit via mine_reflog, then worker deletes it.
         run_git(&fx.linked, &["checkout", "--", "shared.txt"]);
         let peer_base = fs::read_to_string(fx.linked.join("shared.txt")).unwrap();
         let with_peer = format!("{peer_base}live_peer_important_feature_line\n");
@@ -1903,7 +1880,6 @@ mod tests {
             &["update-ref", "-m", &peer_reflog, "HEAD", &peer_head],
         );
 
-        // Worker removes the live peer's committed line.
         let reverted_text = peer_base;
         fx.journal_edit(
             "codex.worker-2",
@@ -1957,7 +1933,6 @@ mod tests {
             after.as_bytes(),
         );
 
-        // Move HEAD once right before attempt 0's update-ref using a separate commit on other.txt.
         let linked_clone = fx.linked.clone();
         let moved_sha = Mutex::new(String::new());
         let move_once = |attempt: usize| {
@@ -2039,7 +2014,6 @@ mod tests {
             .to_owned();
         assert_eq!(parent, *moved_sha.lock().unwrap());
 
-        // Now move HEAD on EVERY attempt -> stops at MAX_CAS_ATTEMPTS with nothing committed.
         let before2 = fs::read(fx.linked.join("shared.txt")).unwrap();
         let after2 = String::from_utf8(before2.clone())
             .unwrap()
@@ -2194,8 +2168,6 @@ mod tests {
         assert_eq!(replay.commit.as_ref(), Some(&committed));
         assert_eq!(replay.status, "reconciliation_unknown");
         assert_eq!(fx.head(), committed);
-        // The second request published the same change. Its reflog proof
-        // cannot turn the first request's prepared object into a success.
         let unknown = publish_with_hooks(
             &fx.state,
             &job,
@@ -2230,7 +2202,6 @@ mod tests {
         );
         let head_before = fx.head();
 
-        // Revoke policy immediately before update-ref!
         let state_clone = fx.state.clone();
         let linked_clone = fx.linked.clone();
         let revoke_now = |_attempt: usize| {
@@ -2256,7 +2227,6 @@ mod tests {
         assert!(refused.commit.is_none());
         assert_eq!(fx.head(), head_before);
 
-        // Re-enable policy and simulate a post-commit shared-index reconciliation failure.
         worker_commit_policy::enable(&fx.state, &fx.linked, "work/981").unwrap();
         let revoker = Mutex::new(None);
         let concurrent_revoke = || {
@@ -2306,7 +2276,6 @@ mod tests {
             "{failed_rec:?}"
         );
 
-        // Replaying the same request_id + same payload recovers the exact recorded SHA without duplicating!
         let denied = publish_with_hooks(
             &fx.state,
             &job,
@@ -2403,7 +2372,6 @@ mod tests {
         let head_before = fx.head();
         let sentinel = fx.base.join("hook-ran-sentinel");
 
-        // 1. Mandatory hooks in default hooks directory must never execute.
         let hooks_dir = fx.primary.join(".git/hooks");
         fs::create_dir_all(&hooks_dir).unwrap();
         for hook_name in super::super::worker_commit_safety::MANDATORY_HOOKS {
@@ -2432,7 +2400,6 @@ mod tests {
             fs::remove_file(&hook_path).unwrap();
         }
 
-        // 2. Local clean filter must never execute and invalidates the attempt.
         run_git(
             &fx.linked,
             &[
@@ -2461,7 +2428,6 @@ mod tests {
             &["config", "--local", "--unset", "filter.evil.clean"],
         );
 
-        // 3. Local external diff driver, fsmonitor, and local gpg.program all refused.
         for (key, val) in [
             ("diff.external", "/bin/true"),
             ("core.fsmonitor", "/bin/true"),

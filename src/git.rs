@@ -104,7 +104,6 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
     )?;
     match status.code() {
         Some(0) => {}
-        // No such key.
         Some(1) => return Ok(Vec::new()),
         _ => {
             return Err(GitError::Failed(
@@ -359,8 +358,6 @@ pub fn standing(
     deadline: Instant,
 ) -> Result<langspan_core::Standing, GitError> {
     use langspan_core::Standing;
-    // A path for Git's own syntax only: relative, no option or revision
-    // punctuation Git would read as something else.
     if path.is_empty() || path.starts_with(['-', '/']) || path.contains(['\n', '\0']) {
         return Err(GitError::Invalid("not a worktree-relative path".into()));
     }
@@ -418,7 +415,6 @@ pub fn standing(
     }
     let commit = object(output(
         changed,
-        // Literal, so `src/[id]/a.ts` does not also select `src/i/a.ts`.
         &["--literal-pathspecs", "rev-list", "-1", "HEAD", "--", path],
         deadline,
         256,
@@ -482,8 +478,6 @@ fn crlf_committed(
         }
         normalized.push(byte);
     }
-    // One byte over the normalized length: a longer blob cannot be equal,
-    // and `output` fails on it rather than reading it all.
     match output(
         changed,
         &["cat-file", "blob", blob],
@@ -713,20 +707,16 @@ mod tests {
     fn a_change_is_uncommitted_then_unmerged_then_merged() {
         let repo = Repo::new("cycle");
         let tree = repo.tree();
-        // Unchanged since the common commit: already in the base.
         assert_eq!(repo.of("a.rs"), Ok(Standing::Merged));
         fs::write(tree.join("a.rs"), "pub fn renamed() {}\n").unwrap();
         assert_eq!(repo.of("a.rs"), Ok(Standing::Uncommitted));
-        // Staged is not committed.
         git(&tree, &["add", "a.rs"]);
         assert_eq!(repo.of("a.rs"), Ok(Standing::Uncommitted));
         git(&tree, &["commit", "--quiet", "-m", "rename"]);
         assert_eq!(repo.of("a.rs"), Ok(Standing::Unmerged));
-        // A later commit of another file leaves the file's commit as it is.
         fs::write(tree.join("b.rs"), "pub fn b(x: u8) {}\n").unwrap();
         git(&tree, &["commit", "--quiet", "-am", "b"]);
         assert_eq!(repo.of("a.rs"), Ok(Standing::Unmerged));
-        // Merging the branch into the base puts the commit in its HEAD.
         git(&repo.main(), &["merge", "--quiet", "--no-edit", "feature"]);
         assert_eq!(repo.of("a.rs"), Ok(Standing::Merged));
     }
@@ -735,16 +725,12 @@ mod tests {
     fn a_new_or_deleted_file_is_judged_by_its_commit() {
         let repo = Repo::new("files");
         let tree = repo.tree();
-        // Never committed.
         fs::write(tree.join("new.rs"), "pub fn new() {}\n").unwrap();
         assert_eq!(repo.of("new.rs"), Ok(Standing::Uncommitted));
-        // Deleted and not committed.
         fs::remove_file(tree.join("b.rs")).unwrap();
         assert_eq!(repo.of("b.rs"), Ok(Standing::Uncommitted));
-        // Deleted and committed: judged by the deleting commit.
         git(&tree, &["commit", "--quiet", "-am", "remove b"]);
         assert_eq!(repo.of("b.rs"), Ok(Standing::Unmerged));
-        // A path that never existed has no commit to compare.
         assert!(repo.of("never.rs").is_err());
     }
 
@@ -752,15 +738,12 @@ mod tests {
     fn a_committed_file_with_crlf_on_disk_and_lf_in_head_is_committed() {
         let repo = Repo::new("crlf");
         let tree = repo.tree();
-        // `core.autocrlf=true` stores LF in the blob and keeps CRLF on disk.
         git(&tree, &["config", "core.autocrlf", "true"]);
         fs::write(tree.join("a.rs"), "pub fn renamed() {}\r\nfn x() {}\r\n").unwrap();
         git(&tree, &["commit", "--quiet", "-am", "rename"]);
         assert_eq!(repo.of("a.rs"), Ok(Standing::Unmerged));
-        // A change beyond line endings is still uncommitted.
         fs::write(tree.join("a.rs"), "pub fn again() {}\r\nfn x() {}\r\n").unwrap();
         assert_eq!(repo.of("a.rs"), Ok(Standing::Uncommitted));
-        // So is a working file that is only a prefix of the blob.
         fs::write(tree.join("a.rs"), "pub fn renamed() {}\r\n").unwrap();
         assert_eq!(repo.of("a.rs"), Ok(Standing::Uncommitted));
     }
@@ -769,14 +752,12 @@ mod tests {
     fn a_path_with_glob_characters_is_matched_literally() {
         let repo = Repo::new("glob");
         let tree = repo.tree();
-        // `src/[id]/a.ts` as a glob also matches `src/i/a.ts`.
         fs::create_dir_all(tree.join("src/[id]")).unwrap();
         fs::create_dir_all(tree.join("src/i")).unwrap();
         fs::write(tree.join("src/[id]/a.ts"), "export function renamed() {}\n").unwrap();
         git(&tree, &["add", "."]);
         git(&tree, &["commit", "--quiet", "-m", "rename"]);
         git(&repo.main(), &["merge", "--quiet", "--no-edit", "feature"]);
-        // A later, unmerged commit of the other file is not the notice's.
         fs::write(tree.join("src/i/a.ts"), "export const other = 1;\n").unwrap();
         git(&tree, &["add", "."]);
         git(&tree, &["commit", "--quiet", "-m", "other"]);
@@ -789,10 +770,8 @@ mod tests {
         for path in ["", "-a.rs", "/a.rs", "a\n.rs"] {
             assert!(repo.of(path).is_err(), "{path:?}");
         }
-        // A symbolic link is not followed.
         std::os::unix::fs::symlink("/etc/hosts", repo.tree().join("link.rs")).unwrap();
         assert!(repo.of("link.rs").is_err());
-        // A deadline already past runs nothing.
         assert!(standing(&repo.tree(), "a.rs", &repo.main(), Instant::now()).is_err());
     }
 

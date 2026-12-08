@@ -112,7 +112,6 @@ impl MineReport {
     pub fn exit_code(&self) -> u8 {
         match self.result {
             "refused" => 1,
-            // Committed, but some of this session's changes are left.
             "partial" => 3,
             _ => 0,
         }
@@ -286,7 +285,6 @@ fn plan(
                 path: file.path.clone(),
                 sessions: Vec::new(),
             });
-            // A change of mode alone: nothing of it is this session's.
             if file.hunks.is_empty() {
                 continue;
             }
@@ -316,9 +314,6 @@ fn plan(
                     others.extend(sessions.iter().cloned());
                 }
             }
-            // A file attributed whole drops other sessions' writes when its
-            // current content matches none of them (a generator rewrote it
-            // unjournaled); the journal still says they changed it.
             if attributed.whole
                 && let Some(lines) = claims.get(file.path.as_str())
             {
@@ -375,7 +370,6 @@ fn plan(
             continue;
         }
         if own.len() == owners.len() {
-            // Staged from the working tree, not by patch.
             file.whole |= attributed.whole;
             planned.staged.push((file, Choice::Whole));
             continue;
@@ -389,7 +383,6 @@ fn plan(
             });
             continue;
         }
-        // A hunk refused is reported there, not as left.
         if owners
             .iter()
             .any(|o| matches!(o, Owner::Others(_) | Owner::Nobody))
@@ -579,7 +572,6 @@ pub(crate) fn stage_safe(
 ) -> Result<(), crate::Error> {
     let mut whole: Vec<&str> = Vec::new();
     let mut patches = Vec::new();
-    // Each patched file that remains, and what the index must then hold.
     let mut expected: Vec<(&str, Vec<u8>)> = Vec::new();
     for (file, choice) in staged {
         let chosen: Vec<usize> = match choice {
@@ -886,13 +878,11 @@ fn commit_on(
     let result = (|| {
         git_in(root, &["read-tree", head], Some(&index), deadline).map_err(failed)?;
         stage(root, git_dir, staged, Some(&index), deadline).map_err(failed)?;
-        // As `git commit -m` hands it to the hooks: cleaned, newline-ended.
         fs::write(&message_file, clean_message(message))
             .map_err(|e| failed(write_failed("the commit message", &e)))?;
         let message_path = message_file.to_string_lossy().into_owned();
         let hooks = Hooks::find(root, deadline).map_err(failed)?;
         hooks.approve(root, &index, &message_path, head, COMMIT_TIMEOUT)?;
-        // Hooks may take minutes: what follows has its own time.
         let deadline = Instant::now() + Duration::from_secs(60);
         let cleaned = clean_message(
             &fs::read_to_string(&message_file)
@@ -926,8 +916,6 @@ fn commit_on(
         }
         let commit = git_in(root, &args, None, deadline).map_err(failed)?;
         let commit = String::from_utf8_lossy(&commit).trim().to_owned();
-        // The branch HEAD names, so the branch moves; HEAD itself when
-        // detached. Compare-and-swap: refused if HEAD moved.
         let target =
             crate::git::run_with_env(root, &["symbolic-ref", "-q", "HEAD"], &[], deadline, 4096)
                 .ok()
@@ -935,7 +923,6 @@ fn commit_on(
                 .map(|(_, bytes)| String::from_utf8_lossy(&bytes).trim().to_owned())
                 .unwrap_or_else(|| "HEAD".into());
         publish_commit(root, &target, &commit, head, session_id, deadline)?;
-        // As with `git commit`, the post-commit hook's result changes nothing.
         let _ = hooks.run(root, "post-commit", &[], &index, COMMIT_TIMEOUT);
         Ok(commit)
     })();
@@ -1035,7 +1022,6 @@ fn no_running_session(state_dir: &Path, root: &Path) -> String {
     let installed = root
         .ancestors()
         .scan(false, |past_top, dir| {
-            // Up to the directory that holds `.git`, the checkout's top.
             (!*past_top).then(|| {
                 *past_top = dir.join(".git").symlink_metadata().is_ok();
                 dir
@@ -1101,8 +1087,6 @@ fn named_paths(
         for part in base.join(name).components() {
             match part {
                 Component::ParentDir => {
-                    // `..` follows the directory a symlink points to, not
-                    // the symlink's own parent.
                     if let Ok(resolved) = fs::canonicalize(&path) {
                         path = resolved;
                     }
@@ -1112,7 +1096,6 @@ fn named_paths(
                 part => path.push(part),
             }
         }
-        // Through a symlinked directory, as the checkout's top is named.
         if let (Some(parent), Some(file)) = (path.parent(), path.file_name())
             && let Ok(parent) = fs::canonicalize(parent)
         {
@@ -1195,8 +1178,6 @@ pub fn commit_mine(
     let mut head = current_head(&root, deadline)
         .map_err(|_| "this repository has no commit yet; make the first commit directly")?;
     let entries = journal::entries(state_dir, &root);
-    // At most two attempts: if HEAD moves under the first, this session's
-    // changes are planned again on top of the commit that moved it.
     let mut moved = false;
     let (report, commit, taken) = loop {
         let files = changed_files(&root, &head, &named, deadline)?;
@@ -1287,8 +1268,6 @@ pub fn commit_mine(
     } else {
         "partial"
     };
-    // The shared index learns the commit: this session's changes, on top of
-    // whatever else is staged there, so they do not show as staged undone.
     let committed: Committed = report
         .paths
         .iter()
@@ -1314,8 +1293,6 @@ pub fn commit_mine(
         .map(|entry| entry.session_id.clone())
         .filter(|session| is_own(session_id, session))
         .collect();
-    // A file with a hunk left out keeps its entries for the lines left out:
-    // they say whose those are.
     let (whole, partly): (Committed, Committed) = committed
         .into_iter()
         .partition(|(_, left_out)| left_out.is_empty());
@@ -1436,7 +1413,7 @@ mod tests {
 
     /// Named paths resolve against where the command runs, through `.`,
     /// `..` and a symlinked directory, and stay within the checkout.
-    #[cfg(unix)] // Unix only: Windows needs a privilege to make a symbolic link.
+    #[cfg(unix)]
     #[test]
     fn named_paths_are_relative_to_the_command_and_inside_the_checkout() {
         let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));
@@ -1492,7 +1469,7 @@ mod tests {
 
     /// `..` after a symlinked directory leaves the directory the link points
     /// to (review of #692). Filesystem behavior is what is verified.
-    #[cfg(unix)] // Unix only: Windows needs a privilege to make a symbolic link.
+    #[cfg(unix)]
     #[test]
     fn parent_after_a_symlinked_directory_follows_the_link_target() {
         let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));

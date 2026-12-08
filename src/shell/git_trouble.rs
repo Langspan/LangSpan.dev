@@ -80,7 +80,6 @@ fn verb(words: &[Word]) -> Option<GitVerb> {
         "cherry-pick" => GitVerb::CherryPick,
         "push" => GitVerb::Push,
         "revert" => GitVerb::Revert,
-        // `git stash pop`: the first word after `stash` that is no option.
         "stash" => {
             let pop = words
                 .iter()
@@ -124,7 +123,6 @@ mod tests {
         use GitTroubleKind::Conflict;
         let merge = Some((Conflict, GitVerb::Merge));
         assert_eq!(kind("git merge other", Some(1), MERGE_CONFLICT), merge);
-        // Codex gives no status: Git's line is enough.
         assert_eq!(kind("git merge other", None, MERGE_CONFLICT), merge);
         assert_eq!(kind("git merge other", Some(0), MERGE_CONFLICT), None);
         assert_eq!(
@@ -153,7 +151,6 @@ mod tests {
                 "{command}"
             );
         }
-        // Not a command that merges, whatever its output says.
         for command in [
             "git status",
             "git stash list",
@@ -195,9 +192,7 @@ mod tests {
         let detached = "[detached HEAD 0f9e8d7] Revert \"x\"\n";
         assert_eq!(kind("git revert HEAD", Some(0), detached), revert);
         assert_eq!(kind("git revert --no-edit HEAD~1", Some(1), REVERTED), None);
-        // `--no-commit` makes no commit, so there is no revert yet.
         assert_eq!(kind("git revert --no-commit HEAD", Some(0), ""), None);
-        // A commit whose subject starts with Revert, made by another command.
         assert_eq!(kind("git commit -m 'Revert x'", Some(0), REVERTED), None);
     }
 

@@ -221,19 +221,15 @@ mod tests {
             removed: removed.iter().map(|k| (*k).to_owned()).collect(),
         };
         let (me, peer) = ("claude-code.b", "claude-code.a");
-        // The peer's `}` and `old` are committed; the file adds one `}` of
-        // this session's and removes nothing the peer removed.
         let entries = vec![
             entry(peer, &["alice", "}"], &["old"], true),
             entry(me, &["bob", "}"], &[], true),
         ];
         let still = |changed: &Lines| still_changed(me, peer, "a.rs", &entries, Some(changed));
         assert!(!still(&changed(&["bob", "}"], &[])));
-        // A second `}`, more than this session wrote: maybe the peer's.
         assert!(still(&changed(&["bob", "}", "}"], &[])));
         assert!(still(&changed(&["alice"], &[])));
         assert!(still(&changed(&[], &["old"])));
-        // A path the peer did not write, or changes that cannot be read.
         assert!(!still_changed(
             me,
             peer,
@@ -242,7 +238,6 @@ mod tests {
             Some(&changed(&["alice"], &[]))
         ));
         assert!(still_changed(me, peer, "a.rs", &entries, None));
-        // A write of unknown lines may be anywhere.
         let unknown = vec![entry(peer, &[], &[], false)];
         assert!(still_changed(
             me,

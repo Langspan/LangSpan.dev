@@ -104,7 +104,6 @@ fn group(
         }
         if ours.len() <= theirs.len() {
             let Some(line) = removed.get(i) else {
-                // Only lines without tokens are left on both sides.
                 return Ok((theirs.is_empty() && added[j..].iter().all(Vec::is_empty))
                     .then_some((i, added.len())));
             };
@@ -261,11 +260,7 @@ fn authors_within(
     };
     let mut nets: BTreeMap<Owner, BTreeMap<String, i64>> = BTreeMap::new();
     let mut left = limit;
-    // Each change as the lines it replaces in `before` and those it gives in
-    // `after`. Changes with only blank lines between them are one: the
-    // comparison may have matched a blank line inside one reformat.
     let mut blocks: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> = Vec::new();
-    // Added lines start this far after removed ones in `after`.
     let mut shift: isize = 0;
     for run in changes {
         let start = (run.start as usize).checked_sub(1)?;
@@ -440,7 +435,6 @@ mod tests {
             assert_eq!(credited.sessions["bob"].added, keys(&["fn b(p, q) {}\n"]));
             assert!(!credited.sessions.contains_key(ME));
         }
-        // All the command's session's own: the whole change is its own.
         let mine = credit(
             before,
             after,
@@ -468,7 +462,6 @@ mod tests {
             code.sessions["alice"].added.len() == 6 && code.sessions.len() == 1,
             "{code:?}"
         );
-        // Wrapped with a trailing comma whose closing bracket did not change.
         let wrapped = credit(
             "f(\n    a,\n    b\n)\n",
             "f(\n    a,\n    b,\n)\n",
@@ -477,8 +470,6 @@ mod tests {
             &alice("f(\n    a,\n    b\n)\n"),
         );
         assert_eq!(wrapped.sessions["alice"].added, keys(&["    b,\n"]));
-        // In Markdown, or any other file, a comma is a comma: only the
-        // joined call keeps its author.
         for language in [Language::Prose, Language::Other] {
             let other = credit(before, after, language, true, &alice(before));
             assert_eq!(
@@ -487,7 +478,6 @@ mod tests {
                 "{language:?}"
             );
         }
-        // A comma before anything else is still a token.
         let changed = credit(
             "f(a, b)\n",
             "f(a b)\n",
@@ -529,13 +519,11 @@ mod tests {
         let own = [("let total = 1;\n", session(ME))];
         let alone = credit(before, after, Language::Rust, false, &own);
         assert!(alone.whole, "{alone:?}");
-        // While another session's command ran: no session's.
         let overlapped = credit(before, after, Language::Rust, true, &own);
         assert!(
             overlapped.sessions.is_empty() && !overlapped.whole,
             "{overlapped:?}"
         );
-        // Rewriting another session's uncommitted line: no session's.
         let theirs = credit(
             before,
             after,
@@ -544,7 +532,6 @@ mod tests {
             &[("let total = 1;\n", session("bob"))],
         );
         assert!(theirs.sessions.is_empty() && !theirs.whole, "{theirs:?}");
-        // A pure addition while nothing ran is the command's.
         let added = credit("a\n", "a\nb\n", Language::Rust, false, &[]);
         assert!(added.whole && added.sessions[ME].added == keys(&["b\n"]));
     }
@@ -560,8 +547,6 @@ mod tests {
 
     #[test]
     fn a_group_of_several_sessions_lines_is_each_ones_and_of_unknown_lines_no_ones() {
-        // Alice's line and Bob's joined into one (issue #689): each gives up
-        // its own line, and the joined line is both's.
         let joined = credit(
             "call(a,\nb);\n",
             "call(a, b);\n",
@@ -579,8 +564,6 @@ mod tests {
             );
             assert_eq!(joined.sessions[who].removed, keys(&[line]), "{who}");
         }
-        // Bob's line joined to a committed one, while nothing else ran: the
-        // committed line counts as the command's session's.
         let with_committed = credit(
             "call(a,\nb);\n",
             "call(a, b);\n",
@@ -590,7 +573,6 @@ mod tests {
         );
         assert_eq!(with_committed.sessions[ME].removed, keys(&["call(a,\n"]));
         assert_eq!(with_committed.sessions["bob"].removed, keys(&["b);\n"]));
-        // A blank line inside the group goes with the first session only.
         let blank = credit(
             "call(a,\n\nb);\n",
             "call(a, b);\n",
@@ -600,7 +582,6 @@ mod tests {
         );
         assert_eq!(blank.sessions["alice"].removed, keys(&["\n", "call(a,\n"]));
         assert_eq!(blank.sessions["bob"].removed, keys(&["b);\n"]));
-        // A line of no known session's: the group is no one's.
         let partly_unknown = credit(
             "call(a,\nb);\n",
             "call(a, b);\n",
@@ -621,8 +602,6 @@ mod tests {
 
     #[test]
     fn a_line_also_in_the_uncredited_part_is_not_credited() {
-        // Bob's `x();` is reformatted; another `x();` is added by a change
-        // nobody is credited with, so neither copy is credited.
         let credited = credit(
             "x( );\ny\n",
             "x();\nz\nx();\n",
@@ -644,7 +623,6 @@ mod tests {
     fn lines_without_tokens_join_a_neighbouring_group() {
         let who: Vec<(&str, Author)> =
             vec![("fn a() {\n", session("alice")), ("x\n", session("alice"))];
-        // A blank line removed between Alice's lines, and one added after.
         let credited = credit(
             "fn a() {\n\nx\n}\n",
             "fn a() {\n    x\n\n}\n",
@@ -673,9 +651,6 @@ mod tests {
     #[test]
     fn not_utf8_or_past_the_work_bound_is_not_compared() {
         assert!(authors(&rust_change(b"\xff\n", b"x\n"), |_| Author::Committed).is_none());
-        // A long line split in two: 4,000 tokens to read, 4,000 to gather
-        // and 2,000 to compare. Within a bound of that, it is compared;
-        // below, nothing.
         let long: String = (0..1000).map(|n| format!("a{n} ")).collect();
         let before = format!("{long}{long}\n");
         let after = format!("{long}\n{long}\n");

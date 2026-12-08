@@ -44,7 +44,6 @@ pub(crate) fn reformat_authors(
     deadline: Instant,
 ) -> Reformats {
     let mut found = Reformats::default();
-    // A write of more files is not journaled, nor credited (`record`).
     if candidates.len() > MAX_PATHS_PER_WRITE {
         return found;
     }

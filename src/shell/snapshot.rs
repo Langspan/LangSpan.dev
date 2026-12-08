@@ -10,10 +10,6 @@ use std::{
     time::Instant,
 };
 
-// ---------------------------------------------------------------------------
-// Workspace snapshot
-// ---------------------------------------------------------------------------
-
 /// At most this many changed paths in one snapshot.
 pub const MAX_SNAPSHOT_FILES: usize = 1024;
 /// At most this many bytes of changed files are read for one snapshot.

@@ -82,7 +82,6 @@ fn hook_text(binary: &Path, state_dir: &Path) -> String {
         quote(&binary.to_string_lossy()),
         quote(&state_dir.to_string_lossy()),
     );
-    // Only exit code 10 holds the commit: a missing binary or any error lets it through.
     format!(
         "#!/bin/sh\n{MARKER}\n\
          # Written by `langspan git-hook install`; remove it with `langspan git-hook remove --apply`.\n\
@@ -161,7 +160,6 @@ pub fn pre_commit(state_dir: &Path, root: &Path) -> Verdict {
         )))
     };
     let deadline = Instant::now() + DEADLINE;
-    // `commit --mine` commits through a private index of only its own hunks.
     let private = std::env::var_os("GIT_INDEX_FILE").is_some_and(|index| {
         Path::new(&index)
             .file_name()
@@ -174,7 +172,6 @@ pub fn pre_commit(state_dir: &Path, root: &Path) -> Verdict {
         Ok((top, _)) => top,
         Err(error) => return not_run(error),
     };
-    // An agent's own `git commit` was decided by its shell guard already.
     if crate::shell::commit_command_running(state_dir, &crate::shell::workspace_identity(&top)) {
         return Verdict::Pass(None);
     }
@@ -188,7 +185,6 @@ fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, cr
     if entries.is_empty() {
         return Ok(Verdict::Pass(None));
     }
-    // No registered workspace: no session is live here.
     let Some(live) = live_at(state_dir, top, deadline)? else {
         return Ok(Verdict::Pass(None));
     };
@@ -227,7 +223,6 @@ fn message(found: &Held) -> String {
         ". Run it again to commit anyway, or unstage with: git restore --staged {}, or commit only a session's lines with: langspan commit --mine --session ID",
         quote(first_path)
     );
-    // Keep the options whole; truncate the list of taken paths if needed.
     let mut list = named.join("; ");
     let room = MESSAGE_BYTES.saturating_sub(head.len() + tail.len() + 3);
     if list.len() > room {

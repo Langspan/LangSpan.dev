@@ -302,7 +302,6 @@ pub(super) fn start(
                         let _ = kill.kill();
                     }
                 }
-                // Closing stdin lets the native server exit normally after the turn.
             })?;
         Ok(channel)
     })();

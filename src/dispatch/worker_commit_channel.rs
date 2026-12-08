@@ -886,7 +886,6 @@ mod tests {
         let sock = channel.socket_path().to_path_buf();
         let token = channel.token().to_owned();
 
-        // Owner-only 0700 directory and 0600 socket.
         let dir_mode = fs::symlink_metadata(sock.parent().unwrap())
             .unwrap()
             .permissions()
@@ -896,7 +895,6 @@ mod tests {
         assert_eq!(dir_mode, 0o700);
         assert_eq!(sock_mode, 0o600);
 
-        // Unknown fields (e.g. session_id, branch, adopt) and wrong op refused.
         let unknown = raw_send(
             &sock,
             &serde_json::json!({
@@ -922,11 +920,9 @@ mod tests {
         );
         assert_eq!(wrong_op.status, "refused", "{wrong_op:?}");
 
-        // Wrong-worker bearer token refused.
         let wrong_token = send_request(&sock, &"0".repeat(64), "r-tok", "m", &[]).unwrap();
         assert_eq!(wrong_token.status, "refused", "{wrong_token:?}");
 
-        // Valid commit succeeds and returns full SHA.
         fx.journal_worker_edit(
             "codex.dispatch-ch1",
             "op1",
@@ -945,7 +941,6 @@ mod tests {
         assert!(!ok.replayed);
         let sha = ok.commit.clone().expect("commit sha");
 
-        // Same request_id + same payload replays recorded SHA without duplicate commit.
         let replay1 = send_request(
             &sock,
             &token,
@@ -958,7 +953,6 @@ mod tests {
         assert!(replay1.replayed);
         assert_eq!(replay1.commit.as_deref(), Some(sha.as_str()));
 
-        // Same request_id + different payload fails with conflict.
         let mismatch = send_request(
             &sock,
             &token,
@@ -970,7 +964,6 @@ mod tests {
         assert_eq!(mismatch.status, "conflict", "{mismatch:?}");
         assert!(mismatch.commit.is_none());
 
-        // Shutdown & remove socket cleanly.
         let recorded = channel.finish();
         assert_eq!(recorded, vec![sha.clone()]);
         assert!(!sock.exists(), "socket must be removed on finish");
@@ -979,7 +972,6 @@ mod tests {
             vec![sha.clone()]
         );
 
-        // Restart server for the same job_id -> replay STILL recovers the exact SHA across restart!
         let restarted =
             WorkerCommitChannel::start_with_live(&fx.state, job.clone(), live.clone()).unwrap();
         let replay2 = send_request(
@@ -994,7 +986,6 @@ mod tests {
         assert!(replay2.replayed);
         assert_eq!(replay2.commit.as_deref(), Some(sha.as_str()));
 
-        // Live revocation while channel is running immediately blocks further commits.
         fx.journal_worker_edit(
             "codex.dispatch-ch1",
             "op2",
@@ -1013,7 +1004,6 @@ mod tests {
         assert_eq!(revoked.status, "refused", "{revoked:?}");
         assert!(revoked.commit.is_none());
 
-        // Re-enable policy, then mark job ended -> refused even while socket open.
         worker_commit_policy::enable(&fx.state, &fx.linked, "work/ch").unwrap();
         restarted.mark_ended();
         let ended_resp = send_request(
@@ -1028,7 +1018,6 @@ mod tests {
         assert!(ended_resp.error.as_deref().unwrap_or("").contains("ended"));
         restarted.finish();
 
-        // Expired job -> refused immediately.
         let mut expired_job = job;
         expired_job.job_id = "wcj-ch-expired".into();
         expired_job.expires_at_ms = 1;

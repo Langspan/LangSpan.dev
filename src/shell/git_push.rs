@@ -7,7 +7,6 @@
 //! words a dry run could not repeat exactly or safely, is an error: the
 //! hook refuses it with what to run instead.
 
-// A push nested deeper than `MAX_NESTING` is refused.
 use super::git_commands::{Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words};
 use std::path::PathBuf;
 
@@ -441,7 +440,6 @@ mod tests {
                 "{command}: {why}"
             );
         }
-        // A Git command that is not a push, and words that only resemble.
         for command in [
             "git commit -m \"$(cat <<'EOF'\nfix: push routing\nEOF\n)\"",
             "git log --grep push && git status",
@@ -522,24 +520,18 @@ mod tests {
             "git log --format=\"$(g\"\"it push origin HEAD:main)\"",
             "git commit -F - <<EOF\n$(git push origin HEAD:main)\nEOF",
             "git commit -F - <<EOF\n`git push origin HEAD:main`\nEOF",
-            // Review of PR #613: an unquoted heredoc body is not shell, so
-            // its quotes do not stop the substitutions in it.
             "git commit -F - <<EOF\ngit log '$(git push origin HEAD:main)'\nEOF",
             "git commit -F - <<EOF\nnote: '`git push origin HEAD:main`'\nEOF",
             "git commit -F - <<EOF\n\"it's\" $'$(git push origin HEAD:main)'\nEOF",
             "git commit -F - <<EOF\n# $(git push origin HEAD:main)\nEOF",
             "git commit -F - <<EOF\n\\\\$(git push origin HEAD:main)\nEOF",
-            // A substitution in a parameter expansion's default runs too.
             "git commit -F - <<EOF\n${x:-$(git push origin HEAD:main)}\nEOF",
             "git log --format=\"${x:-$(git push origin HEAD:main)}\"",
             "git log --format=${x:-`git push origin HEAD:main`}",
-            // Review of PR #613: Bash removes a backquote's escapes before
-            // it runs the text, and `\"` too inside double quotes.
             "git log --format=`git log --format=\"\\$(git push origin main)\"`",
             "git log --format=`echo \\`git push origin main\\``",
             "git log --format=\"`g\\\"\\\"it push origin main`\"",
             "git commit -F - <<EOF\n`git log --format=\"\\$(git push origin main)\"`\nEOF",
-            // Single quotes in a default are literal inside double quotes.
             "git log --format=\"${x:-'`git push origin main`'}\"",
             "git log --format=${x:-\"$(git push origin main)\"}",
         ] {
@@ -547,22 +539,17 @@ mod tests {
             assert!(why.contains("inside a substitution"), "{command:?}: {why}");
             assert!(why.contains("command of its own"), "{command:?}: {why}");
         }
-        // Words only, in a quoted heredoc or a substitution that runs no push.
         for command in [
             "git commit -m \"$(cat <<'EOF'\nfix: refuse a hidden git push\nEOF\n)\"",
             "git commit -F - <<'EOF'\nsee $(git push) in the docs\nEOF",
             "git commit -F - <<EOF\nan escaped \\$(git push) and \\`git push\\` in $USER's note\nEOF",
             "git commit -F - <<EOF\n'unbalanced \"quotes in $HOME: git push\nEOF",
             "git log --format=\"$(git config user.name)\" --grep push",
-            // Review of PR #613: a single-quoted default outside double
-            // quotes is literal.
             "git log --format=${x:-'`git push origin main`'}",
             "git log --format=${x:-'$(git push origin main)'}",
         ] {
             assert_eq!(git_push(command), Ok(None), "{command:?}");
         }
-        // Issue #625: Bash pairs single quotes in a double-quoted `${…}`,
-        // and runs a word's substitutions in them, but not a pattern's.
         for command in [
             "git log --format=\"${x/a/'$(git push origin main)'}\"",
             "git log --format=\"${x/'a'/'`git push origin main`'}\"",
@@ -570,10 +557,6 @@ mod tests {
             let why = git_push(command).unwrap_err().0;
             assert!(why.contains("inside a substitution"), "{command:?}: {why}");
         }
-        // Issue #625: Bash runs each push here as a command of its own but
-        // the third, which zsh runs; a single-quoted `}` or `\"` is not
-        // read. `g\it` keeps the word `git` out of the text; `legit` gets
-        // the line past the first look for `git` and `push`.
         for command in [
             "echo \"${y:-'}\"'}\"; g\\it push origin HEAD:main; echo '\"' legit #\"",
             "echo \"${x#'}\"'}\"; g\\it push origin HEAD:main; echo '\"' legit #\"",
@@ -588,7 +571,6 @@ mod tests {
             Ok(None),
             "a pattern's single-quoted text is literal"
         );
-        // Nested deeper than LangSpan reads: refused, not read.
         let deep = format!(
             "git log {}git push{}",
             "$(echo ".repeat(MAX_NESTING + 1),

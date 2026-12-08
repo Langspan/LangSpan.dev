@@ -98,7 +98,6 @@ impl PeerLines {
             if !peer(session) || !seen.insert(commit.to_owned()) {
                 continue;
             }
-            // A root commit has no parent to diff from: nothing to read.
             let Ok(files) = diff(root, &[&format!("{commit}^"), commit], &literal, deadline) else {
                 continue;
             };
@@ -211,7 +210,6 @@ fn reverted<'a>(
     };
     let mut found = Vec::new();
     for hunk in hunks {
-        // A zero-context hunk's body lists its removed lines first.
         let mut sessions = BTreeSet::new();
         for (key, line) in hunk.removed.iter().zip(body_lines(&hunk.body)) {
             let text = line
@@ -243,7 +241,6 @@ pub(super) fn held(
     staged: &[(FileDiff, Choice)],
     deadline: Instant,
 ) -> Result<Vec<Revert>, crate::Error> {
-    // No registered workspace: no session is live here.
     let Some(live) = super::commit::live_at(state_dir, root, deadline)? else {
         return Ok(Vec::new());
     };
@@ -362,12 +359,9 @@ mod tests {
     #[test]
     fn a_removed_brace_or_a_line_of_another_path_or_session_is_no_revert() {
         let files = hunks(DELETION);
-        // Only the brace is Alice's: too little text to tell.
         assert!(reverted("adr.md", &files[0].hunks, &alices("adr.md", &["}\n"])).is_empty());
-        // Her line, but in another file.
         let elsewhere = alices("other.md", &["# ADR 0055\n"]);
         assert!(reverted("adr.md", &files[0].hunks, &elsewhere).is_empty());
-        // A line nobody live added.
         assert!(reverted("adr.md", &files[0].hunks, &PeerLines::default()).is_empty());
     }
 
@@ -384,7 +378,6 @@ mod tests {
         let found = reverted("a.md", &files[0].hunks, &peers);
         let named: Vec<&str> = found.iter().map(|r| r.session_id.as_str()).collect();
         assert_eq!(named, vec![ALICE, BOB]);
-        // Where the hunk is in the file as it would be committed.
         assert!(found.iter().all(|r| r.lines == "line 2"), "{found:?}");
     }
 }

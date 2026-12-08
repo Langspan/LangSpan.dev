@@ -234,7 +234,6 @@ mod journal_lookup {
         assert_eq!(base_files.len(), 1);
         assert!(overwrites.is_empty());
         assert_eq!(crate::ownership::journal::entry_reads(), 0);
-        // A peer's file: its ten entries, no more.
         let later = Instant::now() + Duration::from_secs(60);
         located_files(&root, &others[..1], &[], later, Some((&state, "me")));
         assert_eq!(crate::ownership::journal::entry_reads(), 10);

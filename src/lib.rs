@@ -7,91 +7,58 @@
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
-// Utility layer.
-
-// text
 pub mod text;
 
-// ids
 mod ids;
 
-// time
 mod time;
 
-// protocol
 pub mod protocol;
 
-// regions
 pub mod regions;
 
-// hosts
 mod hosts;
 
-// Infrastructure layer.
-
-// fs
 mod fs;
 
-// git
 pub mod git;
 
-// process
 pub mod process;
 
-// ipc
 pub mod ipc;
 
-// store
 pub mod store;
 
-// graph
 pub mod graph;
 
-// shell
 pub mod shell;
 
-// tmux
 #[cfg(unix)]
 pub mod tmux;
 
-// install
 pub mod install;
 
-// Application layer.
-
-// ownership
 pub mod ownership;
 
-// checks
 pub mod checks;
 
-// briefing
 pub mod briefing;
 
-// person
 pub mod dashboard;
 pub mod dispatch;
 pub mod person;
 pub mod usage;
 mod work_mix;
 
-// hook
 pub mod hook;
 mod hook_workspace;
 
-// refactor
 pub mod refactor;
 
-// swarm
 pub mod swarm;
 
-// Interface layer.
-
-// daemon
 pub mod daemon;
 
-// mcp
 pub mod mcp;
 
-// cli
 pub mod cli;

@@ -15,7 +15,6 @@ pub(crate) fn trail_facts(
         .into_iter()
         .filter(|entry| is_own(session_id, &entry.session_id))
         .collect();
-    // Files by newest own write, newest first.
     let mut paths: Vec<(u64, &str)> = Vec::new();
     for entry in &entries {
         match paths.iter_mut().find(|(_, path)| *path == entry.path) {

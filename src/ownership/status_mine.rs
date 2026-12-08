@@ -67,8 +67,6 @@ impl MineStatus {
     /// For a person: one line per file.
     pub fn text(&self) -> String {
         let mut out = Vec::new();
-        // The ID first, which `--session` takes when several sessions run
-        // this at once (issue #687).
         if self.files.is_empty() {
             out.push(format!(
                 "Nothing of this session's is uncommitted ({}).",
@@ -147,8 +145,6 @@ pub(super) fn mine_file(
     owners: &FileOwners,
     staged: bool,
 ) -> (Option<MineFile>, bool) {
-    // Other sessions' lines also sit in a hunk or file whose owner is not
-    // known: count the foreign contributions recorded for every owner.
     let theirs = owners
         .owners
         .iter()
@@ -269,7 +265,6 @@ pub fn status_mine(
         truncated: false,
     };
     for file in &mut files {
-        // A change of mode alone is nobody's (as in `plan`).
         if file.mode_change && file.hunks.is_empty() {
             continue;
         }

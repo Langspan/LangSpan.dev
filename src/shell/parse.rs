@@ -10,10 +10,6 @@ pub const MAX_COMMAND_BYTES: usize = 8 * 1024;
 /// At most this many write targets, the core's limit for one admission.
 pub const MAX_TARGETS: usize = 64;
 
-// ---------------------------------------------------------------------------
-// Parser
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Word(String),
@@ -91,13 +87,9 @@ fn variable(chars: &mut Peekable<Chars<'_>>, close: Option<char>) -> Option<Stri
 /// writes no file (`echo`, `cat a`); `Err` means the write set is unknown.
 /// Paths are as written (`./` segments removed), not yet resolved.
 pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
-    // `cat > PATH` with one heredoc writes PATH alone; its body is skipped,
-    // never read as shell (issue #24).
     if let Some((target, body, quoted, after)) = cat_heredoc(command)
         && (quoted || !body.contains(['$', '`', '\\']))
     {
-        // A line after the closing one runs next, as after `;`, so it is
-        // read by the same rules: `EOF` then `cat notes.md`, say.
         let mut targets = if after.trim().is_empty() {
             Vec::new()
         } else {
@@ -132,8 +124,6 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
         .enumerate()
     {
         if !part.is_empty() && part.iter().all(|token| matches!(token, Token::Assign(_))) {
-            // An assignment alone sets the shell's variable for what comes
-            // later, but only if it always runs, in this shell.
             let before = at.checked_sub(1).and_then(|at| joins.get(at));
             if !matches!(before, None | Some(Join::Then)) || joins.get(at) == Some(&Join::Pipe) {
                 return Err("a variable assigned only on some paths or in a pipeline");
@@ -223,8 +213,6 @@ pub fn looked_at(command: &str) -> Vec<String> {
         "cat", "head", "tail", "less", "more", "wc", "nl", "ls", "stat", "file", "diff", "tree",
         "du",
     ];
-    // Each search program's flags that take no value. A flag of one may
-    // take a value in another (`rg -E ENCODING`, `rg -r REPLACEMENT`).
     const GREP: (&str, &[&str]) = (
         "nrRilLcHhsFEwvoxqI",
         &[
@@ -259,12 +247,10 @@ pub fn looked_at(command: &str) -> Vec<String> {
     let Ok(tokens) = tokenize(command) else {
         return Vec::new();
     };
-    // A variable could name a program that moves the shell.
     if tokens.iter().any(|token| matches!(token, Token::Var(_))) {
         return Vec::new();
     }
     let mut looked = Vec::new();
-    // Set once a command may have changed the shell's directory.
     let mut moved = false;
     for part in tokens.split(|token| matches!(token, Token::Separator(_))) {
         let mut words = Vec::new();
@@ -272,7 +258,6 @@ pub fn looked_at(command: &str) -> Vec<String> {
         while let Some(token) = tokens.next() {
             match token {
                 Token::Word(word) | Token::Assign(word) => words.push(word.as_str()),
-                // A redirection's file is written, not read.
                 Token::Redirect(_) => {
                     tokens.next();
                 }
@@ -295,14 +280,12 @@ pub fn looked_at(command: &str) -> Vec<String> {
                 .collect()
         } else if let Some((flags, long)) = search {
             operands(args, flags, long)
-                // The first operand is the pattern.
                 .map(|ops| ops.into_iter().skip(1).collect())
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
         let relative_ok = !moved;
-        // `command cd`, `builtin cd` or `X=1 cd` move the shell as well.
         moved |= program == "." || words.iter().any(|word| DIRECTORY.contains(word));
         for operand in found
             .into_iter()
@@ -370,7 +353,6 @@ fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
                 tokens.push(Token::Separator(Join::Pipe));
             }
             '>' => {
-                // `2>` names a descriptor only when the digits stand alone.
                 let fd = if word.started
                     && !word.quoted
                     && word.text.bytes().all(|b| b.is_ascii_digit())
@@ -419,8 +401,6 @@ fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
                     }
                 }
             }
-            // A heredoc, input redirection or process substitution stops the
-            // parse here, before any body that follows is read as shell.
             '<' => return Err("input redirection, a heredoc or process substitution"),
             '$' if !word.started => {
                 let name =
@@ -480,7 +460,6 @@ fn simple_command<'a>(
         }
     }
     let Some((&name, args)) = words.split_first() else {
-        // `> file` alone truncates it; an empty part is a syntax error.
         return if targets.is_empty() {
             Err("an empty command")
         } else {
@@ -670,7 +649,6 @@ fn sed_script(script: &str) -> Result<(), &'static str> {
             .is_some()
         {}
     };
-    // Read up to an unescaped `delimiter`, returning false if it never comes.
     let delimited = |chars: &mut Peekable<Chars<'_>>, delimiter: char| loop {
         match chars.next() {
             Some('\\') => {
@@ -799,8 +777,6 @@ fn cat_heredoc(command: &str) -> Option<(String, String, bool, &str)> {
     {
         return None;
     }
-    // What is left of the first line: `cat` and one `>` redirection. A
-    // second `<` stops the tokenizer.
     let tokens = tokenize(&format!("{before} {tail}")).ok()?;
     let [
         Token::Word(name),

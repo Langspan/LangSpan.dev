@@ -73,8 +73,6 @@ mod tests {
     use super::*;
     use crate::ids::sha256::hex;
 
-    // FIPS 180-4 / NIST CAVP example vectors, including the two-block
-    // boundary, and a Git blob ID checked against `git hash-object`.
     #[test]
     fn matches_published_vectors_and_git() {
         let cases: [(&[&[u8]], &str); 5] = [

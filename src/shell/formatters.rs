@@ -95,19 +95,15 @@ pub fn formatters(command: &str) -> Vec<Formatting> {
         return Vec::new();
     };
     let mut found = Vec::new();
-    // The directory the shell is in, relative to where it started; `None`
-    // after a `cd` this reader cannot follow.
     let mut cwd = Some(PathBuf::new());
     let assigns_golden = |word: &Word| {
         word.text
             .split_once('=')
             .is_some_and(|(name, _)| name == GOLDEN)
     };
-    // Exported for the commands after it.
     let mut exported = false;
     for words in &segments {
         let named = command_words(words);
-        // Set for this command alone, before its name.
         let golden = exported
             || words
                 .iter()
@@ -267,7 +263,6 @@ fn runs_every_test(subcommand: &str, rest: &[&Word]) -> bool {
                 words.next();
             }
         } else if word.literal().is_some() {
-            // A test filter.
             return false;
         }
     }
@@ -295,8 +290,6 @@ fn operands<'a>(
                 args.next();
             }
         } else {
-            // A quoted glob is the formatter's to expand, so it is kept; an
-            // expansion's value is not known.
             files.push(word.literal().ok_or(())?);
         }
     }
@@ -325,8 +318,6 @@ fn rustfmt(args: &[Word]) -> Option<Formatting> {
                 .iter()
                 .find_map(|option| option.strip_prefix("--emit="))
         });
-    // `--check` and an `--emit` other than `files` print; with no file it
-    // formats standard input to standard output.
     let prints = options.contains(&"--check") || emit.is_some_and(|emit| emit != "files");
     if files.is_empty() || prints {
         return None;
@@ -403,7 +394,6 @@ fn prettier(args: &[Word]) -> Option<Formatting> {
     }
     let mut paths = Vec::new();
     for file in files {
-        // A glob reaches what is under its literal directory.
         match file.find(['*', '?', '[', '{']) {
             Some(at) => match file[..at].rfind('/') {
                 Some(slash) => paths.push(PathBuf::from(&file[..slash])),
@@ -485,12 +475,10 @@ mod tests {
             reach("rustfmt src/lib.rs"),
             vec![("rustfmt", paths(&["src/lib.rs", "src"]))]
         );
-        // Relative to where a `cd` leaves the shell.
         assert_eq!(
             reach("cd crates && rustfmt x.rs"),
             vec![("rustfmt", paths(&["crates/x.rs", "crates/x"]))]
         );
-        // A `cd` that cannot be followed reaches anything.
         assert_eq!(
             reach("cd $DIR && rustfmt x.rs"),
             vec![("rustfmt", Reach::Workspace)]

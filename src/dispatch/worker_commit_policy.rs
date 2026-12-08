@@ -467,12 +467,10 @@ mod tests {
         let wt1 = scratch.worktree("wt1");
         let wt2 = scratch.worktree("wt2");
 
-        // Off by default when state dir or policy file is absent.
         assert!(!is_worker_commit_allowed(&missing_state, &wt1, "work/981").unwrap());
         assert!(!is_worker_commit_allowed(&state, &wt1, "work/981").unwrap());
         assert!(grants(&state).unwrap().is_empty());
 
-        // Enable exact (wt1, refs/heads/work/981); persisted atomically with 0600 mode.
         let added = enable(&state, &wt1, "work/981").unwrap();
         assert_eq!(added.worktree_root, wt1.to_str().unwrap());
         assert_eq!(added.branch, "refs/heads/work/981");
@@ -488,28 +486,22 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
 
-        // Exact match allowed (accepts short name or refs/heads/<name>); other
-        // worktree or other branch stays denied.
         assert!(is_worker_commit_allowed(&state, &wt1, "work/981").unwrap());
         assert!(is_worker_commit_allowed(&state, &wt1, "refs/heads/work/981").unwrap());
         assert!(!is_worker_commit_allowed(&state, &wt1, "other-branch").unwrap());
         assert!(!is_worker_commit_allowed(&state, &wt2, "work/981").unwrap());
 
-        // Idempotent re-enable keeps one entry.
         enable(&state, &wt1, "refs/heads/work/981").unwrap();
         assert_eq!(grants(&state).unwrap().len(), 1);
 
-        // Live revocation: disabling takes effect on the very next disk re-read.
         let (_, removed) = disable(&state, &wt1, "work/981").unwrap();
         assert!(removed);
         assert!(!is_worker_commit_allowed(&state, &wt1, "work/981").unwrap());
         assert!(grants(&state).unwrap().is_empty());
 
-        // Disabling an already-absent grant reports removed=false.
         let (_, removed_again) = disable(&state, &wt1, "work/981").unwrap();
         assert!(!removed_again);
 
-        // Revoking a grant after its worktree directory was deleted still works.
         let ephemeral = scratch.worktree("ephemeral");
         enable(&state, &ephemeral, "feat-ephemeral").unwrap();
         fs::remove_dir_all(&ephemeral).unwrap();
@@ -524,18 +516,15 @@ mod tests {
         let state = scratch.private_state("state");
         let wt = scratch.worktree("wt");
 
-        // Relative paths and parent segments refused.
         assert!(enable(&state, Path::new("relative/wt"), "work").is_err());
         assert!(is_worker_commit_allowed(&state, Path::new("relative/wt"), "work").is_err());
         assert!(enable(&state, &wt.join("..").join("wt"), "work").is_err());
 
-        // Non-directory and missing paths refused.
         let file = scratch.0.join("not-a-dir");
         fs::write(&file, "x").unwrap();
         assert!(enable(&state, &file, "work").is_err());
         assert!(enable(&state, &scratch.0.join("does-not-exist"), "work").is_err());
 
-        // Symlink worktree and intermediate symlink alias refused.
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
@@ -551,7 +540,6 @@ mod tests {
             assert!(is_worker_commit_allowed(&state, &aliased, "work").is_err());
         }
 
-        // Detached HEAD, special refs, non-local refs, and bad ref formats refused.
         for bad_branch in [
             "",
             "HEAD",
@@ -605,7 +593,6 @@ mod tests {
         let scratch = Scratch::new("tamper");
         let wt = scratch.worktree("wt");
 
-        // Widened policy file mode (0644) fails closed.
         let state_mode = scratch.private_state("state-mode");
         enable(&state_mode, &wt, "work").unwrap();
         let path = policy_path(&state_mode);
@@ -615,7 +602,6 @@ mod tests {
             .to_string();
         assert!(err.contains("owner-only"), "{err}");
 
-        // Widened state dir mode (0755) fails closed when policy file exists.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         fs::set_permissions(&state_mode, fs::Permissions::from_mode(0o755)).unwrap();
         let err = is_worker_commit_allowed(&state_mode, &wt, "work")
@@ -623,7 +609,6 @@ mod tests {
             .to_string();
         assert!(err.contains("owner-only"), "{err}");
 
-        // Symlink policy file fails closed on both read and write.
         let state_link = scratch.private_state("state-link");
         let outside = scratch.0.join("outside-policy.json");
         fs::write(&outside, r#"{"version":1,"grants":[]}"#).unwrap();
@@ -632,14 +617,12 @@ mod tests {
         assert!(is_worker_commit_allowed(&state_link, &wt, "work").is_err());
         assert!(enable(&state_link, &wt, "work").is_err());
 
-        // Symlink state directory fails closed when policy file exists inside target.
         let real_state = scratch.private_state("real-state");
         enable(&real_state, &wt, "work").unwrap();
         let state_alias = scratch.0.join("state-alias");
         symlink(&real_state, &state_alias).unwrap();
         assert!(is_worker_commit_allowed(&state_alias, &wt, "work").is_err());
 
-        // Hard-linked policy file fails closed.
         let state_hard = scratch.private_state("state-hard");
         enable(&state_hard, &wt, "work").unwrap();
         fs::hard_link(policy_path(&state_hard), scratch.0.join("hard-copy")).unwrap();
@@ -648,7 +631,6 @@ mod tests {
             .to_string();
         assert!(err.contains("hard links"), "{err}");
 
-        // Corrupt JSON / unknown field / wrong version fail closed.
         let state_corrupt = scratch.private_state("state-corrupt");
         for bad in [
             b"{not json" as &[u8],
