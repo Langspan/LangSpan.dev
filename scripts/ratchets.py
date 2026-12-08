@@ -528,18 +528,22 @@ class Workspace:
         if not m:
             return
         parts = _module_path(path)
-        if len(parts) != 2 or m.group(1) not in ROLES:
+        if not (2 <= len(parts) <= MAX_DEPTH) or m.group(1) not in ROLES:
             raise RatchetError(
                 f"{path}: a `// role:` marker is `adapter` or `feature`, in "
-                f"src/<namespace>/<file>.rs; got {m.group(1)!r}"
+                f"src/<namespace>/<file>.rs or src/<namespace>/<sub>/<file>.rs; got {m.group(1)!r}"
             )
         self.roles["::".join(parts)] = m.group(1)
 
     def _node(self, segs):
-        """The node a module path belongs to: a role file, else its namespace."""
+        """The node a module path belongs to: the deepest role ancestor, else its namespace."""
         if not segs or segs[0] not in self.modules:
             return None
-        return "::".join(segs[:2]) if "::".join(segs[:2]) in self.roles else segs[0]
+        for n in range(min(len(segs), MAX_DEPTH), 1, -1):
+            candidate = "::".join(segs[:n])
+            if candidate in self.roles:
+                return candidate
+        return segs[0]
 
     def resolve(self, segs, use=True):
         """The node of a crate path, through lib.rs's compatibility aliases."""
@@ -571,9 +575,11 @@ class Workspace:
             if not node:
                 continue
             if node == "main":
-                paths = named_paths(source.text, None, (), ("crate", "langspan"))
+                paths = named_paths(source.text, None, (), ("crate", "langspan"), limit=MAX_DEPTH)
             else:
-                paths = named_paths(source.text, _module_path(path), _CHILD.findall(source.text))
+                paths = named_paths(
+                    source.text, _module_path(path), _CHILD.findall(source.text), limit=MAX_DEPTH
+                )
             for segs in paths:
                 target = self.resolve(segs)
                 if target and target != node:
@@ -721,16 +727,16 @@ class Workspace:
             ):
                 failures.append(f"{path}: report member and pane through SwarmAttach")
             if module == ["main"]:
-                paths = named_paths(text, None, (), ("crate", "langspan"))
+                paths = named_paths(text, None, (), ("crate", "langspan"), limit=MAX_DEPTH)
             else:
                 children = _CHILD.findall(text) + ([] if module else list(self.aliases))
-                paths = named_paths(text, module, children)
+                paths = named_paths(text, module, children, limit=MAX_DEPTH)
             for segs in paths:
                 self.resolve(segs)
         for here, _, files in os.walk(os.path.join(self.root, "tests")):
             for f in (f for f in files if f.endswith(".rs")):
                 with open(os.path.join(here, f), encoding="utf-8") as fh:
-                    for segs in named_paths(strip(fh.read()), None, (), ("langspan",)):
+                    for segs in named_paths(strip(fh.read()), None, (), ("langspan",), limit=MAX_DEPTH):
                         self.resolve(segs)
         for name in sorted(set(self.aliases) - self.used):
             failures.append(f"src/lib.rs: compatibility alias {name} "
@@ -782,8 +788,8 @@ def _inline_scopes(text):
             for m in _INLINE_MOD.finditer(text)]
 
 
-def named_paths(text, module_path, children, prefixes=("crate",)):
-    """The first two segments of each crate-absolute module path text names.
+def named_paths(text, module_path, children, prefixes=("crate",), limit=2):
+    """The first `limit` segments of each crate-absolute module path text names.
 
     A path starts at one of prefixes or, with a module_path, at `super`, `self`
     or (outside an inline module) one of the file's child modules. `super` and
@@ -813,7 +819,7 @@ def named_paths(text, module_path, children, prefixes=("crate",)):
                 elif seg != "self":
                     path.append(seg)
             if path:
-                yield tuple(path[:2])
+                yield tuple(path[:limit])
 
 
 def _components(edges):
@@ -932,7 +938,12 @@ def parse_namespaces(text, where):
         elif row[0] == "only" and len(row) >= 3:
             ns.only[row[1]] = set(row[2:])
             module_names.extend((at, name) for name in row[1:])
-        elif row[0] == "role" and len(row) == 3 and row[1].count("::") == 1:
+        elif (
+            row[0] == "role"
+            and len(row) == 3
+            and 1 <= row[1].count("::") < MAX_DEPTH
+            and all(row[1].split("::"))
+        ):
             if row[2] not in ROLES:
                 raise RatchetError(f"{at}: unknown role {row[2]!r}; use one of {', '.join(ROLES)}")
             ns.roles[row[1]] = row[2]

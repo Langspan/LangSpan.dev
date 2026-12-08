@@ -765,6 +765,39 @@ class Namespaces(unittest.TestCase):
         self.ws.record("src/b/x.rs")
         self.assertEqual(self.ws.baseline("src/b/x.rs"), "edge\tb::y\n")
 
+    def test_three_component_roles_are_distinct_nodes_and_reject_deeper_roles(self):
+        self.namespaces(
+            "namespace\thook\tapplication",
+            "namespace\tother\tapplication",
+            "namespace\tmcp\tinterface",
+            "role\thook::watcher\tmodule",
+            "role\thook::watcher::turn\tmodule",
+            "allow\thook\thook::watcher::turn",
+            "allow\thook::watcher\thook::watcher::turn",
+            "only\thook\thook\thook::watcher",
+        )
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        self.ws.write("src/hook.rs", "mod watcher;\nfn f() { crate::hook::watcher::turn::mark(); }\n")
+        self.ws.write("src/hook/watcher.rs", "mod turn;\nfn g() { turn::mark(); }\n")
+        self.ws.write("src/hook/watcher/turn.rs", "pub(crate) fn mark() {}\n")
+        self.ws.write("src/other.rs", "")
+        self.ws.write("src/mcp.rs", "")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/hook.rs", "mod watcher;\nfn f() { crate::hook::watcher::g(); }\n")
+        self.assertIn("module hook now depends on hook::watcher, a new same-layer", "\n".join(self.failures()))
+        self.ws.write("src/hook.rs", "mod watcher;\n")
+        self.ws.write("src/hook/watcher/turn.rs", "fn mark() { super::g(); crate::other::x(); }\n")
+        failures = "\n".join(self.failures())
+        self.assertIn("module hook::watcher::turn now depends on hook::watcher, a new cycle", failures)
+        self.assertIn("module hook::watcher::turn now depends on other, a new same-layer", failures)
+        self.ws.write("src/hook/watcher/turn.rs", "")
+        self.ws.write("src/mcp.rs", "fn f() { crate::hook::watcher::turn::mark(); }\n")
+        self.assertIn("module mcp now depends on hook::watcher::turn, a new only-list", "\n".join(self.failures()))
+        self.namespaces("namespace\ta\t-", "role\ta::b::c::d\tmodule")
+        with self.assertRaisesRegex(ratchets.RatchetError, "namespaces.tsv:3: expected"):
+            self.ws.check()
+
     def test_ownership_reads_the_journal_and_the_journal_cannot_call_commit(self):
         with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
             self.ws.write(ratchets.NAMESPACES, policy.read())

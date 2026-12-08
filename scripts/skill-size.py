@@ -3,7 +3,7 @@ import re
 import sys
 
 
-SOURCE = Path("src/task_skills.rs")
+SOURCES = (Path("src/cli/task_skills.rs"), Path("src/task_skills.rs"))
 LIMIT = 4096
 HEADER = (
     '---\nname: {}\ndescription: "{}"\n---\n'
@@ -17,18 +17,19 @@ ENTRY = re.compile(
 
 
 def rendered_sizes():
-    source = SOURCE.read_text(encoding="utf-8")
+    source_path = next((path for path in SOURCES if path.is_file()), SOURCES[0])
+    source = source_path.read_text(encoding="utf-8")
     table = re.search(r"^pub const SKILLS: \[TaskSkill; \d+\] = \[\s*(.*?)^\];", source, re.M | re.S)
     if not table or not table[1]:
-        raise ValueError(f"cannot find the SKILLS entries in {SOURCE}")
+        raise ValueError(f"cannot find the SKILLS entries in {source_path}")
     entries = table[1]
     while entries:
         entry = ENTRY.match(entries)
         if not entry:
-            raise ValueError(f"cannot read a SKILLS entry in {SOURCE}; check its fields")
+            raise ValueError(f"cannot read a SKILLS entry in {source_path}; check its fields")
         name, description, body = entry.groups()
         header = HEADER.format(name, description).encode("utf-8")
-        yield name, len(header) + len((SOURCE.parent / body).read_bytes())
+        yield name, len(header) + len((source_path.parent / body).read_bytes())
         entries = entries[entry.end():]
 
 
