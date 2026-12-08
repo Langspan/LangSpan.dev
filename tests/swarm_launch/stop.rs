@@ -15,10 +15,31 @@ fn stop(f: &Fixture, id: &str) -> std::process::Output {
 
 pub(super) fn group(pid: u32) -> Option<u32> {
     let ps = Process::new("ps")
-        .args(["-o", "pgid=", "-p", &pid.to_string()])
+        .args(["-o", "pgid=,stat=", "-p", &pid.to_string()])
         .output()
         .unwrap();
-    String::from_utf8(ps.stdout).unwrap().trim().parse().ok()
+    let stdout = String::from_utf8(ps.stdout).unwrap();
+    let mut fields = stdout.split_whitespace();
+    let pgid = fields.next()?.parse().ok()?;
+    let stat = fields.next()?;
+    (!stat.starts_with('Z')).then_some(pgid)
+}
+
+#[track_caller]
+fn wait_for_group_gone(pid: u32) {
+    wait_for_group_gone_within(pid, Duration::from_secs(10));
+}
+
+#[track_caller]
+fn wait_for_group_gone_within(pid: u32, limit: Duration) {
+    support::wait_for(
+        &format!("process {pid}'s group to disappear"),
+        limit,
+        || match group(pid) {
+            None => Ok(()),
+            Some(pgid) => Err(format!("pid {pid} still in group {pgid}")),
+        },
+    );
 }
 
 #[test]
@@ -79,22 +100,18 @@ fn stop_background(command: &str) {
     assert!(stopped.status.success(), "{stopped:?}");
     assert!(start.elapsed() >= Duration::from_secs(5));
     for pid in [lead.pid, child] {
-        support::wait_until("ps shows process gone", Duration::from_secs(3), || {
-            group(pid).is_none()
-        });
+        wait_for_group_gone(pid);
     }
     let ps = Process::new("/bin/ps")
-        .args(["-A", "-o", "pgid="])
+        .args(["-A", "-o", "pgid=,stat="])
         .output()
         .unwrap();
     assert!(ps.status.success(), "{ps:?}");
-    assert!(
-        !String::from_utf8(ps.stdout)
-            .unwrap()
-            .lines()
-            .map(|s| s.trim().parse::<u32>().unwrap())
-            .any(|group| group == lead.pid)
-    );
+    assert!(!String::from_utf8(ps.stdout).unwrap().lines().any(|row| {
+        let mut fields = row.split_whitespace();
+        fields.next().and_then(|s| s.parse::<u32>().ok()) == Some(lead.pid)
+            && !fields.next().is_some_and(|stat| stat.starts_with('Z'))
+    }));
     assert!(!f.pane_exists(&lead.pane_id));
     assert_eq!(group(next.members[0].pid), Some(next.members[0].pid));
     assert!(f.pane_exists(&next.control_pane));
@@ -148,7 +165,7 @@ fn named_stop_skips_replaced_and_retagged_panes_and_refuses_an_unknown_run() {
         assert_eq!(group(pid), Some(pid));
     }
     assert!(!f.pane_exists(&run.members[2].pane_id));
-    assert_eq!(group(run.members[2].pid), None);
+    wait_for_group_gone(run.members[2].pid);
 }
 
 /// A pane whose swarm tag comes only from a server, session or window
@@ -204,7 +221,7 @@ fn stop_never_signals_a_pane_whose_tag_is_only_inherited() {
     assert_eq!(group(forged.pid), Some(forged.pid));
     // Positive control: the properly tagged member in the same run stopped.
     assert!(!f.pane_exists(&run.members[2].pane_id));
-    assert_eq!(group(run.members[2].pid), None);
+    wait_for_group_gone(run.members[2].pid);
     f.tmux_text(&["kill-pane", "-t", &forged.pane_id]);
 }
 
@@ -310,5 +327,57 @@ fn wait_for_dead_member(f: &Fixture, member: &LaunchedMember) {
             }
             Ok(())
         },
+    );
+}
+
+#[test]
+fn group_treats_an_unreaped_zombie_as_gone_while_keeping_live_members() {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    use std::os::unix::process::CommandExt;
+
+    let mut exited = Process::new("true").process_group(0).spawn().unwrap();
+    let exited_pid = exited.id();
+    waitid(
+        WaitId::Pid(Pid::from_child(&exited)),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    )
+    .unwrap();
+    let observed_zombie = group(exited_pid);
+    wait_for_group_gone(exited_pid);
+    assert!(exited.wait().unwrap().success());
+    assert_eq!(observed_zombie, None);
+
+    let mut live = Process::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let live_pid = live.id();
+    let observed_live = group(live_pid);
+    let failure = std::panic::catch_unwind(|| {
+        wait_for_group_gone_within(live_pid, Duration::from_millis(50));
+    });
+    let stdin = live.stdin.take().unwrap();
+    let ready = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            ready.wait();
+            drop(stdin);
+        });
+        ready.wait();
+        wait_for_group_gone(live_pid);
+    });
+    let _ = live.wait();
+    assert_eq!(observed_live, Some(live_pid));
+    let panic = failure.expect_err("a live process group must fail the bounded wait");
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("");
+    assert!(
+        message.contains(&format!("pid {live_pid} still in group {live_pid}")),
+        "{message}"
     );
 }
