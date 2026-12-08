@@ -38,6 +38,12 @@ shards=${LANGSPAN_GATE_SHARDS:-6}
 # Cap each shard so six of them do not oversubscribe a laptop. CI's macOS
 # shard jobs use 3 test threads each.
 shard_threads=${LANGSPAN_GATE_TEST_THREADS:-3}
+stray_followers() {
+  python3 -I -B "$policy_scripts/stray-followers.py" /tmp || return
+  if [ -n "${TMPDIR:-}" ] && [ "$(cd "$TMPDIR" && pwd -P)" != "$(cd /tmp && pwd -P)" ]; then
+    python3 -I -B "$policy_scripts/stray-followers.py" "$TMPDIR"
+  fi
+}
 
 exec 3>&1
 start_step() {
@@ -73,6 +79,7 @@ if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
   filter=$(sh "$policy_scripts/gate-tests.sh" filter "$LANGSPAN_GATE_ONLY")
   step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
     sh "$policy_scripts/test-foreign-home.sh" --no-tests=pass -E "$filter"
+  step "stray followers" stray_followers
   if [ -n "$named" ]; then exit 1; fi
   echo "land-gate: passed"
   exit 0
@@ -252,6 +259,7 @@ cheap_pid=$!
 # given, so one the landing inherits cannot narrow it. TypeScript overlaps
 # the shards. The release build is left out, as CI does except at night.
 step "CI's check, full lane" ci_full_lane
+step "stray followers" stray_followers
 if ! wait "$cheap_pid"; then
   echo "land-gate: --- cheap PR checks ---"
   cat "$target/land-gate-shards/cheap.log"

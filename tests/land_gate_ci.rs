@@ -553,3 +553,48 @@ fn the_land_gate_and_release_proof_never_retry_a_test() {
         assert!(line.contains("NEXTEST_RETRIES=0"), "{line}");
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn after_its_tests_the_gate_fails_on_a_follower_left_in_tmp_or_the_callers_tmpdir() {
+    for (stray_exit, caller_tmpdir, gate_exit, last) in [
+        (1, true, 1, "land-gate: stray followers failed (exit 1)"),
+        (0, true, 0, "land-gate: passed"),
+        (0, false, 0, "land-gate: passed"),
+    ] {
+        let root = support::scratch_dir("ls-gate-strays");
+        let caller_tmp = root.join("tmp");
+        fs::create_dir_all(&caller_tmp).unwrap();
+        fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
+        fs::write(root.join("gate-tests.sh"), "echo 'test(=named)'\n").unwrap();
+        fs::write(root.join("test-foreign-home.sh"), "exit 0\n").unwrap();
+        fs::write(
+            root.join("stray-followers.py"),
+            format!(
+                "import os, sys\nassert os.path.isdir(sys.argv[1])\nopen(os.path.join(os.path.dirname(__file__), 'checked'), 'a').write(sys.argv[1] + '\\n')\nsys.exit({stray_exit})\n"
+            ),
+        )
+        .unwrap();
+        let mut gate = Command::new("sh");
+        gate.arg("land-gate.sh")
+            .current_dir(&root)
+            .env("LANGSPAN_GATE_ONLY", root.join("named"))
+            .env_remove("LANGSPAN_GATE_FAILURES");
+        if caller_tmpdir {
+            gate.env("TMPDIR", &caller_tmp);
+        } else {
+            gate.env_remove("TMPDIR");
+        }
+        let gate = gate.output().unwrap();
+        let checked = fs::read_to_string(root.join("checked")).unwrap_or_default();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(gate.status.code(), Some(gate_exit), "{gate:?}");
+        let log = String::from_utf8(gate.stdout).unwrap();
+        assert_eq!(log.lines().last(), Some(last), "{log}");
+        let expected = match (stray_exit, caller_tmpdir) {
+            (0, true) => format!("/tmp\n{}\n", caller_tmp.display()),
+            _ => "/tmp\n".to_string(),
+        };
+        assert_eq!(checked, expected, "{log}");
+    }
+}
