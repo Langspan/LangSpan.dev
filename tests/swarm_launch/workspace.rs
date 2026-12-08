@@ -263,7 +263,7 @@ fn member_events(state: &Path) -> Vec<Value> {
             limit: 1000,
         },
     );
-    let Outcome::Events { events } = langspan::client::call(state, &request).unwrap().outcome
+    let Outcome::Events { events } = langspan::ipc::client::call(state, &request).unwrap().outcome
     else {
         panic!("expected events")
     };

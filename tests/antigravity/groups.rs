@@ -4,7 +4,7 @@ use langspan_core::{Command, Outcome};
 
 fn call(state: &Path, key: &str, op: Value) -> Outcome {
     let request = Request::new(key, serde_json::from_value(op).unwrap());
-    let result = langspan::client::call(state, &request).unwrap().outcome;
+    let result = langspan::ipc::client::call(state, &request).unwrap().outcome;
     assert!(!matches!(result, Outcome::Error { .. }), "{result:?}");
     result
 }
@@ -37,7 +37,7 @@ pub(super) fn recorded_events(state: &Path) -> Vec<Value> {
             limit: 1000,
         },
     );
-    let Outcome::Events { events } = langspan::client::call(state, &request).unwrap().outcome
+    let Outcome::Events { events } = langspan::ipc::client::call(state, &request).unwrap().outcome
     else {
         panic!("expected events");
     };
