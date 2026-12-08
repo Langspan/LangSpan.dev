@@ -724,6 +724,7 @@ mod tests {
                 dir.join("state.json").display()
             )
         );
+        assert!(!error.contains("state directory"), "{error}");
         let kept: serde_json::Value =
             serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
         assert_eq!(kept, legacy);

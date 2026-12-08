@@ -55,6 +55,7 @@ fn a_hold_from_before_0_52_is_refused_in_one_line() {
         "follower state from LangSpan < 0.52.0; move {} aside",
         dir.join("state.json").display()
     );
+    assert!(!refusal.contains("state directory"));
     let error = journal::expire_orphan(&dir).err().unwrap().to_string();
     assert_eq!(error, refusal);
     let error = follow_with(&dir, || panic!("an unread hold was probed"), |_| {})

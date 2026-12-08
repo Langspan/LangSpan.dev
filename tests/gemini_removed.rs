@@ -77,6 +77,7 @@ fn refused(args: &[&str], output: &Output) {
         assert!(stderr.contains(file), "{args:?}: {file}: {stderr}");
     }
     assert!(stderr.contains("by hand"), "{args:?}: {stderr}");
+    assert!(!stderr.contains("state directory"), "{args:?}: {stderr}");
 }
 
 /// The command the last release wrote for a Gemini CLI hook.

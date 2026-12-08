@@ -119,15 +119,19 @@ fn read_entry(path: &Path) -> Option<Entry> {
         Ok(entry) => Some(entry),
         Err(Some(_)) => {
             if fs::remove_file(path).is_ok() {
-                warn(format!(
-                    "removed {}: a waiting landing recorded by LangSpan before 0.52.0; land its commits again",
-                    path.display()
-                ));
+                warn(removed(path));
             }
             None
         }
         Err(None) => None,
     }
+}
+
+fn removed(path: &Path) -> String {
+    format!(
+        "removed {}: a waiting landing recorded by LangSpan before 0.52.0; land its commits again",
+        path.display()
+    )
 }
 
 fn warn(message: String) {
@@ -681,7 +685,8 @@ mod tests {
             assert_eq!(skipped.lines().count(), 1, "{skipped}");
             assert!(
                 skipped.contains(&path.display().to_string())
-                    && skipped.contains("LangSpan before 0.52.0"),
+                    && skipped.contains("LangSpan before 0.52.0")
+                    && !skipped.contains("state directory"),
                 "{skipped}"
             );
             assert!(read_small::<Entry>(path).is_none());
@@ -703,6 +708,11 @@ mod tests {
         fs::write(&path, earlier).unwrap();
         assert!(waiting(&state, "ws", &|_| true).is_empty());
         assert!(!path.exists());
+        let line = removed(&path);
+        assert!(
+            line.contains(&path.display().to_string()) && !line.contains("state directory"),
+            "{line}"
+        );
         fs::write(&path, earlier).unwrap();
         assert_eq!(enqueue(&state, "ws", Some("s1"), &commits).unwrap(), key);
         let again: Entry = read_record(&path).unwrap();

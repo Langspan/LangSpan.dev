@@ -483,13 +483,17 @@ pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
     if skipped > 0 {
         eprintln!(
             "{}",
-            serde_json::json!({"level": "warn", "message": format!(
-                "{}: skipped {skipped} start record(s) recorded by LangSpan < 0.29, which this version does not read",
-                path.display()
-            )})
+            serde_json::json!({"level": "warn", "message": skipped_before_0_29(&path, skipped)})
         );
     }
     Ok(started)
+}
+
+fn skipped_before_0_29(path: &Path, skipped: usize) -> String {
+    format!(
+        "{}: skipped {skipped} start record(s) recorded by LangSpan < 0.29, which this version does not read",
+        path.display()
+    )
 }
 
 /// The records whose host process still runs, or whose state could not be
@@ -1304,6 +1308,12 @@ mod tests {
         assert_eq!(
             kept.iter().map(|r| (r.issue, r.host)).collect::<Vec<_>>(),
             [(2, Host::ClaudeCode), (3, Host::Codex)]
+        );
+        let path = state.join(DIR).join(RECORDS);
+        let warning = skipped_before_0_29(&path, 1);
+        assert!(
+            warning.contains(&path.display().to_string()) && !warning.contains("state directory"),
+            "{warning}"
         );
         local::replace_private(&state.join(DIR), RECORDS, b"not json\n").unwrap();
         let error = records(&state).unwrap_err().to_string();

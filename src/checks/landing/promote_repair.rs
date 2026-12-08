@@ -1491,7 +1491,8 @@ mod tests {
             assert!(
                 error.contains("written by LangSpan before 0.52.0")
                     && error.contains(&dir(&state_dir).join(&name).display().to_string())
-                    && error.contains("move it aside"),
+                    && error.contains("move it aside")
+                    && !error.contains("state directory"),
                 "{error}"
             );
         }
