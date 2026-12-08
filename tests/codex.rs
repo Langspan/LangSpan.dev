@@ -99,12 +99,15 @@ impl Fixture {
 
     fn hook_at(&self, adapter: &str, event: &Value, root: &Path, ttl: u64) -> (Value, String) {
         let ttl_str = ttl.to_string();
-        let output = support::hook_call(
-            &self.state_dir(),
-            adapter,
-            "demo",
-            root,
-            &["--ttl-ms", &ttl_str],
+        let output = support::hook_output(
+            support::hook_command(
+                &self.state_dir(),
+                adapter,
+                "demo",
+                root,
+                &["--ttl-ms", &ttl_str],
+            )
+            .env_remove("LANGSPAN_TEST_HOST_PID"),
             event,
         );
         let stdout = String::from_utf8(output.stdout).unwrap();

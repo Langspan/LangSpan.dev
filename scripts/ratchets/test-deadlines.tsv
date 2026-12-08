@@ -17,7 +17,6 @@ tests/code_briefing.rs	2
 tests/codex.rs	1
 tests/commit_guard.rs	1
 tests/commit_guard/hooks.rs	1
-tests/coordination_policy.rs	1
 tests/coordinator_lifetime.rs	6
 tests/count.rs	1
 tests/daemon.rs	3
@@ -32,14 +31,13 @@ tests/graph_golden.rs	3
 tests/guidance.rs	2
 tests/hook.rs	1
 tests/hook_liveness.rs	2
-tests/hook_replies.rs	3
+tests/hook_replies.rs	2
 tests/land_gate.rs	1
 tests/landing.rs	5
-tests/line_ownership.rs	1
 tests/live/antigravity_whole_file_write.rs	1
 tests/live/claude_interface_calls.rs	1
 tests/live/claude_since.rs	2
-tests/mcp.rs	14
+tests/mcp.rs	13
 tests/mcp_doctor.rs	1
 tests/mcp_frame.rs	1
 tests/mcp_hooked.rs	2
