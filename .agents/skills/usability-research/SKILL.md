@@ -14,7 +14,7 @@ From the [catalog](../../../docs/engineering/catalog.md): UX-001 to UX-008,
 DES-001, DES-013, DES-016 to DES-019, TUI-001 to TUI-004 and ORG-010 Feature
 map. The onboarding
 [stretch target](../../../docs/engineering.md#stretch-targets) defines its
-measurement. Load `terminal-design` for the fix.
+measurement.
 
 ## Protect first
 
@@ -41,7 +41,6 @@ measurement. Load `terminal-design` for the fix.
 
 - A fresh terminal and a scratch home (`HOME=$(mktemp -d)`) for an uncoached
   first run.
-- `tmux` or VHS to record what the tester saw.
 - A fresh agent session given only the goal, as a stand-in tester.
 
 ## Examples
@@ -65,5 +64,4 @@ measurement. Load `terminal-design` for the fix.
 ## Failure modes
 
 - Coaching the tester.
-- Measuring only the author's own run.
 - Counting a saved setting as verified coordination.

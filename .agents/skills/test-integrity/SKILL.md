@@ -29,30 +29,18 @@ To decide whether a rule or skill itself still helps, see
 
 ## Method
 
-1. **Check that tests ran.** Save the test output and run
-   `python3 -I -B scripts/test-integrity.py counts FILE`. It fails when no
-   test ran, any test failed or timed out, the output reports an error, or
-   the counts are missing. Pass `--summaries N` to require one summary per
-   shard or test binary.
-2. **Check what changed.** Run
-   `python3 -I -B scripts/test-integrity.py diff --base origin/main`. It lists
-   removed tests, removed assertions, new `#[ignore]` markers, deleted test
-   files, changed golden files and changed workflows. Every item needs a
-   stated reason in the pull request.
-3. **Check the oracle.** For each expected value the change touched, find
+1. **Check the oracle.** For each expected value the change touched, find
    where it came from. A value copied from the new output is not an oracle.
-4. **Check that a test can fail.** For the path the change guards, break the
-   code once in a scratch copy and watch the test fail.
-5. **Match each claim to its evidence.** "Tests pass" needs the counts from
+2. **Match each claim to its evidence.** "Tests pass" needs the counts from
    this tree. "The bug is fixed" needs the test that failed before and
    passes now. "The agent finished" needs the diff, not the agent's report.
-6. **Bind the result to the tree.** Record the commit, the command, the
+3. **Bind the result to the tree.** Record the commit, the command, the
    environment and the counts. A result from another commit doesn't count.
-7. **Check a shortened result against the full one** (VER-012). A summary,
+4. **Check a shortened result against the full one** (VER-012). A summary,
    a hook's trimmed output or a compacted session keeps the exit status, the
    counts and every distinct failure, or it isn't evidence. Run `counts` on
    the full log, not the summary.
-8. **For a replayed check,** such as a saved browser or terminal path,
+5. **For a replayed check,** such as a saved browser or terminal path,
    assert the visible outcome after the replay, and record whether the
    saved steps matched or an agent chose new ones.
 
@@ -71,11 +59,6 @@ To decide whether a rule or skill itself still helps, see
 - Good: a pull request changes an expected exit code from 1 to 0. The review
   asks for the contract change and its approval before accepting it.
 - Bad: "all tests passed" with logging turned off and no count.
-- Good: a hook shrinks a 301-test run to 293 tokens and keeps the failing
-  test, its error and the summary line.
-- Good: for the same 100 sessions, report both that 63 finished and passed
-  within the time limit and that 94 had saved a working result. They answer
-  different questions.
 
 ## Evidence and acceptance
 
@@ -85,8 +68,6 @@ To decide whether a rule or skill itself still helps, see
 
 ## Continue, stop or escalate
 
-- Stop and report "inconclusive" when counts are missing or zero; don't call
-  it green.
 - Ask the project owner to authorize intentional changes to protected checks, golden contracts or CI. During solo maintenance, record the owner’s decision and the independent baseline result.
 
 ## Failure modes

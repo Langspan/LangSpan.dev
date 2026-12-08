@@ -7,8 +7,6 @@ description: Choose Rust types, borrows, ownership and error boundaries for Lang
 
 ## Load
 
-Use [the catalog](../../../docs/engineering/catalog.md) for EXE-007 (preserve behavior), VER-002 (independent oracle), ORG-003 (restricted APIs) and ORG-006 (code over comments: put the fact in a name, a type or a test). For a particular crate or adapter, open only the relevant section of the [implementation examples](references/boundaries.md).
-
 ## Protect first
 
 Pick a caller that must distinguish two outcomes. Record how it can observe each one on the base revision. For an acquired resource, identify who still owns cleanup after an early return or a lost reply.
@@ -21,8 +19,6 @@ Pick a caller that must distinguish two outcomes. Record how it can observe each
 4. Trace successful completion, interruption and failure through every owner. Identify who releases the lock, ends and joins work, or restores the terminal. Use explicit fallible completion for writes that must be acknowledged. A destructor cannot report a failed flush to the caller. `tokio::select!` drops the losing branch's future, so anything it held mid-operation is lost: make the branch cancel-safe or keep its state outside the future. Unverified until measured under [#1156](https://github.com/Langspan/LangSpan.dev/issues/1156).
 
 ## Tools
-
-Use the workspace's [pinned checks](../../../docs/engineering.md#commands). Select the affected core and native consumer cases. For an added dependency, review enabled features with `cargo tree --locked -e features -i CRATE` and follow the [dependency review](../../../docs/dependencies.md).
 
 ## Examples
 

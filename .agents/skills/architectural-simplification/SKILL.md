@@ -17,8 +17,7 @@ objectives, EXE-003 Empirical verification, EXE-006 Architectural leverage,
 EXE-007 Constraint preservation, VER-002 to VER-011, ORG-002 Codebase as the
 prompt, and the design rules in
 [engineering practice](../../../docs/engineering.md#design) (DRY, KISS, YAGNI,
-ports and adapters, one contract). Load `behavioral-equivalence` for the
-comparison itself.
+ports and adapters, one contract).
 
 ## Protect first
 
@@ -28,8 +27,6 @@ comparison itself.
   `tests/cli_transcript.rs`, `tests/protocol.rs` and the byte vectors in
   `tests/outcome_vectors.rs`, `tests/command_vectors.rs` and
   `tests/event_vectors.rs` unchanged.
-- Read [what must not be split](../../../docs/engineering-standard.md#what-must-not-be-split)
-  before merging or moving anything.
 
 ## Method
 
@@ -41,8 +38,8 @@ comparison itself.
 3. **Find removable categories:** a second implementation of one rule, an
    adapter with one caller, a compatibility path for a version nobody sends,
    or dead options. Compare designs before choosing one.
-4. **Remove in reviewable steps.** Each step keeps the build, the tests and
-   the ratchets (`python3 -I -B scripts/ratchets.py --check .`) green.
+4. **Remove in reviewable steps.** Each step keeps the build and the tests
+   green.
 5. **Compare behavior** against the pinned reference after each step, with
    the `behavioral-equivalence` method.
 6. **Record** the size change, the rejected options and any intentional
@@ -51,9 +48,8 @@ comparison itself.
 ## Tools
 
 - `python3 -I -B benchmarks/source-footprint/count.py REV`: physical lines at a
-  revision, split into production, verification and other groups. It needs
-  the Python `tree_sitter` and `tree_sitter_rust` packages; state the groups
-  you compare.
+  revision, split into production, verification and other groups. State the
+  groups you compare.
 - `cargo machete`: unused dependencies.
 - `python3 -I -B scripts/test-integrity.py diff`: what the change did to the
   tests.
@@ -85,5 +81,4 @@ comparison itself.
 
 - Counting differently before and after.
 - A refactor mixed with behavior changes in one commit.
-- A new abstraction introduced to delete two lines.
 - "No test failed" offered as proof when no test covered the path.

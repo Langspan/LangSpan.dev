@@ -6,8 +6,6 @@ description: Find the cause of a LangSpan defect before changing code. Use when 
 # Defect diagnosis
 
 A cause is found with a check that fails on the defect, not by reading code.
-Build that check first. The hypotheses, the probes and the fix all run
-against it.
 
 ## Load
 
@@ -16,24 +14,14 @@ First-principles investigation, EXE-003 Empirical verification, VER-001
 Vacuous truth, VER-002 Independent test oracle, PAR-007 Partitioned diagnosis
 and REV-006 Regression capture.
 
-- When the failure depends on timing, ordering, retries or several actors,
-  load `invariants-and-concurrency`.
-- To turn the fix into a test that would have caught the defect, load
-  `regression-elimination`.
-- For a slowdown, load `performance-engineering`: it measures a baseline
-  before it bisects.
-
 ## Protect first
 
 - Redact every secret in the commands, output and captured artifacts you
   show. Keep a credential in the environment, not in the reproducer.
-- Add tests and keep the existing ones as they are (VER-007).
-- Force a failure by mutating code or a fixture only in a scratch copy, and
-  diff it against a clean copy to show the mutation took effect.
 
 ## Method
 
-1. **Build a failing check before any hypothesis.** Write one command that
+1. Write one command that
    reproduces the reported symptom, and run it. Try these routes in order: a
    failing test at the level that reaches the defect; a CLI call on a fixture
    input, compared with a known-good output; a replay of a captured hook
@@ -70,16 +58,11 @@ and REV-006 Regression capture.
    Prefer a debugger. Otherwise log at the boundary that separates two
    hypotheses. Tag every temporary log `[DIAG-<hex>]`; `tests/skill_rules.rs`
    rejects a committed tag.
-7. **Write the regression test before the fix,** at the level where the
-   defect occurs: two callers if it needs two, the real event sequence if it
-   needs one. Watch it fail, apply the fix and watch it pass. Then rerun the
-   original, unshrunk check. `regression-elimination` says how to show the
-   test fails for the right reason.
-8. **When no level can hold that test, that is the finding.** A test at a
+7. **When no level can hold that test, that is the finding.** A test at a
    shallower level passes on the defect and gives false confidence. Record
    that the design keeps this defect from being locked down, and take it to
    `software-architecture`.
-9. **Clean up.** Delete throwaway harnesses or move them to a marked location. Name the confirmed
+8. **Clean up.** Delete throwaway harnesses or move them to a marked location. Name the confirmed
    hypothesis in the commit message.
 
 ## Tools
@@ -90,9 +73,6 @@ and REV-006 Regression capture.
 
 ## Examples
 
-- Good: a lease count is wrong after a daemon restart. Before anyone reads
-  the replay code, a test restarts the daemon in a temporary state directory,
-  asserts the count and fails in two seconds.
 - Bad: an hour of reading code to build a theory, with no command that fails.
 - Bad: a regression test with one caller for a defect that needs two
   concurrent callers. It passes on the defective code.
@@ -114,13 +94,11 @@ and REV-006 Regression capture.
 
 - After a refuted hypothesis, test the next. When every hypothesis is
   refuted, write a new list from what the probes showed.
-- Stop and report when step 1's routes give no failing check.
 - Escalate when the correct behavior is unclear: the owner sets the expected
   result.
 
 ## Failure modes
 
-- Forming a theory before a check fails.
 - A check that fails on a different, nearby defect.
 - One hypothesis, chosen first and then defended.
 - A regression test that passes on the defective code.

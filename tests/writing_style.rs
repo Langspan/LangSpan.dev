@@ -43,7 +43,7 @@ const TERMS: &[(&str, &str, usize)] = &[
     ("centre", "center (American English)", 0),
     ("favour", "favor (American English)", 0),
     ("honour", "honor (American English)", 0),
-    ("analyse", "analyze (American English)", 3),
+    ("analyse", "analyze (American English)", 2),
     ("licence", "license (American English)", 1),
     ("cancelled", "canceled (American English)", 2),
     ("labelled", "labeled (American English)", 11),

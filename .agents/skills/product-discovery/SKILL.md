@@ -7,8 +7,6 @@ description: Frame a product opportunity and challenge the proposed solution bef
 
 ## Load
 
-Read the [mission](../../../docs/mission.md) and the decision currently governing the affected experience. The [factory workflow](../../../docs/factory/README.md) owns routing and approvals.
-
 ## Protect first
 
 Preserve the original observation with date, provenance and permission to reuse it. Keep private transcripts local. A competitor release shows availability. A research paper describes a population and intervention. Neither establishes that LangSpan users experience the same problem.

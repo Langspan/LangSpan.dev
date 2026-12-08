@@ -7,8 +7,6 @@ description: Translate a product decision into deduplicated, independently accep
 
 ## Load
 
-Use the [backlog and delivery rules](../../../docs/development-process.md#backlog) and the [issue handoff](../../../docs/factory/idea-to-issue.md). The product decision owns the scope.
-
 ## Protect first
 
 Read the source issue, the approved behavior, its non-goals and affected consumers. Preserve the check that would reject a superficially plausible implementation. Keep the owner's open decisions visible.

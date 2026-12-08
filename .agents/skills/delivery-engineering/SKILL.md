@@ -30,32 +30,25 @@ measurement.
 
 ## Method
 
-1. **Instrument the stages:** arrival, queue wait, fetch and combine, build,
-   test shards, retries, push, promotion and release. Use the CI timing data
-   (`scripts/ci-test-times.tsv`) and the landing records.
-2. **Separate waiting from compute.** Report cold and warm runs separately,
+1. **Separate waiting from compute.** Report cold and warm runs separately,
    and include failed attempts.
-3. **Find the bottleneck** with the `performance-engineering` loop: shard
+2. **Find the bottleneck** with the `performance-engineering` loop: shard
    balance, cache misses, serial steps, a slow test or queue waits.
-4. **Consider batching** independent changes and speculative runs that are
+3. **Consider batching** independent changes and speculative runs that are
    discarded when the base moves, only with the exact-tree guarantee kept.
-5. **Verify the queue properties:** progress, no starvation, recovery when a
+4. **Verify the queue properties:** progress, no starvation, recovery when a
    holder dies and when the base moves.
-6. **Check that the checks still run.** Compare test counts per shard before
+5. **Check that the checks still run.** Compare test counts per shard before
    and after with `scripts/test-integrity.py counts`.
-7. **Time one change through every line** it waits in: checkout, push, CI
+6. **Time one change through every line** it waits in: checkout, push, CI
    queue, CI run, review and merge. Cut the longest wait, then time it again,
    because the pile moves. Name when the candidate became eligible
    and the last requirement it waited on; a passed check followed by a
    stopped follower is its own wait.
-8. **Keep the required set non-empty and bound to the tree.** With no
-   required checks, auto-merge merges before CI starts. Read the
-   check record for the exact tree the queue or the release will use.
+7. Read the check record for the exact tree the queue or the release will use.
 
 ## Tools
 
-- `scripts/ci-test-times.tsv` and the job summaries of `.github/workflows/check.yml`
-  for shard and step times.
 - `python3 -I -B scripts/test-integrity.py counts LOG --summaries N` for each
   shard's counts.
 - `langspan land` and its records for queue wait and push turns.
@@ -85,4 +78,3 @@ measurement.
 
 - Counting pushes or agents as throughput.
 - A faster pipeline that runs fewer tests.
-- Measuring only warm runs.

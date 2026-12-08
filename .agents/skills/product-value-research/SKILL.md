@@ -44,7 +44,6 @@ REV-005, REV-007, REV-009, VER-001 to VER-009 and STO-001. The
 - `gh` for pull requests, issues and releases.
 - `docs/claims.json` and `python3 -I -B scripts/claims.py` for any public
   number.
-- `python3 -I -B scripts/experiment-ledger.py` for the trial record.
 
 ## Examples
 
