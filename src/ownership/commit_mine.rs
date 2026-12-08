@@ -1254,14 +1254,28 @@ pub fn commit_mine(
             }
         }
     };
-    let mut report = report;
-    // The commit is made: from here on, nothing may turn it into an error,
-    // and the hooks' time does not count against what follows.
+    Ok(finalize_committed(
+        report, state_dir, &root, &git_dir, session_id, &commit, &named, &entries, &taken,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finalize_committed(
+    mut report: MineReport,
+    state_dir: &Path,
+    root: &Path,
+    git_dir: &Path,
+    session_id: &str,
+    commit: &str,
+    named: &BTreeSet<String>,
+    entries: &[Entry],
+    taken: &BTreeMap<String, Lines>,
+) -> MineReport {
     let deadline = Instant::now() + Duration::from_secs(60);
     report.commit = Some(
-        git_in(&root, &["rev-parse", "--short", &commit], None, deadline)
+        git_in(root, &["rev-parse", "--short", commit], None, deadline)
             .map(|short| String::from_utf8_lossy(&short).trim().to_owned())
-            .unwrap_or_else(|_| commit.clone()),
+            .unwrap_or_else(|_| commit.to_owned()),
     );
     report.result = if report.refused.is_empty() {
         "committed"
@@ -1278,11 +1292,10 @@ pub fn commit_mine(
         .collect();
     let reading = Reading {
         deadline,
-        made: Some(&commit),
-        named: Some(&named),
+        made: Some(commit),
+        named: Some(named),
     };
-    if let Err(error) =
-        update_shared_index(&root, &git_dir, session_id, &committed, &entries, reading)
+    if let Err(error) = update_shared_index(root, git_dir, session_id, &committed, entries, reading)
     {
         report.index = Some(format!(
             "The commit was made, but the shared index could not be updated for it ({error}): `git status` may show this session's committed changes as staged reversals. `git diff --cached` shows them."
@@ -1296,13 +1309,13 @@ pub fn commit_mine(
     let (whole, partly): (Committed, Committed) = committed
         .into_iter()
         .partition(|(_, left_out)| left_out.is_empty());
-    journal::forget(state_dir, &root, &sessions, &whole.into_keys().collect());
+    journal::forget(state_dir, root, &sessions, &whole.into_keys().collect());
     for path in partly.keys() {
         if let Some(lines) = taken.get(path) {
-            journal::discount(state_dir, &root, &sessions, path, lines);
+            journal::discount(state_dir, root, &sessions, path, lines);
         }
     }
-    Ok(report)
+    report
 }
 
 /// Each committed file, with the lines of its hunks the commit left out.
