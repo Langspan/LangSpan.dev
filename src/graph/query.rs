@@ -28,15 +28,15 @@ impl Index {
         if names.is_empty() {
             return Ok(Vec::new());
         }
-        // No indexed path is empty, so `""` excludes nothing.
         self.query_all(
             "SELECT DISTINCT path FROM refs
-             WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2)) AND path != ?3
+             WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2))
+               AND (?3 IS NULL OR path != ?3)
              ORDER BY path LIMIT ?4",
             params![
                 workspace_id,
                 serde_json::to_string(names)?,
-                except.unwrap_or(""),
+                except,
                 langspan_core::NOTICE_DEPENDENTS as i64
             ],
             |r| r.get(0),
@@ -1328,5 +1328,35 @@ fn import_tail(target: &str) -> Option<&str> {
         }
         [.., last] => Some(last),
         [] => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Index;
+
+    #[test]
+    fn dependents_accepts_none_or_some_excluded_path() {
+        let dir = std::env::temp_dir().join(format!("ls-graph-dep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("graph.sqlite3");
+        let index = Index::open(&db).unwrap();
+        index
+            .connection
+            .execute(
+                "INSERT INTO refs(workspace_id, path, name, line) VALUES ('w', 'a.rs', 'foo', 1), ('w', 'b.rs', 'foo', 2)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            index.dependents("w", None, &["foo"]).unwrap(),
+            vec!["a.rs", "b.rs"]
+        );
+        assert_eq!(
+            index.dependents("w", Some("a.rs"), &["foo"]).unwrap(),
+            vec!["b.rs"]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
