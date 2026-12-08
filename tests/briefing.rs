@@ -2132,3 +2132,78 @@ fn briefing_stats_settles_each_briefed_path_when_the_session_ends() {
     let text = answer.to_string();
     assert!(!text.contains("hi\\n"), "no file content: {text}");
 }
+
+fn assert_append_only_briefing_stdout(stdout: &str, expected_event: &str) -> String {
+    let reply: Value = serde_json::from_str(stdout).unwrap_or_else(|error| {
+        panic!(
+            "briefing hook output must be valid append-only JSON: {error}; emit only hookSpecificOutput.additionalContext"
+        )
+    });
+    let top_keys: Vec<&str> = reply
+        .as_object()
+        .expect("briefing hook stdout must be a JSON object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        top_keys,
+        vec!["hookSpecificOutput"],
+        "briefing hook output must only append hookSpecificOutput.additionalContext, never edit prior context; remove unexpected top-level keys {top_keys:?}"
+    );
+    let mut inner_keys: Vec<&str> = reply["hookSpecificOutput"]
+        .as_object()
+        .expect("hookSpecificOutput must be a JSON object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    inner_keys.sort_unstable();
+    assert_eq!(
+        inner_keys,
+        vec!["additionalContext", "hookEventName"],
+        "briefing hook output must only append additionalContext (with hookEventName), never edit prior context; remove unexpected keys {inner_keys:?}"
+    );
+    assert_eq!(
+        reply["hookSpecificOutput"]["hookEventName"].as_str(),
+        Some(expected_event),
+        "briefing hook output must name only the current event {expected_event}"
+    );
+    reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .expect("additionalContext must be a string")
+        .to_owned()
+}
+
+#[test]
+fn briefing_hooks_only_append_additional_context_and_never_edit_prior_context() {
+    let mut f = Fixture::new();
+    f.start();
+    f.codex_edit(BOB, "call-1", &f.root(), "a.txt", false);
+    f.wait_for_repositories(1);
+
+    let start = f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
+    assert_eq!(start.coverage, "briefed");
+    let first = assert_append_only_briefing_stdout(&start.stdout, "SessionStart");
+    assert!(first.contains(r#""a.txt""#), "{first}");
+
+    let quiet = f.prompt("claude-code", ALICE, "continue", &[]);
+    assert_eq!(quiet.coverage, "no_briefing");
+    assert!(
+        quiet.stdout.trim().is_empty(),
+        "unchanged prompt must emit no hook output instead of rewriting prior briefing; got {:?}",
+        quiet.stdout
+    );
+
+    f.codex_edit(BOB, "call-2", &f.root(), "b.txt", false);
+    let next = f.prompt("claude-code", ALICE, "continue", &[]);
+    assert_eq!(next.coverage, "briefed");
+    let appended = assert_append_only_briefing_stdout(&next.stdout, "UserPromptSubmit");
+    assert!(appended.contains(r#""b.txt""#), "{appended}");
+    assert!(
+        !appended.contains("Your LangSpan session ID is"),
+        "later briefing must append only new context, not rewrite the SessionStart prefix; remove the repeated prefix"
+    );
+
+    let codex_start = f.lifecycle("codex", "SessionStart", CAROL, &f.root());
+    assert_eq!(codex_start.coverage, "briefed");
+    assert_append_only_briefing_stdout(&codex_start.stdout, "SessionStart");
+}
