@@ -12,11 +12,9 @@ use langspan_core::{Command, Outcome};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
@@ -28,7 +26,7 @@ const FILE: &str = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\n";
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    _daemon: support::Owned,
     calls: AtomicU64,
 }
 
@@ -87,26 +85,12 @@ impl Fixture {
         let base = support::scratch_dir("ls-lines");
         fs::create_dir(base.join("work")).unwrap();
         fs::write(base.join("work/a.txt"), FILE).unwrap();
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        // Owned before anything can panic, so `Drop` stops it (issue #239).
-        let fixture = Self {
+        let daemon = support::coordinator(&base.join("state"));
+        Self {
             base,
-            child: Some(child),
+            _daemon: daemon,
             calls: AtomicU64::new(0),
-        };
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while !fixture.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
         }
-        fixture
     }
     fn path(&self) -> PathBuf {
         self.base.join("work/a.txt")
@@ -118,28 +102,14 @@ impl Fixture {
         format!("call-{}", self.calls.fetch_add(1, Ordering::Relaxed))
     }
     fn run(&self, vendor: &str, event: &Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.base.join("state"))
-            // The default hook budget (1.5 s) makes a hook fail open on a busy
-            // runner; pass the maximum budget the hook allows (4 s).
-            .args(["--budget-ms", "4000"])
-            .args(["--workspace", "work", "--root"])
-            .arg(self.base.join("work"))
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.base.join("state"),
+            vendor,
+            "work",
+            &self.base.join("work"),
+            &[],
+            event,
+        );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -354,10 +324,6 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         let _ = fs::remove_dir_all(&self.base);
     }
 }

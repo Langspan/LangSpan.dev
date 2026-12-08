@@ -108,39 +108,12 @@ impl Fixture {
     }
     /// `run_as` with more hook options (`--prompt-summary off`).
     fn run_with(&self, vendor: &str, event: &Value, headless: bool, options: &[&str]) -> Run {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        command.env("LANGSPAN_AUTOSTART", "off");
-        command.env_remove("CLAUDE_CODE_SESSION_ATTENDED");
-        command.env("LANGSPAN_TEST_HOST_PID", ""); // No host ancestor (#1145).
+        let mut command =
+            support::hook_command(&self.state_dir(), vendor, "work", &self.root(), options);
         if headless {
             command.env("CLAUDE_CODE_SESSION_ATTENDED", "0");
         }
-        let mut child = command
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.state_dir())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
-            // The largest budget the hook allows, unless `options` sets
-            // one: the default 1.5 s runs out on a loaded machine before
-            // the hook reaches the daemon.
-            .args(if options.contains(&"--budget-ms") {
-                &[][..]
-            } else {
-                &["--budget-ms", "4000"][..]
-            })
-            .args(options)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_output(&mut command, event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();

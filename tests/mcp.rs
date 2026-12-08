@@ -1856,7 +1856,6 @@ fn claude_write_hook(
     content: &str,
     phase: &str,
 ) {
-    use std::io::Write as _;
     let path = root.join(file);
     if phase == "PreToolUse" && path.is_file() {
         let read = json!({
@@ -1865,27 +1864,7 @@ fn claude_write_hook(
             "tool_use_id": format!("call-{session}-{}-read", file.replace(['/', '.'], "-")),
             "tool_input": {"file_path": path},
         });
-        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(state_dir)
-            .args(["--workspace", "app", "--root"])
-            .arg(root)
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("run the real hook");
-        child
-            .stdin
-            .take()
-            .expect("hook stdin")
-            .write_all(read.to_string().as_bytes())
-            .expect("write hook event");
-        let output = child.wait_with_output().expect("hook output");
+        let output = support::hook_call(state_dir, "claude-code", "app", root, &[], &read);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let coverage = stderr
@@ -1901,27 +1880,7 @@ fn claude_write_hook(
         "tool_name": "Write", "tool_use_id": format!("call-{session}-{}", file.replace(['/', '.'], "-")),
         "tool_input": {"file_path": path, "content": content},
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["hook", "claude-code", "--state-dir"])
-        .arg(state_dir)
-        .args(["--workspace", "app", "--root"])
-        .arg(root)
-        // The largest budget the hook allows: the default 1.5 s runs
-        // out on a loaded machine before the hook reaches the daemon.
-        .args(["--budget-ms", "4000"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("run the real hook");
-    child
-        .stdin
-        .take()
-        .expect("hook stdin")
-        .write_all(event.to_string().as_bytes())
-        .expect("write hook event");
-    let output = child.wait_with_output().expect("hook output");
+    let output = support::hook_call(state_dir, "claude-code", "app", root, &[], &event);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     let coverage = stderr

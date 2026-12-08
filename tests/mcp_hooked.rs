@@ -178,17 +178,8 @@ impl Fixture {
     }
 
     fn run_hook(&self, vendor: &str, event: &str) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.state_dir())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
+        let mut child = support::hook_command(&self.state_dir(), vendor, "work", &self.root(), &[])
             .current_dir(self.root())
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .env_remove("LANGSPAN_CAPTURE_DIR")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -5,7 +5,6 @@
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
@@ -70,27 +69,15 @@ impl World {
         )
     }
     fn hook(&self, event: Value) -> Option<String> {
-        let mut child = self
-            .langspan()
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", "app", "--root"])
-            .arg(self.work())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let mut command = support::hook_command(
+            &self.base.join("state"),
+            "claude-code",
+            "app",
+            &self.work(),
+            &[],
+        );
+        support::in_home(&mut command, &self.base.join("home"));
+        let output = support::hook_output(&mut command, &event);
         serde_json::from_slice::<Value>(&output.stdout)
             .ok()
             .and_then(|reply| {
