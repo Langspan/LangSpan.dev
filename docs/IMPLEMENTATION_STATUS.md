@@ -52,7 +52,7 @@ recorded the four-live refusal. [Attempt 5 evidence](evidence/swarm-detach/READM
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, and the whole suite on Linux and macOS, each in six shards, in the
 merge queue, on `main` and every night; the nightly run also builds and runs
-the release binary ([engineering practice](engineering.md#commands)).
+the release binary ([`scripts/check.sh`](../scripts/check.sh)).
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
 real host (below). Cursor CLI is verified on cursor-agent 2026.12.01-2cce722

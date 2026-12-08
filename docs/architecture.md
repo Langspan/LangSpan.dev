@@ -23,23 +23,15 @@ older persisted records remain readable. The
 [coordination protocol specification](protocol/README.md) states the part of
 the wire protocol another coordinator or client implements (ADR 0043), with JSON
 Schemas and scenario vectors that `tests/protocol_conformance.rs` replays
-against the core. An earlier build reads a later
-build's store until it meets a record it doesn't know, then refuses with one
-line naming the build needed; the
+against the core. The
 [compatibility policy](adr/0038-store-rollback.md#compatibility-policy) says
 what each interface promises across builds.
-
-The daemon answers only its owner's user, and every command is either
-coordination or an owner grant, the commands that act with the owner's
-authority beyond the coordination state, which it carries out only while
-`"owner_grants": true` is in the owner's `config.json`
-([ADR 0039](adr/0039-caller-authority.md)).
 
 ### Module map
 
 [`scripts/ratchets/namespaces.tsv`](../scripts/ratchets/namespaces.tsv) gives
 each module its layer and the allowed same-layer edges; the layout ratchet
-holds this table to it ([ratchets](development-process.md#ratchets)). A
+holds this table to it ([`scripts/ratchets.py`](../scripts/ratchets.py)). A
 namespace may depend on lower layers. [Module decisions and handoffs](plans/1297-module-map.md#decisions-of-6-december-2026)
 
 | Layer | Namespace | Holds |

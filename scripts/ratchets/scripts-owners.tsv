@@ -60,7 +60,7 @@ scripts/ratchets.py	checks	tests/ratchets.rs
 scripts/release-fixtures.sh	protocol	.github/workflows/release.yml
 scripts/skill-size.py	cli	scripts/land-tier1.py
 scripts/slow-tests.py	checks	.github/workflows/check.yml
-scripts/stray-followers.py	checks	manual	docs/development-process.md
+scripts/stray-followers.py	checks	scripts/ratchets/test_stray_followers.py
 scripts/test-deadlines.py	checks	tests/ratchets.rs
 scripts/test-deadlines.tsv	checks	scripts/test-deadlines.py
 scripts/test-foreign-home.sh	checks	scripts/check.sh

@@ -198,7 +198,7 @@ its user-level install scope. Confine the bounded, read-only lookup of a host
 session directory to the Hermes adapter. The lookup has a database fixture.
 Verifying it on the real host still requires a two-workspace capture. Revisit if
 the database shape changes or the hook supplies the session directory directly.
-[Restricted APIs](../engineering-standard.md#restricted-apis-in-langspan)
+[Restricted APIs](../engineering-standard.md#organic-engineering)
 
 ## Consequences
 

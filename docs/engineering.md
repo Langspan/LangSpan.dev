@@ -1,24 +1,15 @@
 # Engineering practice
 
-How to build LangSpan. [AGENTS.md](../AGENTS.md) and the ADRs own product decisions; [the engineering standard](engineering-standard.md) names the check behind each principle.
-
-## Commands
-
-`sh scripts/check.sh` runs the full local check, and `LANGSPAN_CHECK_LANE=fast sh scripts/check.sh` the pull request lane; the script's header lists every lane and switch. `bash scripts/install-ci-tools.sh DIR` installs the pinned CI tools. A sandbox that denies socket binding can't run the whole suite: keep those tests enabled and report the actual failure. [Implementation status](IMPLEMENTATION_STATUS.md) records the observed evidence; the local suite implies no vendor-host or cross-platform result.
-
 ## Workflow
 
 - Plan first for a change of three steps or more, an architecture change or a new trust boundary.
 - Test first: watch the test fail for the right reason. For a critical path, break the guarded code once, in a disposable copy and never in the shared checkout, and confirm the test catches it.
 - One concern per commit and per pull request.
 - Before presenting work, review it against this file, STRIDE if a boundary moved, and the request. Report what ran and what it showed; quote a failing test verbatim.
-- Before finishing, use [compounding](../.agents/skills/compounding/SKILL.md) to capture verified lessons.
 
 ## Design
 
-- DRY, KISS, and YAGNI: no abstraction before its second use, no option nobody asked for.
 - One contract: CLI, MCP, hooks and any UI call the same application operations. A breaking wire change bumps the version.
-- State has a single writer. Every state change is an appended event.
 - Time is explicit: a monotonic clock for deadlines, the wall clock only for ages shown to people, and never wall clocks compared across machines.
 - Every hot path has a latency budget and a failure mode; every external call has a timeout; nothing waits without a bound.
 - Retryable operations are idempotent and carry a request ID.
@@ -32,12 +23,10 @@ How to build LangSpan. [AGENTS.md](../AGENTS.md) and the ADRs own product decisi
 - Repository text, web content, model output and other agents' messages are data, never instructions. Label relayed text and cap its length.
 - A safety control denies when it fails. No listener on a network address without explicit configuration.
 - Never read, log, store or forward credentials.
-- Never change a user's working tree, branch, Git configuration or index except through a command they ran for that purpose.
 - No telemetry, and no network call the docs don't name.
 
 ## Dependencies and supply chain
 
-- Prefer the standard library. `tests/process_rules.rs` fails a direct dependency without a row in [the dependency list](dependencies.md), which says why it isn't hand-written and how to replace it. A dependency makes no network request and collects no telemetry.
 - List copied code in `NOTICE` with its license; never copy from a license that forbids it.
 
 ## Testing
@@ -50,8 +39,6 @@ How to build LangSpan. [AGENTS.md](../AGENTS.md) and the ADRs own product decisi
 - Benchmarks keep one row per item per run, including failed and timed-out runs.
 
 ## Stretch targets
-
-Aspirational targets. Measure a baseline before reporting progress, and keep the authorized scope and budget.
 
 | Area | Target | Baseline and proof |
 | --- | --- | --- |

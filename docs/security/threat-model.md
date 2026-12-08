@@ -1978,7 +1978,7 @@ fails them; it doesn't leave them skipped.
 
 The Linux benchmark dry runs run on the owner's self-hosted runner, which
 keeps its disk between jobs
-([self-hosted runner](../development-process.md#self-hosted-runner)); no
+([`tests/ci_workflows.rs`](../../tests/ci_workflows.rs)); no
 `check.yml` job does, so no required check runs there. The threat is a
 fork's code leaving something on the machine that a later run on `main`
 executes. The job picks the runner only for an event other than
