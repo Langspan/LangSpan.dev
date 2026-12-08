@@ -119,7 +119,7 @@ async fn run(
             }
         });
         if !dry_run && !granted(state_dir)? {
-            langspan::text::log_line::log_text(&off(state_dir));
+            crate::log_line(&off(state_dir));
         } else {
             match dispatch::pass(&setup, dry_run, |deadline| {
                 Ok(langspan::checks::integrate::working_tree(&setup.root, deadline)?.1)
@@ -140,7 +140,7 @@ async fn run(
                     }
                     print(&pass, dry_run, json)?;
                 }
-                Err(error) if !once => langspan::text::log_line::log_json(
+                Err(error) if !once => crate::log_line(
                     &serde_json::json!({"level": "warn", "event": "dispatch_pass_failed", "detail": error.to_string()}),
                 ),
                 Err(error) => return Err(error),

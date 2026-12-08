@@ -9,7 +9,7 @@ use crate::{
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
 };
-use langspan_core::{Command, ErrorCode, Outcome, State, WorkspaceId};
+use langspan_core::{Command, ErrorCode, Outcome, State};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -699,7 +699,7 @@ pub(super) fn observe_elsewhere(
             elsewhere_failed(
                 &mut std::io::stderr().lock(),
                 "elsewhere_dependents_unavailable",
-                &WorkspaceId::from(workspace_id),
+                workspace_id,
                 &failure.to_string(),
             );
             return;
@@ -728,7 +728,7 @@ pub(super) fn observe_elsewhere(
             elsewhere_failed(
                 &mut std::io::stderr().lock(),
                 "elsewhere_dependents_not_recorded",
-                &WorkspaceId::from(workspace_id),
+                workspace_id,
                 &detail,
             );
         }
@@ -1682,12 +1682,7 @@ pub(super) fn check_write(
     }
 }
 
-fn elsewhere_failed(
-    out: &mut impl std::io::Write,
-    event: &str,
-    workspace_id: &WorkspaceId,
-    detail: &str,
-) {
+fn elsewhere_failed(out: &mut impl std::io::Write, event: &str, workspace_id: &str, detail: &str) {
     let _ = crate::text::log_line::write_json_line(
         out,
         &serde_json::json!({"level":"warn","event":event,"workspace_id":workspace_id,"detail":detail}),
@@ -1700,12 +1695,7 @@ mod log_line_tests {
     fn an_elsewhere_dependents_record_reaches_stderr_in_one_write() {
         let mut out = crate::text::log_line::recorder::WriteRecorder::default();
         let detail = "the source index has no scan of the other worktree yet; ".repeat(5);
-        super::elsewhere_failed(
-            &mut out,
-            "elsewhere_dependents_unavailable",
-            &super::WorkspaceId::from("app"),
-            &detail,
-        );
+        super::elsewhere_failed(&mut out, "elsewhere_dependents_unavailable", "app", &detail);
         assert_eq!(
             out.single_line(),
             serde_json::json!({"level":"warn","event":"elsewhere_dependents_unavailable","workspace_id":"app","detail":detail})

@@ -1,32 +1,28 @@
 use serde_json::Value;
+use std::fmt::Display;
 use std::io::{self, Write};
 
-/// Writes `value` as one JSON line: the record and its newline go to `out`
-/// in a single `write_all`, so a reader never sees part of a record.
-pub fn write_json_line(out: &mut impl Write, value: &Value) -> io::Result<()> {
+pub(crate) fn write_json_line(out: &mut impl Write, value: &Value) -> io::Result<()> {
     let mut line = serde_json::to_vec(value)?;
     line.push(b'\n');
     out.write_all(&line)
 }
 
-/// Writes `value` as one JSON line to locked stderr. A failed write is
-/// ignored: stderr is where it would be reported, and a log line must never
-/// stop the work it describes, as `eprintln!`'s panic would.
-pub fn log_json(value: &Value) {
+pub(crate) fn log_json(value: &Value) {
     let _ = write_json_line(&mut io::stderr().lock(), value);
 }
 
-fn write_text_line(out: &mut impl Write, text: &str) -> io::Result<()> {
-    let mut line = Vec::with_capacity(text.len() + 1);
-    line.extend_from_slice(text.as_bytes());
-    line.push(b'\n');
-    out.write_all(&line)
+/// Writes `line`'s text and a newline to `out` in one `write_all`, so no
+/// reader sees part of it. The binary's one way to log: a `serde_json::Value`
+/// record, which displays as compact JSON, or a person's plain text.
+pub fn write_log_line(out: &mut impl Write, line: &dyn Display) -> io::Result<()> {
+    let mut text = line.to_string();
+    text.push('\n');
+    out.write_all(text.as_bytes())
 }
 
-/// Writes `text` and a newline to locked stderr in one write, ignoring a
-/// failure as `log_json` does: for a person's line in a file that logs JSON.
-pub fn log_text(text: &str) {
-    let _ = write_text_line(&mut io::stderr().lock(), text);
+pub(crate) fn log_text(text: &str) {
+    let _ = write_log_line(&mut io::stderr().lock(), &text);
 }
 
 #[cfg(test)]
@@ -105,7 +101,7 @@ pub(crate) mod recorder {
 #[cfg(test)]
 mod tests {
     use super::recorder::{SharedRecorder, WriteRecorder};
-    use super::{write_json_line, write_text_line};
+    use super::{write_json_line, write_log_line};
     use serde_json::json;
 
     #[test]
@@ -137,12 +133,20 @@ mod tests {
     }
 
     #[test]
-    fn write_text_line_writes_the_text_and_its_newline_in_one_write() {
+    fn write_log_line_writes_text_or_a_record_and_its_newline_in_one_write() {
         let text = format!("langspan: {}", "a person's line ".repeat(20));
         let mut recorder = WriteRecorder::default();
-        write_text_line(&mut recorder, &text).unwrap();
+        write_log_line(&mut recorder, &text).unwrap();
         assert_eq!(recorder.calls, 1);
         assert_eq!(recorder.writes, vec![format!("{text}\n").into_bytes()]);
+
+        let record = json!({"level":"warn","event":"x","detail":"say \"no\"\n".repeat(30)});
+        let mut by_json = WriteRecorder::default();
+        write_json_line(&mut by_json, &record).unwrap();
+        let mut by_line = WriteRecorder::default();
+        write_log_line(&mut by_line, &record).unwrap();
+        assert_eq!(by_line.calls, 1);
+        assert_eq!(by_line.writes, by_json.writes);
     }
 
     #[test]
@@ -194,6 +198,125 @@ mod tests {
             assert_eq!(
                 record["detail"],
                 json!(format!("thread {thread} record {seq} ").repeat(12))
+            );
+            next[thread] += 1;
+        }
+        assert_eq!(next, [RECORDS; THREADS]);
+    }
+
+    #[test]
+    fn records_appended_to_one_file_by_many_threads_read_back_whole() {
+        const THREADS: usize = 8;
+        const RECORDS: usize = 200;
+        let path =
+            std::env::temp_dir().join(format!("ls-log-line-append-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::thread::scope(|scope| {
+            for thread in 0..THREADS {
+                let path = &path;
+                scope.spawn(move || {
+                    let mut file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)
+                        .unwrap();
+                    for seq in 0..RECORDS {
+                        let record = json!({
+                            "level": "warn",
+                            "event": "append_test",
+                            "thread": thread,
+                            "seq": seq,
+                            "detail": format!("thread {thread} record {seq} ").repeat(16),
+                        });
+                        write_json_line(&mut file, &record).unwrap();
+                    }
+                });
+            }
+        });
+        let log = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(log.ends_with(b"\n"));
+        let mut next = [0usize; THREADS];
+        for line in log.split(|b| *b == b'\n').filter(|line| !line.is_empty()) {
+            let record: serde_json::Value = serde_json::from_slice(line)
+                .unwrap_or_else(|e| panic!("torn line ({e}): {}", String::from_utf8_lossy(line)));
+            let thread = record["thread"].as_u64().unwrap() as usize;
+            let seq = record["seq"].as_u64().unwrap() as usize;
+            assert_eq!(
+                seq, next[thread],
+                "thread {thread}'s records are out of order"
+            );
+            assert_eq!(
+                record["detail"],
+                json!(format!("thread {thread} record {seq} ").repeat(16))
+            );
+            next[thread] += 1;
+        }
+        assert_eq!(next, [RECORDS; THREADS]);
+    }
+
+    #[test]
+    fn records_written_to_one_pipe_by_many_threads_read_back_whole() {
+        const THREADS: usize = 8;
+        const RECORDS: usize = 300;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        let (drained, drain) = std::sync::mpsc::channel();
+        let drainer = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let read = std::io::Read::read_to_end(&mut reader, &mut bytes);
+            let _ = drained.send(read.map(|_| bytes));
+        });
+        let (finished, finish) = std::sync::mpsc::channel();
+        let writers: Vec<_> = (0..THREADS)
+            .map(|thread| {
+                let mut out = writer.try_clone().unwrap();
+                let finished = finished.clone();
+                std::thread::spawn(move || {
+                    for seq in 0..RECORDS {
+                        let record = json!({
+                            "level": "warn",
+                            "event": "pipe_test",
+                            "thread": thread,
+                            "seq": seq,
+                            "detail": format!("thread {thread} record {seq} ").repeat(8),
+                        });
+                        assert!(serde_json::to_vec(&record).unwrap().len() < 512);
+                        write_json_line(&mut out, &record).unwrap();
+                    }
+                    let _ = finished.send(thread);
+                })
+            })
+            .collect();
+        drop(finished);
+        drop(writer);
+        for _ in 0..THREADS {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            finish
+                .recv_timeout(left)
+                .unwrap_or_else(|e| panic!("a writer did not finish within 30 s: {e}"));
+        }
+        for handle in writers {
+            handle.join().unwrap();
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let stream = drain
+            .recv_timeout(left)
+            .unwrap_or_else(|e| panic!("the pipe was not drained within 30 s: {e}"))
+            .unwrap();
+        drainer.join().unwrap();
+        let mut next = [0usize; THREADS];
+        for line in stream
+            .split(|b| *b == b'\n')
+            .filter(|line| !line.is_empty())
+        {
+            let record: serde_json::Value = serde_json::from_slice(line)
+                .unwrap_or_else(|e| panic!("torn line ({e}): {}", String::from_utf8_lossy(line)));
+            let thread = record["thread"].as_u64().unwrap() as usize;
+            let seq = record["seq"].as_u64().unwrap() as usize;
+            assert_eq!(
+                seq, next[thread],
+                "thread {thread}'s records are out of order"
             );
             next[thread] += 1;
         }

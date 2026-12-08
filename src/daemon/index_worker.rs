@@ -390,8 +390,6 @@ pub(super) fn index_worker(
     }
 }
 
-/// `forward_transfer`'s refusals, in process: a channel stands for the
-/// indexer, so no daemon, socket or index file is involved.
 fn unavailable(out: &mut impl std::io::Write, detail: &str) {
     let _ = crate::text::log_line::write_json_line(
         out,
@@ -399,6 +397,8 @@ fn unavailable(out: &mut impl std::io::Write, detail: &str) {
     );
 }
 
+/// `forward_transfer`'s refusals, in process: a channel stands for the
+/// indexer, so no daemon, socket or index file is involved.
 #[cfg(test)]
 mod tests {
     use super::*;

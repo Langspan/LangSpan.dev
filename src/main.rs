@@ -30,7 +30,7 @@ fn main() -> ExitCode {
     #[cfg(unix)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("__swarm-pane")) {
         let error = langspan::tmux::wait_for_start(std::env::args_os().skip(2));
-        langspan::text::log_line::log_text(&format!(
+        log_line(&format!(
             "LangSpan cancelled this pane's startup: {error}. Run langspan swarm stop before restarting."
         ));
         return ExitCode::FAILURE;
@@ -68,6 +68,10 @@ fn error_line(message: &str, input: &[String]) -> ErrorLine {
     )
 }
 
+fn log_line(line: &dyn std::fmt::Display) {
+    let _ = langspan::text::write_log_line(&mut std::io::stderr().lock(), line);
+}
+
 #[derive(Debug, PartialEq)]
 enum ErrorLine {
     Plain(String),
@@ -77,8 +81,8 @@ enum ErrorLine {
 impl ErrorLine {
     fn log(&self) {
         match self {
-            ErrorLine::Plain(text) => langspan::text::log_line::log_text(text),
-            ErrorLine::Json(record) => langspan::text::log_line::log_json(record),
+            ErrorLine::Plain(text) => log_line(text),
+            ErrorLine::Json(record) => log_line(record),
         }
     }
 }

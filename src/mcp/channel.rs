@@ -199,6 +199,7 @@ fn listener_lost(out: &mut impl std::io::Write, detail: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, duplex};
 
     #[test]
     fn a_push_listener_lost_record_reaches_stderr_in_one_write() {
@@ -211,7 +212,6 @@ mod tests {
             json!({"level":"warn","event":"push_listener_lost","detail":detail})
         );
     }
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, duplex};
 
     fn sample_host() -> ProcessIdentity {
         ProcessIdentity {

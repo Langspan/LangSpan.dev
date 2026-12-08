@@ -1,13 +1,13 @@
 //! Text for people: cleaned, quoted and cut peer text, and ages.
 mod bounded_line;
 pub(crate) mod limited;
-/// JSON log records on stderr, each written whole in one write (#1382).
-pub mod log_line;
+pub(crate) mod log_line;
 pub mod redact;
 pub(crate) mod signature;
 pub(crate) mod source_tokens;
 
 pub use bounded_line::{BoundedLine, read_bounded_line};
+pub use log_line::write_log_line;
 
 pub const CONTEXT_BYTES: usize = 2400;
 pub(crate) const SUMMARY_LIMIT: usize = 200;
