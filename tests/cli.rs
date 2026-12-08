@@ -44,7 +44,7 @@ fn every_command_the_skill_names_is_in_the_help() {
         .unwrap();
     let help = String::from_utf8(output.stdout).unwrap();
     let mut commands = langspan::cli::skill::commands();
-    commands.extend(langspan::task_skills::commands());
+    commands.extend(langspan::cli::task_skills::commands());
     assert!(commands.len() >= 4, "{commands:?}");
     for command in commands {
         assert!(

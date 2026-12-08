@@ -845,7 +845,7 @@ pub fn user_install(
         skills.push(crate::cli::skill::plan_file(vendor, &path, install)?);
         if vendor == Vendor::ClaudeCode {
             let dir = &home.files(vendor).config_dir;
-            task_skills.extend(crate::task_skills::plan_all(dir, install)?);
+            task_skills.extend(crate::cli::task_skills::plan_all(dir, install)?);
         }
     }
     let output = plan::FileOutput { mode, home: &home };

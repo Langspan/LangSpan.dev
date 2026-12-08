@@ -17,6 +17,7 @@ pub mod replay;
 mod review;
 pub mod setup;
 pub mod skill;
+pub mod task_skills;
 
 pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;

@@ -32,15 +32,15 @@ fn tier1_reports_the_rendered_byte_count_of_every_task_skill() {
 #[test]
 fn tier1_and_rust_agree_at_the_rendered_skill_limit() {
     let root = std::env::temp_dir().join(format!("langspan-skill-size-{}", std::process::id()));
-    let src = root.join("src");
-    fs::create_dir_all(&src).unwrap();
+    let cli = root.join("src").join("cli");
+    fs::create_dir_all(&cli).unwrap();
     let skill = TaskSkill {
         name: "fixture",
         description: "café",
         body: "é\r\n",
     };
     fs::write(
-        src.join("task_skills.rs"),
+        cli.join("task_skills.rs"),
         format!(
             r#"
 pub const SKILLS: [TaskSkill; 1] = [
@@ -54,8 +54,8 @@ pub const SKILLS: [TaskSkill; 1] = [
     let rendered = render(&skill);
     let mut padding = "x".repeat(4096 - rendered.len());
     for expected in [true, false] {
-        fs::write(src.join("body.md"), format!("{}{padding}", skill.body)).unwrap();
-        let rust = fits_size_limit(rendered.len() + padding.len());
+        fs::write(cli.join("body.md"), format!("{}{padding}", skill.body)).unwrap();
+        let rust = tests::fits_size_limit(rendered.len() + padding.len());
         assert_eq!(rust, expected);
         let result = skill_size(&root);
         assert_eq!(result.status.success(), rust, "{result:?}");

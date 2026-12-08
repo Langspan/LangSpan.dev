@@ -1076,6 +1076,11 @@ class Namespaces(unittest.TestCase):
     def test_mcp_cannot_call_the_cli_doctor(self):
         self.assert_repository_edge_rejected("mcp", "cli")
 
+    def test_cli_task_skills_keeps_its_dependency_boundaries(self):
+        self.assert_repository_edge_rejected("mcp", "cli::task_skills")
+        self.assert_repository_edge_rejected("cli::task_skills", "daemon")
+        self.assert_repository_edge_rejected("cli::task_skills", "cli")
+
     def test_store_cannot_read_request_ids_from_the_wait_hook(self):
         self.assert_repository_edge_rejected("store", "hook::wait")
 

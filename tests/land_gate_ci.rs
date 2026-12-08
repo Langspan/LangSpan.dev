@@ -209,7 +209,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         &["docs/roadmap.md"],
         &["scripts/check.sh"],
         &["scripts/model-refs.py"],
-        &["src/task_skills/land.md"],
+        &["src/cli/task_skills/land.md"],
     ] {
         let plan = gate_plan(paths);
         assert!(plan[2][1].as_array().unwrap().is_empty());

@@ -102,7 +102,6 @@ pub mod mcp;
 
 // cli
 pub mod cli;
-pub mod task_skills;
 
 // Kept for src/journal.rs; remove when #1297 unfreezes it.
 use fs::file_state;

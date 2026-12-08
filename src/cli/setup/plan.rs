@@ -176,7 +176,10 @@ impl FileOutput<'_> {
     /// how many files change.
     pub(super) fn task_skills(
         &self,
-        plans: &[(&crate::task_skills::TaskSkill, crate::task_skills::Plan)],
+        plans: &[(
+            &crate::cli::task_skills::TaskSkill,
+            crate::cli::task_skills::Plan,
+        )],
         install: bool,
     ) -> Result<usize, crate::Error> {
         if self.mode == Mode::GuidePreview {

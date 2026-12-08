@@ -1,6 +1,6 @@
 //! The task skills: short Claude Code skills for work that has an order,
 //! such as landing branches, recovering after a restart and committing in a
-//! shared checkout ([ADR 0034](../docs/adr/0034-langspan-skill.md), issue
+//! shared checkout ([ADR 0034](../../docs/adr/0034-langspan-skill.md), issue
 //! #87 part 2).
 //!
 //! Each is a whole file, `skills/NAME/SKILL.md` under Claude Code's
@@ -188,15 +188,16 @@ pub fn tools() -> Vec<&'static str> {
 }
 
 #[cfg(test)]
+mod size_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    mod size;
 
     /// The most one task skill may hold.
     const MAX_BYTES: usize = 4 * 1024;
 
-    fn fits_size_limit(bytes: usize) -> bool {
+    pub(super) fn fits_size_limit(bytes: usize) -> bool {
         bytes <= MAX_BYTES
     }
 

@@ -164,8 +164,8 @@ the project files a given session's chain includes.
 - Part 2 of I8, the task skills, builds on this module. **Update, 29
   November 2026:** for Claude Code, `install --skill` also writes
   `skills/langspan-land`, `skills/langspan-recover` and
-  `skills/langspan-shared-commit` (`src/task_skills.rs`, texts in
-  `src/task_skills/`), each a whole file marked
+  `skills/langspan-shared-commit` (`src/cli/task_skills.rs`, texts in
+  `src/cli/task_skills/`), each a whole file marked
   `<!-- langspan-managed:task-skill:v1 -->` and at most 4 KiB; they ride on the
   existing `--skill` switch instead of a second flag. Same rules as above: a
   file of the name without the mark stops the install before any write,

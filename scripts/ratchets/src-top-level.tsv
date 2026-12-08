@@ -1,4 +1,4 @@
 # Shrink-only ceiling for top-level modules in src/ and namespace rows in scripts/ratchets/namespaces.tsv (#1297).
 # Lower each count as top-level modules move under their owning namespace (docs/architecture.md); never raise one.
-src_top_level_modules	38
-namespace_rows	38
+src_top_level_modules	37
+namespace_rows	37

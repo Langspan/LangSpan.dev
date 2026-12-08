@@ -186,10 +186,10 @@ namespace	mcp	interface
 namespace	cli	interface
 role	cli::demo	module
 role	cli::skill	module
-namespace	task_skills	interface
+role	cli::task_skills	module
 allow	cli	cli::demo
 allow	cli	cli::skill
-allow	cli	task_skills
+allow	cli	cli::task_skills
 
 # Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself

@@ -915,7 +915,7 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
 /// what is verified, so this runs the installer against a temporary home.
 #[test]
 fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_others() {
-    use langspan::task_skills::{self, SKILLS};
+    use langspan::cli::task_skills::{self, SKILLS};
     let home = Home::new();
     home.claude_and_codex();
     let file = |name: &str| {
