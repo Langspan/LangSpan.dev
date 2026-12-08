@@ -52,10 +52,8 @@ pub struct Record {
     pub session_id: String,
     /// The physical workspace the command ran in: its canonical root. Only
     /// runs of the same workspace can contest each other's changes, since
-    /// changed paths are relative to it. `None` in a record written before
-    /// this was kept, which is compared with every run.
-    #[serde(default)]
-    pub workspace: Option<PathBuf>,
+    /// changed paths are relative to it.
+    pub workspace: PathBuf,
     pub started_ms: u64,
     pub admitted: bool,
     /// The workspace before the command, or why it could not be taken.
@@ -126,41 +124,32 @@ pub struct Record {
     /// When the command started and finished on the daemon's clock
     /// (`crate::time::clock`, time since boot, the same in every process on this
     /// machine), unlike the wall-clock `started_ms` and `finished_ms`. A
-    /// checkout report can preserve this window across delayed delivery. `None`
-    /// in a record written before they were kept.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub started_clock_ms: Option<u64>,
+    /// checkout report can preserve this window across delayed delivery. The
+    /// finish is `None` until the run finishes.
+    pub started_clock_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_clock_ms: Option<u64>,
 }
 
 impl Record {
-    /// A finished run's timing for its checkout run's report, as durations
-    /// on the daemon's clock read at `now_clock`: how long it ran and how
-    /// long ago it finished. A record without those readings (written
-    /// before they were kept) reports the wall-clock duration, finished now,
-    /// as does a finish reading later than `now_clock` (taken before a
-    /// reboot restarted the clock). A reading from before a reboot that is
-    /// earlier than `now_clock` gives a wrong age; the daemon's run is then
-    /// in a new generation, so it explains no change from before the reboot.
+    /// A run's timing for its checkout run's report, as durations on the
+    /// daemon's clock read at `now_clock`: how long it ran and how long ago
+    /// it finished. A run not yet finished counts as finishing now, as does
+    /// a finish reading later than `now_clock` (taken before a reboot
+    /// restarted the clock). A reading from before a reboot that is earlier
+    /// than `now_clock` gives a wrong age; the daemon's run is then in a new
+    /// generation, so it explains no change from before the reboot.
     pub fn checkout_timing(&self, now_clock: u64) -> (u64, u64) {
-        match (self.started_clock_ms, self.finished_clock_ms) {
-            (Some(started), Some(finished)) => (
-                finished.saturating_sub(started),
-                now_clock.saturating_sub(finished),
-            ),
-            _ => (
-                self.finished_ms
-                    .unwrap_or(self.started_ms)
-                    .saturating_sub(self.started_ms),
-                0,
-            ),
-        }
+        let finished = self.finished_clock_ms.unwrap_or(now_clock);
+        (
+            finished.saturating_sub(self.started_clock_ms),
+            now_clock.saturating_sub(finished),
+        )
     }
 
     /// A source finish usable by a coordinator sharing this boot clock.
     pub(crate) fn checkout_finish_clock(&self, now_clock: u64) -> Option<u64> {
-        let started = self.started_clock_ms?;
+        let started = self.started_clock_ms;
         let finished = self.finished_clock_ms?;
         (started <= finished && finished <= now_clock).then_some(finished)
     }
@@ -207,9 +196,7 @@ pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record>
         .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .filter(|record| {
-            record.names_sender
-                && record.finished_ms.is_none()
-                && record.workspace.as_deref() == Some(workspace)
+            record.names_sender && record.finished_ms.is_none() && record.workspace == workspace
         })
         .collect()
 }
@@ -225,9 +212,7 @@ fn running_sessions(
         .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .filter(|record| {
-            wanted(record)
-                && record.finished_ms.is_none()
-                && record.workspace.as_deref() == Some(workspace)
+            wanted(record) && record.finished_ms.is_none() && record.workspace == workspace
         })
         .map(|record| record.session_id)
         .collect()
@@ -244,7 +229,7 @@ pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .any(|record| {
             record.finished_ms.is_none()
-                && record.workspace.as_deref() == Some(workspace)
+                && record.workspace == workspace
                 && record
                     .command
                     .as_deref()
@@ -432,9 +417,7 @@ pub fn contested(
         if other.session_id == run.session_id || other.started_ms > now {
             continue;
         }
-        if let (Some(theirs), Some(ours)) = (&other.workspace, &run.workspace)
-            && theirs != ours
-        {
+        if other.workspace != run.workspace {
             continue;
         }
         let still_running = |started: u64| now.saturating_sub(started) < RUN_LIFETIME_MS;
@@ -866,10 +849,7 @@ pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
         .filter_map(|(path, _)| read_json::<EditMark>(&path))
         .filter(|mark| {
             mark.session_id != run.session_id
-                && run
-                    .workspace
-                    .as_ref()
-                    .is_none_or(|ours| *ours == mark.workspace)
+                && run.workspace == mark.workspace
                 && match mark.finished_ms {
                     Some(finished) => finished >= run.started_ms,
                     None => now.saturating_sub(mark.started_ms) < RUN_LIFETIME_MS,
@@ -1602,7 +1582,7 @@ mod diff {
         let now = now_ms();
         let run = Record {
             session_id: "shell".into(),
-            workspace: Some(PathBuf::from("/w")),
+            workspace: PathBuf::from("/w"),
             started_ms: now,
             admitted: false,
             before: Err("test".into()),
@@ -1622,7 +1602,7 @@ mod diff {
             command: None,
             moves_checkout: false,
             checkout: None,
-            started_clock_ms: None,
+            started_clock_ms: 0,
             finished_clock_ms: None,
         };
         let note = marks(&state).join(OVERFLOW);
@@ -1658,28 +1638,39 @@ mod diff {
 mod checkout_timing {
     use super::*;
 
-    /// A finished record as a build before the daemon-clock readings wrote
-    /// it: wall-clock times only.
-    fn older() -> Record {
-        serde_json::from_value(serde_json::json!({
-            "session_id": "s", "started_ms": 1_700_000_000_000_u64, "admitted": true,
-            "before": {"Err": "test"}, "finished_ms": 1_700_000_000_300_u64, "changed": null,
-        }))
-        .unwrap()
+    fn record(extra: serde_json::Value) -> serde_json::Value {
+        let mut record = serde_json::json!({
+            "session_id": "s", "workspace": "/w", "started_ms": 1_700_000_000_000_u64,
+            "admitted": true, "before": {"Err": "test"}, "finished_ms": 1_700_000_000_300_u64,
+            "changed": null, "started_clock_ms": 1_000,
+        });
+        record
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        record
     }
 
     #[test]
-    fn durations_come_from_the_daemons_clock_and_an_older_record_reports_now() {
-        let mut record = older();
-        assert_eq!(record.started_clock_ms, None);
-        assert_eq!(record.checkout_timing(5_000), (300, 0));
-        record.started_clock_ms = Some(1_000);
+    fn a_record_without_its_workspace_or_start_clock_is_not_read() {
+        for field in ["workspace", "started_clock_ms"] {
+            let mut older = record(serde_json::json!({}));
+            older.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<Record>(older).is_err(), "{field}");
+        }
+    }
+
+    #[test]
+    fn durations_come_from_the_daemons_clock() {
+        let mut record: Record = serde_json::from_value(record(serde_json::json!({}))).unwrap();
+        assert_eq!(record.checkout_timing(5_000), (4_000, 0));
+        assert_eq!(record.checkout_finish_clock(5_000), None);
         record.finished_clock_ms = Some(1_250);
         assert_eq!(record.checkout_timing(5_000), (250, 3_750));
         assert_eq!(record.checkout_timing(100), (250, 0));
         assert_eq!(record.checkout_finish_clock(5_000), Some(1_250));
         assert_eq!(record.checkout_finish_clock(100), None);
-        record.started_clock_ms = None;
+        record.started_clock_ms = 2_000;
         assert_eq!(record.checkout_finish_clock(5_000), None);
     }
 }

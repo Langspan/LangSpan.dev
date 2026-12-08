@@ -437,7 +437,7 @@ mod tests {
     fn record(session_id: &str, caller: Option<ProcessIdentity>, calls: Vec<SenderCall>) -> Record {
         Record {
             session_id: session_id.into(),
-            workspace: None,
+            workspace: std::path::PathBuf::new(),
             started_ms: 0,
             admitted: false,
             before: Err("test".into()),
@@ -457,7 +457,7 @@ mod tests {
             command: None,
             moves_checkout: false,
             checkout: None,
-            started_clock_ms: None,
+            started_clock_ms: 0,
             finished_clock_ms: None,
         }
     }

@@ -198,9 +198,9 @@ fn new_shell_record(
     let names_sender = !sender_calls.is_empty();
     crate::shell::Record {
         session_id,
-        workspace: Some(crate::shell::workspace_identity(root)),
+        workspace: crate::shell::workspace_identity(root),
         started_ms: crate::shell::now_ms(),
-        started_clock_ms: Some(crate::time::clock::now_ms()),
+        started_clock_ms: crate::time::clock::now_ms(),
         admitted: false,
         before,
         finished_ms: None,

@@ -644,7 +644,7 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
         run.started_ms <= merged.at_ms && merged.at_ms <= run.finished_ms,
         "the run's window holds the scan's observation: {run:?} {merged:?}"
     );
-    assert_eq!(Some(run.started_ms), source_run.started_clock_ms);
+    assert_eq!(run.started_ms, source_run.started_clock_ms);
     assert_eq!(Some(run.finished_ms), source_run.finished_clock_ms);
     let own = post.context.unwrap_or_default();
     assert!(!own.contains("The checkout changed"), "{own}");
