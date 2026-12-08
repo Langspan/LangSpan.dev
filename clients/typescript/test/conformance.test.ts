@@ -56,6 +56,63 @@ async function eventsAfter(client: Client, seq: number): Promise<RecordedEvent[]
   }
 }
 
+interface GrantedLease {
+  session_id: string;
+  paths: readonly string[];
+  ttl_ms: number;
+}
+
+interface EditingRow {
+  path?: unknown;
+  session_id?: unknown;
+  expires_in_ms?: unknown;
+}
+
+async function waitForLeaseExpiry(
+  client: Pick<Client, "request">,
+  lease: GrantedLease,
+): Promise<void> {
+  const paths = new Set(lease.paths);
+  const deadline = performance.now() + lease.ttl_ms + 30_000;
+  for (;;) {
+    const outcome = await client.request({ op: "dashboard" });
+    assert.ok(outcome.type === "dashboard", outcome.type);
+    const editing = Array.isArray(outcome.dashboard.editing) ? (outcome.dashboard.editing as EditingRow[]) : [];
+    const active = editing.filter(
+      (row) => row.session_id === lease.session_id && typeof row.path === "string" && paths.has(row.path),
+    );
+    if (active.length === 0) return;
+    if (performance.now() >= deadline) {
+      assert.fail(`lease for ${lease.session_id} (${lease.paths.join(", ")}) remained active past deadline`);
+    }
+    const remaining = active.reduce(
+      (max, row) => Math.max(max, typeof row.expires_in_ms === "number" ? row.expires_in_ms : 50),
+      0,
+    );
+    await new Promise((resolve) => setTimeout(resolve, Math.min(50, Math.max(10, remaining))));
+  }
+}
+
+test("waitForLeaseExpiry waits until coordinator dashboard no longer lists the lease as active", async () => {
+  let polls = 0;
+  const fakeClient: Pick<Client, "request"> = {
+    async request(command) {
+      assert.equal(command.op, "dashboard");
+      polls++;
+      const editing =
+        polls < 3
+          ? [{ workspace_id: "app", path: "src/api.rs", session_id: "claude-code.alice", expires_in_ms: 5 }]
+          : [];
+      return { type: "dashboard", dashboard: { editing } };
+    },
+  };
+  await waitForLeaseExpiry(
+    fakeClient,
+    { session_id: "claude-code.alice", paths: ["src/api.rs"], ttl_ms: 0 },
+  );
+  assert.equal(polls, 3);
+});
+
 test("the scenario vectors are there", () => {
   assert.ok(names.length >= 4, `only ${names.length} vectors in ${vectors.pathname}`);
 });
@@ -68,14 +125,14 @@ for (const name of names) {
       const client = connect(coordinator.stateDir);
       const boot = await eventsAfter(client, 0);
       assert.deepEqual(boot[0], vector.log[0], `${name}: the log's first entry`);
-      const ends = new Map<string, number>();
+      const leases = new Map<string, GrantedLease>();
       for (const [index, { request, reply, log }] of vector.steps.entries()) {
         const what = `${name} step ${index + 1} (${request.request_id})`;
         for (const { event } of log) {
           if (event.type !== "lease_expired") continue;
-          const end = ends.get(String(event.lease_id));
-          assert.ok(end !== undefined, `${what}: lease ${event.lease_id} expires, and no earlier step was granted it`);
-          await new Promise((resolve) => setTimeout(resolve, Math.max(0, end - performance.now())));
+          const lease = leases.get(String(event.lease_id));
+          assert.ok(lease !== undefined, `${what}: lease ${event.lease_id} expires, and no earlier step was granted it`);
+          await waitForLeaseExpiry(client, lease);
         }
         const { command } = request;
         const sent = (command.root === undefined ? command : { ...command, root: coordinator.root }) as unknown as Command;
@@ -91,9 +148,11 @@ for (const name of names) {
         assert.equal(response.replayed, false, what);
         assert.deepEqual(timeless(outcome), timeless(reply), what);
         if (outcome.type === "admitted") {
-          // The lease ends `ttl_ms` after the coordinator decided, which was
-          // before this answer arrived; the margin covers a clock's rounding.
-          ends.set(outcome.lease.lease_id, performance.now() + (command.ttl_ms ?? 0) + 100);
+          leases.set(outcome.lease.lease_id, {
+            session_id: outcome.lease.session_id,
+            paths: outcome.lease.paths,
+            ttl_ms: command.ttl_ms ?? 0,
+          });
         }
       }
       const appended = (await eventsAfter(client, boot.at(-1)!.seq))
