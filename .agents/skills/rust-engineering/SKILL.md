@@ -26,7 +26,7 @@ Use the workspace's [pinned checks](../../../docs/engineering.md#commands). Sele
 
 ## Examples
 
-- `src/mcp.rs::ask` moves the request into a blocking task and keeps its identity for an error response. A lost acknowledgment can follow a successful mutation. Preserve the original identity on retry.
+- A lost acknowledgment can follow a successful mutation. Preserve the original identity on retry, as `src/mcp.rs::ask` does.
 - A lease omitted from a bounded status response could be expired, completed, invalidated or never granted. Consult an authoritative observation for that specific lease before reporting its disposition. Exercise both a real transition and a never-granted ID. [Historical independent review](../../../benchmarks/skills/history/qualified/verification-review.md)
 
 ## Evidence and acceptance

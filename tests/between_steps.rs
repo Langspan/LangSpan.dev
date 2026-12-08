@@ -10,14 +10,14 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
+#[path = "between_steps/lifetime.rs"]
+mod lifetime;
 mod support;
 use support::git;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 /// How long the receiving session makes no hook call (issue #214).
 const QUIET: Duration = Duration::from_secs(30);
@@ -35,13 +35,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-between-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-between");
         let work = base.join("work");
         for (path, content) in [("src/upload.rs", UPLOAD), ("src/main.rs", MAIN)] {
             let path = work.join(path);
@@ -73,7 +67,7 @@ impl World {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.base.join("state"))
+                .arg(support::socket_fits(self.base.join("state")))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

@@ -40,7 +40,7 @@ pub(super) fn read(workspace_id: &str, root: &str) -> Option<Command> {
     .map(|name| format!("refs/heads/{name}"));
     Some(Command::ObserveWorkspaceGit {
         workspace_id: workspace_id.into(),
-        repository_id: crate::observer::repository_id(common_dir),
+        repository_id: crate::git::observer::repository_id(common_dir),
         branch_ref,
     })
 }

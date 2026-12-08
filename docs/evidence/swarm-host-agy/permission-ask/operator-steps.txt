@@ -1,0 +1,7 @@
+MARKER	2026-12-07T02:12:41.187687Z	mode switched: default mode: no label on the input line or status line (cycle auto > plan > default > accept-edits); status shows only "<redacted>"	0
+MARKER	2026-12-07T02:12:46.724273Z	prompt submitted	0
+MARKER	2026-12-07T02:13:25.844161Z	permission prompt shown	3
+MARKER	2026-12-07T02:13:30.263860Z	denied	3
+MARKER	2026-12-07T02:14:01.927562Z	idle	3	last hook=PreToolUse
+MARKER	2026-12-07T02:14:18.924958Z	exit requested	3
+MARKER	2026-12-07T02:14:47.259426Z	exited	3

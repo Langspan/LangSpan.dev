@@ -41,8 +41,10 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("land");
-        fs::create_dir(&base).unwrap();
+        Self::start_with(&[], |_| {})
+    }
+    fn start_with(extra_env: &[(&str, &str)], prepare: impl FnOnce(&Path)) -> Self {
+        let base = support::scratch_dir("ls-land");
         let hub = base.join("hub.git");
         git(
             &base,
@@ -84,14 +86,19 @@ impl World {
             git(&work, &["commit", "--quiet", "-am", branch]);
         }
         git(&work, &["checkout", "--quiet", "main"]);
+        prepare(&base);
         let state = base.join("state");
         support::private_dir(&state);
         let mut world = Self { base, daemon: None };
+        let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        daemon.env("LANGSPAN_AUTOSTART", "off");
+        for (key, value) in extra_env {
+            daemon.env(key, value);
+        }
         world.daemon = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
+            daemon
                 .args(["daemon", "--state-dir"])
-                .arg(&state)
+                .arg(support::socket_fits(&state))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -3272,75 +3279,70 @@ impl World {
     /// two. It returns once the daemon's own index holds both at their
     /// current content: that index follows the checkout in the background,
     /// and a test that compares its bytes must start after it settles.
-    fn with_definitions(&self) {
-        let work = self.work();
-        fs::create_dir_all(work.join("src")).unwrap();
-        fs::write(work.join("src/store.rs"), STORE).unwrap();
-        fs::write(work.join("src/import.rs"), IMPORT).unwrap();
-        git(&work, &["add", "src"]);
-        git(&work, &["commit", "--quiet", "-m", "sources"]);
-        git(&work, &["push", "--quiet", "origin", "main"]);
-        let side = self.base.join("side");
-        git(
-            &self.base,
-            &[
-                "clone",
-                "--quiet",
-                self.hub().to_str().unwrap(),
-                side.to_str().unwrap(),
-            ],
-        );
-        git(&side, &["config", "user.name", "Dev"]);
-        git(&side, &["config", "user.email", "dev@example.invalid"]);
-        let edits: [(&str, &str, String); 5] = [
-            (
-                "feature-sync",
-                "src/store.rs",
-                STORE.replace("    z: u32,\n", "    z: u32,\n    sync: bool,\n"),
-            ),
-            (
-                "feature-retry",
-                "src/store.rs",
-                STORE.replace("    x: u32,\n", "    x: u64,\n"),
-            ),
-            (
-                "feature-import",
-                "src/import.rs",
-                "pub fn run() {\n    crate::store::save(1, 2, 3);\n}\n".into(),
-            ),
-            (
-                "feature-drop",
-                "src/store.rs",
-                STORE.replace("pub fn load() -> u32 {\n    0\n}\n", ""),
-            ),
-            (
-                "feature-use",
-                "src/report.rs",
-                "pub fn report() -> u32 {\n    crate::store::load()\n}\n".into(),
-            ),
-        ];
-        let mut fetch = vec!["fetch".to_string(), "--quiet".into(), "origin".into()];
-        for (branch, path, text) in edits {
-            git(&side, &["checkout", "--quiet", "-b", branch, "main"]);
-            fs::write(side.join(path), text).unwrap();
-            git(&side, &["add", path]);
-            git(&side, &["commit", "--quiet", "-m", branch]);
-            git(&side, &["push", "--quiet", "origin", branch]);
-            fetch.push(format!("{branch}:{branch}"));
-        }
-        git(&work, &fetch.iter().map(String::as_str).collect::<Vec<_>>());
+    fn with_definitions() -> Self {
+        let world = Self::start_with(&[], |base| {
+            let work = base.join("work");
+            let hub = base.join("hub.git");
+            fs::create_dir_all(work.join("src")).unwrap();
+            fs::write(work.join("src/store.rs"), STORE).unwrap();
+            fs::write(work.join("src/import.rs"), IMPORT).unwrap();
+            git(&work, &["add", "src"]);
+            git(&work, &["commit", "--quiet", "-m", "sources"]);
+            git(&work, &["push", "--quiet", "origin", "main"]);
+            let side = base.join("side");
+            git(
+                base,
+                &[
+                    "clone",
+                    "--quiet",
+                    hub.to_str().unwrap(),
+                    side.to_str().unwrap(),
+                ],
+            );
+            git(&side, &["config", "user.name", "Dev"]);
+            git(&side, &["config", "user.email", "dev@example.invalid"]);
+            let edits: [(&str, &str, String); 5] = [
+                (
+                    "feature-sync",
+                    "src/store.rs",
+                    STORE.replace("    z: u32,\n", "    z: u32,\n    sync: bool,\n"),
+                ),
+                (
+                    "feature-retry",
+                    "src/store.rs",
+                    STORE.replace("    x: u32,\n", "    x: u64,\n"),
+                ),
+                (
+                    "feature-import",
+                    "src/import.rs",
+                    "pub fn run() {\n    crate::store::save(1, 2, 3);\n}\n".into(),
+                ),
+                (
+                    "feature-drop",
+                    "src/store.rs",
+                    STORE.replace("pub fn load() -> u32 {\n    0\n}\n", ""),
+                ),
+                (
+                    "feature-use",
+                    "src/report.rs",
+                    "pub fn report() -> u32 {\n    crate::store::load()\n}\n".into(),
+                ),
+            ];
+            let mut fetch = vec!["fetch".to_string(), "--quiet".into(), "origin".into()];
+            for (branch, path, text) in edits {
+                git(&side, &["checkout", "--quiet", "-b", branch, "main"]);
+                fs::write(side.join(path), text).unwrap();
+                git(&side, &["add", path]);
+                git(&side, &["commit", "--quiet", "-m", branch]);
+                git(&side, &["push", "--quiet", "origin", branch]);
+                fetch.push(format!("{branch}:{branch}"));
+            }
+            git(&work, &fetch.iter().map(String::as_str).collect::<Vec<_>>());
+        });
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            let (_, text) = self.cli(&["graph", "symbol", "app", "save", "--json"]);
-            let outcome = serde_json::from_str::<serde_json::Value>(&text)
-                .map(|value| value["outcome"].clone())
-                .unwrap_or_default();
-            let coverage = &outcome["coverage"];
-            if coverage["indexable_files"] == 2
-                && coverage["current_files"] == 2
-                && coverage["partial_files"] == 0
-                && coverage.get("blind_in_scope").is_none()
-            {
+            let (ready, text) = world.definitions_settled();
+            if ready {
                 break;
             }
             assert!(
@@ -3349,6 +3351,113 @@ impl World {
             );
             std::thread::sleep(Duration::from_millis(50));
         }
+        world
+    }
+    fn open_graph_readonly(&self) -> Option<rusqlite::Connection> {
+        let connection = rusqlite::Connection::open_with_flags(
+            self.base.join("state").join("graph.sqlite3"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .ok()?;
+        connection.busy_timeout(Duration::from_secs(5)).ok()?;
+        Some(connection)
+    }
+    fn definitions_settled(&self) -> (bool, String) {
+        let (_, text) = self.cli(&["graph", "symbol", "app", "save", "--json"]);
+        let outcome = serde_json::from_str::<serde_json::Value>(&text)
+            .map(|value| value["outcome"].clone())
+            .unwrap_or_default();
+        let coverage = &outcome["coverage"];
+        let has_save = outcome["symbols"]
+            .as_array()
+            .is_some_and(|list| !list.is_empty());
+        if coverage["indexable_files"] != 2
+            || coverage["current_files"] != 2
+            || coverage["partial_files"] != 0
+            || coverage.get("blind_in_scope").is_some()
+            || !has_save
+        {
+            return (false, text);
+        }
+        let (_, run_text) = self.cli(&["graph", "symbol", "app", "run", "--json"]);
+        let has_run = serde_json::from_str::<serde_json::Value>(&run_text)
+            .ok()
+            .and_then(|value| {
+                value["outcome"]["symbols"]
+                    .as_array()
+                    .map(|list| !list.is_empty())
+            })
+            .unwrap_or(false);
+        if !has_run {
+            return (false, run_text);
+        }
+        let Some(connection) = self.open_graph_readonly() else {
+            return (false, text);
+        };
+        if connection.execute_batch("BEGIN").is_err() {
+            return (false, text);
+        }
+        let counts = (|| -> rusqlite::Result<(i64, i64, i64, i64)> {
+            let clean_files: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM files
+                 WHERE workspace_id = 'app'
+                   AND digest IS scan_digest
+                   AND partial = 0
+                   AND baseline_digest IS digest
+                   AND dirty = 0",
+                [],
+                |row| row.get(0),
+            )?;
+            let baselines: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM baselines WHERE workspace_id = 'app'",
+                [],
+                |row| row.get(0),
+            )?;
+            let inflight_files: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM inflight_files WHERE workspace_id = 'app'",
+                [],
+                |row| row.get(0),
+            )?;
+            let inflight: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM inflight WHERE workspace_id = 'app'",
+                [],
+                |row| row.get(0),
+            )?;
+            Ok((clean_files, baselines, inflight_files, inflight))
+        })();
+        let _ = connection.execute_batch("COMMIT");
+        let ready = matches!(counts, Ok((2, 3, 0, 0)));
+        (ready, format!("{text} {counts:?}"))
+    }
+    fn poll_until(timeout: Duration, mut ready: impl FnMut() -> (bool, String), label: &str) {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let (done, detail) = ready();
+            if done {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{label}: {detail}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    fn wait_for_definitions(&self) {
+        Self::poll_until(
+            Duration::from_secs(30),
+            || self.definitions_settled(),
+            "the target's sources were never indexed",
+        );
+    }
+    fn graph_passes(&self) -> i64 {
+        let Some(connection) = self.open_graph_readonly() else {
+            return 0;
+        };
+        connection
+            .query_row(
+                "SELECT count FROM passes WHERE workspace_id = 'app'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0)
     }
     fn check_json(&self, branches: &[&str], extra: &[&str], command: &[&str]) -> serde_json::Value {
         let (code, text) = self.integrate(branches, &[&["--json"][..], extra].concat(), command);
@@ -3381,11 +3490,7 @@ impl World {
     /// and counting the pass in `passes`: neither the file bytes nor that
     /// counter can show whether a check wrote anything.
     fn graph_rows(&self) -> Vec<(String, Vec<String>)> {
-        let connection = rusqlite::Connection::open_with_flags(
-            self.base.join("state").join("graph.sqlite3"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .unwrap();
+        let connection = self.open_graph_readonly().unwrap();
         // One read snapshot for every table.
         connection.execute_batch("BEGIN").unwrap();
         let tables: Vec<String> = connection
@@ -3424,8 +3529,7 @@ impl World {
 
 #[test]
 fn symbols_name_a_call_that_a_clean_combination_breaks_and_never_change_the_result() {
-    let w = World::new();
-    w.with_definitions();
+    let w = World::with_definitions();
     let graph = w.graph_rows();
     assert!(
         graph
@@ -3497,8 +3601,7 @@ fn symbols_name_a_call_that_a_clean_combination_breaks_and_never_change_the_resu
 
 #[test]
 fn symbols_name_two_signature_changes_and_a_removal_that_git_combines_cleanly() {
-    let w = World::new();
-    w.with_definitions();
+    let w = World::with_definitions();
     let both = w.check_json(
         &["feature-sync", "feature-retry"],
         &["--symbols"],
@@ -3543,8 +3646,7 @@ fn symbols_name_two_signature_changes_and_a_removal_that_git_combines_cleanly() 
 
 #[test]
 fn symbols_past_their_time_limit_are_skipped_with_a_note_and_the_check_runs() {
-    let w = World::new();
-    w.with_definitions();
+    let w = World::with_definitions();
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_TEST_SYMBOL_BUDGET_MS", "0")
@@ -3582,8 +3684,7 @@ fn symbols_past_their_time_limit_are_skipped_with_a_note_and_the_check_runs() {
 #[tokio::test]
 async fn agents_ask_for_definition_findings_through_mcp() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
-    let w = World::new();
-    w.with_definitions();
+    let w = World::with_definitions();
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command.env("LANGSPAN_AUTOSTART", "off");
     command
@@ -3627,4 +3728,68 @@ async fn agents_ask_for_definition_findings_through_mcp() {
     .await;
     assert!(!plain.to_string().contains("symbol_findings"), "{plain}");
     client.cancel().await.unwrap();
+}
+
+#[test]
+fn definitions_wait_rejects_pre_commit_and_empty_source_scans() {
+    let w = World::start_with(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "100")], |_| {});
+    let work = w.work();
+    fs::create_dir_all(work.join("src")).unwrap();
+    fs::write(work.join("src/store.rs"), STORE).unwrap();
+    fs::write(work.join("src/import.rs"), "").unwrap();
+    World::poll_until(
+        Duration::from_secs(15),
+        || {
+            let (_, text) = w.cli(&["graph", "symbol", "app", "save", "--json"]);
+            let coverage = serde_json::from_str::<serde_json::Value>(&text)
+                .map(|value| value["outcome"]["coverage"].clone())
+                .unwrap_or_default();
+            (
+                coverage["indexable_files"] == 2 && coverage["current_files"] == 2,
+                text,
+            )
+        },
+        "empty import was not indexed",
+    );
+    assert!(
+        !w.definitions_settled().0,
+        "an empty mid-write src/import.rs scan must not count as settled"
+    );
+
+    fs::write(work.join("src/import.rs"), IMPORT).unwrap();
+    World::poll_until(
+        Duration::from_secs(15),
+        || {
+            let (_, text) = w.cli(&["graph", "symbol", "app", "run", "--json"]);
+            let has_run = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|value| {
+                    value["outcome"]["symbols"]
+                        .as_array()
+                        .map(|list| !list.is_empty())
+                })
+                .unwrap_or(false);
+            (has_run, text)
+        },
+        "uncommitted import was not indexed",
+    );
+    assert!(
+        !w.definitions_settled().0,
+        "an uncommitted dirty scan must not count as settled"
+    );
+
+    git(&work, &["add", "src"]);
+    git(&work, &["commit", "--quiet", "-m", "sources"]);
+    w.wait_for_definitions();
+    let graph = w.graph_rows();
+    let before = w.graph_passes();
+    World::poll_until(
+        Duration::from_secs(15),
+        || {
+            let now = w.graph_passes();
+            (now > before, format!("passes={now} before={before}"))
+        },
+        "no later index pass ran",
+    );
+    assert_eq!(w.graph_rows(), graph, "the source index is not written");
 }

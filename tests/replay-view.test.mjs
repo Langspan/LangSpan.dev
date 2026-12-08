@@ -1,6 +1,6 @@
 // The Replay view's render test (issue #495), run by tests/live_view.rs. It
-// loads the page's own model and renderer (src/dashboard-replay.js and
-// src/dashboard-replay-view.js) and draws two run records into a small
+// loads the page's own model and renderer (src/dashboard/dashboard-replay.js and
+// src/dashboard/dashboard-replay-view.js) and draws two run records into a small
 // element tree that stands in for the browser's (node ships no DOM and the
 // page takes no runtime dependency). The tree keeps what the page's helpers
 // set, so the test can read every drawn text and see that a record's text
@@ -36,9 +36,9 @@ globalThis.add = (parent, ...children) => {
   return parent;
 };
 const source = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
-vm.runInThisContext(source("../src/dashboard-replay.js"));
+vm.runInThisContext(source("../src/dashboard/dashboard-replay.js"));
 // The page's script keeps `const`s in one scope; evaluate them the same way.
-vm.runInThisContext(source("../src/dashboard-replay-view.js") + "\nglobalThis.__replay = { replayView, renderReplay, startReplay };");
+vm.runInThisContext(source("../src/dashboard/dashboard-replay-view.js") + "\nglobalThis.__replay = { replayView, renderReplay, startReplay };");
 const { replayView, renderReplay, startReplay } = globalThis.__replay;
 
 const record = (arm, extra = {}) => ({

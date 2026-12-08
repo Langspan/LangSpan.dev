@@ -32,6 +32,13 @@ pub(crate) fn answered_elsewhere() -> CoreError {
 }
 
 impl Command {
+    pub(crate) fn require_core_route(&self) -> Result<(), CoreError> {
+        match self.route() {
+            Route::Read | Route::Decide => Ok(()),
+            _ => Err(answered_elsewhere()),
+        }
+    }
+
     /// The route of this command.
     pub fn route(&self) -> Route {
         match self {
@@ -120,6 +127,7 @@ impl Command {
             | Command::AutoCheckDisable { .. }
             | Command::TaskAdd { .. }
             | Command::TaskUpdate { .. }
+            | Command::SwarmEnd { .. }
             | Command::SwarmAdd { .. }
             | Command::SwarmStart { .. }
             | Command::ObserveSwarm { .. }

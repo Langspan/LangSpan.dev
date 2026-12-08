@@ -68,6 +68,8 @@ pub struct Launched {
     pub swarm_id: String,
     pub workspace_id: String,
     pub members: Vec<LaunchedMember>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
     /// The extra hooks each member's `claude --settings` reads.
     pub settings: PathBuf,
     pub window_id: String,
@@ -151,17 +153,32 @@ pub fn start(_request: &StartRequest) -> Result<Launched, crate::Error> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn current_swarm(
-    _state: &Path,
-    _workspace: &str,
-) -> Result<langspan_core::Swarm, crate::Error> {
+pub(crate) fn review_runs(_state: &Path, _workspace: &str) -> Result<Vec<String>, crate::Error> {
     Err(NOT_ON_WINDOWS.into())
 }
 
-#[cfg(not(unix))]
-pub fn stop(_state_dir: &Path, _workspace_id: &str) -> Result<Stopped, crate::Error> {
-    Err(NOT_ON_WINDOWS.into())
+pub fn stop(state: &Path, workspace: &str) -> Result<Stopped, crate::Error> {
+    stop_selected(state, workspace, None)
 }
+
+pub fn stop_selected(
+    state: &Path,
+    workspace: &str,
+    id: Option<&str>,
+) -> Result<Stopped, crate::Error> {
+    #[cfg(unix)]
+    {
+        unix::stop_run(state, workspace, id, &Env::current())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state, workspace, id);
+        Err(NOT_ON_WINDOWS.into())
+    }
+}
+
+#[cfg(unix)]
+mod stop;
 
 #[cfg(not(unix))]
 pub fn return_to_swarm(
@@ -195,20 +212,32 @@ impl Control {
 #[cfg(unix)]
 mod codex_hooks;
 #[cfg(unix)]
+mod codex_sandbox;
+#[cfg(unix)]
+mod hosts;
+#[cfg(unix)]
+pub(crate) fn installed_notices(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Vec<String> {
+    let Ok(host) = hosts::get(id) else {
+        return Vec::new();
+    };
+    let program = crate::tmux::resolve_program(host.binary, std::env::var_os("PATH").as_deref());
+    host.notices(program.as_deref(), Some(cancel), None)
+}
+
+#[cfg(unix)]
 pub use unix::*;
 
 #[cfg(unix)]
 mod unix {
     use super::*;
     use crate::{
+        install::user_install::detect::{self, UserHome},
         install::{self, Vendor},
         protocol::Request,
         tmux::{self, PaneSpec, Target, Tmux, TmuxEnv, TmuxError},
-        user_install::detect::{self, UserHome},
     };
     use langspan_core::{
-        CLAUDE_CODE_HOST, CODEX_HOST, Command, MAX_SWARM, Outcome, SWARM_HOSTS, SwarmReservation,
-        SwarmStep,
+        CLAUDE_CODE_HOST, Command, MAX_SWARM, Outcome, SwarmReservation, SwarmStep,
     };
     use std::{ffi::OsString, io::Read};
 
@@ -267,36 +296,27 @@ mod unix {
                 format!("A swarm has at most {MAX_SWARM} agents, including the lead.").into(),
             );
         }
-        if let Some(host) = hosts.iter().find(|h| !SWARM_HOSTS.contains(h)) {
-            return Err(
-                format!("{host} is not offered for swarms. Choose claude-code or codex.").into(),
-            );
-        }
+        let hosts = hosts
+            .into_iter()
+            .map(hosts::get)
+            .collect::<Result<Vec<_>, _>>()?;
         let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)?;
+        let mut notices = Vec::new();
         let mut programs = std::collections::BTreeMap::new();
         for &host in &hosts {
-            if programs.contains_key(host) {
+            if programs.contains_key(host.id) {
                 continue;
             }
-            if host == CLAUDE_CODE_HOST {
-                hooked(request.state_dir, request.root, env)?;
-            }
-            let binary = executable_name(host);
-            let program =
-                tmux::resolve_program(binary, env.tmux.path.as_deref()).ok_or_else(|| {
-                    format!("{binary} is not on PATH: install {host} to start a swarm.")
+            let program = host
+                .program(request.state_dir, request.root, request.workspace_id, env)?
+                .ok_or_else(|| {
+                    format!(
+                        "{} is not on PATH: install {} to start a swarm.",
+                        host.binary, host.id
+                    )
                 })?;
-            if host == CODEX_HOST {
-                super::codex_hooks::preflight(
-                    &program,
-                    env.home.as_deref(),
-                    request.root,
-                    request.state_dir,
-                    request.workspace_id,
-                    std::time::Instant::now() + tmux::CALL_TIMEOUT,
-                )?;
-            }
-            programs.insert(host, program);
+            notices.extend(host.notices(Some(&program), None, env.home.as_deref()));
+            programs.insert(host.id, program);
         }
         let exe = std::path::absolute(request.exe)?;
         let root = std::fs::canonicalize(request.root)?;
@@ -309,9 +329,9 @@ mod unix {
             .zip(&ids)
             .enumerate()
             .map(|(n, (host, bytes))| SwarmReservation {
-                name: format!("{}-{}", executable_name(host), n + 1),
-                host: (*host).to_owned(),
-                session_id: format!("{host}.{}", session_uuid(bytes, 0x40)),
+                name: format!("{}{}", host.member_prefix, n + 1),
+                host: host.id.to_owned(),
+                session_id: format!("{}{}", host.session_prefix, session_uuid(bytes, 0x40)),
                 lead: n == 0,
             })
             .collect();
@@ -343,6 +363,7 @@ mod unix {
             (&exe, &programs, &root),
             (&swarm_id, &roster),
             &mut opened,
+            notices,
         );
         launched.inspect_err(|_| {
             // Undo what was opened, so the workspace is not left busy.
@@ -359,14 +380,6 @@ mod unix {
         })
     }
 
-    fn executable_name(host: &str) -> &str {
-        if host == CLAUDE_CODE_HOST {
-            "claude"
-        } else {
-            host
-        }
-    }
-
     fn open(
         tmux: &Tmux,
         request: &StartRequest,
@@ -374,10 +387,12 @@ mod unix {
         (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
         (swarm_id, roster): (&str, &[SwarmReservation]),
         opened: &mut Vec<String>,
+        notices: Vec<String>,
     ) -> Result<Launched, crate::Error> {
         let dir = swarm_dir(state_dir).join(swarm_id);
         crate::fs::local::private_directory(&swarm_dir(state_dir))?;
         crate::fs::local::private_directory(&dir)?;
+        let _panes = super::stop::lock_panes(state_dir, swarm_id)?;
         let settings = dir.join(SETTINGS_FILE);
         let hook = hook_command(exe, state_dir, request.workspace_id, root);
         crate::fs::local::replace_private(&dir, SETTINGS_FILE, &settings_json(&hook))?;
@@ -397,6 +412,7 @@ mod unix {
             },
         )?;
         opened.push(control.pane_id.clone());
+        super::stop::record(state_dir, swarm_id, &control, "control")?;
         let enclosing = matches!(tmux.target(), Target::Enclosing { .. });
         let terminal = tmux.opened(swarm_id, &control)?;
         call(
@@ -439,6 +455,7 @@ mod unix {
             swarm_id: swarm_id.to_owned(),
             workspace_id: request.workspace_id.to_owned(),
             members,
+            notices,
             settings,
             window_id: control.window_id,
             control_pane: control.pane_id,
@@ -467,34 +484,11 @@ mod unix {
             program: &Path,
             member: &SwarmReservation,
         ) -> Result<tmux::CreatedPane, crate::Error> {
-            let uuid = member
-                .session_id
-                .strip_prefix(&format!("{}.", member.host))
-                .ok_or("A reserved session ID lost its host.")?;
-            let argv = if member.host == CODEX_HOST {
-                vec![program.into(), "--no-daemon".into()]
-            } else {
-                vec![
-                    program.into(),
-                    "--session-id".into(),
-                    uuid.into(),
-                    "--settings".into(),
-                    self.settings.into(),
-                ]
-            };
-            let held = self.tmux.hold_pane(
-                target,
-                self.swarm_id,
-                self.state_dir,
-                self.exe,
-                uuid,
-                PaneSpec {
-                    cwd: self.root.to_owned(),
-                    title: member.name.clone(),
-                    argv,
-                    env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
-                },
-            )?;
+            let (uuid, pane) =
+                hosts::get(&member.host)?.pane(program, member, self.root, self.settings)?;
+            let held =
+                self.tmux
+                    .hold_pane(target, self.swarm_id, self.state_dir, self.exe, uuid, pane)?;
             let pane_id = held.pane.pane_id.clone();
             (|| -> Result<tmux::CreatedPane, crate::Error> {
                 self.tmux.apply_swarm_layout(self.window)?;
@@ -513,6 +507,10 @@ mod unix {
         member: &SwarmReservation,
         pane: &tmux::CreatedPane,
     ) -> Result<(), crate::Error> {
+        if !super::stop::leads_group(pane.pid) {
+            return Err("The agent pane does not lead its own process group.".into());
+        }
+        super::stop::record(state_dir, swarm_id, pane, &member.name)?;
         let acknowledgement = call(
             state_dir,
             Command::ObserveSwarm {
@@ -545,16 +543,77 @@ mod unix {
         state_dir: &Path,
         workspace_id: &str,
     ) -> Result<langspan_core::Swarm, crate::Error> {
+        get_swarm(state_dir, workspace_id, None)
+    }
+
+    fn get_swarm(
+        state_dir: &Path,
+        workspace_id: &str,
+        id: Option<&str>,
+    ) -> Result<langspan_core::Swarm, crate::Error> {
         match call(
             state_dir,
             Command::SwarmGet {
+                swarm_id: id.map(str::to_owned),
                 workspace_id: workspace_id.into(),
             },
-            &[workspace_id],
+            &[workspace_id, id.unwrap_or("")],
         )? {
             Outcome::Swarm { swarm } => Ok(*swarm),
             other => Err(format!("unexpected reply: {other:?}").into()),
         }
+    }
+
+    pub(crate) fn review_runs(state: &Path, workspace: &str) -> Result<Vec<String>, crate::Error> {
+        let Outcome::Dashboard { dashboard } = call(state, Command::Dashboard, &[])? else {
+            return Err("Expected the workspace dashboard.".into());
+        };
+        let mut runs = Vec::new();
+        let mut ended = 0;
+        for view in dashboard.swarms {
+            let s = view.swarm;
+            if s.workspace_id != workspace {
+                continue;
+            }
+            if s.ended.is_some() {
+                let Some(t) = &s.terminal else { continue };
+                if ended == 3 {
+                    continue;
+                }
+                let tmux = Tmux::recorded(t, &TmuxEnv::current());
+                if !tmux.present(t)? {
+                    continue;
+                }
+                let mut open = false;
+                for pane in std::iter::once(t.control_pane.as_str()).chain(
+                    s.members
+                        .iter()
+                        .filter_map(|m| m.pane.as_ref().map(|p| p.pane_id.as_str())),
+                ) {
+                    match tmux.pane_swarm_tag(pane) {
+                        Ok(tag) if tag.as_deref() == Some(&s.swarm_id) => {
+                            open = true;
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(e) if target_gone(&e) => {}
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                if !open {
+                    continue;
+                }
+                ended += 1;
+            }
+            runs.push(s.swarm_id);
+        }
+        if dashboard.more_swarms > 0
+            && runs.len() == ended
+            && let Ok(swarm) = current_swarm(state, workspace)
+        {
+            runs.insert(0, swarm.swarm_id);
+        }
+        Ok(runs)
     }
 
     pub(super) fn check_add_control(
@@ -577,12 +636,12 @@ mod unix {
         }
     }
 
-    pub(crate) fn open_requested(
+    pub(crate) fn refresh_panes(
         state: &Path,
         workspace_id: &str,
         swarm_id: &str,
     ) -> Result<(), crate::Error> {
-        let swarm = current_swarm(state, workspace_id)?;
+        let swarm = get_swarm(state, workspace_id, Some(swarm_id))?;
         let Some(terminal) = &swarm.terminal else {
             return Ok(());
         };
@@ -594,14 +653,53 @@ mod unix {
             return Ok(());
         }
         let tmux = Tmux::recorded(terminal, &env.tmux);
+        if swarm.ended.is_none()
+            && swarm
+                .members
+                .iter()
+                .any(|m| m.state == langspan_core::SwarmMemberState::Requested)
+        {
+            open_requested(state, &swarm, terminal, &tmux, &env)?;
+        }
+        for name in tmux.closed_member_panes(terminal, &swarm)? {
+            call(
+                state,
+                Command::ObserveSwarm {
+                    swarm_id: swarm_id.into(),
+                    step: SwarmStep::PaneClosed {
+                        member: name.clone(),
+                    },
+                },
+                &[swarm_id, &name, "pane-closed"],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn open_requested(
+        state: &Path,
+        swarm: &langspan_core::Swarm,
+        terminal: &langspan_core::SwarmTerminal,
+        tmux: &Tmux,
+        env: &Env,
+    ) -> Result<(), crate::Error> {
+        let swarm_id = swarm.swarm_id.as_str();
         if tmux.control_pid(terminal, swarm_id)? != Some(std::process::id()) {
             return Ok(());
         }
+        if !swarm
+            .members
+            .iter()
+            .any(|m| m.state == langspan_core::SwarmMemberState::Requested)
+        {
+            return Ok(());
+        }
+        let _panes = super::stop::lock_panes(state, swarm_id)?;
         let root = std::env::current_dir()?;
         let exe = std::env::current_exe()?;
         let settings = swarm_dir(state).join(swarm_id).join(SETTINGS_FILE);
         let launcher = MemberLauncher {
-            tmux: &tmux,
+            tmux,
             state_dir: state,
             swarm_id,
             exe: &exe,
@@ -616,11 +714,12 @@ mod unix {
         {
             let reservation = &member.reservation;
             let opened = (|| -> Result<(), crate::Error> {
-                if reservation.host != CLAUDE_CODE_HOST {
+                let host = &hosts::CLAUDE;
+                if reservation.host != host.id {
                     return Err("Choose Claude Code for the new pane.".into());
                 }
-                hooked(state, &root, &env)?;
-                let program = tmux::resolve_program("claude", env.tmux.path.as_deref())
+                let program = host
+                    .program(state, &root, &swarm.workspace_id, env)?
                     .ok_or("Claude Code is missing from PATH.")?;
                 launcher.open(&terminal.control_pane, &program, reservation)?;
                 Ok(())
@@ -660,10 +759,16 @@ mod unix {
         workspace: &str,
         id: Option<&str>,
     ) -> Result<Option<String>, crate::Error> {
-        let swarm = current_swarm(state, workspace)?;
-        if id.is_some_and(|id| id != swarm.swarm_id) {
-            return Err(format!("This workspace is running swarm {}.", swarm.swarm_id).into());
-        }
+        let swarm = match id {
+            Some(id) => get_swarm(state, workspace, Some(id))?,
+            None => {
+                let id = review_runs(state, workspace)?
+                    .into_iter()
+                    .next()
+                    .ok_or("No swarm to return to in this workspace.")?;
+                get_swarm(state, workspace, Some(&id))?
+            }
+        };
         let terminal = swarm.terminal.as_ref().ok_or("No terminal location was recorded for this swarm. Return through the original tmux session.")?;
         let env = TmuxEnv::current();
         match Tmux::recorded(terminal, &env).visit(terminal, &swarm.swarm_id, &env)? {
@@ -673,19 +778,59 @@ mod unix {
         }
     }
 
-    /// End the panes of the swarm running in `workspace_id`.
-    pub fn stop(state_dir: &Path, workspace_id: &str) -> Result<Stopped, crate::Error> {
-        stop_with(state_dir, workspace_id, &Env::current())
-    }
-
     /// `stop` with an explicit environment.
     pub fn stop_with(
         state_dir: &Path,
         workspace_id: &str,
         env: &Env,
     ) -> Result<Stopped, crate::Error> {
-        let swarm = current_swarm(state_dir, workspace_id)?;
-        let swarm_id = swarm.swarm_id.clone();
+        stop_run(state_dir, workspace_id, None, env)
+    }
+
+    pub(super) fn stop_run(
+        state_dir: &Path,
+        workspace_id: &str,
+        id: Option<&str>,
+        env: &Env,
+    ) -> Result<Stopped, crate::Error> {
+        let swarm_id = get_swarm(state_dir, workspace_id, id)?.swarm_id;
+        if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
+            return Err(
+                "Only the owner can stop a swarm. Use the control pane or your own terminal."
+                    .into(),
+            );
+        }
+        let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
+            .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
+        let bindings = crate::client::full_state(state_dir)?;
+        if let Some(binding) = bindings
+            .session_liveness()
+            .values()
+            .find(|b| caller.contains(&b.process))
+        {
+            let session = &binding.session_id;
+            return Err(format!(
+                "Only the owner can stop a swarm. Session {session} cannot stop it."
+            )
+            .into());
+        }
+        let _panes = super::stop::lock_panes(state_dir, &swarm_id)?;
+        let swarm = get_swarm(state_dir, workspace_id, Some(&swarm_id))?;
+        for member in &swarm.members {
+            if let Some(pane) = &member.pane
+                && super::stop::original(
+                    state_dir,
+                    &swarm_id,
+                    &pane.pane_id,
+                    &member.reservation.name,
+                )?
+                .is_some_and(|identity| caller.contains(&identity))
+            {
+                return Err(
+                    "Only the owner can stop a swarm. Run Stop outside the agent pane.".into(),
+                );
+            }
+        }
         let record: Option<LaunchRecord> = if swarm.terminal.is_some() {
             None
         } else {
@@ -704,28 +849,21 @@ mod unix {
         let mut caller = None;
         match server(state_dir, env, record.as_ref(), &swarm) {
             Ok(tmux) => {
-                let panes = swarm
-                    .members
-                    .iter()
-                    .filter_map(|m| m.pane.as_ref().map(|p| &p.pane_id))
-                    .chain(
-                        swarm
-                            .terminal
-                            .as_ref()
-                            .map(|t| &t.control_pane)
-                            .or_else(|| record.as_ref().map(|r| &r.control_pane)),
-                    );
-                let mut current = None;
-                for pane in panes {
-                    if env.tmux.tmux_pane.as_deref() == Some(pane.as_ref())
+                super::stop::members(state_dir, &tmux, &swarm, &mut stopped)?;
+                if let Some(control) = swarm
+                    .terminal
+                    .as_ref()
+                    .map(|t| &t.control_pane)
+                    .or_else(|| record.as_ref().map(|r| &r.control_pane))
+                {
+                    if env.tmux.tmux_pane.as_deref() == Some(control.as_ref())
                         && env.swarm.as_deref() == Some(swarm_id.as_ref())
                     {
-                        current = Some(pane);
+                        caller = Some((tmux, control));
                     } else {
-                        kill(&tmux, pane, &mut stopped)?;
+                        super::stop::close_control(state_dir, &tmux, control, &mut stopped)?;
                     }
                 }
-                caller = current.map(|pane| (tmux, pane));
             }
             Err(error) if target_gone(&error) => {}
             Err(error) => return Err(error.into()),
@@ -739,7 +877,7 @@ mod unix {
         )?;
         // Killing our own pane can end this process.
         if let Some((tmux, pane)) = caller {
-            kill(&tmux, pane, &mut stopped)?;
+            super::stop::close_control(state_dir, &tmux, pane, &mut stopped)?;
         }
         Ok(stopped)
     }
@@ -812,7 +950,7 @@ mod unix {
     /// Kill `pane` when its own tag names the swarm. A pane already gone is
     /// neither killed nor left; a tmux that does not answer is an error,
     /// so the swarm is not marked stopped while its panes may run.
-    fn kill(tmux: &Tmux, pane: &str, stopped: &mut Stopped) -> Result<(), crate::Error> {
+    pub(super) fn kill(tmux: &Tmux, pane: &str, stopped: &mut Stopped) -> Result<(), crate::Error> {
         match tmux.kill_swarm_pane(pane, &stopped.swarm_id) {
             Ok(true) => stopped.killed.push(pane.to_owned()),
             Ok(false) => stopped.left.push(pane.to_owned()),
@@ -822,11 +960,12 @@ mod unix {
         Ok(())
     }
 
-    fn target_gone(error: &TmuxError) -> bool {
+    pub(super) fn target_gone(error: &TmuxError) -> bool {
         match error {
             // display-message prints an empty pane or session ID for a missing target.
             TmuxError::InvalidOutput { command, output } => {
-                matches!(command.as_str(), "show-options" | "display-message") && output == "\n"
+                matches!(command.as_str(), "show-options" | "display-message")
+                    && output.trim().is_empty()
             }
             TmuxError::CommandFailed { stderr, .. } => {
                 stderr.starts_with("no server running on ")
@@ -878,7 +1017,7 @@ mod unix {
 
     /// Inspect the settings Claude reads at the pane cwd (ADR 0010). A linked
     /// worktree inherits the main checkout's local file, but starts its own session.
-    fn hooked(state_dir: &Path, root: &Path, env: &Env) -> Result<(), crate::Error> {
+    pub(super) fn hooked(state_dir: &Path, root: &Path, env: &Env) -> Result<(), crate::Error> {
         let vendor = Vendor::ClaudeCode;
         let home = UserHome::new(env.home.clone())?;
         let root = std::fs::canonicalize(root)?;

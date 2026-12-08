@@ -11,7 +11,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -27,7 +26,6 @@ use support::git;
 /// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(300);
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
@@ -52,15 +50,7 @@ fn numbered() -> String {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-commit-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_dir("ls-commit");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "alpha\n").unwrap();
@@ -82,7 +72,7 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state())
+                .arg(support::socket_fits(self.state()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -255,7 +245,7 @@ impl Fixture {
                 limit: 1000,
             },
         );
-        match langspan::client::call(&self.state(), &request)
+        match langspan::ipc::client::call(&self.state(), &request)
             .unwrap()
             .outcome
         {
@@ -413,6 +403,40 @@ fn commit_mine_commits_only_this_sessions_file_and_leaves_the_others_edit_unstag
     assert_eq!(f.read("b.txt"), "beta, by Bob\n");
     assert_eq!(f.read("bob-new.txt"), "Bob's new file\n");
     assert_eq!(f.read("a.txt"), "alpha, by Alice\n");
+}
+
+fn assert_commit_message(first: &str, more: &[&str], expected: &str) {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "Alice");
+    f.edit(BOB, "bob-1", "b.txt", "beta", "Bob");
+    let output = f.commit_command(ALICE, first).args(more).output().unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(
+        git(&f.work(), &["log", "-1", "--format=format:%B"]),
+        expected
+    );
+    assert_eq!(git(&f.work(), &["show", "HEAD:b.txt"]), "beta\n");
+    assert_eq!(f.status(), " M b.txt\n");
+}
+
+#[test]
+fn commit_mine_repeated_messages_form_ordered_paragraphs() {
+    assert_commit_message("A", &["-m", "B", "-m", "C"], "A\n\nB\n\nC\n");
+}
+
+#[test]
+fn commit_mine_mixed_message_flags_keep_their_order() {
+    assert_commit_message("A", &["--message", "B"], "A\n\nB\n");
+}
+
+#[test]
+fn commit_mine_skips_empty_and_whitespace_only_paragraphs() {
+    assert_commit_message("A", &["-m", "", "--message", " \t ", "-m", "B"], "A\n\nB\n");
+}
+
+#[test]
+fn commit_mine_single_multiline_message_keeps_its_bytes() {
+    assert_commit_message("A\nline two\n\nB", &[], "A\nline two\n\nB\n");
 }
 
 #[test]

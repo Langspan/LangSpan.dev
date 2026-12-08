@@ -87,6 +87,23 @@ any failure (no index, an older daemon, a mark that cannot be written)
 lets the write through. Callers committed on a peer's branch, changed
 signatures and shell writes are not held yet.
 
+[Issue #1335](https://github.com/Langspan/LangSpan.dev/issues/1335) qualifies
+the removal rule for Rust visibility. A same-kind definition made private
+can trigger the hold when a live uncommitted caller is outside the new
+visibility. Callers inside the module can keep using it.
+
+**Amended 6 December 2026.** The owner extended the repeat to a new session
+in the same workspace. A new request can continue the latest recorded warning
+for those targets within 24 hours. The hook compares the Git common directory,
+workspace ID and root, every target path and original version, the tool input,
+the held names and the reported caller worktrees, sessions, paths and file
+contents. A changed input requires a fresh decision. The continuation records
+the earlier warning's request ID and proceeds to ordinary admission. Delivering
+the original request again returns its saved refusal. The hook keeps these
+records in private local files. The daemon still records the original
+`rename_held` refusal with its existing protocol and event format.
+[Issue #1338](https://github.com/Langspan/LangSpan.dev/issues/1338)
+
 **No planning or reasoning engine.** The agents own execution: they choose
 tasks, plan and write code. LangSpan owns coordination. LangSpan does not
 assign, sequence or run agent work, and it does not host an agent runtime.

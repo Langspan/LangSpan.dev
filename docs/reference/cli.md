@@ -67,8 +67,9 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | --- | --- |
 | `langspan swarm start --lead HOST [--with HOST,...]` | Starts a lead and up to three other agents in tmux. Choose `claude-code` or `codex` independently for each pane. With `--json`, prints the pane details and leaves the swarm running. |
 | `langspan swarm attach [SWARM]` | Returns to the running swarm in this checkout. |
+| `langspan swarm end --session LEAD [--summary TEXT] --request-id ID` | Ends the run and keeps the panes open for review. |
 | `langspan swarm add --session SESSION --host claude-code --request-id ID` | Requests another Claude Code pane from the joined lead. The control pane must be open. |
-| `langspan swarm stop` | Stops this workspace's swarm and reports panes left open. |
+| `langspan swarm stop [SWARM]` | Stops the running swarm in this workspace. Give the ID to stop a running or ended swarm. Reports panes left open. |
 | `langspan swarm view [SWARM]` | Opens the terminal interface on Swarm. Give a swarm ID to see its members. |
 | `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
 | `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
@@ -129,7 +130,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan commit --mine -m MESSAGE` | Commits only this session's lines. | [Commit your own lines](../concepts/commit-mine.md) |
+| `langspan commit --mine -m MESSAGE [-m MESSAGE]...` | Commits only this session's lines. Repeat `-m` or `--message` for each paragraph, in order. | [Commit your own lines](../concepts/commit-mine.md) |
 | `langspan land` | Lands your commits on the integration branch behind the repository's gate; with `--onto`, lands named branches behind a recorded check. | [Land and promote](../concepts/land-and-promote.md) |
 | `langspan land-queue WORKSPACE --onto BRANCH` | Shows the landings waiting for the push turn. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan land-cancel WORKSPACE --onto BRANCH` | Cancels a waiting landing. | [Checks and landing](../usage/checks-and-landing.md) |
@@ -149,7 +150,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan dispatch record-failure ISSUE ATTEMPT deterministic\|transient --check FILE --definition BLOB --tree TREE --cause TEXT` | Records why a dispatch attempt failed and which inputs the check used. | [Record a failed attempt](../usage/dispatch-agents.md#record-a-failed-attempt) |
 | `langspan dispatch retry ISSUE` | Releases a parked issue so dispatch can pick it again in this checkout. | [Record a failed attempt](../usage/dispatch-agents.md#record-a-failed-attempt) |
 | `langspan dispatch worker-commit enable\|disable\|status` | Turns on, revokes, or shows the owner-only per-worktree and per-branch worker-commit policy in `worker-commit-policy.json` (`0600`). Off by default. | [Dispatch agents](../usage/dispatch-agents.md#unattended-codex-worker-commits-adr-0062) |
-| `langspan dispatch worker-commit request --request-id ID -m MESSAGE [--path PATH]...` | Sends one typed commit request from an enrolled Codex worker over its confined per-job Unix socket (`LANGSPAN_WORKER_COMMIT_SOCKET` and `LANGSPAN_WORKER_COMMIT_TOKEN`). | [Dispatch agents](../usage/dispatch-agents.md#unattended-codex-worker-commits-adr-0062) |
+| `langspan dispatch worker-commit request --request-id ID -m MESSAGE [-m MESSAGE]... [--path PATH]...` | Sends one typed commit request from an enrolled Codex worker over its confined per-job Unix socket (`LANGSPAN_WORKER_COMMIT_SOCKET` and `LANGSPAN_WORKER_COMMIT_TOKEN`). Repeat `-m` or `--message` for each paragraph, in order. | [Dispatch agents](../usage/dispatch-agents.md#unattended-codex-worker-commits-adr-0062) |
 | `langspan wake disable WORKSPACE` | Turns wake off. | [Wake an agent](../usage/wake-an-agent.md) |
 | `langspan check flaky WORKSPACE` | Tests that flipped on unchanged code. | [Tests that flip on unchanged code](../usage/checks-and-landing.md#tests-that-flip-on-unchanged-code) |
 

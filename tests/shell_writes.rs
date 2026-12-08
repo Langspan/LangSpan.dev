@@ -34,8 +34,7 @@ struct Run {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("shell");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-shell");
         let mut fixture = Self { base, child: None };
         fixture.repository("work");
         fixture.start_daemon();
@@ -70,7 +69,7 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.base.join("state"))
+                .arg(support::socket_fits(self.base.join("state")))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

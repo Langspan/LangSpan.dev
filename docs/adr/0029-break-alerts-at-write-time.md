@@ -408,7 +408,7 @@ breaks do not all fit one alert, the ones left out are told at the next
 write with the same calls, and the ones shown are not repeated.
 `crates/langspan-graph/tests/calls.rs` covers call extraction and parameter
 counts for every indexed language, `crates/langspan-core/tests/call_breaks.rs`
-the fit rule and the bounds, and `src/breaks.rs` placing replacements and
+the fit rule and the bounds, and `src/regions/breaks.rs` placing replacements and
 hunks, refusing a replacement whose result would pass the parser's bound,
 and checking a multiline call when only its argument line is written.
 For roadmap B10, `tests/break_alerts.rs` also has a Python rename recorded as
@@ -428,7 +428,7 @@ lines as `same_signature`, a changed body over other lines, parameter or
 return type staying a removal and an addition, and ambiguous, undigested and
 type pairs never linked; `crates/langspan-core/tests/renames.rs`
 the shape of a `renamed` change; `src/graph.rs` a rename through a real index
-pass and an index from before body digests; and `src/breaks.rs` the rename and
+pass and an index from before body digests; and `src/regions/breaks.rs` the rename and
 removal lines and their bounds.
 For issue #194, `tests/graph.rs` has two sessions in two worktrees of one
 repository: Alice renames `parse_config` in a linked worktree and saves, and

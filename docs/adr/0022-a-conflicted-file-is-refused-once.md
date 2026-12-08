@@ -8,7 +8,7 @@ review of 25 November 2026 asked for this record (row B15).
 
 During a merge, rebase, cherry-pick or stash pop that stops on a conflict,
 Git writes conflict markers into the file. The observer marks such an entry
-as `conflicted` when the index has it unmerged (`src/observer.rs`). A session
+as `conflicted` when the index has it unmerged (`src/git/observer.rs`). A session
 that read the file before the merge recorded a version that is no longer on
 disk.
 

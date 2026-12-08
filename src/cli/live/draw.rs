@@ -294,11 +294,14 @@ impl View {
                     ("r", "read again".into(), KeyCode::Char('r')),
                 ]
             }
-            Mode::Message(..) | Mode::Stop => vec![("esc", "cancel".into(), KeyCode::Esc)],
+            Mode::Message(..) | Mode::End(_) | Mode::Stop => {
+                vec![("esc", "cancel".into(), KeyCode::Esc)]
+            }
             Mode::Browse if self.section == SWARM => vec![
                 ("w", "go to who's waiting".into(), KeyCode::Char('w')),
                 ("enter", "go to pane".into(), KeyCode::Enter),
                 ("M", "message".into(), KeyCode::Char('M')),
+                ("E", "end for review".into(), KeyCode::Char('E')),
                 ("X", "stop".into(), KeyCode::Char('X')),
             ],
             Mode::Browse if self.section == LANES => vec![

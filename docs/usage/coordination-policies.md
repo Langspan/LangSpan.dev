@@ -48,6 +48,33 @@ to admission.*
 | How often | Once per session, file and name. The marks are under `STATE/rename-held/` and are removed after a day. |
 | No callers, or no answer | When there are no such callers, or the index or coordinator cannot answer, the write goes on to admission as usual, with a note in the diagnostic. |
 
+If your agent starts a new session on each run, repeat the identical write in
+the same workspace within 24 hours. LangSpan checks the latest warning for
+those targets against their original contents and the current callers. If
+they match, the hook records the warning's request ID and checks ownership
+and source versions as usual. A changed proposal, target or caller can trigger
+a fresh hold. Replaying the original tool call returns its saved refusal.
+The hook keeps continuation marks under `STATE/rename-continuations/` and
+original replies under `STATE/rename-receipts/`. It removes a reply, and a
+temporary file left beside a reply, after a day. Each pass reads at most
+10,000 entries.
+
+In TypeScript, removing `export` from a function pauses the write if an
+uncommitted caller in another worktree still uses it. Deleting the exported
+function also triggers the hold when a private function in a namespace
+keeps the same name.
+
+Making a Rust item private can also pause a write. A caller in the defining
+module or its children can still use the item. A caller outside that module
+can trigger the hold. The hook matches the definition's name and kind and
+checks inline modules, conventional Rust module paths and literal `#[path]`
+declarations. It matches references by name and does not expand macros.
+
+The coordinator checks Git only when the peer index has an uncommitted
+caller. If the caller changed again, the coordinator reads its current code
+to see whether it still mentions the name. Committing or reverting the
+caller, or removing its worktree, clears that reason for a hold immediately.
+
 ## Set the policy for a current holder
 
 Only the policy for a current holder can be set, per workspace:

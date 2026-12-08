@@ -6,13 +6,131 @@ use serde_json::{Value, json};
 #[path = "swarms/add.rs"]
 mod add_tests;
 
+#[path = "swarms/join_observation.rs"]
+mod join_observation;
+
 #[path = "swarms/rebind.rs"]
 mod rebind;
+
+#[test]
+fn a_pane_closing_after_session_end_confirms_one_exit_and_one_placed_notice() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 0, 1);
+    for n in 1..=2 {
+        r.register(n, "w");
+        r.ok(started(n), 1, 1);
+        r.ok(attach(n), 2, 1);
+    }
+    let ended = r.send(json!({"op":"session_end","session_id":id(2)}), 3);
+    assert!(
+        ended
+            .events
+            .iter()
+            .any(|e| matches!(e, Event::SwarmMemberExited { .. }))
+    );
+    let close = json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"pane_closed","member":"claude-2"}});
+    assert!(matches!(
+        &r.send(close.clone(), 4).events[..],
+        [Event::SwarmPaneClosed { .. }]
+    ));
+    r.ok(close, 5, 0);
+    let mut deliver = brief(1);
+    deliver["deliver"] = true.into();
+    deliver["confirm"] = true.into();
+    deliver["changes_only"] = true.into();
+    let first = serde_json::to_value(r.send(deliver.clone(), 6).outcome).unwrap();
+    let notices = &first["briefing"]["swarm"]["notices"];
+    assert_eq!(notices[0][1], "claude-2 left the swarm: its pane closed.");
+    // The first delivery placed nothing. Restart the reducer from the log.
+    let mut replay = State::default();
+    for e in &r.log {
+        apply(&mut replay, e).unwrap();
+    }
+    assert_eq!(r.state, replay);
+    r.state = replay;
+    assert_eq!(
+        r.ok(brief(1), 7, 0)["briefing"]["swarm"]["notices"],
+        *notices
+    );
+    r.ok(
+        json!({"op":"confirm_told","session_id":id(1),"keys":[notices[0][0]]}),
+        8,
+        1,
+    );
+    assert!(
+        r.ok(brief(1), 9, 0)["briefing"]["swarm"]
+            .get("notices")
+            .is_none()
+    );
+}
 
 #[derive(Default)]
 struct Run {
     state: State,
     log: Vec<Event>,
+}
+
+#[test]
+fn ended_run_clears_the_departed_leads_wait() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 0, 1);
+    r.ok(started(1), 1, 1);
+    r.ok(json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"pane_closed","member":"claude-1"}}), 2, 1);
+    assert_eq!(r.first(2)["kind"], "question");
+    r.ok(
+        json!({"op":"swarm_end","swarm_id":"s1","confirmed":true}),
+        3,
+        1,
+    );
+    let view = &r.dashboard(4)["swarms"][0];
+    assert!(view["waiting"].is_null());
+    assert!(view["members"][0]["waiting"].is_null());
+}
+
+#[test]
+fn ended_run_keeps_claimed_tasks_and_suppresses_exit_notices() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 3), 0, 1);
+    for n in [2, 3] {
+        r.register(n, "w");
+        r.ok(started(n), 1, 1);
+        r.ok(attach(n), 2, 1);
+    }
+    r.ok(
+        json!({"op":"task_add","session_id":id(2),"title":"Investigate"}),
+        3,
+        1,
+    );
+    r.ok(
+        json!({"op":"task_update","session_id":id(2),"task_id":"t1","action":"claim"}),
+        3,
+        1,
+    );
+    let close = |n| json!({"op":"observe_swarm","swarm_id":"s1","step":{"step":"pane_closed","member":format!("claude-{n}")}});
+    r.ok(close(3), 4, 1);
+    assert_eq!(r.dashboard(4)["swarms"][0]["notice_count"], 1);
+    r.ok(
+        json!({"op":"swarm_end","swarm_id":"s1","confirmed":true}),
+        5,
+        1,
+    );
+    let end = r.send(json!({"op":"session_end","session_id":id(2)}), 6);
+    r.ok(close(2), 7, 1);
+    let snapshot = serde_json::to_value(langspan_core::SnapshotRecord::of(&r.state)).unwrap();
+    let swarm = &snapshot["state"]["swarms"]["s1"];
+    assert_eq!(swarm["ledger"][0]["state"], "claimed");
+    assert_eq!(swarm["pending_notices"].as_array().unwrap().len(), 1);
+    assert!(end.events.iter().any(|e| matches!(
+        e,
+        Event::SwarmMemberExited {
+            notify_lead: false,
+            ..
+        }
+    )));
+    assert!(r.dashboard(7)["swarms"][0]["notice_count"].is_null());
 }
 
 impl Run {
@@ -195,6 +313,7 @@ fn dashboard_ranks_waits_and_derives_not_joined_after_twenty_seconds() {
     // Each member carries its own wait, the derived one included.
     let members = &r.dashboard(20_003)["swarms"][0]["members"];
     assert_eq!(members[3]["waiting"]["kind"], "not_joined");
+    assert_eq!(members[3]["waiting"]["wait_source"], "unknown");
     assert_eq!(members[1]["waiting"]["kind"], "idle");
     assert!(members[2]["waiting"].is_null());
     r.ok(wait(2, Some("question")), 21_000, 1);
@@ -228,6 +347,7 @@ fn ending_the_registered_session_retires_its_wait_and_pane_membership() {
             .any(|e| matches!(e, Event::SwarmMemberExited { .. }))
     );
     assert!(r.first(5).is_null());
+    assert_eq!(r.dashboard(5)["swarms"][0]["ended"]["reason"], "all_left");
     assert_eq!(r.dashboard(5)["swarms"][0]["members"][0]["state"], "exited");
 }
 
@@ -398,4 +518,127 @@ fn only_the_joined_lead_can_request_a_member() {
         r.ok(add(1, 4), 3, 1)["swarm"]["members"][2]["state"],
         "requested"
     );
+}
+
+#[test]
+fn only_the_joined_lead_or_confirmed_owner_can_end() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 1, 1);
+    for n in 1..=3 {
+        r.register(n, "w");
+    }
+    let end = |n| json!({"op":"swarm_end","swarm_id":"s1","by":id(n)});
+    assert_eq!(
+        langspan_core::authority(&serde_json::from_value(end(1)).unwrap()),
+        langspan_core::Authority::Coordination
+    );
+    r.refuse(end(1));
+    r.ok(attach(1), 2, 1);
+    r.ok(attach(2), 2, 1);
+    for n in [2, 3] {
+        let mut forged = end(n);
+        forged["confirmed"] = true.into();
+        assert_eq!(r.refuse(forged)["code"], "not_swarm_lead");
+    }
+    let mut owner = json!({"op":"swarm_end","swarm_id":"s1"});
+    r.refuse(owner.clone());
+    let saved = r.state.clone();
+    assert_eq!(r.ok(end(1), 3, 1)["swarm"]["ended"]["reason"], "lead_ended");
+    r.state = saved;
+    owner["confirmed"] = true.into();
+    assert_eq!(r.ok(owner, 3, 1)["swarm"]["ended"]["reason"], "owner_ended");
+}
+
+#[test]
+fn outstanding_tasks_block_lead_end_and_confirmed_owner_can_end_anyway() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 1), 0, 1);
+    r.register(1, "w");
+    r.ok(attach(1), 1, 1);
+    for task in ["t1", "t2"] {
+        r.ok(
+            json!({"op":"task_add","session_id":id(1),"title":"Investigate"}),
+            2,
+            1,
+        );
+        r.ok(
+            json!({"op":"task_update","session_id":id(1),"task_id":task,"action":"claim"}),
+            2,
+            1,
+        );
+    }
+    r.ok(json!({"op":"task_update","session_id":id(1),"task_id":"t2","action":"block","reason":"Waiting"}),3,1);
+    let error = r.refuse(json!({"op":"swarm_end","by":id(1),"swarm_id":"s1"}));
+    for task in ["t1", "t2"] {
+        assert!(error["message"].as_str().unwrap().contains(task));
+    }
+    r.ok(
+        json!({"op":"swarm_end","swarm_id":"s1","confirmed":true}),
+        4,
+        1,
+    );
+    r.refuse(add(1, 2));
+    r.refuse(wait(1, Some("question")));
+    r.refuse(json!({"op":"task_add","session_id":id(1),"title":"Later"}));
+}
+
+#[test]
+fn hook_waits_identify_their_source_and_clear_with_the_wait() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 1), 0, 1);
+    r.register(1, "w");
+    r.ok(attach(1), 1, 1);
+    for kind in ["idle", "permission", "question"] {
+        r.ok(wait(1, Some(kind)), 2, 1);
+        let view = r.dashboard(3);
+        assert_eq!(
+            view["swarms"][0]["members"][0]["waiting"]["wait_source"],
+            "hooks"
+        );
+    }
+    r.ok(wait(1, None), 4, 1);
+    assert!(
+        r.dashboard(5)["swarms"][0]["members"][0]
+            .get("waiting")
+            .is_none()
+    );
+}
+
+#[test]
+fn legacy_swarm_snapshot_and_log_agree_on_the_next_decision() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 1), 0, 1);
+    r.register(1, "w");
+    r.ok(attach(1), 1, 1);
+    r.ok(wait(1, Some("idle")), 2, 1);
+    let mut snapshot = serde_json::to_value(&r.state).unwrap();
+    let member = snapshot["swarms"]["s1"]["members"][0]
+        .as_object_mut()
+        .unwrap();
+    member.remove("joined");
+    member
+        .get_mut("waiting")
+        .unwrap()
+        .as_object_mut()
+        .unwrap()
+        .remove("wait_source");
+    let old: State = serde_json::from_value(snapshot).unwrap();
+    let mut replay = State::default();
+    for event in r.log {
+        let wire = serde_json::to_value(event).unwrap();
+        assert_ne!(wire["type"], "swarm_join_observed");
+        apply(&mut replay, &serde_json::from_value(wire).unwrap()).unwrap();
+    }
+    assert_eq!(replay, old);
+    let dashboard = serde_json::from_value(json!({"op":"dashboard"})).unwrap();
+    let next = |state| serde_json::to_value(decide(state, &dashboard, "view", 7).outcome).unwrap();
+    let view = next(&old);
+    assert_eq!(view, next(&replay));
+    let member = &view["dashboard"]["swarms"][0]["members"][0];
+    assert!(member.get("joined").is_none());
+    assert_eq!(member["waiting"]["wait_source"], "hooks");
 }

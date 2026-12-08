@@ -7,7 +7,7 @@
 //! measured in `langspan status` and held to its budget.
 
 use langspan::{
-    client,
+    ipc::client,
     protocol::{PROTOCOL_VERSION, Request},
 };
 use langspan_core::{Command, Outcome, State};
@@ -45,8 +45,7 @@ struct Run {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("delta");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-delta");
         let root = base.join("work");
         fs::create_dir_all(root.join("src")).unwrap();
         let files = [
@@ -73,7 +72,7 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

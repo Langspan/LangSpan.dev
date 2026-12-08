@@ -115,3 +115,48 @@ fn the_plugin_and_its_marketplace_name_this_version() {
         "release-please-config.json must bump the plugin's version"
     );
 }
+
+/// Claude Code sessions in this repository may not force-push, skip Git
+/// hooks or read secret files (CLAUDE.md). Each entry stays denied.
+#[test]
+fn the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads() {
+    let settings = read_json(".claude/settings.json");
+    let deny: Vec<&str> = settings["permissions"]["deny"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let missing: Vec<&str> = [
+        "Bash(git push --force)",
+        "Bash(git push --force *)",
+        "Bash(git push * --force)",
+        "Bash(git push * --force *)",
+        "Bash(git push -f)",
+        "Bash(git push -f *)",
+        "Bash(git push * -f)",
+        "Bash(git push * -f *)",
+        "Bash(git push --force-with-lease*)",
+        "Bash(git push * --force-with-lease*)",
+        "Bash(git push * +*)",
+        "Bash(* --no-verify)",
+        "Bash(* --no-verify *)",
+        "Read(.env)",
+        "Read(.env.*)",
+        "Read(**/*.pem)",
+        "Read(**/*.key)",
+        "Read(**/id_rsa*)",
+        "Read(**/id_ed25519*)",
+        "Read(secrets/**)",
+        "Edit(.env)",
+        "Edit(.env.*)",
+    ]
+    .into_iter()
+    .filter(|rule| !deny.contains(rule))
+    .collect();
+    assert!(
+        missing.is_empty(),
+        "Claude Code must stay denied force pushes, skipped hooks and secret reads; \
+         add these entries back to permissions.deny in .claude/settings.json: {missing:?}"
+    );
+}

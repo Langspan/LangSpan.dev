@@ -53,7 +53,7 @@ impl World {
     /// One scan of the checkout and one index pass over it.
     fn pass(&mut self) -> Vec<Notice> {
         let far = Instant::now() + Duration::from_secs(30);
-        let snapshot = langspan::observer::scan(&self.root, far).unwrap();
+        let snapshot = langspan::git::observer::scan(&self.root, far).unwrap();
         self.index
             .update("w", &self.root, 0, &ScanView::of(&snapshot), 1, far)
             .unwrap()

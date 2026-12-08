@@ -35,9 +35,11 @@ mod rename_hold;
 mod search_context;
 mod shell_hooks;
 mod shell_overwrite;
+mod spool;
 pub(crate) mod swarm;
 mod tool_call;
 mod usage;
+mod wait;
 mod wip_limit;
 mod workspace;
 use crate::briefing::context;
@@ -90,6 +92,13 @@ use shell_hooks::shell_looked_at;
 pub use shell_hooks::{SHELL_TOOL, shell_operation};
 pub use tool_call::*;
 pub use workspace::*;
+
+pub const MAX_BUDGET: Duration = Duration::from_millis(4000);
+
+#[test]
+fn a_process_listing_ends_within_the_longest_hook_budget() {
+    assert!(crate::process::LISTING_TIMEOUT < MAX_BUDGET);
+}
 
 pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Identities {
     let fields = [source, host_session, tool_use_id];

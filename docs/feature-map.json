@@ -37,7 +37,7 @@
           "summary": "Install LangSpan's hooks and MCP server for Claude Code, Codex, Cursor or Antigravity, per user or per project, and remove only what LangSpan wrote.",
           "where": ["`langspan install`", "`langspan uninstall`", "`langspan hosts`", "`langspan hooks install HOST`", "the hook each harness runs (`langspan hook HOST`)"],
           "commands": ["install", "uninstall", "hosts", "hooks", "hook"],
-          "modules": ["src/install.rs", "src/install", "src/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/cursor.rs", "src/hook/antigravity.rs", "src/hook/hermes.rs"],
+          "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/cursor.rs", "src/hook/antigravity.rs", "src/hook/hermes.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
           "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/cursor.rs", "tests/antigravity.rs", "tests/hermes.rs"],
           "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
@@ -49,7 +49,7 @@
           "summary": "Write LangSpan's block into `AGENTS.md` or a Cursor rule so an agent without hooks knows which tools to call.",
           "where": ["`langspan guidance`", "`langspan guidance install --root DIR --file FILE`"],
           "commands": ["guidance"],
-          "modules": ["src/guidance.rs", "src/guidance.md"],
+          "modules": ["src/install/guidance.rs", "src/install/guidance.md"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd"],
           "tests": ["tests/guidance.rs"],
           "verify": "langspan guidance prints the block between its langspan:begin and langspan:end markers"
@@ -61,7 +61,7 @@
           "summary": "One line in Claude Code's status line or your shell prompt: sessions in this repository and refusals today.",
           "where": ["`langspan statusline`", "Claude Code's status line after `install --statusline on`"],
           "commands": ["statusline"],
-          "modules": ["src/status_line.rs", "crates/langspan-core/src/status_line.rs"],
+          "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code"],
           "tests": ["tests/status_line.rs"],
           "verify": "langspan statusline --root . prints one line, or \"coordinator not running\" within 200 ms"
@@ -85,7 +85,7 @@
           "summary": "See a real refusal with no agent: two example sessions edit one file, then everything the demo made is removed.",
           "where": ["`langspan demo`"],
           "commands": ["demo"],
-          "modules": ["src/demo.rs"],
+          "modules": ["src/cli/demo.rs"],
           "docs": ["docs/quickstart.md", "docs/usage/set-up-in-one-command.md#see-a-refusal-without-an-agent"],
           "tests": ["tests/demo.rs"],
           "verify": "langspan demo shows the second session's edit refused and exits 0"
@@ -97,7 +97,7 @@
           "summary": "The local process every hook, CLI call and MCP client of a checkout talks to; it starts on demand or as a login service.",
           "where": ["`langspan daemon`", "the login service `setup` installs", "`daemon.log` in the state directory"],
           "commands": ["daemon"],
-          "modules": ["src/daemon.rs", "src/daemon", "src/autostart.rs", "src/service.rs"],
+          "modules": ["src/daemon.rs", "src/daemon", "src/ipc/autostart.rs", "src/install/service.rs"],
           "docs": ["docs/usage/start-the-coordinator.md"],
           "tests": ["tests/daemon.rs", "tests/coordinator_lifetime.rs"],
           "verify": "langspan status answers; langspan doctor reports the coordinator ok"
@@ -140,7 +140,7 @@
           "summary": "Refused writes and held commits still to reconcile, each naming both sessions, until the refused session's retry is admitted.",
           "where": ["`langspan collisions WORKSPACE`", "`langspan collision resolve WORKSPACE ID`"],
           "commands": ["collisions", "collision"],
-          "modules": ["src/collisions.rs", "crates/langspan-core/src/collisions.rs"],
+          "modules": ["src/person/collisions.rs", "crates/langspan-core/src/collisions.rs"],
           "docs": ["docs/usage/collisions.md"],
           "tests": ["tests/line_ownership.rs", "tests/landing.rs"],
           "verify": "after a refusal, langspan collisions WORKSPACE --open lists it with both sessions"
@@ -152,7 +152,7 @@
           "summary": "When a peer changes a function's signature, renames or removes it, sessions whose files mention it are told at write time or at their next prompt.",
           "where": ["the agent's tool result after a write", "the next briefing"],
           "commands": [],
-          "modules": ["src/breaks.rs", "crates/langspan-core/src/notices.rs", "src/hook/rename_hold.rs"],
+          "modules": ["src/regions/breaks.rs", "crates/langspan-core/src/notices.rs", "src/hook/rename_hold.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md", "docs/adr/0029-break-alerts-at-write-time.md"],
           "tests": ["tests/break_alerts.rs", "tests/rename_holds.rs"],
           "verify": "cargo nextest run --locked --test break_alerts"
@@ -272,7 +272,7 @@
           "summary": "A desktop notice for a refusal, a failed automatic check or a handoff nobody took up; off by default.",
           "where": ["`langspan notify on|off|status`"],
           "commands": ["notify"],
-          "modules": ["src/notify.rs"],
+          "modules": ["src/person/notify.rs"],
           "docs": ["docs/usage/desktop-notices.md"],
           "tests": ["tests/notify.rs"],
           "verify": "langspan notify status says whether notices and sound are on"
@@ -400,7 +400,7 @@
           "where": ["Live terminal: Lanes (`5`)", "the dashboard's Live view canvas"],
           "commands": [],
           "live_sections": ["Lanes"],
-          "modules": ["src/cli/live/lanes.rs", "src/dashboard-live-view.js"],
+          "modules": ["src/cli/live/lanes.rs", "src/dashboard/dashboard-live-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md#live"],
           "tests": ["src/cli/live/tests.rs", "tests/live-view-render.test.mjs"],
           "verify": "in langspan live press 5; each session has one row"
@@ -437,7 +437,7 @@
           "where": ["`langspan dashboard --open`", "dashboard: Live view", "`W` in the Live terminal's key help", "`GET /api/events`"],
           "commands": ["dashboard"],
           "dashboard_views": ["Live"],
-          "modules": ["src/dashboard.rs", "src/dashboard", "src/dashboard.html", "src/dashboard-live.js", "src/dashboard-live-view.js"],
+          "modules": ["src/dashboard.rs", "src/dashboard", "src/dashboard/dashboard.html", "src/dashboard/dashboard-live.js", "src/dashboard/dashboard-live-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md"],
           "tests": ["tests/dashboard.rs", "tests/dashboard_page.rs", "tests/live_view.rs", "tests/live-view-model.test.mjs"],
           "verify": "node scripts/dashboard-browser-check.mjs --browser PATH checks the page at five widths in both themes"
@@ -461,7 +461,7 @@
           "summary": "What each session did since local midnight, refusals by kind, checks, landings and what is still open.",
           "where": ["`langspan today [WORKSPACE]`", "MCP `langspan_today`"],
           "commands": ["today"],
-          "modules": ["src/today.rs", "crates/langspan-core/src/today.rs"],
+          "modules": ["src/person/today.rs", "crates/langspan-core/src/today.rs"],
           "docs": ["docs/usage/the-day-so-far.md"],
           "tests": ["tests/today.rs"],
           "verify": "langspan today"
@@ -492,7 +492,7 @@
           "summary": "Commit only this session's uncommitted lines in a checkout other sessions share, take over an ended session's lines, and hold a terminal commit that would take a live session's work.",
           "where": ["`langspan commit --mine -m MESSAGE`", "`langspan adopt SESSION`", "`langspan git-hook install`", "`langspan status --mine`"],
           "commands": ["commit", "adopt", "git-hook"],
-          "modules": ["src/ownership.rs", "src/ownership/commit_mine.rs", "src/adopt.rs", "src/cli/local.rs"],
+          "modules": ["src/ownership.rs", "src/ownership/commit_mine.rs", "src/ownership/adopt.rs", "src/cli/local.rs"],
           "docs": ["docs/concepts/commit-mine.md", "docs/usage/commits-in-a-shared-checkout.md"],
           "tests": ["tests/commit_guard.rs", "tests/adopt.rs", "tests/git_hook.rs", "tests/worker_commit.rs"],
           "verify": "langspan status --mine shows what commit --mine would commit; it changes nothing"
@@ -504,7 +504,7 @@
           "summary": "Run a command and bind its result to the exact tree it ran on; run one after each batch of writes; find tests that flip on unchanged code.",
           "where": ["`langspan check run|status|auto|flaky WORKSPACE`", "a failed automatic check in the next briefing"],
           "commands": ["check"],
-          "modules": ["src/cli/check.rs", "src/auto_check.rs", "src/auto_check", "crates/langspan-core/src/checks.rs", "crates/langspan-core/src/flaky.rs"],
+          "modules": ["src/cli/check.rs", "src/checks/auto_check.rs", "src/checks/auto_check", "crates/langspan-core/src/checks.rs", "crates/langspan-core/src/flaky.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
           "tests": ["tests/auto_checks.rs", "tests/wider_checks.rs", "tests/build_errors_protocol.rs"],
           "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"
@@ -597,7 +597,7 @@
           "commands": [],
           "live_sections": ["Value"],
           "dashboard_views": ["Value"],
-          "modules": ["src/value/mod.rs", "src/value", "src/dashboard-value.js", "src/dashboard-value-view.js", "src/cli/live/value.rs", "src/cli/live/value_detail.rs"],
+          "modules": ["src/person/value/mod.rs", "src/person/value", "src/dashboard/dashboard-value.js", "src/dashboard/dashboard-value-view.js", "src/cli/live/value.rs", "src/cli/live/value_detail.rs"],
           "docs": ["docs/concepts/value-view.md", "docs/usage/the-live-dashboard.md#value", "docs/usage/value-first-delivery.md"],
           "tests": ["tests/dashboard_value.rs", "tests/value-view.test.mjs", "src/cli/live/tests.rs"],
           "verify": "curl -H \"X-LangSpan-Token: TOKEN\" http://127.0.0.1:7311/api/value returns version 1 figures"
@@ -610,7 +610,7 @@
           "where": ["dashboard: Moments view"],
           "commands": [],
           "dashboard_views": ["Moments"],
-          "modules": ["src/dashboard-moments.js", "src/dashboard-moments-view.js"],
+          "modules": ["src/dashboard/dashboard-moments.js", "src/dashboard/dashboard-moments-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md#moments"],
           "tests": ["tests/moments.test.mjs", "tests/moments_landed.rs"],
           "verify": "langspan dashboard --open, then the Moments button; Left and Right move between scenes"
@@ -623,7 +623,7 @@
           "where": ["`langspan dashboard --replay DIR`", "dashboard: Replay view"],
           "commands": [],
           "dashboard_views": ["Replay"],
-          "modules": ["src/dashboard/replay.rs", "src/dashboard-replay.js", "src/dashboard-replay-view.js"],
+          "modules": ["src/dashboard/replay.rs", "src/dashboard/dashboard-replay.js", "src/dashboard/dashboard-replay-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md#replay", "benchmarks/coordination/README.md"],
           "tests": ["tests/dashboard_replay.rs", "tests/replay.test.mjs", "tests/replay-view.test.mjs"],
           "verify": "langspan dashboard --replay DIR --open shows the Replay button"
@@ -635,7 +635,7 @@
           "summary": "Per session and host: edits admitted, refusals, retries and briefings, and which briefed files sessions then used.",
           "where": ["`langspan report WORKSPACE`", "`langspan briefing stats WORKSPACE`"],
           "commands": ["report", "briefing"],
-          "modules": ["src/report.rs", "crates/langspan-core/src/report.rs", "src/briefing_stats.rs", "crates/langspan-core/src/briefing_stats.rs"],
+          "modules": ["src/person/report.rs", "crates/langspan-core/src/report.rs", "src/person/briefing_stats.rs", "crates/langspan-core/src/briefing_stats.rs"],
           "docs": ["docs/usage/the-coordination-report.md"],
           "tests": ["tests/report.rs"],
           "verify": "langspan report WORKSPACE"
@@ -647,7 +647,7 @@
           "summary": "Refusals in one month by kind and workspace, and how many were retried and let through.",
           "where": ["`langspan count [--month YYYY-MM]`"],
           "commands": ["count"],
-          "modules": ["src/count.rs", "crates/langspan-core/src/count.rs"],
+          "modules": ["src/person/count.rs", "crates/langspan-core/src/count.rs"],
           "docs": ["docs/usage/refusals-this-month.md"],
           "tests": ["tests/count.rs"],
           "verify": "langspan count"
@@ -659,7 +659,7 @@
           "summary": "Tokens per session, host and model from the hooks, and Claude Code tokens per merged change by day.",
           "where": ["`langspan usage [WORKSPACE]`", "`langspan tokens --onto BRANCH`"],
           "commands": ["usage", "tokens"],
-          "modules": ["src/usage.rs", "src/usage", "src/tokens.rs", "crates/langspan-core/src/usage.rs"],
+          "modules": ["src/usage.rs", "src/usage", "src/person/tokens.rs", "crates/langspan-core/src/usage.rs"],
           "docs": ["docs/usage/tokens-per-session.md", "docs/usage/tokens-per-merged-change.md"],
           "tests": ["tests/usage.rs", "tests/usage_hook.rs", "tests/tokens.rs"],
           "verify": "langspan tokens --onto main --days 7"
@@ -671,7 +671,7 @@
           "summary": "Conflicts, reverts and rejected pushes per week, from the history and from what hooks saw in agents' shells.",
           "where": ["`langspan git-trouble WORKSPACE`"],
           "commands": ["git-trouble"],
-          "modules": ["src/git_trouble.rs", "crates/langspan-core/src/git_trouble.rs", "src/hook/git_trouble.rs"],
+          "modules": ["src/person/git_trouble.rs", "crates/langspan-core/src/git_trouble.rs", "src/hook/git_trouble.rs"],
           "docs": ["docs/usage/git-trouble.md"],
           "tests": ["tests/git_trouble_cli.rs", "tests/git_trouble_hook.rs"],
           "verify": "langspan git-trouble WORKSPACE --weeks 4"
@@ -739,7 +739,7 @@
           "summary": "Every event in order, a hash chain you can verify without the coordinator, the state at any event, disk observations, and compaction.",
           "where": ["`langspan events [verify]`", "`langspan replay [--at SEQ]`", "`langspan changes WORKSPACE`", "`langspan compact`"],
           "commands": ["events", "replay", "changes", "compact"],
-          "modules": ["src/store.rs", "src/store", "src/cli/replay.rs", "crates/langspan-core/src/event.rs", "src/observer.rs"],
+          "modules": ["src/store.rs", "src/store", "src/cli/replay.rs", "crates/langspan-core/src/event.rs", "src/git/observer.rs"],
           "docs": ["docs/usage/retries-and-recovery.md"],
           "tests": ["tests/event_chain.rs", "tests/event_replay.rs", "tests/retention.rs", "tests/git_observer.rs"],
           "verify": "langspan events verify prints ok and the head digest"

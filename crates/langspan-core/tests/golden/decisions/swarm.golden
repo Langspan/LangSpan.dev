@@ -160,6 +160,16 @@
       "type": "swarm_member_joined",
       "swarm_id": "s1",
       "session_id": "claude-code.swarm1"
+    },
+    {
+      "type": "swarm_join_observed",
+      "swarm_id": "s1",
+      "session_id": "claude-code.swarm1",
+      "host_event": "SessionStart",
+      "at": {
+        "at_ms": 5,
+        "generation": 1
+      }
     }
   ],
   "outcome": {
@@ -174,6 +184,13 @@
           "session_id": "claude-code.swarm1",
           "lead": true,
           "state": "joined",
+          "joined": {
+            "at": {
+              "at_ms": 5,
+              "generation": 1
+            },
+            "event": "SessionStart"
+          },
           "pane": {
             "pane_id": "%1",
             "pid": 123,
@@ -218,6 +235,13 @@
           "session_id": "claude-code.swarm1",
           "lead": true,
           "state": "joined",
+          "joined": {
+            "at": {
+              "at_ms": 5,
+              "generation": 1
+            },
+            "event": "SessionStart"
+          },
           "pane": {
             "pane_id": "%1",
             "pid": 123,
@@ -231,7 +255,8 @@
             "since": {
               "at_ms": 6,
               "generation": 1
-            }
+            },
+            "wait_source": "hooks"
           }
         }
       ],
@@ -315,6 +340,15 @@
     ]
   }
 }
+## swarm_end
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_swarm",
+    "message": "Release or finish the claimed or blocked tasks first: t1."
+  }
+}
 ## member-exits
 {
   "events": [
@@ -322,6 +356,17 @@
       "type": "swarm_member_exited",
       "swarm_id": "s1",
       "member": "claude-1"
+    },
+    {
+      "type": "swarm_ended",
+      "swarm_id": "s1",
+      "end": {
+        "reason": "all_left",
+        "at": {
+          "at_ms": 7,
+          "generation": 1
+        }
+      }
     }
   ],
   "outcome": {
@@ -336,6 +381,13 @@
           "session_id": "claude-code.swarm1",
           "lead": true,
           "state": "exited",
+          "joined": {
+            "at": {
+              "at_ms": 5,
+              "generation": 1
+            },
+            "event": "SessionStart"
+          },
           "pane": {
             "pane_id": "%1",
             "pid": 123,
@@ -350,7 +402,14 @@
         "at_ms": 2,
         "generation": 1
       },
-      "stopped": false
+      "stopped": false,
+      "ended": {
+        "reason": "all_left",
+        "at": {
+          "at_ms": 7,
+          "generation": 1
+        }
+      }
     }
   }
 }
@@ -374,6 +433,13 @@
           "session_id": "claude-code.swarm1",
           "lead": true,
           "state": "exited",
+          "joined": {
+            "at": {
+              "at_ms": 5,
+              "generation": 1
+            },
+            "event": "SessionStart"
+          },
           "pane": {
             "pane_id": "%1",
             "pid": 123,
@@ -388,7 +454,14 @@
         "at_ms": 2,
         "generation": 1
       },
-      "stopped": true
+      "stopped": true,
+      "ended": {
+        "reason": "all_left",
+        "at": {
+          "at_ms": 7,
+          "generation": 1
+        }
+      }
     }
   }
 }

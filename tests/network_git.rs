@@ -18,8 +18,7 @@ struct Repository(PathBuf);
 
 impl Repository {
     fn new(name: &str) -> Self {
-        let root = support::scratch_path(&format!("net-{name}"));
-        fs::create_dir(&root).unwrap();
+        let root = support::scratch_dir(&format!("ls-net-{name}"));
         git(&root, &["init", "--quiet", "--initial-branch=main"]);
         Self(root)
     }

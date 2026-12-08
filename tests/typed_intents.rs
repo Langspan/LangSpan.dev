@@ -28,7 +28,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("typed");
+        let base = support::scratch_dir("ls-typed");
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::write(work.join("src/net.rs"), NET).unwrap();
@@ -44,7 +44,7 @@ impl World {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
                 .args(["daemon", "--state-dir"])
-                .arg(&state)
+                .arg(support::socket_fits(&state))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

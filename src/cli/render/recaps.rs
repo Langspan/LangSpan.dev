@@ -191,7 +191,7 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
             serde_json::to_string(&note.text)?,
         );
     }
-    let collisions = crate::collisions::recap_lines(&recap.collisions);
+    let collisions = crate::person::collisions::recap_lines(&recap.collisions);
     for line in (recap.since.iter().flat_map(crate::since::lines)).chain(collisions) {
         println!("{line}");
     }

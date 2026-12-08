@@ -3,7 +3,7 @@
 //! completion or time budget, and reports each step as `observe_wake`.
 
 use super::unix::{Job, ask, now_ms};
-use crate::auto_check::Runs;
+use crate::checks::auto_check::Runs;
 use langspan_core::{
     Command, DueWake, Outcome, State, WakeFailure, WakeResult, WakeStep, due_wake,
 };
@@ -224,9 +224,9 @@ fn worktree(start: &Start, state_dir: &Path) -> Option<PathBuf> {
 fn session_named(jobs: &mpsc::SyncSender<Job>, start: &Start) -> bool {
     let read = |command| {
         ask(jobs, "read".into(), command)
-            .ok_or_else(|| crate::client::ClientError::Unavailable("no answer".into()))
+            .ok_or_else(|| crate::ipc::client::ClientError::Unavailable("no answer".into()))
     };
-    crate::client::status_with(read, &["wakes"]).is_ok_and(|(state, _)| {
+    crate::ipc::client::status_with(read, &["wakes"]).is_ok_and(|(state, _)| {
         state
             .wakes()
             .get(&start.due.workspace_id)

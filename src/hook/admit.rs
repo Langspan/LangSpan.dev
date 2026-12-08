@@ -3,6 +3,32 @@ use super::*;
 /// How often a waiting hook asks whether the holder is gone.
 const WAIT_POLL: Duration = Duration::from_millis(20);
 
+#[cfg(debug_assertions)]
+fn conflict_wait_from(wait_ms: u32, override_ms: Option<&str>) -> Duration {
+    override_ms
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (1..=30_000).contains(ms))
+        .map_or_else(
+            || Duration::from_millis(u64::from(wait_ms)),
+            Duration::from_millis,
+        )
+}
+
+#[cfg(debug_assertions)]
+fn conflict_wait(wait_ms: u32) -> Duration {
+    conflict_wait_from(
+        wait_ms,
+        std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+            .ok()
+            .as_deref(),
+    )
+}
+
+#[cfg(not(debug_assertions))]
+fn conflict_wait(wait_ms: u32) -> Duration {
+    Duration::from_millis(u64::from(wait_ms))
+}
+
 /// A wait for a current holder that ended with the holder gone.
 struct Waited {
     waited: Duration,
@@ -62,15 +88,14 @@ impl Session<'_> {
             )
         };
         let attached = self.attach(ids);
-        let hold_notes = match &attached {
-            Ok(()) => match self.holds(ids, &keys, (edits, contents), break_check) {
-                Ok(held) => return held,
-                Err(notes) => notes,
-            },
-            Err(_) => Vec::new(),
+        let attached_base = attached.is_ok().then_some(base.as_slice());
+        let proposal = (operation.input_digest.as_str(), attached_base);
+        let hold_notes = match self.holds(ids, &keys, (edits, contents), break_check, proposal) {
+            Ok(held) => return held,
+            Err(notes) => notes,
         };
         // A call a wait refused, delivered again: the same refusal (#244).
-        if let Some(kept) = crate::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
+        if let Some(kept) = super::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
             return kept;
         }
         let mut admitted = attached.and_then(|()| admit(ids.admit.clone()));
@@ -84,7 +109,7 @@ impl Session<'_> {
         }) = &admitted
         {
             let after =
-                crate::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
+                super::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
             if after != ids.admit {
                 admitted = admit(after);
             }
@@ -156,7 +181,7 @@ impl Session<'_> {
                     if let Some(wait) = &waited {
                         // The post-tool run observes this admission.
                         if let Err(why) =
-                            crate::wait::mark(&self.config.state_dir, &ids.operation_id)
+                            super::wait::mark(&self.config.state_dir, &ids.operation_id)
                         {
                             reply
                                 .detail
@@ -247,7 +272,7 @@ impl Session<'_> {
     /// not "historical conflict": the files have changed since, so asking the
     /// coordinator again would not replay it (issue #244).
     fn keep_refusal(&self, ids: &Identities, reply: Reply) -> Reply {
-        crate::wait::keep_refusal(&self.config.state_dir, &ids.operation_id, &reply);
+        super::wait::keep_refusal(&self.config.state_dir, &ids.operation_id, &reply);
         reply
     }
 
@@ -285,7 +310,7 @@ impl Session<'_> {
             return WaitEnd::NotWaited;
         }
         let left = self.deadline.saturating_duration_since(started);
-        let until = started + Duration::from_millis(u64::from(wait_ms)).min(left / 2);
+        let until = started + conflict_wait(wait_ms).min(left / 2);
         let mut holders = holders.to_vec();
         let mut holder = holders.first().map(|holder| holder.session_id.clone());
         while !holders.is_empty() {
@@ -465,14 +490,14 @@ impl Session<'_> {
             if langspan_graph::Language::for_path(key).is_none() {
                 continue;
             }
-            let Some((content, lines)) = self.written_text(key, edits, contents) else {
+            let Some((content, lines)) = self.written_text(key, edits, contents, None) else {
                 continue;
             };
             if Instant::now() >= start_by {
                 return Err(BREAK_LATE.into());
             }
             let room = langspan_core::MAX_CALL_SITES - calls.len();
-            calls.extend(crate::breaks::call_sites(
+            calls.extend(crate::regions::breaks::call_sites(
                 key,
                 &content,
                 lines.as_ref(),
@@ -492,6 +517,7 @@ impl Session<'_> {
         key: &str,
         edits: &[(String, crate::regions::Edit)],
         contents: &[(String, String)],
+        original: Option<&[u8]>,
     ) -> Option<(String, Option<std::collections::BTreeSet<u32>>)> {
         match contents.iter().find(|(path, _)| path == key) {
             Some((_, content)) => Some((content.clone(), None)),
@@ -502,11 +528,22 @@ impl Session<'_> {
                     if let crate::regions::Edit::Write(content) = edit {
                         return Some((content.clone(), None));
                     }
-                    let bytes = file_content(self.root, key)??;
-                    let text = std::str::from_utf8(&bytes).ok()?;
+                    let disk;
+                    let bytes = match original {
+                        Some(bytes) => bytes,
+                        None => {
+                            disk = file_content(self.root, key)??;
+                            &disk
+                        }
+                    };
+                    let text = std::str::from_utf8(bytes).ok()?;
                     let (content, lines) = match edit {
-                        crate::regions::Edit::Replace(list) => crate::breaks::replaced(text, list)?,
-                        crate::regions::Edit::Hunks(hunks) => crate::breaks::patched(text, hunks)?,
+                        crate::regions::Edit::Replace(list) => {
+                            crate::regions::breaks::replaced(text, list)?
+                        }
+                        crate::regions::Edit::Hunks(hunks) => {
+                            crate::regions::breaks::patched(text, hunks)?
+                        }
                         crate::regions::Edit::Write(_) => return None,
                     };
                     Some((content, Some(lines)))
@@ -547,7 +584,8 @@ impl Session<'_> {
             Ok(Outcome::CallBreaks { breaks, .. }) if breaks.is_empty() => {
                 (None, "break check: no call breaks".into())
             }
-            Ok(Outcome::CallBreaks { breaks, .. }) => match crate::breaks::render(&breaks) {
+            Ok(Outcome::CallBreaks { breaks, .. }) => match crate::regions::breaks::render(&breaks)
+            {
                 Some(text) => (
                     Some(text),
                     format!("break alert for {} call(s)", breaks.len()),
@@ -669,4 +707,58 @@ fn changed_while_waiting(
         }
     }
     (changed, unreadable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflict_wait_uses_the_configured_wait_and_bounds_the_debug_override() {
+        assert_eq!(langspan_core::MAX_WAIT_MS, 2_000);
+        #[cfg(debug_assertions)]
+        {
+            assert_eq!(
+                conflict_wait_from(2_000, None),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(conflict_wait_from(300, None), Duration::from_millis(300));
+            assert_eq!(
+                conflict_wait_from(2_000, Some("")),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("0")),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("30001")),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("abc")),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("1")),
+                Duration::from_millis(1)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("20000")),
+                Duration::from_millis(20_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("30000")),
+                Duration::from_millis(30_000)
+            );
+            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
+                assert_eq!(conflict_wait(2_000), Duration::from_millis(2_000));
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            assert_eq!(conflict_wait(2_000), Duration::from_millis(2_000));
+            assert_eq!(conflict_wait(300), Duration::from_millis(300));
+        }
+    }
 }

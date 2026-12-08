@@ -68,8 +68,8 @@ and REV-006 Regression capture.
    and continue.
 6. **Probe one prediction at a time,** changing one variable per probe.
    Prefer a debugger. Otherwise log at the boundary that separates two
-   hypotheses. Tag every temporary log with one unique prefix, such as
-   `[DIAG-7f3a]`, so one search finds them all.
+   hypotheses. Tag every temporary log `[DIAG-<hex>]`; `tests/skill_rules.rs`
+   rejects a committed tag.
 7. **Write the regression test before the fix,** at the level where the
    defect occurs: two callers if it needs two, the real event sequence if it
    needs one. Watch it fail, apply the fix and watch it pass. Then rerun the
@@ -79,17 +79,12 @@ and REV-006 Regression capture.
    shallower level passes on the defect and gives false confidence. Record
    that the design keeps this defect from being locked down, and take it to
    `software-architecture`.
-9. **Clean up.** Search for the prefix and remove every tagged log. Delete
-   throwaway harnesses or move them to a marked location. Name the confirmed
+9. **Clean up.** Delete throwaway harnesses or move them to a marked location. Name the confirmed
    hypothesis in the commit message.
 
 ## Tools
 
-- `cargo nextest run --locked TEST` for a focused failing test.
-- `git bisect run SCRIPT` and `git worktree add --detach DIR REV` to reproduce
-  on an older revision.
 - `proptest`, already a dependency, for a property loop.
-- `grep -rnF '[DIAG-7f3a]' .` to find the tagged logs.
 - `python3 -I -B scripts/test-integrity.py diff` to show no existing test was
   weakened.
 
@@ -110,7 +105,6 @@ and REV-006 Regression capture.
   probe that refuted or confirmed each.
 - The regression test's failing and passing runs, or the recorded finding
   that no level can hold one.
-- The search for the prefix, returning nothing.
 - For a diagnosis that will drive a fix, a check of a comparable case the
   proposed cause should leave unaffected, and a prediction of what recovers
   once the cause is removed. Have a separate session try to disprove it
@@ -129,7 +123,6 @@ and REV-006 Regression capture.
 - Forming a theory before a check fails.
 - A check that fails on a different, nearby defect.
 - One hypothesis, chosen first and then defended.
-- A temporary log left in the commit.
 - A regression test that passes on the defective code.
 
 ## Source

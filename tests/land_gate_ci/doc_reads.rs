@@ -2,7 +2,7 @@ use std::{fs, path::Path, process::Command};
 
 #[test]
 fn model_read_set_follows_the_named_rust_source() {
-    let root = super::support::scratch_path("model-reads");
+    let root = super::support::scratch_dir("ls-model-reads");
     fs::create_dir_all(root.join("scripts")).unwrap();
     fs::write(root.join("scripts/model-refs.py"), "").unwrap();
     fs::create_dir(root.join("src")).unwrap();
@@ -46,7 +46,7 @@ fn model_read_set_follows_the_named_rust_source() {
 
 #[test]
 fn tier1_refuses_a_generated_docs_child_read_in_either_checkout() {
-    let policy = super::support::scratch_path("doc-policy");
+    let policy = super::support::scratch_dir("ls-doc-policy");
     let scripts = policy.join("scripts");
     fs::create_dir_all(&scripts).unwrap();
     for script in ["doc-read-set.py", "land-tier1.py"] {
@@ -77,7 +77,7 @@ fn tier1_refuses_a_generated_docs_child_read_in_either_checkout() {
 
 #[test]
 fn readers_and_children_can_only_open_declared_repository_inputs() {
-    let root = super::support::scratch_path("doc-reads");
+    let root = super::support::scratch_dir("ls-doc-reads");
     for input in [
         "README.md",
         "docs/claims.json",
@@ -123,5 +123,48 @@ fn readers_and_children_can_only_open_declared_repository_inputs() {
             fs::remove_file(&renamed).unwrap();
         }
     }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn prunable_agent_docs_are_optional_inputs_and_required_inputs_stay_required() {
+    let root = super::support::scratch_dir("ls-optional-reads");
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/doc-read-set.py");
+    let made = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            "import runpy, sys, pathlib\nfor rel in runpy.run_path(sys.argv[1])['REQUIRED']['langspan::engineering_knowledge']:\n    p = pathlib.Path(sys.argv[2], rel)\n    if p.suffix:\n        p.parent.mkdir(parents=True, exist_ok=True)\n        p.write_text(rel)\n    else:\n        p.mkdir(parents=True, exist_ok=True)\n",
+        ])
+        .arg(&runner)
+        .arg(&root)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let run = |input: &str| {
+        Command::new("python3")
+            .args(["-I", "-B"])
+            .arg(&runner)
+            .args(["/bin/cat", input])
+            .env("NEXTEST_BINARY_ID", "langspan::engineering_knowledge")
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let without_docs = run("benchmarks/skills/cases.json");
+    assert!(without_docs.status.success(), "{without_docs:?}");
+    fs::create_dir_all(root.join("docs/engineering")).unwrap();
+    fs::write(root.join("docs/engineering/catalog.md"), "catalog").unwrap();
+    let with_catalog = run("docs/engineering/catalog.md");
+    assert!(with_catalog.status.success(), "{with_catalog:?}");
+    assert_eq!(with_catalog.stdout, b"catalog");
+    fs::remove_file(root.join("benchmarks/skills/cases.json")).unwrap();
+    let missing = run("docs/engineering/catalog.md");
+    assert!(!missing.status.success(), "{missing:?}");
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("doc-read-set:"),
+        "{missing:?}"
+    );
     fs::remove_dir_all(root).unwrap();
 }

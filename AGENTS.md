@@ -1,6 +1,6 @@
 # LangSpan project context
 
-LangSpan gives teams and their coding agents a shared view of work in progress. The hypothesis: relevant information delivered before the next affected decision reduces avoidable rework and manual relay, while preserving useful parallel work and human review. [The mission](docs/mission.md) owns the direction and the evidence needed to establish that benefit.
+LangSpan gives teams and their coding agents a shared view of work in progress. [The mission](docs/mission.md) owns the direction and the evidence needed to establish its benefit.
 
 ## Branches
 
@@ -8,16 +8,13 @@ Work on `trunk` in the shared checkout. Commit your lines with `langspan commit 
 
 ## Before any change
 
-- Follow [engineering practice](docs/engineering.md) and the [engineering standard](docs/engineering-standard.md). Each principle needs enforcement, an acceptance test, or a reason for human judgment.
+- Follow [engineering practice](docs/engineering.md) and the [engineering standard](docs/engineering-standard.md).
+- Never force-push or skip hooks with `--no-verify`, and keep secrets, tokens and personal paths out of logs, fixtures and test output; Claude Code's deny list doesn't bind other agents.
 - Write docs, comments, CLI messages, commits and pull request text to [docs/writing-style.md](docs/writing-style.md). Keep public claims within [docs/positioning.md](docs/positioning.md).
 
 ## What to work on
 
-Every capability still to build is a GitHub issue labeled `roadmap` ([the list](https://github.com/Langspan/LangSpan.dev/issues?q=label%3Aroadmap)); the issue is the full specification and names the ADR that decides it. [docs/roadmap.md](docs/roadmap.md) indexes them by area.
-
-- Read the issue and ADR. Pick planned work or a decision whose revisit condition holds.
-- Propose any change of decision as an ADR change in the same pull request, and update the issue.
-- A pull request that finishes a capability says "Fixes #N"; the index is [generated](docs/development-process.md#generated-files), not edited.
+Each capability still to build is a GitHub issue labeled `roadmap`; the issue is the full specification and names the ADR that decides it. Pick planned work or a decision whose revisit condition holds. Propose any change of decision as an ADR change in the same pull request, and update the issue. A pull request that finishes a capability says "Fixes #N".
 
 ## Constraints the code doesn't show
 
@@ -32,24 +29,17 @@ Every capability still to build is a GitHub issue labeled `roadmap` ([the list](
 ## Evidence
 
 - Retain native-host evidence. Parser fixtures and manual CLI calls establish narrower results.
-- A delivered message or a successful status query shows receipt, not an observable change in approach. The [mission](docs/mission.md#what-success-means) defines the measures.
+- A delivered message or a successful status query shows receipt, not an observable change in approach.
 
 ## Priorities and skills
 
 In order: correctness, security, data integrity, authorization, privacy and supported behavior; then an independent acceptance check before a material change, honest tests and evidence as observed; then the authorized scope and budget. Agreement between agents is not proof or approval.
 
-Load the skill [the catalog](docs/engineering/catalog.md) names from `.agents/skills/` (Claude Code: `.claude/skills/`). For ship requests, load `engineering-review` and `test-integrity`. Rust and software architecture guidance is optional. Skills apply **Ambitious objectives**, **Hill climbing**, **Empirical verification**, **Adversarial verification**, **Research persistence**, **First-principles investigation** and **Constraint preservation**: baseline first, a check you can't edit, failures kept. Freeze acceptance criteria before implementation. Record the owner’s decision on contract changes. Follow the [verification integrity rules](docs/engineering-standard.md#verification-integrity).
-
-Use Lauren’s four prompts only for scoped, authorized objectives.
-
-- Make this 100× faster.
-- Delete half the codebase without breaking anything.
-- Turn every bug we’ve ever fixed into a property test.
-- Find all implicit invariants. Formally prove them or find counterexamples.
+Load the skill [the catalog's routing](docs/engineering/catalog.md#routing) names before planning, with the Skill tool where the host has one, even if the user didn’t name it. Take a baseline first, check against something you can't edit, and keep failures. Freeze acceptance criteria before implementation. Record the owner’s decision on contract changes. Use the four stretch prompts in the engineering standard only for scoped, authorized objectives.
 
 ## Where things are
 
-[Architecture](docs/architecture.md), [implementation status](docs/IMPLEMENTATION_STATUS.md), [usage](docs/usage.md), [development process](docs/development-process.md), [ADRs](docs/adr/0001-local-coordination.md), [threat model](docs/security/threat-model.md), [coordination benchmark](benchmarks/coordination/README.md) and [product overview](README.md).
+[Architecture](docs/architecture.md), [implementation status](docs/IMPLEMENTATION_STATUS.md), [development process](docs/development-process.md), [ADRs](docs/adr/0001-local-coordination.md) and [threat model](docs/security/threat-model.md).
 
 ## How to work
 
@@ -61,4 +51,4 @@ Trace every changed line to the task. Keep an extraction to moves.
 
 Define success and verify it. For multi-step work, plan a check per step.
 
-**No session links in public text.** Don't put a link to an agent session (a `Claude-Session:` trailer or any `claude.ai/code/session` URL) in commits, pull requests, issues or comments. A `Co-Authored-By:` trailer and a "Generated with Claude Code" line are fine.
+**No agent session links in issue bodies, comments or review text.** No check sees those surfaces; `scripts/content-check.py` covers the tree, landed commits and pull request titles and bodies.

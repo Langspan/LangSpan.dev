@@ -76,15 +76,15 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         _ => Vec::new(),
     };
     let report = match operation.phase {
-        Phase::Post(result) => Some(crate::spool::Report::Post {
+        Phase::Post(result) => Some(super::spool::Report::Post {
             result,
             paths: operation.paths.clone(),
             files: files.clone(),
         }),
-        Phase::Read => Some(crate::spool::Report::Read {
+        Phase::Read => Some(super::spool::Report::Read {
             files: files.clone(),
         }),
-        Phase::ShellPost => Some(crate::spool::Report::Shell),
+        Phase::ShellPost => Some(super::spool::Report::Shell),
         Phase::Pre | Phase::ShellPre { .. } => None,
     };
     let report_id = report
@@ -93,11 +93,11 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     let resent = resend_owed(
         config,
         deadline,
-        &crate::spool::Live {
+        &super::spool::Live {
             session: &ids.session_id,
             request_id: report_id.as_deref(),
             newer: matches!(operation.phase, Phase::Post(_) | Phase::Read).then_some(
-                crate::spool::Superseding {
+                super::spool::Superseding {
                     paths: &operation.paths,
                     edit: matches!(operation.phase, Phase::Post(_)),
                 },
@@ -225,8 +225,8 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let (Some(report), Some(request_id)) = (report, report_id)
         && session.unreachable.get()
     {
-        let (created_ms, created_wall_ms) = crate::spool::clocks();
-        let entry = crate::spool::Entry {
+        let (created_ms, created_wall_ms) = super::spool::clocks();
+        let entry = super::spool::Entry {
             request_id,
             created_ms,
             created_wall_ms,
@@ -239,13 +239,13 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             tool: identity.tool.clone(),
             input_digest: identity.input_digest.clone(),
             parent: operation.parent.clone(),
-            presence: crate::spool::Presence {
+            presence: super::spool::Presence {
                 shown: config.presence,
                 window_ms: config.presence_window_ms,
             },
             report,
         };
-        reply.detail = match crate::spool::keep(&config.state_dir, &entry) {
+        reply.detail = match super::spool::keep(&config.state_dir, &entry) {
             Ok(()) => format!(
                 "{}; kept to send again at the next hook run that reaches the coordinator",
                 reply.detail
@@ -301,13 +301,13 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
 }
 /// The request ID of the report a spool entry stands for: the one its first
 /// call to record the observation carries, so a resend is the same request.
-fn report_request_id(source: &str, ids: &Identities, report: &crate::spool::Report) -> String {
+fn report_request_id(source: &str, ids: &Identities, report: &super::spool::Report) -> String {
     match report {
-        crate::spool::Report::Post { result, .. } => post_request_id(source, ids, *result),
-        crate::spool::Report::Read { .. } => {
+        super::spool::Report::Post { result, .. } => post_request_id(source, ids, *result),
+        super::spool::Report::Read { .. } => {
             wire_id("source-read", &[source, &ids.session_id, &ids.operation_id])
         }
-        crate::spool::Report::Shell => wire_id(
+        super::spool::Report::Shell => wire_id(
             "observe-shell",
             &[source, &ids.session_id, &ids.operation_id],
         ),
@@ -335,16 +335,16 @@ pub(super) fn post_request_id(source: &str, ids: &Identities, result: ToolResult
 fn resend_owed(
     config: &Config,
     deadline: Instant,
-    live: &crate::spool::Live<'_>,
+    live: &super::spool::Live<'_>,
 ) -> Option<String> {
     let now = Instant::now();
     let until = now + deadline.saturating_duration_since(now) / 2;
-    if !crate::spool::directory(&config.state_dir).is_dir()
+    if !super::spool::directory(&config.state_dir).is_dir()
         || !crate::client::accepts(&config.state_dir, until)
     {
         return None;
     }
-    crate::spool::resend(&config.state_dir, live, |entry| {
+    super::spool::resend(&config.state_dir, live, |entry| {
         resend(config, until, entry)
     })
     .describe()
@@ -357,7 +357,7 @@ fn resend_owed(
 /// from its receipt too, so the session stays from the earlier generation:
 /// the observation is recorded as history (its admission ended with the
 /// restart), and neither a written version nor a completion is recorded.
-fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate::spool::Sent {
+fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super::spool::Sent {
     let config = Config {
         workspace_id: entry.workspace_id.clone(),
         root: entry.root.clone(),
@@ -380,7 +380,7 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
         false,
     );
     match &entry.report {
-        crate::spool::Report::Post {
+        super::spool::Report::Post {
             result,
             paths,
             files,
@@ -388,18 +388,18 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
             // A report sent again is late: no break alert is due with it.
             session.observe(&ids, &identity, paths.clone(), *result, files.clone());
         }
-        crate::spool::Report::Read { files } => {
+        super::spool::Report::Read { files } => {
             session.read(&ids, files.clone());
         }
-        crate::spool::Report::Shell => {
+        super::spool::Report::Shell => {
             // A report sent again is late: its tool result is gone.
             session.shell_post(&ids, &identity, false);
         }
     }
     if session.unreachable.get() {
-        crate::spool::Sent::Unreachable
+        super::spool::Sent::Unreachable
     } else {
-        crate::spool::Sent::Answered
+        super::spool::Sent::Answered
     }
 }
 

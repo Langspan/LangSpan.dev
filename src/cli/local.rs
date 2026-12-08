@@ -50,14 +50,14 @@ fn commit_mine(
 ) -> Result<u8, langspan::Error> {
     if options.remove("--mine").is_none() {
         return Err(
-            "`commit` needs --mine: langspan commit --mine -m MESSAGE [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]"
+            "`commit` needs --mine: langspan commit --mine -m MESSAGE [-m MESSAGE]... [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]\nRepeat -m or --message for each paragraph."
                 .into(),
         );
     }
     let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
-    let message = options
-        .remove("--message")
-        .ok_or("a commit message is required: -m MESSAGE")?;
+    let message = options.remove("--message").ok_or(
+        "a commit message is required: use -m MESSAGE or --message MESSAGE for each paragraph",
+    )?;
     let root = root_dir(options)?;
     let session = options.remove("--session");
     let adopt = options.remove("--adopt");
@@ -74,7 +74,7 @@ fn commit_mine(
     let mut adopted = Vec::new();
     if let Some(from) = &adopt {
         let request_id = unique("adopt", &[&session, from]);
-        adopted.push(langspan::adopt::adopt(
+        adopted.push(langspan::ownership::adopt::adopt(
             state_dir,
             &request_id,
             &session,
@@ -83,7 +83,7 @@ fn commit_mine(
         )?);
     }
     if same_task {
-        adopted.extend(langspan::adopt::adopt_same_task(
+        adopted.extend(langspan::ownership::adopt::adopt_same_task(
             state_dir, &root, &session, deadline,
         )?);
     }
@@ -189,7 +189,7 @@ pub(crate) fn status_line(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
+    use langspan::person::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
     let started = Instant::now();
     let root = options.remove("--root").map(PathBuf::from);
     let deadline_ms = number(options, "--deadline-ms", DEFAULT_DEADLINE_MS)?;
@@ -219,7 +219,7 @@ pub(crate) fn refusal_count(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::count;
+    use langspan::person::count;
     let month = count::month(
         options.remove("--month").as_deref(),
         langspan::store::wall_now_ms(),
@@ -239,7 +239,7 @@ pub(crate) fn git_trouble(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::git_trouble as trouble;
+    use langspan::person::git_trouble as trouble;
     let weeks = number(options, "--weeks", u64::from(trouble::DEFAULT_WEEKS))?;
     let weeks = u32::try_from(weeks)
         .ok()
@@ -273,8 +273,8 @@ pub(crate) fn briefing_stats(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     no_unused_options(options)?;
-    let stats = langspan::briefing_stats::ask(state_dir, workspace)?;
-    print_output(&stats, json, langspan::briefing_stats::text)?;
+    let stats = langspan::person::briefing_stats::ask(state_dir, workspace)?;
+    print_output(&stats, json, langspan::person::briefing_stats::text)?;
     Ok(0)
 }
 
@@ -356,7 +356,7 @@ pub(crate) fn tokens(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::tokens;
+    use langspan::person::tokens;
     let onto = options
         .remove("--onto")
         .ok_or("`tokens` needs --onto BRANCH, the branch changes merge onto")?;
@@ -366,7 +366,7 @@ pub(crate) fn tokens(
     }
     let root = root_dir(options)?;
     no_unused_options(options)?;
-    let claude = langspan::user_install::detect::UserHome::new(None)?
+    let claude = langspan::install::user_install::detect::UserHome::new(None)?
         .files(langspan::install::Vendor::ClaudeCode)
         .config_dir;
     let trend = tokens::measure(
@@ -389,7 +389,7 @@ pub(crate) fn notify(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::notify;
+    use langspan::person::notify;
     let sound = match options.remove("--sound").as_deref() {
         None => None,
         Some("on") => Some(true),
@@ -480,7 +480,8 @@ pub(crate) fn adopt(
     let session = resolve_session(state_dir, &root, session)?;
     let request_id = request_id.unwrap_or_else(|| unique("adopt", &[&session, from]));
     let deadline = Instant::now() + Duration::from_secs(30);
-    let report = langspan::adopt::adopt(state_dir, &request_id, &session, from, deadline)?;
+    let report =
+        langspan::ownership::adopt::adopt(state_dir, &request_id, &session, from, deadline)?;
     print_output(&report, json, |r| r.text())?;
     Ok(0)
 }

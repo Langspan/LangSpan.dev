@@ -6,7 +6,7 @@
 //! them on Windows, so this crate does that job there:
 //!
 //! - `interrupt_time_ms`: the sleep-inclusive monotonic clock behind
-//!   `langspan::clock`.
+//!   `langspan::time::clock`.
 //! - `create_private_directory`, `open_private_file`, `create_private_file`,
 //!   `open_no_follow` and `is_owner_only`: owner-only files and directories, the Windows
 //!   counterpart of modes 0700 and 0600.

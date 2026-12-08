@@ -6,6 +6,8 @@
 //! the real observer and index see it, and the real hook executable's exit
 //! and reply, against a real daemon.
 
+#[path = "rename_holds/continuation.rs"]
+mod continuation;
 mod support;
 use support::git;
 
@@ -13,7 +15,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
 };
@@ -49,7 +51,7 @@ impl World {
     /// A repository with `src/config.rs` and a linked worktree of it,
     /// registered as workspaces `app` and `tree`.
     fn new() -> Self {
-        let base = support::scratch_path("rename-holds");
+        let base = support::scratch_dir("ls-ren-holds");
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::write(work.join("src/config.rs"), CONFIG).unwrap();
@@ -76,7 +78,7 @@ impl World {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
                 .args(["daemon", "--state-dir"])
-                .arg(&state)
+                .arg(support::socket_fits(&state))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -153,12 +155,15 @@ impl World {
         serde_json::from_str(body).unwrap()
     }
     fn hook(&self, vendor: &str, workspace: &str, event: Value) -> Run {
+        self.hook_in(vendor, workspace, &self.root(workspace), event)
+    }
+    fn hook_in(&self, vendor: &str, workspace: &str, root: &Path, event: Value) -> Run {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", vendor, "--state-dir"])
             .arg(self.base.join("state"))
             .args(["--workspace", workspace, "--root"])
-            .arg(self.root(workspace))
+            .arg(root)
             // The largest budget the hook allows: the default 1.5 s runs
             // out on a loaded machine before the hook reaches the daemon.
             .args(["--budget-ms", "4000"])
@@ -187,12 +192,23 @@ impl World {
     /// A present file is read first so this is the write itself, not the
     /// one-time refusal of a file the session has never seen.
     fn write(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) -> Run {
-        let root = self.root(workspace);
+        self.write_in(workspace, &self.root(workspace), session, call, file, text)
+    }
+    fn write_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        text: &str,
+    ) -> Run {
         let path = root.join(file);
         if path.is_file() {
-            let read = self.hook(
+            let read = self.hook_in(
                 "claude-code",
                 workspace,
+                root,
                 json!({
                     "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
                     "tool_name": "Read", "tool_use_id": format!("{call}-read"),
@@ -201,7 +217,7 @@ impl World {
             );
             assert_eq!(read.coverage, "read_recorded", "{}", read.stdout);
         }
-        self.claude(workspace, session, call, file, text, "PreToolUse")
+        self.claude_in(workspace, root, session, call, file, (text, "PreToolUse"))
     }
     fn claude(
         &self,
@@ -212,10 +228,29 @@ impl World {
         text: &str,
         phase: &str,
     ) -> Run {
-        let root = self.root(workspace);
-        self.hook(
+        self.claude_in(
+            workspace,
+            &self.root(workspace),
+            session,
+            call,
+            file,
+            (text, phase),
+        )
+    }
+    fn claude_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        text_phase: (&str, &str),
+    ) -> Run {
+        let (text, phase) = text_phase;
+        self.hook_in(
             "claude-code",
             workspace,
+            root,
             json!({
                 "session_id": session, "cwd": root, "hook_event_name": phase,
                 "tool_name": "Write", "tool_use_id": call,
@@ -226,6 +261,24 @@ impl World {
     /// The write did not land: its admission ends, the file is unchanged.
     fn failed(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) {
         self.claude(workspace, session, call, file, text, "PostToolUseFailure");
+    }
+    fn failed_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        text: &str,
+    ) {
+        self.claude_in(
+            workspace,
+            root,
+            session,
+            call,
+            file,
+            (text, "PostToolUseFailure"),
+        );
     }
     fn codex_patch(&self, session: &str, call: &str, patch: &str) -> Run {
         self.hook(
@@ -249,6 +302,235 @@ impl Drop for World {
         }
         let _ = fs::remove_dir_all(&self.base);
     }
+}
+
+fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
+    let w = World::new();
+    let tree = w.root("tree");
+    fs::create_dir_all(tree.join(caller).parent().unwrap()).unwrap();
+    fs::write(tree.join(caller), text).unwrap();
+    git(&tree, &["add", caller]);
+    git(&tree, &["commit", "-qm", "add caller"]);
+    fs::write(tree.join(caller), format!("{text}\n")).unwrap();
+
+    let file = "src/config.rs";
+    let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
+    let mut attempt = 0;
+    support::wait_for("the live caller to hold the removal", WAIT, || {
+        attempt += 1;
+        let call = format!("before-{attempt}");
+        let run = w.write("app", "before", &call, file, removed);
+        if run.coverage == "held_rename" {
+            assert!(run.reason().contains(caller));
+            return Ok(());
+        }
+        assert_eq!(run.coverage, "admitted", "{}", run.detail);
+        w.failed("app", "before", &call, file, removed);
+        Err(run.detail)
+    });
+    check(&w);
+}
+
+fn with_indexed_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
+    with_live_caller(caller, text, |w| {
+        let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+        index.execute_batch("BEGIN IMMEDIATE").unwrap();
+        check(w);
+    });
+}
+
+fn removal_after_caller_changes(change: impl FnOnce(&World)) {
+    with_indexed_caller("src/main.rs", CALLER, |w| {
+        change(w);
+        let after = w.write(
+            "app",
+            "after",
+            "after-1",
+            "src/config.rs",
+            "pub fn other_name(x: u32) -> u32 { x }\n",
+        );
+        assert_eq!(after.coverage, "admitted", "{}", after.stdout);
+        assert!(
+            after.detail.contains("rename check: no callers"),
+            "{}",
+            after.detail
+        );
+    });
+}
+
+#[test]
+fn narrowing_with_an_outside_caller_holds() {
+    with_indexed_caller("src/main.rs", CALLER, |w| {
+        let private = CONFIG.replace("pub fn parse_config", "fn parse_config");
+        let run = w.write("app", "after", "narrow", "src/config.rs", &private);
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+        assert!(run.reason().contains("made private"));
+    });
+}
+
+fn assert_typescript_export_removal_holds(before: &str, after: &str) {
+    let caller = "src/main.ts";
+    let text = "import { parse_config } from './config';\nparse_config();\n";
+    with_indexed_caller(caller, text, |w| {
+        let file = "src/config.ts";
+        fs::write(w.root("app").join(file), before).unwrap();
+        let run = w.write("app", "after", "remove", file, after);
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+        let reason = run.reason();
+        assert!(reason.contains(r#""parse_config" (removed)"#), "{reason}");
+        assert!(reason.contains(caller), "{reason}");
+    });
+}
+
+#[test]
+fn typescript_unexport_with_an_outside_caller_holds() {
+    assert_typescript_export_removal_holds(
+        "export function parse_config() {}",
+        "function parse_config() {}",
+    );
+}
+
+#[test]
+fn typescript_export_deletion_with_a_namespace_private_homonym_holds() {
+    let namespace = "namespace Internal { function parse_config() {} }";
+    assert_typescript_export_removal_holds(
+        &format!("export function parse_config() {{}}\n{namespace}"),
+        namespace,
+    );
+}
+
+#[test]
+fn narrowing_with_only_an_inside_caller_is_admitted() {
+    let inside = format!("{CONFIG}\nfn run() {{ parse_config(\"a\"); }}\n");
+    with_indexed_caller("src/config.rs", &inside, |w| {
+        let private = CONFIG.replace("pub fn parse_config", "fn parse_config");
+        let run = w.write("app", "after", "narrow", "src/config.rs", &private);
+        assert_eq!(run.coverage, "admitted", "{}", run.stdout);
+    });
+}
+
+#[test]
+fn narrowing_with_only_a_child_module_caller_is_admitted() {
+    with_indexed_caller(
+        "src/config/child.rs",
+        "fn run() { super::parse_config(\"a\"); }",
+        |w| {
+            let public = format!("mod child;\n{CONFIG}");
+            fs::write(w.root("app").join("src/config.rs"), &public).unwrap();
+            let run = w.write(
+                "app",
+                "after",
+                "narrow",
+                "src/config.rs",
+                &public.replace("pub fn parse_config", "fn parse_config"),
+            );
+            assert_eq!(run.coverage, "admitted", "{}", run.stdout);
+        },
+    );
+}
+
+#[test]
+fn narrowing_with_a_peer_declared_child_caller_is_admitted() {
+    let path = "src/detail.rs";
+    with_indexed_caller(path, "fn run() { super::parse_config(\"a\"); }", |w| {
+        fs::write(
+            w.root("tree").join("src/config.rs"),
+            format!("#[path = \"detail.rs\"] mod child;\n{CONFIG}"),
+        )
+        .unwrap();
+        let run = w.write(
+            "app",
+            "after",
+            "narrow",
+            "src/config.rs",
+            &CONFIG.replace("pub fn parse_config", "fn parse_config"),
+        );
+        assert_eq!(run.coverage, "admitted", "{}", run.stdout);
+    });
+}
+
+#[test]
+fn a_private_homonym_in_another_module_cannot_preserve_a_removed_item() {
+    let public = "mod api { pub fn parse_config() {} } mod client { fn parse_config() {} }";
+    let peer = public.replace(
+        "mod client {",
+        "mod client { fn run() { super::api::parse_config(); }",
+    );
+    with_indexed_caller("src/config.rs", &peer, |w| {
+        fs::write(w.root("app").join("src/config.rs"), public).unwrap();
+        let run = w.write(
+            "app",
+            "after",
+            "remove",
+            "src/config.rs",
+            &public.replace("pub fn parse_config() {}", ""),
+        );
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+    });
+}
+
+#[test]
+fn narrowing_with_a_sibling_inline_module_caller_holds() {
+    let public = "mod api { pub fn parse_config() {} }";
+    let peer = format!("{public} mod client {{ fn run() {{ super::api::parse_config(); }} }}");
+    with_indexed_caller("src/config.rs", &peer, |w| {
+        fs::write(w.root("app").join("src/config.rs"), public).unwrap();
+        let run = w.write(
+            "app",
+            "after",
+            "narrow",
+            "src/config.rs",
+            &public.replace("pub fn", "fn"),
+        );
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+    });
+}
+
+#[test]
+fn an_edited_dirty_caller_still_holds() {
+    with_indexed_caller("src/main.rs", CALLER, |w| {
+        fs::write(
+            w.root("tree").join("src/main.rs"),
+            CALLER.replace("\"a\"", "\"b\""),
+        )
+        .unwrap();
+        let run = w.write("app", "after", "remove", "src/config.rs", "");
+        assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+        assert!(run.reason().contains("src/main.rs"));
+    });
+}
+
+#[test]
+fn removed_worktree_cannot_hold_a_rename() {
+    removal_after_caller_changes(|w| {
+        let tree = w.root("tree");
+        git(
+            &w.root("app"),
+            &["worktree", "remove", "--force", tree.to_str().unwrap()],
+        );
+        assert!(!tree.exists());
+    });
+}
+
+#[test]
+fn committed_caller_cannot_hold_a_rename() {
+    removal_after_caller_changes(|w| {
+        git(&w.root("tree"), &["commit", "-qam", "finish caller edit"]);
+    });
+}
+
+#[test]
+fn reverted_caller_cannot_hold_a_rename() {
+    removal_after_caller_changes(|w| {
+        git(&w.root("tree"), &["restore", "src/main.rs"]);
+    });
+}
+
+#[test]
+fn dirty_file_that_no_longer_calls_the_name_cannot_hold_a_rename() {
+    removal_after_caller_changes(|w| {
+        fs::write(w.root("tree").join("src/main.rs"), "fn main() {}\n").unwrap();
+    });
 }
 
 /// Issue #811: a held rename's names are in the page's own `/api/events`.

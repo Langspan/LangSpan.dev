@@ -134,7 +134,10 @@ pub use keys::{
 };
 pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub use message_symbol::ToSymbol;
+pub(crate) use messages::reach::*;
 pub use messages::*;
+pub use notices::delivery::in_flight_delivered;
+pub(crate) use notices::delivery::*;
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
@@ -171,8 +174,8 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
+pub(crate) use sessions::activity::*;
 pub use sessions::*;
-pub use shared::in_flight_delivered;
 pub(crate) use shared::*;
 pub use since::{
     AWAY_AFTER_MS, MAX_AWAY_AFTER_MS, SINCE_EVENTS, SINCE_ITEMS, Since, SinceChecks, SinceFailure,
@@ -318,9 +321,7 @@ fn decide_checked(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     validate_request_id(request_id)?;
-    if !matches!(command.route(), Route::Decide | Route::Read) {
-        return Err(route::answered_elsewhere());
-    }
+    command.require_core_route()?;
     match command {
         Command::SendMessage { .. } => push::decide_send(state, command, request_id, now_ms),
         Command::Handoff {
@@ -532,7 +533,8 @@ fn decide_checked(
         Command::TaskAdd { .. } | Command::TaskList { .. } | Command::TaskUpdate { .. } => {
             ledger::decide_task(state, command, now_ms)
         }
-        Command::SwarmAdd { .. }
+        Command::SwarmEnd { .. }
+        | Command::SwarmAdd { .. }
         | Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
@@ -1082,11 +1084,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::SwarmMemberUnstarted { .. }
         | Event::SwarmStarted { .. }
         | Event::SwarmMemberStarted { .. }
+        | Event::SwarmJoinObserved { .. }
         | Event::SwarmMemberJoined { .. }
         | Event::SwarmMemberRebound { .. }
         | Event::SwarmOpened { .. }
         | Event::SwarmEnded { .. }
         | Event::SwarmMemberExited { .. }
+        | Event::SwarmPaneClosed { .. }
         | Event::SwarmStopped { .. }
         | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
         Event::WakeEnabled { .. }

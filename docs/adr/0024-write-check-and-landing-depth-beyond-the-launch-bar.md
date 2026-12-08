@@ -1,6 +1,8 @@
 # ADR 0024: Write, check and branch workflow beyond the launch bar
 
-**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the promotion check rule in F8.
+**Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
+4 December 2026, in part: the rule in row F8 that a promotion waits for every
+check reported on its head. The other rows stand.
 Not now. Decided 25 November 2026.
 
 ## Context

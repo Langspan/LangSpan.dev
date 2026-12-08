@@ -128,6 +128,15 @@ toward the limit of 16 members over the run.
 
 ## Restart a member
 
+Closing a member's pane returns its claimed and blocked tasks to the open
+list. The same happens when its process exits and tmux keeps the pane for
+review. Keep the control pane running so it can observe either change.
+If the lead leaves, the control pane flags **The lead has left**.
+
+The lead's next briefing reports closed panes, requests that did not open
+and waits for held edits that expired. A notice that does not fit waits
+for a later briefing.
+
 Run `/clear` in the member's Claude Code pane, or resume there after a crash.
 The first session-start hook in the same workspace rejoins with the member's
 name and role. Its tasks keep their status, reason and evidence. Use the new
@@ -150,6 +159,17 @@ ends that swarm with reason `server_gone`. If inspection fails, retry after
 tmux responds. An older swarm without a recorded location can be reached
 through its original tmux session.
 
+## End a run for review (unreleased)
+
+From the joined lead's pane, run `langspan swarm end --session LEAD --request-id ID`.
+Add `--summary TEXT` to leave a labeled note of up to 400 bytes in the run view.
+Finish or release claimed and blocked tasks first. Retry the same request with the same ID and arguments.
+
+From the control pane, press **E**, then **y** to end the selected run, even with tasks outstanding.
+The lanes stay open for review. They show who ended the run and record later exits.
+If every member leaves, the run ends automatically. You can start another swarm in the workspace
+and return to the earlier panes with `langspan swarm attach SWARM`.
+
 ## Stop the swarm
 
 To stop a running swarm and end its agent panes, press `X` and then `y` in the
@@ -159,9 +179,13 @@ control pane. From another terminal in the same checkout, run:
 langspan swarm stop
 ```
 
-Stop checks the `@langspan-swarm` pane tag and ends only panes that belong to
-that swarm. Closing the outer terminal window leaves the private `tmux` server
-running until you stop the swarm.
+To close a specific running or ended run in this checkout, use `langspan swarm stop SWARM` (unreleased).
+Run Stop from your own terminal or the control pane. LangSpan refuses a member pane or a caller identified as an agent session.
+Stop sends `SIGTERM` to each verified agent process group, including background children in that group.
+After five seconds it checks each surviving group again and sends `SIGKILL` if the pane still owns the group.
+It then closes the verified panes. Stop reports panes left open when the launch record, current pane process, or tag does not match.
+On Linux, Stop also closes a verified dead pane if it can confirm that the group contains only zombies (exited processes waiting to be reaped).
+If an older run has no launch record for a pane, review and close that pane yourself.
 
 ## Related documents
 

@@ -10,7 +10,9 @@
 //! fixture's checkout put in; the coordinator record of that run is
 //! `docs/evidence/codex-turn-events/langspan-events.txt`.
 
-use langspan::{client, protocol::Request};
+mod support;
+
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Event, LeaseStatus, Outcome, State};
 use serde_json::{Value, json};
 use std::{
@@ -19,7 +21,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -28,7 +29,6 @@ use std::{
 /// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(300);
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CAPTURED_AGENT: &str = "a8830b110c1d1bfdf";
@@ -57,15 +57,7 @@ impl Run {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-turn-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_dir("ls-turn");
         fs::create_dir_all(base.join("work/src")).unwrap();
         for file in ["a.txt", "b.txt", "README.md"] {
             fs::write(base.join("work").join(file), "hello\n").unwrap();
@@ -76,7 +68,7 @@ impl Fixture {
         let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
+            .arg(support::socket_fits(base.join("state")))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -389,6 +381,29 @@ fn status() -> Request {
 
 fn claude(session: &str) -> String {
     format!("claude-code.{session}")
+}
+
+#[test]
+fn a_fixture_leaves_a_previous_process_directory_intact() {
+    let tmp = fs::canonicalize("/tmp").unwrap();
+    let leftover = tmp.join(format!("ls-turn-{}-0", std::process::id()));
+    let created = match fs::create_dir(&leftover) {
+        Ok(()) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
+        Err(error) => panic!("create {}: {error}", leftover.display()),
+    };
+    let fixture = Fixture::new();
+    assert_eq!(fixture.base.parent(), Some(tmp.as_path()));
+    assert_ne!(fixture.base, leftover);
+    assert_eq!(
+        fs::metadata(&fixture.base).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    drop(fixture);
+    assert!(leftover.is_dir());
+    if created {
+        fs::remove_dir(leftover).unwrap();
+    }
 }
 
 #[test]

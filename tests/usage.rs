@@ -2,27 +2,21 @@
 //! run (message text scrubbed). These tests read real files because the file
 //! offset and the read bound are what they verify.
 
+mod support;
+
 use std::{
     io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicUsize, Ordering},
 };
 
 use langspan::usage::read_new;
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 /// A private directory removed when dropped.
 struct Dir(PathBuf);
 
 impl Dir {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "ls-usage-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&path).unwrap();
+        let path = support::scratch_dir("ls-usage");
         Self(path)
     }
 

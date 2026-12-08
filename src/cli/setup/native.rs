@@ -16,16 +16,23 @@ pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8,
         let state = std::path::absolute(home.state_dir(None))?;
         if cfg!(unix)
             && let Ok(workspace) = crate::cli::swarm_workspace(&state)
-            && let Ok(swarm) = crate::swarm::current_swarm(&state, &workspace.workspace_id)
+            && let Ok(runs) = crate::swarm::review_runs(&state, &workspace.workspace_id)
+            && !runs.is_empty()
         {
-            let label = format!("Return to swarm {}", swarm.swarm_id);
-            match inline::choice("This workspace", &[&label, "Open LangSpan"])? {
-                Some(0) => {
-                    if let Some(command) = crate::swarm::return_to_swarm(
-                        &state,
-                        &workspace.workspace_id,
-                        Some(&swarm.swarm_id),
-                    )? {
+            let labels: Vec<_> = runs
+                .iter()
+                .map(|id| format!("Return to swarm {id}"))
+                .collect();
+            let choices: Vec<_> = labels
+                .iter()
+                .map(String::as_str)
+                .chain(["Open LangSpan"])
+                .collect();
+            match inline::choice("This workspace", &choices)? {
+                Some(i) if let Some(id) = runs.get(i) => {
+                    if let Some(command) =
+                        crate::swarm::return_to_swarm(&state, &workspace.workspace_id, Some(id))?
+                    {
                         println!("{command}");
                     }
                     return Ok(0);
@@ -135,9 +142,9 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
                 }
                 if let Some(root) = root {
                     let start = if old != now {
-                        crate::setup_connection::restart
+                        crate::install::setup_connection::restart
                     } else {
-                        crate::setup_connection::begin
+                        crate::install::setup_connection::begin
                     };
                     if let Err(error) = start(&state, root, host.name()) {
                         println!(
@@ -180,7 +187,8 @@ fn resume(
     if let Some(root) = root {
         for (host, status) in reports {
             if status.user_install == detect::UserInstall::Current
-                && let Some(progress) = crate::setup_connection::progress(state, root, host.name())
+                && let Some(progress) =
+                    crate::install::setup_connection::progress(state, root, host.name())
             {
                 resume.push((*host, progress));
             }
@@ -237,7 +245,7 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
     };
     let mut shown = None;
     loop {
-        let progress = crate::setup_connection::progress(state, root, host.name());
+        let progress = crate::install::setup_connection::progress(state, root, host.name());
         if let Some((hook, mcp)) = progress {
             match shown {
                 None => report(host, root, hook, mcp),
@@ -259,7 +267,9 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
             &["Continue setup", "Exit and resume later"],
             None,
             false,
-            Some(&|| crate::setup_connection::progress(state, root, host.name()) != progress),
+            Some(&|| {
+                crate::install::setup_connection::progress(state, root, host.name()) != progress
+            }),
         )? {
             inline::Answer::Changed => {}
             inline::Answer::Selected(0) => return Ok(true),

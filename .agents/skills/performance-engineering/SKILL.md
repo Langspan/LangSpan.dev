@@ -84,10 +84,8 @@ For a storage change, trace the transaction owner and the cost of the read with 
 
 - For token cost, the [prompt-cache rules](references/prompt-cache.md): `/usage`, `codex exec --json` and separate cache-read and cache-write counts. Tool descriptions, returned results and instructions are separate costs; a clock or ID early in the prompt makes everything after it a full-price read.
 - `benchmarks/hot-path/bench.py` and the other benchmarks in `benchmarks/`.
-- `cargo nextest run --workspace --locked`, whose timings show slow tests.
 - A platform profiler (`perf`, Instruments, `cargo flamegraph`) if it is
   installed; check before relying on one.
-- `scripts/experiment-ledger.py` for the experiment record.
 
 ## Examples
 

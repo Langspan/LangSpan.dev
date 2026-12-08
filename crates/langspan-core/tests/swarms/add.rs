@@ -95,3 +95,23 @@ fn stopping_after_an_add_clears_the_new_members_wait() {
     let stopped = r.ok(json!({"op":"swarm_stop","swarm_id":"s1"}), 5, 1);
     assert!(stopped["swarm"]["members"][1]["waiting"].is_null());
 }
+
+#[test]
+fn the_last_unopened_request_expiring_ends_the_run_once() {
+    let mut r = lead_only();
+    r.ok(add(1, 2), 1, 1);
+    r.send(json!({"op":"session_end","session_id":id(1)}), 2);
+    let events = langspan_core::expiry_events(&r.state, 30_001);
+    assert!(matches!(
+        events.as_slice(),
+        [Event::SwarmMemberUnstarted { .. }, Event::SwarmEnded { .. }]
+    ));
+    for event in &events {
+        apply(&mut r.state, event).unwrap();
+    }
+    assert_eq!(
+        r.dashboard(30_002)["swarms"][0]["ended"]["reason"],
+        "all_left"
+    );
+    assert!(langspan_core::expiry_events(&r.state, 30_003).is_empty());
+}

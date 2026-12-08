@@ -1,12 +1,12 @@
 // The Live view's model (issue #491), run by tests/live_view.rs. It loads
-// src/dashboard-live.js as the page will, a plain script, and checks the
+// src/dashboard/dashboard-live.js as the page will, a plain script, and checks the
 // lanes, cards and wires it builds from /api/state and /api/events rows.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../src/dashboard-live.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/dashboard/dashboard-live.js", import.meta.url), "utf8");
 // In this realm, so its arrays compare equal to the tests' own.
 vm.runInThisContext(source);
 const Live = globalThis.LangSpanLive;
@@ -575,7 +575,7 @@ test("a busy tail stops at its row bound, a short log is read whole with its anc
 });
 
 test("the Files view never draws a session's task line or intent: the agent's prompt, untrusted text", () => {
-  const page = readFileSync(new URL("../src/dashboard.html", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../src/dashboard/dashboard.html", import.meta.url), "utf8");
   const script = page.slice(page.indexOf("<script"));
   // The page builds text only from fields it names, so naming neither of
   // these fields is what keeps them off the screen.

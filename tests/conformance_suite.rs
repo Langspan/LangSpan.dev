@@ -17,11 +17,9 @@ use langspan::cli::conformance::run;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 const LANGSPAN: &str = env!("CARGO_BIN_EXE_langspan");
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn vectors() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/protocol/vectors")
@@ -43,12 +41,7 @@ struct Copy(PathBuf);
 
 impl Copy {
     fn of(names: &[&str]) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "langspan-conformance-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&dir).unwrap();
+        let dir = support::scratch_dir("langspan-conformance");
         for name in names {
             std::fs::copy(vectors().join(name), dir.join(name)).unwrap();
         }

@@ -78,8 +78,6 @@ recommendations (SRC-001), as the
 [engineering standard](../../../../docs/engineering-standard.md#interaction-design)
 states them:
 
-- One curve, `cubic-bezier(0.23, 1, 0.32, 1)`, for entering and exiting.
-  Never ease-in.
 - Interface motion stays under 300 ms. Modals, drawers and sheets may take
   up to 500 ms.
 - An exit is shorter and simpler than its entrance, about 150–200 ms against

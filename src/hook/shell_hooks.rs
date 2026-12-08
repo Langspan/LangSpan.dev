@@ -164,7 +164,7 @@ fn new_shell_record(
         session_id,
         workspace: Some(crate::shell::workspace_identity(root)),
         started_ms: crate::shell::now_ms(),
-        started_clock_ms: Some(crate::clock::now_ms()),
+        started_clock_ms: Some(crate::time::clock::now_ms()),
         admitted: false,
         before,
         finished_ms: None,
@@ -428,7 +428,7 @@ impl Session<'_> {
                 let mut run = record;
                 run.checkout = checkout;
                 run.finished_ms = Some(crate::shell::now_ms());
-                run.finished_clock_ms = Some(crate::clock::now_ms());
+                run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {
                     Ok(changed) => {
                         run.contested =
@@ -618,7 +618,7 @@ impl Session<'_> {
             self.attach(ids)?;
             // Durations on the daemon's clock, read from the record written
             // when the command finished, so a redelivery keeps its window.
-            let now = crate::clock::now_ms();
+            let now = crate::time::clock::now_ms();
             let (ran_ms, finished_ago_ms) = run.checkout_timing(now);
             match self.call(
                 wire_id(
@@ -688,7 +688,7 @@ impl Session<'_> {
                     paths: attributed.clone(),
                     // The changes happened whatever the command's exit status.
                     result: ToolResult::Succeeded,
-                    lease_id: Some(crate::wait::admission_of(
+                    lease_id: Some(super::wait::admission_of(
                         &self.config.state_dir,
                         &ids.operation_id,
                         &ids.admit,
@@ -760,7 +760,7 @@ impl Session<'_> {
                 ids.complete.clone(),
                 Command::Complete {
                     session_id: ids.session_id.clone(),
-                    lease_id: crate::wait::admission_of(
+                    lease_id: super::wait::admission_of(
                         &self.config.state_dir,
                         &ids.operation_id,
                         &ids.admit,

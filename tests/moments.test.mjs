@@ -1,11 +1,11 @@
-// The Moments and Scoreboard model, src/dashboard-moments.js (issue #492):
+// The Moments and Scoreboard model, src/dashboard/dashboard-moments.js (issue #492):
 // pure, so these run on rows shaped like `/api/events` version 2 with no
 // daemon, DOM or clock.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
-const M = createRequire(import.meta.url)("../src/dashboard-moments.js");
+const M = createRequire(import.meta.url)("../src/dashboard/dashboard-moments.js");
 const isEdit = (tool) => tool === "Edit";
 const row = (seq, type, extra = {}) => ({ seq, type, session_id: "a", paths: [], at_ms: seq * 1000, ...extra });
 

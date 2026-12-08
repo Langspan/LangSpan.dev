@@ -8,7 +8,7 @@
 mod support;
 use support::git;
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{CheckRecord, CheckResult, Command, Outcome, State};
 use serde_json::{Value, json};
 use std::{
@@ -85,8 +85,7 @@ impl Fixture {
     /// registered and `bob` working on the file that calls `parse_upload`,
     /// and the index current at that content.
     fn new() -> Self {
-        let base = support::scratch_path("wider");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-wider");
         let work = base.join("work");
         for (path, text) in FILES {
             let full = work.join(path);
@@ -106,7 +105,7 @@ impl Fixture {
         let daemon = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

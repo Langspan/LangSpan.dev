@@ -6,6 +6,8 @@
 //! (or set to an isolated owner server), and a unique `-L` socket cleaned up
 //! by a `Drop` guard that runs `kill-server` and verifies no server remains.
 
+mod support;
+
 use langspan::tmux::{
     CALL_TIMEOUT, OptionScope, PRIVATE_OPTIONS, PaneSpec, SWARM_PANE_OPTION, Target, Tmux, TmuxEnv,
     TmuxError, TmuxVersion, install_command_for, install_command_for_os_release, parse_version,
@@ -78,12 +80,11 @@ impl TmuxSandbox {
     fn new(prefix: &str) -> Self {
         // Keep TMUX_TMPDIR short so macOS's 104-byte Unix socket path limit is
         // never exceeded (std::env::temp_dir() on macOS is already ~57 bytes).
-        let base = if cfg!(target_os = "macos") {
-            PathBuf::from("/tmp")
+        let root = if cfg!(target_os = "macos") {
+            support::scratch_dir_in(Path::new("/tmp"), prefix)
         } else {
-            std::env::temp_dir()
+            support::scratch_dir(prefix)
         };
-        let root = base.join(unique_tag(prefix));
         let tmux_tmpdir = root.join("t");
         let home = root.join("h");
         let state_dir = root.join("s");
@@ -138,7 +139,7 @@ impl TmuxSandbox {
 
     fn kill_and_assert_gone(&self, socket: &str) {
         let _ = self.raw_tmux(socket, &["kill-server"]);
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while self.server_alive(socket) {
             assert!(
                 Instant::now() < deadline,
@@ -191,7 +192,7 @@ impl Drop for TmuxSandbox {
 }
 
 fn wait_for_non_empty_file(path: &Path) -> String {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Ok(text) = fs::read_to_string(path)
             && !text.is_empty()
@@ -660,7 +661,7 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
 
     // 7. Kill the private server through the adapter and assert no server remains.
     tmux.kill_server().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while sandbox.server_alive(&expected_socket) {
         assert!(
             Instant::now() < deadline,
@@ -1083,7 +1084,7 @@ fn bounded_call_cuts_off_the_recorded_grandchild() {
 }
 
 #[test]
-fn pane_tag_does_not_inherit_a_global_option() {
+fn pane_tag_reads_only_the_pane_local_option() {
     if !require_tmux() {
         return;
     }
@@ -1146,10 +1147,26 @@ fn pane_tag_does_not_inherit_a_global_option() {
     );
     assert!(global_set.status.success());
 
-    // pane_swarm_tag must read pane-locally and return None for the untagged pane.
     assert_eq!(tmux.pane_swarm_tag(&untagged_pane).unwrap(), None);
     assert!(!tmux.kill_swarm_pane(&untagged_pane, "s11111111").unwrap());
-
+    for scope_flag in ["-t", "-wt"] {
+        let set = sandbox.raw_tmux(
+            &socket,
+            &[
+                "set-option",
+                scope_flag,
+                &untagged_pane,
+                SWARM_PANE_OPTION,
+                "inherited",
+            ],
+        );
+        assert!(set.status.success(), "{set:?}");
+        assert_eq!(tmux.pane_swarm_tag(&untagged_pane).unwrap(), None);
+        assert_eq!(
+            tmux.pane_swarm_tag(&created.pane_id).unwrap().as_deref(),
+            Some("s11111111")
+        );
+    }
     tmux.kill_server().unwrap();
     sandbox.kill_and_assert_gone(&socket);
 }

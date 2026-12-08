@@ -344,7 +344,7 @@ fn string_array(source: &str, name: &str) -> Vec<String> {
 }
 
 /// The names of the dashboard's view buttons, `id="view-..."` in
-/// `src/dashboard.html`.
+/// `src/dashboard/dashboard.html`.
 fn dashboard_views(page: &str) -> Vec<String> {
     page.lines()
         .filter(|line| line.contains("<button") && line.contains("id=\"view-"))
@@ -436,7 +436,7 @@ fn the_feature_map_names_every_command_and_view() {
         .collect();
     let live = fs::read_to_string(root.join("src/cli/live.rs")).unwrap();
     let sections: BTreeSet<String> = string_array(&live, "SECTIONS").into_iter().collect();
-    let page = fs::read_to_string(root.join("src/dashboard.html")).unwrap();
+    let page = fs::read_to_string(root.join("src/dashboard/dashboard.html")).unwrap();
     let views: BTreeSet<String> = dashboard_views(&page).into_iter().collect();
     assert!(commands.len() > 50, "read only {} commands", commands.len());
     assert!(
@@ -468,7 +468,7 @@ fn the_feature_map_names_every_command_and_view() {
             "dashboard_views",
             "dashboard view",
             &views,
-            "src/dashboard.html",
+            "src/dashboard/dashboard.html",
         ),
     ] {
         let (missing, unknown) = held_to(&map, field, product);

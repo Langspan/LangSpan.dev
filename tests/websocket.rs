@@ -5,6 +5,8 @@
 //! coordinator: the listener and its checks are what they verify.
 #![cfg(unix)]
 
+mod support;
+
 #[path = "support/transports.rs"]
 mod transports;
 

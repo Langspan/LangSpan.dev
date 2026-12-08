@@ -533,6 +533,12 @@ Re-read a listed file before changing it.
 | 0, silently, at once | A Cursor event (Cursor also runs Claude Code's hooks), or a session without `CLAUDE_CODE_ENTRYPOINT=cli`. |
 | 0, with a `langspan_between_steps` line on stderr | Every failure: options it cannot use, an event it cannot read, input that does not end within the hook's budget, a coordinator it cannot reach or that does not know the session, and an internal error. |
 
+Only one watcher polls for a Claude Code session at a time. A new prompt
+retires the previous turn's watcher, including after an interrupted turn.
+The watcher checks for the end of the turn before each poll, including a
+`Stop` from a different working directory. Polls are one second apart and
+each coordinator call has a 1.5-second deadline.
+
 The turn ends when the session's `Stop` hook reports the reply to the
 watcher's own prompt (Claude Code's `prompt_id`), even if that came before the
 watcher's first answer, or any reply after the watcher's first answer. The

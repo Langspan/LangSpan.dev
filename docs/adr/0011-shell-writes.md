@@ -218,7 +218,7 @@ lines is an earlier write (one a revert may have undone since), so it does
 not count.
 
 Tokens depend on the file's name or extension (`language` in
-[`src/reformat.rs`](../../src/reformat.rs); widened 25 November 2026, issue
+[`src/ownership/reformat.rs`](../../src/ownership/reformat.rs); widened 25 November 2026, issue
 #158). A word is a run of letters, digits, `_` and non-ASCII bytes; any
 other byte that is not whitespace is a token of its own.
 
@@ -245,13 +245,13 @@ hook's deadline. Per file it reuses the line comparison of ADR 0028
 (Myers, at most 256 edits, 4 million line comparisons and 64 MiB of compared
 bytes; past that the differing middle is one change), tokenizes each changed
 line once and then examines at most 4,000,000 tokens (`MAX_WORK` in
-[`src/reformat.rs`](../../src/reformat.rs)). Past that, or past the
+[`src/ownership/reformat.rs`](../../src/ownership/reformat.rs)). Past that, or past the
 journal's 8,192 lines per side of one entry, nothing in the file is
-credited by this rule and it stays `contested`. Measured in a debug test
-build on an arm64 macOS machine, one run, toolchain 1.100.0: 8,000 lines
-(170 KiB), every one re-indented, took 149 ms
-(`a_large_reformat_is_compared_within_the_bound`); a release build is
-faster.
+credited by this rule and it stays `contested`. On 25 November 2026,
+[PR #154](https://github.com/Langspan/LangSpan.dev/pull/154) reported one
+run of `a_large_reformat_is_compared_within_the_bound` on arm64 macOS.
+Comparing 8,000 re-indented lines (170 KiB) took 149 ms in a LangSpan 0.1.0
+debug test build with Rust 1.100.0.
 
 Tests (two sessions' real hooks, a real daemon, a real Git repository, a
 real `cargo fmt --all` running `rustfmt`, and `commit --mine` for each
@@ -260,7 +260,7 @@ session):
 `a_new_file_another_sessions_formatter_reformats_stays_its_writers` and
 `a_token_change_during_another_sessions_command_is_credited_to_no_session`
 in `tests/shell_concurrent_edits.rs`, and the unit tests of
-`src/reformat.rs` (Rust, Markdown and other files; trailing commas; several
+`src/ownership/reformat.rs` (Rust, Markdown and other files; trailing commas; several
 sessions' lines in one group; the work bound). For #158 (a real `sed`
 rewrite of another session's file, with and without that session's command
 running, then that session's `commit --mine`, which refuses):
@@ -307,7 +307,7 @@ session's own line is indistinguishable from the formatter. Tests:
 `a_formatter_during_another_sessions_command_still_takes_none_of_its_lines`
 in `tests/shell_concurrent_edits.rs` (two sessions' real hooks, a real
 command held open by a signal file, a real `sed` rewrite and `commit
---mine`), and the unit tests of `src/reformat.rs`.
+--mine`), and the unit tests of `src/ownership/reformat.rs`.
 
 **A notice before a formatter reaches another session's files** (added 25
 November 2026, issue #126). Keeping the author of each line a formatter only
@@ -360,7 +360,7 @@ to reach the daemon for liveness gives no notice and says so in the hook's
 detail. Other formatters (`gofmt`, `black`, `ruff format`) and a formatter run
 by a script or `npm run` are not recognized. Tests: `tests/formatter_notice.rs`
 (two sessions' real hooks, a real daemon and Git repository), the unit tests
-of `src/shell/formatters.rs` and `src/formatter.rs`, and
+of `src/shell/formatters.rs` and `src/ownership/formatter.rs`, and
 `the_formatter_commands_the_skill_names_are_read_as_it_says`.
 
 **A hold instead of the notice** (changed 28 November 2026, issue #689). In

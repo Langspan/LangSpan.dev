@@ -1,5 +1,5 @@
 // The side-by-side replay's model (issue #495), run by tests/live_view.rs. It
-// loads src/dashboard-replay.js as the page does, a plain script, and checks
+// loads src/dashboard/dashboard-replay.js as the page does, a plain script, and checks
 // what it makes from two run records shaped as benchmarks/coordination/
 // run-record.schema.json version 10 defines them. Pure: no DOM, clock or
 // network.
@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-vm.runInThisContext(readFileSync(new URL("../src/dashboard-replay.js", import.meta.url), "utf8"));
+vm.runInThisContext(readFileSync(new URL("../src/dashboard/dashboard-replay.js", import.meta.url), "utf8"));
 const Replay = globalThis.LangSpanReplay;
 
 const record = (arm, extra = {}) => ({

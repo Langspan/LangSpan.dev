@@ -82,7 +82,7 @@ fn events(state: &Path, after: u64) -> Vec<RecordedEvent> {
         "events",
         langspan_core::Command::Events { after, limit: 1000 },
     );
-    match langspan::client::call(state, &page).unwrap().outcome {
+    match langspan::ipc::client::call(state, &page).unwrap().outcome {
         langspan_core::Outcome::Events { events } => events,
         other => panic!("{other:?}"),
     }

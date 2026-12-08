@@ -20,6 +20,19 @@ use tokio::{
 
 const CONFIRM_WITHIN: Duration = Duration::from_secs(1);
 const PUSH_EVERY: Duration = Duration::from_secs(30);
+
+#[cfg(debug_assertions)]
+fn confirm_within() -> Duration {
+    std::env::var("LANGSPAN_TEST_PUSH_CONFIRM_MS")
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (1000..=30_000).contains(ms))
+        .map_or(CONFIRM_WITHIN, Duration::from_millis)
+}
+#[cfg(not(debug_assertions))]
+fn confirm_within() -> Duration {
+    CONFIRM_WITHIN
+}
 const CONTROLS: usize = 64;
 const GONE: usize = 64;
 
@@ -177,7 +190,7 @@ async fn deliver(queue: mpsc::Sender<Push>, pending: Box<Pending>) {
     let result = match queue.try_send(push) {
         Err(mpsc::error::TrySendError::Closed(_)) => Err(PushReason::NoListener),
         Err(mpsc::error::TrySendError::Full(_)) => Err(PushReason::Timeout),
-        Ok(()) => match timeout(CONFIRM_WITHIN, confirmed).await {
+        Ok(()) => match timeout(confirm_within(), confirmed).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(_)) => Err(PushReason::NoListener),
             Err(_) => Err(PushReason::Timeout),
@@ -259,7 +272,7 @@ pub(in crate::daemon) async fn listen(
             return;
         }
         let confirmed = matches!(
-            timeout(CONFIRM_WITHIN, read_line(&mut reader)).await,
+            timeout(confirm_within(), read_line(&mut reader)).await,
             Ok(Ok(Some(line)))
                 if serde_json::from_slice::<serde_json::Value>(&line).is_ok_and(|frame| {
                     frame.get("type").and_then(|v| v.as_str()) == Some("pushed")

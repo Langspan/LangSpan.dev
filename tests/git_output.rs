@@ -1,4 +1,6 @@
 #![cfg(unix)]
+mod support;
+
 #[path = "support/fixture_name.rs"]
 mod fixture_name;
 use std::{
@@ -11,8 +13,7 @@ use std::{
 
 #[test]
 fn successful_git_with_warnings_does_not_become_a_complete_observation() {
-    let root = std::env::temp_dir().join(format!("langspan-git-warning-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root = support::scratch_dir("ls-git-warn");
     let status = Command::new("git")
         .args(["init", "--quiet", "--initial-branch=main"])
         .arg(&root)
@@ -69,10 +70,7 @@ fn setup_git(root: &Path, args: &[&str]) {
 
 #[test]
 fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
-    let fixture = PromisorFixture(
-        std::env::temp_dir().join(format!("langspan-promisor-fixture-{}", std::process::id())),
-    );
-    fs::create_dir(&fixture.0).unwrap();
+    let fixture = PromisorFixture(support::scratch_dir("ls-promisor"));
     let root = fixture.0.join("repo");
     let bin = fixture.0.join("bin");
     let marker = fixture.0.join("remote-helper-called");

@@ -43,23 +43,55 @@ impl Index {
         )
     }
 
-    /// In-flight files of `workspace_id` mentioning `name`, in path order, at
-    /// most `limit` (issue #213). Name match, not resolved.
+    pub(crate) fn has_inflight_callers(
+        &self,
+        of: &crate::registration::Registration,
+        names: &[String],
+    ) -> Result<bool, Failure> {
+        self.query_one(
+            "SELECT EXISTS(SELECT 1 FROM inflight_files f WHERE f.workspace_id = ?1
+             AND EXISTS(SELECT 1 FROM refs r WHERE r.workspace_id = f.workspace_id
+             AND r.path = f.path AND r.name IN (SELECT value FROM json_each(?2))))",
+            params![of.workspace_id, serde_json::to_string(names)?],
+            |row| row.get(0),
+        )
+    }
+
     pub(crate) fn inflight_mentioning(
         &self,
-        workspace_id: &str,
+        of: &crate::registration::Registration,
         name: &str,
-        limit: usize,
+        dirty: &BTreeSet<String>,
+        deadline: Instant,
     ) -> Result<Vec<String>, Failure> {
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        self.query_all(
-            "SELECT DISTINCT refs.path FROM refs JOIN inflight_files
-                ON inflight_files.workspace_id = refs.workspace_id
-                AND inflight_files.path = refs.path
-             WHERE refs.workspace_id = ?1 AND refs.name = ?2 ORDER BY refs.path LIMIT ?3",
-            params![workspace_id, name, limit],
-            |r| r.get(0),
-        )
+        let mut stmt = self.connection.prepare_cached(
+            "SELECT DISTINCT refs.path, files.digest FROM refs JOIN files USING(workspace_id, path)
+             WHERE refs.workspace_id = ?1 AND refs.name = ?2
+             AND refs.path IN (SELECT value FROM json_each(?3)) ORDER BY refs.path",
+        )?;
+        let mut rows = stmt.query(params![
+            of.workspace_id,
+            name,
+            serde_json::to_string(dirty)?
+        ])?;
+        let mut paths = Vec::new();
+        while paths.len() < langspan_core::NOTICE_DEPENDENTS
+            && Instant::now() < deadline
+            && let Some(row) = rows.next()?
+        {
+            let path: String = row.get(0)?;
+            let digest: String = row.get(1)?;
+            if let Some((current, bytes)) =
+                crate::git::observer::regular_content(&of.root, &path, MAX_SOURCE_BYTES, deadline)
+                && (current == digest
+                    || Language::for_path(&path)
+                        .and_then(|lang| langspan_graph::extract(lang, &bytes).ok())
+                        .is_some_and(|graph| graph.references.iter().any(|r| r.name == name)))
+            {
+                paths.push(path);
+            }
+        }
+        Ok(paths)
     }
 
     /// Files mentioning `name` or importing `name` or `module_name(path)`,
@@ -1201,7 +1233,7 @@ pub fn last_checks(
         .take_while(|_| Instant::now() < deadline)
         .filter_map(|(path, digest)| {
             let bytes = read_exact_version(root, path, digest, MAX_SOURCE_BYTES)?;
-            let id = |len| crate::observer::blob_id(&bytes, len);
+            let id = |len| crate::git::observer::blob_id(&bytes, len);
             Some((path.as_str(), [id(40), id(64)]))
         })
         .collect();

@@ -1,0 +1,77 @@
+test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_installed (test_checkpoint.CheckpointTests.test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_installed) ... ok
+test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_native (test_checkpoint.CheckpointTests.test_host_can_commit_and_only_installed_arm_reaches_its_coordinator_native) ... ok
+test_rehearse_two_pairs_with_one_repair_per_slot (test_checkpoint.CheckpointTests.test_rehearse_two_pairs_with_one_repair_per_slot) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 6.559s
+
+OK
+{
+  "rehearsal": "recorded usage, no agents",
+  "resets": [
+    {
+      "participant_files": true,
+      "processes": true,
+      "host_history": true,
+      "service_state": true
+    },
+    {
+      "participant_files": true,
+      "processes": true,
+      "host_history": true,
+      "service_state": true
+    },
+    {
+      "participant_files": true,
+      "processes": true,
+      "host_history": true,
+      "service_state": true
+    },
+    {
+      "participant_files": true,
+      "processes": true,
+      "host_history": true,
+      "service_state": true
+    }
+  ],
+  "slots": [
+    {
+      "slot": 1,
+      "arm": "A",
+      "first": 622020,
+      "repair": 155505,
+      "evaluation": 0,
+      "tokens": 777525
+    },
+    {
+      "slot": 2,
+      "arm": "B",
+      "first": 622020,
+      "repair": 155505,
+      "evaluation": 0,
+      "tokens": 777525
+    },
+    {
+      "slot": 3,
+      "arm": "B",
+      "first": 622020,
+      "repair": 155505,
+      "evaluation": 0,
+      "tokens": 777525
+    },
+    {
+      "slot": 4,
+      "arm": "A",
+      "first": 622020,
+      "repair": 155505,
+      "evaluation": 0,
+      "tokens": 777525
+    }
+  ],
+  "checkpoint": "continue",
+  "spent": 3110100,
+  "remaining": 16889900,
+  "pair_estimate": 1555050,
+  "projected": 15550500,
+  "reasons": []
+}

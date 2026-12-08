@@ -26,7 +26,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("recall");
+        let base = support::scratch_dir("ls-recall");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
         support::private_dir(&state);
@@ -116,7 +116,9 @@ impl Drop for World {
 
 fn call(state: &Path, id: &str, command: Command) -> Outcome {
     let request = Request::new(id, command);
-    langspan::client::call(state, &request).unwrap().outcome
+    langspan::ipc::client::call(state, &request)
+        .unwrap()
+        .outcome
 }
 
 fn ids(recall: &Value) -> Vec<&str> {

@@ -1,0 +1,1 @@
+end a swarm for review, look it up by ID, and show ended runs and pending notice counts in the dashboard

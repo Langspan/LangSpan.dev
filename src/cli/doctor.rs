@@ -2,9 +2,9 @@
 
 use super::{ask, render::coverage_text};
 #[cfg(unix)]
-use crate::client;
-use crate::diagnostics::findings_json;
-use crate::{protocol::PROTOCOL_VERSION, user_install::detect::UserHome};
+use crate::ipc::client;
+use crate::person::diagnostics::findings_json;
+use crate::{install::user_install::detect::UserHome, protocol::PROTOCOL_VERSION};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
@@ -50,13 +50,15 @@ pub fn restore(
 fn status_failure(
     state_dir: &std::path::Path,
     home: &UserHome,
-    error: crate::client::ClientError,
+    error: crate::ipc::client::ClientError,
 ) -> String {
     let directory = state_dir.display();
     match error {
-        crate::client::ClientError::Refused(detail) if detail.contains("state owner") => format!(
-            "Coordinator at {directory} reports {detail}. Run `langspan doctor` again to check whether the queue has drained. A restart ends active leases."
-        ),
+        crate::ipc::client::ClientError::Refused(detail) if detail.contains("state owner") => {
+            format!(
+                "Coordinator at {directory} reports {detail}. Run `langspan doctor` again to check whether the queue has drained. A restart ends active leases."
+            )
+        }
         error if accepts_connections(state_dir) => format!(
             "Coordinator at {directory} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
             restart_hint(home, state_dir, None)
@@ -102,11 +104,11 @@ pub fn findings(
     // Each executable an installed hook or MCP entry for this state
     // directory names, with what names it, in the order found.
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
-    let coordinator_state = match crate::client::status_with(
+    let coordinator_state = match crate::ipc::client::status_with(
         |command| {
             let request = crate::protocol::Request::new("read", command);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
-            crate::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
+            crate::ipc::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
         },
         REQUIRED_STATUS_PARTS,
     ) {
@@ -142,7 +144,7 @@ pub fn findings(
                             Ok(other) => format!("unexpected answer {other:?}"),
                             Err(error) => error.to_string(),
                         },
-                        crate::binary_version::VERSION,
+                        crate::install::binary_version::VERSION,
                         restart_hint(home, state_dir, None)
                     ),
                 ),
@@ -310,8 +312,8 @@ pub fn findings(
                     config
                         .as_ref()
                         .and_then(|config| config.get("mcpServers"))
-                        .and_then(|servers| servers.get(crate::user_install::SERVER_NAME))
-                        .map(crate::user_install::parse_claude_entry)
+                        .and_then(|servers| servers.get(crate::install::user_install::SERVER_NAME))
+                        .map(crate::install::user_install::parse_claude_entry)
                 }) {
                     Err(error) => note(false, format!("{}: {error}", mcp.display())),
                     Ok(None) => note(
@@ -349,7 +351,7 @@ pub fn findings(
                 }
                 let (ok, text) = skill_finding(
                     vendor,
-                    &crate::skill::project_path(vendor, root),
+                    &crate::cli::skill::project_path(vendor, root),
                     &format!(
                         "langspan hooks install {name} --workspace ID --root {} --skill --apply",
                         root.display()
@@ -763,7 +765,7 @@ fn accepts_connections(_: &std::path::Path) -> bool {
 /// service when `setup` installed one, otherwise by stopping process `pid`
 /// (when known) and starting it again. Never run by `doctor` itself.
 fn restart_hint(home: &UserHome, state_dir: &std::path::Path, pid: Option<u32>) -> String {
-    use crate::service::{self, Manager};
+    use crate::install::service::{self, Manager};
     let then = "do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts";
     if service::installed_for(home, state_dir) {
         match Manager::current() {
@@ -800,7 +802,7 @@ fn version_findings(
     running: Option<(&str, &str)>,
     binaries: &[(String, PathBuf)],
 ) -> Vec<(bool, String)> {
-    use crate::binary_version;
+    use crate::install::binary_version;
     use std::cmp::Ordering;
     let mut grouped: Vec<(Vec<&str>, &std::path::Path)> = Vec::new();
     for (label, path) in binaries {
@@ -875,7 +877,7 @@ fn version_findings(
 /// cannot read (Gemini CLI accepts comments in its settings) holds nothing
 /// LangSpan wrote, so it says nothing.
 fn gemini_leftovers(home: &UserHome, root: Option<&std::path::Path>) -> Vec<String> {
-    use crate::{install, install::Vendor, user_install};
+    use crate::{install, install::Vendor, install::user_install};
     let vendor = Vendor::Gemini;
     let name = vendor.name();
     let mut found = Vec::new();
@@ -913,13 +915,13 @@ fn gemini_leftovers(home: &UserHome, root: Option<&std::path::Path>) -> Vec<Stri
             parts.push("the MCP server `langspan`".to_owned());
         }
     }
-    let skill = crate::skill::path(vendor, &files.config_dir);
+    let skill = crate::cli::skill::path(vendor, &files.config_dir);
     if install::read_text(&skill)
         .ok()
         .flatten()
         .is_some_and(|text| {
-            crate::skill::state(vendor, Some(&text))
-                .is_ok_and(|state| state != crate::skill::State::Absent)
+            crate::cli::skill::state(vendor, Some(&text))
+                .is_ok_and(|state| state != crate::cli::skill::State::Absent)
         })
     {
         parts.push(format!("the LangSpan skill section in {}", skill.display()));
@@ -963,19 +965,19 @@ fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool,
 
 fn user_skill_findings(
     vendor: crate::install::Vendor,
-    files: &crate::user_install::HostFiles,
+    files: &crate::install::user_install::HostFiles,
     findings: &mut Vec<(bool, String)>,
 ) {
     let name = vendor.name();
-    if crate::skill::USER_HOSTS.contains(&vendor) {
-        let path = crate::skill::path(vendor, &files.config_dir);
+    if crate::cli::skill::USER_HOSTS.contains(&vendor) {
+        let path = crate::cli::skill::path(vendor, &files.config_dir);
         findings.push(skill_finding(
             vendor,
             &path,
             &format!("langspan install --skill --hosts {name} --apply"),
         ));
         if vendor == crate::install::Vendor::Codex
-            && let Some(problem) = crate::skill::codex_unread(&files.config_dir)
+            && let Some(problem) = crate::cli::skill::codex_unread(&files.config_dir)
         {
             findings.push((false, format!("{name}: {problem}.")));
         }
@@ -988,7 +990,7 @@ fn user_level_findings(
     in_use: Option<&InUse>,
     binaries: &mut Vec<(String, PathBuf)>,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
-    use crate::{install, install::Vendor, user_install};
+    use crate::{install, install::Vendor, install::user_install};
     let mut findings = Vec::new();
     let check = |executable: &std::path::Path, dir: &std::path::Path| -> String {
         let mut problems = String::new();
@@ -1085,7 +1087,7 @@ fn user_level_findings(
                 format!(
                     "{name}: no user-level install under {}; repositories need a project install, or run `{}`.{}",
                     home.home.display(),
-                    crate::user_install::detect::install_command(vendor, home, state_dir),
+                    crate::install::user_install::detect::install_command(vendor, home, state_dir),
                     if uncovered.is_some() {
                         " Sessions of another host use this coordinator and no registered workspace has a project install for this one, so its edits are not coordinated."
                     } else {
@@ -1198,7 +1200,7 @@ fn skill_finding(
     path: &std::path::Path,
     install: &str,
 ) -> (bool, String) {
-    use crate::skill::{State, file_state};
+    use crate::cli::skill::{State, file_state};
     let name = vendor.name();
     match file_state(vendor, path) {
         Ok(State::Absent) => (

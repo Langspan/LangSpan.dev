@@ -20,13 +20,15 @@ the agent a turn and can make it stop and ask its person, while some holds end
 milliseconds later. A conflict refusal returned at once, even when the holder's
 admission was about to end.
 
-A one-day measurement on 25 November 2026 (one model, agents with the LangSpan
-skill) found 18 refused edits, nearly all `stale_base`; all were retried and
-admitted, with a median of about 12 seconds to the admitted retry, and no
-session stopped. It held no refusal for a conflicting hold. An external
-coordination tool reported 4 of 13 sessions stopping after hard refusals
-against 1 of 216 with queued edits, in different scenarios: directional only.
-Neither run's records are in `docs/evidence/`.
+On 25 November 2026, two coordinator stores on one Mac recorded 20 refusals
+across 14 headless Claude Code sessions developing LangSpan with its skill
+installed. All 18 refused edits had a successful retry on the same file.
+The median time to that retry lay between 11.2 and 16.4 seconds. Only six
+refusals had exact timestamps. None of the 20 refusals was followed by a
+stop within two minutes without another write. The sample included no
+active-hold conflicts, so it could not answer whether waiting for a holder
+helped. The operator retained the report locally. [Source and timing
+method](../plans/public-figures-audit.md#refused-edits).
 
 ## Decision
 

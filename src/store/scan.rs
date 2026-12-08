@@ -1,7 +1,7 @@
 //! Persisting a complete Git scan and the facts derived from it.
 
 use super::{EventTooLargeError, IDENTITY_CHANGED, Store, StoreResult, paging};
-use crate::observer::{
+use crate::git::observer::{
     FileKind, FileVersion, Limits, Snapshot, diff, holds_commit, repository_id, same_root,
 };
 use langspan_core::{
@@ -417,7 +417,7 @@ pub(crate) fn bound_scan_coverage(workspace_id: &str, mut coverage: ScanCoverage
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion};
+    use crate::git::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion};
     use langspan_core::{ErrorCode, FileKind as CoreFileKind};
 
     fn test_store(name: &str) -> (std::path::PathBuf, Store) {

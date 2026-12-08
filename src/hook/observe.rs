@@ -14,7 +14,7 @@ impl Session<'_> {
         }
         // The admission asked for after a wait, when the pre-tool run waited.
         let lease_id =
-            crate::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
+            super::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
         let observed = self.call(
             post_request_id(self.source, ids, result),
             Command::ObserveTool {

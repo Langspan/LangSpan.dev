@@ -2,11 +2,13 @@
 //! Liveness from recent hook runs (roadmap J12). Child processes run the hook
 //! against a real daemon with constructed events and a captured resume.
 
+mod support;
+
 #[path = "../crates/langspan-core/tests/support/records.rs"]
 mod records;
 
 use langspan::{
-    client,
+    ipc::client,
     protocol::{Request, Response},
 };
 use langspan_core::{
@@ -18,7 +20,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -41,15 +42,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-seen-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_dir("ls-seen");
         let root = base.join("work");
         fs::create_dir(&root).unwrap();
         fs::write(root.join("a.txt"), "hello\n").unwrap();
@@ -68,7 +61,7 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

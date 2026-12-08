@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "remote/ref_lock.rs"]
+mod ref_lock;
 #[path = "support/secret_shape.rs"]
 mod secret_shape;
 mod support;
@@ -43,7 +45,7 @@ impl Developer {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(&self.state)
+                .arg(support::socket_fits(&self.state))
                 .stdout(Stdio::null())
                 .stderr(
                     fs::OpenOptions::new()
@@ -239,8 +241,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("remote");
-        fs::create_dir(&base).unwrap();
+        let base = support::scratch_dir("ls-remote");
         let hub = base.join("hub.git");
         git(
             &base,

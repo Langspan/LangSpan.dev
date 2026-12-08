@@ -56,7 +56,6 @@ measurement.
 
 - `scripts/ci-test-times.tsv` and the job summaries of `.github/workflows/check.yml`
   for shard and step times.
-- `gh run list` and `gh run view RUN --log` for timings and retries.
 - `python3 -I -B scripts/test-integrity.py counts LOG --summaries N` for each
   shard's counts.
 - `langspan land` and its records for queue wait and push turns.

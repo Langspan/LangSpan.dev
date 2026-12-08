@@ -5,7 +5,7 @@
 #[allow(dead_code)] // Only `output_once_not_busy` and `in_home` are used here.
 mod support;
 
-use langspan::{client, hook::user_workspace_id, protocol::Request};
+use langspan::{hook::user_workspace_id, ipc::client, protocol::Request};
 use langspan_core::{Command, Outcome};
 use serde_json::{Value, json};
 use std::{
@@ -14,11 +14,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SESSION: &str = "00000000-0000-4000-8000-0000000000c1";
 
 const CLAUDE_SETTINGS: &str = r#"{
@@ -80,13 +78,7 @@ struct Home {
 
 impl Home {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-user-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
-        let base = fs::canonicalize(base).unwrap();
+        let base = support::scratch_dir("ls-user");
         fs::create_dir(base.join("home")).unwrap();
         Self { base, daemon: None }
     }
@@ -145,7 +137,7 @@ impl Home {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -810,7 +802,7 @@ impl Home {
 
 #[test]
 fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly() {
-    use langspan::{install::Vendor, skill};
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     home.claude_and_codex();
     home.write(".codex/AGENTS.md", OWNER_AGENTS);
@@ -1005,7 +997,7 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
 
 #[test]
 fn an_uninstall_dry_run_shows_each_section_file_with_its_own_remaining_text() {
-    use langspan::{install::Vendor, skill};
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     home.claude_and_codex();
     home.write(".gemini/settings.json", "{}\n");
@@ -1119,7 +1111,7 @@ fn guidance_files_that_are_symlinks_do_not_stop_uninstall_and_are_left_alone() {
 
 #[test]
 fn doctor_warns_when_codex_would_not_read_the_whole_section() {
-    use langspan::{install::Vendor, skill};
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     home.claude_and_codex();
     // The owner's own text before the section nearly fills Codex's budget.
@@ -1152,7 +1144,7 @@ fn doctor_warns_when_codex_would_not_read_the_whole_section() {
 
 #[test]
 fn cursor_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
-    use langspan::{install::Vendor, skill};
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     let root = home.repo("project");
     let hooks = |args: &[&str]| {
@@ -1678,7 +1670,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     daemon.env("LANGSPAN_AUTOSTART", "off");
     support::in_home(&mut daemon, &home.home())
         .args(["daemon", "--state-dir"])
-        .arg(home.state_dir())
+        .arg(support::socket_fits(home.state_dir()))
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     home.daemon = Some(daemon.spawn().unwrap());
@@ -1811,7 +1803,7 @@ impl Home {
         daemon.env("LANGSPAN_AUTOSTART", "off");
         support::in_home(&mut daemon, &self.home())
             .args(["daemon", "--state-dir"])
-            .arg(self.state_dir())
+            .arg(support::socket_fits(self.state_dir()))
             .stdout(Stdio::null())
             .stderr(log);
         self.daemon = Some(daemon.spawn().unwrap());

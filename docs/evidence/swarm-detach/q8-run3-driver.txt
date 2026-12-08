@@ -1,0 +1,11 @@
+{"level":"info","event":"daemon_ready","generation":1}
+{"level":"warn","event":"host_check_failed","detail":"codex: LangSpan's block in config.toml was edited and is no longer recognized; nothing was changed. Remove the block by hand, then run this again"}
+{"level":"info","event":"daemon_stopping","reason":"signal","detail":"received SIGTERM"}
+Traceback (most recent call last):
+  File "~/claude-remote/lsd/feat-1151/tests/live/claude_swarm_lifecycle.py", line 224, in <module>
+    exercise(Path(sys.argv[1]).resolve(), evidence, Path(directory).resolve())
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/claude-remote/lsd/feat-1151/tests/live/claude_swarm_lifecycle.py", line 188, in exercise
+    assert after == {sentinel.pid} and sentinel.poll() is None
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

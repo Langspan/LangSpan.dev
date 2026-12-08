@@ -243,7 +243,7 @@ fn check(
 }
 
 fn accept_key(key: &str) -> String {
-    base64(&crate::sha1::digest(&[
+    base64(&crate::git::sha1::digest(&[
         key.as_bytes(),
         ACCEPT_GUID.as_bytes(),
     ]))

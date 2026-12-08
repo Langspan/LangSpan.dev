@@ -40,8 +40,7 @@ fn stderr(output: &Output) -> String {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("githook");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-githook");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("db.txt"), "alpha\n").unwrap();
@@ -61,7 +60,7 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state())
+                .arg(support::socket_fits(self.state()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

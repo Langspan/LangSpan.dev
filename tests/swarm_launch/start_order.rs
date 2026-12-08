@@ -55,6 +55,7 @@ exec "{real_tmux}" "$@"
         f.base.join("bin/claude"),
         format!(
             r#"#!/bin/sh
+[ "$1" = --version ] && {{ echo '2.1.337 (Claude Code)'; exit; }}
 {await_pane}
 sed 's/@SESSION@/{host_id}/' "{base}/session-start.json" | LANGSPAN_TEST_HOST_PID= sh -c "$(cat "{base}/session-start.cmd")" > "{base}/reply" 2> "{base}/hook-stderr"
 "{real_tmux}" wait-for -S hook-finished

@@ -57,14 +57,12 @@ struct World {
 }
 
 impl World {
-    fn new(name: &str, mode: &'static str) -> Self {
-        let base = PathBuf::from(format!("/tmp/lsdp-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+    fn new(_name: &str, mode: &'static str) -> Self {
+        let base = support::scratch_dir("lsdp");
         for dir in ["root", "bin", "record", "agents"] {
             fs::create_dir_all(base.join(dir)).unwrap();
         }
         support::private_dir(&base.join("state"));
-        let base = fs::canonicalize(base).unwrap();
         let (root, remote) = (base.join("root"), base.join("remote.git"));
         support::git(
             &base,
@@ -400,14 +398,12 @@ fn codex_dispatch_on_linked_shared_checkout_preserves_queue_parked_limits_and_co
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-    let base = PathBuf::from(format!("/tmp/lsdp-codex-wt-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&base);
+    let base = support::scratch_dir("lsdp-wt");
+    let _cleanup = Cleanup(base.clone());
     for dir in ["primary", "bin", "record", "agents", "fakehome/.codex"] {
         fs::create_dir_all(base.join(dir)).unwrap();
     }
     support::private_dir(&base.join("state"));
-    let base = fs::canonicalize(base).unwrap();
-    let _cleanup = Cleanup(base.clone());
     let primary = base.join("primary");
     let linked = base.join("linked");
     let linked_alias = base.join("linked-alias");
@@ -1018,6 +1014,28 @@ echo done
     );
     assert_eq!(world.records()[0]["host"], "cursor");
     assert_eq!(world.records()[0]["model"], "test-cursor-model");
+}
+
+#[test]
+fn a_feature_heavy_queue_starts_the_committed_work_mix() {
+    let world = World::new("reserved", "hold");
+    let root = world.root();
+    let policy = json!({"version": 1, "mix": {"feature": 20, "bug": 40, "enabler": 40}});
+    fs::write(root.join(".langspan/work-mix.json"), policy.to_string()).unwrap();
+    support::git(&root, &["commit", "-qam", "Set the work mix"]);
+    support::git(&root, &["push", "-q", "origin", "trunk"]);
+    world.grant(true);
+    world.issues(&[
+        (1, &[]),
+        (2, &[]),
+        (3, &[]),
+        (4, &[]),
+        (5, &["bug"]),
+        (6, &["bug"]),
+        (7, &["type: enabler"]),
+    ]);
+    let pass = world.pass(&world.queue("1\n2\n3\n4\n5\n6\n7"), &["--max", "4"]);
+    assert_eq!(started(&pass), [1, 5, 6, 7]);
 }
 
 #[test]

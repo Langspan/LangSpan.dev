@@ -18,8 +18,7 @@ struct ReviewFixture {
 
 impl ReviewFixture {
     fn new(name: &str) -> Self {
-        let base = support::scratch_path(name);
-        support::private_dir(&base);
+        let base = support::scratch_dir(&format!("ls-{name}"));
         let repo = base.join("repo");
         let state = base.join("state");
         let home = base.join("home");
@@ -526,7 +525,7 @@ fn concurrent_review_handoffs_and_resolutions_lose_no_concerns_or_dispositions()
     use std::collections::BTreeSet;
     use std::process::Stdio;
 
-    let fx = ReviewFixture::new("review-concurrent-writers");
+    let fx = ReviewFixture::new("rev-writers");
     fx.commit_file("src/lib.rs", "pub fn a() -> i32 { 1 }\n", "base commit");
     let root = fx.repo.to_str().unwrap().to_string();
 

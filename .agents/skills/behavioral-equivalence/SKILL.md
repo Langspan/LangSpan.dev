@@ -59,10 +59,6 @@ Changing a shared response or an admission lifecycle? Map what each consumer can
 - `tests/outcome_vectors.rs`, `tests/command_vectors.rs` and
   `tests/event_vectors.rs` pin wire bytes; `tests/protocol.rs` checks each
   protocol version's shape; `tests/cli_golden.rs` pins help and usage text.
-  `tests/cli_transcript.rs` checks what output must contain, not its bytes.
-- `git worktree add --detach DIR REV` for the pinned reference.
-- `proptest`, already a dependency, for generated inputs; `cargo +nightly
-  fuzz run TARGET` for the fuzz targets in `fuzz/`.
 - `cargo mutants`, if installed, for mutations; otherwise break the code by
   hand in a scratch copy.
 - `python3 -I -B scripts/test-integrity.py diff`.

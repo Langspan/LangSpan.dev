@@ -1,3 +1,6 @@
+#[cfg(unix)]
+mod support;
+
 use langspan::install::{self, Registration};
 use serde_json::{Value, json};
 
@@ -247,21 +250,13 @@ mod filesystem {
         fs,
         os::unix::fs::{PermissionsExt, symlink},
         path::PathBuf,
-        sync::atomic::{AtomicU64, Ordering},
     };
-
-    static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
     struct Scratch(PathBuf);
 
     impl Scratch {
         fn new() -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "langspan-installer-regression-{}-{}",
-                std::process::id(),
-                NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir(&path).unwrap();
+            let path = crate::support::scratch_dir("langspan-installer-regression");
             Self(path)
         }
     }

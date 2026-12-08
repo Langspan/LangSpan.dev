@@ -1,0 +1,12 @@
+{
+  "candidate": "11b90284f5c04d35a8a1e4bd522c0439857e7f8c",
+  "binary_sha256": "274801d353c2839b85ab1939bb109ab54375e3a8f7a2eac05525f276f0663a4f",
+  "host_version": "codex-cli 0.174.0",
+  "model": "gpt-6.2-sol",
+  "effort": "medium",
+  "service_tier": "default",
+  "skill_hashes": {
+    "A": {},
+    "B": {".codex/AGENTS.md": "0c88df96fc1f00bbc4827f775e5a3df84226905ae75823b700ece3f3636d4664"}
+  }
+}

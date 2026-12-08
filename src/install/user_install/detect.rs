@@ -1,0 +1,383 @@
+//! Which agent hosts are on this machine and whether a LangSpan install
+//! covers each (roadmap A7). Detection only: it reads a host's
+//! configuration and executable metadata and LangSpan's own entries in the host's
+//! hook and MCP files, bounded as `install` reads them, and never writes.
+//! `langspan hosts`, `doctor` and the daemon's hourly check all use it.
+
+use crate::{install, install::Vendor, install::user_install};
+use serde::Serialize;
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
+/// The home a user-level install targets. An explicit `--home` ignores the
+/// environment entirely (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME,
+/// GEMINI_CLI_HOME, LANGSPAN_STATE_DIR, XDG_STATE_HOME), so a run against a
+/// test or a spare home can never reach the real one.
+#[derive(Debug, Clone)]
+pub struct UserHome {
+    pub(crate) home: PathBuf,
+    explicit: bool,
+}
+
+impl UserHome {
+    pub fn new(option: Option<PathBuf>) -> Result<Self, crate::Error> {
+        let explicit = option.is_some();
+        let home = option
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .ok_or("choose --home; HOME is not set")?;
+        Ok(Self {
+            home: std::path::absolute(home)?,
+            explicit,
+        })
+    }
+
+    /// Whether it was named with `--home`.
+    pub(crate) fn explicit(&self) -> bool {
+        self.explicit
+    }
+
+    /// A path from the environment variable `name`, unless the home was
+    /// named with `--home` or the variable is empty.
+    pub(crate) fn env_path(&self, name: &str) -> Option<PathBuf> {
+        (!self.explicit)
+            .then(|| std::env::var_os(name))
+            .flatten()
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    }
+
+    /// Where `vendor` keeps its user files in this home.
+    pub fn files(&self, vendor: Vendor) -> user_install::HostFiles {
+        let variable = match vendor {
+            Vendor::ClaudeCode => Some("CLAUDE_CONFIG_DIR"),
+            Vendor::Codex => Some("CODEX_HOME"),
+            Vendor::Cursor | Vendor::Antigravity => None,
+            Vendor::Gemini => Some("GEMINI_CLI_HOME"),
+            Vendor::Hermes => Some("HERMES_HOME"),
+        };
+        user_install::host_files(
+            vendor,
+            &self.home,
+            variable.and_then(|variable| self.env_path(variable)),
+        )
+    }
+
+    /// The state directory `install` uses with `option` (`--state-dir`).
+    pub fn state_dir(&self, option: Option<String>) -> PathBuf {
+        option
+            .map(PathBuf::from)
+            .or_else(|| self.env_path("LANGSPAN_STATE_DIR"))
+            .or_else(|| self.env_path("XDG_STATE_HOME").map(|p| p.join("langspan")))
+            .unwrap_or_else(|| self.home.join(".local/state/langspan"))
+    }
+}
+
+/// What user-level LangSpan install the host has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum UserInstall {
+    None,
+    /// Hooks for every event and the MCP server, for this state directory,
+    /// with an executable that exists.
+    Current,
+    /// Partly installed, from an earlier version, or its executable is gone.
+    Outdated,
+    /// Installed for another state directory: another coordinator's.
+    OtherStateDir,
+    /// Its files could not be read.
+    Unknown,
+}
+
+/// One host, as `langspan hosts --json` gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct HostReport {
+    pub(crate) name: &'static str,
+    pub(crate) config_dir: PathBuf,
+    /// `null` when the host's presence could not be established.
+    pub(crate) present: Option<bool>,
+    pub(crate) user_install: UserInstall,
+    /// The command that installs it, where one is proposed.
+    pub(crate) next_step: Option<String>,
+    /// Why `present` or `user_install` is unknown.
+    pub(crate) error: Option<String>,
+}
+
+impl HostReport {
+    /// Present with no user-level install at all.
+    pub(crate) fn not_installed(&self) -> bool {
+        self.present == Some(true) && self.user_install == UserInstall::None
+    }
+}
+
+/// Gemini CLI support was removed. Hermes uses a separately selected profile.
+fn proposed(vendor: Vendor) -> bool {
+    Vendor::ALL.contains(&vendor)
+}
+
+/// Looks for host-owned directories or an executable without running the host.
+/// A missing marker is normal. If none is found, preserve the first error so
+/// an unreadable directory does not become a claim that the host is absent.
+pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, crate::Error> {
+    let mut error = None;
+    let mut matches = |path: &Path, executable: bool| match std::fs::metadata(path) {
+        Ok(metadata) if executable => crate::local::is_executable(&metadata),
+        Ok(metadata) => metadata.is_dir(),
+        Err(e) => {
+            if e.kind() != io::ErrorKind::NotFound && error.is_none() {
+                error = Some(format!("{}: {e}", path.display()));
+            }
+            false
+        }
+    };
+    if vendor == Vendor::Antigravity {
+        // Google names one data directory for each of the App, CLI and IDE.
+        // The parent .gemini and shared config directory also serve other tools.
+        let gemini = home.home.join(".gemini");
+        for dir in ["antigravity", "antigravity-cli", "antigravity-ide"] {
+            if matches(&gemini.join(dir), false) {
+                return Ok(true);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if matches(&home.home.join("Applications/Antigravity.app"), false)
+            || (!home.explicit() && matches(Path::new("/Applications/Antigravity.app"), false))
+        {
+            return Ok(true);
+        }
+    } else if matches(&home.files(vendor).config_dir, false) {
+        return Ok(true);
+    }
+    let binary = match vendor {
+        Vendor::ClaudeCode => Some("claude"),
+        Vendor::Codex => Some("codex"),
+        Vendor::Cursor => Some("cursor-agent"),
+        Vendor::Antigravity => Some("agy"),
+        _ => None,
+    };
+    if let Some(binary) = binary {
+        let name = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
+        if matches(&home.home.join(".local/bin").join(&name), true) {
+            return Ok(true);
+        }
+        if let Some(path) = home.env_path("PATH") {
+            for dir in std::env::split_paths(&path).filter(|dir| dir.is_absolute()) {
+                if matches(&dir.join(&name), true) {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    error.map_or(Ok(false), |reason| Err(reason.into()))
+}
+
+/// The user-level install of a present host, read from LangSpan's own
+/// entries in its hook and MCP files.
+fn user_install_of(
+    vendor: Vendor,
+    files: &user_install::HostFiles,
+    state_dir: &Path,
+) -> Result<UserInstall, crate::Error> {
+    let (hooks, missing) = match install::read(&files.hooks)? {
+        None => (Vec::new(), Vec::new()),
+        Some(settings) => {
+            let ours = |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
+            (
+                install::managed_hooks(&settings, ours)
+                    .iter()
+                    .filter_map(|hook| install::parse_user_hook(vendor, hook))
+                    .collect(),
+                install::missing_events(vendor, &settings, ours),
+            )
+        }
+    };
+    let server = match vendor {
+        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Gemini | Vendor::Antigravity => {
+            install::read_mcp(vendor, &files.mcp)?.and_then(|config| {
+                config
+                    .get("mcpServers")?
+                    .get(user_install::SERVER_NAME)
+                    .and_then(user_install::parse_claude_entry)
+            })
+        }
+        Vendor::Codex => install::read_text(&files.mcp)?
+            .as_deref()
+            .map(user_install::parse_codex)
+            .transpose()?
+            .flatten(),
+        // No MCP entry is written to its profile (ADR 0053).
+        Vendor::Hermes => None,
+    };
+    let same = install::same_directory;
+    if hooks.iter().any(|hook| !same(&hook.state_dir, state_dir))
+        || server
+            .as_ref()
+            .is_some_and(|server| !same(&server.state_dir, state_dir))
+    {
+        return Ok(UserInstall::OtherStateDir);
+    }
+    let Some(first) = hooks.first() else {
+        return Ok(if server.is_some() {
+            UserInstall::Outdated
+        } else {
+            UserInstall::None
+        });
+    };
+    let server_current = server
+        .as_ref()
+        .is_some_and(|server| server.executable.is_file());
+    Ok(
+        if missing.is_empty() && first.executable.is_file() && server_current {
+            UserInstall::Current
+        } else {
+            UserInstall::Outdated
+        },
+    )
+}
+
+/// The install command for `vendor` in `home` for `state_dir`, naming
+/// `--home` and `--state-dir` only where `install` would not choose them.
+pub(crate) fn install_command(vendor: Vendor, home: &UserHome, state_dir: &Path) -> String {
+    let mut command = format!("langspan install --hosts {} --apply", vendor.name());
+    if home.explicit {
+        command.push_str(" --home ");
+        command.push_str(&install::quote(&home.home.to_string_lossy()));
+    }
+    if !install::same_directory(state_dir, &home.state_dir(None)) {
+        command.push_str(" --state-dir ");
+        command.push_str(&install::quote(&state_dir.to_string_lossy()));
+    }
+    command
+}
+
+/// One host's report.
+pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> HostReport {
+    let files = home.files(vendor);
+    let native = native_present(vendor, home);
+    let (present, user_install, error) = match native {
+        Ok(false) if vendor != Vendor::Antigravity => (Some(false), UserInstall::None, None),
+        _ => match user_install_of(vendor, &files, state_dir) {
+            // An existing LangSpan install in Antigravity's shared configuration
+            // identifies the host even before it creates its own data directory.
+            Ok(state) if state != UserInstall::None => (Some(true), state, None),
+            Ok(state) => match native {
+                Ok(found) => (Some(found), state, None),
+                Err(e) => (None, UserInstall::Unknown, Some(e.to_string())),
+            },
+            Err(e) => (
+                native.ok().filter(|found| *found),
+                UserInstall::Unknown,
+                Some(e.to_string()),
+            ),
+        },
+    };
+    let next_step = (present == Some(true)
+        && matches!(user_install, UserInstall::None | UserInstall::Outdated)
+        && proposed(vendor))
+    .then(|| install_command(vendor, home, state_dir));
+    HostReport {
+        name: vendor.name(),
+        config_dir: files.config_dir,
+        present,
+        user_install,
+        next_step,
+        error,
+    }
+}
+
+/// Every known host's report.
+pub(crate) fn report(home: &UserHome, state_dir: &Path) -> Vec<HostReport> {
+    Vendor::ALL
+        .into_iter()
+        .map(|vendor| inspect(vendor, home, state_dir))
+        .collect()
+}
+
+/// The hosts to tell the owner about: proposed, present with no user-level
+/// install, and with no project install in any of `roots` (the registered
+/// workspaces) for this state directory.
+pub(crate) fn not_installed(
+    reports: &[HostReport],
+    roots: &[PathBuf],
+    state_dir: &Path,
+) -> Vec<Vendor> {
+    reports
+        .iter()
+        .filter(|report| report.not_installed())
+        .filter_map(|report| Vendor::from_name(report.name))
+        .filter(|&vendor| lacks_project_install(vendor, roots, state_dir))
+        .collect()
+}
+
+pub(crate) fn lacks_project_install(vendor: Vendor, roots: &[PathBuf], state: &Path) -> bool {
+    proposed(vendor)
+        && !roots
+            .iter()
+            .any(|root| install::install_at(vendor, state, root).is_some())
+}
+
+/// One daemon check: the hosts to hold as not installed, and why any host
+/// could not be inspected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Observation {
+    pub(crate) not_installed: Vec<String>,
+    pub(crate) errors: Vec<String>,
+}
+
+/// What the daemon's check reports, given the hosts already `held` as not
+/// installed. A held host whose inspection is unknown stays held: neither
+/// an install nor a removal is established, so its notice is not cleared.
+pub(crate) fn observe(
+    reports: &[HostReport],
+    roots: &[PathBuf],
+    state_dir: &Path,
+    held: &[String],
+) -> Observation {
+    let mut not_installed: Vec<String> = not_installed(reports, roots, state_dir)
+        .into_iter()
+        .map(|vendor| vendor.name().to_owned())
+        .collect();
+    let mut errors = Vec::new();
+    for report in reports {
+        if report.present.is_some() && report.user_install != UserInstall::Unknown {
+            continue;
+        }
+        errors.push(format!(
+            "{}: {}",
+            report.name,
+            report.error.as_deref().unwrap_or("could not be inspected")
+        ));
+        if held.iter().any(|host| host == report.name)
+            && !not_installed.iter().any(|host| host == report.name)
+        {
+            not_installed.push(report.name.to_owned());
+        }
+    }
+    Observation {
+        not_installed,
+        errors,
+    }
+}
+
+/// The command that previews an install of `host` for the coordinator at
+/// `state_dir`. The state directory is always named: the shell it is run
+/// in may choose another by default, and hooks installed for another
+/// coordinator do not coordinate with this one. `host` is a name the core
+/// accepted: lower-case letters and hyphens, so it needs no quoting.
+pub(crate) fn preview_command(host: &str, state_dir: &Path) -> String {
+    let state_dir = std::path::absolute(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
+    format!(
+        "langspan install --hosts {host} --state-dir {}",
+        install::quote(&state_dir.to_string_lossy())
+    )
+}
+
+/// The line `status` shows for a host held as not installed by the
+/// coordinator at `state_dir`.
+pub(crate) fn status_line(host: &str, state_dir: &Path) -> String {
+    format!(
+        "hosts: detected {host} without LangSpan hooks; run `{}` to preview, then add --apply",
+        preview_command(host, state_dir)
+    )
+}

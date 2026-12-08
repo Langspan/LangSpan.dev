@@ -199,7 +199,7 @@ impl<'a> Checkpoint<'a> {
 
     pub(in crate::landing) fn watch_since(&self) -> String {
         let data = self.data.borrow();
-        crate::clock::utc(data.deadline_ms.saturating_sub(LIMIT.as_millis() as u64))
+        crate::time::clock::utc(data.deadline_ms.saturating_sub(LIMIT.as_millis() as u64))
     }
 
     pub(in crate::landing) fn inventory_unavailable(&self, error: Error) -> Result<(), Error> {

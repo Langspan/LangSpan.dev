@@ -32,24 +32,28 @@ REQUIRED = {
     ),
     "langspan::engineering_knowledge": (
         "scripts/knowledge-check.py", "scripts/test-integrity.py", "scripts/experiment-ledger.py",
-        "docs/engineering.md", "docs/engineering-standard.md", "docs/engineering/catalog.md",
-        "docs/engineering/sources.md", "docs/engineering/coverage.md", "docs/engineering/examples.md",
-        ".agents/skills", ".claude/skills", "benchmarks/skills/cases.json",
+        "benchmarks/skills/cases.json",
         "benchmarks/skills/test_run.py", "benchmarks/skills/run.py", "benchmarks/skills/summary.py",
         "benchmarks/skills/outcomes", "benchmarks/skills/outcomes/test_fixtures.py", "benchmarks/skills/outcomes/fixtures.py",
         "benchmarks/skills/outcomes/executor.py",
     ),
     "langspan::readme_and_agent_docs": (
-        "README.md", "AGENTS.md", "CLAUDE.md", "docs/install.md",
-        "docs/usage/set-up-in-one-command.md", "docs/engineering.md", "docs/engineering-standard.md",
+        "README.md", "docs/install.md", "docs/usage/set-up-in-one-command.md",
     ),
     "langspan::tool_count_in_docs": GENERATED + (
-        "src/cli/run/option_table.rs", "src/cli/live.rs", "src/dashboard.html", "docs/reference/cli.md",
+        "src/cli/run/option_table.rs", "src/cli/live.rs", "src/dashboard/dashboard.html", "docs/reference/cli.md",
         "scripts/gen-docs", "scripts/gen-docs/test_gen_docs.py",
     ),
     "langspan::versions_in_docs": (
         "src/store.rs", "CHANGELOG.md", "docs/IMPLEMENTATION_STATUS.md", "release-please-config.json",
-        "docs/security/threat-model.md", "docs/architecture.md", "docs/usage.md", "docs/usage",
+        "docs/security/threat-model.md", "docs/usage.md", "docs/usage",
+    ),
+}
+OPTIONAL = {
+    "langspan::engineering_knowledge": (
+        "docs/engineering.md", "docs/engineering-standard.md", "docs/engineering/catalog.md",
+        "docs/engineering/sources.md", "docs/engineering/coverage.md", "docs/engineering/examples.md",
+        ".agents/skills", ".claude/skills",
     ),
 }
 MEMBERS = {
@@ -58,7 +62,7 @@ MEMBERS = {
     "langspan::protocol_conformance": (r"docs/protocol/(schema|vectors)/[^/]+[.]json",),
     "langspan::engineering_knowledge": (r"[.]agents/skills/[^/]+/SKILL[.]md", r"[.]claude/skills/[^/]+"),
     "langspan::tool_count_in_docs": ROWS + (r".*[.]md", r"scripts/gen-docs/test_[^/]+[.]py"),
-    "langspan::versions_in_docs": (r"docs/(architecture|security/threat-model|usage)(/[^/]+[.]md)?",),
+    "langspan::versions_in_docs": (r"docs/(security/threat-model|usage)(/[^/]+[.]md)?",),
 }
 
 
@@ -88,6 +92,9 @@ def sandbox(reader, command):
 
     for relative in REQUIRED[reader]:
         allow_input(relative)
+    for relative in OPTIONAL.get(reader, ()):
+        if os.path.lexists(root / relative):
+            allow_input(relative)
     if reader == "langspan::formal_model_sources":
         rust_transitions = run_path(str(policy / "scripts/model-refs.py"))["rust_transitions"]
         sources = {source for readme in MODEL_READMES for source, _ in rust_transitions(root / readme)}

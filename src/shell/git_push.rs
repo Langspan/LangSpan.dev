@@ -140,8 +140,9 @@ fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
     if matches!(name, "git" | "echo" | "printf") {
         return false;
     }
-    let interpreter =
-        INTERPRETERS.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'));
+    let interpreter = INTERPRETERS
+        .contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
+        && !(name == "sed" && sed_only_prints_lines(args));
     let runner = COMMAND_RUNNERS.contains(&name) || name.starts_with('-');
     if named && has_input && (interpreter || runner) {
         return true;
@@ -157,6 +158,27 @@ fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
     }
     let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
     names_a_push(&texts.join(" ")) || (named && words.iter().any(|word| word.expanded))
+}
+
+fn sed_only_prints_lines(args: &[Word]) -> bool {
+    let prints_lines = |script: &str| {
+        script.strip_suffix('p').is_some_and(|range| {
+            range
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == ',' || c == '$')
+        })
+    };
+    let mut script = None;
+    for word in args {
+        match word.literal() {
+            Some("-n") => {}
+            Some(text) if text.starts_with('-') => return false,
+            Some(text) if script.is_none() => script = Some(text),
+            Some(_) => {}
+            None => return false,
+        }
+    }
+    script.is_some_and(prints_lines)
 }
 
 /// Where `push` is in a `git …` command's words, past Git's own options.
@@ -349,6 +371,54 @@ mod tests {
             "gitk --all; pushd x",
         ] {
             assert_eq!(git_push(command), Ok(None), "{command}");
+        }
+    }
+
+    #[test]
+    fn issue_1336_sed_printing_lines_of_a_file_named_for_push_runs_no_push() {
+        for command in [
+            "sed -n 1,400p src/shell/git_push.rs",
+            "sed -n '40,$p' src/shell/git_push.rs src/hook/push_route.rs",
+            "nl -ba src/shell/git_push.rs | head -400",
+            "rg -n 'git_push' src/shell",
+            "grep -rn names_a_push src/shell/git_push.rs src/hook/push_route.rs",
+            "cat docs/git-push-notes.md",
+        ] {
+            assert_eq!(git_push(command), Ok(None), "{command}");
+        }
+        for command in [
+            "sed -n 1,9p src/shell/git_push.rs | sh",
+            "sed '1e git push' notes",
+            "sed -n 's/x/git push/ep' src/shell/git_push.rs",
+            "sed -n -f git_push.sed notes",
+            "sed -n -e 1,9p -e 1e src/shell/git_push.rs",
+            "sed -n \"$S\" src/shell/git_push.rs",
+            "IFS=_; x=git_push; $x",
+            "sh -c 'IFS=_; x=git_push; $x'",
+            "x=_git; ${x#_} push",
+            "echo git_push | tr _ ' ' | sh",
+            "sh -c git_push",
+            "xargs git_push",
+            "find . -exec git_push {} ;",
+            "bash -c \"$CMD\" # git push",
+            "sh -c '/usr/libexec/git-core/git-push origin main'",
+            "xargs /usr/bin/git push",
+        ] {
+            assert!(git_push(command).is_err(), "{command}");
+        }
+        for command in ["env git push origin main", "env GIT_TRACE=1 git push"] {
+            let why = git_push(command).unwrap_err().0;
+            assert!(why.contains("command of its own"), "{command}: {why}");
+        }
+        for command in [
+            "bash -c 'git.exe push origin main'",
+            "sh -c 'git_push.sh; git push'",
+        ] {
+            let why = git_push(command).unwrap_err().0;
+            assert!(
+                why.contains("does not read as a Git command"),
+                "{command}: {why}"
+            );
         }
     }
 

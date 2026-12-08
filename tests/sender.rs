@@ -31,8 +31,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("sender");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-sender");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "alpha\n").unwrap();
@@ -43,7 +42,7 @@ impl Fixture {
         git(&work, &["commit", "-q", "-m", "start"]);
         let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
+            .arg(support::socket_fits(base.join("state")))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

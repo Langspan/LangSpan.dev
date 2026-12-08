@@ -40,13 +40,7 @@ impl World {
     }
     /// The four standard files and `extra` (supported source files).
     fn with(extra: &[(&str, &str)]) -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-code-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-code");
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::write(

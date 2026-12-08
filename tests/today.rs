@@ -25,7 +25,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("today");
+        let base = support::scratch_dir("ls-today");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
         support::private_dir(&state);
@@ -341,7 +341,9 @@ fn today_requests_match_the_committed_golden_vectors() {
 
 fn call(state: &std::path::Path, id: &str, command: Command) -> Outcome {
     let request = Request::new(id, command);
-    langspan::client::call(state, &request).unwrap().outcome
+    langspan::ipc::client::call(state, &request)
+        .unwrap()
+        .outcome
 }
 
 #[tokio::test]

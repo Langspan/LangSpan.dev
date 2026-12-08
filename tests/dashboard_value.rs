@@ -147,10 +147,7 @@ fn admit(state: &Path, root: &Path, session: &str, call: &str) -> String {
 
 #[test]
 fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_token() {
-    let base = fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!("ls-value-{}", std::process::id()));
-    support::private_dir(&base);
+    let base = support::scratch_dir("ls-value");
     let mut run = Run(Vec::new(), base.clone());
     let (state, root, claude) = (base.join("state"), base.join("work"), base.join("claude"));
     fs::create_dir_all(&root).unwrap();

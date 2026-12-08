@@ -435,11 +435,22 @@ pub enum Command {
     },
     /// The live roster in one workspace, even when its dashboard row was omitted.
     SwarmGet {
-        workspace_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        swarm_id: Option<String>,
+        workspace_id: crate::WorkspaceId,
     },
     ObserveSwarm {
         swarm_id: String,
         step: SwarmStep,
+    },
+    SwarmEnd {
+        swarm_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<crate::SessionId>,
+        #[serde(default)]
+        confirmed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
     },
     SwarmAdd {
         swarm_id: String,
@@ -454,6 +465,8 @@ pub enum Command {
         member: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        join_event: Option<String>,
     },
     SwarmStop {
         swarm_id: String,

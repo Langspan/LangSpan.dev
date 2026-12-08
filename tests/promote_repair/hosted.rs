@@ -494,7 +494,7 @@ fn p0_equal_trees_wake_to_idle_with_the_original_failure_and_no_new_pull() {
             .any(|call| matches!(call[1].as_str(), "create" | "merge"))
     );
     let (coordinator, _) =
-        langspan::client::status_from(&f.w.base.join("state"), &["checks"]).unwrap();
+        langspan::ipc::client::status_from(&f.w.base.join("state"), &["checks"]).unwrap();
     assert!(
         coordinator
             .checks()

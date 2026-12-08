@@ -41,21 +41,19 @@ EXAMPLES = "docs/engineering/examples.md"
 SECTIONS = ["## Load", "## Protect first", "## Method", "## Tools", "## Examples",
             "## Evidence and acceptance", "## Continue, stop or escalate", "## Failure modes"]
 
-# Every ID the knowledge system draft (the living page, v0.2) defined, plus
-# EXE-011 and STO-001, which this repository numbered. Retiring one means
-# marking it superseded in the catalog, never deleting it, so this list only
-# grows.
-REQUIRED = (
-    [f"UX-{n:03}" for n in range(1, 9)]
-    + [f"SYS-{n:03}" for n in range(1, 4)]
-    + [f"VER-{n:03}" for n in range(1, 12)]
-    + [f"EXE-{n:03}" for n in range(1, 12)]
-    + [f"DES-{n:03}" for n in range(1, 21)]
-    + [f"REV-{n:03}" for n in range(1, 10)]
-    + [f"TUI-{n:03}" for n in range(1, 7)]
-    + [f"PAR-{n:03}" for n in range(1, 17)]
-    + ["STO-001"]
-)
+REQUIRED = """
+    UX-001 UX-002 UX-003 UX-004 UX-005 UX-006 UX-007 UX-008 SYS-001 SYS-002
+    SYS-003 VER-001 EXE-001 EXE-002 EXE-003 EXE-004 EXE-005 EXE-006 EXE-007 EXE-008
+    EXE-009 EXE-010 EXE-011 EXE-012 EXE-013 VER-002 VER-003 VER-004 VER-005 VER-006
+    VER-007 VER-008 VER-009 VER-010 VER-011 VER-012 DES-001 DES-002 DES-003 DES-004
+    DES-005 DES-006 DES-007 DES-008 DES-009 DES-010 DES-011 DES-012 DES-013 DES-014
+    DES-015 DES-016 DES-017 DES-018 DES-019 DES-020 REV-001 REV-002 REV-003 REV-004
+    REV-005 REV-006 REV-007 REV-008 REV-009 REV-010 TUI-001 TUI-002 TUI-003 TUI-004
+    TUI-005 TUI-006 STO-001 PAR-001 PAR-002 PAR-003 PAR-004 PAR-005 PAR-006 PAR-007
+    PAR-008 PAR-009 PAR-010 PAR-011 PAR-012 PAR-013 PAR-014 PAR-015 PAR-016 ORG-001
+    ORG-002 ORG-003 ORG-004 ORG-005 ORG-006 ORG-007 ORG-008 ORG-009 ORG-010 ORG-011
+    ORG-012 ORG-013 ORG-014 ORG-015 ORG-016
+""".split()
 PLAYBOOKS = [
     "PB-PERF", "PB-SIMPLIFY", "PB-REGRESS", "PB-CONCUR", "PB-EQUIV",
     "PB-ASSURE", "PB-DELIVERY", "PB-TUI", "PB-UX", "PB-WEB", "PB-STORY",
@@ -209,7 +207,9 @@ def run(root, write):
 
     for pid in REQUIRED:
         if pid not in seen_ids:
-            errors.append(f"{CATALOG}: principle {pid} disappeared; mark it superseded instead")
+            errors.append(f"{CATALOG}: principle {pid} disappeared; IDs are never deleted or reused, so restore its row and mark it superseded instead")
+    for pid in sorted(seen_ids - set(REQUIRED)):
+        errors.append(f"{CATALOG}: principle {pid} isn't in REQUIRED in scripts/knowledge-check.py; append it there so it can't be deleted later")
 
     skill_rows = table(catalog, "## Skills")
     listed = {cells[0]: cells[1] for cells in skill_rows if len(cells) >= 2}
@@ -219,11 +219,11 @@ def run(root, write):
 
     skill_dir = os.path.join(root, SKILLS)
     present = sorted(d for d in os.listdir(skill_dir)
-                     if os.path.isdir(os.path.join(skill_dir, d)))
+                     if os.path.isdir(os.path.join(skill_dir, d))) if os.path.isdir(skill_dir) else []
     for name in sorted(set(present) - set(listed)):
         errors.append(f"{SKILLS}/{name}: not in the catalog's skills table")
     for name in sorted(set(listed) - set(present)):
-        errors.append(f"{CATALOG}: skill {name} has no directory in {SKILLS}")
+        errors.append(f"catalog names skill {name} but {SKILLS}/{name}/SKILL.md is missing; add the skill or remove it from the catalog")
 
     carried = {pid: [] for pid in by_id}
     for name in present:
@@ -284,7 +284,7 @@ def run(root, write):
             continue
         for skill in [cells[1]] + [s.strip() for s in cells[2].split(",")]:
             if skill and skill not in present:
-                errors.append(f"{CATALOG}: routing names a missing skill {skill}")
+                errors.append(f"{CATALOG}: routing names a missing skill {skill}; add the skill or change the routing row")
 
     for pid, names in carried.items():
         if not names and pid in by_id:
@@ -375,6 +375,16 @@ def main(argv):
     write = "--check" not in argv
     args = [a for a in argv if not a.startswith("--")]
     root = args[0] if args else "."
+    if not os.path.isdir(root):
+        print(f"knowledge-check: {root} is not a directory; pass the repository root", file=sys.stderr)
+        return 2
+    if not os.path.isfile(os.path.join(root, CATALOG)):
+        if os.path.lexists(os.path.join(root, SKILLS)):
+            print(f"knowledge-check: {SKILLS} exists but {CATALOG} is missing; restore the catalog or remove the skills",
+                  file=sys.stderr)
+            return 1
+        print(f"knowledge-check: no {CATALOG} and no {SKILLS}, so no engineering knowledge to check")
+        return 0
     errors = run(root, write)
     for e in errors:
         print(f"knowledge-check: {e}", file=sys.stderr)

@@ -1,14 +1,15 @@
 # Coordination benchmark harness
 
-**Infrastructure, not a product-performance result.** It compares three
-conditions for N parallel agent sessions on seeded tasks
-([issue #172](https://github.com/Langspan/LangSpan.dev/issues/172)). The first
-real run (12 trials, before the fixes of
-[#188](https://github.com/Langspan/LangSpan.dev/issues/188) and
-[#193](https://github.com/Langspan/LangSpan.dev/issues/193)) measured the
-harness design rather than coordination, and so did the N = 5 pilot that
-[#208](https://github.com/Langspan/LangSpan.dev/issues/208) fixes. Neither is
-a result.
+See the [benchmark inventory by build and run date](../../docs/evidence/benchmark-inventory.md) for measured results, interrupted studies and the source of public cost figures.
+
+The [original benchmark](https://github.com/Langspan/LangSpan.dev/issues/172)
+compared three setups on seeded tasks. On 26 November 2026, the first run
+at `4b39f897` completed 12 two-agent trials after one refused preflight.
+It exposed [preflight and recording problems](https://github.com/Langspan/LangSpan.dev/issues/188)
+and [limits in the task design](https://github.com/Langspan/LangSpan.dev/issues/193).
+Six five-agent trials that day at `f8ecd24e` exposed further
+[harness problems](https://github.com/Langspan/LangSpan.dev/issues/208).
+These pilots tested the experiment design.
 
 Two parts do the work. `driver.py` runs one seeded trial: it prepares a fresh
 fixture repository and one checkout per session, sets up the arm, and writes
@@ -16,6 +17,77 @@ one run record. `runner.py`, the generic runner, launches the sessions and the
 oracle for it, bounds them and keeps the raw journal. The runner also still
 runs owner-written manifests, as described under
 [Owner manifests](#owner-manifests).
+
+## Native crew checkpoint (#1325)
+
+Use the [crew preregistration](../../docs/evidence/crew-1325/PREREG.md) for the four-agent comparison. The lead can delegate and message workers in both arms. The commands in this section use a separate campaign ledger and local target branches.
+
+### Rehearse without agents
+
+Run these from the harness root with Python 3.15.2. Set `CANDIDATE_BIN` to the absolute path of the LangSpan executable to inspect.
+
+```sh
+crew=benchmarks/coordination/crew1325
+python3 "$crew/arms.py" A
+python3 "$crew/arms.py" B --langspan "$CANDIDATE_BIN"
+python3 "$crew/usage.py" benchmarks/coordination/testdata/codex/session.jsonl
+```
+
+On 6 December, both rehearsals ran four stub roles on branch `target`, starting from tree `df9313a6fc7ab90c8d72c1458c7f562fe2f79ac0`. Both reported `reset: true`. A installed zero files or services. With the preparation binary (0.53.0), B installed the Codex skill in `.codex/AGENTS.md`, the MCP entry in `.codex/config.toml` and seven events in `.codex/hooks.json`: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop and SessionEnd. Setup started a private coordinator. The explicit home excluded a login service. Uninstall stopped the coordinator. The reset check probes its socket and verifies removal of both temporary directories. Each rehearsal prints the exact installed contents and binary digest. Repeat for the frozen candidate.
+
+The recorded terminal fixture totals 155,505 tokens (154,441 input including 135,168 cached, plus 1,064 output). The cumulative fixture in `crew1325/rollout-usage.jsonl` retains three usage events from the Codex preparation thread, with a substitute thread ID and only accounting fields. For a resumed lead, observe cumulative usage at both phase boundaries. The ledger charges only the increase.
+
+To rehearse the entire four-slot checkpoint with recorded counts, run `LANGSPAN_BENCH_LANGSPAN="$CANDIDATE_BIN" python3 -m unittest discover -s "$crew" -p test_checkpoint.py`. Four local stubs per slot leave the assignments incomplete. The test verifies one repair per slot and charges 3,110,100 fixture tokens to a temporary ledger. The checkpoint stops because the remaining ten pairs and the in-flight margin exceed the balance. Replayed counts incur no model usage.
+
+### Run the campaign after freeze
+
+1. Follow the [owner's Standard-account setup and isolation check](../../docs/evidence/crew-1325/ISOLATION.md) on the preregistered machine. Use the newly frozen harness. Codex rollout JSONL provides the usage receipts. The operator's local ledger enforces admission under the 20,000,000-token ceiling.
+2. Set `CAMPAIGN` to the owner-designated private directory outside the checkout, `CANDIDATE_SHA` to the frozen candidate commit and `CANDIDATE_BIN` to its retained executable. Preserve the candidate build and required-check receipts in that directory. Record the resolved model revision if exposed.
+3. Initialize once. Write `$CAMPAIGN/freeze.json` with the fields below. Replace the example strings with the verified values. Retain the rehearsal receipt and the installed skill digest alongside it.
+
+```sh
+installed=/Library/Crew1325/harness
+crew="$installed/benchmarks/coordination/crew1325"
+HARNESS_SHA=$(git -c safe.directory="$installed" -C "$installed" rev-parse HEAD)
+python3 "$crew/campaign.py" "$CAMPAIGN" init "$CANDIDATE_SHA" "$HARNESS_SHA"
+shasum -a 256 "$CANDIDATE_BIN"
+```
+
+```json
+{
+  "candidate": "full checked candidate SHA",
+  "harness": "full harness SHA",
+  "binary_sha256": "candidate executable SHA-256"
+}
+```
+
+4. Run the following command **once per slot**. Either arm requires room for the next estimated pair plus one equal in-flight margin. In B, review every installed hook in Codex with `/hooks` and exit that setup screen without submitting a prompt. The lead receives the frozen assignments. A failed combined grade after a completed first pass triggers one repair by the same lead. The harness keeps phase logs, native session journals, Git bundles, independent grades, setup and timing. The evaluator file system stays outside the crew's writable space. Both arms retain native delegation and messaging. B also has access to the installed coordinator's Unix socket.
+
+```sh
+python3 -B "$crew/isolated.py" slot "$CAMPAIGN"
+python3 "$crew/campaign.py" "$CAMPAIGN" status
+```
+
+5. For each slot, compare its ledger threads to the host roster and retained rollout journals. Confirm the three workers descend from the lead, their model and effort match, and B's hooks actually ran. Review the journals, target bundles and coordinator events for interventions and false refusals using the preregistered definitions. Keep each event, its classification, time and cost in a private slot review. Record an active stop condition with `campaign.py "$CAMPAIGN" stop "reason"`. Replace the unknown intervention and false-refusal counts in `outcome.json` only after that review. Record dollars only when a billing receipt supplies them. A missing terminal usage envelope leaves an open cost question even when the observed subtotal is positive. Retain that slot and suspend admissions. Run reconciliation only when each request has complete usage.
+
+```sh
+python3 "$crew/campaign.py" "$CAMPAIGN" reconcile "$SLOT" --total "$VERIFIED_SLOT_TOKENS" \
+  --receipt "$USAGE_RECEIPT"
+```
+
+Before the next admission, index the rollout receipts in `slot-NN/provider.json`. Run `usage.py` on one journal per participating thread in `first-sessions`, then separately on the latest journals in `repair-sessions` when present. Charge the increase for the resumed lead. Record the slot number, journal references, four native thread IDs and each unique thread's inclusive input plus output. Include any additional evaluation or rescue threads in `threads`. Record all four phase amounts, including zeros. This example uses stub IDs and replayed counts.
+
+```json
+{
+  "slot": 1,
+  "receipt": "slot-01/first-sessions and slot-01/repair-sessions",
+  "members": {"lead": "L", "worker1": "X", "worker2": "Y", "worker3": "Z"},
+  "threads": {"L": 311010, "X": 155505, "Y": 155505, "Z": 155505},
+  "phases": {"first": 622020, "repair": 155505, "evaluation": 0, "rescue": 0}
+}
+```
+
+6. Repeat steps 4–5 for the scheduled slots. If the harness itself was interrupted and the slot is still open, retain its partial evidence and close it with `campaign.py "$CAMPAIGN" close "$SLOT" interrupted --receipt "$INCIDENT"`. Keep admission suspended while usage is incomplete. Record any restart as an intervention and charge its new slot. After slot 4, report the ledger's `checkpoint`, `spent`, `remaining`, `pair_estimate`, `projected` and `reasons`. The next scheduled admission proceeds automatically on `continue`. On `stop`, report every reason and stop. The same admission check protects the remaining slots. The first four slots count toward the 24.
 
 ## What each arm provides
 
@@ -260,8 +332,11 @@ Every session, in every arm, gets the same tools and the same denials, so in
   Write (`--tools`), in every arm. The LangSpan arm gets LangSpan's skill,
   as `langspan install --skill` writes it, appended to the system prompt
   (`--append-system-prompt`). Until #624 it got the Skill tool, which also
-  listed every skill the host has: about 7,000 tokens on every turn that
-  were not LangSpan's.
+  listed other installed skills as well. In a 28 November 2026 comparison
+  of three five-agent push-contention trials per build, the LangSpan arm
+  averaged 202k total tokens per session at `38cbd17b` and 104k at
+  `c443aaab`. The meter included all model calls.
+  [Overhead study](../../docs/evidence/token-overhead-624/README.md).
   Claude Code's cross-session tools (`ListAgents`, `SendMessage`), subagents,
   web search and fetch, tool search and scheduling tools are absent, and also
   named in `--disallowedTools`.
@@ -359,7 +434,8 @@ definition, on the merged tree, never on a branch alone.
 | `same_file_edits` | Two sessions each change a different function of `shelf/labels.py` ("change only `label_price`; other sessions may change other functions of `shelf/labels.py` at the same time"), with a test in a file of its own. Each other session adds a feature no task touches | Git refuses a merge of edits too close together in one file, or a session changes its peer's function | Every function returns what its task asked for, and the package's tests pass. A session that changed its peer's function counts as duplicate work |
 
 In `discovered_change`, a dependent's result means something only when the
-changer made the change. In the third pilot, a changer subtracted two
+changer made the change. In the third five-agent pilot on 26 November 2026
+(`da308e2c`, seed 1), a changer subtracted two
 one-argument calls in 2 of 5 trials, which the fixture then allowed, and the
 oracle failed every dependent whatever it knew. The fixture's `days_left` now
 gives `None` for a passed day, so that workaround finds no expired item, and
@@ -392,7 +468,8 @@ at the write of a call that no longer fits. Sharing every peer's task, as
 changes it. A model can still guess that a helper that reads the clock must
 change for `expired(items, today)`; the stand-in never guesses.
 
-In the first live run, `awareness_only` passed all 10 `discovered_change`
+On 29 November 2026 (`efcd8097`, five trials each at two and five sessions),
+`awareness_only` passed all 10 `discovered_change`
 trials: every dependent called the changed form without seeing it, and the arm
 tied `langspan` ([K1 evidence](../../docs/evidence/k1-benchmark/README.md)).
 `private_decision` leaves nothing to guess. The changed form comes from a plan
@@ -602,10 +679,11 @@ gives the details.
 
 ### Staggered start
 
-With all sessions started at once, a change reaches its peers only after they
-have begun writing: in the second pilot, the rename landed about 15 seconds
-after the new callers started writing, so LangSpan's notice reached each one
-11 to 18 seconds after its first write. `--stagger SECONDS` starts the session
+In the second pilot on 26 November 2026 (`fba5277f`), five agents started
+together in one rename trial. The rename occurred about 15 seconds after
+the callers started writing. Three of four callers received the notice
+11 to 18 seconds after their first write. The fourth received none.
+`--stagger SECONDS` starts the session
 whose task changes an interface its peers use first, the rename session or
 the changer, and every other session that many seconds later. The default is
 0, all at once. A family without such a task (`contradictory_defaults`)
@@ -629,9 +707,11 @@ python3 benchmarks/coordination/driver.py --arm langspan --family discovered_cha
 
 Choose a stagger longer than the changing session takes to make its change;
 LangSpan tells peers of the change once it is on disk. In `discovered_change`,
-use at least 60 seconds: in the third pilot the changer took 30 to 45 seconds
-to edit `shelf/dates.py`, and a 30-second stagger started the dependents
-before the change. A stagger favors the LangSpan arm's notices, so keep
+the third pilot on 26 November 2026 (`da308e2c`, five agents) recorded
+29 and 43 seconds to edit `shelf/dates.py` in two simultaneous-start
+trials. In a separate trial with a 30-second stagger, the changer never
+made the signature change. The pilot proposed a 60-second stagger.
+A stagger favors the LangSpan arm's notices, so keep
 staggered trials out of the comparison between arms.
 
 ### Dry run (no model)

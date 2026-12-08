@@ -998,6 +998,44 @@ mod control_pane {
     }
 
     #[test]
+    fn ended_lanes_keep_the_reason_and_members_at_forty_columns() {
+        let mut view = View {
+            animate: false,
+            ..View::default()
+        };
+        view.update(Ok(Live {
+            swarms: vec![SwarmLive {
+                swarm_id: "s1".into(),
+                ended: Some(langspan_core::SwarmEnd {
+                    reason: langspan_core::SwarmExitReason::LeadEnded,
+                    at: langspan_core::Stamp {
+                        generation: 1,
+                        at_ms: 3,
+                    },
+                    summary: Some("Review the parser".into()),
+                }),
+                members: vec![
+                    lane(1, "claude-1".into(), None),
+                    lane(2, "claude-2".into(), None),
+                ],
+                ..SwarmLive::default()
+            }],
+            ..Live::default()
+        }));
+        view.switch(SWARM);
+        let text = screen(&mut view, 40, 24);
+        for fact in [
+            "Run ended: lead_ended",
+            "Lead summary: Review the parser",
+            "claude-1",
+            "claude-2",
+            "open for review",
+        ] {
+            assert!(text.contains(fact), "{text}");
+        }
+    }
+
+    #[test]
     fn the_worst_cases_stay_legible_in_words_and_ember_never_covers_a_lane() {
         let long = "c".repeat(90);
         let cases: Vec<(&str, Vec<SwarmLive>)> = vec![

@@ -45,7 +45,7 @@ pub fn resolve(
 ) -> Result<(Option<String>, Option<&'static str>), crate::Error> {
     let workspace = crate::shell::workspace_identity(root);
     let records = crate::shell::sending_records(state_dir, &workspace);
-    let ancestors = crate::process::ancestors(ANCESTOR_DEPTH);
+    let ancestors = crate::process::ancestors(ANCESTOR_DEPTH, crate::process::LISTING_TIMEOUT);
     let invocation = current_invocation();
     let (matched, unverified) = classify(&records, ancestors.as_deref(), invocation.as_ref());
     decide(

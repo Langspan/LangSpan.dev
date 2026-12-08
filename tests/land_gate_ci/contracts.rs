@@ -24,6 +24,7 @@ fn tier1_selects_the_contracts_that_read_each_path() {
         ("tests/tolerant_responses.rs", false, true, false),
         ("src/skill.md", false, false, true),
         ("src/skill.rs", false, false, true),
+        ("src/cli/skill.rs", false, false, true),
         ("src/hosts/vendor.rs", false, false, true),
     ] {
         let commands = gate_plan(&[path])[2].to_string();

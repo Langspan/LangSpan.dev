@@ -51,8 +51,7 @@ fn said(output: &Output) -> String {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("adopt");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-adopt");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "alpha\n").unwrap();
@@ -72,7 +71,7 @@ impl Fixture {
         self.child = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .args(["daemon", "--state-dir"])
-                .arg(self.state())
+                .arg(support::socket_fits(self.state()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -296,7 +295,7 @@ impl Fixture {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             let request = langspan::protocol::Request::new("read", langspan_core::Command::Status);
-            let state = match langspan::client::call(&self.state(), &request)
+            let state = match langspan::ipc::client::call(&self.state(), &request)
                 .unwrap()
                 .outcome
             {
@@ -694,7 +693,7 @@ fn adopting_an_adopter_that_ended_mid_transfer_credits_the_original_sessions_lin
             same_task: false,
         },
     );
-    let recorded = langspan::client::call(&f.state(), &request)
+    let recorded = langspan::ipc::client::call(&f.state(), &request)
         .unwrap()
         .outcome;
     assert!(
@@ -754,7 +753,7 @@ fn adopting_a_parent_leaves_a_subagent_another_live_session_adopted_with_that_se
             same_task: false,
         },
     );
-    let recorded = langspan::client::call(&f.state(), &request)
+    let recorded = langspan::ipc::client::call(&f.state(), &request)
         .unwrap()
         .outcome;
     assert!(

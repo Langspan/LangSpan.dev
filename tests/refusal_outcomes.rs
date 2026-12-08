@@ -31,8 +31,7 @@ impl Fixture {
     }
     /// A daemon started with `env` set, for the test-only overrides.
     fn with_env(env: &[(&str, &str)]) -> Self {
-        let base = support::scratch_path("outcome");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-outcome");
         fs::create_dir(base.join("work")).unwrap();
         fs::write(base.join("work/a.txt"), "hello\n").unwrap();
         fs::write(base.join("work/b.txt"), "hello\n").unwrap();
@@ -40,7 +39,7 @@ impl Fixture {
         daemon
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
+            .arg(support::socket_fits(base.join("state")))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         for (name, value) in env {

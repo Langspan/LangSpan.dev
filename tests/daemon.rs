@@ -1,17 +1,16 @@
 #![cfg(unix)]
 
-use langspan::{client, protocol::Request};
+mod support;
+
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Outcome};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[path = "daemon/slow_reads.rs"]
 mod slow_reads;
@@ -22,13 +21,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "ls-daemon-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let root = support::scratch_dir("ls-daemon");
         fs::create_dir(root.join("workspace")).unwrap();
         Self { root, child: None }
     }
@@ -45,7 +38,7 @@ impl Fixture {
                 .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
                 .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())
                 .spawn()
@@ -248,7 +241,7 @@ fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(f.state_dir())
+                .arg(support::socket_fits(f.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -301,7 +294,7 @@ fn a_file_in_place_of_the_binding_socket_is_refused() {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["daemon", "--state-dir"])
-        .arg(f.state_dir())
+        .arg(support::socket_fits(f.state_dir()))
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -324,7 +317,7 @@ fn second_daemon_cannot_replace_live_socket() {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["daemon", "--state-dir"])
-        .arg(f.state_dir())
+        .arg(support::socket_fits(f.state_dir()))
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -669,4 +662,89 @@ fn a_no_op_registration_keeps_its_receipt_after_a_coordinator_crash() {
     };
     assert!(matches!(f.call("repeat", other).outcome,
         Outcome::Error { code, .. } if code == "request_id_conflict"));
+}
+
+#[test]
+fn the_socket_limit_in_support_is_the_coordinators() {
+    let base = support::scratch_dir_in(std::path::Path::new("/tmp"), "lsk");
+    let fill = support::SOCKET_PATH_MAX - base.as_os_str().len() - "//daemon.sock".len();
+    for (name, starts) in [("a".repeat(fill), true), ("a".repeat(fill + 1), false)] {
+        let state = base.join(&name);
+        support::private_dir(&state);
+        let socket = state.join("daemon.sock");
+        let mut daemon = support::Owned::spawn(
+            Process::new(env!("CARGO_BIN_EXE_langspan"))
+                .env("LANGSPAN_AUTOSTART", "off")
+                .args(["daemon", "--state-dir"])
+                .arg(&state)
+                .stdout(Stdio::null())
+                .stderr(fs::File::create(base.join(format!("{starts}.err"))).unwrap()),
+        );
+        let status = Request::new("read", Command::Status);
+        let answered = support::wait_for(
+            &format!("{} to answer or exit", socket.display()),
+            support::DAEMON_START_HANG,
+            || match daemon.child().try_wait().unwrap() {
+                Some(exit) => Ok(Err(exit)),
+                None => client::call(&state, &status)
+                    .map(|_| Ok(()))
+                    .map_err(|error| error.to_string()),
+            },
+        );
+        assert_eq!(
+            answered.is_ok(),
+            starts,
+            "{} bytes: {answered:?}",
+            socket.as_os_str().len()
+        );
+        daemon.stop();
+        let stderr = fs::read_to_string(base.join(format!("{starts}.err"))).unwrap();
+        assert_eq!(
+            !stderr.contains("too long for a Unix socket"),
+            starts,
+            "{stderr}"
+        );
+    }
+    fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn the_socket_check_flags_a_name_too_long_for_macos() {
+    let state = std::env::temp_dir()
+        .join("ls-promote-repair-12345-10")
+        .join("state");
+    assert_eq!(support::socket_length_on_macos(&state), 101);
+    assert!(std::panic::catch_unwind(|| support::socket_fits(&state)).is_err());
+    let state = std::env::temp_dir()
+        .join("ls-promote-repair-1234-10")
+        .join("state");
+    assert_eq!(support::socket_length_on_macos(&state), 100);
+    support::socket_fits(&state);
+}
+
+#[test]
+fn the_socket_check_requires_scratch_dir_under_tmp() {
+    let managed = support::scratch_dir("lssc");
+    let state = managed.join("state");
+    assert_eq!(
+        support::socket_length_on_macos(&state),
+        "/private/tmp/".len() + managed.file_name().unwrap().len() + "/state/daemon.sock".len()
+    );
+    support::socket_fits(&state);
+    fs::remove_dir_all(&managed).unwrap();
+
+    let raw = std::path::PathBuf::from("/tmp/ls-unmanaged-tmp-check/state");
+    let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
+    if fs::canonicalize("/tmp").ok().as_ref() != Some(&temp) {
+        let err = std::panic::catch_unwind(|| support::socket_fits(&raw)).unwrap_err();
+        let message = err
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| err.downcast_ref::<&str>().copied())
+            .unwrap_or_default();
+        assert!(
+            message.contains("test state under /tmp must come from support::scratch_dir"),
+            "{message}"
+        );
+    }
 }

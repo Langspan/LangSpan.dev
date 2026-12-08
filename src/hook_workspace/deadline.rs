@@ -1,4 +1,4 @@
-use crate::client::{ClientError, call_until};
+use crate::ipc::client::{ClientError, call_until};
 use crate::protocol::{Request, Response};
 use langspan_core::{Command, ErrorCode, Outcome};
 use std::{

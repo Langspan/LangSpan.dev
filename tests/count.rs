@@ -33,7 +33,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("count");
+        let base = support::scratch_dir("ls-count");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
         support::private_dir(&state);
@@ -60,7 +60,7 @@ impl World {
         self.daemon = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .args(["daemon", "--state-dir"])
-                .arg(self.state())
+                .arg(support::socket_fits(self.state()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -327,7 +327,7 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
             renamed: Vec::new(),
         },
     );
-    let outcome = langspan::client::call(&w.state(), &request)
+    let outcome = langspan::ipc::client::call(&w.state(), &request)
         .unwrap()
         .outcome;
     assert!(
@@ -479,7 +479,7 @@ fn a_truncated_month_says_so_wherever_its_count_is_shown() {
         month["line"].as_str().unwrap_or("").contains(qualifier),
         "{month:#}"
     );
-    let page = include_str!("../src/dashboard.html");
+    let page = include_str!("../src/dashboard/dashboard.html");
     assert!(
         page.contains("m.line"),
         "the page renders the daemon's line"
@@ -685,7 +685,7 @@ fn a_month_reaching_before_what_retention_kept_says_its_count_is_incomplete() {
             .unwrap();
     }
     w.start();
-    let month = langspan::count::Month::of(refused_at, 0).key();
+    let month = langspan::person::count::Month::of(refused_at, 0).key();
     let before = w.count(Some(&month), Some("UTC"));
     assert_eq!(before["refusals"], 1, "{before:#}");
     assert!(before.get("retained_since_ms").is_none(), "{before:#}");
@@ -710,7 +710,7 @@ fn a_month_reaching_before_what_retention_kept_says_its_count_is_incomplete() {
     );
     // This month, when it starts after the cutoff, lost nothing.
     let now = langspan::store::wall_now_ms();
-    if langspan::count::Month::of(now, 0) != langspan::count::Month::of(cutoff, 0) {
+    if langspan::person::count::Month::of(now, 0) != langspan::person::count::Month::of(cutoff, 0) {
         let later = w.count(None, Some("UTC"));
         assert!(later.get("retained_since_ms").is_none(), "{later:#}");
     }

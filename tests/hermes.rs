@@ -57,8 +57,7 @@ fn load(folder: &str, placeholder: &str, name: &str, root: &Path) -> Value {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("hermes");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-hermes");
         let root = base.join("work");
         fs::create_dir(&root).unwrap();
         git(&root, &["init", "--quiet", "-b", "main"]);
@@ -205,7 +204,7 @@ fn codex_and_hermes_admit_the_same_patch_fixture_paths_or_refuse_the_whole_patch
             event["cwd"] = json!(f.root());
             event["tool_input"][field] = json!(patch);
             let result = f.run(host, &event);
-            let state = langspan::client::full_state(&f.base.join("state")).unwrap();
+            let state = langspan::ipc::client::full_state(&f.base.join("state")).unwrap();
             let leases: Vec<_> = state.leases().values().map(|lease| &lease.paths).collect();
             if paths.is_empty() {
                 assert_eq!(result.coverage, "unsupported", "{host}: {result:?}");

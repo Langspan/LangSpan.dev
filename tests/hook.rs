@@ -2,8 +2,8 @@
 //! The Claude Code hook as a real child process against a real daemon.
 
 use langspan::{
-    client,
     hook::claude_code::identities,
+    ipc::client,
     protocol::{Request, Response},
 };
 use langspan_core::{Command, Event, LeaseStatus, Outcome};
@@ -13,7 +13,6 @@ use std::{
     io::Write,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -21,7 +20,6 @@ use std::{
 mod retry;
 mod support;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
@@ -40,12 +38,7 @@ struct HookRun {
 
 impl Fixture {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-hook-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-hook");
         fs::create_dir_all(base.join("work/src")).unwrap();
         for file in ["a.txt", "b.txt", "src/c.rs"] {
             fs::write(base.join("work").join(file), "hello\n").unwrap();
@@ -63,11 +56,15 @@ impl Fixture {
         fs::canonicalize(self.base.join("work")).unwrap()
     }
     fn start(&mut self) {
+        self.start_with(&[]);
+    }
+    fn start_with(&mut self, env: &[(&str, &str)]) {
         self.child = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
+                .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

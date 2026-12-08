@@ -176,3 +176,63 @@ fn assert_start_reply_cancelled(wrong_pane: bool) {
     assert!(f.claude_logs().is_empty());
     assert!(!f.tmux(&["list-panes", "-a"]).status.success());
 }
+
+#[test]
+fn heartbeat_writes_are_atomic_to_concurrent_readers() {
+    use std::{
+        io::Write,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Instant,
+    };
+
+    let f = Fixture::new();
+    fs::write(f.base.join("session-start.cmd"), ":").unwrap();
+    let mut cmd = Process::new(f.base.join("bin/claude"));
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut host = support::Owned::spawn(&mut cmd);
+    let expected = host.id().to_string();
+    let mut stdin = host.child().stdin.take().unwrap();
+    let beat = f.base.join("heartbeat");
+
+    for _ in 0..200 {
+        let _ = fs::remove_file(&beat);
+        stdin.write_all(b"heartbeat\n").unwrap();
+        stdin.flush().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !beat.exists() {
+            assert!(Instant::now() < deadline, "timed out waiting for heartbeat");
+            std::thread::yield_now();
+        }
+        assert_eq!(fs::read_to_string(&beat).unwrap().trim(), expected);
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let reader_stop = Arc::clone(&stop);
+    let reader_beat = beat.clone();
+    let reader_expected = expected.clone();
+    let reader = std::thread::spawn(move || {
+        while !reader_stop.load(Ordering::Relaxed) {
+            if let Ok(content) = fs::read_to_string(&reader_beat) {
+                assert_eq!(content.trim(), reader_expected);
+            }
+            std::thread::yield_now();
+        }
+    });
+
+    for _ in 0..100 {
+        stdin.write_all(b"heartbeat\n").unwrap();
+        stdin.flush().unwrap();
+    }
+    stop.store(true, Ordering::Relaxed);
+    reader.join().unwrap();
+
+    stdin.write_all(b"exit\n").unwrap();
+    drop(stdin);
+    let status = host.wait_with_output().status;
+    assert!(status.success(), "{status:?}");
+}

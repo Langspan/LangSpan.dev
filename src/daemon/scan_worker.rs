@@ -1,6 +1,6 @@
 use super::{Registration, unix::now_ms};
 use crate::{
-    observer::{self, Snapshot},
+    git::observer::{self, Snapshot},
     store::{StoreResult, VerifiedBaseline},
 };
 use std::{

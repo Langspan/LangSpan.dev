@@ -84,6 +84,8 @@ pub(crate) struct Live {
 /// A running swarm as its control pane shows it (ADR 0063 item 10).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SwarmLive {
+    pub(crate) ended: Option<langspan_core::SwarmEnd>,
+    pub(crate) notice_count: u32,
     pub(crate) swarm_id: String,
     pub(crate) workspace_id: String,
     /// Lead first, then in the order they were reserved.
@@ -397,7 +399,7 @@ fn about(snapshot: &langspan_core::Dashboard, path: &str) -> Vec<String> {
 fn attention(snapshot: &langspan_core::Dashboard, state_dir: &Path) -> Vec<Row> {
     let mut rows = Vec::new();
     for host in &snapshot.uninstalled_hosts {
-        let command = crate::user_install::detect::preview_command(host, state_dir);
+        let command = crate::install::user_install::detect::preview_command(host, state_dir);
         rows.push(
             Row::new(
                 format!("host {host}"),
@@ -785,6 +787,11 @@ pub(crate) fn swarms(snapshot: &langspan_core::Dashboard, id: Option<&str>) -> V
             })
             .collect();
         shown.push(SwarmLive {
+            ended: swarm.ended.clone().map(|mut e| {
+                e.summary = e.summary.as_ref().map(|s| clean(s, 400));
+                e
+            }),
+            notice_count: view.notice_count,
             swarm_id: swarm.swarm_id.clone(),
             workspace_id: swarm.workspace_id.clone(),
             members,

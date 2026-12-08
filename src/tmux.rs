@@ -545,6 +545,75 @@ impl Tmux {
         Ok(())
     }
 
+    pub(crate) fn closed_member_panes(
+        &self,
+        terminal: &langspan_core::SwarmTerminal,
+        swarm: &langspan_core::Swarm,
+    ) -> Result<Vec<String>, TmuxError> {
+        validate_swarm_id(&swarm.swarm_id)?;
+        let row_with_tag_match = format!(
+            "#{{pane_id}} #{{pane_dead}} #{{pane_pid}} #{{window_id}} #{{==:#{{@langspan-swarm}},{}}}",
+            swarm.swarm_id
+        );
+        let output = self.output("list-panes", self.timeout, COMPLETE, |command| {
+            command.args([
+                "list-panes",
+                "-s",
+                "-t",
+                &terminal.control_pane,
+                "-F",
+                &row_with_tag_match,
+            ]);
+        })?;
+        let mut panes = std::collections::BTreeMap::new();
+        let mut own_control = false;
+        for row in output.lines() {
+            let fields_preserving_empty_dead_pane_pid: Vec<_> = row.split(' ').collect();
+            let [pane, dead @ ("0" | "1"), pid, window, tagged @ ("0" | "1")] =
+                fields_preserving_empty_dead_pane_pid.as_slice()
+            else {
+                return Err(TmuxError::InvalidOutput {
+                    command: "list-panes".into(),
+                    output,
+                });
+            };
+            if *pane == terminal.control_pane
+                && *window == terminal.window_id
+                && *dead == "0"
+                && *tagged == "1"
+                && pid.parse().ok() == Some(std::process::id())
+            {
+                own_control = true;
+            }
+            panes.insert(*pane, *dead == "1" && *tagged == "1");
+        }
+        let locally_tagged = |pane: &str| match self.pane_swarm_tag(pane) {
+            Ok(tag) => Ok(tag.as_deref() == Some(swarm.swarm_id.as_str())),
+            Err(TmuxError::InvalidOutput { output, .. }) if output == "\n" => Ok(false),
+            Err(err) => Err(err),
+        };
+        if !own_control || !locally_tagged(&terminal.control_pane)? {
+            return Ok(Vec::new());
+        }
+        let mut closed = Vec::new();
+        for member in &swarm.members {
+            if member.exit_reason == Some(langspan_core::SwarmExitReason::PaneClosed) {
+                continue;
+            }
+            if let Some(pane) = &member.pane {
+                let is_closed = match panes.get(pane.pane_id.as_str()) {
+                    None => true,
+                    Some(true) => locally_tagged(&pane.pane_id)?,
+                    Some(false) => false,
+                };
+                if is_closed {
+                    closed.push(member.reservation.name.clone());
+                }
+            }
+        }
+        Ok(closed)
+    }
+
     pub(crate) fn control_pid(
         &self,
         terminal: &langspan_core::SwarmTerminal,
@@ -576,6 +645,35 @@ impl Tmux {
                 output: found.clone(),
             })?;
         Ok((self.pane_swarm_tag(pane)?.as_deref() == Some(swarm_id)).then_some(pid))
+    }
+
+    pub(crate) fn member_process(&self, pane: &str) -> Result<(bool, Option<u32>), TmuxError> {
+        let row = self.run(
+            "display-message",
+            &[
+                "display-message",
+                "-p",
+                "-t",
+                pane,
+                "#{pane_id} #{pane_dead} #{pane_pid}",
+            ],
+        )?;
+        let mut fields = row.split_whitespace();
+        if fields.next() == Some(pane) {
+            match fields.next() {
+                Some("1") => return Ok((true, None)),
+                Some("0") => {
+                    if let Some(pid) = fields.next().and_then(|v| v.parse().ok()) {
+                        return Ok((false, Some(pid)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Err(TmuxError::InvalidOutput {
+            command: "display-message".into(),
+            output: row,
+        })
     }
 
     /// Reads the pane-local `@langspan-swarm` option on `pane_id`.

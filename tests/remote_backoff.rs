@@ -29,8 +29,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("backoff");
-        fs::create_dir(&base).unwrap();
+        let base = support::scratch_dir("ls-backoff");
         let hub = base.join("hub.git");
         git(
             &base,
@@ -89,7 +88,7 @@ impl World {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(&state)
+                .arg(support::socket_fits(&state))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

@@ -34,9 +34,7 @@ impl Fixture {
     /// `state/daemon.sock` longer than a Unix socket address, so the
     /// coordinator exited before answering.
     fn new(_name: &str) -> Self {
-        let base = support::scratch_path("mm");
-        let _ = fs::remove_dir_all(&base);
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-mm");
         private_dir(&base.join("state"));
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();

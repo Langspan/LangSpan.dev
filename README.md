@@ -6,11 +6,13 @@
 
 **The shipping layer for AI coding agents.**
 
-## Your agents write code faster. Get working software to customers sooner.
+LangSpan helps developers take a task from parallel edits in one checkout to a combined change ready for review. Give a lead agent the task. LangSpan tells agents when a peer changes code they use, shows you which pane needs a decision, and checks their work together before it lands. You keep your agents, Git, CI, and release process.
 
-AI coding agents can finish their tasks without producing one working feature. LangSpan helps close that gap. It coordinates agents and subagents in one checkout, catches conflicting edits, keeps each session's changes attributable, and tests the combined code before it lands.
+**Recorded terminal output** · [Two Claude Code sessions on macOS](docs/evidence/swarm-claude-code/README.md)
 
-Keep Claude Code, Codex, Cursor, Antigravity, Git, and your existing CI. LangSpan sits between agent-generated changes and your delivery pipeline; it does **not** replace code review or deploy to production. [See how it works](https://langspan.dev/#how-it-works).
+```text
+⚑ claude-2 is waiting on you: permission prompt  w goes there
+```
 
 [![Latest stable release](https://img.shields.io/github/v/release/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&display_name=tag&sort=date&color=A34A34)](https://github.com/Langspan/LangSpan.dev/releases/latest) [![Rust checks on main](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml) [![Core license](https://img.shields.io/github/license/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/LICENSE) [![Supported release platforms: macOS and Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/#start) [![Project website](https://img.shields.io/badge/website-langspan.dev-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/)
 
@@ -23,66 +25,52 @@ Keep Claude Code, Codex, Cursor, Antigravity, Git, and your existing CI. LangSpa
 
 ## Quickstart
 
-You need macOS or Linux, Git, and Claude Code, Codex, Cursor or Antigravity. Install the latest release with Homebrew:
-
-```shell
-brew install langspan/tap/langspan && langspan
-```
-
-Or install it with npm (Node.js 18 or later):
-
-```shell
-npm install -g langspan && langspan
-```
-
-Without Homebrew or npm, use the install script. It checks the download against the release's `SHA256SUMS` and installs `langspan` in `~/.local/bin`, without root:
+For a first swarm, you need macOS or Linux, Git, `tmux` 3.2 or later, and Claude Code or Codex. Start your agent once and sign in. From the Git checkout where the agents will work, install LangSpan. The installer opens setup in an interactive terminal.
 
 ```shell
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-The install script opens setup in an interactive terminal. Once an agent is set up, `langspan` opens the terminal interface instead. To open the guide again, run this from the checkout you want your agents to use.
+If setup didn't open, follow any PATH instructions the installer printed, then run:
 
 ```shell
 langspan setup --interactive
 ```
 
-To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
+In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
 
-Press Enter when the guide suggests agents, or use **Choose agents myself** to pick them individually. Review and approve the files and coordinator setup, then open a fresh agent session in your checkout. In Codex, review the hooks with `/hooks`.
+## Start a swarm
 
-In a Git checkout, the guide can also help configure where work lands. At the end, it offers to open your local dashboard so you can watch agents start work.
+A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work.
 
-Check that everything is connected:
+1. In LangSpan, press `n` for **Start a swarm**. To return here later, run `langspan` in your checkout.
+2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.
+3. Give the lead a task with a check you can review. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” In the control pane, watch who claimed each task. Press `w` when an agent needs your input.
 
-```shell
-langspan doctor
-```
+The launcher supports a lead and up to three other agents. In v0.53.0 the lead can also request another Claude Code member while the control pane is open. If setup needs attention, `langspan doctor` names the fix. See [starting a swarm](docs/usage/start-a-swarm.md) for layouts and recovery.
 
-Each line starts with `ok` or `FIX`, and a `FIX` line names the command that fixes it. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one.
+## Follow the work in the terminal
 
-The [quickstart](docs/quickstart.md) walks you through working with two agents in one checkout. Its optional example also runs on its own with `langspan demo`, or with `npx langspan demo` before you install.
+The terminal user interface (TUI) shows active agents, held edits, messages, checks, and delivery status. The **Swarm** view shows members and their tasks. **Lanes** shows each session's recent activity. **Value** shows recorded delivery figures.
 
-## The problem
+| Key | Action |
+| --- | --- |
+| `Tab` | Switch sections |
+| `Enter` | Inspect an item; in Swarm, focus the selected agent |
+| `w` | Focus the agent waiting for your input |
+| `M` in Swarm | Compose a message to swarm members |
+| `?` | Show keyboard help |
+| `X`, then `y`, in Swarm | Stop the swarm and its agent panes |
 
-**Three agents said “done.” Your customer is still waiting.** Generating code is not the same as delivering working software. The work still has to fit together, pass checks, and reach a release.
+Answer permission prompts in the agent's own pane. Closing the outer terminal detaches and leaves the swarm running. To return, run `langspan` and choose **Return to swarm**, or run `langspan swarm attach`.
 
-Two agents in one checkout both change `refresh()` in `src/session.rs`. If the second agent writes from the version it read before the first agent's change, it overwrites that change, and neither agent is told. Separate worktrees avoid the clash but defer it: each branch builds alone, and the combined build can fail at merge time.
-
-LangSpan puts the other agent's work in front of the agent before it writes. The hook refuses the overlapping edit and names the session that holds the file:
-
-**Recorded** · Codex session, 25 November 2026 · [Full text](https://github.com/Langspan/LangSpan.dev/blob/e35aed3/docs/evidence/codex-real-host/README.md#2-a-conflicting-edit)
-
-```text
-editing now: "src/gate.rs"
-Command blocked by PreToolUse hook: LangSpan coordination conflict.
-```
+The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) covers the other views and controls. A [browser dashboard](docs/usage/the-live-dashboard.md) is also available with `langspan dashboard --open`.
 
 ## What we've measured
 
 <!-- generated by scripts/gen-docs.py from docs/tables/readme-result.txt and docs/claims.json; edit those, not this text -->
 
-In a benchmark where only the change itself shows its new form, the combined build passed before repair in 5 of 5 trials with LangSpan, at 2 sessions and again at 5. Each LangSpan session worked in its own worktree of one repository, and LangSpan told it when another session changed how a function is called. That notice made the difference; LangSpan held or refused no write. With each session in a separate clone, the build passed in 0 of 5, and also in 0 of 5 when each session was given its peers' task descriptions.
+On 29 November 2026, Claude Code agents on one Mac worked on a function whose new signature only the changing agent knew. At 2 sessions and again at 5, the combined build passed before repair in 5 of 5 trials with LangSpan. Each session had its own worktree. LangSpan sent the callers notices about the changed signature. LangSpan held no writes. With a separate clone per session, the build passed in 0 of 5, and in 0 of 5 when agents also had their peers' task descriptions.
 
 ```mermaid
 flowchart LR
@@ -91,68 +79,56 @@ flowchart LR
     L["LangSpan, worktrees"] -->|"told of the changed call"| LP["5 of 5 pass"]
 ```
 
-*Figure 1. The combined build before repair, at each of 2 and 5 sessions. The LangSpan arm used worktrees of one repository, not one shared checkout. LangSpan used 1.25 to 1.54 times the tokens of clones with task descriptions, and 1.28 to 1.43 times those of separate clones. Claude Code, one Mac, 30 trials: [evidence](docs/evidence/k1-private-decision/README.md).*
+*Figure 1. On 29 November 2026, the study ran 30 trials at build `0c32b413`, five per setup at each session count. Including repairs, LangSpan used 1.25 to 1.54 times the total tokens of clones with peer task descriptions and 1.28 to 1.43 times those of plain clones. [Study and results](docs/evidence/k1-private-decision/README.md).*
 
-One shared checkout, LangSpan's default, shows no such gain yet, because there every session already edits the same files. On the same task, at 10 sessions the combined build passed before repair in 5 of 5 with LangSpan and in 5 of 5 without it, and LangSpan used 1.79 times the tokens per accepted task, repair included ([evidence](docs/evidence/k1-shared-checkout-n10/README.md)).
+On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task in one shared checkout (build `7a7a57da`). Before repair, the combined build passed in 5 of 5 trials with LangSpan and 5 of 5 without it. LangSpan used 1.79 times the tokens per accepted task, including repairs. [Ten-session study and results](docs/evidence/k1-shared-checkout-n10/README.md).
 
 <!-- end generated -->
 
+<a id="coordinate-changes-through-landing"></a>
+
 ## How it works
 
-One Rust executable runs the hooks, a local coordinator, the CLI and a stdio MCP server. No account or hosted service is needed, and nothing leaves your machine unless you turn on [sharing through a Git remote](docs/usage/share-context-through-a-git-remote.md).
-
-```mermaid
-flowchart LR
-    Host["Agent host"] -->|"asks before a write"| Hook["Hooks"]
-    Hook -->|"Unix socket"| Coord["Coordinator"]
-    Coord -->|"appends events"| State[("SQLite")]
-    Coord -->|"reads status and diffs"| Git["Git"]
-    Coord -->|"briefing or refusal"| Hook
-    Tools["CLI, MCP, dashboard"] -->|"same operations"| Coord
-```
-
-*Figure 2. Every interface calls the same coordinator, which is the only writer of the state. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one write through it.*
-
-## What you get
-
-- **Checks on the combined code.** `langspan land` tests the actual integration tree using your repository's gate. It pushes only after the check passes; a red branch blocks ordinary landings.
+- **Checks on the combined code.** Choose the command that must pass for your repository. Landing requires a passing check for the exact tree the agents' commits produce together. A change to that tree needs fresh evidence. [Checks and landing](docs/usage/checks-and-landing.md)
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
 - **Session-owned commits.** `langspan commit --mine` commits only the lines attributable to that session.
 - **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
-- **Visibility.** `langspan dashboard --open` shows agent activity, held writes, and delivery status.
+- **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
 
-![The Live view from a real run of two Claude Code sessions in one checkout: a red Write held card with a Held wire to the other session's edit of src/session.rs.](docs/assets/dashboard/live/held-write.png)
+The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
 ## Hosts
 
 <a id="supported-agents"></a>
 
-Setup detects Claude Code, Codex, Cursor and Antigravity. It shows which agents already have LangSpan settings and offers to configure the others.
+You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code and Codex. [Release v0.53.0, 6 December 2026](https://github.com/Langspan/LangSpan.dev/releases/tag/v0.53.0)
 
-| Host | Status |
-| --- | --- |
-| Claude Code | Verified on a real host |
-| Codex | Verified on a real host (codex-cli 0.171.0) |
-| Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), with [two limits](docs/usage/connect-a-native-agent.md#antigravity) |
-| Cursor | CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not yet verified |
-| Hermes agent | Checked against a real run of Hermes v0.23.5; installed only when named |
+| Host | Coordination in v0.53.0 | Swarm picker in v0.53.0 |
+| --- | --- | --- |
+| [Claude Code](docs/hosts/claude-code.md) | Hooks and briefings. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Lead or member |
+| [Codex](docs/hosts/codex.md) | Requires enabled, trusted hooks. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Lead or member |
+| [Antigravity](docs/hosts/antigravity.md) | CLI edits verified on `agy` 1.5.14, with [limits](docs/usage/connect-a-native-agent.md#antigravity) | Unavailable |
+| [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Planned for the CLI |
+| [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Unavailable |
 
-Each host has a page: [Claude Code](docs/hosts/claude-code.md), [Codex](docs/hosts/codex.md), [Cursor](docs/hosts/cursor.md), [Antigravity](docs/hosts/antigravity.md) and [Hermes](docs/hosts/hermes.md). [Host evidence](docs/reference-overview.md#current-availability) lists what each run covered.
+**In development on trunk.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It stays out of the picker until its real-host swarm checks pass. After v0.53.0, the launcher gained a warning when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
 
 <a id="limits"></a>
 
 ## Limits
 
-Coordination covers edits that go through the hooks; a write outside them can bypass it. Every benchmark run so far used Claude Code on one Mac, and none had 16 or more agents. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
+LangSpan runs locally and requires no LangSpan account. [Sharing through a Git remote](docs/usage/share-context-through-a-git-remote.md) is opt-in. Your coding agent's provider has its own data handling.
+
+Coordination covers edits that go through the hooks. A write outside them can bypass it. The November 2026 checkout comparisons used Claude Code on one Mac with at most ten agents. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
 
 One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)). To give each agent its own worktree instead, see [when to use worktrees](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
 ## Documentation
 
 - [Documentation index](docs/README.md): every page, by what you want to do
-- [Quickstart](docs/quickstart.md): five minutes from install to two coordinated agents
+- [Quickstart](docs/quickstart.md): two coordinated agents in one checkout; try the optional example with `langspan demo`
 - [Install and verify](docs/install.md): Homebrew, npm, the script, the Claude Code plugin, by hand, and removal
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)

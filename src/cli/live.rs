@@ -140,6 +140,7 @@ enum Mode {
     /// A message being written to the selected swarm member, or with
     /// `true` to every joined member.
     Message(String, bool),
+    End(String),
     /// Asking before Stop ends the swarm's panes.
     Stop,
 }
@@ -180,6 +181,7 @@ struct Notice {
 struct View {
     last_swarm: crate::swarm::Choice,
     tmux_error: Option<String>,
+    versions: HashMap<String, start::VersionProbe>,
     data: Option<Live>,
     updated: Option<Instant>,
     error: Option<String>,
@@ -226,6 +228,15 @@ struct View {
 }
 
 impl View {
+    fn for_terminal() -> Self {
+        let (depth, light) = theme::detect(|name| std::env::var(name).ok());
+        let animate =
+            depth != theme::Depth::None && std::env::var_os("LANGSPAN_NO_ANIMATION").is_none();
+        let mut tones = Tones::new(depth, light);
+        tones.blend &= animate;
+        Self::new(tones, animate)
+    }
+
     fn new(tones: Tones, animate: bool) -> Self {
         Self {
             tones,
@@ -480,6 +491,15 @@ impl View {
             Mode::Palette(..) => return self.palette_key(key),
             Mode::Message(..) => {
                 self.message_key(key);
+                return false;
+            }
+            Mode::End(ref id) => {
+                if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                    self.effects.push(Effect::Pane(swarm::Job::End {
+                        swarm_id: id.clone(),
+                    }));
+                }
+                self.mode = Mode::Browse;
                 return false;
             }
             Mode::Stop => {
@@ -1005,7 +1025,7 @@ fn interactive(
     }
     // Where no coordinator has run yet, the state directory is still
     // missing; create it before the screen changes, so a refusal reads plainly.
-    crate::autostart::prepare_state_dir(state)?;
+    crate::ipc::autostart::prepare_state_dir(state)?;
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     #[cfg(unix)]
@@ -1040,12 +1060,7 @@ fn interactive(
                 }
             }
         })?;
-    let (depth, light) = theme::detect(|name| std::env::var(name).ok());
-    let animate =
-        depth != theme::Depth::None && std::env::var_os("LANGSPAN_NO_ANIMATION").is_none();
-    let mut tones = Tones::new(depth, light);
-    tones.blend &= animate;
-    let mut view = View::new(tones, animate);
+    let mut view = View::for_terminal();
     view.last_swarm = last_swarm;
     view.switch(section);
     refresh.send(())?;
@@ -1063,7 +1078,7 @@ fn interactive(
         match updates.try_recv() {
             Ok(result) => {
                 #[cfg(unix)]
-                swarm::queue_requested(control.as_deref(), &result, &jobs)?;
+                swarm::queue_refresh(control.as_deref(), &result, &jobs)?;
                 view.update(result);
                 next = Some(Instant::now() + REFRESH);
             }
@@ -1112,6 +1127,8 @@ fn interactive(
         if terminal_closed()? {
             return Ok(None);
         }
+        #[cfg(unix)]
+        view.probe_start_versions();
         terminal.draw(|f| view.draw(f))?;
         let waiting = match event::poll(Duration::from_millis(150)) {
             Ok(waiting) => waiting,
@@ -1152,11 +1169,11 @@ fn value_reader(
 ) -> Result<(mpsc::Sender<()>, mpsc::Receiver<serde_json::Value>), crate::Error> {
     let (ask, requests) = mpsc::channel::<()>();
     let (send, answers) = mpsc::channel();
-    let sources = crate::value::Sources {
+    let sources = crate::person::value::Sources {
         state_dir: state.to_owned(),
         root: std::env::current_dir()?,
         onto: None,
-        claude_dir: crate::user_install::detect::UserHome::new(None)
+        claude_dir: crate::install::user_install::detect::UserHome::new(None)
             .map(|home| home.files(crate::install::Vendor::ClaudeCode).config_dir)
             .map_err(|error| error.to_string()),
         github: Default::default(),
@@ -1164,7 +1181,7 @@ fn value_reader(
     thread::Builder::new()
         .name("langspan-live-value".into())
         .spawn(move || {
-            let mut log = crate::value::Log::default();
+            let mut log = crate::person::value::Log::default();
             while requests.recv().is_ok() {
                 let answer = crate::dashboard::value_answer(&sources.state_dir, &sources, &mut log);
                 if send.send(answer).is_err() {

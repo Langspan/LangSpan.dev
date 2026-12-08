@@ -44,9 +44,6 @@ implement steps 1 to 4. Start the lead with `claude --agent lead`.
 - Neither file sets `permissionMode`: a worker's permission prompts reach
   the person, and no agent's message counts as their approval.
   `--allowedTools` approves tools; it doesn't remove any.
-- Neither file sets `model`, so both use the session's model. DeepSeek
-  reports that a lighter model often serves the routing layer; that is
-  untested here.
 
 These fields were checked against the
 [Claude Code subagent documentation](https://code.claude.com/docs/en/sub-agents)

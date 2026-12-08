@@ -8,6 +8,8 @@
 //! Real sockets and real processes: the transports are what is verified.
 #![cfg(unix)]
 
+mod support;
+
 #[path = "support/json_schema.rs"]
 mod json_schema;
 #[path = "support/transports.rs"]

@@ -16,14 +16,12 @@ pub mod text;
 mod ids;
 
 // time
-mod clock;
 mod time;
 
 // protocol
 pub mod protocol;
 
 // regions
-mod breaks;
 pub mod regions;
 
 // hosts
@@ -36,20 +34,16 @@ mod fs;
 
 // git
 pub mod git;
-pub mod observer;
 pub mod remote;
-mod sha1;
 
 // process
 pub mod process;
 
 // ipc
-pub mod autostart;
-pub mod client;
+pub mod ipc;
 
 // store
 pub mod store;
-use client::setup_connection;
 
 // graph
 pub mod graph;
@@ -62,26 +56,16 @@ pub mod shell;
 pub mod tmux;
 
 // install
-mod binary_version;
-pub mod guidance;
 pub mod install;
-mod service;
-pub mod user_install;
 
 // Application layer.
 
 // ownership
-pub mod adopt;
-mod formatter;
-mod issue_areas;
 pub mod journal;
-mod lines;
-mod ownership;
-mod reformat;
+pub mod ownership;
 
 // checks
-pub mod auto_check;
-pub mod definitions;
+pub mod checks;
 pub mod integrate;
 pub mod landing;
 pub mod rewrite;
@@ -91,27 +75,17 @@ pub mod test_output;
 mod briefing;
 
 // person
-pub mod briefing_stats;
-mod collisions;
-pub mod count;
 pub mod dashboard;
-mod diagnostics;
 pub mod dispatch;
-pub mod git_trouble;
-pub mod notify;
-mod report;
-pub mod status_line;
-pub mod today;
-pub mod tokens;
+pub mod person;
 pub mod usage;
-mod value;
+use person::value;
+mod work_mix;
 
 // hook
 pub mod between_steps;
 pub mod hook;
 mod hook_workspace;
-mod spool;
-mod wait;
 
 // refactor
 pub mod refactor;
@@ -129,11 +103,11 @@ pub mod mcp;
 
 // cli
 pub mod cli;
-mod demo;
-pub mod skill;
 pub mod task_skills;
 
 // Compatibility aliases: old paths kept until importers are repointed.
+// The frozen delivery (landing, integrate), host hook and #1152 swarm and Live callers
+// keep `client` until each is released for its move to `ipc::client` (#1297).
 pub use briefing::recent;
 pub use briefing::since;
 use fs::file_state;
@@ -143,4 +117,5 @@ use hosts::tool_names;
 use hosts::vendor;
 use ids::registration;
 use ids::sha256;
+pub use ipc::client;
 pub use ownership::commit;

@@ -7,6 +7,8 @@
 //! the fold of what was persisted, and that a read-only open leaves the
 //! store's files as they were.
 
+mod support;
+
 use langspan::cli::replay::Told;
 use langspan::store::Store;
 use langspan::store::rebuild::state_at;
@@ -19,7 +21,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const DAY_MS: u64 = 86_400_000;
 const START_MS: u64 = 1_700_000_000_000;
 
@@ -27,12 +28,7 @@ struct Directory(PathBuf);
 
 impl Directory {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "langspan-replay-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
+        let path = support::scratch_dir("langspan-replay");
         Self(path)
     }
     fn store(&self) -> PathBuf {

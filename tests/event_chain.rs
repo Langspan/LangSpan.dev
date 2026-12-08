@@ -3,6 +3,8 @@
 //! row that does not. These tests use a real SQLite file and edit it
 //! directly to stand in for tampering: persistence is what they verify.
 
+mod support;
+
 use langspan::store::Store;
 use langspan::store::chain::{GENESIS, Verdict, link, verify};
 use langspan_core::{Command, Outcome};
@@ -12,19 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const DAY_MS: u64 = 86_400_000;
 
 struct Directory(PathBuf);
 
 impl Directory {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "langspan-chain-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
+        let path = support::scratch_dir("langspan-chain");
         Self(path)
     }
     fn store(&self) -> PathBuf {

@@ -49,9 +49,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("replies");
-        let _ = fs::remove_dir_all(&base);
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-replies");
         // Owned before anything can panic, so `Drop` removes it.
         let mut fixture = Self { daemon: None, base };
         let root = fixture.root();
@@ -66,7 +64,7 @@ impl Fixture {
         support::in_home(&mut daemon, &fixture.base.join("home"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(fixture.state())
+            .arg(support::socket_fits(fixture.state()))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut daemon = support::Owned::spawn(&mut daemon);
@@ -77,7 +75,7 @@ impl Fixture {
         // the branch recorded, so a reply does not depend on that timing.
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let state = langspan::client::full_state(&fixture.state()).unwrap();
+            let state = langspan::ipc::client::full_state(&fixture.state()).unwrap();
             if state
                 .workspace_git()
                 .values()
@@ -596,7 +594,7 @@ fn a_shell_commands_write_targets_are_the_files_it_holds() {
         });
         let reply = fixture.reply("claude-code", None, &event.to_string());
         transcript.push_str(&format!("=== {name}: {command}\n{reply}"));
-        let state = langspan::client::full_state(&fixture.state()).unwrap();
+        let state = langspan::ipc::client::full_state(&fixture.state()).unwrap();
         let leases = state
             .leases()
             .values()

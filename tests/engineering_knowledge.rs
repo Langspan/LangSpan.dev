@@ -8,6 +8,10 @@ mod support;
 use std::fs;
 use std::process::Command;
 
+fn repo() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
         // -I: ignore the environment and the user's site packages; -B: write
@@ -47,11 +51,11 @@ fn the_catalog_skills_principles_and_coverage_agree() {
 
 /// A scratch copy of everything the knowledge check reads.
 fn knowledge_copy(name: &str) -> std::path::PathBuf {
-    let root = support::scratch_path(name);
+    let root = support::scratch_dir(&format!("ls-k-{name}"));
     let copy = |rel: &str| {
         let to = root.join(rel);
         fs::create_dir_all(to.parent().unwrap()).unwrap();
-        fs::copy(rel, &to).unwrap();
+        fs::copy(repo().join(rel), &to).unwrap();
     };
     for rel in [
         "docs/engineering/catalog.md",
@@ -67,7 +71,7 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
     let skills = root.join(".agents/skills");
     let links = root.join(".claude/skills");
     fs::create_dir_all(&links).unwrap();
-    for entry in fs::read_dir(".agents/skills").unwrap() {
+    for entry in fs::read_dir(repo().join(".agents/skills")).unwrap() {
         let name = entry.unwrap().file_name();
         let name = name.to_str().unwrap();
         copy(&format!(".agents/skills/{name}/SKILL.md"));
@@ -81,6 +85,10 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
 
 #[test]
 fn the_knowledge_check_fails_when_a_principle_disappears() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
+        return;
+    }
     let root = knowledge_copy("knowledge");
     let catalog = root.join("docs/engineering/catalog.md");
     let text = fs::read_to_string(&catalog).unwrap();
@@ -102,16 +110,45 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
     assert!(report.contains("principle VER-007 disappeared"), "{report}");
 }
 
+#[test]
+fn the_knowledge_check_names_each_catalog_skill_that_is_missing() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to check");
+        return;
+    }
+    let root = knowledge_copy("no-skills");
+    fs::remove_dir_all(root.join(".agents/skills")).unwrap();
+    fs::remove_dir_all(root.join(".claude/skills")).unwrap();
+    let (ok, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        root.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&root);
+    assert!(!ok, "a catalog without its skills passed the check");
+    assert!(!report.contains("Traceback"), "{report}");
+    assert!(
+        report.contains(
+            "catalog names skill test-integrity but .agents/skills/test-integrity/SKILL.md is missing; add the skill or remove it from the catalog"
+        ),
+        "{report}"
+    );
+}
+
 // A plain YAML scalar ends at ": " (a mapping) or " #" (a comment), so a
 // host with a real YAML parser reads a different description or none, as
 // e2e-inc/e2e's skill test guards (packages/e2e/tests/unit/skill.test.ts).
 #[test]
 fn the_knowledge_check_fails_a_description_yaml_would_misread() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
+        return;
+    }
     for (case, text) in [
         ("colon", "Use when asked: review a diff."),
         ("comment", "Use when asked to review #1 first."),
     ] {
-        let root = knowledge_copy(&format!("knowledge-yaml-{case}"));
+        let root = knowledge_copy(&format!("y-{case}"));
         let skill = root.join(".agents/skills/test-integrity/SKILL.md");
         let original = fs::read_to_string(&skill).unwrap();
         let line = original
@@ -139,7 +176,7 @@ fn the_knowledge_check_fails_a_description_yaml_would_misread() {
 
 #[test]
 fn a_test_run_that_ran_nothing_is_not_green() {
-    let dir = support::scratch_path("integrity");
+    let dir = support::scratch_dir("ls-integrity");
     fs::create_dir_all(&dir).unwrap();
     let cases = [
         (
@@ -191,7 +228,7 @@ fn a_test_run_that_ran_nothing_is_not_green() {
 
 #[test]
 fn the_experiment_ledger_keeps_rejected_trials() {
-    let dir = support::scratch_path("ledger");
+    let dir = support::scratch_dir("ls-ledger");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("ledger.jsonl");
     let file = file.to_str().unwrap();
@@ -218,4 +255,40 @@ fn the_experiment_ledger_keeps_rejected_trials() {
     let _ = fs::remove_dir_all(&dir);
     assert!(ok, "{report}");
     assert!(report.contains("2 trials, 1 kept, 1 rejected"), "{report}");
+}
+
+#[test]
+fn the_knowledge_check_skips_only_when_the_catalog_and_skills_are_both_absent() {
+    let root = support::scratch_dir("ls-k-absent");
+    fs::create_dir_all(&root).unwrap();
+    let check = |dir: &std::path::Path| {
+        python(&[
+            "scripts/knowledge-check.py",
+            "--check",
+            dir.to_str().unwrap(),
+        ])
+    };
+    let (ok, report) = check(&root);
+    assert!(ok, "{report}");
+    assert!(
+        report.contains("no engineering knowledge to check"),
+        "{report}"
+    );
+    fs::create_dir_all(root.join(".agents/skills/x")).unwrap();
+    let (ok, report) = check(&root);
+    assert!(!ok, "skills without a catalog passed the check");
+    assert!(
+        report.contains(
+            ".agents/skills exists but docs/engineering/catalog.md is missing; restore the catalog or remove the skills"
+        ),
+        "{report}"
+    );
+    let typo = root.join("no-such-root");
+    let (ok, report) = check(&typo);
+    assert!(!ok, "a root that does not exist passed the check");
+    assert!(
+        report.contains("is not a directory; pass the repository root"),
+        "{report}"
+    );
+    let _ = fs::remove_dir_all(&root);
 }

@@ -9,7 +9,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -17,7 +16,6 @@ use std::{
 mod support;
 use support::git;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 
 fn wait_for_graph_daemon(state: &Path, child: &mut Child) {
@@ -30,7 +28,7 @@ fn wait_for_graph_daemon(state: &Path, child: &mut Child) {
                 state.display()
             );
         }
-        langspan::client::call_until(state, &status, deadline)
+        langspan::ipc::client::call_until(state, &status, deadline)
             .map(drop)
             .map_err(|error| error.to_string())
     });
@@ -66,13 +64,7 @@ impl World {
     }
     /// A repository holding `files`, committed, registered as `app`.
     fn with_files(daemon_env: Vec<(&'static str, String)>, files: &[(&str, &str)]) -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-graph-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-graph");
         let work = base.join("work");
         for (path, content) in files {
             let path = work.join(path);
@@ -114,7 +106,7 @@ impl World {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
                 .args(["daemon", "--state-dir"])
-                .arg(self.base.join("state"))
+                .arg(support::socket_fits(self.base.join("state")))
                 .envs(self.daemon_env.iter().map(|(key, value)| (key, value)))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -3558,7 +3550,7 @@ impl Second {
         daemon
             .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         if let Some(files) = files_per_pass {
