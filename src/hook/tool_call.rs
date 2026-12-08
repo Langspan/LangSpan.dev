@@ -275,15 +275,17 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         reply_context_bytes(&reply.stdout),
         false,
     );
-    // Process evidence is advisory. Record it only after the coordination
-    // lifecycle, so a rejected attachment cannot suppress the tool result.
+    report_advisory_liveness(&session, &ids, &reply);
+    reply
+}
+
+fn report_advisory_liveness(session: &Session<'_>, ids: &Identities, reply: &Reply) {
     if !matches!(
         reply.coverage,
         "timeout" | "unavailable" | "unknown" | "unsupported"
     ) {
-        session.report_liveness(&ids, None);
+        session.report_liveness(ids, None);
     }
-    reply
 }
 /// The request ID of the report a spool entry stands for: the one its first
 /// call to record the observation carries, so a resend is the same request.
