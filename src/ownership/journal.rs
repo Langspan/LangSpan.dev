@@ -21,10 +21,6 @@
 //! reads only the entries of the files it writes). Everything is owner-only.
 //! Entries expire after a week; `commit --mine` removes the committing
 //! session's entries for the files it committed.
-//!
-//! Entries written before the per-path directories, flat in
-//! `<legacy workspace>/<entry>`, are moved into them on the first access,
-//! keeping their names and modification times.
 
 use crate::fs::file_state::version_of;
 use crate::ids::sha256;
@@ -174,51 +170,18 @@ fn blobs(state_dir: &Path) -> PathBuf {
     root(state_dir).join("blobs")
 }
 
-/// The directory of one physical workspace's entries, after moving in any
-/// entries an earlier version kept flat.
+/// The directory of one physical workspace's entries.
 fn workspace_dir(state_dir: &Path, root_dir: &Path) -> PathBuf {
     let workspace = crate::shell::workspace_identity(root_dir);
-    let workspace = workspace.to_string_lossy();
-    let directory = root(state_dir).join(crate::ids::wire_id("journal-by-path", &[&workspace]));
-    let legacy = root(state_dir).join(crate::ids::wire_id("journal-workspace", &[&workspace]));
-    if fs::symlink_metadata(&legacy).is_ok_and(|m| m.is_dir()) {
-        migrate(&legacy, &directory);
-    }
-    directory
+    root(state_dir).join(crate::ids::wire_id(
+        "journal-by-path",
+        &[&workspace.to_string_lossy()],
+    ))
 }
 
 /// The directory of one file's entries within a workspace's.
 fn path_dir(directory: &Path, path: &str) -> PathBuf {
     directory.join(crate::ids::wire_id("journal-path", &[path]))
-}
-
-/// Move flat entries into per-path directories, under the same name and with
-/// the same modification time. A file that is not a readable entry (a
-/// leftover temporary file, say) is dropped, as no read would ever use it;
-/// an entry that cannot be moved stays, for a later access to retry.
-fn migrate(legacy: &Path, directory: &Path) {
-    let Ok(files) = fs::read_dir(legacy) else {
-        return;
-    };
-    for file in files.filter_map(Result::ok).take(MAX_ENTRIES * 2) {
-        let from = file.path();
-        let name = file.file_name();
-        let entry = (!name.to_string_lossy().starts_with('.'))
-            .then(|| read_entry(&from))
-            .flatten();
-        match entry {
-            Some(entry) => {
-                let to = path_dir(directory, &entry.path);
-                if crate::fs::local::private_directory(&to).is_ok() {
-                    let _ = fs::rename(&from, to.join(&name));
-                }
-            }
-            None => {
-                let _ = fs::remove_file(&from);
-            }
-        }
-    }
-    let _ = fs::remove_dir(legacy);
 }
 
 /// One entry file, read within its bound and parsed.
@@ -1212,7 +1175,7 @@ mod tests {
     }
 
     #[test]
-    fn entries_an_earlier_version_kept_flat_are_moved_and_still_read() {
+    fn entries_an_earlier_version_kept_flat_are_neither_moved_nor_read() {
         let dirs = Dirs::new("legacy");
         let workspace = crate::shell::workspace_identity(&dirs.root);
         let legacy = root(&dirs.state).join(crate::ids::wire_id(
@@ -1220,33 +1183,15 @@ mod tests {
             &[&workspace.to_string_lossy()],
         ));
         let now = now_ms();
-        let old = [
-            ("e1", entry_of("a", "src/a.rs", now - 1000)),
-            ("e2", entry_of("b", "src/a.rs", now - 500)),
-            ("e3", entry_of("a", "src/b.rs", now)),
-        ];
-        for (name, entry) in &old {
-            write_private(&legacy, name, &serde_json::to_vec(entry).unwrap()).unwrap();
-        }
-        let a_day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
-        fs::File::options()
-            .append(true)
-            .open(legacy.join("e1"))
-            .unwrap()
-            .set_modified(a_day_ago)
-            .unwrap();
-        write_private(&legacy, "junk", b"not an entry").unwrap();
-
-        let mut found = entries_for(&dirs.state, &dirs.root, &["src/a.rs".into()]);
-        found.sort_by_key(|e| e.at_ms);
-        assert_eq!(found, vec![old[0].1.clone(), old[1].1.clone()]);
-        assert!(
-            !legacy.exists(),
-            "the flat directory is emptied and removed"
-        );
-        let moved = path_dir(&workspace_dir(&dirs.state, &dirs.root), "src/a.rs").join("e1");
-        assert_eq!(fs::metadata(moved).unwrap().modified().unwrap(), a_day_ago);
-        assert_eq!(entries(&dirs.state, &dirs.root).len(), 3);
+        write_private(
+            &legacy,
+            "e1",
+            &serde_json::to_vec(&entry_of("a", "src/a.rs", now)).unwrap(),
+        )
+        .unwrap();
+        assert!(entries_for(&dirs.state, &dirs.root, &["src/a.rs".into()]).is_empty());
+        assert!(entries(&dirs.state, &dirs.root).is_empty());
+        assert!(legacy.join("e1").exists(), "the flat entry is left alone");
     }
 
     #[test]
