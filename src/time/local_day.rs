@@ -64,6 +64,19 @@ pub(crate) fn local_midnight_ms(now_ms: u64, mut offset_at: impl FnMut(u64) -> O
     u64::try_from(midnight).unwrap_or(0)
 }
 
+pub(crate) fn try_local_midnight_ms(
+    now_ms: u64,
+    mut offset_at: impl FnMut(u64) -> Option<i32>,
+) -> Option<u64> {
+    let mut failed = false;
+    let midnight = local_midnight_ms(now_ms, |at| {
+        let answer = offset_at(at);
+        failed |= answer.is_none();
+        answer
+    });
+    (!failed).then_some(midnight)
+}
+
 /// The start of the local day now, in the inherited `TZ`.
 pub(crate) fn midnight_now_ms(now_ms: u64) -> u64 {
     let zone = Zone::load(None);
@@ -216,6 +229,21 @@ mod tests {
         assert_eq!(
             with_offsets(Some("No/Such_Zone"), |offset_at| offset_at(MARCH_8)),
             None
+        );
+    }
+
+    #[test]
+    fn try_local_midnight_ms_returns_none_when_any_offset_lookup_fails() {
+        assert_eq!(try_local_midnight_ms(MARCH_8 + 16 * HOUR, |_| None), None);
+        assert_eq!(
+            try_local_midnight_ms(MARCH_8 + 16 * HOUR, |at| {
+                (at == MARCH_8 + 16 * HOUR).then_some(-240)
+            }),
+            None
+        );
+        assert_eq!(
+            try_local_midnight_ms(MARCH_8 + 16 * HOUR, |_| Some(-240)),
+            Some(MARCH_8 + 4 * HOUR)
         );
     }
 }

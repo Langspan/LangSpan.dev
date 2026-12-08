@@ -116,13 +116,11 @@ impl Month {
     /// read, so no count is built from a partial or guessed month.
     pub fn day_starts(self, mut offset_at: impl FnMut(u64) -> Option<i32>) -> Option<Vec<u64>> {
         let mut asked: Vec<(u64, Option<i32>)> = Vec::new();
-        let mut failed = false;
         let mut ask = |at: u64| {
             if let Some(&(_, answer)) = asked.iter().find(|(seen, _)| *seen == at) {
                 return answer;
             }
             let answer = offset_at(at);
-            failed |= answer.is_none();
             asked.push((at, answer));
             answer
         };
@@ -149,12 +147,7 @@ impl Month {
                 offset = found;
                 noon = noon_at(offset).ok()?;
             }
-            // `local_midnight_ms` falls back to UTC or another sampled
-            // offset when a lookup fails; `failed` refuses that fallback.
-            starts.push(time::local_midnight_ms(noon, &mut ask));
-        }
-        if failed {
-            return None;
+            starts.push(time::try_local_midnight_ms(noon, &mut ask)?);
         }
         starts.dedup();
         Some(starts)
