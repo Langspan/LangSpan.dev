@@ -84,7 +84,6 @@ impl Fixture {
     }
     /// What Bob would be told now, without delivering it.
     fn bobs_briefing(&self) -> Briefing {
-        // A new request ID each time: a repeated one is answered from its receipt.
         let id = format!("look-{}", NEXT.fetch_add(1, Ordering::Relaxed));
         match self
             .call(
@@ -239,7 +238,6 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     let leases_before = f.status().0.leases().clone();
     host.kill().unwrap();
     host.wait().unwrap();
-    // The daemon probes about once a second.
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let (state, _) = f.status();
@@ -256,7 +254,6 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     }
     let briefing = f.bobs_briefing();
     assert!(!lists(&briefing, &alice), "{briefing:?}");
-    // A later hook run does not bring the exited incarnation back.
     f.read(ALICE, "after-exit");
     let briefing = f.bobs_briefing();
     assert!(!lists(&briefing, &alice), "{briefing:?}");
@@ -266,7 +263,6 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
     let f = Fixture::new();
-    // Captured from claude -p --resume on 2.1.336, with paths anonymized.
     let mut resume: Value =
         serde_json::from_str(include_str!("../fixtures/claude-code-2.1.336-resume.json")).unwrap();
     resume["cwd"] = json!(f.root());
@@ -310,7 +306,6 @@ fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
     );
 
     f.hook_with_pid(&resume, &new_pid);
-    // The bounded status view only includes open leases.
     let after = client::full_state(&f.state_dir()).unwrap();
     let binding = &after.session_liveness()[&lead];
     assert_eq!(
@@ -342,8 +337,6 @@ fn a_probe_of_another_users_process_is_recorded_as_unknown() {
     let f = Fixture::new();
     let alice = format!("claude-code.{ALICE}");
     f.prompt(ALICE, "Trace the upload failure");
-    // Process 1 is the superuser's; the client's claim of "alive" is not
-    // taken, and the daemon's own probe of it is refused.
     let response = f.call(
         "theirs",
         Command::ObserveSessionLiveness {
@@ -366,10 +359,8 @@ fn a_probe_of_another_users_process_is_recorded_as_unknown() {
         state.session_liveness()[&alice].status,
         LivenessStatus::Unknown
     );
-    // Unknown is not exited: the session is still in a peer's briefing.
     f.prompt(BOB, "Fix the upload handler");
     assert!(lists(&f.bobs_briefing(), &alice));
-    // A resume that replaces no binding is the same observation (ADR 0003).
     let resumed = f.call(
         "theirs-resumed",
         Command::SessionResume {

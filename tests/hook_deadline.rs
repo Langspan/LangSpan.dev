@@ -28,7 +28,6 @@ fn stalled_host_input_consumes_the_same_hook_budget() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = support::Owned::spawn(&mut command);
-    // Keep the pipe open with no data. The wrong implementation waits for EOF.
     let input = child.child().stdin.take().unwrap();
     support::wait_until(
         "hook to bound a stalled stdin read by its own deadline",
@@ -63,7 +62,6 @@ fn a_coordinator_whose_backlog_is_full_does_not_hold_a_hook_past_its_budget() {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     let socket = state.join("daemon.sock");
-    // A listener that never accepts, with the smallest backlog, filled.
     let listener = net::socket(AddressFamily::UNIX, SocketType::STREAM, None).unwrap();
     let address = SocketAddrUnix::new(&socket).unwrap();
     net::bind(&listener, &address).unwrap();
@@ -106,7 +104,6 @@ fn a_coordinator_whose_backlog_is_full_does_not_hold_a_hook_past_its_budget() {
         .unwrap()
         .write_all(event.to_string().as_bytes())
         .unwrap();
-    // Far above the 500 ms budget, far below forever.
     support::wait_until(
         "hook to exit when the coordinator never accepts",
         Duration::from_secs(10),

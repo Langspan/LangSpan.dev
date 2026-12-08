@@ -151,7 +151,6 @@ fn every_release_has_a_golden_store_directory() {
 fn every_golden_store_replays_to_its_committed_state() {
     let stores = stores();
     assert!(stores.len() >= 2, "the golden stores are missing");
-    // Every store is compared before failing, so one run shows them all.
     let differences: Vec<String> = stores
         .iter()
         .filter_map(|store| {

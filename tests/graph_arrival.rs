@@ -143,17 +143,14 @@ fn a_name_only_local_work_defines_raises_no_notice_when_it_is_renamed_or_removed
     let mut world = World::new("own-names");
     let with_new = format!("{API}\npub fn draft(x: u8) -> u8 {{\n    x\n}}\n");
     world.write("src/api.rs", &with_new);
-    // The addition is history only: it holds no changes anyone is told.
     let added = world.pass();
     assert!(
         names(&added).iter().all(|told| told.contains(" added ")),
         "{:?}",
         names(&added)
     );
-    // The rename of a name nobody else can call yet.
     world.write("src/api.rs", &with_new.replace("draft", "sketch"));
     assert_eq!(names(&world.pass()), Vec::<String>::new());
-    // Its removal.
     world.write("src/api.rs", API);
     assert_eq!(names(&world.pass()), Vec::<String>::new());
 }

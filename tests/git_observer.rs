@@ -469,8 +469,6 @@ fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_covera
         max_file_bytes: 32,
         ..Limits::default()
     };
-    // Changed files sort after the clean ones, so a scan in path order
-    // would never reach them.
     repo.write("f09.txt", b"changed");
     repo.write("zz-new.txt", b"untracked");
     let first = scan_limited(&repo, limits);
@@ -480,7 +478,6 @@ fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_covera
     assert!(!first.files.contains_key("big.bin"));
     assert_eq!(first.coverage.too_large, 1);
     assert_eq!(first.coverage.too_large_paths, ["big.bin"]);
-    // 14 listed: 5 versioned, 1 too large, 8 left out by the count bound.
     assert_eq!(first.coverage.omitted, 8);
     assert!(first.coverage.is_partial());
     assert!(first.unobserved.contains("big.bin"));
@@ -490,8 +487,6 @@ fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_covera
         "the first scan reports only what is dirty"
     );
 
-    // Another small file changes; one clean file falls out of the
-    // selection. The change is seen and nothing is reported deleted.
     repo.write("f10.txt", b"changed too");
     let second = scan_limited(&repo, limits);
     assert!(second.files["f10.txt"].dirty);
@@ -509,8 +504,6 @@ fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_covera
         "the previous scan did not version it"
     );
 
-    // The oversized file growing or shrinking past the bound is not a
-    // deletion or a creation of it.
     repo.write("big.bin", &[8; 16]);
     let third = scan_limited(&repo, limits);
     assert!(third.files.contains_key("big.bin"));
@@ -556,9 +549,7 @@ fn the_default_file_bound_versions_exactly_4096_files() {
     );
     assert_eq!(snapshot.files.len(), 4096, "{seen}");
     assert_eq!(snapshot.coverage.too_large_paths, ["big.bin"], "{seen}");
-    // 4,201 listed: 4,096 versioned, 1 too large, the rest left out.
     assert_eq!(snapshot.coverage.omitted, 4201 - 4096 - 1, "{seen}");
-    // Path order: the files left out are the last ones.
     assert!(snapshot.files.contains_key("d40/f4095.txt"), "{seen}");
     assert!(!snapshot.files.contains_key("d40/f4096.txt"), "{seen}");
 }
@@ -667,7 +658,6 @@ fn a_submodule_is_recorded_as_present_and_never_read_into() {
         before.files.keys()
     );
     assert!(observer::diff(&None, &before).is_empty());
-    // A change inside the submodule is its own repository's business.
     fs::write(repo.root.join("vendor/library/lib.txt"), b"changed").unwrap();
     let after = repo.scan();
     assert!(observer::diff(&Some(before), &after).is_empty());

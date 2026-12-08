@@ -322,8 +322,6 @@ fn events(folder: &str) -> Vec<(String, String)> {
     let mut files: Vec<PathBuf> = fs::read_dir(fixtures().join(folder))
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        // Capture packs keep a `raw/` tree of un-normalized events beside
-        // the pinned files; only files in this folder are replies to pin.
         .filter(|path| path.is_file())
         .collect();
     files.sort();
@@ -412,10 +410,9 @@ folders! {
 
 /// The folders of `fixtures/` that hold no host's hook events.
 const OTHER_FOLDERS: [&str; 3] = [
-    // Protocol capability vectors, pinned in `tests/protocol.rs`.
     "capabilities",
-    "event-types", // Event types each release reads, pinned in `tests/protocol.rs`.
-    "wire-fields", // Field names each release declares, pinned in `tests/protocol.rs`.
+    "event-types",
+    "wire-fields",
 ];
 
 /// The goldens in `tests/golden/hook/` that are not a fixtures folder's.
@@ -479,7 +476,6 @@ fn briefing_text_for_a_fixed_input() {
     let coverage: langspan_core::GraphCoverage =
         serde_json::from_value(code["coverage"].clone()).unwrap();
     let whole = render_code_briefing(&matches, &coverage, 2400).expect("a code briefing");
-    // A limit with room for one name counts the other.
     let cut = render_code_briefing(&matches, &coverage, whole.len() - 40).expect("one name");
     golden::check(
         "briefing/code.txt",
@@ -539,7 +535,6 @@ fn stdin_left_open_is_answered_when_the_budget_runs_out() {
         Stdio::piped(),
         |stdin| held = Some(stdin),
     );
-    // Far from the 300 ms budget, and far below a hook that never returns.
     assert!(started.elapsed() < Duration::from_secs(20), "{reply}");
     drop(held);
     golden::check("hook/stdin-left-open.txt", &reply);

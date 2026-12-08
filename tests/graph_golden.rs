@@ -83,8 +83,6 @@ fn a_new_index_file_has_the_golden_schema_and_opening_it_again_keeps_it() {
     drop(Index::open(&path).unwrap());
     let schema = schema_of(&path);
     golden::check("graph/schema.sql", &schema);
-    // The upgrades in `open` run once: a second open, and a reader, change
-    // nothing.
     drop(Index::open(&path).unwrap());
     drop(Index::open_reader(&path).unwrap());
     assert_eq!(schema_of(&path), schema);
@@ -126,7 +124,6 @@ impl Daemon {
     fn start(state: PathBuf, root: &Path, files_per_pass: Option<usize>) -> Self {
         fs::create_dir(&state).unwrap();
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-        // Export and import are owner grants; these daemons' owner allows them.
         support::owner_grants(&state, true);
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
         command
@@ -243,8 +240,6 @@ fn the_fixed_repository_exports_the_golden_file_and_imports_to_the_same_answers(
     let exported = fs::read_to_string(&file).unwrap();
     golden::check("graph/export.jsonl", &without_time(&exported));
 
-    // A fresh state directory on the same checkout, parsing nothing:
-    // everything it answers comes from the import.
     let second = Daemon::start(base.0.join("state2"), &work, Some(0));
     let deadline = Instant::now() + WAIT;
     let imported = loop {
@@ -278,7 +273,6 @@ fn the_fixed_repository_exports_the_golden_file_and_imports_to_the_same_answers(
     );
     assert_eq!(answers[0]["coverage"]["current_files"], 5);
     assert_eq!(second.answers(), answers);
-    // Exported again from the imported index, it is the same file.
     let again = base.0.join("again.jsonl");
     let (code, text) = second.cli(&["graph", "export", "app", "--out", again.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");

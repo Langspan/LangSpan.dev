@@ -19,7 +19,6 @@ fn successful_git_with_warnings_does_not_become_a_complete_observation() {
         .status()
         .unwrap();
     assert!(status.success());
-    // Git warns and omits this corrupt local ref while for-each-ref exits zero.
     fs::write(
         root.join(".git/refs/heads/private-warning-marker"),
         "not-an-object-id\n",
@@ -95,8 +94,6 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
         setup_git(&root, &["config", key, value]);
     }
     let helper = bin.join("git-remote-langspanfixture");
-    // This owned helper has no transport implementation and cannot access a
-    // network. Its only side effect proves that Git tried a lazy fetch.
     support::write_executable(
         &helper,
         b"#!/bin/sh\nprintf invoked > \"$LANGSPAN_REMOTE_HELPER_MARKER\"\nexit 1\n",
@@ -199,7 +196,6 @@ fn a_refusal_keeps_gits_last_lines_bounded_and_without_credentials() {
         assert!(!said.contains(secret), "{secret} in {said}");
     }
     assert_eq!(langspan::git::said(b""), "");
-    // A huge single line is cut from the front, on a character boundary.
     let long = "é".repeat(2000);
     let said = langspan::git::said(long.as_bytes());
     assert!(said.starts_with("...") && said.len() <= langspan::git::SAID_LIMIT + 3);
@@ -254,8 +250,6 @@ fn soon() -> Instant {
     Instant::now() + Duration::from_secs(10)
 }
 
-// Git verified: how `git config` lists filter keys, and how it fails on a
-// configuration file it cannot parse.
 #[test]
 fn filter_overrides_refuses_a_configuration_it_cannot_read_whole() {
     use langspan::git::{GitError, filter_overrides};
@@ -272,7 +266,6 @@ fn filter_overrides_refuses_a_configuration_it_cannot_read_whole() {
     }
     assert!(!arguments.iter().any(|a| a.contains("secret-cleaner")));
 
-    // A key with no driver name between `filter.` and the setting.
     setup_git(root, &["config", "filter.nodriver", "1"]);
     let error = filter_overrides(root, soon()).unwrap_err();
     assert!(matches!(error, GitError::Corrupt(_)), "{error:?}");
@@ -295,9 +288,6 @@ fn filter_overrides_refuses_a_configuration_it_cannot_read_whole() {
     assert!(error.to_string().contains("could not list"), "{error}");
 }
 
-// Git verified: what `rev-parse HEAD:path`, `hash-object` and `merge-base`
-// answer for each kind of worktree path, and the file system's answer for a
-// path under a regular file.
 #[test]
 fn standing_names_each_path_it_cannot_judge() {
     use langspan::git::{GitError, standing};
@@ -339,7 +329,6 @@ fn standing_names_each_path_it_cannot_judge() {
     );
 }
 
-// Git verified: `core.autocrlf` stores LF while the file on disk keeps CRLF.
 #[test]
 fn standing_treats_a_crlf_checkout_of_the_committed_file_as_committed() {
     use langspan::git::standing;
@@ -353,7 +342,6 @@ fn standing_treats_a_crlf_checkout_of_the_committed_file_as_committed() {
     assert_eq!(blob.unwrap(), b"fn c() {}\nfn d() {}\n", "Git stores LF");
     assert_eq!(standing(root, "c.rs", root, soon()), Ok(Standing::Merged));
 
-    // Same length once normalized, different content.
     fs::write(root.join("c.rs"), "fn c() {}\r\nfn e() {}\r\n").unwrap();
     assert_eq!(
         standing(root, "c.rs", root, soon()),
@@ -361,7 +349,6 @@ fn standing_treats_a_crlf_checkout_of_the_committed_file_as_committed() {
     );
 }
 
-// Git verified: a command whose standard error runs far past 8 KiB.
 #[test]
 fn run_with_errors_keeps_only_the_end_of_a_long_standard_error() {
     let scratch = Scratch::repo("stderr-tail");
@@ -379,7 +366,6 @@ fn run_with_errors_keeps_only_the_end_of_a_long_standard_error() {
 
 #[test]
 fn said_cuts_a_long_line_on_a_character_boundary() {
-    // 3-byte characters, so the first byte kept falls inside one.
     let said = langspan::git::said("€".repeat(1000).as_bytes());
     assert_eq!(said, format!("...{}", "€".repeat(341)));
 }

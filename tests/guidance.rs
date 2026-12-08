@@ -126,7 +126,6 @@ fn guidance_prints_the_block_for_each_format() {
         .output()
         .unwrap();
     assert!(failed(&wrong).contains("agents|cursor-rules"));
-    // Gemini CLI support is removed, and its format with it.
     let gemini = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["guidance", "--format", "gemini"])
         .output()
@@ -146,17 +145,15 @@ fn the_dry_run_prints_a_diff_and_changes_no_file() {
         shown.contains("dry run: add --apply to write AGENTS.md"),
         "{shown}"
     );
-    // No line of the owner's is shown as removed.
     assert!(!shown.lines().any(|line| line.starts_with("- ")), "{shown}");
     assert_eq!(repo.read("AGENTS.md"), OWNER);
     let after = std::fs::metadata(repo.path("AGENTS.md")).unwrap();
     assert_eq!(before.modified().unwrap(), after.modified().unwrap());
-    // Nothing else appeared in the repository either.
     let entries: Vec<_> = std::fs::read_dir(&repo.0)
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();
-    assert_eq!(entries.len(), 2, "{entries:?}"); // .git and AGENTS.md
+    assert_eq!(entries.len(), 2, "{entries:?}");
 }
 
 #[test]
@@ -169,15 +166,12 @@ fn apply_adds_one_block_keeps_the_rest_and_remove_restores_it() {
     let installed = repo.read("AGENTS.md");
     assert_eq!(installed.matches(BEGIN).count(), 1, "{installed}");
     assert_eq!(installed.matches(END).count(), 1, "{installed}");
-    // Exactly the block was added; every other byte is the owner's.
     assert_eq!(installed.replacen(&block, "", 1), format!("\n{OWNER}"));
 
-    // Twice leaves one block, and says nothing changed.
     let again = ok(&repo.guidance(&["install", "--file", "AGENTS.md", "--apply"]));
     assert!(again.contains("already"), "{again}");
     assert_eq!(repo.read("AGENTS.md"), installed);
 
-    // The removal's dry run shows only the block going, and changes nothing.
     let dry = ok(&repo.guidance(&["remove", "--file", "AGENTS.md"]));
     assert!(dry.contains(&format!("- {BEGIN}\n")), "{dry}");
     assert!(!dry.lines().any(|line| line.starts_with("+ ")), "{dry}");
@@ -198,7 +192,6 @@ fn a_file_with_a_leading_blank_line_or_nothing_in_it_round_trips() {
         ok(&repo.guidance(&["install", "--file", "RULES.md", "--apply"]));
         assert_eq!(repo.read("RULES.md").matches(BEGIN).count(), 1);
         ok(&repo.guidance(&["remove", "--file", "RULES.md", "--apply"]));
-        // An empty file is removed with the block: nothing of it is lost.
         if original.is_empty() {
             assert!(!repo.path("RULES.md").exists());
         } else {
@@ -264,7 +257,6 @@ fn a_missing_file_is_created_only_with_create() {
     assert!(!repo.path("AGENTS.md").exists());
     ok(&repo.guidance(&["install", "--file", "AGENTS.md", "--create", "--apply"]));
     assert_eq!(repo.read("AGENTS.md"), printed_block());
-    // Removing the block removes the file it created.
     ok(&repo.guidance(&["remove", "--file", "AGENTS.md", "--apply"]));
     assert!(!repo.path("AGENTS.md").exists());
 }
@@ -307,15 +299,12 @@ fn a_rule_files_front_matter_stays_first_when_the_block_is_installed() {
     let block = printed_block();
     ok(&repo.guidance(&["install", "--file", file, "--apply"]));
     let installed = repo.read(file);
-    // The rule's metadata is still the file's first lines, so the host still
-    // reads `globs` and `alwaysApply`; the block follows it.
     assert_eq!(installed, format!("{front}{block}\n{body}"), "{installed}");
     let again = ok(&repo.guidance(&["install", "--file", file, "--apply"]));
     assert!(again.contains("already"), "{again}");
     ok(&repo.guidance(&["remove", "--file", file, "--apply"]));
     assert_eq!(repo.read(file), owner);
 
-    // CRLF front matter, and front matter with nothing after it.
     for (front, body) in [
         ("---\r\nalwaysApply: true\r\n---\r\n", "Text\r\n"),
         ("---\nalwaysApply: true\n---\n", ""),
@@ -329,8 +318,6 @@ fn a_rule_files_front_matter_stays_first_when_the_block_is_installed() {
         assert_eq!(repo.read(file), owner);
     }
 
-    // Front matter whose closing line has no newline cannot take the block
-    // after it without changing the owner's bytes: refused, file unchanged.
     let unterminated = "---\nalwaysApply: true\n---";
     repo.write(file, unterminated);
     let error = failed(&repo.guidance(&["install", "--file", file, "--apply"]));
@@ -407,11 +394,8 @@ async fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_
     };
 
     use std::os::unix::fs::PermissionsExt;
-    // A short directory, so the daemon's socket path fits the platform's
-    // limit (104 bytes on macOS).
     let repo = Repo(support::scratch_dir("ls-g"));
     let base = std::fs::canonicalize(&repo.0).unwrap();
-    // The daemon keeps its state only under an owner-only directory.
     std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
     let work = base.join("work");
     let state = base.join("state");
@@ -492,7 +476,6 @@ async fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_
     let explicit = "`git commit -m \"...\" -- PATH...`";
     assert!(hookless.contains(explicit), "{hookless}");
 
-    // That commit takes the session's file, and only it.
     git_in(&work, &["commit", "-q", "-m", "Mine", "--", "a.txt"]);
     assert_eq!(git_in(&work, &["log", "--format=%s"]), "Mine\nstart\n");
     assert_eq!(git_in(&work, &["status", "--porcelain=v1"]), "");
@@ -576,7 +559,6 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    // The hooks register the session when it first reads the file.
     let host = "00000000-0000-4000-8000-0000000000a7";
     let file = work.join("a.txt");
     let read = json!({
@@ -585,7 +567,6 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
     });
     claude_hook(&state, &work, &read);
 
-    // The session then admits the file by hand.
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command.arg("mcp").arg("--state-dir").arg(&state);
     let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
@@ -598,7 +579,6 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
     .await;
     client.cancel().await.unwrap();
 
-    // Its own hooked edit is refused on that manual lease.
     let edit = json!({
         "session_id": host, "cwd": work, "hook_event_name": "PreToolUse",
         "tool_name": "Edit", "tool_use_id": "edit-1",
@@ -609,8 +589,6 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
     let own = format!("held by session claude-code.{host} (admission manual)");
     assert!(refused.contains(&own), "{refused}");
 
-    // So only the bullet for sessions without hooks names the manual
-    // admission, and a hooked session is told to leave it to the hooks.
     let block = printed_block();
     let admit = bullet(&block, "Without LangSpan's hooks");
     assert!(admit.contains("`langspan_admit`"), "{admit}");

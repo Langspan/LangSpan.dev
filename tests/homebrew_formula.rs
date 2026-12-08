@@ -94,7 +94,6 @@ fn each_platform_gets_its_own_archive_and_checksum() {
             .iter()
             .position(|line| *line == url)
             .unwrap_or_else(|| panic!("no {url} in\n{text}"));
-        // TARGETS is in the formula's block order: macOS arm, Intel, then Linux.
         assert!(at > previous, "{target} is out of order in\n{text}");
         previous = at;
         let sha = format!("sha256 \"{}\"", digest(i + 1));
@@ -118,7 +117,6 @@ fn a_missing_or_malformed_archive_checksum_writes_no_formula() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("x86_64-unknown-linux-gnu"), "{stderr}");
 
-    // Another release's file has none of this tag's archives.
     let output = formula("v1.2.4", &sums("other", "v1.2.3", &TARGETS));
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
@@ -173,8 +171,6 @@ fn the_tap_is_updated_only_after_verification_with_a_token_for_the_tap_alone() {
     );
     assert!(tap.contains("contents: read") && tap.contains("attestations: read"));
     assert!(!tap.contains("id-token") && !tap.contains("GH_TOKEN: ${{ secrets"));
-    // Every archive is checked before the formula is written, and the app
-    // token is minted only after that.
     let verify = tap.find("gh attestation verify \"$archive\"").unwrap();
     let write = tap.find("scripts/homebrew-formula.sh \"$TAG\"").unwrap();
     let token = tap.find("create-github-app-token").unwrap();

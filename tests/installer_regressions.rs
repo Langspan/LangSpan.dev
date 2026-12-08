@@ -128,7 +128,6 @@ fn replacing_a_registration_keeps_existing_settings_and_event_positions() {
     .unwrap();
     let before: Vec<_> = original["hooks"].as_object().unwrap().keys().collect();
     let after: Vec<_> = installed["hooks"].as_object().unwrap().keys().collect();
-    // Existing events keep their positions; events new to the file follow them.
     assert_eq!(after[..before.len()], before[..]);
     assert_eq!(
         after[before.len()..],
@@ -363,7 +362,6 @@ fn the_prompt_summary_opt_out_is_installed_recognised_replaced_and_removed() {
                 .contains("--prompt-summary off #")
         );
         assert!(install::is_managed_for(vendor, hook));
-        // Reinstalling with sharing on replaces the entry instead of adding one.
         let shared = install::plan_for(
             vendor,
             Some(installed.clone()),
@@ -381,7 +379,6 @@ fn the_prompt_summary_opt_out_is_installed_recognised_replaced_and_removed() {
         let removed = install::plan_for(vendor, Some(installed), None).unwrap();
         assert_eq!(removed, serde_json::json!({}));
     }
-    // Any other trailing option is not ours to manage.
     let foreign = serde_json::json!({"type":"command","command":
         "'/bin/langspan' hook codex --state-dir '/s' --workspace 'w' --root '/r' --ttl-ms 5 # langspan-managed:codex:v1"});
     assert!(!install::is_managed_for(install::Vendor::Codex, &foreign));
@@ -404,7 +401,6 @@ fn the_code_briefing_opt_out_alone_or_with_the_prompt_opt_out_is_recognised_and_
                 "{hook}"
             );
             assert!(install::is_managed_for(vendor, hook));
-            // Reinstalling with defaults replaces the entry.
             let default = install::plan_for(
                 vendor,
                 Some(installed.clone()),
@@ -423,7 +419,6 @@ fn the_code_briefing_opt_out_alone_or_with_the_prompt_opt_out_is_recognised_and_
             assert_eq!(removed, json!({}));
         }
     }
-    // Another order, a repeat, or a value other than off is not ours.
     for tail in [
         "--code-briefing off --prompt-summary off",
         "--code-briefing off --code-briefing off",
@@ -462,7 +457,6 @@ fn the_presence_options_are_installed_recognised_replaced_and_removed() {
         let hooks =
             install::managed_hooks(&installed, |hook| install::is_managed_for(vendor, hook));
         assert!(!hooks.is_empty(), "{vendor:?}: {text}");
-        // Reinstalling with the defaults replaces each entry.
         let default = install::plan_for(
             vendor,
             Some(installed.clone()),

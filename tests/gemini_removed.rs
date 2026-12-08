@@ -279,8 +279,6 @@ fn the_gemini_hook_allows_records_nothing_and_says_once_per_session_that_support
             for event in events {
                 let (code, stdout, stderr) = f.hook(&command, &f.event(event));
                 assert_eq!(code, Some(0), "{event}: {stderr}");
-                // No decision: Gemini CLI's own approval decides, as with
-                // any hook that does not deny.
                 assert_eq!(stdout, "{}", "{event}");
                 notices += stderr.matches(NOTICE).count();
                 if event == "SessionStart" {
@@ -300,14 +298,12 @@ fn the_gemini_hook_allows_records_nothing_and_says_once_per_session_that_support
             assert_eq!(notices, 1, "once per session ({host}, {root:?})");
         }
     }
-    // Malformed input is allowed too, without a notice.
     let command = words(&old_command(&f.state_dir(), None));
     let (code, stdout, stderr) = f.hook(&command, b"{broken");
     assert_eq!(
         (code, stdout.as_str(), stderr.as_str()),
         (Some(0), "{}", "")
     );
-    // Nothing reached the coordinator: no event, no session.
     let events = f.ok(&["events", "--json"]);
     assert!(!events.contains("gemini"), "{events}");
     let status = f.ok(&["status", "--json"]);
@@ -335,10 +331,8 @@ fn uninstall_removes_an_earlier_gemini_install_and_keeps_every_other_byte() {
     fs::create_dir_all(settings.parent().unwrap()).unwrap();
     let installed = with_old_install(OWNER_SETTINGS, &f.state_dir(), None);
     fs::write(&settings, &installed).unwrap();
-    // The skill section as `install --skill` wrote it, after the owner's text.
     let section = langspan::cli::skill::render(langspan::install::Vendor::Codex);
     fs::write(&notes, format!("{OWNER_NOTES}\n{section}")).unwrap();
-    // Antigravity's files under `~/.gemini/config` are not Gemini CLI's.
     let antigravity = f.home().join(".gemini/config/hooks.json");
     fs::create_dir_all(antigravity.parent().unwrap()).unwrap();
     fs::write(&antigravity, "{\n  \"mine\": {}\n}\n").unwrap();

@@ -14,7 +14,6 @@ if pid == 0:
     if mode == "direct":
         args = ["/bin/sh", script]
     if mode == "background":
-        # Put the install in a different job on this same controlling terminal.
         os._exit(subprocess.call(args, preexec_fn=os.setpgrp))
     if mode == "quiet":
         os.dup2(os.open(os.devnull, os.O_WRONLY), 1)

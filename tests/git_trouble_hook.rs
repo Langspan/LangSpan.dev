@@ -78,7 +78,6 @@ impl Fixture {
         );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
-        // Nothing reaches the agent, and no log line holds the output.
         let stdout = String::from_utf8(output.stdout).unwrap();
         for text in [&stdout, &stderr] {
             for private in ["CONFLICT", "PRIVATE-SUBJECT", "rejected]", "Merge conflict"] {
@@ -201,14 +200,12 @@ fn a_claude_code_merge_conflict_is_recorded_once_and_a_status_is_not() {
         detail.contains("git trouble recorded (conflict in merge)"),
         "{detail}"
     );
-    // The host delivers the same event again: still one.
     fixture.deliver("claude-code", &event);
     assert_eq!(
         fixture.trouble(),
         [(GitTroubleKind::Conflict, GitVerb::Merge)]
     );
 
-    // Nothing of the command or its output is in the log.
     let log = serde_json::to_string(&fixture.events()).unwrap();
     for private in ["CONFLICT", "PRIVATE-SUBJECT", "Merge conflict"] {
         assert!(!log.contains(private), "{private} in the log");
@@ -223,7 +220,6 @@ fn a_claude_code_rejected_push_and_revert_are_recorded() {
     let remote_path = remote.to_str().unwrap();
     support::git(&fixture.work(), &["remote", "add", "origin", remote_path]);
     support::git(&fixture.work(), &["push", "-q", "origin", "main"]);
-    // A peer pushes first, so this checkout's next push is not a fast-forward.
     let peer = fixture.base.join("peer");
     support::git(
         &fixture.base,

@@ -2,7 +2,6 @@
 //! serves the release folder for the script's `https://github.com/...` URLs
 //! and refuses any call without `--proto =https`; a stand-in `uname` reports
 //! the platform under test. Real `sh`, `awk`, `tar` and checksum tool.
-// Unix only: `install.sh` and its stand-ins are POSIX shell scripts.
 #![cfg(unix)]
 
 use std::fs;
@@ -101,12 +100,6 @@ cat "$file" > "$out"
                 served = served.display()
             ),
         );
-        // A stand-in GitHub CLI, signed out unless the fixture writes a
-        // `gh-mode` of `verifies` or `rejects`, or `other-expired`: signed in
-        // to github.com, with another account's sign-in expired, so only a
-        // status check scoped to the active github.com account passes, as
-        // with the real gh. It needs the archive to exist. Like the real gh,
-        // it fails a verify without --hostname when GH_HOST is set.
         write_executable(
             &fixture.base.join("stubs/gh"),
             r#"#!/bin/sh
@@ -459,8 +452,6 @@ fn without_a_signed_in_gh_the_install_says_provenance_was_not_checked() {
         "{stdout}"
     );
 
-    // No gh on PATH at all: a folder of links to the tools the script and
-    // the stand-ins use, so a gh in /usr/bin isn't found either.
     let fixture = Fixture::new("gh-absent");
     let tools = fixture.base.join("no-gh");
     fs::create_dir_all(&tools).unwrap();
@@ -630,8 +621,6 @@ fn the_script_never_evaluates_input_or_asks_for_root() {
 
 #[test]
 fn the_docs_lead_with_the_one_line_install_and_the_release_attaches_it() {
-    // The README is a router (issue #766): it gives the one-line install
-    // and links the install guide, which keeps the manual steps after it.
     let readme = fs::read_to_string(repo("README.md")).unwrap();
     let quickstart = &readme[readme.find("## Quickstart").unwrap()..];
     assert!(
@@ -665,8 +654,6 @@ fn shadow(fixture: &Fixture) -> PathBuf {
 
 #[test]
 fn an_earlier_langspan_first_on_path_is_named_and_put_behind() {
-    // ~/.local/bin after the other folder, absent, or after it with a
-    // trailing slash: each time the printed steps must reach this install.
     for (name, order) in [
         ("shadow-after", ["earlier", "bin"].as_slice()),
         ("shadow-absent", &["earlier"]),

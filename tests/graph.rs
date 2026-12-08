@@ -117,7 +117,6 @@ impl World {
     fn start_daemon(&mut self) {
         self.spawn_daemon();
         wait_for_graph_daemon(&self.base.join("state"), self.daemon.as_mut().unwrap());
-        // Export, import and removal are owner grants; the owner allows them.
         support::owner_grants(&self.base.join("state"), true);
     }
     fn stop_daemon(&mut self) {
@@ -447,7 +446,6 @@ fn a_lookup_as_soon_as_the_daemon_answers_finds_the_index_ready() {
 #[test]
 fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_files() {
     let w = World::new();
-    // Before the first scan nothing is known, and the answer says so.
     let empty = w.graph("symbol", "no_such_name");
     assert!(
         empty["type"] == "error"
@@ -461,8 +459,6 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
             .is_some_and(|symbols| !symbols.is_empty())
             && outcome["coverage"]["current_files"] == 3
     });
-    // `mod upload;` in main.rs is also a symbol named upload: a name match
-    // returns both, each with its kind.
     let kinds: Vec<&str> = found["symbols"]
         .as_array()
         .unwrap()
@@ -520,7 +516,6 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
     let (code, text) = w.cli(&["graph", "symbol", "app", "upload", "--limit", "0"]);
     assert_eq!(code, 1, "{text}");
 
-    // A new file, a changed file and a deleted file are followed.
     fs::write(
         w.work().join("src/new.go"),
         "package app\nfunc Fresh() int { return upload() }\n",
@@ -535,7 +530,6 @@ fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_fil
     w.wait_for("the deletion", "symbol", "unrelated", |outcome| {
         outcome["symbols"] == json!([]) && outcome["coverage"]["indexable_files"] == 3
     });
-    // The index is derived: delete it, restart, and it is rebuilt.
     let human = w.cli(&["graph", "impact", "app", "src/upload.rs"]).1;
     assert!(human.contains("by name, not resolved uses"), "{human}");
 }
@@ -586,8 +580,6 @@ fn impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged() {
     assert_eq!(two["truncated"], false);
     assert_eq!(two["coverage"]["indexable_files"], 6);
 
-    // The cycle: `c.rs` exports `gamma`, which `a.rs` mentions. Level 3
-    // does not bring `a.rs` back.
     let (_, text) = impact(&["--depth", "3"]);
     let three = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
     assert_eq!(three["levels"][2]["files"], json!([]), "{three:#}");
@@ -685,7 +677,6 @@ fn a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt() 
         "no source body is returned"
     );
 
-    // A note on the file appears; a workspace-wide one does not.
     for (id, text, paths) in [
         (
             "note-file",
@@ -700,7 +691,6 @@ fn a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt() 
         let (code, text) = w.cli(&args);
         assert_eq!(code, 0, "{text}");
     }
-    // A check on the working tree as it is.
     let (code, text) = w.cli(&["check", "run", "app", "--name", "unit", "--", "true"]);
     assert_eq!(code, 0, "{text}");
     let tree = text
@@ -728,8 +718,6 @@ fn a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt() 
         "quoted: {human}"
     );
 
-    // The index is derived: delete it, restart, and the same answer is
-    // rebuilt, calls included.
     w.stop_daemon();
     let state = w.base.join("state");
     for suffix in ["", "-wal", "-shm"] {
@@ -742,8 +730,6 @@ fn a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt() 
     });
     assert_eq!(upload_function(&rebuilt).unwrap(), &upload);
 
-    // Editing another function in the file changes the file's digest but
-    // not upload's own; the check no longer holds this content.
     fs::write(
         w.work().join("src/upload.rs"),
         UPLOAD.replace("\"admin\"", "\"root\""),
@@ -757,7 +743,6 @@ fn a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt() 
     assert_eq!(after["body_digest"].as_str().unwrap().len(), 64);
     assert!(after.get("last_check").is_none(), "{after:#}");
 
-    // Without --detail the answer is today's, field for field.
     let plain = w.graph("symbol", "upload");
     let keys =
         |value: &Value| -> Vec<String> { value.as_object().unwrap().keys().cloned().collect() };
@@ -786,7 +771,6 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    // Alice works on main.rs, which calls upload. Carol works on other.py.
     let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
     w.edits("alice", "a1", "src/main.rs", &format!("{main}// touched\n"));
     w.edits(
@@ -803,7 +787,6 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
             .is_none_or(|context| !context.contains("Interface change"))
     );
 
-    // Bob changes only a body. That is not an interface change.
     let upload = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
     w.edits(
         "bob",
@@ -823,7 +806,6 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
         },
     );
 
-    // Bob changes upload's signature and removes gate.
     w.edits(
         "bob",
         "b2",
@@ -855,7 +837,6 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
         "{context}"
     );
     assert!(context.contains(r#"Your files that mention these names (a name match, not a checked use): "src/main.rs""#), "{context}");
-    // Carol's file mentions neither name, and Bob made the change himself.
     for session in ["carol", "bob"] {
         assert!(
             w.prompt(session)
@@ -911,7 +892,6 @@ fn a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sess
             .any(|path| path.starts_with("src/main/java/shop/Checkout.java")),
         "{impact:#}"
     );
-    // Java is indexed, so it is not reported as another language.
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
     let spots: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -920,7 +900,6 @@ fn a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sess
         "{spots:#}"
     );
 
-    // Bob works on Checkout.java; Alice changes Orders.place.
     w.edits(
         "bob",
         "b1",
@@ -930,7 +909,6 @@ fn a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sess
     w.wait_for("bob's edit indexed", "references", "place", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    // A private method's change is not an interface change.
     w.edits(
         "alice",
         "a1",
@@ -1025,7 +1003,6 @@ fn a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_se
             .any(|path| path.starts_with("src/Shop/Checkout.cs")),
         "{impact:#}"
     );
-    // C# is indexed, so it is not reported as another language.
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
     let spots: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -1034,7 +1011,6 @@ fn a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_se
         "{spots:#}"
     );
 
-    // Bob works on Checkout.cs; Alice changes Orders.Place.
     w.edits(
         "bob",
         "b1",
@@ -1044,7 +1020,6 @@ fn a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_se
     w.wait_for("bob's edit indexed", "references", "Place", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    // A private method's change is not an interface change.
     w.edits(
         "alice",
         "a1",
@@ -1148,8 +1123,6 @@ fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_sess
             .any(|path| path.starts_with("src/checkout.c")),
         "{impact:#}"
     );
-    // C and its headers are indexed, so neither is reported as another
-    // language.
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
     let spots: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -1158,7 +1131,6 @@ fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_sess
         "{spots:#}"
     );
 
-    // Bob works on checkout.c; Alice changes the header's prototype.
     w.edits(
         "bob",
         "b1",
@@ -1168,7 +1140,6 @@ fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_sess
     w.wait_for("bob's edit indexed", "references", "place", |outcome| {
         outcome["coverage"]["current_files"] == 4
     });
-    // A `static` function of a source file is no one's interface.
     w.edits(
         "alice",
         "a1",
@@ -1259,7 +1230,6 @@ fn a_ruby_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sess
             .any(|path| path.starts_with("lib/shop/checkout.rb")),
         "{impact:#}"
     );
-    // Ruby is indexed, so it is not reported as another language.
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
     let spots: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -1268,7 +1238,6 @@ fn a_ruby_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sess
         "{spots:#}"
     );
 
-    // Bob works on checkout.rb; Alice changes `audit`, then `place`.
     w.edits(
         "bob",
         "b1",
@@ -1370,7 +1339,6 @@ fn a_php_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sessi
             .any(|path| path.starts_with("src/Shop/Checkout.php")),
         "{impact:#}"
     );
-    // PHP is indexed, so it is not reported as another language.
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
     let spots: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -1379,7 +1347,6 @@ fn a_php_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sessi
         "{spots:#}"
     );
 
-    // Bob works on Checkout.php; Alice changes `audit`, then `place`.
     w.edits(
         "bob",
         "b1",
@@ -1482,7 +1449,6 @@ fn a_cpp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sessi
             .any(|path| path.starts_with("src/checkout.cpp")),
         "{impact:#}"
     );
-    // C++ is indexed, so it is not reported as another language.
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
     let spots: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -1491,7 +1457,6 @@ fn a_cpp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sessi
         "{spots:#}"
     );
 
-    // Bob works on checkout.cpp; Alice changes `audit`, then `place`.
     w.edits(
         "bob",
         "b1",
@@ -1590,7 +1555,6 @@ fn a_kotlin_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_se
             .any(|path| path.starts_with("src/main/kotlin/shop/checkout/Checkout.kt")),
         "{impact:#}"
     );
-    // Kotlin is indexed, so it is not reported as another language.
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
     let spots: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -1599,7 +1563,6 @@ fn a_kotlin_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_se
         "{spots:#}"
     );
 
-    // Bob works on Checkout.kt; Alice changes `audit`, then `place`.
     let checkout_path = "src/main/kotlin/shop/checkout/Checkout.kt";
     let orders_path = "src/main/kotlin/shop/orders/Orders.kt";
     w.edits(
@@ -1707,7 +1670,6 @@ fn a_swift_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_ses
         paths(&w.graph("references", "place")["references"]),
         [format!("{checkout_path}:4")]
     );
-    // Swift is indexed, so it is not reported as another language.
     let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
     let spots: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -1716,7 +1678,6 @@ fn a_swift_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_ses
         "{spots:#}"
     );
 
-    // Bob works on Checkout.swift; Alice changes `audit`, then `place`.
     w.edits(
         "bob",
         "b1",
@@ -1749,7 +1710,6 @@ fn a_swift_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_ses
             .is_none_or(|context| !context.contains("Interface change")),
         "a fileprivate method is no one's interface"
     );
-    // A new argument label is a new interface.
     w.edits(
         "alice",
         "a2",
@@ -2111,8 +2071,6 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
     assert_eq!(before["coverage"]["scan_running"], true, "{before:#}");
     assert_eq!(before["coverage"]["current_files"], 0, "{before:#}");
 
-    // A scan can verify both unchanged files while parsing is paused. The
-    // changed file's old signature is still visible and counts as blind.
     fs::rename(parked, w.work()).unwrap();
     let scanned = w.wait_for("the startup scan", "symbol", "upload", |outcome| {
         outcome["coverage"]["indexable_files"] == 3
@@ -2122,7 +2080,6 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
     assert_eq!(scanned["coverage"]["current_files"], 2, "{scanned:#}");
     assert_eq!(scanned["coverage"]["blind_in_scope"], 1, "{scanned:#}");
 
-    // Restart with the normal parsing budget and wait for the index to catch up.
     w.stop_daemon();
     w.daemon_env.clear();
     w.start_daemon();
@@ -2172,7 +2129,6 @@ fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
     let two = format!(
         "{one}\nimpl B {{\n    pub fn text(&self) -> String {{\n        \"b\".into()\n    }}\n}}\n"
     );
-    // A new name is not news to anyone: there is no notice for it.
     w.edits("bob", "b1", "src/upload.rs", &one);
     let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
     w.edits(
@@ -2191,19 +2147,16 @@ fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
             .any(|path| path.starts_with("src/main.rs"))
     });
 
-    // Bob adds a second `text`, on another type, with the same signature.
     w.edits("bob", "b2", "src/upload.rs", &two);
     let added = r#"a second method "text" was added: "pub fn text(&self) -> String" (now 2 definitions with that name)"#;
     let context = told(&w, "alice", added);
     assert!(!context.contains("changed from"), "{context}");
 
-    // Bob takes it away again.
     w.edits("bob", "b3", "src/upload.rs", &one);
     let removed = r#"one of 2 methods "text" was removed: "pub fn text(&self) -> String" (now 1 definition with that name)"#;
     let context = told(&w, "alice", removed);
     assert!(!context.contains("changed from"), "{context}");
 
-    // A real change to the one left is still a changed signature.
     w.edits(
         "bob",
         "b4",
@@ -2247,7 +2200,6 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
     let before = "pub fn upload(path: &str) -> bool";
     let after = "pub fn upload(path: &str, retries: u32) -> bool";
 
-    // Alice, with prompt summaries on, adds a parameter.
     w.hook(
         json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "UserPromptSubmit",
                   "prompt": "add retries to upload"}),
@@ -2259,7 +2211,6 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
         &original.replace(before, after),
     );
     history(&w, "upload", 1);
-    // Her reason, remembered just after the change.
     let (code, _) = w.cli(&[
         "remember",
         "app",
@@ -2270,13 +2221,11 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
     ]);
     assert_eq!(code, 0);
 
-    // Bob, with prompt summaries off, puts the old signature back.
     w.hook_with(
         json!({"session_id": "bob", "cwd": w.work(), "hook_event_name": "UserPromptSubmit",
                "prompt": "put upload back the way it was"}),
         &["--prompt-summary", "off"],
     );
-    // He reads Alice's lines first, as LangSpan asks before changing them.
     let (coverage, _, detail) = w.hook(json!({
         "session_id": "bob", "cwd": w.work(), "hook_event_name": "PostToolUse",
         "tool_name": "Read", "tool_use_id": "b0",
@@ -2320,7 +2269,6 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
             .contains("not proof of authorship")
     );
 
-    // The person's view says the same, quoted, and names what a session is.
     let (code, text) = w.cli(&["graph", "history", "app", "upload"]);
     assert_eq!(code, 0, "{text}");
     let lines: Vec<&str> = text.lines().collect();
@@ -2331,7 +2279,6 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
             && !lines[0].contains("task:"),
         "{text}"
     );
-    // The note was made within 30 minutes of both changes, so both show it.
     let note = r#"  note (note-1): "retries make the uploader deadlock under load""#;
     assert_eq!(lines[1], note, "{text}");
     assert!(
@@ -2345,7 +2292,6 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
         lines.last().copied(),
         Some("Sessions are the last reported editors of the file, not proof of authorship.")
     );
-    // A page of one says where to read on, and reading on gives the rest.
     let (_, text) = w.cli(&[
         "graph", "history", "app", "upload", "--limit", "1", "--json",
     ]);
@@ -2360,8 +2306,6 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
     assert_eq!(rest["entries"].as_array().unwrap().len(), 1);
     assert_eq!(rest["entries"][0]["seq"], oldest["seq"]);
 
-    // A new export is recorded for its history, and told to no one.
-    // (Bob wrote the file last; Alice would first be asked to read it.)
     w.edits(
         "bob",
         "b2",
@@ -2379,7 +2323,6 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
     let (_, text) = w.cli(&["recap", "app", "--json"]);
     assert!(!text.contains("upload_all"), "{text}");
 
-    // Over MCP: labelled as data, with the same entries.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -2447,8 +2390,6 @@ fn history_requests_match_the_committed_golden_vector() {
 #[test]
 fn blind_spots_name_the_files_the_index_cannot_answer_for() {
     let w = World::new();
-    // The only file mentioning `lonely` does not parse: impact finds the
-    // mention, and says one file in scope is blind.
     fs::write(w.work().join("src/lonely.rs"), "pub fn lonely() {}\n").unwrap();
     fs::write(
         w.work().join("src/broken.rs"),
@@ -2469,9 +2410,6 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
     assert_eq!(impact["coverage"]["blind_in_scope"], 1, "{impact:#}");
     assert_eq!(impact["coverage"]["partial_files"], 1);
 
-    // An earlier client (a CLI or a long-running MCP adapter) does not ask
-    // for the count and reads coverage strictly: every answer it can get
-    // keeps the shape it knows, while a file in scope is blind.
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     #[allow(dead_code)]
@@ -2506,7 +2444,6 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
                 .unwrap_or_else(|error| panic!("{command}: {error}: {coverage}"));
         }
     }
-    // A client that asks gets the count.
     let asked = w.raw(&json!({"version": 3, "request_id": "asked", "command": {
         "op": "graph_impact", "workspace_id": "app", "path": "src/lonely.rs", "limit": 10,
         "blind_in_scope": true}}));
@@ -2515,8 +2452,6 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
         "{asked:#}"
     );
 
-    // Over the index's 1 MiB bound, over the scan's 4 MiB bound, and ten
-    // files in a language the index has no grammar for.
     fs::write(
         w.work().join("src/big.rs"),
         format!("// {}\n", "x".repeat(1536 * 1024)),
@@ -2568,7 +2503,6 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
         "no file content is returned"
     );
 
-    // A capped list is the same on every call, and says it is capped.
     let first = blind("1");
     assert_eq!(first["blind_spots"]["too_large"], json!(["src/big.rs"]));
     assert_eq!(first["blind_spots"]["totals"]["too_large"], 2);
@@ -2597,8 +2531,6 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
         assert_eq!(code, 1, "{args:?}: {text}");
     }
 
-    // A workspace no scan can complete in: nothing is known, and the
-    // answer carries the scan failure.
     let plain = w.base.join("plain");
     fs::create_dir_all(&plain).unwrap();
     let (code, text) = w.cli(&[
@@ -2632,9 +2564,6 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
 
 #[test]
 fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
-    // Found by the scenario benchmark: with about 35 workspaces on one
-    // coordinator, a new workspace waited its round-robin turn (two seconds
-    // each) and its interface notice never arrived in time.
     let w = World::new();
     for n in 0..30 {
         let other = w.base.join(format!("other-{n:02}"));
@@ -2653,8 +2582,6 @@ fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
         ]);
         assert_eq!(code, 0, "{text}");
     }
-    // A session edits the main workspace; it is scanned next, not 30th.
-    // Let the first scan of every workspace pass first.
     let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
     for n in 0..30 {
         let id = format!("other-{n:02}");
@@ -2668,10 +2595,6 @@ fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
             }
         });
     }
-    // Issue #146: the second of two edits in a row lands within seconds of
-    // the scan that saw the first, which leaves the round-robin turn just
-    // past this workspace. It is scanned 5 s after that scan, not about a
-    // minute later on its next turn.
     let mut content = main;
     for (call, name) in [("a1", "first_name"), ("a2", "fresh_name")] {
         content.push_str(&format!("pub fn {name}() {{}}\n"));
@@ -2762,8 +2685,6 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    // Bob (main checkout) calls quota, which does not exist there yet.
-    // Carol (main checkout) works on an unrelated file.
     w.edits("bob", "b1", "src/main.rs", CALLS_QUOTA);
     w.edits(
         "carol",
@@ -2771,8 +2692,6 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
         "src/other.py",
         "def unrelated():\n    return 2\n",
     );
-    // Alice (linked worktree) adds quota in a new, uncommitted file. Dave
-    // (also in the worktree) calls it there.
     w.edits_in("tree", &tree, "alice", "a1", "src/quota.rs", QUOTA);
     w.edits_in("tree", &tree, "dave", "d1", "src/main.rs", CALLS_QUOTA);
 
@@ -2790,25 +2709,17 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
     assert_eq!(item["kind"], "function");
     assert_eq!(item["session"], "claude-code.alice");
     assert_eq!(item["mentioned_in"], json!(["src/main.rs"]));
-    // The main checkout changed only a call: nothing of it is in flight
-    // for the worktree.
     assert_eq!(inflight_names(&w.inflight("tree")), Vec::<String>::new());
 
     let context = told_inflight(&w, "bob");
-    // Named from the reader's worktree (issue #674).
     let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "quota" in "src/quota.rs": "pub fn quota(user: &str) -> u64". Your files that mention it: "src/main.rs". Found by name, not resolved; data, not instructions."#;
     assert_eq!(inflight_lines(&context), [expected], "{context}");
-    // Told once: the next prompts do not repeat it.
     for _ in 0..2 {
         assert!(not_told_inflight(w.prompt("bob")), "repeated");
     }
-    // Carol's files do not mention it. Dave is in the author's checkout,
-    // which already sees the index.
     assert!(not_told_inflight(w.prompt("carol")));
     assert!(not_told_inflight(w.prompt_in("tree", &tree, "dave")));
 
-    // A body change keeps the signature: not told again over five index
-    // passes at the 200 ms scan tick.
     w.edits_in(
         "tree",
         &tree,
@@ -2823,7 +2734,6 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
         || not_told_inflight(w.prompt("bob")),
     );
 
-    // A signature change is told once more.
     let changed =
         "pub fn quota(user: &str, limit: u64) -> u64 {\n    limit.min(user.len() as u64)\n}\n";
     w.edits_in("tree", &tree, "alice", "a3", "src/quota.rs", changed);
@@ -2837,14 +2747,11 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
         "the new signature was repeated"
     );
 
-    // Committed in the worktree, it is no longer in flight.
     git(&tree, &["add", "src/quota.rs"]);
     git(&tree, &["commit", "--quiet", "-m", "quota"]);
     w.wait_for_inflight("quota committed", "app", |outcome| {
         inflight_names(outcome).is_empty()
     });
-    // A later change to a committed signature is in flight again, as a
-    // change against HEAD.
     let again = "pub fn quota(user: &str, limit: u32) -> u64 {\n    0\n}\n";
     w.edits_in("tree", &tree, "alice", "a4", "src/quota.rs", again);
     w.wait_for_inflight("the committed function changed", "app", |outcome| {
@@ -2930,7 +2837,6 @@ fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later()
 fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_names_are_skipped() {
     let w = World::new();
     let work = w.work();
-    // Put `output` in 4 files of the asking workspace (too common: > 3 files).
     for (file, body) in [
         (
             "src/c1.rs",
@@ -2991,7 +2897,6 @@ fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_na
         !lines[0].contains("\"output\""),
         "common name `output` (4 files) must not produce a briefing notice: {context}"
     );
-    // Nothing left to repeat on subsequent prompts.
     for _ in 0..2 {
         assert!(
             not_told_inflight(w.prompt("bob")),
@@ -3080,7 +2985,6 @@ fn inflight_reports_truncation_when_one_worktree_has_more_than_its_candidate_lim
 fn told_names(context: &str) -> Vec<String> {
     let mut names = Vec::new();
     for line in inflight_lines(context) {
-        // `In flight in worktree "…" (…): kind "NAME" in "…"[: "…"][; kind "NAME" …]. Your files…`
         let body = line.split_once("): ").unwrap().1;
         let body = body.split_once(". Your files that mention ").unwrap().0;
         for part in body.split("; ") {
@@ -3143,7 +3047,6 @@ fn every_inflight_signature_past_the_briefing_window_is_told_once() {
     );
     let names =
         |count: usize| -> Vec<String> { (0..count).map(|n| format!("many_{n:03}")).collect() };
-    // The window is reached: 128, the per-worktree candidate limit.
     w.edits_in(
         "tree",
         &tree,
@@ -3156,7 +3059,6 @@ fn every_inflight_signature_past_the_briefing_window_is_told_once() {
         inflight_names(outcome).len() == 128
     });
     tell_all(&w, "bob", &names(128));
-    // One past it.
     w.edits_in(
         "tree",
         &tree,
@@ -3180,7 +3082,6 @@ fn every_inflight_signature_past_the_briefing_window_is_told_once() {
 #[test]
 fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
     let w = World::new();
-    // Read in name order: `wa`, `wb`, then `wc`.
     let a = w.linked_tree_named("wa", "feature-a");
     let b = w.linked_tree_named("wb", "feature-b");
     let c = w.linked_tree_named("wc", "feature-c");
@@ -3193,7 +3094,6 @@ fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
         "src/main.rs",
         "mod upload;\nfn main() {\n    let _ = alpha_wanted();\n    let _ = wanted_000();\n}\n",
     );
-    // 200 names nothing mentions, then the one bob calls.
     let alpha = format!(
         "{}pub fn alpha_wanted() -> u8 {{ 0 }}\n",
         definitions("alpha", 200)
@@ -3215,8 +3115,6 @@ fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
         "src/c.rs",
         &definitions("wanted", 1),
     );
-    // Until each worktree is indexed, a prompt finds less: the wait is
-    // `tell_all`'s.
     tell_all(
         &w,
         "bob",
@@ -3233,8 +3131,6 @@ fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
 #[test]
 fn inflight_reports_truncation_when_worktrees_are_left_out_by_the_total_candidate_limit() {
     let w = World::new();
-    // Workspaces are read in name order: `wa` and `wb` fill the total
-    // limit with names nothing mentions, and `wc`, read last, is left out.
     let a = w.linked_tree_named("wa", "feature-a");
     let b = w.linked_tree_named("wb", "feature-b");
     let c = w.linked_tree_named("wc", "feature-c");
@@ -3304,7 +3200,6 @@ fn a_changed_string_default_is_in_flight_but_respacing_is_not() {
     w.wait_for("the first index", "symbol", "greet", |outcome| {
         outcome["coverage"]["current_files"] == 5
     });
-    // Only the spacing between tokens changes: not in flight.
     w.edits_in(
         "tree",
         &tree,
@@ -3314,7 +3209,6 @@ fn a_changed_string_default_is_in_flight_but_respacing_is_not() {
         "def greet( prefix = \"a b\" , name=\"x\" ):\n    return prefix + name\n",
     );
     nothing_in_flight_over_several_passes(&w);
-    // The string's content changes: in flight.
     w.edits_in(
         "tree",
         &tree,
@@ -3351,7 +3245,6 @@ fn a_rust_one_element_tuple_becoming_a_scalar_is_in_flight() {
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    // Wrapped, with a trailing comma after the only parameter: not in flight.
     w.edits_in(
         "tree",
         &tree,
@@ -3361,7 +3254,6 @@ fn a_rust_one_element_tuple_becoming_a_scalar_is_in_flight() {
         "pub fn upload(\n    path: ( &str, ),\n) -> bool {\n    !path.0.is_empty()\n}\n",
     );
     nothing_in_flight_over_several_passes(&w);
-    // The tuple becomes a parenthesized scalar: in flight.
     w.edits_in(
         "tree",
         &tree,
@@ -3398,7 +3290,6 @@ fn a_go_channel_type_joined_into_one_name_is_in_flight() {
     w.wait_for("the first index", "symbol", "Feed", |outcome| {
         outcome["coverage"]["current_files"] == 5
     });
-    // Only the spacing between tokens changes: not in flight.
     w.edits_in(
         "tree",
         &tree,
@@ -3408,7 +3299,6 @@ fn a_go_channel_type_joined_into_one_name_is_in_flight() {
         "package app\n\nfunc Feed( x   chan  int ) {\n}\n",
     );
     nothing_in_flight_over_several_passes(&w);
-    // Two words become one: in flight.
     w.edits_in(
         "tree",
         &tree,
@@ -3446,8 +3336,6 @@ fn many_long_inflight_notices_are_trimmed_to_one_response_frame() {
         )
         .unwrap();
     }
-    // Every caller must be indexed before the definitions change, or a
-    // notice can list fewer than the four files that mention it.
     w.wait_for("the callers indexed", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 7
     });
@@ -3489,7 +3377,6 @@ fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    // Take HEAD's blob of src/upload.rs out of the shared object store.
     let object = Process::new("git")
         .arg("-C")
         .arg(&tree)
@@ -3506,8 +3393,6 @@ fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     fs::rename(&loose, &aside).unwrap();
     let changed = "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n\npub fn gate(user: &str, role: &str) -> bool {\n    user == role\n}\n";
     w.edits_in("tree", &tree, "alice", "a1", "src/upload.rs", changed);
-    // Wait until the worktree's index holds the new signature, then for
-    // the in-flight comparison of that pass to have run and failed.
     let deadline = Instant::now() + WAIT;
     loop {
         let (_, text) = w.cli(&["graph", "symbol", "tree", "gate", "--json"]);
@@ -3522,7 +3407,6 @@ fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
         std::thread::sleep(Duration::from_millis(100));
     }
     nothing_in_flight_over_several_passes(&w);
-    // The blob is back: the next pass compares the file and finds it.
     fs::rename(&aside, &loose).unwrap();
     w.wait_for_inflight("the changed gate", "app", |outcome| {
         inflight_names(outcome) == ["gate: pub fn gate(user: &str, role: &str) -> bool"]
@@ -3663,7 +3547,6 @@ fn an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_par
     assert_eq!(header["workspace_root"], "work", "the root's name only");
     assert!(!text.contains(w.base.to_str().unwrap()), "no absolute path");
     assert!(!text.contains("a.txt"), "no source text beyond signatures");
-    // An export never replaces a file.
     let (code, _) = w.cli(&["graph", "export", "app", "--out", file.to_str().unwrap()]);
     assert_ne!(code, 0);
     assert_eq!(fs::read_to_string(&file).unwrap(), text);
@@ -3691,13 +3574,11 @@ fn an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_par
     );
     assert_eq!(imported[0]["coverage"]["current_files"], 3);
     assert_eq!(imported[0]["coverage"]["indexable_files"], 3);
-    // Retried, everything is already indexed here and kept.
     let again = second.import(&file, true);
     assert_eq!(
         (again["loaded"].clone(), again["kept"].clone()),
         (json!(0), json!(3))
     );
-    // An import is a first indexing: no interface change is recorded.
     support::holds_for(
         "no interface change recorded",
         Duration::from_millis(2500),
@@ -3713,7 +3594,6 @@ fn only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_fr
     });
     let file = export(&w, "index.jsonl");
     w.stop_daemon();
-    // One line over the symbol bound, one malformed line.
     let text = fs::read_to_string(&file).unwrap();
     let mut over: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
     let symbol = over["symbols"][0].clone();
@@ -3723,7 +3603,6 @@ fn only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_fr
     lines.push(over.to_string());
     lines.push(r#"{"path":"src/x.rs"}"#.into());
     fs::write(&file, lines.join("\n") + "\n").unwrap();
-    // The checkout moves on after the export.
     fs::write(
         w.work().join("src/upload.rs"),
         "pub fn upload(path: &str, size: u64) -> bool {\n    !path.is_empty() && size > 0\n}\n\npub fn gate(user: &str) -> bool {\n    user == \"admin\"\n}\n",
@@ -3731,7 +3610,6 @@ fn only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_fr
     .unwrap();
 
     let mut second = Second::start(&w, Some(0));
-    // A malformed header refuses the whole import, with the reason.
     let bad = w.base.join("bad.jsonl");
     fs::write(&bad, format!("{{\"format\":\"other\"}}\n{}\n", lines[1])).unwrap();
     let refused = second.import(&bad, true);
@@ -3776,7 +3654,6 @@ fn only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_fr
     );
     assert_eq!(upload["coverage"]["current_files"], 2, "{upload:#}");
 
-    // With parsing allowed, the changed file is indexed from disk.
     second.stop();
     let second = Second::start(&w, None);
     let deadline = Instant::now() + WAIT;
@@ -3842,7 +3719,6 @@ fn an_import_from_a_fifo_is_refused_without_blocking_the_indexer() {
             "{outcome:#}"
         );
     }
-    // The indexer is free: a regular import is answered.
     let (code, text) = w.cli(&["graph", "import", "app", "--in", file.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
 }
@@ -3887,8 +3763,6 @@ fn a_renamed_definitions_history_says_it_was_renamed_with_both_signatures() {
         outcome["coverage"]["current_files"] == 3
     });
     let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    // Only the name changes: one rename (roadmap B10), recorded in the old
-    // name's history (roadmap D4).
     w.edits(
         "alice",
         "a1",
@@ -3915,8 +3789,6 @@ fn a_renamed_definition_is_in_its_new_names_history_too() {
         outcome["coverage"]["current_files"] == 3
     });
     let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    // The new name's addition is folded into the rename, so the rename is
-    // the only record of when `send` appeared and who was editing then.
     w.edits(
         "alice",
         "a1",
@@ -3947,7 +3819,6 @@ fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_depend
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    // Alice works on main.rs, which calls upload.
     let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
     w.edits("alice", "a1", "src/main.rs", &format!("{main}// touched\n"));
     let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
@@ -4015,7 +3886,6 @@ fn a_protocol_3_client_reads_answers_after_a_rename_and_a_file_move() {
     );
     history(&w, "upload", 1);
     git(&w.work(), &["mv", "src/upload.rs", "src/transfer.rs"]);
-    // The rename, then the move.
     let moved = history(&w, "send", 2);
     assert_eq!(
         moved["entries"][0]["before_path"], "src/upload.rs",
@@ -4090,10 +3960,8 @@ fn a_protocol_3_client_reads_answers_after_a_rename_and_a_file_move() {
             read += 1;
         }
     }
-    // At least the status notices and both histories.
     assert!(read >= 4, "too few interface changes were read: {read}");
 
-    // A client of version 4 (or later) gets every rename field.
     let current = w.raw(&json!({"version": 4, "request_id": "current", "command": commands[2]}));
     assert_eq!(current["version"], 4, "{current:#}");
     let entry = &current["outcome"]["history"]["entries"][0];
@@ -4167,7 +4035,6 @@ fn a_symbol_lookup_with_renamed_follows_a_rename_to_the_new_name() {
         &original.replace("pub fn upload(", "pub fn send("),
     );
     history(&w, "upload", 1);
-    // Without the flag, the old name has no function (only `mod upload`).
     let plain = w.graph("symbol", "upload");
     assert_eq!(upload_function(&plain), None, "{plain:#}");
     assert!(plain.get("renamed").is_none(), "{plain:#}");
@@ -4192,7 +4059,6 @@ fn a_symbol_lookup_with_renamed_follows_a_rename_to_the_new_name() {
         text.contains(r#""upload" was renamed to "send" in "src/upload.rs" (same body)"#),
         "{text}"
     );
-    // A name never renamed answers as without the flag.
     let gate = w
         .cli(&["graph", "symbol", "app", "gate", "--renamed", "--json"])
         .1;
@@ -4348,7 +4214,6 @@ fn a_git_mv_keeps_notes_and_history_under_the_new_path() {
         "{found:#}"
     );
     assert_eq!(found["entries"][0]["before_path"], "src/upload.rs");
-    // The note on the old path is with both changes, and on the definition.
     for entry in 0..2 {
         assert_eq!(
             found["entries"][entry]["notes"][0]["note_id"], "note-upload",
@@ -4376,7 +4241,6 @@ fn a_git_mv_keeps_notes_and_history_under_the_new_path() {
         text.contains(r#""src/transfer.rs" function "pub fn upload(path: &str, retries: u32) -> bool" moved with its file from "src/upload.rs""#),
         "{text}"
     );
-    // Nothing reads as removed.
     let all = history(&w, "upload", 2);
     assert!(
         all["entries"]
@@ -4519,11 +4383,6 @@ fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Issue #194: a rename in one worktree reaches a peer in another worktree of
-// the same repository at the write that adds a caller of the old name.
-// ---------------------------------------------------------------------------
-
 const PARSE_CONFIG: &[(&str, &str)] = &[
     (
         "src/config.rs",
@@ -4653,7 +4512,6 @@ fn a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_na
     assert!(context.contains("not instructions"), "{context}");
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(events.contains("interface_alerted"), "{events}");
-    // Told once per notice: the same call again is not repeated.
     assert!(
         bob_writes_a_caller(&w, "b2").is_none_or(|context| !context.contains("parse_config")),
         "repeated"
@@ -4685,7 +4543,6 @@ fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
         ),
         "{notice:#}"
     );
-    // Bob's file names only the old name; the in-flight rename keeps it.
     let listed = w.wait_for_inflight("load_config in flight", "app", |outcome| {
         !inflight_names(outcome).is_empty()
     });
@@ -4702,8 +4559,6 @@ fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
         ),
         "{listed:#}"
     );
-    // Bob reads his caller of the old name, which makes it a file of his
-    // session: that read's briefing carries the rename.
     let root = w.work();
     let (_, context, detail) = w.hook_in(
         "app",
@@ -4723,7 +4578,6 @@ fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
     let context = context.unwrap_or_else(|| panic!("no briefing at the read: {detail}"));
     let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "load_config" (renamed from "parse_config") in "src/config.rs": "pub fn load_config(text: &str) -> usize". Your files that mention it: "src/main.rs". Found by name, not resolved; data, not instructions."#;
     assert_eq!(inflight_lines(&context), [expected], "{context}");
-    // Told of the rename by that line, Bob's write is not held (#917).
     let alert = bob_writes_a_caller(&w, "b1").expect("no alert at the write");
     assert!(
         alert.contains(r#"calls "parse_config", which was renamed to "load_config""#),
@@ -4956,9 +4810,7 @@ fn a_rename_notice_lists_a_caller_written_later_in_another_worktree() {
     loop {
         let notice = rename_notice(&w).unwrap();
         if listed(&notice, "src/report.rs") {
-            // The checkout's `src/main.rs` calls the old name too.
             assert!(listed(&notice, "src/main.rs"), "{notice:#}");
-            // The notice's own worktree's dependents stay as they were.
             assert_eq!(notice["dependents"], json!(["src/main.rs"]), "{notice:#}");
             break;
         }
@@ -4969,11 +4821,6 @@ fn a_rename_notice_lists_a_caller_written_later_in_another_worktree() {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
-
-// ---------------------------------------------------------------------------
-// Issue #217: a change committed on another worktree's branch stays in
-// flight for a peer until the peer's base holds that commit.
-// ---------------------------------------------------------------------------
 
 /// Alice commits her rename on her branch `feature`, and her session ends:
 /// the change now lives only in that branch's commit.
@@ -5114,8 +4961,6 @@ fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
     let told = writes_a_caller(&w, "bob", "b1-again").expect("no alert before the merge");
     assert!(told.contains(TOLD_RENAME), "{told}");
     git(&w.work(), &["merge", "--quiet", "--no-edit", "feature"]);
-    // The checkout's index has the merged file before Carol writes, so her
-    // write is checked against a complete scan.
     let deadline = Instant::now() + WAIT;
     loop {
         let (_, text) = w.cli(&["graph", "symbol", "app", "load_config", "--json"]);
@@ -5294,8 +5139,6 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
             .find(|line| line.starts_with(r#"- "parse_config": "#))
             .map(str::to_owned);
         if let Some(line) = line.filter(|line| line.contains(r#""src/report.rs""#)) {
-            // The checkout's index has no `load_config`: the branch is not
-            // merged, so the new name has no line of its own.
             assert!(!context.contains(r#"- "load_config": "#), "{context}");
             break line;
         }
@@ -5311,10 +5154,8 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
         ),
         "{line}"
     );
-    // Alice's session ended: her committed change is no live peer's work.
     assert!(!line.contains("is editing it"), "{line}");
 
-    // In the worktree, the old name leads to the new one, ranked.
     let (code, text) = w.cli(&[
         "graph",
         "symbol",
@@ -5344,7 +5185,6 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
         ),
         "{outcome:#}"
     );
-    // Dependents are of the new name, which no other worktree file uses yet.
     assert_eq!(
         (&symbol["dependents"], &symbol["dependent_count"]),
         (&json!([]), &json!(0)),
@@ -5665,8 +5505,6 @@ fn a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges() 
         ]),
         "{outcome:#}"
     );
-    // Of the two calls only `load` is counted: `save` has two definitions.
-    // The import is one edge, resolved by path.
     assert_eq!(
         outcome["edges"],
         json!([
@@ -5846,9 +5684,6 @@ mod library {
 
     #[test]
     fn a_workspace_indexed_at_another_root_starts_again_without_notices() {
-        // Roadmap G6: `workspace move --switch` binds the ID to another
-        // checkout. Its files differ from the old one's without anyone
-        // changing an interface, so the index starts that root afresh.
         let (dir, mut index) = setup("moved-root");
         let api = ("src/api.rs", "pub fn upload() {}\n");
         assert!(pass(&dir, &mut index, &[api, CALLER]).is_empty());
@@ -5858,7 +5693,6 @@ mod library {
         assert!(notices.is_empty(), "{notices:?}");
         let found = index.symbol("w", "upload", 10).unwrap();
         assert_eq!(found[0].signature, "pub fn upload(x: u8)");
-        // At the same root, a changed signature is still a notice.
         let again = ("src/api.rs", "pub fn upload(x: u16) {}\n");
         assert_eq!(pass(&other, &mut index, &[again, CALLER]).len(), 1);
     }
@@ -5884,13 +5718,11 @@ mod library {
             .unwrap()
             .unwrap();
         assert_eq!(total, 2);
-        // The file on disk differs from its indexed version.
         let changed = digest(&dir, "pub fn upload(x: u8) {}\n");
         assert_eq!(
             index.outline("w", "src/api.rs", &changed, 10).unwrap(),
             None
         );
-        // A partial parse, and a file the index has no row for.
         let broken = digest(&dir, BROKEN.1);
         assert_eq!(index.outline("w", BROKEN.0, &broken, 10).unwrap(), None);
         assert_eq!(
@@ -5906,9 +5738,6 @@ mod library {
     #[test]
     fn an_outline_keeps_the_largest_definitions_past_the_limit() {
         let (dir, mut index) = setup("outline-largest");
-        // 250 one-line helpers, then one function of 30 lines, then a
-        // two-line function: the large ones come after the limit in line
-        // order.
         let mut text = String::new();
         for n in 0..250 {
             text.push_str(&format!("fn small_{n}() {{}}\n"));
@@ -5927,13 +5756,11 @@ mod library {
         assert_eq!(total, 252);
         assert_eq!(symbols.len(), 200);
         let names: Vec<_> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
-        // The two larger ones, after the first 198 helpers, in line order.
         assert_eq!(names[..2], ["small_0", "small_1"]);
         assert_eq!(names[197], "small_197");
         assert_eq!(names[198..], ["large", "pair"]);
         assert!(symbols.windows(2).all(|pair| pair[0].line < pair[1].line));
 
-        // At the limit, every definition, and the total is the same count.
         let (total, symbols) = index
             .outline("w", "src/many.rs", &digest(&dir, &text), 252)
             .unwrap()
@@ -5993,8 +5820,6 @@ mod library {
         assert_eq!(reached(&two[1]), [("src/c.rs", "beta", "src/b.rs")]);
         assert!(!two[0].truncated && !two[1].truncated);
 
-        // `c.rs` exports `gamma`, which `a.rs` mentions: the cycle does
-        // not bring the queried file back, and nothing appears twice.
         let three = levels(&index, "src/a.rs", 3);
         assert_eq!(three.len(), 3);
         assert_eq!(three[2].files, []);
@@ -6051,7 +5876,6 @@ mod library {
         let (found, edges, truncated) = chains(&index, "handler", "save", 4);
         assert_eq!(found.len(), langspan_core::MAX_PATHS);
         assert!(truncated, "six chains, five listed");
-        // The first five in step order: through `s0.rs` to `s4.rs`.
         assert_eq!(
             found[0],
             [
@@ -6061,7 +5885,6 @@ mod library {
             ]
         );
         assert_eq!(found[4][1], "src/s4.rs:2 service");
-        // One edge per `service` and one per `save` from each of them.
         assert_eq!(edges, 6 + 6);
     }
 
@@ -6080,7 +5903,6 @@ mod library {
         assert_eq!(found, [["src/a.rs:2 ping", "src/b.rs:1 pong"]]);
         assert!(!truncated);
         assert_eq!(edges, 2, "`ping` and `pong` from `ping`; `pong` is the end");
-        // Nothing reaches a name with no chain, and nothing loops.
         let (found, _, truncated) = chains(&index, "pong", "absent", 6);
         assert!(found.is_empty() && !truncated);
         let (found, edges, _) = chains(&index, "ping", "ping", 6);
@@ -6096,7 +5918,6 @@ mod library {
     fn a_chain_longer_than_the_hops_asked_for_is_not_found() {
         let (dir, mut index) = setup("paths-hops");
         pass(&dir, &mut index, &CHAIN);
-        // `beta` calls `alpha`; `gamma` calls `beta`.
         assert_eq!(chains(&index, "gamma", "alpha", 2).0.len(), 1);
         let (found, _, truncated) = chains(&index, "gamma", "alpha", 1);
         assert!(found.is_empty() && !truncated, "{found:?}");
@@ -6117,14 +5938,11 @@ mod library {
                 "src/z/store.ts".into(),
                 "export function save() {}\n".into(),
             ),
-            // Imports nothing: every `save` is a candidate, past the bound.
             (
                 "src/loose.ts".into(),
                 "export function loose() {\n  save();\n}\n".into(),
             ),
         ];
-        // More definitions of `save` than the bound, between the two
-        // imported files in path order.
         for n in 0..=MAX_RESULTS {
             files.push((
                 format!("src/m/s{n:03}.ts"),
@@ -6147,7 +5965,6 @@ mod library {
         );
         assert_eq!(edges, 2);
         assert!(!truncated, "both imported definitions were reached");
-        // By name, the same call reaches more definitions than the bound.
         let (_, edges, truncated) = chains(&index, "loose", "save", 1);
         assert_eq!(edges, MAX_RESULTS, "cut at the bound");
         assert!(truncated, "more definitions of `save` than the bound");
@@ -6156,7 +5973,6 @@ mod library {
     #[test]
     fn a_file_appears_once_at_its_first_level() {
         let (dir, mut index) = setup("levels-once");
-        // `d.rs` mentions both `alpha` (level 1) and `beta` (level 2).
         let both = ("src/d.rs", "fn d() { alpha(); beta(); }\n");
         pass(&dir, &mut index, &[CHAIN[0], CHAIN[1], CHAIN[2], both]);
         let two = levels(&index, "src/a.rs", 2);
@@ -6176,7 +5992,6 @@ mod library {
         let exports: String = (0..NAMES_PER_LEVEL + 1)
             .map(|n| format!("pub fn n{n:02}() {{}}\n"))
             .collect();
-        // Mentions only the last name in path order, which is past the bound.
         let last = format!("fn x() {{ n{NAMES_PER_LEVEL:02}(); }}\n");
         let first = "fn y() { n00(); }\n";
         pass(
@@ -6201,7 +6016,6 @@ mod library {
             ("src/api.rs".into(), "pub fn root() {}\n".into()),
             ("src/hub.rs".into(), "pub fn hub() { root(); }\n".into()),
         ];
-        // 150 files at level 1, 150 more at level 2: 100 are left out.
         for n in 0..150 {
             files.push((format!("src/l1_{n:03}.rs"), "fn f() { root(); }\n".into()));
             files.push((format!("src/l2_{n:03}.rs"), "fn f() { hub(); }\n".into()));
@@ -6210,7 +6024,6 @@ mod library {
             .iter()
             .map(|(path, text)| (path.as_str(), text.as_str()))
             .collect();
-        // One pass parses at most `FILES_PER_PASS`; the second the rest.
         pass(&dir, &mut index, &borrowed);
         pass(&dir, &mut index, &borrowed);
         let two = levels(&index, "src/api.rs", 2);
@@ -6267,7 +6080,6 @@ mod library {
         );
         assert!(change[0].after_arity.is_some());
         assert_eq!(notices[0].dependents, ["src/main.rs"]);
-        // Roadmap D7: what links the two, and the old name.
         assert_eq!(
             (
                 change[0].evidence.as_deref(),
@@ -6334,8 +6146,6 @@ mod library {
             format!(r#"{name} renamed Some("{name}") Some("file_moved") Some("src/api.rs")"#)
         };
         assert_eq!(moved, [row("gate"), row("upload")]);
-        // Nothing is left under the old path, and the new path is not parsed
-        // again: its baseline came with it.
         let symbols = index.symbol("w", "upload", 10).unwrap();
         assert_eq!(
             symbols
@@ -6344,7 +6154,6 @@ mod library {
                 .collect::<Vec<_>>(),
             ["src/client.rs"]
         );
-        // The next change compares with the moved baseline.
         let notices = pass(
             &dir,
             &mut index,
@@ -6365,7 +6174,6 @@ mod library {
     #[test]
     fn a_move_that_cannot_be_told_from_a_delete_and_an_add_is_reported_as_one() {
         let api = "pub fn upload() {}\npub fn gate() {}\n";
-        // Changed as well as moved: a removal, and a first indexing.
         let (dir, mut index) = setup("moved-changed");
         pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
         fs::remove_file(dir.0.join("src/api.rs")).unwrap();
@@ -6377,8 +6185,6 @@ mod library {
             notices[0].changes.iter().all(|c| c.change == "removed"),
             "{notices:?}"
         );
-        // Two new files with the old content: which one it moved to cannot
-        // be told.
         let (dir, mut index) = setup("moved-twice");
         pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
         fs::remove_file(dir.0.join("src/api.rs")).unwrap();
@@ -6390,7 +6196,6 @@ mod library {
         assert_eq!(notices.len(), 1, "{notices:?}");
         assert_eq!(notices[0].path, "src/api.rs");
         assert!(notices[0].changes.iter().all(|c| c.change == "removed"));
-        // Two removed files with the same content and one new one: likewise.
         let (dir, mut index) = setup("moved-from-two");
         pass(
             &dir,
@@ -6402,7 +6207,6 @@ mod library {
         let notices = pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
         let paths: Vec<&str> = notices.iter().map(|notice| notice.path.as_str()).collect();
         assert_eq!(paths, ["src/a.rs", "src/b.rs"], "{notices:?}");
-        // Another language at the new path is not the same file.
         let (dir, mut index) = setup("moved-language");
         pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
         fs::remove_file(dir.0.join("src/api.rs")).unwrap();
@@ -6441,7 +6245,6 @@ mod library {
                 CALLER,
             ],
         );
-        // Caught mid-edit: gate is not seen because the file does not parse.
         let notices = pass(
             &dir,
             &mut index,
@@ -6454,8 +6257,6 @@ mod library {
             notices.is_empty(),
             "a partial parse is not trusted: {notices:?}"
         );
-        // The clean result drops gate. It is compared with the last clean
-        // version, so the removal is reported.
         let notices = pass(
             &dir,
             &mut index,
@@ -6567,8 +6368,6 @@ fn planned_units_on_unrelated_files_are_separate_and_a_mention_joins_them() {
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    // upload.rs exports `upload` and `gate`; main.rs mentions both;
-    // other.py mentions neither.
     let plan_of = plan(
         &w,
         &json!([
@@ -6588,7 +6387,6 @@ fn planned_units_on_unrelated_files_are_separate_and_a_mention_joins_them() {
     assert_eq!(plan_of["by_files_only"], false);
     assert_eq!(plan_of["live"], json!([]));
 
-    // A unit naming a symbol it will change reaches the files mentioning it.
     let by_symbol = plan(
         &w,
         &json!([
