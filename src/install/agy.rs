@@ -113,7 +113,8 @@ pub(crate) fn covers(settings: &Value, root: &Path, event: &str, exe: &Path) -> 
             let matcher = row.get("matcher");
             let tool_event = vendor.events().contains(&event);
             if tool_event != row.get("hooks").is_some_and(Value::is_array)
-                || tool_event && matcher != Some(&json!(vendor.matcher_for(event, false)))
+                || tool_event
+                    && matcher != vendor.matcher_for(event, false).map(|m| json!(m)).as_ref()
                 || !tool_event && matcher.is_some()
             {
                 return false;

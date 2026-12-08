@@ -201,27 +201,26 @@ impl Vendor {
     /// The matcher of one event's group. With `--outline-reads on`
     /// (roadmap A11), the pre-tool matcher of Claude Code and Cursor names
     /// their read tool too.
-    fn matcher_for(self, event: &str, outline_reads: bool) -> &'static str {
+    fn matcher_for(self, event: &str, outline_reads: bool) -> Option<&'static str> {
         match (self, event, outline_reads) {
-            (Self::ClaudeCode, "PreToolUse", true) => OUTLINE_MATCHER,
-            (Self::Cursor, "preToolUse", true) => CURSOR_OUTLINE_MATCHER,
+            (Self::ClaudeCode, "PreToolUse", true) => Some(OUTLINE_MATCHER),
+            (Self::Cursor, "preToolUse", true) => Some(CURSOR_OUTLINE_MATCHER),
             _ => self.matcher(event),
         }
     }
 
-    fn matcher(self, event: &str) -> &'static str {
+    fn matcher(self, event: &str) -> Option<&'static str> {
         match self {
-            Self::ClaudeCode if event == "PostToolUse" => POST_MATCHER,
-            Self::ClaudeCode => MATCHER,
-            Self::Codex => CODEX_MATCHER,
-            Self::Cursor if event == "postToolUse" => CURSOR_POST_MATCHER,
-            Self::Cursor => CURSOR_MATCHER,
+            Self::ClaudeCode if event == "PostToolUse" => Some(POST_MATCHER),
+            Self::ClaudeCode => Some(MATCHER),
+            Self::Codex => Some(CODEX_MATCHER),
+            Self::Cursor if event == "postToolUse" => Some(CURSOR_POST_MATCHER),
+            Self::Cursor => Some(CURSOR_MATCHER),
             // Never installed, so no matcher is written or compared.
-            Self::Gemini => "",
-            Self::Antigravity if event == "PostToolUse" => ANTIGRAVITY_POST_MATCHER,
-            Self::Antigravity => ANTIGRAVITY_MATCHER,
-            // Its profile's YAML is not written through this table (ADR 0053).
-            Self::Hermes => "",
+            Self::Gemini => None,
+            Self::Antigravity if event == "PostToolUse" => Some(ANTIGRAVITY_POST_MATCHER),
+            Self::Antigravity => Some(ANTIGRAVITY_MATCHER),
+            Self::Hermes => None,
         }
     }
 
@@ -692,7 +691,9 @@ pub fn stale_matchers(
                         .into_iter()
                         .filter(|hook| ours(hook))
                         .any(outline_reads_on);
-                    group["matcher"] != json!(vendor.matcher_for(event, outline))
+                    vendor
+                        .matcher_for(event, outline)
+                        .is_some_and(|expected| group["matcher"] != json!(expected))
                 })
         })
         .collect()
@@ -1911,5 +1912,17 @@ mod tests {
         );
         let owners = json!({"hooks": {"UserPromptSubmit": [{"hooks": [sync, other]}]}});
         assert_eq!(plan(Some(owners.clone()), None).unwrap(), owners);
+    }
+
+    #[test]
+    fn yaml_and_removed_vendors_have_no_json_table_matcher() {
+        assert_eq!(Vendor::Hermes.matcher("PreToolUse"), None);
+        assert_eq!(Vendor::Hermes.matcher_for("PreToolUse", true), None);
+        assert_eq!(Vendor::Gemini.matcher("PreToolUse"), None);
+        assert_eq!(Vendor::ClaudeCode.matcher("PreToolUse"), Some(MATCHER));
+        assert_eq!(
+            Vendor::ClaudeCode.matcher_for("PreToolUse", true),
+            Some(OUTLINE_MATCHER)
+        );
     }
 }

@@ -199,11 +199,10 @@ fn plan_hooks(
             } else {
                 &mut group
             };
-            if index < tool_events {
-                holder.insert(
-                    "matcher".into(),
-                    vendor.matcher_for(event, outline_reads).into(),
-                );
+            if index < tool_events
+                && let Some(matcher) = vendor.matcher_for(event, outline_reads)
+            {
+                holder.insert("matcher".into(), matcher.into());
             }
             if vendor.flat(event) {
                 groups.push(Value::Object(entry));
