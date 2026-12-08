@@ -968,7 +968,18 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
 
 fn tmux_stub(sandbox: &TmuxSandbox, script: &str) -> Tmux {
     let stub = sandbox.root.join("tmux");
-    support::write_executable(&stub, format!("#!/bin/sh\n{script}\n"));
+    support::write_executable(
+        &stub,
+        format!("#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\n{script}\n"),
+    );
+    let warmed = Command::new(&stub)
+        .arg("--prewarm")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("pre-warm tmux stub");
+    assert!(warmed.success(), "pre-warm tmux stub failed: {warmed}");
 
     let mut env = sandbox.base_env();
     env.path = Some(support::launch_path(&sandbox.root));
@@ -1023,7 +1034,7 @@ fn bounded_call_cuts_off_the_recorded_grandchild() {
     let sandbox = TmuxSandbox::new("ltt");
     let tmux = tmux_stub(
         &sandbox,
-        "sleep 30 &\necho $! > \"$HOME/grandchild.pid\"\nwait",
+        "sleep 30 &\necho $! > \"$HOME/grandchild.pid.tmp\" && mv \"$HOME/grandchild.pid.tmp\" \"$HOME/grandchild.pid\"\nwait",
     )
     .with_timeout(Duration::from_secs(3));
     let err = tmux.check_version().unwrap_err();
