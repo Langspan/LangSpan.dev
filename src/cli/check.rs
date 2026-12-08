@@ -111,14 +111,18 @@ pub(crate) fn evidence(
     if command.is_empty() {
         return Err("give the check command after --, for example: -- cargo test".into());
     }
-    // The workspace's write generation, taken before the tree: a write
-    // recorded while the command runs, even one undone before it ends,
-    // keeps its test results from being compared. Unreadable, nothing is
-    // learned from them.
-    let writes_before = langspan::ipc::client::status_from(state_dir, &[])
-        .ok()
-        .map(|(state, _)| state.writes().get(workspace).copied().unwrap_or(0));
-    let (head, before) = snapshot(&root)?;
+    let PreCheckSnapshot {
+        writes_before,
+        head,
+        tree: before,
+    } = snapshot_with_write_generation(
+        || {
+            langspan::ipc::client::status_from(state_dir, &[])
+                .ok()
+                .map(|(state, _)| state.writes().get(workspace).copied().unwrap_or(0))
+        },
+        || snapshot(&root),
+    )?;
     let (ran, duration_ms, output) = integrate::run_command_reading(&root, command, limit)?;
     let (_, after) = snapshot(&root)?;
     let result = match ran {
@@ -421,4 +425,60 @@ pub(crate) fn examples(
         state_dir,
     )?;
     Ok(u8::from(failed))
+}
+
+struct PreCheckSnapshot {
+    writes_before: Option<u64>,
+    head: Option<String>,
+    tree: String,
+}
+
+fn snapshot_with_write_generation<E>(
+    read_writes: impl FnOnce() -> Option<u64>,
+    take_snapshot: impl FnOnce() -> Result<(Option<String>, String), E>,
+) -> Result<PreCheckSnapshot, E> {
+    let writes_before = read_writes();
+    let (head, tree) = take_snapshot()?;
+    Ok(PreCheckSnapshot {
+        writes_before,
+        head,
+        tree,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn snapshot_with_write_generation_reads_writes_before_snapshotting() {
+        let order = RefCell::new(Vec::new());
+        let snapped = snapshot_with_write_generation::<&str>(
+            || {
+                order.borrow_mut().push("writes");
+                Some(7)
+            },
+            || {
+                order.borrow_mut().push("snapshot");
+                Ok((Some("head-oid".to_owned()), "tree-oid".to_owned()))
+            },
+        )
+        .unwrap();
+        assert_eq!(*order.borrow(), vec!["writes", "snapshot"]);
+        assert_eq!(snapped.writes_before, Some(7));
+        assert_eq!(snapped.head.as_deref(), Some("head-oid"));
+        assert_eq!(snapped.tree, "tree-oid");
+    }
+
+    #[test]
+    fn snapshot_with_write_generation_keeps_unreadable_generation_none() {
+        let snapped = snapshot_with_write_generation::<&str>(
+            || None,
+            || Ok((None, "tree-oid".to_owned())),
+        )
+        .unwrap();
+        assert_eq!(snapped.writes_before, None);
+        assert_eq!(snapped.head, None);
+    }
 }
