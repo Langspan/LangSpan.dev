@@ -556,18 +556,21 @@ fn the_land_gate_and_release_proof_never_retry_a_test() {
 
 #[test]
 #[cfg(unix)]
-fn the_gate_records_followers_before_its_tests_and_fails_on_one_orphaned_during_them() {
-    for (stray_exit, caller_tmpdir, gate_exit, last) in [
-        (1, true, 1, "land-gate: stray followers failed (exit 1)"),
-        (0, true, 0, "land-gate: passed"),
-        (0, false, 0, "land-gate: passed"),
+fn the_gate_runs_its_tests_in_a_short_root_of_its_own_and_checks_only_that_root_for_strays() {
+    for (stray_exit, gate_exit, last) in [
+        (1, 1, "land-gate: stray followers failed (exit 1)"),
+        (0, 0, "land-gate: passed"),
     ] {
         let root = support::scratch_dir("ls-gate-strays");
         let caller_tmp = root.join("tmp");
         fs::create_dir_all(&caller_tmp).unwrap();
         fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
         fs::write(root.join("gate-tests.sh"), "echo 'test(=named)'\n").unwrap();
-        fs::write(root.join("test-foreign-home.sh"), "exit 0\n").unwrap();
+        fs::write(
+            root.join("test-foreign-home.sh"),
+            "echo \"$LANGSPAN_TEST_SCRATCH_ROOT\" > \"$(dirname \"$0\")/tests-root\"\n",
+        )
+        .unwrap();
         fs::write(
             root.join("stray-followers.py"),
             format!(
@@ -575,38 +578,38 @@ fn the_gate_records_followers_before_its_tests_and_fails_on_one_orphaned_during_
             ),
         )
         .unwrap();
-        let mut gate = Command::new("sh");
-        gate.arg("land-gate.sh")
+        let gate = Command::new("sh")
+            .arg("land-gate.sh")
             .current_dir(&root)
             .env("LANGSPAN_GATE_ONLY", root.join("named"))
-            .env_remove("LANGSPAN_GATE_FAILURES");
-        if caller_tmpdir {
-            gate.env("TMPDIR", &caller_tmp);
-        } else {
-            gate.env_remove("TMPDIR");
-        }
-        let gate = gate.output().unwrap();
+            .env("TMPDIR", &caller_tmp)
+            .env_remove("LANGSPAN_GATE_FAILURES")
+            .env_remove("LANGSPAN_TEST_SCRATCH_ROOT")
+            .output()
+            .unwrap();
         let calls = fs::read_to_string(root.join("calls")).unwrap_or_default();
-        let recorded = calls
-            .split_whitespace()
-            .nth(1)
-            .unwrap_or_default()
-            .to_string();
-        let recorded_left = std::path::Path::new(&recorded).exists();
+        let tests_root = fs::read_to_string(root.join("tests-root")).unwrap_or_default();
+        let words: Vec<&str> = calls.split_whitespace().collect();
+        let (recorded, scratch) = (
+            words.get(1).copied().unwrap_or(""),
+            words.get(2).copied().unwrap_or(""),
+        );
+        let left = [recorded, scratch]
+            .iter()
+            .filter(|path| !path.is_empty() && std::path::Path::new(path).exists())
+            .count();
         fs::remove_dir_all(&root).unwrap();
         assert_eq!(gate.status.code(), Some(gate_exit), "{gate:?}");
         let log = String::from_utf8(gate.stdout).unwrap();
         assert_eq!(log.lines().last(), Some(last), "{log}");
-        let dirs = if caller_tmpdir {
-            format!("/tmp {}", caller_tmp.display())
-        } else {
-            "/tmp".to_string()
-        };
         assert_eq!(
             calls,
-            format!("--record {recorded} {dirs}\n--baseline {recorded} {dirs}\n"),
+            format!("--record {recorded} {scratch}\n--baseline {recorded} {scratch}\n"),
             "{log}"
         );
-        assert!(!recorded.is_empty() && !recorded_left, "{recorded}");
+        let name = scratch.strip_prefix("/tmp/").unwrap_or_default();
+        assert!(name.len() == 4 && name.starts_with('l'), "{scratch}");
+        assert_eq!(tests_root, format!("{scratch}\n"), "{log}");
+        assert_eq!(left, 0, "{recorded} or {scratch} outlived the gate");
     }
 }

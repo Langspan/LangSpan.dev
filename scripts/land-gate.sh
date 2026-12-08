@@ -38,14 +38,12 @@ shards=${LANGSPAN_GATE_SHARDS:-6}
 # Cap each shard so six of them do not oversubscribe a laptop. CI's macOS
 # shard jobs use 3 test threads each.
 shard_threads=${LANGSPAN_GATE_TEST_THREADS:-3}
-followers_before=$(mktemp "${TMPDIR:-/tmp}/langspan-followers.XXXXXX")
-trap 'rm -f "$followers_before"' EXIT
+followers_before=$(mktemp "${TMPDIR:-/tmp}/langspan-followers.XXXXXX") || exit 1
+LANGSPAN_TEST_SCRATCH_ROOT=$(mktemp -d /tmp/lXXX) || exit 1
+export LANGSPAN_TEST_SCRATCH_ROOT
+trap 'rm -f "$followers_before"; rm -rf "$LANGSPAN_TEST_SCRATCH_ROOT"' EXIT
 stray_followers() {
-  set -- "$1" "$followers_before" /tmp
-  if [ -n "${TMPDIR:-}" ] && [ "$(cd "$TMPDIR" && pwd -P)" != "$(cd /tmp && pwd -P)" ]; then
-    set -- "$@" "$TMPDIR"
-  fi
-  python3 -I -B "$policy_scripts/stray-followers.py" "$@"
+  python3 -I -B "$policy_scripts/stray-followers.py" "$1" "$followers_before" "$LANGSPAN_TEST_SCRATCH_ROOT"
 }
 
 exec 3>&1
