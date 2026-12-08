@@ -42,7 +42,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let background_watcher = host == Some(Vendor::ClaudeCode)
         && input
             .windows(2)
-            .any(|pair| pair[0] == "--mode" && pair[1] == langspan::between_steps::MODE);
+            .any(|pair| pair[0] == "--mode" && pair[1] == langspan::hook::between_steps::MODE);
     if let Some(fallback) = fallback {
         let default = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -101,14 +101,16 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         // The between-step watcher (issue #214): Claude Code only.
         let watcher = match options.remove("--mode") {
             None => false,
-            Some(mode) if mode == langspan::between_steps::MODE && vendor == Vendor::ClaudeCode => {
+            Some(mode)
+                if mode == langspan::hook::between_steps::MODE && vendor == Vendor::ClaudeCode =>
+            {
                 true
             }
             Some(mode) => {
                 return Err(format!(
                     "--mode {mode:?} is not a hook mode for {}; only claude-code takes --mode {}",
                     vendor.name(),
-                    langspan::between_steps::MODE
+                    langspan::hook::between_steps::MODE
                 )
                 .into());
             }
@@ -138,22 +140,22 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             let watched = match &input {
                 // A panic is a bug, but must not become the host's error.
                 Ok(bytes) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    langspan::between_steps::watch(bytes, &config)
+                    langspan::hook::between_steps::watch(bytes, &config)
                 }))
-                .unwrap_or_else(|_| langspan::between_steps::Watched {
+                .unwrap_or_else(|_| langspan::hook::between_steps::Watched {
                     exit: 0,
                     stderr: String::new(),
                     detail: "the watcher stopped on an internal error (a panic); report it".into(),
                 }),
-                Err(error) => langspan::between_steps::Watched {
+                Err(error) => langspan::hook::between_steps::Watched {
                     exit: 0,
                     stderr: String::new(),
                     detail: error.to_string(),
                 },
             };
-            if watched.exit == langspan::between_steps::WAKE {
+            if watched.exit == langspan::hook::between_steps::WAKE {
                 eprint!("{}", watched.stderr);
-                return Ok(langspan::between_steps::WAKE);
+                return Ok(langspan::hook::between_steps::WAKE);
             }
             eprintln!(
                 "{}",

@@ -1,9 +1,9 @@
-src/between_steps/watch_turn.rs	1
 src/cli/check.rs	1
 src/cli/demo.rs	1
 src/cli/doctor/stale_copy.rs	1
 src/cli/hook.rs	1
 src/daemon/remote_worker.rs	2
+src/hook/between_steps/watch_turn.rs	1
 src/hook/lifecycle.rs	2
 src/hook/spool.rs	1
 src/hook/swarm.rs	1

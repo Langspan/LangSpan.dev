@@ -645,7 +645,7 @@ fn a_watcher_ends_quietly_at_its_bound() {
     let event = prompt_event(&w.work(), "alice").to_string();
     let started = Instant::now();
     let watched =
-        langspan::between_steps::watch_within(event.as_bytes(), &config, Some("cli"), limit);
+        langspan::hook::between_steps::watch_within(event.as_bytes(), &config, Some("cli"), limit);
     let elapsed = started.elapsed();
     assert_eq!(watched.exit, 0, "{watched:?}");
     assert_eq!(watched.detail, "watch limit reached");

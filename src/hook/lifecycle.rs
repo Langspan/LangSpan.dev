@@ -70,7 +70,8 @@ pub(crate) fn lifecycle_event(
             )
         {
             let id = prompt_event_id(event.prompt_id.as_deref().or(event.turn_id.as_deref()));
-            let _ = crate::between_steps::watch_turn::record(&config.state_dir, host, opened, id);
+            let _ =
+                crate::hook::between_steps::watch_turn::record(&config.state_dir, host, opened, id);
         }
     }
     let kind = match event.hook_event_name.as_str() {

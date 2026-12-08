@@ -1088,6 +1088,15 @@ class Namespaces(unittest.TestCase):
         for reader in ("hook::spool", "hook::wait"):
             self.assert_repository_edge_rejected(reader, "briefing")
 
+    def test_hook_between_steps_and_watch_turn_keep_their_boundaries(self):
+        self.assert_repository_edge_rejected("hook", "hook::between_steps")
+        self.assert_repository_edge_rejected("hook::between_steps", "hook")
+        self.assert_repository_edge_rejected("hook::between_steps::watch_turn", "hook::between_steps")
+        self.assert_repository_edge_rejected("hook::between_steps::watch_turn", "briefing")
+        self.assert_repository_edge_rejected("hook::between_steps::watch_turn", "mcp")
+        self.assert_repository_edge_rejected("mcp", "hook::between_steps")
+        self.assert_repository_edge_rejected("mcp", "hook::between_steps::watch_turn")
+
     def test_hook_can_read_only_its_permitted_module_children(self):
         with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
             rows = policy.read()

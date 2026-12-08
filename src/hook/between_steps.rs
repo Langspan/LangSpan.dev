@@ -24,7 +24,7 @@
 //! out and no second watcher tells it again.
 use crate::briefing::render::{BRIEFING, interface_impact_line};
 use crate::hook_workspace::resolve_workspace;
-use crate::hosts::{CLAUDE_CODE_SOURCE, port::Config};
+use crate::hosts::port::Config;
 use crate::ids::{prompt_event_id, wire_id};
 use crate::ipc::client;
 use crate::protocol::Request;

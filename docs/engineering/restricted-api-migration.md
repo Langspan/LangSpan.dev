@@ -52,7 +52,7 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/cli/conformance.rs` | 1 keep | The replay adapter observes child exit after closing stdin, within the finish deadline. |
 | `src/daemon/wake_worker.rs` | 1 keep | The wake owner checks agent exit, registration, cancellation and the deadlines for termination and forced stop. |
 | `src/hook/admit.rs` | 1 keep | Hook admission checks the holders again within its wait budget. |
-| `src/between_steps.rs` | 2 keep | The watcher backs off on coordinator failure and polls for a notice or closed turn within the watch limit. Preserve retry identity after transport failure. |
+| `src/hook/between_steps.rs` | 2 keep | The watcher backs off on coordinator failure and polls for a notice or closed turn within the watch limit. Preserve retry identity after transport failure. |
 | `src/refactor/recipe.rs` | 1 keep | The recipe retries a later step refused for an outdated index within its deadline. |
 | `src/landing.rs` | 3 keep | The landing queue retries a failed request, polls a queued turn and retries overflow within the caller's wait. Only the coordinator grants the turn. |
 | `src/daemon/endpoint.rs` | 1 keep | The local listener throttles another accept attempt after a failure. |

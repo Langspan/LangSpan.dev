@@ -7,7 +7,8 @@ pub(super) fn registered(
     host: &str,
     deadline: Instant,
 ) -> Result<String, ClientError> {
-    let plain = format!("{CLAUDE_CODE_SOURCE}.{host}");
+    let source = config.vendor.name();
+    let plain = format!("{source}.{host}");
     if !config.user_level {
         return Ok(plain);
     }
@@ -17,7 +18,7 @@ pub(super) fn registered(
             .values()
             .find(|w| std::path::Path::new(&w.root) == config.root)?;
         let derived = crate::ids::workspace_session(host, &workspace.workspace_id)
-            .map(|id| format!("{CLAUDE_CODE_SOURCE}.{id}"));
+            .map(|id| format!("{source}.{id}"));
         [Some(plain.clone()), derived]
             .into_iter()
             .flatten()

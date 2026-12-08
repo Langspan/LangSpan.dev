@@ -13,6 +13,7 @@ use std::{
 };
 mod admit;
 pub mod antigravity;
+pub mod between_steps;
 pub mod claude_code;
 pub mod codex;
 pub mod cursor;

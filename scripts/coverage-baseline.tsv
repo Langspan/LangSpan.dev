@@ -39,7 +39,6 @@ crates/langspan-graph/src/calls.rs	90.2
 crates/langspan-graph/src/csharp.rs	96.3
 crates/langspan-graph/src/lib.rs	97.5
 crates/langspan-graph/src/resolve.rs	94.0
-src/between_steps.rs	100.0
 src/briefing/recent.rs	98.5
 src/briefing/render.rs	96.6
 src/briefing/since.rs	92.5
@@ -82,6 +81,7 @@ src/graph/write.rs	95.2
 src/hook.rs	97.4
 src/hook/admit.rs	88.5
 src/hook/antigravity.rs	96.3
+src/hook/between_steps.rs	100.0
 src/hook/claude_code.rs	79.6
 src/hook/codex.rs	91.1
 src/hook/cursor.rs	77.3
