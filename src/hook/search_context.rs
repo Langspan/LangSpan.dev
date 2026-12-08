@@ -89,6 +89,13 @@ pub(super) fn answer(
     let Some(context) = matches.first().filter(|m| !m.definitions.is_empty()) else {
         return (None, "the index has no definition of the name");
     };
+    if context
+        .definitions
+        .first()
+        .is_some_and(|d| d.dependents.is_none())
+    {
+        return (None, "the answer does not rank the name's dependents");
+    }
     let state = context.definitions.iter().fold(name.to_owned(), |key, d| {
         format!("{key}|{}:{}:{}", d.path, d.line, d.digest)
     });

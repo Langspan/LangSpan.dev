@@ -597,42 +597,40 @@ mod tests {
 
     #[test]
     fn a_section_keeps_every_other_line_and_is_removed_byte_for_byte() {
-        {
-            let vendor = Vendor::Codex;
-            assert_eq!(state(vendor, Some(OWNER)), Ok(State::Absent));
-            let installed = plan(vendor, Some(OWNER), true).unwrap().unwrap();
-            assert!(installed.starts_with(OWNER));
-            assert_eq!(state(vendor, Some(&installed)), Ok(State::Current));
-            assert_eq!(
-                plan(vendor, Some(&installed), true).unwrap(),
-                Some(installed.clone())
-            );
-            assert_eq!(
-                plan(vendor, Some(&installed), false).unwrap(),
-                Some(OWNER.into())
-            );
-            let moved = format!("{}\n{OWNER}", render(vendor)).replace("Never edit", "Do not edit");
-            assert_eq!(state(vendor, Some(&moved)), Ok(State::Outdated));
-            assert_eq!(
-                plan(vendor, Some(&moved), true).unwrap().unwrap(),
-                format!("{}\n{OWNER}", render(vendor))
-            );
-            let fresh = plan(vendor, None, true).unwrap().unwrap();
-            assert_eq!(fresh, render(vendor));
-            assert_eq!(plan(vendor, Some(&fresh), false).unwrap(), None);
-            assert_eq!(
-                plan(vendor, Some(OWNER), false).unwrap(),
-                Some(OWNER.into())
-            );
-            assert_eq!(plan(vendor, None, false).unwrap(), None);
-            for broken in [
-                format!("{BEGIN}\nhalf\n"),
-                format!("{END}\n"),
-                format!("{}{}", render(vendor), render(vendor)),
-            ] {
-                assert!(plan(vendor, Some(&broken), true).is_err(), "{broken}");
-                assert!(plan(vendor, Some(&broken), false).is_err(), "{broken}");
-            }
+        let vendor = Vendor::Codex;
+        assert_eq!(state(vendor, Some(OWNER)), Ok(State::Absent));
+        let installed = plan(vendor, Some(OWNER), true).unwrap().unwrap();
+        assert!(installed.starts_with(OWNER));
+        assert_eq!(state(vendor, Some(&installed)), Ok(State::Current));
+        assert_eq!(
+            plan(vendor, Some(&installed), true).unwrap(),
+            Some(installed.clone())
+        );
+        assert_eq!(
+            plan(vendor, Some(&installed), false).unwrap(),
+            Some(OWNER.into())
+        );
+        let moved = format!("{}\n{OWNER}", render(vendor)).replace("Never edit", "Do not edit");
+        assert_eq!(state(vendor, Some(&moved)), Ok(State::Outdated));
+        assert_eq!(
+            plan(vendor, Some(&moved), true).unwrap().unwrap(),
+            format!("{}\n{OWNER}", render(vendor))
+        );
+        let fresh = plan(vendor, None, true).unwrap().unwrap();
+        assert_eq!(fresh, render(vendor));
+        assert_eq!(plan(vendor, Some(&fresh), false).unwrap(), None);
+        assert_eq!(
+            plan(vendor, Some(OWNER), false).unwrap(),
+            Some(OWNER.into())
+        );
+        assert_eq!(plan(vendor, None, false).unwrap(), None);
+        for broken in [
+            format!("{BEGIN}\nhalf\n"),
+            format!("{END}\n"),
+            format!("{}{}", render(vendor), render(vendor)),
+        ] {
+            assert!(plan(vendor, Some(&broken), true).is_err(), "{broken}");
+            assert!(plan(vendor, Some(&broken), false).is_err(), "{broken}");
         }
     }
 

@@ -109,9 +109,10 @@ other line is kept byte for byte. A second section, or a marker without its
 partner, stops the install. Reinstalling replaces LangSpan's file or section
 where it is, so hand edits inside it are replaced. `langspan uninstall`
 removes the Claude Code file (and its `skills/langspan` folder when that is
-then empty) and the Codex section, and `--hosts gemini-cli` removes an earlier
-Gemini CLI section; a file that held only the
-section is removed with it. `langspan hooks remove cursor` removes Cursor's
+then empty) and the Codex section; a file that held only the section is
+removed with it. `--hosts gemini-cli` is refused in one line that names
+`~/.gemini/GEMINI.md`, whose section an earlier install wrote, to be removed
+by hand. `langspan hooks remove cursor` removes Cursor's
 rule. Writes use the installer's guarded writer: atomic replacement, new files
 `0600`, symlinks refused, 1 MiB bound, and a file changed since it was
 planned is planned again, never overwritten; a removal is refused if the file
