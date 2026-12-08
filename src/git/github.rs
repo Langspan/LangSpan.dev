@@ -53,6 +53,7 @@ pub(crate) fn run(
     } else {
         Capture::Prefix(0)
     };
+    let given = deadline.saturating_duration_since(Instant::now());
     let environment = Environment {
         clear: false,
         set: &[
@@ -64,7 +65,7 @@ pub(crate) fn run(
     match bounded::run_program(gh, args, environment, deadline, stdout, Capture::Prefix(0)) {
         Ok(BoundedOutput::Exited { status, stdout, .. }) => Ok((status.code(), stdout)),
         Ok(BoundedOutput::TimedOut { .. }) => {
-            Err(format!("gh did not answer within {} seconds", CALL_LIMIT.as_secs()).into())
+            Err(format!("gh did not answer within {}", limit_text(given)).into())
         }
         Err(RunError::Spawn(error)) => {
             Err(format!("cannot start gh at {}: {error}", gh.display()).into())
@@ -74,6 +75,15 @@ pub(crate) fn run(
         Err(RunError::Overflow) => {
             Err(format!("gh's answer was over {} MiB", OUTPUT_LIMIT >> 20).into())
         }
+    }
+}
+
+fn limit_text(limit: Duration) -> String {
+    let ms = (limit.as_micros() + 500) / 1000;
+    if ms < 10_000 {
+        format!("{ms} ms")
+    } else {
+        format!("{} seconds", (ms + 500) / 1000)
     }
 }
 
@@ -105,6 +115,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_timeout_names_the_time_it_was_given() {
+        let named = |ms| limit_text(Duration::from_millis(ms));
+        assert_eq!(named(1500), "1500 ms");
+        assert_eq!(named(9_999), "9999 ms");
+        assert_eq!(named(20_000), "20 seconds");
+        assert_eq!(named(119_600), "120 seconds");
+        assert_eq!(limit_text(Duration::from_micros(199_700)), "200 ms");
+    }
+
     /// A process test: what is checked is that the runner stops a real
     /// process group at its output bound and at its deadline, and that
     /// without `answer` the output is never read. The program is the system
@@ -128,8 +148,13 @@ mod tests {
             .to_string();
         assert!(error.contains("over 8 MiB"), "{error}");
         let shortly = Instant::now() + Duration::from_millis(200);
-        let error = run(sh, &["-c", "sleep 30"], shortly, false).unwrap_err();
-        assert!(error.to_string().contains("did not answer"), "{error}");
+        let error = run(sh, &["-c", "sleep 30"], shortly, false)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with("gh did not answer within ") && error.ends_with(" ms"),
+            "the message names the deadline it was given, not CALL_LIMIT: {error}"
+        );
         let waited = started.elapsed();
         assert!(waited < Duration::from_secs(9), "waited {waited:?}");
     }

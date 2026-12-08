@@ -1,5 +1,15 @@
 use super::*;
 
+const STEP_BUDGET_MS: u64 = 5_000;
+const PROOF_MS: u64 = STEP_BUDGET_MS + 1_000;
+
+fn slow_proof() -> String {
+    format!(
+        "sleep {}\ntest -f b.txt && test ! -f broken",
+        PROOF_MS / 1_000
+    )
+}
+
 fn enforced() -> World {
     let (w, _, _) = World::new();
     let work = w.work();
@@ -504,13 +514,17 @@ fn slow_local_proof_outlasting_budget_still_pushes_and_opens_after_closing_stale
             "isCrossRepository": false
         }]),
     );
-    w.commit("verify.sh", "sleep 3\ntest -f b.txt && test ! -f broken");
+    w.commit("verify.sh", &slow_proof());
     let head = w.commit("fresh.txt", "candidate after slow local proof");
     git(&work, &["push", "-q", "origin", "trunk"]);
     let state = w.base.join("state");
+    let started = std::time::Instant::now();
     let output = w
         .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])
-        .env("LANGSPAN_TEST_PROMOTE_BUDGET_MS", "1500")
+        .env(
+            "LANGSPAN_TEST_PROMOTE_BUDGET_MS",
+            STEP_BUDGET_MS.to_string(),
+        )
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -519,6 +533,10 @@ fn slow_local_proof_outlasting_budget_still_pushes_and_opens_after_closing_stale
         output.status.success(),
         "exit {:?}\nstdout: {stdout}\nstderr: {stderr}",
         output.status.code()
+    );
+    assert!(
+        started.elapsed() > std::time::Duration::from_millis(STEP_BUDGET_MS),
+        "the local proof must outlast one step's budget"
     );
     let result: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(result["result"], "opened", "{result}");
@@ -557,16 +575,20 @@ fn slow_local_proof_outlasting_budget_without_stale_pr_still_finishes_reconcilia
     let mut snapshot: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
     snapshot["snapshot"] = json!(true);
     fs::write(config, snapshot.to_string()).unwrap();
-    w.commit("verify.sh", "sleep 3\ntest -f b.txt && test ! -f broken");
+    w.commit("verify.sh", &slow_proof());
     let head = w.commit(
         "fresh.txt",
         "candidate after slow local proof without stale pr",
     );
     git(&work, &["push", "-q", "origin", "trunk"]);
     let state = w.base.join("state");
+    let started = std::time::Instant::now();
     let output = w
         .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])
-        .env("LANGSPAN_TEST_PROMOTE_BUDGET_MS", "1500")
+        .env(
+            "LANGSPAN_TEST_PROMOTE_BUDGET_MS",
+            STEP_BUDGET_MS.to_string(),
+        )
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -575,6 +597,10 @@ fn slow_local_proof_outlasting_budget_without_stale_pr_still_finishes_reconcilia
         output.status.success(),
         "exit {:?}\nstdout: {stdout}\nstderr: {stderr}",
         output.status.code()
+    );
+    assert!(
+        started.elapsed() > std::time::Duration::from_millis(STEP_BUDGET_MS),
+        "the local proof must outlast one step's budget"
     );
     let result: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(result["result"], "opened", "{result}");
