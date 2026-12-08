@@ -1,7 +1,35 @@
 use std::path::Path;
 use std::process::Command;
 
-const INTERNAL: &[&str] = &["docs/mission.md", "docs/evidence/"];
+const INTERNAL: &[&str] = &["docs/mission.md", "docs/evidence/", "docs/positioning.md"];
+
+const ALLOWED_ADR_REFERENCES: &[(&str, &str, usize)] = &[
+    (
+        "docs/adr/0063-start-a-crew-from-langspan.md",
+        "hive mind",
+        1,
+    ),
+    (
+        "docs/adr/0016-hosted-service-features-out-of-scope.md",
+        "hosted service",
+        2,
+    ),
+    (
+        "docs/adr/0019-person-facing-surfaces-and-usage-accounting.md",
+        "hosted service",
+        1,
+    ),
+    (
+        "docs/adr/0043-coordination-protocol.md",
+        "hosted service",
+        1,
+    ),
+    (
+        "docs/adr/0057-open-core-and-an-optional-team-layer.md",
+        "hosted service",
+        2,
+    ),
+];
 
 const REFUSED: &[(&str, &str)] = &[
     (
@@ -30,6 +58,86 @@ const REFUSED: &[(&str, &str)] = &[
         "github issues support",
         "a GitHub issues integration, which is not built",
     ),
+    (
+        "your agents. on the same page",
+        "a retired headline (docs/positioning.md); use the current shipping-layer headline",
+    ),
+    (
+        "run agents in parallel. build as a team",
+        "a retired headline (docs/positioning.md); use the current shipping-layer headline",
+    ),
+    (
+        "the open-source coordination layer",
+        "a retired headline (docs/positioning.md); use the current shipping-layer headline",
+    ),
+    (
+        "hive mind",
+        "an avoided metaphor (docs/positioning.md); describe each agent keeping its own harness and context",
+    ),
+    (
+        "hive-mind",
+        "an avoided metaphor (docs/positioning.md); describe each agent keeping its own harness and context",
+    ),
+    (
+        "langspan is an orchestrator",
+        "an inaccurate category (docs/positioning.md); say the lead orchestrates and LangSpan coordinates",
+    ),
+    (
+        "langspan orchestrates",
+        "an inaccurate category (docs/positioning.md); say the lead orchestrates and LangSpan coordinates",
+    ),
+    (
+        "saves tokens",
+        "an unsupported token-savings claim (docs/positioning.md); cite measured trial totals instead",
+    ),
+    (
+        "token savings",
+        "an unsupported token-savings claim (docs/positioning.md); cite measured trial totals instead",
+    ),
+    (
+        "reduces token usage",
+        "an unsupported token-savings claim (docs/positioning.md); cite measured trial totals instead",
+    ),
+    (
+        "cuts token",
+        "an unsupported token-savings claim (docs/positioning.md); cite measured trial totals instead",
+    ),
+    (
+        "enterprise features",
+        "an unbuilt enterprise offering (docs/positioning.md); describe only the Apache-2.0 local product",
+    ),
+    (
+        "enterprise tier",
+        "an unbuilt enterprise offering (docs/positioning.md); describe only the Apache-2.0 local product",
+    ),
+    (
+        "enterprise plan",
+        "an unbuilt enterprise offering (docs/positioning.md); describe only the Apache-2.0 local product",
+    ),
+    (
+        "enterprise edition",
+        "an unbuilt enterprise offering (docs/positioning.md); describe only the Apache-2.0 local product",
+    ),
+    (
+        "hosted tier",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+    (
+        "hosted service",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+    (
+        "hosted cloud",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+    (
+        "cloud tier",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+    (
+        "langspan cloud",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
 ];
 
 fn public_markdown(root: &Path) -> Vec<String> {
@@ -48,17 +156,28 @@ fn public_markdown(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn refusals(file: &str, text: &str) -> Vec<String> {
+fn refusal_hits(file: &str, text: &str) -> Vec<(String, &'static str, String)> {
     let mut found = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let lower = line.to_lowercase();
         for (phrase, why) in REFUSED {
             if lower.contains(phrase) {
-                found.push(format!("{file}:{}: \"{phrase}\" states {why}", index + 1));
+                found.push((
+                    file.to_owned(),
+                    *phrase,
+                    format!("{file}:{}: \"{phrase}\" states {why}", index + 1),
+                ));
             }
         }
     }
     found
+}
+
+fn refusals(file: &str, text: &str) -> Vec<String> {
+    refusal_hits(file, text)
+        .into_iter()
+        .map(|(_, _, message)| message)
+        .collect()
 }
 
 #[test]
@@ -73,6 +192,43 @@ fn a_planted_planning_form_or_jira_claim_is_refused() {
 }
 
 #[test]
+fn planted_positioning_violations_are_refused() {
+    for (line, expected) in [
+        ("Your agents. On the same page.", "retired headline"),
+        (
+            "Run agents in parallel. Build as a team.",
+            "retired headline",
+        ),
+        ("The open-source coordination layer.", "retired headline"),
+        ("Agents act as a hive mind.", "avoided metaphor"),
+        (
+            "LangSpan is an orchestrator for agents.",
+            "inaccurate category",
+        ),
+        ("LangSpan saves tokens on every run.", "token-savings claim"),
+        ("Measured token savings across runs.", "token-savings claim"),
+        (
+            "Coming soon: enterprise features and a hosted tier.",
+            "unbuilt enterprise offering",
+        ),
+        ("Sign up for our hosted service.", "unbuilt hosted service"),
+    ] {
+        let hits = refusals("x.md", line);
+        assert!(
+            hits.iter().any(|hit| hit.contains(expected)),
+            "{line}: {hits:?}"
+        );
+    }
+    assert!(
+        refusals(
+            "x.md",
+            "The shipping layer for AI coding agents coordinates edits locally.\n"
+        )
+        .is_empty()
+    );
+}
+
+#[test]
 fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let files = public_markdown(root);
@@ -81,20 +237,39 @@ fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
         "public_markdown found only {} files; the scan is broken",
         files.len()
     );
-    let found: Vec<String> = files
-        .iter()
-        .flat_map(|file| {
-            refusals(
-                file,
-                &std::fs::read_to_string(root.join(file))
-                    .unwrap_or_else(|e| panic!("cannot read {file}: {e}")),
-            )
-        })
-        .collect();
+    let mut allowed_counts = vec![0usize; ALLOWED_ADR_REFERENCES.len()];
+    let mut found = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(root.join(file))
+            .unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
+        for (hit_file, phrase, message) in refusal_hits(file, &text) {
+            if let Some(slot) =
+                ALLOWED_ADR_REFERENCES
+                    .iter()
+                    .position(|(allowed_file, allowed_phrase, _)| {
+                        *allowed_file == hit_file && *allowed_phrase == phrase
+                    })
+            {
+                allowed_counts[slot] += 1;
+                if allowed_counts[slot] > ALLOWED_ADR_REFERENCES[slot].2 {
+                    found.push(message);
+                }
+            } else {
+                found.push(message);
+            }
+        }
+    }
+    for ((file, phrase, limit), count) in ALLOWED_ADR_REFERENCES.iter().zip(allowed_counts) {
+        if count < *limit {
+            found.push(format!(
+                "{file}: \"{phrase}\" now appears {count} times; lower its allowance from {limit} to {count} in tests/public_claims.rs"
+            ));
+        }
+    }
     assert!(
         found.is_empty(),
-        "public docs keep out the internal planning form and integrations that aren't built; \
-         reword each line as ordinary prose about built behavior:\n{}",
+        "public docs keep out the internal planning form, retired positioning claims and unbuilt offerings; \
+         reword each line to match docs/positioning.md:\n{}",
         found.join("\n")
     );
 }
