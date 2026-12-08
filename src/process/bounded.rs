@@ -173,10 +173,22 @@ pub(crate) fn run_to_stderr(
     result
 }
 
+/// Maximum time `stop` waits for a killed child to exit before returning.
+const STOP_WAIT: Duration = Duration::from_secs(1);
+
 fn stop(child: &mut Child, group: &super::group::ProcessGroup) -> io::Result<()> {
-    let _ = group.kill();
-    let _ = child.kill();
-    child.wait().map(|_| ())
+    stop_with(child, |child| {
+        let _ = group.kill();
+        let _ = child.kill();
+    })
+}
+
+fn stop_with(child: &mut Child, kill: impl FnOnce(&mut Child)) -> io::Result<()> {
+    kill(child);
+    poll_until(Instant::now() + STOP_WAIT, Duration::from_millis(5), || {
+        child.try_wait()
+    })
+    .map(|_| ())
 }
 
 #[cfg(unix)]
@@ -650,5 +662,36 @@ mod tests {
         .unwrap();
         assert!(matches!(result, BoundedOutput::TimedOut { .. }));
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn stop_returns_within_bound_when_child_does_not_exit() {
+        let mut child = Command::new("/bin/sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = rustix::process::Pid::from_child(&child);
+        let (done_tx, done_rx) = mpsc::channel();
+        let started = Instant::now();
+        let handle = std::thread::spawn(move || {
+            let result = stop_with(&mut child, |_| {});
+            let _ = done_tx.send(result.is_ok());
+            let _ = child.kill();
+            let _ = child.wait();
+        });
+        let finished = done_rx.recv_timeout(Duration::from_secs(3));
+        if finished.is_err() {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+        handle.join().unwrap();
+        assert_eq!(
+            finished,
+            Ok(true),
+            "stop waited unboundedly after {:?}",
+            started.elapsed()
+        );
     }
 }
