@@ -4237,10 +4237,73 @@ const NAMED_0_53: &[&str] = &[
     "worked_examples",
 ];
 
+/// 0.54.0 adds `swarm_end`, `swarm_observations`, `swarm_pane_watcher` (written by `write_the_release_row`).
+const NAMED_0_54: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "briefing_outcomes",
+    "build_errors",
+    "chained_events",
+    "checkout_clock",
+    "collision_resolve",
+    "collisions",
+    "composition_table",
+    "confirmed_briefings",
+    "delta_briefings",
+    "git_trouble",
+    "inflight_output",
+    "inflight_partial",
+    "intent_contracts",
+    "intent_frames",
+    "intent_overlaps",
+    "interface_calls",
+    "interface_held",
+    "interface_notices",
+    "landing_held",
+    "landing_rewrites",
+    "message_paths",
+    "notice_recipients",
+    "observed_unadmitted",
+    "opaque_events",
+    "outline_reads",
+    "output_receipts",
+    "place_told",
+    "push_messages",
+    "recap_since",
+    "refusal_outcomes",
+    "refused_roots",
+    "remote_messages",
+    "rename_held",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "same_task",
+    "sender_source",
+    "session_limits",
+    "session_resume",
+    "standing_decisions",
+    "subscriptions",
+    "swarm_add",
+    "swarm_end",
+    "swarm_observations",
+    "swarm_pane_watcher",
+    "swarms",
+    "symbol_findings",
+    "task_ledger",
+    "tolerant_responses",
+    "trails",
+    "unreadable_waits",
+    "usage",
+    "versioned_keys",
+    "wake",
+    "withheld_events",
+    "worked_examples",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 75] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 76] = [
     (
         "0.1.0",
         3,
@@ -4690,6 +4753,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 75] = [
         10,
         Some(NAMED_0_53),
         include_str!("../fixtures/event-types/0.53.1.txt"),
+    ),
+    (
+        "0.54.0",
+        10,
+        Some(NAMED_0_54),
+        include_str!("../fixtures/event-types/0.54.0.txt"),
     ),
 ];
 
