@@ -92,9 +92,10 @@ impl Fixture {
         (output.status.code().unwrap(), text)
     }
     fn run(&self, vendor: &str, event: &Value) -> Run {
+        self.run_retrying_timeout(vendor, event)
+    }
+    fn run_retrying_timeout(&self, vendor: &str, event: &Value) -> Run {
         let mut run = self.run_once(vendor, event);
-        // A timeout asks the host to redeliver the same event. Keep its call
-        // ID so a once-only hold still gives the original decision.
         for _ in 0..4 {
             if run.coverage != "timeout" {
                 break;
@@ -109,7 +110,7 @@ impl Fixture {
             vendor,
             "work",
             &self.work(),
-            &["--budget-ms", "4000"],
+            &[],
             event,
         );
         let stderr = String::from_utf8(output.stderr).unwrap();

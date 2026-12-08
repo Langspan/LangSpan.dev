@@ -22,6 +22,27 @@ use std::{
     time::{Duration, Instant},
 };
 
+fn write_stdin_allowing_early_exit(child: &mut std::process::Child, input: &[u8]) {
+    match child.stdin.take().unwrap().write_all(input) {
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+        written => written.unwrap(),
+    }
+}
+
+fn run_installed_shell_hook(command: &str, input: &[u8]) -> std::process::Output {
+    let mut shell = Process::new("sh");
+    shell
+        .arg("-c")
+        .arg(command)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut shell);
+    write_stdin_allowing_early_exit(child.child(), input);
+    child.wait_with_output()
+}
+
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const FIXTURE_ROOT: &str = "/work/demo";
 /// The root of the events captured from Antigravity 1.5.14.
@@ -147,36 +168,24 @@ impl Fixture {
     }
 
     fn hook(&self, vendor: &str, event_name: Option<&str>, event: &Value) -> std::process::Output {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        command.args(["hook", vendor]);
-        if let Some(name) = event_name {
-            command.args(["--event", name]);
-        }
+        let extra = match event_name {
+            Some(name) => vec!["--event", name],
+            None => Vec::new(),
+        };
+        let mut command = support::hook_command(
+            &self.base.join("state"),
+            vendor,
+            "work",
+            &self.root(),
+            &extra,
+        );
         let mut child = command
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["--budget-ms", "4000"])
-            .arg("--state-dir")
-            .arg(self.base.join("state"))
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        // A hook that refuses its arguments exits without reading stdin, so
-        // the pipe can close before the event is written. Its exit status
-        // and answer are what the caller checks.
-        match child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-        {
-            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
-            written => written.unwrap(),
-        }
+        write_stdin_allowing_early_exit(&mut child, event.to_string().as_bytes());
         child.wait_with_output().unwrap()
     }
 
@@ -610,24 +619,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     let command = ours["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    let mut child = Process::new("sh")
-        .arg("-c")
-        .arg(command)
-        // No coordinator runs for `state`, and the hook must not start one
-        // that nothing here would stop (issue #239).
-        .env("LANGSPAN_AUTOSTART", "off")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"{\"conversationId\":\"c\"}")
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = run_installed_shell_hook(command, b"{\"conversationId\":\"c\"}");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), ALLOW);
     assert!(
         String::from_utf8(output.stderr)

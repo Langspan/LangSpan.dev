@@ -84,6 +84,21 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+    fn start_observed(&mut self) {
+        self.start();
+        let register = Request::new(
+            format!("ws-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+            Command::WorkspaceRegister {
+                workspace_id: "work".into(),
+                root: self.root().to_string_lossy().into_owned(),
+            },
+        );
+        assert!(matches!(
+            client::call(&self.state_dir(), &register).unwrap().outcome,
+            Outcome::Workspace { .. }
+        ));
+        self.wait_for_repositories(1);
+    }
     fn state(&self) -> State {
         match client::call(&self.state_dir(), &request()).unwrap().outcome {
             Outcome::Status { state, .. } => state,
@@ -208,11 +223,8 @@ fn lifecycle(name: &str, session: &str, cwd: &Path, prompt: Option<&str>) -> Val
 #[test]
 fn a_starting_session_is_told_who_is_editing_what_and_only_again_when_it_changes() {
     let mut f = Fixture::new();
-    f.start();
+    f.start_observed();
     f.codex_edit(BOB, "call-1", &f.root(), "a.txt", false);
-    // The peer's branch is part of what a briefing says; learn it before the
-    // first briefing so that a scan finishing mid-test is not news.
-    f.wait_for_repositories(1);
 
     let start = f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
     assert_eq!(start.coverage, "briefed");
@@ -635,12 +647,9 @@ fn claude_tool(
 #[test]
 fn news_since_the_last_prompt_reaches_the_model_after_its_next_tool_call() {
     let mut f = Fixture::new();
-    f.start();
+    f.start_observed();
     let input = json!({"file_path": f.root().join("b.txt"), "content": "x"});
     f.prompt("claude-code", ALICE, "work on b", &[]);
-    // Bob's branch is part of the news. Without this, the first scan can
-    // finish between the two tool calls and make the second one news too.
-    f.wait_for_repositories(1);
     f.codex_edit(BOB, "bob-1", &f.root(), "a.txt", false);
     let first = claude_tool(&f, "PreToolUse", "Write", ALICE, "a1", input.clone());
     let (write, call) = if first.coverage == "denied_stale" {
@@ -672,11 +681,9 @@ fn news_since_the_last_prompt_reaches_the_model_after_its_next_tool_call() {
 #[test]
 fn a_peers_edit_to_a_file_this_session_created_reaches_it_at_its_next_tool_call() {
     let mut f = Fixture::new();
-    f.start();
+    f.start_observed();
     fs::create_dir(f.root().join("pkg")).unwrap();
     claude_writes(&f, ALICE, "a1", "pkg/new.json", "{}\n");
-    // The first scan would otherwise make the branch news to Alice.
-    f.wait_for_repositories(1);
     claude_writes(&f, BOB, "b1", "pkg/new.json", "{\"x\": 1}\n");
     let input = json!({"file_path": f.root().join("b.txt"), "content": "x"});
     claude_tool(&f, "PreToolUse", "Write", ALICE, "a2", input.clone());
@@ -1685,12 +1692,10 @@ fn claude_post(
 fn a_peers_reads_and_searches_reach_the_next_briefing_as_where_it_is_looking() {
     let mut f = Fixture::new();
     presence_repository(&f);
-    f.start();
+    f.start_observed();
     let root = f.root();
     f.prompt("claude-code", ALICE, "Rework token refresh", &[]);
     f.prompt("codex", BOB, "Rewrite the auth module", &[]);
-    // The branch is part of the line; learn it before the first briefing.
-    f.wait_for_repositories(1);
 
     for (call, file) in [("r1", "src/auth.rs"), ("r2", "src/session.rs")] {
         let read = claude_post(

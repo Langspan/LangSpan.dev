@@ -460,6 +460,25 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
 
 /// Run the installed `event` hook command from `settings` as the host does
 /// (`sh -c`, the event on stdin) and return its output.
+fn inject_hook_budget(raw: &str, budget_ms: u64) -> String {
+    match raw.split_once(" #") {
+        Some((body, comment)) => format!("{body} --budget-ms {budget_ms} #{comment}"),
+        None => format!("{raw} --budget-ms {budget_ms}"),
+    }
+}
+
+#[test]
+fn inject_hook_budget_places_flag_before_trailing_shell_comment() {
+    assert_eq!(
+        inject_hook_budget("langspan hook claude-code # langspan-hook", 4000),
+        "langspan hook claude-code --budget-ms 4000 # langspan-hook"
+    );
+    assert_eq!(
+        inject_hook_budget("langspan hook claude-code", 4000),
+        "langspan hook claude-code --budget-ms 4000"
+    );
+}
+
 fn run_installed_hook(
     settings: &Path,
     event: &str,
@@ -471,12 +490,7 @@ fn run_installed_hook(
     let raw = parsed["hooks"][event][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    // Insert the test budget before the trailing `# langspan-hook` comment so
-    // `sh -c` passes it to the installed binary instead of commenting it out.
-    let command = match raw.split_once(" #") {
-        Some((body, comment)) => format!("{body} --budget-ms 4000 #{comment}"),
-        None => format!("{raw} --budget-ms 4000"),
-    };
+    let command = inject_hook_budget(raw, 4000);
     let mut shell = Process::new("sh");
     support::in_home(&mut shell, home);
     let mut child = shell

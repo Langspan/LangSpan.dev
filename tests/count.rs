@@ -105,8 +105,9 @@ impl World {
         serde_json::from_str(&out).unwrap()
     }
     fn hook(&self, event: Value) -> (Value, Value) {
-        // A timed-out hook fails open. Redeliver that exact event so the
-        // count fixture only records the intended admissions and refusals.
+        self.hook_retrying_timeout(event)
+    }
+    fn hook_retrying_timeout(&self, event: Value) -> (Value, Value) {
         let mut retries_left = 4;
         loop {
             let output = support::hook_call(
@@ -114,7 +115,7 @@ impl World {
                 "claude-code",
                 "app",
                 &self.work(),
-                &["--budget-ms", "4000"],
+                &[],
                 &event,
             );
             let stderr = String::from_utf8(output.stderr).unwrap();

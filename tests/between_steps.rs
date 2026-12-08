@@ -507,6 +507,13 @@ fn a_watcher_whose_prompt_already_finished_ends_and_never_wakes_the_session() {
 /// fail (options it cannot use, an event it cannot read, input that never
 /// ends) exits 0, so a background hook never fails a prompt, with a log
 /// line that says what went wrong.
+fn write_stdin_allowing_early_exit(child: &mut Child, input: &[u8]) {
+    match child.stdin.take().unwrap().write_all(input) {
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+        written => written.unwrap(),
+    }
+}
+
 #[test]
 fn a_watcher_that_cannot_run_exits_0_and_says_why() {
     let w = World::new();
@@ -519,13 +526,10 @@ fn a_watcher_that_cannot_run_exits_0_and_says_why() {
         let mut args = vec!["--mode", "between-steps"];
         args.extend_from_slice(options);
         let mut child = w.hook_process(&args);
-        // The child rejects invalid options and exits before reading stdin,
-        // so writing the event can race its exit with BrokenPipe.
-        let _ = child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(prompt_event(&w.work(), "alice").to_string().as_bytes());
+        write_stdin_allowing_early_exit(
+            &mut child,
+            prompt_event(&w.work(), "alice").to_string().as_bytes(),
+        );
         let (code, stderr) = finished(child, Duration::from_secs(10));
         assert_eq!(code, 0, "{options:?}: {stderr}");
         assert!(stderr.contains("langspan_between_steps"), "{stderr}");
@@ -537,7 +541,7 @@ fn a_watcher_that_cannot_run_exits_0_and_says_why() {
 
     for input in [&b"not json"[..], b"[]", b"{\"hook_event_name\": 3}"] {
         let mut child = w.hook_process(&["--mode", "between-steps"]);
-        let _ = child.stdin.take().unwrap().write_all(input);
+        write_stdin_allowing_early_exit(&mut child, input);
         let (code, stderr) = finished(child, Duration::from_secs(10));
         assert_eq!(code, 0, "{stderr}");
         assert!(stderr.contains("malformed host event"), "{stderr}");
