@@ -28,8 +28,10 @@ may not outnumber its row `CRATE N` in scripts/ratchets/string-errors.tsv
 or `session_id: &str` parameter its row in scripts/ratchets/str-ids.tsv (no
 row: not measured); lower a row by hand when the count shrinks. A crate's
 production lint suppression attributes (`#[allow(...)]`, `#![allow(...)]`,
-`#[expect(...)]`, `#![expect(...)]`, counted once per attribute even when
-listing multiple lints) may not outnumber its row `CRATE N` in
+`#[expect(...)]`, `#![expect(...)]`, plus `allow(...)`/`expect(...)` inside
+`#[cfg_attr(PRED, ...)]` or `#![cfg_attr(PRED, ...)]` for any predicate other
+than bare `test`, counted once per suppression attribute even when listing
+multiple lints) may not outnumber its row `CRATE N` in
 scripts/ratchets/suppressions.tsv (no row allows none); run `--tighten
 scripts/ratchets/suppressions.tsv` to lower a row after removing suppressions.
 Only production code in `src/` and `crates/*/src/` is measured: `#[cfg(test)]`
@@ -264,7 +266,8 @@ _PUB = re.compile(
 # between an operand and its `[`, so the operand is matched across one.
 _RESULT = re.compile(r"->\s*(?:\w+::)*Result\s*<")
 _STR_ID = re.compile(r"(?<!\w)(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b")
-_SUPPRESSION = re.compile(r"#\s*!?\s*\[\s*(?:allow|expect)\s*\(")
+_SUPPRESSION = re.compile(r"#\s*!?\s*\[\s*(allow|expect|cfg_attr)\s*\(")
+_CFG_ATTR_ITEM = re.compile(r"\s*(allow|expect|cfg_attr)\s*\(")
 # One run of spacing and comment, so a long comment is read once, not backtracked over;
 # `indexing` drops a run with no comment in it.
 _INDEX = re.compile(r"(\w+|[)\]?\"])([\s\x01]*)\[")
@@ -273,6 +276,35 @@ _INDEX = re.compile(r"(\w+|[)\]?\"])([\s\x01]*)\[")
 _NOT_OPERAND = {
     "break", "const", "for", "if", "in", "let", "match", "mut", "return", "where", "while",
 }
+
+
+def _cfg_attr_suppression_offsets(s, open_paren):
+    """Byte offsets of production `allow`/`expect` attributes inside a `cfg_attr(...)`."""
+    depth, items, start = 0, [], open_paren + 1
+    for j in range(open_paren, len(s)):
+        c = s[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                items.append((start, j))
+                break
+        elif c == "," and depth == 1:
+            items.append((start, j))
+            start = j + 1
+    if len(items) < 2 or s[items[0][0] : items[0][1]].strip() == "test":
+        return []
+    offsets = []
+    for a, b in items[1:]:
+        m = _CFG_ATTR_ITEM.match(s, a, b)
+        if not m:
+            continue
+        if m.group(1) == "cfg_attr":
+            offsets.extend(_cfg_attr_suppression_offsets(s, m.end() - 1))
+        else:
+            offsets.append(m.start(1))
+    return offsets
 
 
 def _is_attribute_end(s, i):
@@ -454,10 +486,16 @@ class Source:
     def suppression_lines(self):
         """1-based line numbers of production `allow` and `expect` attributes (once per attribute)."""
         s = self.text
-        return [s.count("\n", 0, m.start()) + 1 for m in _SUPPRESSION.finditer(s)]
+        offsets = []
+        for m in _SUPPRESSION.finditer(s):
+            if m.group(1) == "cfg_attr":
+                offsets.extend(_cfg_attr_suppression_offsets(s, m.end() - 1))
+            else:
+                offsets.append(m.start())
+        return [s.count("\n", 0, off) + 1 for off in offsets]
 
     def suppressions(self):
-        """Production `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]` and `#![expect(...)]` attributes."""
+        """Production `allow` and `expect` attributes, including non-`test` `cfg_attr` forms."""
         return len(self.suppression_lines())
 
     def count(self, metric):

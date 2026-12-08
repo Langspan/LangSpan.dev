@@ -1513,6 +1513,72 @@ class Suppressions(unittest.TestCase):
             self.assertEqual(f.read(), "langspan\t2\ncore\t0\n")
         self.assertEqual(len(self.ws.check()[0]), 1)
 
+    def test_cfg_attr_counts_production_predicates_and_exempts_exact_test(self):
+        self.ws.write("src/b.rs", "#[cfg_attr(not(test), allow(dead_code))]\nfn extra() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("crate langspan: 6 lint suppressions, cap 5, 1 more", failures[0])
+        self.assertIn("src/b.rs:1", failures[0])
+
+        self.ws.write(
+            "src/b.rs",
+            "#[cfg_attr(test, allow(dead_code))]\n"
+            "fn test_only() {}\n"
+            "#![cfg_attr(test, expect(unused))]\n"
+            "#[cfg_attr(not(test), derive(Debug))]\n"
+            "struct S;\n",
+        )
+        self.assertEqual(self.ws.check(), ([], []))
+
+        cases = [
+            ("#[cfg_attr(not(test), allow(dead_code))]\nfn f() {}\n", 1),
+            ("#![cfg_attr(all(), expect(unused))]\n", 1),
+            ("#[cfg_attr(any(test, unix), allow(dead_code))]\nfn f() {}\n", 1),
+            ("#[cfg_attr(all(test, unix), allow(dead_code))]\nfn f() {}\n", 1),
+            ("#[cfg_attr(test, allow(dead_code))]\nfn f() {}\n", 0),
+            ("#![cfg_attr( test , expect(dead_code) )]\n", 0),
+            ("#[cfg_attr(not(test), cfg_attr(all(), allow(dead_code)))]\nfn f() {}\n", 1),
+            ("#[cfg_attr(not(test), cfg_attr(test, allow(dead_code)))]\nfn f() {}\n", 0),
+            ("#[cfg_attr(test, cfg_attr(not(test), allow(dead_code)))]\nfn f() {}\n", 0),
+            ('#[cfg_attr(feature = "x", allow(dead_code))]\nfn f() {}\n', 1),
+        ]
+        for text, want in cases:
+            with self.subTest(text=text):
+                self.assertEqual(ratchets.Source(text).suppressions(), want)
+
+    def test_multiline_cfg_attr_counts_once_per_suppression_attribute(self):
+        multi = (
+            "#[cfg_attr(\n"
+            "    not(test),\n"
+            "    derive(Debug),\n"
+            "    allow(dead_code, unused_variables),\n"
+            "    expect(clippy::too_many_arguments),\n"
+            ")]\n"
+            "fn f() {}\n"
+        )
+        source = ratchets.Source(multi)
+        self.assertEqual(source.suppressions(), 2)
+        self.assertEqual(source.suppression_lines(), [4, 5])
+
+        inner_multi = (
+            "#![cfg_attr(\n"
+            "    all(),\n"
+            "    allow(clippy::ptr_arg),\n"
+            "    allow(dead_code),\n"
+            ")]\n"
+        )
+        self.assertEqual(ratchets.Source(inner_multi).suppressions(), 2)
+
+        test_multi = (
+            "#[cfg_attr(\n"
+            "    test,\n"
+            "    allow(dead_code),\n"
+            "    expect(unused),\n"
+            ")]\n"
+            "fn f() {}\n"
+        )
+        self.assertEqual(ratchets.Source(test_multi).suppressions(), 0)
+
     def test_a_malformed_row_names_the_line(self):
         self.ws.write(ratchets.SUPPRESSIONS, "langspan 5\n")
         with self.assertRaisesRegex(ratchets.RatchetError, "suppressions.tsv:1: expected"):
