@@ -13,7 +13,6 @@ const TARGETS = {
   'linux arm64': 'aarch64-unknown-linux-gnu',
   'linux x64': 'x86_64-unknown-linux-gnu',
 };
-// The bounds scripts/install.sh uses.
 const MAX_ARCHIVE_BYTES = 268435456;
 const DOWNLOAD_MS = 600000;
 const EXTRACT_MS = 60000;
@@ -128,4 +127,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { install, pinned };
+module.exports = { MAX_ARCHIVE_BYTES, install, pinned };
