@@ -331,19 +331,22 @@ mod unix {
     /// the state owner between requests, so no transaction of its own is
     /// open.
     fn stop(checks: &auto_check::Runs, level: &str, reason: &str, detail: &str, code: i32) -> ! {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":level,"event":"daemon_stopping","reason":reason,"detail":detail})
-        );
+        stopping(&mut std::io::stderr().lock(), level, reason, detail);
         end(checks, code)
+    }
+
+    fn stopping(out: &mut impl std::io::Write, level: &str, reason: &str, detail: &str) {
+        let _ = crate::text::log_line::write_json_line(
+            out,
+            &serde_json::json!({"level":level,"event":"daemon_stopping","reason":reason,"detail":detail}),
+        );
     }
 
     /// Stops any automatic check still running, then ends the process.
     fn end(checks: &auto_check::Runs, code: i32) -> ! {
         if !checks.cancel_all(CHECKS_STOP_WITHIN) {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was canceled", CHECKS_STOP_WITHIN.as_millis())})
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was canceled", CHECKS_STOP_WITHIN.as_millis())}),
             );
         }
         std::process::exit(code)
@@ -420,9 +423,8 @@ mod unix {
                 info.location()
                     .map_or_else(|| "an unknown location".to_owned(), ToString::to_string)
             );
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"error","event":"daemon_stopping","reason":"panic","thread":thread.name().unwrap_or("unnamed"),"detail":detail})
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"error","event":"daemon_stopping","reason":"panic","thread":thread.name().unwrap_or("unnamed"),"detail":detail}),
             );
             end(&checks, 1)
         }));
@@ -460,7 +462,7 @@ mod unix {
                 serde_json::json!({"level":"error","event":"compaction_failed","detail":error.to_string()})
             }
         };
-        eprintln!("{line}");
+        crate::text::log_line::log_json(&line);
     }
 
     /// Opens, or creates, an owner-only file in the state directory for
@@ -617,7 +619,7 @@ mod unix {
                 let raise = |notice: notify::Notice| {
                     let kind = notice.kind.name();
                     if notice_sender.try_send(notice).is_err() {
-                        eprintln!("{}", serde_json::json!({"level":"info","event":"notice_dropped","kind":kind,"reason":"queue_full"}));
+                        crate::text::log_line::log_json(&serde_json::json!({"level":"info","event":"notice_dropped","kind":kind,"reason":"queue_full"}));
                     }
                 };
                 let mut scan_pending = false;
@@ -667,7 +669,7 @@ mod unix {
                             ];
                             for message in messages.into_iter().flatten() {
                                 if let Err(error) = check_sender.try_send(message) {
-                                    eprintln!("{}", serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}));
+                                    crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}));
                                 }
                             }
                             if let Some(id) = touched
@@ -688,7 +690,7 @@ mod unix {
                         Err(error) => {
                             let message = error.to_string();
                             if last_maintenance_error.as_ref() != Some(&message) {
-                                eprintln!("{}", serde_json::json!({"level":"error","event":"maintenance_failed","detail":message}));
+                                crate::text::log_line::log_json(&serde_json::json!({"level":"error","event":"maintenance_failed","detail":message}));
                                 last_maintenance_error = Some(message);
                             }
                         }
@@ -730,19 +732,19 @@ mod unix {
                                 Err(error) => Some(error.to_string()),
                             };
                             if let Some(detail) = failure {
-                                eprintln!("{}", serde_json::json!({"level":"warn","event":"scan_outcome_not_recorded","workspace_id":workspace_id,"detail":detail}));
+                                crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"scan_outcome_not_recorded","workspace_id":workspace_id,"detail":detail}));
                             }
                             observe_elsewhere(&mut store, graph_reader.as_ref(), &workspace_id, now);
                         }
                         match recorded {
                             Ok(_) => {
                                 if scan_errors.remove(&workspace_id).is_some() {
-                                    eprintln!("{}", serde_json::json!({"level":"info","event":"git_observation_recovered","workspace_id":workspace_id}));
+                                    crate::text::log_line::log_json(&serde_json::json!({"level":"info","event":"git_observation_recovered","workspace_id":workspace_id}));
                                 }
                             }
                             Err(detail) => {
                                 if scan_errors.get(&workspace_id) != Some(&detail) {
-                                    eprintln!("{}", serde_json::json!({"level":"warn","event":"git_observation_incomplete","workspace_id":workspace_id,"detail":detail}));
+                                    crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"git_observation_incomplete","workspace_id":workspace_id,"detail":detail}));
                                     scan_errors.insert(workspace_id, detail);
                                 }
                             }
@@ -804,7 +806,7 @@ mod unix {
                             let previous = store.previous_scan(&of.workspace_id);
                             match scan_sender.try_send((of, previous)) {
                                 Ok(()) => { scan_pending = true; }
-                                Err(error) => eprintln!("{}", serde_json::json!({"level":"error","event":"git_worker_unavailable","detail":error.to_string()})),
+                                Err(error) => crate::text::log_line::log_json(&serde_json::json!({"level":"error","event":"git_worker_unavailable","detail":error.to_string()})),
                             }
                         }
                         next_scan = Instant::now() + scan_every;
@@ -839,9 +841,8 @@ mod unix {
         if let Some(websocket) = websocket {
             websocket.serve(&context);
         }
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"info","event":"daemon_ready","generation":generation})
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation}),
         );
         accept_socket(listener, context).await
     }
@@ -1466,6 +1467,20 @@ mod unix {
     mod registration_tests;
     #[cfg(test)]
     mod retire_tests;
+
+    #[cfg(test)]
+    mod log_line_tests {
+        #[test]
+        fn a_stopping_record_reaches_stderr_in_one_write() {
+            let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+            let detail = "the state owner's store refused a write: disk full; ".repeat(8);
+            super::stopping(&mut out, "error", "store_failed", &detail);
+            assert_eq!(
+                out.single_line(),
+                serde_json::json!({"level":"error","event":"daemon_stopping","reason":"store_failed","detail":detail})
+            );
+        }
+    }
 }
 
 pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};

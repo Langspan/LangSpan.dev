@@ -68,13 +68,10 @@ pub(super) fn keep<T>(
                 let Err(error) = renewed else { continue };
                 let error = error.to_string();
                 let lost = error.starts_with(ErrorCode::TurnLost.as_str());
-                eprintln!(
-                    "{}",
-                    serde_json::json!({
-                        "level": "warn",
-                        "message": format!("could not renew the push turn: {error}"),
-                    })
-                );
+                crate::text::log_line::log_json(&serde_json::json!({
+                    "level": "warn",
+                    "message": format!("could not renew the push turn: {error}"),
+                }));
                 if lost {
                     return;
                 }

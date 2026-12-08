@@ -135,10 +135,7 @@ fn removed(path: &Path) -> String {
 }
 
 fn warn(message: String) {
-    eprintln!(
-        "{}",
-        serde_json::json!({"level": "warn", "message": message})
-    );
+    crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message": message}));
 }
 
 /// The record at `path`; when there is none to read, the line that names
@@ -284,11 +281,8 @@ fn finish(state_dir: &Path, workspace_id: &str, entry: &Entry, result: &Done) {
         create(&path, &serde_json::to_vec(result)?).map(|_| ())
     });
     if let Err(e) = written {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level": "warn", "message":
-                format!("could not record how batched landing {} ended: {e}", entry.key)})
-        );
+        crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message":
+                format!("could not record how batched landing {} ended: {e}", entry.key)}));
     }
     let _ = fs::remove_file(directory.join(format!("{}.json", entry.key)));
 }

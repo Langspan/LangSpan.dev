@@ -35,7 +35,7 @@ fn dispatch(input: Vec<String>) -> u8 {
     match result {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("{}", crate::error_line(&error.to_string(), &input));
+            crate::error_line(&error.to_string(), &input).log();
             1
         }
     }

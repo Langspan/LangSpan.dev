@@ -342,9 +342,8 @@ impl<'a> Session<'a> {
                 return;
             }
             let diagnostic = failure_reply(failure);
-            eprintln!(
-                "{}",
-                json!({"event":"liveness_unavailable", "coverage":diagnostic.coverage, "detail":diagnostic.detail})
+            crate::text::log_line::log_json(
+                &json!({"event":"liveness_unavailable", "coverage":diagnostic.coverage, "detail":diagnostic.detail}),
             );
         }
     }

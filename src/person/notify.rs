@@ -289,7 +289,7 @@ fn retry_busy<T>(
 }
 
 fn log(value: serde_json::Value) {
-    eprintln!("{value}");
+    crate::text::log_line::log_json(&value);
 }
 
 /// The notifier thread. `settings` is read for each notice, so `langspan

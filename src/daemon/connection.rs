@@ -267,9 +267,8 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                 crate::text::redact::redact_command(&mut request.command);
                 let id = request.request_id.clone();
                 if let Some(message) = owner_grant_refusal(directory, &request.command) {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({"level":"warn","event":"owner_grant_refused","request_id":id})
+                    crate::text::log_line::log_json(
+                        &serde_json::json!({"level":"warn","event":"owner_grant_refused","request_id":id}),
                     );
                     break 'reply error(id, 0, ErrorCode::OwnerGrantOff, message);
                 }
@@ -295,15 +294,12 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                                 } else {
                                     "owner_reply_dropped"
                                 };
-                                eprintln!(
-                                    "{}",
-                                    serde_json::json!({
-                                        "level": "warn",
-                                        "event": event,
-                                        "request_id": id,
-                                        "queue_age_ms": u64::try_from(queued_at.elapsed().as_millis()).unwrap_or(u64::MAX),
-                                    })
-                                );
+                                crate::text::log_line::log_json(&serde_json::json!({
+                                    "level": "warn",
+                                    "event": event,
+                                    "request_id": id,
+                                    "queue_age_ms": u64::try_from(queued_at.elapsed().as_millis()).unwrap_or(u64::MAX),
+                                }));
                                 error(
                                     id,
                                     0,

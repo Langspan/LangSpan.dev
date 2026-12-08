@@ -92,9 +92,8 @@ pub(super) async fn bind(
         .await
         .map_err(|e| format!("bind the WebSocket on {}: {e}", settings.address))?;
     let bound = listener.local_addr()?;
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"info","event":"websocket_ready","address":bound.to_string()})
+    crate::text::log_line::log_json(
+        &serde_json::json!({"level":"info","event":"websocket_ready","address":bound.to_string()}),
     );
     Ok(Some(BoundWebSocket { listener, settings }))
 }
@@ -150,10 +149,7 @@ async fn handshake(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: {SUBPROTOCOL}\r\n\r\n"
         ),
         Err((status, why)) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"websocket_refused","status":status,"reason":why})
-            );
+            refused(&mut std::io::stderr().lock(), *status, why);
             format!(
                 "HTTP/1.1 {status} Refused\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{why}\n",
                 why.len() + 1
@@ -346,9 +342,27 @@ fn encode(opcode: u8, payload: &[u8]) -> Vec<u8> {
     frame
 }
 
+fn refused(out: &mut impl io::Write, status: u16, why: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &serde_json::json!({"level":"warn","event":"websocket_refused","status":status,"reason":why}),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_websocket_refused_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let why = "the Origin header names a page this coordinator does not allow; ".repeat(3);
+        refused(&mut out, 403, &why);
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"level":"warn","event":"websocket_refused","status":403,"reason":why})
+        );
+    }
 
     fn request(extra: &[(&str, &str)], without: &[&str]) -> Parsed {
         let mut head = String::from("GET / HTTP/1.1\r\n");

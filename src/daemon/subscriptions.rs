@@ -105,9 +105,8 @@ fn fan_out(controls: &mpsc::Receiver<Control>, reader: &EventReader) {
                 Err(error) => {
                     let message = error.to_string();
                     if last_error.as_ref() != Some(&message) {
-                        eprintln!(
-                            "{}",
-                            serde_json::json!({"level":"error","event":"subscriptions_read_failed","detail":message})
+                        crate::text::log_line::log_json(
+                            &serde_json::json!({"level":"error","event":"subscriptions_read_failed","detail":message}),
                         );
                         last_error = Some(message);
                     }

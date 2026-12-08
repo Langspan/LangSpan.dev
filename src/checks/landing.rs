@@ -1109,13 +1109,10 @@ fn wait_for_turn(
         let answer = match take(Some(queueing), fresh_id(request_id, "wait", &[])) {
             Ok(answer) => answer,
             Err(error) if Instant::now() < deadline => {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({
-                        "level": "warn",
-                        "message": format!("asking for the push turn failed; asking again: {error}"),
-                    })
-                );
+                crate::text::log_line::log_json(&serde_json::json!({
+                    "level": "warn",
+                    "message": format!("asking for the push turn failed; asking again: {error}"),
+                }));
                 std::thread::sleep(WAIT_POLL.min(deadline - Instant::now()));
                 continue;
             }
@@ -1132,15 +1129,12 @@ fn wait_for_turn(
                 joined = true;
                 if told != Some(position) {
                     told = Some(position);
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({
-                            "level": "info",
-                            "message": "waiting for the push turn",
-                            "position": position,
-                            "holder": holder.as_ref().map(|turn| &turn.turn_id),
-                        })
-                    );
+                    crate::text::log_line::log_json(&serde_json::json!({
+                        "level": "info",
+                        "message": "waiting for the push turn",
+                        "position": position,
+                        "holder": holder.as_ref().map(|turn| &turn.turn_id),
+                    }));
                 }
                 let now = Instant::now();
                 if now < deadline {

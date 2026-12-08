@@ -336,9 +336,8 @@ impl Session<'_> {
                         reply.detail,
                         started.elapsed().as_millis()
                     );
-                    eprintln!(
-                        "{}",
-                        json!({"event":"wait_unavailable", "coverage":reply.coverage, "waited_ms":started.elapsed().as_millis() as u64})
+                    crate::text::log_line::log_json(
+                        &json!({"event":"wait_unavailable", "coverage":reply.coverage, "waited_ms":started.elapsed().as_millis() as u64}),
                     );
                     return WaitEnd::Decided(reply);
                 }
@@ -423,9 +422,10 @@ impl Session<'_> {
             },
         ) {
             let diagnostic = failure_reply(failure);
-            eprintln!(
-                "{}",
-                json!({"event":"wait_unrecorded", "coverage":diagnostic.coverage, "detail":diagnostic.detail})
+            unrecorded(
+                &mut std::io::stderr().lock(),
+                diagnostic.coverage,
+                &diagnostic.detail,
             );
         }
     }
@@ -681,9 +681,27 @@ fn changed_while_waiting(
     (changed, unreadable)
 }
 
+fn unrecorded(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &json!({"event":"wait_unrecorded", "coverage":coverage, "detail":detail}),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_unrecorded_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let detail = "the coordinator did not answer within its deadline; ".repeat(5);
+        unrecorded(&mut out, "timeout", &detail);
+        assert_eq!(
+            out.single_line(),
+            json!({"event":"wait_unrecorded", "coverage":"timeout", "detail":detail})
+        );
+    }
 
     #[test]
     fn conflict_wait_uses_the_configured_wait_and_bounds_the_debug_override() {

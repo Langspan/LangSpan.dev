@@ -114,7 +114,7 @@ pub enum Outcome {
 
 impl Outcome {
     /// One structured log line for stderr, or none when nothing happened.
-    pub fn log_line(&self, state_dir: &Path) -> Option<String> {
+    pub fn log_line(&self, state_dir: &Path) -> Option<serde_json::Value> {
         let line = match self {
             Outcome::Running | Outcome::Skipped("disabled") => return None,
             Outcome::Started { pid, ready } => serde_json::json!({
@@ -139,7 +139,7 @@ impl Outcome {
                 "state_dir": state_dir,
             }),
         };
-        Some(line.to_string())
+        Some(line)
     }
 }
 

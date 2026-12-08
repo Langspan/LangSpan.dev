@@ -232,7 +232,9 @@ fn wait_to_report(gate: Option<&Path>) -> bool {
     let deadline = Instant::now() + Duration::from_secs(60);
     while gate.exists() {
         if Instant::now() >= deadline {
-            eprintln!(r#"{{"level":"error","event":"index_report_gate_timed_out"}}"#);
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"error","event":"index_report_gate_timed_out"}),
+            );
             return false;
         }
         crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_millis(20));
@@ -275,10 +277,7 @@ pub(super) fn index_worker(
     let mut index = match index {
         Ok(index) => index,
         Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"error","event":"index_unavailable","detail":error.to_string()})
-            );
+            unavailable(&mut std::io::stderr().lock(), &error.to_string());
             return;
         }
     };
@@ -315,9 +314,8 @@ pub(super) fn index_worker(
         if Instant::now() >= next_retain {
             next_retain = Instant::now() + Duration::from_secs(24 * 60 * 60);
             if let Err(error) = index.retain(&job.live) {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()})
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()}),
                 );
             }
         }
@@ -381,9 +379,8 @@ pub(super) fn index_worker(
             Err(error) => {
                 let detail = error.to_string();
                 if last_failure.as_ref() != Some(&detail) {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({"level":"warn","event":"index_update_failed","workspace_id":of.workspace_id,"detail":detail})
+                    crate::text::log_line::log_json(
+                        &serde_json::json!({"level":"warn","event":"index_update_failed","workspace_id":of.workspace_id,"detail":detail}),
                     );
                     last_failure = Some(detail);
                 }
@@ -395,9 +392,28 @@ pub(super) fn index_worker(
 
 /// `forward_transfer`'s refusals, in process: a channel stands for the
 /// indexer, so no daemon, socket or index file is involved.
+fn unavailable(out: &mut impl std::io::Write, detail: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &serde_json::json!({"level":"error","event":"index_unavailable","detail":detail}),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_index_unavailable_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let detail =
+            "the source index at /state/index.sqlite could not be opened: locked; ".repeat(4);
+        unavailable(&mut out, &detail);
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"level":"error","event":"index_unavailable","detail":detail})
+        );
+    }
 
     fn registered() -> State {
         let mut state = State::default();

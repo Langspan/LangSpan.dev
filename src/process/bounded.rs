@@ -191,15 +191,12 @@ fn stop_with(mut child: Child, kill: impl FnOnce(&mut Child)) -> io::Result<()> 
     .is_none()
     {
         let pid = child.id();
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "level": "warn",
-                "event": "child_reap_deferred",
-                "pid": pid,
-                "wait_ms": u64::try_from(STOP_WAIT.as_millis()).unwrap_or(u64::MAX),
-            })
-        );
+        crate::text::log_line::log_json(&serde_json::json!({
+            "level": "warn",
+            "event": "child_reap_deferred",
+            "pid": pid,
+            "wait_ms": u64::try_from(STOP_WAIT.as_millis()).unwrap_or(u64::MAX),
+        }));
         let _ = std::thread::Builder::new()
             .name("langspan-reap".into())
             .spawn(move || {

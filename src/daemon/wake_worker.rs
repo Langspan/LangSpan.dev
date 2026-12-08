@@ -126,9 +126,8 @@ pub(super) fn record_interrupted(store: &mut crate::store::Store) {
     for command in commands {
         let id = super::internal_request_id("wake-interrupted", generation, now_ms());
         if let Err(error) = store.execute(&id, &command, &command, now_ms()) {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"wake_not_recorded","detail":error.to_string()})
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"wake_not_recorded","detail":error.to_string()}),
             );
         }
     }
@@ -158,9 +157,8 @@ fn report(jobs: &mpsc::SyncSender<Job>, start: &Start, step: WakeStep) -> Option
         command,
     );
     if let Some(Outcome::Error { code, message }) = &answer {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"warn","event":"wake_not_recorded","wake_id":start.wake_id,"code":code,"detail":message})
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"warn","event":"wake_not_recorded","wake_id":start.wake_id,"code":code,"detail":message}),
         );
     }
     answer

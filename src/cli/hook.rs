@@ -14,7 +14,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     {
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
         let _ = langspan::hook::read_stdin_until(deadline);
-        eprintln!("{}", langspan::install::GEMINI_REMOVED);
+        langspan::text::log_line::log_text(langspan::install::GEMINI_REMOVED);
         return ExitCode::FAILURE;
     }
     let host = input.get(1).and_then(|name| Vendor::from_name(name));
@@ -142,12 +142,14 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 },
             };
             if watched.exit == langspan::hook::between_steps::WAKE {
-                eprint!("{}", watched.stderr);
+                let _ = std::io::Write::write_all(
+                    &mut std::io::stderr().lock(),
+                    watched.stderr.as_bytes(),
+                );
                 return Ok(langspan::hook::between_steps::WAKE);
             }
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"info","event":"langspan_between_steps","detail":watched.detail})
+            langspan::text::log_line::log_json(
+                &serde_json::json!({"level":"info","event":"langspan_between_steps","detail":watched.detail}),
             );
             return Ok(0);
         }
@@ -191,9 +193,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         // Exit 1 is a non-blocking error for Claude Code. Only the background
         // between-step watcher exits 2, to wake the model (above).
         Err(error) if background_watcher => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"error","event":"langspan_between_steps","detail":error.to_string()})
+            langspan::text::log_line::log_json(
+                &serde_json::json!({"level":"error","event":"langspan_between_steps","detail":error.to_string()}),
             );
             ExitCode::SUCCESS
         }
@@ -201,9 +202,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             if let Some(fallback) = fallback {
                 print!("{fallback}");
             }
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"error","event":"langspan_hook","coverage":"unknown","message":error.to_string()})
+            langspan::text::log_line::log_json(
+                &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"unknown","message":error.to_string()}),
             );
             ExitCode::FAILURE
         }
@@ -216,9 +216,8 @@ fn write_reply(
     deadline: std::time::Instant,
 ) -> u8 {
     if let Err(error) = write_output(reply.stdout.as_bytes()) {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")})
+        langspan::text::log_line::log_json(
+            &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")}),
         );
         return 1;
     }
@@ -258,17 +257,20 @@ fn write_reply(
                     answer.outcome,
                     langspan_core::Outcome::MessageOutputConfirmed { .. }
                 ) => {}
-            _ => eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"message_output_unconfirmed","brief_id":brief_id})
+            _ => langspan::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"message_output_unconfirmed","brief_id":brief_id}),
             ),
         }
     }
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"info","event":"langspan_hook","coverage":reply.coverage,"detail":reply.detail})
-    );
+    log_reply(&mut std::io::stderr().lock(), reply.coverage, &reply.detail);
     0
+}
+
+fn log_reply(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
+    let _ = langspan::text::log_line::write_json_line(
+        out,
+        &serde_json::json!({"level":"info","event":"langspan_hook","coverage":coverage,"detail":detail}),
+    );
 }
 
 /// Stdout treats an invalid descriptor as a successful write. A hook that
@@ -380,6 +382,39 @@ fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[derive(Default)]
+    struct WriteRecorder(Vec<Vec<u8>>);
+
+    impl std::io::Write for WriteRecorder {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.push(buf.to_vec());
+            Ok(buf.len())
+        }
+
+        fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
+            self.0.push(buf.to_vec());
+            Ok(())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_hook_record_reaches_stderr_in_one_write() {
+        let mut out = WriteRecorder::default();
+        let detail =
+            "admitted src/a.rs for this session; a peer is editing src/b.rs nearby. ".repeat(3);
+        log_reply(&mut out, "admitted", &detail);
+        assert_eq!(out.0.len(), 1, "one record took {} writes", out.0.len());
+        assert!(out.0[0].ends_with(b"\n"));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&out.0[0]).unwrap(),
+            serde_json::json!({"level":"info","event":"langspan_hook","coverage":"admitted","detail":detail})
+        );
+    }
 
     fn test_config(budget_ms: u64) -> langspan::hook::Config {
         langspan::hook::Config {

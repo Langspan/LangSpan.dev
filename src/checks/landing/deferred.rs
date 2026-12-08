@@ -178,9 +178,8 @@ fn record_ran(state_dir: &Path, path: &Path, entry: &Waiting, result: String) {
             crate::fs::local::replace_private(&directory(state_dir).join(RAN), &name, &bytes)
         });
     if let Err(e) = written {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level": "warn", "message": format!("could not record how a queued landing ran: {e}")})
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level": "warn", "message": format!("could not record how a queued landing ran: {e}")}),
         );
     }
 }
@@ -263,11 +262,8 @@ pub(super) fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: St
     let deadline = Instant::now() + TELL_BUDGET;
     let answer = crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
     if !matches!(answer, Ok(Outcome::MessageSent { .. })) {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level": "warn", "message":
-                format!("could not tell session {session} how its queued landing ended: {answer:?}")})
-        );
+        crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message":
+                format!("could not tell session {session} how its queued landing ended: {answer:?}")}));
     }
 }
 
@@ -295,7 +291,9 @@ pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
                 }
                 Ok(None) => continue,
                 Err(error) => {
-                    eprintln!("Cannot resume held submission {key}: {error}");
+                    crate::text::log_line::log_text(&format!(
+                        "Cannot resume held submission {key}: {error}"
+                    ));
                     break;
                 }
             }

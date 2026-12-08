@@ -219,10 +219,7 @@ pub(super) fn report(state_dir: &Path, root: &Path, session: &str, commits: &[St
         command,
     ) {
         let message = format!("could not record the held landing with the coordinator: {error}");
-        eprintln!(
-            "{}",
-            serde_json::json!({"level": "warn", "message": message})
-        );
+        crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message": message}));
     }
 }
 

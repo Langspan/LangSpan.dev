@@ -175,13 +175,10 @@ pub(super) fn with_turn<T>(
             attempts,
         },
     ) {
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "level": "warn",
-                "message": format!("could not release the push turn; it ends at its deadline: {error}"),
-            })
-        );
+        crate::text::log_line::log_json(&serde_json::json!({
+            "level": "warn",
+            "message": format!("could not release the push turn; it ends at its deadline: {error}"),
+        }));
     }
     Ok(Ok((result, waited_ms)))
 }

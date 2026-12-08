@@ -747,9 +747,8 @@ impl Workspace {
 }
 
 fn log(event: &str, workspace_id: &str, detail: &str) {
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"warn","event":event,"workspace_id":workspace_id,"detail":detail})
+    crate::text::log_line::log_json(
+        &serde_json::json!({"level":"warn","event":event,"workspace_id":workspace_id,"detail":detail}),
     );
 }
 

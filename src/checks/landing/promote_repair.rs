@@ -347,13 +347,10 @@ fn write_json<T: Serialize>(directory: &Path, name: &str, value: &T) {
         .map_err(crate::Error::from)
         .and_then(|bytes| local::replace_private(directory, name, &bytes));
     if let Err(error) = written {
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "level": "warn",
-                "message": format!("could not save promotion repair state {name}: {error}")
-            })
-        );
+        crate::text::log_line::log_json(&serde_json::json!({
+            "level": "warn",
+            "message": format!("could not save promotion repair state {name}: {error}")
+        }));
     }
 }
 
@@ -1290,12 +1287,17 @@ fn deliver_notice(
         let notice = serde_json::json!({"failure": notice_key, "text": text, "created_ms": now});
         match local::replace_private(&directory, &name, notice.to_string().as_bytes()) {
             Ok(()) => {
-                eprintln!("Promotion repair for the owner: {}", path.display());
+                crate::text::log_line::log_text(&format!(
+                    "Promotion repair for the owner: {}",
+                    path.display()
+                ));
                 notified.insert(notice_key.to_owned(), now);
                 return (true, Some(now));
             }
             Err(error) => {
-                eprintln!("Cannot save the owner's promotion repair notice: {error}");
+                crate::text::log_line::log_text(&format!(
+                    "Cannot save the owner's promotion repair notice: {error}"
+                ));
                 return (false, None);
             }
         }
@@ -1329,13 +1331,10 @@ fn deliver_notice(
             (true, Some(now))
         }
         other => {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "warn",
-                    "message": format!("could not send promotion repair notice ({notice_key}): {other:?}")
-                })
-            );
+            crate::text::log_line::log_json(&serde_json::json!({
+                "level": "warn",
+                "message": format!("could not send promotion repair notice ({notice_key}): {other:?}")
+            }));
             (false, None)
         }
     }

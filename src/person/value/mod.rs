@@ -203,9 +203,8 @@ fn keep_areas(
     let per_area = policy.and_then(|policy| policy.per_area);
     let kept = crate::work_mix::issue_areas::Areas::new(per_area, github.areas());
     if let Err(error) = crate::work_mix::issue_areas::write(&sources.state_dir, &kept) {
-        eprintln!(
-            "{}",
-            json!({"level": "warn", "event": "issue_areas_not_written", "detail": error.to_string()})
+        crate::text::log_line::log_json(
+            &json!({"level": "warn", "event": "issue_areas_not_written", "detail": error.to_string()}),
         );
     }
 }

@@ -93,9 +93,8 @@ pub(super) fn typed_mentions(
                 }
             }
             Err(error) => {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"typed_mentions_unavailable","detail":error.to_string()})
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"typed_mentions_unavailable","detail":error.to_string()}),
                 );
                 complete = false;
             }

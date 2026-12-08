@@ -63,9 +63,8 @@ pub(super) fn record(store: &mut Store, command: Command, now_ms: u64) {
 
 /// Log why a new workspace's repository was not recorded as it registered.
 fn unrecorded(workspace_id: &str, failure: &str) {
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"warn","event":"repository_unrecorded","workspace_id":workspace_id,
-            "detail":format!("{failure}; the next Git scan records it")})
+    crate::text::log_line::log_json(
+        &serde_json::json!({"level":"warn","event":"repository_unrecorded","workspace_id":workspace_id,
+            "detail":format!("{failure}; the next Git scan records it")}),
     );
 }

@@ -90,16 +90,14 @@ impl Listener {
         match self.pipe.accept().await {
             Ok(pipe) => Ok(Some(tokio::io::split(pipe))),
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()})
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()}),
                 );
                 Ok(None)
             }
             Err(error) => {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"accept_failed","error":error.to_string()})
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"accept_failed","error":error.to_string()}),
                 );
                 wait_for_deadline_async(Instant::now() + AFTER_FAILURE).await;
                 Ok(None)

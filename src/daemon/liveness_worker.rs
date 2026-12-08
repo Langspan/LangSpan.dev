@@ -311,9 +311,8 @@ fn record_batch(store: &mut Store, batch: Vec<(SessionLiveness, LivenessStatus)>
             Err(error) => Some(error.to_string()),
         };
         if let Some(detail) = failure {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"process_observation_failed","detail":detail})
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"process_observation_failed","detail":detail}),
             );
         }
     }

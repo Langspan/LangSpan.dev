@@ -252,16 +252,13 @@ impl Store {
             match self.verified_snapshot(target)? {
                 Ok(json) => Some(json),
                 Err(fields) => {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({
-                            "level": "error",
-                            "event": "compaction_aborted",
-                            "snapshot_seq": target,
-                            "differs": fields,
-                            "detail": "the snapshot and the events after it do not give the state full replay gives; nothing was deleted",
-                        })
-                    );
+                    crate::text::log_line::log_json(&serde_json::json!({
+                        "level": "error",
+                        "event": "compaction_aborted",
+                        "snapshot_seq": target,
+                        "differs": fields,
+                        "detail": "the snapshot and the events after it do not give the state full replay gives; nothing was deleted",
+                    }));
                     return Ok(Outcome::Error {
                         code: ErrorCode::SnapshotMismatch.into(),
                         message: format!(

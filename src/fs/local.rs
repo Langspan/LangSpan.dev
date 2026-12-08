@@ -643,20 +643,16 @@ pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
                 .unwrap_or_else(|e| e.into_inner())
                 .record(Instant::now(), PEER_NOT_CONNECTED_INTERVAL);
             if let Some(count) = count {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({
-                        "level": "warn",
-                        "event": "peer_refused",
-                        "error": error.to_string(),
-                        "count": count,
-                    })
-                );
+                crate::text::log_line::log_json(&serde_json::json!({
+                    "level": "warn",
+                    "event": "peer_refused",
+                    "error": error.to_string(),
+                    "count": count,
+                }));
             }
         } else {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()})
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()}),
             );
         }
     }

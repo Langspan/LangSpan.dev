@@ -190,9 +190,13 @@ struct Context {
 }
 
 fn warn_log(event: &str, detail: &dyn std::fmt::Display) {
-    eprintln!(
-        "{}",
-        serde_json::json!({"level": "warn", "event": event, "detail": detail.to_string()})
+    warn_log_to(&mut std::io::stderr().lock(), event, detail);
+}
+
+fn warn_log_to(out: &mut impl std::io::Write, event: &str, detail: &dyn std::fmt::Display) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &serde_json::json!({"level": "warn", "event": event, "detail": detail.to_string()}),
     );
 }
 
@@ -211,10 +215,9 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
         .map_err(|error| format!("cannot listen on {}: {error}", options.listen))?;
     let bound = listener.local_addr()?;
     if warn {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"warn","event":"dashboard_on_network","address":bound.to_string(),
-                "detail":"the dashboard is reachable beyond this machine; anyone with the token can read every session's work"})
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"warn","event":"dashboard_on_network","address":bound.to_string(),
+                "detail":"the dashboard is reachable beyond this machine; anyone with the token can read every session's work"}),
         );
     }
     let visible = match bound.ip() {
@@ -230,11 +233,10 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
     println!("{url}");
     io::stdout().flush()?;
     let allowed_names: Vec<String> = allowed_hosts.iter().map(ToString::to_string).collect();
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"info","event":"dashboard_ready","address":bound.to_string(),
+    crate::text::log_line::log_json(
+        &serde_json::json!({"level":"info","event":"dashboard_ready","address":bound.to_string(),
             "allowed_hosts": allowed_names,
-            "data": if options.demo { "simulated" } else { "coordinator" }})
+            "data": if options.demo { "simulated" } else { "coordinator" }}),
     );
     let launch = options
         .open
@@ -1015,6 +1017,17 @@ fn open_browser(state_dir: &Path, url: &str) -> Result<redirect::Launch, crate::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dashboard_warning_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let detail = "accept failed: too many open files in this process; ".repeat(5);
+        warn_log_to(&mut out, "dashboard_accept_failed", &detail);
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"level": "warn", "event": "dashboard_accept_failed", "detail": detail})
+        );
+    }
 
     #[test]
     fn base64_matches_rfc_4648_vectors() {

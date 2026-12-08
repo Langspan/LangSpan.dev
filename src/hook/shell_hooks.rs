@@ -535,10 +535,7 @@ impl Session<'_> {
                                 &partial,
                                 run.started_ms,
                             ) {
-                                eprintln!(
-                                    "{}",
-                                    json!({"event":"journal_unavailable","detail":error})
-                                );
+                                journal_unavailable(&mut std::io::stderr().lock(), &error);
                             }
                             let attributed = run.attributed(&changed);
                             if let Err(error) = worktree::record(
@@ -552,10 +549,7 @@ impl Session<'_> {
                                     started_ms: run.started_ms,
                                 },
                             ) {
-                                eprintln!(
-                                    "{}",
-                                    json!({"event":"journal_unavailable","detail":error})
-                                );
+                                journal_unavailable(&mut std::io::stderr().lock(), &error);
                             }
                         }
                         run.changed = Some(changed);
@@ -597,9 +591,8 @@ impl Session<'_> {
             run.command.as_deref(),
             &files,
         ) {
-            eprintln!(
-                "{}",
-                json!({"event":"change_notes_unavailable","detail":error})
+            crate::text::log_line::log_json(
+                &json!({"event":"change_notes_unavailable","detail":error}),
             );
         }
     }
@@ -643,9 +636,8 @@ impl Session<'_> {
                 },
             ) {
                 Ok(_) => {}
-                Err(Failure::Rejected(reason)) => eprintln!(
-                    "{}",
-                    json!({"event":"checkout_run_refused","detail":reason})
+                Err(Failure::Rejected(reason)) => crate::text::log_line::log_json(
+                    &json!({"event":"checkout_run_refused","detail":reason}),
                 ),
                 Err(failure) => return Err(failure),
             }
@@ -788,3 +780,25 @@ impl Session<'_> {
 }
 
 struct CheckoutPublished;
+
+fn journal_unavailable(out: &mut impl std::io::Write, error: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &json!({"event":"journal_unavailable","detail":error}),
+    );
+}
+
+#[cfg(test)]
+mod log_line_tests {
+    #[test]
+    fn a_journal_unavailable_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let error =
+            "could not write the change journal for /work/app: permission denied; ".repeat(3);
+        super::journal_unavailable(&mut out, &error);
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"event":"journal_unavailable","detail":error})
+        );
+    }
+}

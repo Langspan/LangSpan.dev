@@ -9,7 +9,7 @@ use crate::{
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
 };
-use langspan_core::{Command, ErrorCode, Outcome, State};
+use langspan_core::{Command, ErrorCode, Outcome, State, WorkspaceId};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -696,9 +696,11 @@ pub(super) fn observe_elsewhere(
         Ok((commands, coverage)) if coverage.scanned => commands,
         Ok(_) => return,
         Err(failure) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"elsewhere_dependents_unavailable","workspace_id":workspace_id,"detail":failure.to_string()})
+            elsewhere_failed(
+                &mut std::io::stderr().lock(),
+                "elsewhere_dependents_unavailable",
+                &WorkspaceId::from(workspace_id),
+                &failure.to_string(),
             );
             return;
         }
@@ -723,9 +725,11 @@ pub(super) fn observe_elsewhere(
             Err(failure) => Some(failure.to_string()),
         };
         if let Some(detail) = failure {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"elsewhere_dependents_not_recorded","workspace_id":workspace_id,"detail":detail})
+            elsewhere_failed(
+                &mut std::io::stderr().lock(),
+                "elsewhere_dependents_not_recorded",
+                &WorkspaceId::from(workspace_id),
+                &detail,
             );
         }
     }
@@ -1229,9 +1233,8 @@ pub(super) fn standings(
             Ok(standing) => {
                 standings.insert((question.workspace_id, question.notice_id), standing);
             }
-            Err(detail) => eprintln!(
-                "{}",
-                serde_json::json!({"level":"info","event":"change_standing_unknown","workspace_id":question.workspace_id,"detail":detail.to_string()})
+            Err(detail) => crate::text::log_line::log_json(
+                &serde_json::json!({"level":"info","event":"change_standing_unknown","workspace_id":question.workspace_id,"detail":detail.to_string()}),
             ),
         }
     }
@@ -1676,6 +1679,37 @@ pub(super) fn check_write(
         generation,
         lease_valid: None,
         outcome: Outcome::WriteCheck { check },
+    }
+}
+
+fn elsewhere_failed(
+    out: &mut impl std::io::Write,
+    event: &str,
+    workspace_id: &WorkspaceId,
+    detail: &str,
+) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &serde_json::json!({"level":"warn","event":event,"workspace_id":workspace_id,"detail":detail}),
+    );
+}
+
+#[cfg(test)]
+mod log_line_tests {
+    #[test]
+    fn an_elsewhere_dependents_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let detail = "the source index has no scan of the other worktree yet; ".repeat(5);
+        super::elsewhere_failed(
+            &mut out,
+            "elsewhere_dependents_unavailable",
+            &super::WorkspaceId::from("app"),
+            &detail,
+        );
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"level":"warn","event":"elsewhere_dependents_unavailable","workspace_id":"app","detail":detail})
+        );
     }
 }
 

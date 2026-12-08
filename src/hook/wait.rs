@@ -80,9 +80,8 @@ pub(crate) fn keep_refusal(
         Ok(())
     })();
     if let Err(why) = kept {
-        eprintln!(
-            "{}",
-            serde_json::json!({"event":"wait_refusal_unkept", "detail":why.to_string()})
+        crate::text::log_line::log_json(
+            &serde_json::json!({"event":"wait_refusal_unkept", "detail":why.to_string()}),
         );
     }
 }

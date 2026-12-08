@@ -152,7 +152,9 @@ pub(super) fn expire_orphan(dir: &Path) -> Result<(), crate::Error> {
     if previous_hold(dir)?.is_some_and(|h| h.interrupted()) {
         let mut journal = Journal::new(dir)?;
         if let Some(error) = journal.interrupted_deadline()? {
-            eprintln!("{error}");
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"error","event":"promotion_deadline_reached","path":dir.display().to_string(),"detail":error.to_string()}),
+            );
         }
     }
     Ok(())

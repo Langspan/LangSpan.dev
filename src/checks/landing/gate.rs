@@ -602,9 +602,8 @@ fn defer(
         super::line::report(state_dir, root, session, undeclared);
         match super::deferred::enqueue(state_dir, workspace, session, commits, queued_ms) {
             Ok(()) => *queued = true,
-            Err(e) => eprintln!(
-                "{}",
-                serde_json::json!({"level": "warn", "message": format!("could not queue the held landing: {e}")})
+            Err(e) => crate::text::log_line::log_json(
+                &serde_json::json!({"level": "warn", "message": format!("could not queue the held landing: {e}")}),
             ),
         }
     }
@@ -803,10 +802,10 @@ fn close_batch(
         let (shut, open) = match output {
             Ok(path) => close_issues(root, command, &fixed, &landing.commit_oid, &path),
             Err(error) => {
-                eprintln!(
+                crate::text::log_line::log_text(&format!(
                     "Could not open the issue-close log for {}: {error}",
                     landing.commit_oid
-                );
+                ));
                 (Vec::new(), fixed)
             }
         };

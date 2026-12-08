@@ -849,7 +849,7 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
         }
     };
     if let Some(line) = outcome.log_line(&state_dir) {
-        eprintln!("{line}");
+        crate::text::log_line::log_json(&line);
     }
 }
 
@@ -1082,7 +1082,7 @@ fn confirmed(
 ) -> Result<bool, crate::Error> {
     use std::io::{BufRead, Read, Write};
     loop {
-        eprint!("{prompt} ");
+        std::io::stderr().write_all(format!("{prompt} ").as_bytes())?;
         std::io::stderr().flush()?;
         let mut answer = String::new();
         std::io::stdin().lock().take(256).read_line(&mut answer)?;
@@ -1095,9 +1095,9 @@ fn confirmed(
             }
             "" | "y" | "yes" => return Ok(true),
             "n" | "no" | "q" => return Ok(false),
-            _ if options.is_some() => {
-                eprintln!("Enter y to apply, n to cancel, or f to list files.")
-            }
+            _ if options.is_some() => crate::text::log_line::log_text(
+                "Enter y to apply, n to cancel, or f to list files.",
+            ),
             _ => return Ok(false),
         }
     }

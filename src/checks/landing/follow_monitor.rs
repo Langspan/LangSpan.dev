@@ -35,9 +35,8 @@ fn inspect(parent: &Path) -> Result<Vec<PathBuf>, crate::Error> {
             Ok(Some(root)) => pending.push(root),
             Ok(None) => (),
             Err(error) => {
-                eprintln!(
-                    "could not check promotion deadline in {}: {error}",
-                    entry.path().display()
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"promotion_deadline_unchecked","path":entry.path().display().to_string(),"detail":error.to_string()}),
                 );
             }
         }
@@ -55,13 +54,19 @@ pub(crate) async fn monitor_deadlines(state: PathBuf, mut ticks: tokio::sync::wa
                     let state = state.clone();
                     tokio::task::spawn_blocking(move || {
                         if let Err(error) = follow_checkout(&state, &root, Mode::Supervisor) {
-                            eprintln!("could not resume promotion in {}: {error}", root.display());
+                            crate::text::log_line::log_json(
+                                &serde_json::json!({"level":"warn","event":"promotion_not_resumed","path":root.display().to_string(),"detail":error.to_string()}),
+                            );
                         }
                     });
                 }
             }
-            Ok(Err(error)) => eprintln!("could not check promotion deadlines: {error}"),
-            Err(error) => eprintln!("promotion deadline worker failed: {error}"),
+            Ok(Err(error)) => crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"promotion_deadlines_unchecked","detail":error.to_string()}),
+            ),
+            Err(error) => crate::text::log_line::log_json(
+                &serde_json::json!({"level":"error","event":"promotion_deadline_worker_failed","detail":error.to_string()}),
+            ),
         }
     }
 }

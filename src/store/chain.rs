@@ -359,7 +359,7 @@ fn report(backfill: &mut Backfill, done: bool) {
             "detail": "chaining the events written before this build, in the background; the coordinator answers meanwhile",
         })
     };
-    eprintln!("{line}");
+    crate::text::log_line::log_json(&line);
 }
 
 /// Before a compaction deletes the rows `removed` selects, record each run

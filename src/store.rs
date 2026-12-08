@@ -962,15 +962,12 @@ impl Store {
             }
         }
         if unreadable > 0 {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "warn",
-                    "event": "receipts_unreadable",
-                    "count": unreadable,
-                    "detail": "receipts this build cannot read were skipped; their requests cannot be replayed and a retry of one is refused",
-                })
-            );
+            crate::text::log_line::log_json(&serde_json::json!({
+                "level": "warn",
+                "event": "receipts_unreadable",
+                "count": unreadable,
+                "detail": "receipts this build cannot read were skipped; their requests cannot be replayed and a retry of one is refused",
+            }));
         }
         Ok((state, snapshot_seq))
     }

@@ -481,9 +481,8 @@ pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
         started.push(record);
     }
     if skipped > 0 {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level": "warn", "message": skipped_before_0_29(&path, skipped)})
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level": "warn", "message": skipped_before_0_29(&path, skipped)}),
         );
     }
     Ok(started)

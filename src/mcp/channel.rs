@@ -45,18 +45,14 @@ impl McpAdapter {
             .ok()
             .flatten()
         else {
-            eprintln!(
-                "{}",
-                json!({"level":"warn","event":"push_unavailable","detail":"no claude host process found above this server; messages wait for the next hook"})
+            crate::text::log_line::log_json(
+                &json!({"level":"warn","event":"push_unavailable","detail":"no claude host process found above this server; messages wait for the next hook"}),
             );
             return;
         };
         while !peer.is_transport_closed() {
             if let Err(detail) = self.listen(&host, &peer).await {
-                eprintln!(
-                    "{}",
-                    json!({"level":"warn","event":"push_listener_lost","detail":detail.to_string()})
-                );
+                listener_lost(&mut std::io::stderr().lock(), &detail.to_string());
             }
             wait_for_deadline_async(tokio::time::Instant::now() + AGAIN_AFTER).await;
         }
@@ -72,7 +68,7 @@ impl McpAdapter {
         let (reader, mut writer) = tokio::io::split(connect(&self.state_dir).await?);
         let mut reader = BufReader::new(reader);
         handshake(&mut reader, &mut writer, host).await?;
-        eprintln!("{}", json!({"level":"info","event":"push_listening"}));
+        crate::text::log_line::log_json(&json!({"level":"info","event":"push_listening"}));
         while let Some(frame) = read_frame(&mut reader).await? {
             let pushed: Pushed =
                 serde_json::from_value(frame).map_err(|error| format!("message frame: {error}"))?;
@@ -193,9 +189,28 @@ async fn read_frame(
         .map_err(|error| format!("a frame from the coordinator: {error}").into())
 }
 
+fn listener_lost(out: &mut impl std::io::Write, detail: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &json!({"level":"warn","event":"push_listener_lost","detail":detail}),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_push_listener_lost_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let detail =
+            "the coordinator closed the message connection during the handshake; ".repeat(3);
+        listener_lost(&mut out, &detail);
+        assert_eq!(
+            out.single_line(),
+            json!({"level":"warn","event":"push_listener_lost","detail":detail})
+        );
+    }
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, duplex};
 
     fn sample_host() -> ProcessIdentity {

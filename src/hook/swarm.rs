@@ -212,10 +212,7 @@ pub(super) fn attach<T>(
                 step("swarm-attach", join)
                     .inspect_err(|failure| {
                         if refusal_worth_reporting && let Failure::Rejected(reason) = failure {
-                            eprintln!(
-                                "{}",
-                                serde_json::json!({"event":"swarm_attach_refused","detail":reason})
-                            );
+                            crate::text::log_line::log_json(&serde_json::json!({"event":"swarm_attach_refused","detail":reason}));
                         }
                     })
                     .is_ok()
