@@ -281,7 +281,10 @@ fn keys_for(relation: Relation) -> (UnitKey, UnitKey) {
 /// A disjoint change alone never makes a key stale (step 3 of "Staleness
 /// per key"), so the table only meets it beside a related change: there
 /// Alice also removes the written key, which a stale remove commutes with.
-fn decide_cell(relation: Relation, recorded: ChangeKind, write: ChangeKind) -> Outcome {
+fn decide_cell(relation: Relation, recorded: ChangeKind, write: ChangeKind) -> Option<Outcome> {
+    if relation == Relation::Disjoint && write != ChangeKind::Remove {
+        return None;
+    }
     let mut state = ready();
     let (written, changed) = keys_for(relation);
     let base = reports(
@@ -317,7 +320,7 @@ fn decide_cell(relation: Relation, recorded: ChangeKind, write: ChangeKind) -> O
         Relation::Enclosed => H3,
         Relation::Disjoint => MISSING,
     };
-    admit(
+    Some(admit(
         &mut state,
         KeyedWrite {
             key: written.clone(),
@@ -327,7 +330,7 @@ fn decide_cell(relation: Relation, recorded: ChangeKind, write: ChangeKind) -> O
             observed_hash: observed.into(),
             renamed_to: (write == ChangeKind::Rename).then(|| renamed(&written, "_b")),
         },
-    )
+    ))
 }
 
 /// Each cell of the row in the shipped table, and the decision it makes.
@@ -337,12 +340,10 @@ fn check_row(relation: Relation, recorded: ChangeKind, expected: [Composition; 6
     for (write, cell) in WRITES.into_iter().zip(expected) {
         let case = format!("{relation:?}, recorded {recorded:?}, stale write {write:?}");
         assert_eq!(table.cell(relation, recorded, write), cell, "{case}");
-        // Beside the disjoint change Alice removed the written key, so only
-        // the remove column is the disjoint cell's own decision.
-        if relation == Relation::Disjoint && write != ChangeKind::Remove {
+        let Some(outcome) = decide_cell(relation, recorded, write) else {
             continue;
-        }
-        match (cell, decide_cell(relation, recorded, write)) {
+        };
+        match (cell, outcome) {
             (Composition::Commute | Composition::Rekey, Outcome::Admitted { lease }) => {
                 let over = lease
                     .rebased
@@ -591,4 +592,12 @@ fn a_rename_logged_without_its_new_names_add_is_not_followed() {
     apply(&mut state, &renamed).unwrap();
     let key = refused_key(admit(&mut state, body_edit(&open, base, H1, MISSING)));
     assert_eq!(key.change, Some(ChangeKind::Rename));
+}
+
+#[test]
+fn disjoint_decide_cell_exercises_only_the_remove_column() {
+    for write in WRITES {
+        let outcome = decide_cell(Relation::Disjoint, ChangeKind::BodyEdit, write);
+        assert_eq!(outcome.is_some(), write == ChangeKind::Remove, "{write:?}");
+    }
 }
