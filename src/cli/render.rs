@@ -400,7 +400,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             link.remote,
             link.name,
             link.participant,
-            crate::remote::peer_ref(link),
+            crate::git::remote::peer_ref(link),
             if link.publish_as_branch {
                 ", a branch everyone in the repository can see"
             } else {

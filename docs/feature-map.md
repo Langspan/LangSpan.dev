@@ -239,7 +239,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 - **Status:** released
 - **Where you meet it:** `langspan remote enable|disable|outbox|sent WORKSPACE`, teammates in briefings and on the dashboard
-- **Code:** `src/remote.rs`, `crates/langspan-core/src/remote.rs`
+- **Code:** `src/git/remote.rs`, `crates/langspan-core/src/remote.rs`
 - **Docs:** [docs/usage/share-context-through-a-git-remote.md](usage/share-context-through-a-git-remote.md)
 - **Tests:** `tests/remote.rs`, `tests/remote_backoff.rs`
 - **Verify:** langspan remote outbox WORKSPACE shows exactly what would be published

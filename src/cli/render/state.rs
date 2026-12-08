@@ -154,7 +154,7 @@ pub(super) fn print_status(
             },
             link.workspace_id,
             link.remote,
-            crate::remote::peer_ref(link),
+            crate::git::remote::peer_ref(link),
             link.name,
             link.sequence
         );

@@ -3,6 +3,7 @@ pub(crate) mod github;
 pub(crate) mod landing_policy;
 pub mod observer;
 pub(crate) mod ref_lock;
+pub mod remote;
 pub(crate) mod sha1;
 use std::{
     fs,

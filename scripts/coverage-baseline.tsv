@@ -75,6 +75,7 @@ src/fs/local.rs	91.7
 src/fs/settings_file.rs	94.9
 src/git.rs	95.0
 src/git/observer.rs	92.1
+src/git/remote.rs	94.1
 src/graph.rs	96.9
 src/graph/head.rs	92.8
 src/graph/index_file.rs	98.8
@@ -129,7 +130,6 @@ src/protocol.rs	99.4
 src/regions.rs	95.8
 src/regions/breaks.rs	92.6
 src/regions/patch.rs	91.1
-src/remote.rs	94.1
 src/shell.rs	94.4
 src/shell/formatters.rs	96.3
 src/shell/git_commands.rs	85.4

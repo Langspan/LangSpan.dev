@@ -885,9 +885,10 @@ class Namespaces(unittest.TestCase):
                 self.assert_repository_edge_rejected(f"install::{name}", "daemon")
 
     def test_moved_git_modules_reject_unrelated_dependencies(self):
-        for name in ("observer", "sha1"):
+        for name in ("observer", "remote", "sha1"):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"git::{name}", "daemon")
+        self.assert_repository_edge_rejected("git", "git::remote")
 
     def test_moved_person_modules_reject_unrelated_dependencies(self):
         for name in ("briefing_stats", "collisions", "count", "diagnostics", "git_trouble",

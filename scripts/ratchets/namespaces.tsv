@@ -29,7 +29,7 @@ namespace	git	infrastructure
 role	git::github	module
 role	git::sha1	module
 role	git::observer	module
-namespace	remote	infrastructure
+role	git::remote	module
 namespace	process	infrastructure
 namespace	ipc	infrastructure
 role	ipc::autostart	module
@@ -51,8 +51,8 @@ allow	git::github	process
 allow	git::github	fs
 allow	git::observer	git
 allow	git::observer	git::sha1
-allow	remote	git
-allow	remote	fs
+allow	git::remote	git
+allow	git::remote	fs
 allow	ipc::client	fs
 allow	ipc::autostart	ipc::client
 allow	ipc::autostart	fs

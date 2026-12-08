@@ -115,7 +115,7 @@ pub(crate) fn push_candidate(
     }
     let cause = format!("push to {remote:?} failed ({status}). Git reported: {said}");
     let transport = status.code() == Some(128) || said.contains("error: RPC failed");
-    if transport && !crate::remote::permanent(&said) {
+    if transport && !crate::git::remote::permanent(&said) {
         return Err(cause.into());
     }
     Ok(Some(cause))

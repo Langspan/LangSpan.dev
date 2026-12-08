@@ -152,7 +152,7 @@ pub(crate) fn request(
                 remote: options
                     .remove("--remote")
                     .unwrap_or_else(|| "origin".into()),
-                participant: langspan::remote::participant_id(&state_dir)?,
+                participant: langspan::git::remote::participant_id(&state_dir)?,
                 name: options
                     .remove("--name")
                     .ok_or("--name NAME is required: it is what teammates will see")?,

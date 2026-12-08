@@ -224,7 +224,7 @@
           "summary": "Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.",
           "where": ["`langspan remote enable|disable|outbox|sent WORKSPACE`", "teammates in briefings and on the dashboard"],
           "commands": ["remote"],
-          "modules": ["src/remote.rs", "crates/langspan-core/src/remote.rs"],
+          "modules": ["src/git/remote.rs", "crates/langspan-core/src/remote.rs"],
           "docs": ["docs/usage/share-context-through-a-git-remote.md"],
           "tests": ["tests/remote.rs", "tests/remote_backoff.rs"],
           "verify": "langspan remote outbox WORKSPACE shows exactly what would be published"

@@ -499,7 +499,7 @@ fn workspace_status_findings(
                     (true, _) => format!(
                         "Workspace {id}: publishing to {:?} at {} as {:?}; {} publication(s) recorded; {heard} teammate(s) heard.{}",
                         link.remote,
-                        crate::remote::peer_ref(link),
+                        crate::git::remote::peer_ref(link),
                         link.name,
                         link.sequence,
                         if link.sequence == 0 {
@@ -513,7 +513,7 @@ fn workspace_status_findings(
                     }
                     (false, false) => format!(
                         "Workspace {id}: publication is off but its ref {} has not yet been removed from {:?}. The coordinator keeps trying; if the host refuses deletions (see its log), delete the ref there by hand.",
-                        crate::remote::peer_ref(link),
+                        crate::git::remote::peer_ref(link),
                         link.remote
                     ),
                 },

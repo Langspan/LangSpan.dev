@@ -137,7 +137,7 @@ struct Linked {
     last_publish: Option<Instant>,
     /// The failure last logged and the wait it caused.
     failure: Option<(String, Duration)>,
-    backoff: crate::remote::Backoff,
+    backoff: crate::git::remote::Backoff,
     refused: Refused,
     retire_refused: Refused,
 }
@@ -151,7 +151,7 @@ struct Linked {
 struct Refused {
     what: String,
     detail: String,
-    backoff: crate::remote::Backoff,
+    backoff: crate::git::remote::Backoff,
 }
 
 impl Refused {
@@ -159,7 +159,7 @@ impl Refused {
         (self.what == what && !self.backoff.due(Instant::now())).then(|| self.detail.clone())
     }
     fn hold(what: &str, class: &'static str, detail: &str) -> Self {
-        let mut backoff = crate::remote::Backoff::default();
+        let mut backoff = crate::git::remote::Backoff::default();
         backoff.refused(class, Instant::now());
         Self {
             what: what.to_owned(),
@@ -208,7 +208,7 @@ fn remote_pass(
         super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
     };
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    let received = crate::remote::fetch_for_pass(root, link, deadline)?;
+    let received = crate::git::remote::fetch_for_pass(root, link, deadline)?;
     let mut rejected = Vec::new();
     for publication in received.publications {
         let request_id = id("remote-observe", &publication.participant);
@@ -251,7 +251,7 @@ fn remote_pass(
     // refusal for good is asked again only after the longest wait.
     let retire = match retire_refused.held("retire") {
         Some(detail) => Some(detail),
-        None => match crate::remote::retire_other(root, link, deadline) {
+        None => match crate::git::remote::retire_other(root, link, deadline) {
             Ok(()) => {
                 *retire_refused = Refused::default();
                 None
@@ -299,12 +299,12 @@ fn remote_pass(
     let refusal_key = format!(
         "{}\n{}\n{signature}",
         link.remote,
-        crate::remote::peer_ref(link)
+        crate::git::remote::peer_ref(link)
     );
     if let Some(detail) = refused.held(&refusal_key) {
         return Err(detail.into());
     }
-    let payload = match crate::remote::publish(root, directory, link, &publication, deadline) {
+    let payload = match crate::git::remote::publish(root, directory, link, &publication, deadline) {
         Ok(payload) => payload,
         // The host answered: the pass's own backoff is not touched, so
         // receipt goes on; only this push waits.
@@ -359,12 +359,12 @@ fn remote_withdraw(
         return Err(detail.into());
     }
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    crate::remote::fetch_for_pass(root, link, deadline)?;
-    let crate::remote::Withdrawal::Refused {
+    crate::git::remote::fetch_for_pass(root, link, deadline)?;
+    let crate::git::remote::Withdrawal::Refused {
         remote_ref,
         said,
         mut told,
-    } = crate::remote::withdraw(root, link, deadline).map_err(network("withdraw"))?
+    } = crate::git::remote::withdraw(root, link, deadline).map_err(network("withdraw"))?
     else {
         ask(
             sender,
@@ -385,8 +385,8 @@ fn remote_withdraw(
     };
     let mut detail = None;
     if !told {
-        let (publication, target) = crate::remote::withdrawal(link, &remote_ref);
-        match crate::remote::publish(root, directory, &target, &publication, deadline) {
+        let (publication, target) = crate::git::remote::withdrawal(link, &remote_ref);
+        match crate::git::remote::publish(root, directory, &target, &publication, deadline) {
             Ok(payload) => {
                 told = true;
                 let published_at_ms = std::time::SystemTime::now()
@@ -426,11 +426,11 @@ fn remote_withdraw(
             }
         }
     }
-    let mut message = crate::remote::refused_withdrawal(link, &remote_ref, &said, told);
+    let mut message = crate::git::remote::refused_withdrawal(link, &remote_ref, &said, told);
     if let Some(detail) = detail {
         message.push_str(&format!(" ({detail})"));
     }
-    if !crate::remote::permanent(&said) {
+    if !crate::git::remote::permanent(&said) {
         return Err(network("withdraw")(message));
     }
     // The host will refuse again: ask it again only after the longest

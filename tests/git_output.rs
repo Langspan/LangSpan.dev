@@ -386,7 +386,7 @@ fn said_cuts_a_long_line_on_a_character_boundary() {
 
 #[test]
 fn remote_refusals_and_participant_ids_say_what_failed() {
-    use langspan::remote::{Refusal, participant_id, refused_withdrawal};
+    use langspan::git::remote::{Refusal, participant_id, refused_withdrawal};
     for refusal in [
         Refusal::from("denied"),
         Refusal::from(String::from("denied")),

@@ -293,8 +293,8 @@ pub fn participant_id(state_dir: &Path) -> Result<String, crate::Error> {
             .unwrap_or(0),
         std::env::var("HOSTNAME").unwrap_or_default()
     );
-    let id = crate::sha256::hex(&crate::sha256::digest(seed.as_bytes()))[..32].to_owned();
-    let mut file = crate::local::private_file(&path, true)?;
+    let id = crate::ids::sha256::hex(&crate::ids::sha256::digest(seed.as_bytes()))[..32].to_owned();
+    let mut file = crate::fs::local::private_file(&path, true)?;
     file.write_all(id.as_bytes())?;
     Ok(id)
 }
@@ -585,7 +585,7 @@ fn tree_of(
     deadline: Instant,
 ) -> Result<String, Refusal> {
     let _ = fs::remove_file(scratch);
-    let mut file = crate::local::private_file(scratch, true).map_err(|e| e.to_string())?;
+    let mut file = crate::fs::local::private_file(scratch, true).map_err(|e| e.to_string())?;
     file.write_all(payload).map_err(|e| e.to_string())?;
     drop(file);
     let scratch_text = scratch.to_str().ok_or("state directory is not UTF-8")?;
