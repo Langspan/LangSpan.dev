@@ -12,6 +12,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         .get(1)
         .is_some_and(|name| langspan::install::is_gemini(name))
     {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+        let _ = langspan::hook::read_stdin_until(deadline);
         eprintln!("{}", langspan::install::GEMINI_REMOVED);
         return ExitCode::FAILURE;
     }

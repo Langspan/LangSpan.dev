@@ -102,9 +102,14 @@ fn the_gemini_hook_is_refused_in_one_line_that_names_the_files_to_clean() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let event =
-            br#"{"session_id":"s","hook_event_name":"BeforeTool","tool_name":"write_file"}"#;
-        let _ = child.stdin.take().unwrap().write_all(event);
+        let event = serde_json::json!({"session_id":"s","hook_event_name":"BeforeTool",
+            "tool_name":"write_file","tool_input":{"content":"x".repeat(1024 * 1024)}});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.to_string().as_bytes())
+            .expect("the whole event is read, so the host never sees a broken pipe");
         let output = child.wait_with_output().unwrap();
         refused(&["hook", host], &output);
         assert_eq!(
