@@ -173,26 +173,10 @@ impl Fixture {
         stdout: Stdio,
         feed: impl FnOnce(std::process::ChildStdin),
     ) -> String {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        let mut command = support::hook_command(&self.state(), host, "work", &self.root(), args);
         support::in_home(&mut command, &self.base.join("home"))
-            .env("LANGSPAN_AUTOSTART", "off")
             .env("HERMES_HOME", self.base.join("home/.hermes"))
             .env_remove("LANGSPAN_CAPTURE_DIR")
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .args(["hook", host])
-            .args(args)
-            // The largest budget the hook allows, unless the test sets its
-            // own: the default 1.5 s runs out on a loaded machine before
-            // the hook reaches the daemon, and the reply changes.
-            .args(if args.contains(&"--budget-ms") {
-                &[][..]
-            } else {
-                &["--budget-ms", "4000"][..]
-            })
-            .arg("--state-dir")
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
             .stdin(Stdio::piped())
             .stdout(stdout)
             .stderr(Stdio::piped());
@@ -409,11 +393,7 @@ folders! {
 }
 
 /// The folders of `fixtures/` that hold no host's hook events.
-const OTHER_FOLDERS: [&str; 3] = [
-    "capabilities",
-    "event-types",
-    "wire-fields",
-];
+const OTHER_FOLDERS: [&str; 3] = ["capabilities", "event-types", "wire-fields"];
 
 /// The goldens in `tests/golden/hook/` that are not a fixtures folder's.
 const OTHER_GOLDENS: [&str; 3] = [

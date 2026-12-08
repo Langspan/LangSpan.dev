@@ -457,20 +457,13 @@ fn unavailable_coordination_and_unsupported_calls_get_no_decision() {
             ("unsupported", "")
         );
     }
-    let mut malformed = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["hook", "claude-code", "--state-dir"])
-        .arg(f.state_dir())
-        .args(["--workspace", "demo", "--root"])
-        .arg(f.root())
-        // The largest budget the hook allows: the default 1.5 s runs
-        // out on a loaded machine before the hook reaches the daemon.
-        .args(["--budget-ms", "4000"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut malformed =
+        support::hook_command(&f.state_dir(), "claude-code", "demo", &f.root(), &[])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
     malformed
         .stdin
         .take()

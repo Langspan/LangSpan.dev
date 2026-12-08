@@ -485,28 +485,7 @@ async fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_
 /// permission decision, if it gave one.
 #[cfg(unix)]
 fn claude_hook(state: &Path, work: &Path, event: &serde_json::Value) -> Option<String> {
-    use std::io::Write;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-        .args(["hook", "claude-code", "--state-dir"])
-        .arg(state)
-        .args(["--workspace", "work", "--root"])
-        .arg(work)
-        // The largest budget the hook allows: the default 1.5 s runs
-        // out on a loaded machine before the hook reaches the daemon.
-        .args(["--budget-ms", "4000"])
-        .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(event.to_string().as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = support::hook_call(state, "claude-code", "work", work, &[], event);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let reply: Option<serde_json::Value> = serde_json::from_slice(&output.stdout).ok();
     reply.and_then(|reply| {

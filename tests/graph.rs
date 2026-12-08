@@ -234,33 +234,14 @@ impl World {
         options: &[&str],
     ) -> (String, Option<Value>, String) {
         let started = Instant::now();
-        // These tests read what a hook delivers, not how fast it is; a loaded
-        // runner with the indexer scanning must not decide the outcome.
-        let budget = if options.iter().any(|option| option.starts_with("--budget")) {
-            &[][..]
-        } else {
-            &["--budget-ms", "4000"][..]
-        };
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", workspace, "--root"])
-            .arg(root)
-            .args(budget)
-            .args(options)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.base.join("state"),
+            "claude-code",
+            workspace,
+            root,
+            options,
+            &event,
+        );
         let wall = started.elapsed();
         let stderr = String::from_utf8(output.stderr).unwrap();
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
