@@ -11,10 +11,10 @@
 # cargo-machete, cargo-audit and cargo-nextest. cargo-llvm-cov is for
 # scripts/coverage.sh.
 #
-# The digests were taken from the downloaded assets and agree with the
-# digest GitHub records for each asset and with the .sha256 file published
-# beside it. To bump a version: change it here and in docs/engineering.md,
-# then replace each digest the same way.
+# The digests match GitHub's asset digests and the published .sha256 files.
+# To bump a version: update it here, .config/nextest.toml, CONTRIBUTING.md,
+# docs/dependencies.md and docs/usage/build-from-source.md, then replace
+# each digest.
 set -euo pipefail
 
 dir=${1:?usage: install-ci-tools.sh DIR [TOOL...]}
