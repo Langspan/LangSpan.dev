@@ -86,11 +86,17 @@ fn buffer(bytes: &Mutex<Vec<u8>>) -> Result<std::sync::MutexGuard<'_, Vec<u8>>, 
         .map_err(|_| RunError::Read(io::Error::other("output reader failed")))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadPolicy {
+    ReadToEnd,
+    SingleReadBestEffort,
+}
+
 /// Keeps the bytes read so far available to the caller at its deadline.
 fn read_pipe(
     pipe: Option<impl Read + Send + 'static>,
     limit: Capture,
-    first_read_only: bool,
+    policy: ReadPolicy,
     done: mpsc::Sender<Result<(), RunError>>,
 ) -> Arc<Mutex<Vec<u8>>> {
     let bytes = Arc::new(Mutex::new(Vec::new()));
@@ -108,12 +114,13 @@ fn read_pipe(
                         {
                             break Err(e);
                         }
-                        if first_read_only || Arc::strong_count(&kept) == 1 {
+                        if policy == ReadPolicy::SingleReadBestEffort
+                            || Arc::strong_count(&kept) == 1
+                        {
                             break Ok(());
                         }
                     }
-                    // Dispatch historically treats an unreadable prefix as empty.
-                    Err(_) if first_read_only => break Ok(()),
+                    Err(_) if policy == ReadPolicy::SingleReadBestEffort => break Ok(()),
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => break Err(RunError::Read(e)),
                 }
@@ -350,8 +357,13 @@ fn execute(
         }
         let pipes = usize::from(child.stdout.is_some()) + usize::from(child.stderr.is_some());
         let (tx, rx) = mpsc::channel();
-        let stdout = read_pipe(child.stdout.take(), stdout_limit, after_exit, tx.clone());
-        let stderr = read_pipe(child.stderr.take(), stderr_limit, after_exit, tx);
+        let policy = if after_exit {
+            ReadPolicy::SingleReadBestEffort
+        } else {
+            ReadPolicy::ReadToEnd
+        };
+        let stdout = read_pipe(child.stdout.take(), stdout_limit, policy, tx.clone());
+        let stderr = read_pipe(child.stderr.take(), stderr_limit, policy, tx);
         for _ in 0..pipes {
             let read = if cancel.is_some() {
                 poll_until_cancelled(deadline, Duration::from_millis(1), cancel, || {
