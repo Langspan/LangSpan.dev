@@ -44,6 +44,21 @@ multiple-versions = "warn"
 wildcards = "deny"
 # The workspace's own path dependencies carry no version.
 allow-wildcard-paths = true
+deny = [
+  { crate = "reqwest", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "ureq", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "hyper", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "h2", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "isahc", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "surf", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "attohttpc", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "curl", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "octocrab", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "sentry", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "opentelemetry", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "opentelemetry-otlp", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+  { crate = "posthog-rs", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },
+]
 
 [sources]
 unknown-registry = "deny"

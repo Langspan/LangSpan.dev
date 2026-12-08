@@ -1692,6 +1692,29 @@ class StdoutRatchet(unittest.TestCase):
         self.assertIn("remove the row", failures[0])
 
 
+class NetworkRatchet(unittest.TestCase):
+    def test_network_sockets_banned_outside_documented_loopback_servers(self):
+        ws = Workspace(self)
+        ws.write("src/dashboard.rs", "fn serve() { let _ = TcpListener::bind(addr); }\n")
+        ws.write("src/daemon.rs", "mod websocket;\n")
+        ws.write("src/daemon/websocket.rs", "fn serve() { let _ = TcpListener::bind(addr); }\n")
+        self.assertEqual(ws.check(), ([], []))
+        ws.write("src/a.rs", "fn bad() {\n    let _ = UdpSocket::bind(addr);\n}\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:2", failures[0])
+        self.assertIn("no telemetry or undocumented network calls", failures[0])
+        ws.write("src/a.rs", "fn bad() {\n    let _ = TcpListener::bind(addr);\n}\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("documented loopback servers", failures[0])
+        ws.write("src/a.rs", "")
+        ws.write("src/dashboard.rs", "fn leak() {\n    let _ = TcpStream::connect(addr);\n}\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/dashboard.rs:2", failures[0])
+
+
 class Interface(unittest.TestCase):
     def setUp(self):
         self.ws = Workspace(self)

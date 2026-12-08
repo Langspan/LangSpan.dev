@@ -65,6 +65,9 @@ _WALL_CLOCK = re.compile(r"\bSystemTime\s*::\s*now\s*\(")
 STDOUT_ALLOWLIST = "scripts/ratchets/stdout.tsv"
 STDOUT_OWNERS = ("src/cli/",)
 _STDOUT_WRITE = re.compile(r"\b(?:print|println)\s*!|\bstdout\s*\(\s*\)")
+NETWORK_SERVER_OWNERS = ("src/dashboard.rs", "src/daemon/websocket.rs")
+_NETWORK_OUTBOUND = re.compile(r"\bTcpStream\s*::\s*connect(?:_timeout)?\s*\(|\bUdpSocket\b|\bToSocketAddrs\b")
+_NETWORK_SERVER = re.compile(r"\b(?:TcpListener|TcpStream)\b")
 HARD_BANS = {"sql", "git"}
 RESTRICTED_APIS = {
     "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
@@ -1161,6 +1164,24 @@ def stdout_failures(ws):
     )
 
 
+def network_failures(ws):
+    return _pattern_ratchet_failures(
+        ws,
+        _NETWORK_OUTBOUND,
+        (),
+        None,
+        "outbound network socket API",
+        "Remove outbound network or datagram socket calls; LangSpan makes no telemetry or undocumented network calls",
+    ) + _pattern_ratchet_failures(
+        ws,
+        _NETWORK_SERVER,
+        NETWORK_SERVER_OWNERS,
+        None,
+        "network socket API",
+        "Keep TCP listeners inside the documented loopback servers (src/dashboard.rs, src/daemon/websocket.rs)",
+    )
+
+
 def load_lib_aliases(root):
     """{statement: reason} from LIB_ALIASES, or None when the workspace has no allowlist."""
     path = os.path.join(root, LIB_ALIASES)
@@ -1686,6 +1707,7 @@ def check(root):
     failures += test_executable_write_failures(root)
     failures += wall_clock_failures(ws)
     failures += stdout_failures(ws)
+    failures += network_failures(ws)
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)
         failures, improvements = failures + grown, improvements + shrunk
