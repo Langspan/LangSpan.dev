@@ -51,7 +51,6 @@ class Touches(unittest.TestCase):
         )
 
     def test_an_approval_a_manual_commit_and_a_closed_needs_owner_issue_count(self):
-        # The agent-marked review and the merge of main are not touches.
         self.assertEqual(
             counts(102),
             {"merge": 1, "approval": 1, "review": 0, "comment": 0, "commit": 1, "needs-owner": 1},
@@ -65,7 +64,7 @@ class Touches(unittest.TestCase):
 
     def test_only_the_given_people_are_counted(self):
         self.assertEqual(sum(counts(102, people=("bob",)).values()), 2)
-        self.assertEqual(sum(counts(102, people=("carol",)).values()), 1)  # the label
+        self.assertEqual(sum(counts(102, people=("carol",)).values()), 1)
 
     def test_only_a_closed_issue_in_the_same_repository_is_matched_against_needs_owner(self):
         def closing(owner, name):
@@ -77,13 +76,13 @@ class Touches(unittest.TestCase):
 
         self.assertEqual(closing("other", "r"), ([], 0))
         self.assertEqual(closing("o", "other"), ([], 0))
-        self.assertEqual(closing("O", "R"), ([90], 1))  # repository names ignore case too
+        self.assertEqual(closing("O", "R"), ([90], 1))
 
     def test_logins_match_whatever_their_capitalization(self):
         self.assertEqual(counts(101, people=("Alice",)), counts(101, people=("alice",)))
         self.assertEqual(sum(counts(101, people=("ALICE",)).values()), 2)
         record = recorded()
-        for pr in record["pulls"]:  # a record GitHub wrote with other capitals
+        for pr in record["pulls"]:
             pr["merged_by"] = pr["merged_by"].upper()
             for item in pr["reviews"] + pr["comments"]:
                 item["author"] = item["author"].upper()
@@ -171,7 +170,6 @@ class Command(unittest.TestCase):
 
     def test_an_unreadable_or_old_record_says_what_failed(self):
         with open(self.path("old.json"), "w", encoding="utf-8") as file:
-            # Version 1 kept other repositories' closed issues in "closes".
             json.dump({"version": 1, "needs_owner_issues": [], "pulls": []}, file)
         for path, says in ((self.path("missing.json"), "cannot read"), (self.path("old.json"), "not a version 2 record")):
             status, out, err = run(["--from", path, "--person", "alice"])

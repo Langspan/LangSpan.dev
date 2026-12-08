@@ -1,8 +1,3 @@
-// Tests the npm package against a release that a local HTTP server serves:
-// real downloads, the system's tar, the staging script and the launcher as
-// child processes. The archives hold a shell script in place of the binary,
-// the same for every target, so each target's install runs on this machine;
-// with LANGSPAN_BIN set, the launcher also runs that real binary.
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -22,8 +17,6 @@ const PLATFORMS = [
   ['linux', 'arm64', 'aarch64-unknown-linux-gnu'],
   ['linux', 'x64', 'x86_64-unknown-linux-gnu'],
 ];
-// Prints its arguments, then standard input for `stdin`; ends by SIGTERM for
-// `signal`, else with the exit status its first argument names.
 const BINARY = `#!/bin/sh
 printf '<%s>\\n' "$@"
 [ "$1" = stdin ] && cat
@@ -38,7 +31,6 @@ const requests = [];
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-/** Packs one archive per target under `folder`, as the release workflow lays them out. */
 function publish(folder, binary) {
   const release = path.join(base, folder, 'v9.9.9');
   fs.mkdirSync(release, { recursive: true });
@@ -56,7 +48,6 @@ function publish(folder, binary) {
   return sums;
 }
 
-/** A package staged from `sums` by the real staging script. */
 function staged(name, sums = path.join(base, 'SHA256SUMS')) {
   const out = path.join(base, name);
   const run = spawnSync(process.execPath, [path.join(PACKAGE, 'stage.js'), sums, out], { encoding: 'utf8' });
@@ -135,7 +126,6 @@ test('a failed download, or one over the size bound, installs nothing', async ()
   const root = staged('failed');
   await assert.rejects(install({ root, base: `${url}/missing` }), /could not download http:.*\/missing\/v9\.9\.9\/.* \(HTTP 404\); nothing was installed/);
   await assert.rejects(install({ root, base: `${url}/release`, maxBytes: 16 }), /it is more than 16 bytes\); nothing was installed/);
-  // A port nothing listens on: one a server had and gave up.
   const closed = http.createServer();
   await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
   const { port } = closed.address();
@@ -188,7 +178,6 @@ test('staging refuses checksums that are not one whole release', () => {
     [sums.replace(/^.*x86_64-apple-darwin\.tar\.gz\n/m, ''), /lists no archive for x86_64-apple-darwin/],
     [sums.replace('langspan-v9.9.9-x86_64-apple-darwin.tar.gz', 'langspan-v9.9.8-x86_64-apple-darwin.tar.gz'), /archives of 2 versions/],
     [`${sums}${digest}  langspan-v9.9.9-x86_64-apple-darwin.tar.gz\n`, /lists two archives for x86_64-apple-darwin/],
-    // A name that holds a path is not an archive line.
     [sums.replace('langspan-v9.9.9-x86_64-apple-darwin.tar.gz', '../langspan-v9.9.9-x86_64-apple-darwin.tar.gz'), /lists no archive for x86_64-apple-darwin/],
   ];
   for (const [index, [text, says]] of cases.entries()) {

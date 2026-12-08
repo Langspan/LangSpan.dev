@@ -52,7 +52,6 @@ list=fixtures/event-types/$version.txt
 fields=fixtures/wire-fields/$version.txt
 
 write_lists() {
-# The sorted `type` of each event vector, one per line.
 python3 -I -B - "$list" <<'EOF'
 import glob, json, sys
 types = sorted({json.load(open(path))["type"] for path in glob.glob("fixtures/*-event-v10.json")})

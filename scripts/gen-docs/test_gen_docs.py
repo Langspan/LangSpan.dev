@@ -29,7 +29,6 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
 ];
 """
 
-# A benchmark record as `matrix.py report` writes it, cut to the columns read.
 RECORD = """\
 # Results
 
@@ -107,7 +106,6 @@ class Workspace:
         marked = f"{BEGIN} -->\nstale\n{END}\n"
         self.write("docs/usage/mcp.md", f"# MCP\n\nBefore.\n\n{marked}\nAfter.\n")
         self.write(gen_docs.CAPABILITY_DOC, f"# ADR\n\n{marked}\nAfter.\n")
-        # 0.10.0 sorts after 0.2.0 by version, before it by name.
         self.write("fixtures/event-types/0.2.0.txt", "booted\nlanded\n")
         self.write("fixtures/event-types/0.10.0.txt", "booted\nscan_failed\n")
         self.write(gen_docs.RELEASES_DOC, f"# Retries\n\n{marked}\nAfter.\n")
@@ -373,8 +371,6 @@ class TwoPullRequests(unittest.TestCase):
         if shutil.which("git") is None:
             self.skipTest("skipped: git is not on PATH")
         self.ws = Workspace(self)
-        # One unchanged row between the two additions in each table, as when
-        # an existing name sorts between the two new ones.
         self.ws.write("docs/tables/mcp-tools/langspan_map.txt", "Map\n")
         self.ws.write("docs/tables/capabilities/renames.txt", "r\n")
         self.ws.write("src/protocol.rs", PROTOCOL.replace("];", '    ("renames", None),\n];'))
@@ -466,8 +462,6 @@ class Roadmap(unittest.TestCase):
             page,
         )
         self.assertTrue(page.startswith("# Roadmap\n\nIntro.\n\n"))
-        # A summary taken from the Problem paragraph is named, so its issue
-        # can be given an Index line.
         self.assertIn("#12", report)
         self.assertNotIn("#28", report)
 

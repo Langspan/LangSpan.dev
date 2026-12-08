@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# A reproducible run of the two-developer scenario. It asserts every outcome
-# and exits non-zero at the first one that differs.
-#
-# What is real: two coordinators with separate state, two clones of one
-# repository, one shared Git remote, the real `langspan` executable for every
-# hook call and command, real files changing on disk, real `git push` and
-# `git fetch`.
-#
-# What is constructed: the hook events. No Claude Code or Codex process runs
-# here; each event is the JSON that host sends, written by this script. And
-# both "machines" are directories on this one. Native-host and two-machine
-# runs are recorded separately in docs/evidence/.
 set -euo pipefail
 
 LANGSPAN=${LANGSPAN:-target/release/langspan}
@@ -18,8 +6,6 @@ LANGSPAN=${LANGSPAN:-target/release/langspan}
 LANGSPAN=$(cd "$(dirname "$LANGSPAN")" && pwd)/$(basename "$LANGSPAN")
 # A Unix socket path is limited to about 100 bytes: keep the base short.
 BASE=$(mktemp -d /tmp/ls-demo.XXXXXX)
-# The demonstration starts and stops each coordinator itself (step 8 shows a
-# hook with none running), so hooks do not start one on demand (ADR 0040).
 export LANGSPAN_AUTOSTART=off
 PIDS=()
 cleanup() {
@@ -38,14 +24,14 @@ trap cleanup EXIT
 step() { printf '\n== %s\n' "$*"; }
 ok() { printf '   ok: %s\n' "$*"; }
 fail() { printf '   FAILED: %s\n' "$*" >&2; exit 1; }
-expect() { # expect DESCRIPTION NEEDLE HAYSTACK
+expect() {
   case "$3" in *"$2"*) ok "$1" ;; *) printf '%s\n' "$3" >&2; fail "$1 (wanted: $2)" ;; esac
 }
 refute() { case "$3" in *"$2"*) printf '%s\n' "$3" >&2; fail "$1 (unwanted: $2)" ;; *) ok "$1" ;; esac; }
 
 g() { git -c user.name=Demo -c user.email=demo@example.invalid "$@"; }
 cli() { local who=$1; shift; "$LANGSPAN" --state-dir "$BASE/$who-state" "$@"; }
-start() { # start WHO
+start() {
   mkdir -p "$BASE/$1-state"; chmod 700 "$BASE/$1-state"
   printf '{"remote_pass_ms":300}' > "$BASE/$1-state/config.json"; chmod 600 "$BASE/$1-state/config.json"
   "$LANGSPAN" daemon --state-dir "$BASE/$1-state" 2>>"$BASE/$1.log" &
@@ -53,46 +39,42 @@ start() { # start WHO
   for _ in $(seq 100); do cli "$1" status >/dev/null 2>&1 && return; sleep 0.1; done
   fail "coordinator for $1 did not start"
 }
-# hook WHO VENDOR JSON -> prints "coverage<TAB>stdout"
 hook() {
   local who=$1 vendor=$2 out err
   err=$(mktemp); out=$(printf '%s' "$3" | "$LANGSPAN" hook "$vendor" --state-dir "$BASE/$who-state" \
       --workspace app --root "$BASE/$who" 2>"$err")
   printf '%s\t%s' "$(sed -n 's/.*"coverage":"\([a-z_]*\)".*/\1/p' "$err" | tail -1)" "$out"; rm -f "$err"
 }
-claude_event() { # WHO SESSION EVENT TOOL CALL FILE
+claude_event() {
   printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","tool_name":"%s","tool_use_id":"%s","tool_input":{"file_path":"%s/%s","content":"x"}}' \
     "$2" "$BASE/$1" "$3" "$4" "$5" "$BASE/$1" "$6"
 }
-codex_event() { # WHO SESSION EVENT CALL FILE
+codex_event() {
   local response=""
   [ "$3" = PostToolUse ] && response=',"tool_response":"Success. Updated the following files:\nM '"$5"'\n"'
   printf '{"session_id":"%s","turn_id":"t","cwd":"%s","hook_event_name":"%s","tool_name":"apply_patch","tool_use_id":"%s","tool_input":{"command":"*** Begin Patch\\n*** Update File: %s\\n@@\\n-a\\n+b\\n*** End Patch"}%s}' \
     "$2" "$BASE/$1" "$3" "$4" "$5" "$response"
 }
 lifecycle() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","prompt":"%s"}' "$2" "$BASE/$1" "$3" "${4:-continue}"; }
-# Record a Read of a present file so a following whole-file Write is the
-# write itself, not the one-time unread refusal (#958).
-claude_read() { # WHO SESSION CALL FILE
+claude_read() {
   [ -f "$BASE/$1/$4" ] || return 0
   local r; r=$(hook "$1" claude-code "$(claude_event "$1" "$2" PostToolUse Read "$3-read" "$4")")
   [ "${r%%$'\t'*}" = read_recorded ] || { echo "$r"; return 1; }
 }
-# A complete reported edit that really rewrites the file.
-claude_edit() { # WHO SESSION CALL FILE CONTENT
+claude_edit() {
   claude_read "$1" "$2" "$3" "$4" || return 1
   local r; r=$(hook "$1" claude-code "$(claude_event "$1" "$2" PreToolUse Write "$3" "$4")")
   [ "${r%%$'\t'*}" = admitted ] || { echo "$r"; return 1; }
   printf '%s' "$5" > "$BASE/$1/$4"
   hook "$1" claude-code "$(claude_event "$1" "$2" PostToolUse Write "$3" "$4")" >/dev/null
 }
-codex_edit() { # WHO SESSION CALL FILE CONTENT
+codex_edit() {
   local r; r=$(hook "$1" codex "$(codex_event "$1" "$2" PreToolUse "$3" "$4")")
   [ "${r%%$'\t'*}" = admitted ] || { echo "$r"; return 1; }
   printf '%s' "$5" > "$BASE/$1/$4"
   hook "$1" codex "$(codex_event "$1" "$2" PostToolUse "$3" "$4")" >/dev/null
 }
-until_seen() { # until_seen DESCRIPTION NEEDLE COMMAND...
+until_seen() {
   local what=$1 needle=$2 out; shift 2
   for _ in $(seq 300); do out=$("$@" 2>&1 || true); case "$out" in *"$needle"*) ok "$what"; return;; esac; sleep 0.2; done
   printf '%s\n' "$out" >&2; fail "$what (never saw: $needle)"
@@ -170,8 +152,6 @@ expect "the recap records it" 'Interface change in "src/upload.rs"' "$out"
 
 step "6. Two machines: each developer's agent learns of the other's work"
 ( cd "$BASE/alice" && g add -A && g commit -q -m "alice: retries" )
-# Publication is an owner grant: refused until the owner allows it in
-# config.json, which the owner turns off again afterwards (issue #335).
 owner_grants() { printf '{"remote_pass_ms":300,"owner_grants":%s}' "$2" > "$BASE/$1-state/config.json"; }
 out=$(cli alice remote enable app --name Alice --share-task on --request-id en-a 2>&1 || true)
 expect "turning publication on is refused without the owner's setting" 'owner_grant_off' "$out"
@@ -239,8 +219,6 @@ expect "bob's session is coordinated again as soon as it acts" admitted "${r%%$'
 
 step "9. The network goes away and comes back"
 mv "$BASE/hub.git" "$BASE/hub-away.git"
-# A new file: NOTES.md and GUIDE.md hold the Claude session's fresh lines,
-# which this Codex session has not read (ADR 0028).
 r=$(hook alice codex "$(codex_event alice codex-1 PreToolUse x5 OUTAGE.md)")
 expect "local coordination continues while the remote is unreachable" admitted "${r%%$'\t'*}"
 printf 'notes, during the outage\n' > "$BASE/alice/OUTAGE.md"

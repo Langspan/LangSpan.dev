@@ -93,7 +93,7 @@ def table(text, heading):
         if cells and set(cells[0]) <= set("- "):
             continue
         rows.append(cells)
-    return rows[1:]  # drop the header row
+    return rows[1:]
 
 
 def slug(heading):

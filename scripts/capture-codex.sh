@@ -30,7 +30,6 @@
 # DIR/events.txt. They contain local paths and model text: clean them before
 # committing them under fixtures/codex-<version>/.
 set -euo pipefail
-# The hook writes raw events as they arrive: owner-only from the start.
 umask 077
 
 DIR=${1:?usage: CODEX_HOME=DIR bash scripts/capture-codex.sh DIR}
@@ -38,23 +37,17 @@ LANGSPAN=${LANGSPAN:-target/release/langspan}
 [ -x "$LANGSPAN" ] || { echo "build first: cargo build --release --locked" >&2; exit 1; }
 LANGSPAN=$(cd "$(dirname "$LANGSPAN")" && pwd)/$(basename "$LANGSPAN")
 command -v codex >/dev/null || { echo "codex is not on PATH" >&2; exit 1; }
-# A run of this script trusts a throwaway project in Codex's configuration:
-# keep that out of the owner's own by naming a separate Codex home.
 [ -n "${CODEX_HOME:-}" ] || {
   echo "set CODEX_HOME to a Codex home kept for captures, signed in there with \`codex login\`" >&2
   exit 1
 }
 
-# Signed in, or nothing is written. Only the status is read; it is not printed.
 if ! status=$(codex login status 2>&1) || ! printf '%s\n' "$status" | grep -q '^Logged in'; then
   echo "codex is not signed in for CODEX_HOME. Run \`codex login\` yourself, then run this again." >&2
   exit 1
 fi
 "$LANGSPAN" status --json >/dev/null 2>&1 || { echo "start the coordinator first: $LANGSPAN daemon" >&2; exit 1; }
 
-# Write every event after sequence $1 to $2, one `SEQ JSON` line each, a page
-# at a time (a page holds at most 1,000 events and 48 KiB), and print the
-# last sequence read, or $1 when there is none.
 events_after() {
   local after=$1 page
   : > "$2"
@@ -80,7 +73,6 @@ CAPTURE="$DIR/capture"
 case "$CAPTURE" in
   *[\'\"\\\|\&]*) echo "choose a DIR without quotes, backslashes, | or &" >&2; exit 1 ;;
 esac
-# One run, one workspace and one set of sessions: a second run never reuses the first's.
 RUN=$(basename "$REPO" | tr -c 'A-Za-z0-9\n' '-')
 WORKSPACE="capture-$RUN"
 mkdir -p "$CAPTURE"

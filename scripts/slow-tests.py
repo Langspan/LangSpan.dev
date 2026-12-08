@@ -19,8 +19,6 @@ import xml.etree.ElementTree as ElementTree
 
 LIMIT_S = 10.0
 SHOWN = 10
-# nextest writes one report per run; this bounds what is read if a run
-# produces something else at that path.
 MAX_REPORT_BYTES = 64 * 1024 * 1024
 
 

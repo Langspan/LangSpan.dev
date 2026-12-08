@@ -64,11 +64,9 @@ if [ "${#profiles[@]}" -eq 0 ]; then
   exit 1
 fi
 "$LLVM_PROFDATA" merge -sparse "${profiles[@]}" -o "$out/langspan.profdata"
-# The binaries just built; nextest rebuilds nothing in the same environment.
 cargo nextest list --workspace --locked \
   --list-type binaries-only --message-format json >"$out/binaries.json"
 
-# export FILE KIND...: the lcov export over the binaries of those kinds.
 export_lcov() {
   local file=$1
   shift

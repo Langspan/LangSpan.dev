@@ -43,7 +43,6 @@ need() {
 		fail "$1 is not installed." "Install $1 and run the installer again."
 }
 
-# The release target for this machine, from uname.
 detect_target() {
 	os=$(uname -s)
 	arch=$(uname -m)
@@ -67,7 +66,6 @@ detect_target() {
 	esac
 }
 
-# Downloads URL $1 to file $2, HTTPS only, at most $3 bytes.
 download() {
 	curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 20 --max-time 600 \
 		--max-filesize "$3" -o "$2" "$1" ||
@@ -116,8 +114,6 @@ tmp=$(mktemp -d)
 
 download "$base/SHA256SUMS" "$tmp/SHA256SUMS" 65536
 
-# The one archive for this target, and its digest. Names are checked so a
-# listed name can't reach outside the temporary folder.
 listing=$(awk -v suffix="-$target.tar.gz" '
 	length($2) > length(suffix) && substr($2, length($2) - length(suffix) + 1) == suffix { print $1, $2 }
 ' "$tmp/SHA256SUMS")
@@ -150,7 +146,6 @@ if [ "$actual" != "$expected" ]; then
 fi
 
 
-# Runs a command, its output in $tmp/gh.out, and stops it after $1 seconds.
 bounded() {
 	limit=$1
 	shift
@@ -167,9 +162,6 @@ bounded() {
 	return "$status"
 }
 
-# With the GitHub CLI signed in, also check that this repository's release
-# workflow built the archive. gh uses its own sign-in, which the script
-# never reads; without gh, or signed out, the check is reported as skipped.
 signer=Langspan/LangSpan.dev/.github/workflows/release.yml
 if ! command -v gh >/dev/null 2>&1; then
 	provenance="not checked: the GitHub CLI (gh) is not installed"
@@ -211,9 +203,6 @@ printf 'Downloaded %s/%s\n' "$base" "$archive"
 printf 'SHA-256 matches SHA256SUMS: %s\n' "$actual"
 printf 'Provenance %s\n' "$provenance"
 printf 'Installed %s to %s/langspan\n\n' "$stem" "$bin_dir"
-# The langspan this shell would run is the first one on PATH. Folders are
-# compared after resolving symlinks, so a trailing slash or a linked folder
-# still counts as this folder.
 first=$(command -v langspan 2>/dev/null || true)
 here=$(CDPATH='' cd -- "$bin_dir" && pwd -P)
 there=

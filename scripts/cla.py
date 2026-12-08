@@ -54,7 +54,6 @@ INPUT_BYTES = 64 * 1024 * 1024
 PUSH_TRIES = 5
 GIT_TIMEOUT_S = 60
 DESCRIPTION_CHARS = 140
-# The pull request's author_association values of a maintainer.
 MAINTAINER = {"OWNER", "MEMBER"}
 COMMITTER = ["-c", "user.name=github-actions[bot]",
              "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
@@ -125,7 +124,6 @@ def load(work, remote, branch):
         git(work, "init", "-q")
     listed = git(work, "ls-remote", "--exit-code", remote, f"refs/heads/{branch}", check=False)
     if listed.returncode == 2:
-        # The first signature starts the branch, with no history of main's.
         git(work, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
         git(work, "update-ref", "-d", f"refs/heads/{branch}")
         git(work, "rm", "-rqf", "--ignore-unmatch", ".")

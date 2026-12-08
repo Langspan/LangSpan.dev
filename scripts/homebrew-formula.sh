@@ -27,7 +27,6 @@ esac
 
 url=https://github.com/Langspan/LangSpan.dev/releases/download/$tag
 
-# The checksum of one target's archive, or a failure naming what is missing.
 sha() {
   archive="langspan-$tag-$1.tar.gz"
   value=$(awk -v a="$archive" '$2 == a { print $1 }' "$sums")

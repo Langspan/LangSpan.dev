@@ -74,8 +74,6 @@ class Lexing(unittest.TestCase):
         self.assertEqual(self.source.functions(), {"hidden": 1, "strings": 8, "borrowed": 3})
 
     def test_pub_counts_declared_items_only(self):
-        # Counted, LIMIT, strings, borrowed, Last; not `pub use`, `pub(crate)`
-        # or an item of a test module.
         self.assertEqual(self.source.pub_items(), 5)
 
 
@@ -272,7 +270,6 @@ class Indexing(unittest.TestCase):
             self.assertEqual(ratchets.Source(f.read()).indexing(), (6, 3))
 
     def test_indexing_a_string_literal_counts(self):
-        # Each kind of string literal Rust can index, then literals that aren't indexed.
         src = (
             "fn f(i: usize) -> u8 {\n"
             '    let a = b"abc"[i];\n'
@@ -295,7 +292,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(source.indexing(), (1, 0))
 
     def test_indexing_across_a_comment_counts(self):
-        # Each operand kind, then block, nested, doc and line comments before `[`.
         src = (
             "fn f(v: &[u8], i: usize) -> u8 {\n"
             "    let a = v /* element */ [i];\n"
@@ -311,7 +307,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (5, 2))
 
     def test_a_comment_before_an_array_or_slice_pattern_is_not_indexing(self):
-        # A keyword or punctuation before the comment starts a literal, type or pattern.
         src = (
             "fn f(v: &mut /* c */ [u8]) -> /* c */ [u8; 2] {\n"
             "    let /* c */ [a, b] = [1, 2];\n"
@@ -325,7 +320,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_every_keyword_that_starts_an_array_type_or_pattern_after_a_comment(self):
-        # Each keyword rustfmt can leave before a comment and then `[`: none is an operand.
         src = (
             "impl<T> Tr for /* c */ [T] where /* c */ [T; 1]: Sized {}\n"
             "fn f(p: *const /* c */ [u8], q: *mut /* c */ [u8]) {\n"
@@ -340,7 +334,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_a_raw_identifier_spelled_as_a_keyword_is_an_operand(self):
-        # `r#match` is a variable, not the keyword, with or without a comment.
         src = (
             "fn f(i: usize) -> u8 {\n"
             "    let r#match = [1, 2];\n"
@@ -355,7 +348,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (2, 2))
 
     def test_a_lifetime_or_label_before_a_comment_is_not_an_operand(self):
-        # A lifetime starts a slice type and a label a break value; neither is indexed.
         src = (
             "pub fn f(v: &'static /* bytes */ [u8]) {}\n"
             "fn g<'a>(v: &'a /* c */ [u8], w: &'a1 /* c */ [u8]) {}\n"
@@ -366,8 +358,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_an_attribute_before_a_comment_is_not_an_operand(self):
-        # An attribute's `]` ends the attribute, so the `[` after the comment starts
-        # a pattern or an array, however deeply the attribute nests its brackets.
         src = (
             "fn f(v: [u8; 2]) {\n"
             "    match v { #[allow(unused_variables)] /* row */ [a, b] => {} }\n"
@@ -380,7 +370,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_an_attribute_with_a_comment_inside_its_opening_is_not_an_operand(self):
-        # A comment may sit between `#`, `!` and `[`; the attribute still ends at its `]`.
         src = (
             "fn f(v: [u8; 2]) {\n"
             "    #![allow(unused)]\n"
@@ -393,16 +382,13 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_a_long_comment_after_an_operand_is_read_in_linear_time(self):
-        # A timing bound: the backtracking form took minutes on this, the linear one milliseconds.
         src = "fn f(a: u8) -> u8 {\n    a /* " + "c " * 50000 + "*/\n}\n"
         started = time.monotonic()
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
         self.assertLess(time.monotonic() - started, 5)
-        # A comment then `[` still counts, and spacing alone still does not.
         self.assertEqual(ratchets.Source("fn f() { a /* c */ [0]; b [0]; }\n").indexing(), (1, 0))
 
     def test_a_bracket_that_closes_an_expression_before_a_comment_is_an_operand(self):
-        # Only an attribute's `]` is excluded: an array or an index still gets indexed.
         src = (
             "fn f(x: [[u8; 2]; 2], i: usize) -> u8 {\n"
             "    let a = [1, 2] /* c */ [i];\n"
@@ -706,7 +692,6 @@ class Namespaces(unittest.TestCase):
         failures = self.failures()
         self.assertIn("module a now depends on b, a new cycle edge", failures[0])
         self.assertIn("src/b.rs: module b now depends on a", failures[1])
-        # Rows recorded before the move name the old module, c.
         self.ws.write("scripts/ratchets/baseline/src/a.rs.tsv", "edge\tc\n")
         self.ws.write("scripts/ratchets/baseline/src/b/c.rs.tsv", "edge\ta\n")
         self.assertEqual(self.ws.check(), ([], []))
@@ -750,7 +735,6 @@ class Namespaces(unittest.TestCase):
         self.assertEqual(len(self.failures()), 1)
         self.assertIn("src/b.rs: module b now depends on b::x, a new adapter (a pipeline may not name b::x) edge",
                       self.failures()[0])
-        # The adapter may use its namespace's root, and another namespace may name it.
         self.ws.write("src/b.rs", "mod x;\nmod y;\n")
         self.ws.write("src/b/x.rs", "fn parse() { super::Thing; }\n")
         self.ws.write("src/a.rs", "use crate::b::x::parse;\n")

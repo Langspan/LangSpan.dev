@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Install step of the `langspan` npm package. It downloads the release
-// archive for this platform, checks its SHA-256 against the one this package
-// pins (the SHA256SUMS file beside this script, written when the package was
-// staged from the release), and puts the binary in vendor/langspan.
-//
-// The archive is the only download, and nothing is sent. The script runs no
-// `langspan` command and writes nothing outside this package's folder.
 'use strict';
 
 const crypto = require('node:crypto');
@@ -24,13 +17,8 @@ const TARGETS = {
 const MAX_ARCHIVE_BYTES = 268435456;
 const DOWNLOAD_MS = 600000;
 const EXTRACT_MS = 60000;
-// One archive line of SHA256SUMS. The name can hold no path separator.
 const ARCHIVE_LINE = /^([0-9a-f]{64}) [ *](langspan-v(\d+\.\d+\.\d+)-([a-z0-9_]+(?:-[a-z0-9_]+)*)\.tar\.gz)$/;
 
-/**
- * The archives a SHA256SUMS text pins: exactly one per release target, all
- * of one version. Other lines (SBOMs, install.sh) are not archives.
- */
 function pinned(sums) {
   const archives = {};
   const versions = new Set();
@@ -49,7 +37,6 @@ function pinned(sums) {
   return { version: [...versions][0], archives };
 }
 
-/** The bytes at `url`, at most `maxBytes` of them. */
 async function download(url, maxBytes) {
   const chunks = [];
   let size = 0;
@@ -72,11 +59,6 @@ async function download(url, maxBytes) {
   return Buffer.concat(chunks);
 }
 
-/**
- * Installs the binary for `platform` and `arch` into `root`/vendor/langspan
- * from the release under `base`, and returns what it did. The package's
- * pinned digest, not the transport, decides whether the archive is installed.
- */
 async function install({ root, base = `${REPO}/releases/download`, platform = process.platform, arch = process.arch, maxBytes = MAX_ARCHIVE_BYTES }) {
   const target = TARGETS[`${platform} ${arch}`];
   if (!target) {
@@ -124,7 +106,6 @@ async function install({ root, base = `${REPO}/releases/download`, platform = pr
       );
     }
     fs.chmodSync(binary, 0o755);
-    // A rename, so a failed install never leaves a partial binary.
     fs.renameSync(binary, path.join(vendor, 'langspan'));
   } finally {
     fs.rmSync(unpack, { recursive: true, force: true });

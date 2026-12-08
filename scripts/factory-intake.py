@@ -52,7 +52,6 @@ def main():
         parser.error("provide a nonempty plain-text idea")
     if args.query is not None and not args.query.strip():
         parser.error("supply a nonempty search query")
-    # Only explicitly supplied search terms leave the brief in a clickable query.
     print(f"# Internal draft · {args.route}\n")
     print("## Original input (private source material)\n")
     for line in idea.splitlines():

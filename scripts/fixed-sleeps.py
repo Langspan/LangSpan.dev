@@ -23,7 +23,6 @@ import sys
 
 LIMIT_MS = 200
 ALLOWLIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixed-sleeps.tsv")
-# Test sources are small; this bounds what is read from one file.
 MAX_FILE_BYTES = 4 * 1024 * 1024
 
 CALL = re.compile(r"\bsleep\(")

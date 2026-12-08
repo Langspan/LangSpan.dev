@@ -66,8 +66,6 @@ def observe(repo):
     for summary in gh(f"{base}/rulesets"):
         full = gh(f"{base}/rulesets/{summary['id']}")
         entry = {k: full.get(k) for k in RULESET_FIELDS}
-        # Keyed by rule type (a ruleset holds each type once), so a
-        # difference names the one parameter that changed.
         entry["rules"] = {r["type"]: r.get("parameters", {}) for r in entry["rules"] or []}
         rulesets[full["name"]] = entry
     setup = gh(f"{base}/code-scanning/default-setup")

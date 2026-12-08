@@ -102,13 +102,12 @@ RESTRICTED_APIS = {
 }
 ROLES = ("adapter", "feature", "module")
 ROLE_MARK = re.compile(r"^//\s*role:\s*(\S*)\s*$", re.M)
-MAX_DEPTH = 3  # src/<namespace>/<sub>/<file>.rs
+MAX_DEPTH = 3
 FIX = (
     "split it, or justify the growth in the pull request and run "
     "`python3 -I -B scripts/ratchets.py --record {path}`"
 )
 TIGHTEN = "run `python3 -I -B scripts/ratchets.py --tighten {path}`"
-# Counts each crate may not grow past the sum of its files' rows: {row: (what, fix)}.
 COUNTS = {
     "pub": ("pub items", "Make the new items pub(crate) or private"),
     "index": ("index expressions", "Use `.get(i)` and handle the missing element"),
@@ -120,7 +119,6 @@ class RatchetError(Exception):
     """A baseline or source the checker can't read; exit status 2."""
 
 
-# --- Lexing -----------------------------------------------------------------
 
 _TOKEN = re.compile(r"//|/\*|b?r#*\"|b?\"|b?'")
 _RAW = re.compile(r"b?r(#*)\"")
@@ -180,7 +178,7 @@ def strip(src, mark=False, keep_git=False, keep_hosts=False, keep_patch=False):
             j = _block_comment_end(src, i)
         elif tok.endswith("'"):
             c = _CHAR.match(src, i)
-            if not c:  # a lifetime
+            if not c:
                 out.append(src[i : m.end()])
                 i = m.end()
                 continue
@@ -293,7 +291,7 @@ def _not_operand(s, m):
     word, at = m.group(1), m.start()
     if word == "]":
         return _is_attribute_end(s, at)
-    if s[at - 1 : at] == "'":  # a lifetime or a label; strip blanks character literals
+    if s[at - 1 : at] == "'":
         return True
     return word in _NOT_OPERAND and not (at >= 2 and s.startswith("r#", at - 2))
 
@@ -307,7 +305,7 @@ class Source:
         self.lines = self.stripped.split("\n")
         if text.endswith("\n"):
             self.lines.pop()
-        self.test_modules = []  # `#[cfg(test)] mod name;`
+        self.test_modules = []
         self.test_module_dirs = []
         self.test_path_attrs = []
         self.excluded = set()
@@ -451,7 +449,6 @@ class Source:
         return self.indexing()[("index", "slice").index(metric)]
 
 
-# --- The workspace ----------------------------------------------------------
 
 
 def _crate_name(manifest):
@@ -467,7 +464,7 @@ class Workspace:
 
     def __init__(self, root):
         self.root = root
-        self.crate_of = {}  # path -> crate name
+        self.crate_of = {}
         self.sources = {}
         crates = os.path.join(root, "crates")
         dirs = [""] + sorted(
@@ -476,8 +473,8 @@ class Workspace:
             if os.path.isfile(os.path.join(crates, d, "Cargo.toml"))
         )
         self.root_crate = _crate_name(os.path.join(root, "Cargo.toml"))
-        self.paths = []  # every .rs file of the root crate's src/, tests included
-        self.roles = {}  # "namespace::file" -> adapter or feature
+        self.paths = []
+        self.roles = {}
         tests = set()
         test_dirs = set()
         for d in dirs:
@@ -513,12 +510,12 @@ class Workspace:
         self.roles.update(self.ns.roles if self.ns else {})
         self.modules = {_module_path(p)[0] for p in self.sources if self._in_src(p) and _module_path(p)}
         lib = self.sources.get("src/lib.rs")
-        self.aliases = {}  # name -> the module path it stands for, from lib.rs's `use` lines
+        self.aliases = {}
         for m in _ALIAS.finditer(lib.text if lib else ""):
             segs = m.group(1).split("::")
             if segs[0] in self.modules:
                 self.aliases[m.group(2) or segs[-1]] = segs
-        self.used = set()  # aliases a path resolved through
+        self.used = set()
         self._edges, self._layers = None, {}
 
     def _in_src(self, path):
@@ -553,8 +550,6 @@ class Workspace:
             segs = self.aliases[segs[0]] + list(segs[1:])
         return self._node(segs)
 
-    # Nodes of the root crate: namespaces (top-level files of src/ with their
-    # submodules) and the files with a role.
     def module_of(self, path):
         return self._node(_module_path(path)) if self._in_src(path) else None
 
@@ -647,7 +642,7 @@ class Workspace:
         """{node: {target: reason}} for edges that break namespaces.tsv or the layers."""
         edges = self.edges()
         component = _components(edges)
-        for module in sorted(self.modules):  # a bad marker fails even without an edge
+        for module in sorted(self.modules):
             self.layer(module)
         out = {}
         for a, targets in edges.items():
@@ -698,8 +693,6 @@ class Workspace:
             for role in sorted(r for r in self.ns.roles if not self.module_root(r)):
                 failures.append(f"{NAMESPACES}: role {role} has no src/{role.replace('::', '/')}.rs; "
                                 "delete its row")
-        # Users of an alias: every file of the root crate, unit tests and lib.rs
-        # included (where an alias is also a bare path head), and tests/.
         for path in self.paths:
             with open(os.path.join(self.root, path), encoding="utf-8") as fh:
                 raw = fh.read()
@@ -780,7 +773,7 @@ def _use_tree(text, i):
     if text.startswith("::", m.end()):
         subs, i = _use_tree(text, m.end() + 2)
         return [[m.group(1)] + s for s in subs], i
-    rename = _RENAME.match(text, m.end())  # `b as c` names b; c is a new local name
+    rename = _RENAME.match(text, m.end())
     return [[m.group(1)]], rename.end() if rename else m.end()
 
 
@@ -861,7 +854,6 @@ def _components(edges):
     return comp
 
 
-# --- Baselines --------------------------------------------------------------
 
 
 class Baseline:
@@ -1020,7 +1012,6 @@ def load_crate_rows(root, name=STRING_ERRORS):
     return out
 
 
-# Per-crate ceilings: (file, Source method, what, fix, whether a crate without a row allows none).
 CEILINGS = (
     (STRING_ERRORS, "string_errors", "`Result<_, String>` signatures", "Return a typed error instead of String", True),
     (STR_IDS, "str_ids", "signatures with a `&str` ID parameter", "Take &WorkspaceId or &SessionId instead", False),
@@ -1822,7 +1813,6 @@ def tighten_comments(root):
         f.write("\n".join(rows))
 
 
-# --- The check --------------------------------------------------------------
 
 
 def _totals(ws, baselines, metric):
@@ -1894,7 +1884,6 @@ def check(root):
         if not path:
             continue
         rows = set().union(*(baselines[p].edges for p in ws.sources if ws.module_of(p) == module and p in baselines))
-        # A row names a node, or a module that an alias in lib.rs now stands for.
         allowed = {r: ws.resolve(r.split("::"), use=False) for r in rows}
         for target, reason in sorted(debt.get(module, {}).items()):
             if target not in allowed.values():

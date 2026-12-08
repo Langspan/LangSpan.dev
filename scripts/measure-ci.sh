@@ -50,19 +50,10 @@ jq '[.[] | select(.status == "completed" and .run_attempt == 1
                   and (.event == "pull_request" or .event == "merge_group" or .event == "push"))]' \
   "$TMP/all.json" > "$TMP/runs.json"
 
-# The Content workflow's merge-queue runs: Content is a required check that
-# runs in its own workflow, matched to a Rust checks run by commit.
 gh api --paginate "repos/$REPO/actions/workflows/content.yml/runs?per_page=100&created=$created" \
   --jq '.workflow_runs[]' | jq -s '[.[] | select(.status == "completed" and .run_attempt == 1
                                          and .event == "merge_group")]' > "$TMP/content.json"
 
-# One row per job: the run's facts and the job's own times and steps. Two
-# layouts: earlier runs built and tested in one `Linux` and one `macOS` job;
-# sharded runs build in `Linux build` and `macOS build`, test in `Linux tests
-# K` and `macOS tests K` (the `Run this shard` step), and report the required
-# `Linux` and `macOS` checks from small result jobs. `built` marks a job that
-# ran the build's check step (so its log has cache and compile facts),
-# `shard` a shard that ran; `group` names the shards of a platform together.
 : > "$TMP/jobs.jsonl"
 for id in $(jq -r '.[].id' "$TMP/runs.json"); do
   gh api "repos/$REPO/actions/runs/$id/attempts/1/jobs?per_page=50" --jq '
@@ -77,7 +68,6 @@ for id in $(jq -r '.[].id' "$TMP/runs.json"); do
                   | (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)] | first)}' >> "$TMP/jobs.jsonl"
 done
 
-# The workspace's own crates; any other "Compiling" line is a dependency.
 cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name' > "$TMP/workspace"
 
 # Cargo colors its output. A gh that has --allow-escape-sequences rewrites
@@ -87,9 +77,7 @@ cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name' 
 RAW=()
 if gh api --help 2>&1 | grep -q -- '--allow-escape-sequences'; then RAW=(--allow-escape-sequences); fi
 
-# Cache and compile facts from a job's log, within the build cache restore
-# and the scripts/check.sh step only (installing tools compiles crates too).
-log_facts() { # JOB_ID -> JSON
+log_facts() {
   if ! gh api ${RAW[@]+"${RAW[@]}"} "repos/$REPO/actions/jobs/$1/logs" > "$TMP/log" 2> "$TMP/log.err"; then
     echo "measure-ci: could not read the log of job $1 ($(head -c 200 "$TMP/log.err" | tr '\n' ' ')); its cache and compile facts are left out" >&2
     echo '{"log": false}'; return
