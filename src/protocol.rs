@@ -755,7 +755,6 @@ fn event_needs(event: &Event) -> Needs {
         | E::CheckoutRunObserved { .. }
         | E::UncoordinatedChanged { .. }
         | E::UncoordinatedDelivered { .. } => Needs::Version(4),
-        // Release 0.1.0's.
         E::Booted { .. }
         | E::ClockAnchored { .. }
         | E::WriteRefused { .. }
@@ -1366,8 +1365,6 @@ mod tests {
                 "capabilities": Capabilities::OWN.names(),
             })
         );
-        // Every capability but the chain's links, which a page sent to this
-        // build's own clients does without.
         assert_eq!(
             Capabilities(Capabilities::ALL.0 ^ Capabilities::OWN.0).names(),
             ["chained_events"]

@@ -316,7 +316,6 @@ mod tests {
         assert_eq!(started(Some(0), (0, 0)), 0);
         assert_eq!(started(Some(0), (1, 40)), 0);
         assert_eq!(started(Some(40), (1, 40)), 40);
-        // Compacted through 29: the event after 29 is the oldest kept.
         assert_eq!(started(Some(29), (30, 40)), 29);
         assert_eq!(started(Some(4096), (1, 2 * RESUME_EVENTS)), 4096);
     }

@@ -68,8 +68,6 @@ fn without_the_test_setting_scans_start_two_seconds_apart() {
 
 #[test]
 fn a_scan_slower_than_the_tick_delays_the_next_and_never_overlaps() {
-    // A 250 ms scan at a 100 ms tick: the next starts as the
-    // previous finishes, since its tick has already passed.
     let starts = scan_starts(Some("100"), Duration::from_millis(250));
     assert_eq!(starts, (0..12).map(|i| i * 250).collect::<Vec<_>>());
 }

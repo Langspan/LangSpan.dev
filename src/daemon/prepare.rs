@@ -63,7 +63,6 @@ pub(super) fn prepare_move(
     switch: bool,
 ) -> Result<Command, (ErrorCode, String)> {
     let Some(registered) = state.workspaces().get(workspace_id) else {
-        // The core refuses an unknown ID in its own words.
         return Ok(Command::WorkspaceMoveVerified {
             workspace_id: workspace_id.into(),
             root: root.into(),
@@ -117,9 +116,6 @@ pub(super) fn prepare_move(
             )));
         }
     };
-    // The old root still resolves to NEW_ROOT, as when a link was left
-    // where the checkout used to be: the same checkout, moved.
-    // With or without --switch, there is nothing else to tell apart.
     let same = old_exists && crate::git::observer::same_root(old, &canonical);
     match (switch, old_exists) {
         _ if same => {}
@@ -151,8 +147,6 @@ pub(super) fn prepare_move(
                 ),
             ));
         }
-        // User-level hooks derive this ID from the old root, so every
-        // new session there would claim it again and be refused.
         (true, true) if workspace_id == crate::ids::user_workspace_id(old) => {
             return Err((
                 ErrorCode::RootDerivedId,
@@ -182,7 +176,6 @@ fn same_repository(old: &Path, new: &Path, deadline: Instant) -> Result<(), (Err
             format!("{detail}. Nothing changed"),
         )
     };
-    // As the observer runs Git: no fsmonitor program, no replace refs.
     let head = crate::git::output(
         old,
         &[
@@ -240,8 +233,6 @@ fn registered_binding(
             verified_overlaps: existing.verified_overlaps.clone(),
         });
     }
-    // Git runs only once the bound root is gone: a refused hook sends a
-    // registration with every tool call.
     if !matches!(
         fs::symlink_metadata(&existing.root),
         Err(error) if error.kind() == io::ErrorKind::NotFound
@@ -366,7 +357,6 @@ pub(super) fn prepare(
         | Command::ObserveTool {
             session_id, paths, ..
         } => *paths = prepare_paths(state, session_id, paths)?,
-        // For `AdmitExpected` the daemon reads the files itself: a sender's `base` is not trusted.
         Command::AdmitExpected {
             session_id,
             paths,
@@ -416,7 +406,6 @@ pub(super) fn prepare(
             prepare_files(state, session_id, base)?;
             prepare_regions(state, session_id, regions)?;
         }
-        // A wait record admits nothing: a path may also name a directory (issue #244).
         Command::RecordWait {
             session_id,
             paths,
@@ -582,8 +571,6 @@ fn resolve_paths(
         return Err("session workspace is missing".into());
     };
     let root = Path::new(&workspace.root);
-    // A root reached through a link is the checkout the link leads to,
-    // unless the scan found that to be another repository.
     let current_root = fs::canonicalize(root)?;
     if current_root != root
         && state
@@ -593,9 +580,6 @@ fn resolve_paths(
     {
         return Err("workspace root identity changed; use a new workspace registration".into());
     }
-    // Other registered roots, resolved like this one, so a root behind
-    // a link still bounds its own files. A root that no longer resolves
-    // keeps its stored form.
     let others: Vec<PathBuf> = state
         .workspaces()
         .iter()
@@ -605,10 +589,6 @@ fn resolve_paths(
             fs::canonicalize(stored).unwrap_or_else(|_| stored.to_path_buf())
         })
         .collect();
-    // Another workspace ID that now resolves to this very root, as when
-    // a registered clone's root was replaced by a link to another
-    // registered clone: both would admit the same physical files while
-    // the core keeps their leases apart, so neither admits any.
     if others.contains(&current_root) {
         return Err("workspace root now resolves to another registered workspace's root; move or remove one of them".into());
     }

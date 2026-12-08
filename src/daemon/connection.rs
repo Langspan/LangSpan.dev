@@ -158,7 +158,6 @@ async fn serve_socket(
         hold(frames, held, Some(first), context).await;
         return;
     }
-    // A `langspan mcp` process listening for pushed messages (ADR 0048).
     if let Ok(bytes) = &read
         && super::subscriptions::relay::is_listen(bytes)
     {
@@ -265,8 +264,6 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             Ok(mut request) => 'reply: {
                 asked = request.version;
                 named.clone_from(&request.capabilities);
-                // Clients redact before sending; a client that did not
-                // still cannot have a secret recorded.
                 crate::text::redact::redact_command(&mut request.command);
                 let id = request.request_id.clone();
                 if let Some(message) = owner_grant_refusal(directory, &request.command) {
@@ -519,7 +516,6 @@ pub(super) async fn hold(
             }
             context.activity.touch();
         }
-        // The fan-out dropped the queue: it sent why first, unless it stopped.
         if let Ok((last_seq, reason)) = resynced.await {
             let line = resync_line(last_seq, reason);
             let _ = timeout(io_timeout, writer.send(&Outgoing::Text(line))).await;
@@ -529,8 +525,6 @@ pub(super) async fn hold(
         () = read => true,
         () = write => false,
     };
-    // The answer to the last request, or to a frame that did not read, is
-    // still sent once the client stops writing.
     while read_ended && let Ok(frame) = answered.try_recv() {
         if !matches!(timeout(io_timeout, writer.send(&frame)).await, Ok(Ok(()))) {
             break;
@@ -656,7 +650,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
             None
         }
         (Ok(()), Ok(Ok(Err(refused)))) => {
-            // A refused first subscription hands the queue back.
             if opened {
                 stream.open = refused.open;
             }

@@ -176,7 +176,6 @@ mod unix {
                         .into(),
                 );
             }
-            // Fail closed: a WebSocket on another address never starts.
             if let Some(websocket) = &result.websocket {
                 websocket.check()?;
             }
@@ -242,8 +241,6 @@ mod unix {
                     "state_directory_removed",
                     format!("{} no longer exists", self.path.display()),
                 )),
-                // Unreadable is not proof that it is gone: the next check
-                // looks again.
                 Err(_) => None,
                 Ok(identity) if identity != self.identity => Some((
                     "state_directory_replaced",
@@ -581,8 +578,6 @@ mod unix {
             super::wake_worker::start(sender.clone(), directory.clone(), check_runs.clone())?;
         let (notice_sender, notice_receiver) = mpsc::sync_channel::<notify::Notice>(notify::QUEUE);
         {
-            // Read again for each notice, so `langspan notify on|off` needs
-            // no restart.
             let directory = directory.clone();
             std::thread::Builder::new()
                 .name("langspan-notices".into())
@@ -609,7 +604,6 @@ mod unix {
                 let _lock = lock;
                 let mut handoffs = notify::Handoffs::default();
                 super::wake_worker::record_interrupted(&mut store);
-                // Never waits: a notice that finds the queue full is dropped.
                 let raise = |notice: notify::Notice| {
                     let kind = notice.kind.name();
                     if notice_sender.try_send(notice).is_err() {
@@ -628,8 +622,6 @@ mod unix {
                 let mut last_maintenance_error: Option<String> = None;
                 let mut urgent = std::collections::VecDeque::<String>::new();
                 let mut last_scanned = std::collections::HashMap::<String, Instant>::new();
-                // The first compaction runs as the writer starts, then one a
-                // day.
                 let mut next_compaction = Instant::now();
                 let mut next_watch = Instant::now() + WATCH_EVERY;
                 let mut refusals = langspan_core::Refusals::default();
@@ -658,20 +650,17 @@ mod unix {
                                 interface_message(store.state(), graph_reader.as_ref(), &response),
                             ];
                             for message in messages.into_iter().flatten() {
-                                // Never waits: a full queue loses this one
-                                // trigger, and the session's next one counts.
                                 if let Err(error) = check_sender.try_send(message) {
                                     eprintln!("{}", serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}));
                                 }
                             }
-                            // A workspace where a session just acted is scanned ahead of the rest.
                             if let Some(id) = touched
                                 && !urgent.contains(&id)
                                 && urgent.len() < 64
                             {
                                 urgent.push_back(id);
                             }
-                            owner_hub.1.answer(store.state(), response, job.reply); // Retry recovers a committed but dropped reply.
+                            owner_hub.1.answer(store.state(), response, job.reply);
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -691,14 +680,9 @@ mod unix {
                     if let Ok(ScanResult {of, snapshot}) = scan_results.try_recv() {
                         scan_pending = false;
                         let workspace_id = of.workspace_id.clone();
-                        // The same registration: a scan of another root, or
-                        // of the workspace's earlier lifetime, is not
-                        // recorded for this one.
                         let recorded = if of.is_current(store.state()) {
                             snapshot.and_then(|(snapshot, baseline)| {
                                 store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
-                                // Hand the scan to the indexer. If it is busy the
-                                // next scan carries the same information.
                                 let _ = index_sender.try_send(IndexJob {
                                     of,
                                     scan: crate::graph::ScanView::of(&snapshot),
@@ -710,9 +694,6 @@ mod unix {
                                 ))
                             }).map_err(|e| e.to_string())
                         } else { Err("workspace changed before the observation could be recorded".into()) };
-                        // The outcome of every attempt is state, not only a log
-                        // line: a failed scan means what LangSpan shows for this
-                        // workspace is as of the last one that completed.
                         if store.state().workspaces().contains_key(&workspace_id) {
                             let command = Command::ObserveScan {
                                 workspace_id: workspace_id.clone(),
@@ -766,8 +747,6 @@ mod unix {
                         }
                         next_liveness = Instant::now() + Duration::from_secs(1);
                     }
-                    // Between requests, so nothing this thread writes is cut
-                    // short (issue #239).
                     if let Some(signal) = asked_to_stop.get() {
                         stop(&check_runs, "info", "signal", &format!("received {signal}"), 0);
                     }
@@ -776,9 +755,6 @@ mod unix {
                         if let Some((reason, detail)) = anchor.lost() {
                             stop(&check_runs, "warn", reason, &detail, 1);
                         }
-                        // A running automatic check is activity too: its
-                        // result is still to be recorded. So is a held
-                        // connection: its client is still there.
                         if let Some(limit) = idle_limit
                             && owner_slots.available_permits() == max_clients
                             && owner_held.available_permits() == MAX_HELD
@@ -788,7 +764,6 @@ mod unix {
                             stop(&check_runs, "info", "idle", &format!("no client for {} ms", limit.as_millis()), 0);
                         }
                     }
-                    // Facts already committed, whoever asked for them.
                     owner_hub.committed();
                     let tapped = store.take_tapped();
                     for notice in notify::notices_for(store.state(), &tapped) {
@@ -817,9 +792,6 @@ mod unix {
                         }
                         next_scan = Instant::now() + scan_every;
                     }
-                    // What the automatic-check worker marks a run with. Only
-                    // ever behind the state, so a stale mark refuses a
-                    // comparison and never allows one.
                     let counts = store.state().writes();
                     let mut published = write_counts.lock().unwrap_or_else(|e| e.into_inner());
                     if *published != *counts {
@@ -1044,8 +1016,6 @@ mod unix {
         let workspace_id = &state.sessions().get(&session_id)?.workspace_id;
         let check = state.auto_checks().get(workspace_id).filter(|_| wrote)?;
         let of = Registration::of(state, workspace_id)?;
-        // Read only for a check with a wider command: one bounded query of
-        // the index's own file.
         let index_scanned = check.on_interface_change.is_some()
             && index_coverage(graph, &of).is_some_and(|coverage| coverage.scanned);
         Some(auto_check::Message::Wrote {
@@ -1164,7 +1134,6 @@ mod unix {
                 .cloned()
                 .collect();
         }
-        // One probe for the whole page: on macOS a single process listing.
         let processes: Vec<_> = observations
             .iter()
             .map(|prior| prior.process.clone())
@@ -1173,8 +1142,6 @@ mod unix {
         for (prior, status) in observations.into_iter().zip(statuses) {
             *after = Some(prior.session_id.clone());
             let same = prior.generation == store.state().generation() && prior.status == status;
-            // Dead incarnations remain dead. Other unchanged samples are
-            // coalesced, while every transition is recorded at the next poll.
             if same
                 && (status == langspan_core::LivenessStatus::Exited
                     || now.saturating_sub(prior.observed_at_ms) < LIVENESS_COALESCE_MS)
@@ -1247,7 +1214,6 @@ mod unix {
         let reads_blind = reads_blind_in_scope(&request.command);
         let acting = langspan_core::acting_session(&request.command).map(str::to_owned);
         let mut response = answer(store, graph, state_dir, request, inputs);
-        // Refused or retried, the request still shows the session's hook ran.
         if let Some(session_id) = acting {
             super::seen::record(store, session_id, &response.outcome, now_ms());
         }
@@ -1326,7 +1292,6 @@ mod unix {
         if let Err(e) = validate_request_id(&request_id) {
             return relayed(request_id, store.state().generation(), e.code, e.message);
         }
-        // Every client, not only the CLI: the command is stored as it is.
         if let Command::AutoCheckEnable {
             argv,
             on_interface_change,
@@ -1399,9 +1364,6 @@ mod unix {
                     | Command::GraphReferences { .. }
                     | Command::GraphImpact { .. } => graph_query(graph, store.state(), &command)
                         .map_err(|message| (ErrorCode::IndexUnavailable, message)),
-                    // A transfer goes to the indexer before it gets here; one
-                    // that does arrive goes on to the store, which refuses it.
-                    // No other command routes here.
                     _ => break 'index,
                 };
                 return match answer {
@@ -1493,7 +1455,6 @@ mod unix {
                 if let Outcome::Dashboard { dashboard } = &mut execution.outcome {
                     complete_dashboard(dashboard, store.state(), graph);
                 }
-                // Only the daemon looks at the filesystem.
                 if let Outcome::Workspaces { workspaces, .. } = &mut execution.outcome {
                     for workspace in workspaces {
                         workspace.root_exists = Path::new(&workspace.root).is_dir();

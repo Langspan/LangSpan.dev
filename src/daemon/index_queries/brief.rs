@@ -74,7 +74,6 @@ pub(in crate::daemon) fn prepare_brief(
         deliver: *deliver,
         mid_turn: *mid_turn,
         recent: *recent,
-        // A start uses the daemon's configured window (roadmap C3).
         recent_window_ms: if *recent {
             RECENT_WINDOW_MS.get().copied()
         } else {

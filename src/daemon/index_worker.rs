@@ -282,8 +282,6 @@ pub(super) fn index_worker(
     let report_gate = report_gate.as_deref().map(Path::new);
     let mut last_failure: Option<String> = None;
     let mut next_retain = Instant::now();
-    // Each workspace's last complete scan: an import loads only files
-    // it lists, so the next pass cannot report a loaded file removed.
     let mut scans =
         std::collections::HashMap::<String, (Registration, crate::graph::ScanView)>::new();
     loop {
@@ -309,8 +307,6 @@ pub(super) fn index_worker(
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        // The first job after the daemon starts, then one a day: forget the
-        // workspaces that were removed and give their disk space back.
         if Instant::now() >= next_retain {
             next_retain = Instant::now() + Duration::from_secs(24 * 60 * 60);
             if let Err(error) = index.retain(&job.live) {
@@ -336,13 +332,6 @@ pub(super) fn index_worker(
                     return;
                 }
                 for notice in notices {
-                    // One request per transition of the file in one index
-                    // pass of one registration: redelivery is a replay,
-                    // and the same transition in a later pass (a file
-                    // moved back and forth) or a later registration is a
-                    // new request. A
-                    // pass of a checkout the workspace has since left, by
-                    // a move or a removal, is refused.
                     ask_as(
                         &sender,
                         Some(of.clone()),
@@ -367,10 +356,6 @@ pub(super) fn index_worker(
                         },
                     );
                 }
-                // Roadmap E1: anchored notes are compared with the index
-                // after every pass. A new ID each time, since a recheck
-                // that changed something keeps a receipt; one that
-                // changed nothing writes nothing.
                 ask_as(
                     &sender,
                     Some(of.clone()),
@@ -462,7 +447,6 @@ mod tests {
 
     #[test]
     fn a_busy_indexer_refuses_the_transfer() {
-        // No receiver is waiting on a rendezvous channel: `Full`.
         let (transfers, _indexer) = mpsc::sync_channel(0);
         let (code, message) = refusal(answer(
             &transfers,

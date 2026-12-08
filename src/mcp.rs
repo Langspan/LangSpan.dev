@@ -71,8 +71,6 @@ impl McpAdapter {
             Ok(Response {
                 outcome: Outcome::Status { state, summary },
                 ..
-            // Activity is stamped with the daemon's clock, which this
-            // process, on the same machine, reads too.
             }) => tool_list::hooks_reporting_in_view(
                 &state,
                 summary.as_ref(),
@@ -241,7 +239,6 @@ impl McpAdapter {
             if bytes <= REPLY_BYTES || asked <= crate::store::MIN_PAGE_BYTES {
                 return Ok(within_one_frame(result, "mcp-status"));
             }
-            // In proportion, with a tenth to spare, and always smaller.
             let smaller = asked.saturating_mul(REPLY_BYTES) / bytes * 9 / 10;
             page_bytes = Some(smaller.clamp(crate::store::MIN_PAGE_BYTES, asked - 1));
         }
@@ -842,8 +839,6 @@ impl McpAdapter {
         if written.is_empty() {
             return self.forward(request_id, complete).await;
         }
-        // The versions are recorded only for a completion the daemon made,
-        // under a request ID of their own so a retry replays both.
         let response = match self.ask(request_id.clone(), complete).await {
             Ok(response) => response,
             Err(failed) => return Ok(CallToolResult::structured_error(failed)),
@@ -871,7 +866,6 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<StatusArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        // Read operations do not store receipts, so a stable read ID is enough.
         if args.all || args.after.is_some() {
             self.status_records(args.after).await
         } else {
@@ -1244,9 +1238,6 @@ impl McpAdapter {
             Ok(response) => response,
             Err(failed) => return Ok(CallToolResult::structured_error(failed)),
         };
-        // The bounded text in place of the full answer, which the CLI's
-        // `--json` gives. It is made from the daemon's answer itself, which
-        // as a tool result can be larger than a frame.
         match &response.outcome {
             Outcome::Today { today } => {
                 let shown = today::shown(&today.window);
@@ -1285,8 +1276,6 @@ impl McpAdapter {
             Ok(response) => response,
             Err(failed) => return Ok(CallToolResult::structured_error(failed)),
         };
-        // The bounded text in place of the full answer, which the CLI's
-        // `--json` gives.
         match &response.outcome {
             Outcome::Report { report } => Ok(CallToolResult::success(vec![ContentBlock::text(
                 report::mcp_text(report),
@@ -1465,7 +1454,6 @@ impl McpAdapter {
     }
 }
 
-// Every tool is routed whether it is listed or not.
 #[tool_handler]
 impl ServerHandler for McpAdapter {
     fn get_info(&self) -> rmcp::model::ServerConfig {
@@ -1505,8 +1493,6 @@ impl ServerHandler for McpAdapter {
             tools,
             meta: None,
             next_cursor: None,
-            // The list can change, so it is never cached; and it depends on
-            // this server's workspace, so it is not shared.
             ttl_ms: supports_cache_hints.then_some(0),
             cache_scope: supports_cache_hints.then_some(rmcp::model::CacheScope::Private),
         })
@@ -1623,7 +1609,6 @@ pub async fn serve(
     let (input, output) = stdio();
     let transport =
         AsyncRwTransport::new_server(input, output).with_max_line_length(MAX_FRAME_BYTES);
-    // Workspace roots are canonical; so is the directory compared with them.
     let cwd = std::env::current_dir().and_then(std::fs::canonicalize).ok();
     let adapter = McpAdapter {
         state_dir,
@@ -1737,8 +1722,6 @@ mod tests {
     fn a_view_that_left_workspaces_out_lists_every_tool() {
         use super::tool_list::hooks_reporting_in_view as reporting;
         use std::path::Path;
-        // The state without session `codex.b`: its JSON form, less that
-        // session's entries.
         let mut json = serde_json::to_value(hooked_state()).unwrap();
         for field in ["sessions", "activity"] {
             json[field].as_object_mut().unwrap().remove("codex.b");
@@ -1763,12 +1746,10 @@ mod tests {
         ));
 
         let (mut view, mut summary) = (whole.clone(), whole_summary.clone());
-        // As if only leaving the nested workspace out made it fit.
         langspan_core::shrink_status(&mut view, &mut summary, |view, _| {
             !view.workspaces().contains_key("inner")
         });
         assert!(view.sessions().contains_key("claude-code.a"));
-        // The view alone would find the outer workspace's hooks reporting.
         assert!(super::hooks_reporting(
             &view,
             "claude-code",
@@ -1785,7 +1766,6 @@ mod tests {
         use std::path::Path;
         let state = hooked_state();
         let quiet = super::HOOK_QUIET_MS;
-        // Claude Code in the outer workspace, from its root or below it.
         assert!(reporting(
             &state,
             "claude-code",
@@ -1800,7 +1780,6 @@ mod tests {
             2_000,
             quiet
         ));
-        // The nested workspace is the deepest: only Codex reported there.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1816,7 +1795,6 @@ mod tests {
             quiet
         ));
         assert!(!reporting(&state, "codex", Path::new("/r"), 2_000, quiet));
-        // A prefix that is not a path ancestor is not the workspace.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1824,7 +1802,6 @@ mod tests {
             2_000,
             quiet
         ));
-        // Activity from an earlier generation does not count.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1832,7 +1809,6 @@ mod tests {
             2_000,
             quiet
         ));
-        // Quiet for the whole period: no longer reporting.
         assert!(reporting(
             &state,
             "claude-code",
@@ -1847,7 +1823,6 @@ mod tests {
             1_000 + quiet,
             quiet
         ));
-        // An unregistered directory, or no state at all.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1907,7 +1882,6 @@ mod tests {
             },
             0,
         );
-        // Only hook runs, never a prompt or an edit.
         let at = 5 * quiet;
         run(
             &mut state,
@@ -1925,7 +1899,6 @@ mod tests {
             at + 1,
             quiet
         ));
-        // A prompt long ago, then only hook runs: still reporting.
         let mut activity = state.activity()["claude-code.reader"].clone();
         activity.last_ms = 1;
         langspan_core::StatusRecord::Activity {
@@ -1941,7 +1914,6 @@ mod tests {
             at + quiet - 1,
             quiet
         ));
-        // Once the hook runs stop for the whole period, it is not.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1974,7 +1946,6 @@ mod tests {
         ] {
             assert!(ToolList::parse(tools, host).is_err(), "{tools:?} {host:?}");
         }
-        // Every hidden tool is one the server serves.
         for name in super::HIDDEN_WHEN_HOOKED {
             assert!(super::TOOL_NAMES.contains(name), "{name}");
         }
@@ -2034,7 +2005,6 @@ mod tests {
         assert_eq!(error["outcome"], "landed");
         assert_eq!(error["exit_code"], 0);
         assert!(error["message"].as_str().unwrap().contains("--json"));
-        // One that fits is sent as it is.
         let small = CallToolResult::structured(json!({"result": "landed", "exit_code": 0}));
         assert_eq!(super::within_one_frame(small.clone(), "land-1"), small);
     }

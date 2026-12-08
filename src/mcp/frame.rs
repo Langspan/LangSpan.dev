@@ -43,9 +43,6 @@ pub(super) fn tool_result(response: Response) -> Result<CallToolResult, ErrorDat
             None,
         )
     })?;
-    // A conflict is an ordinary coordination result. Domain failures are
-    // tool errors; retain the entire shared response, including replay and
-    // current lease-validity information, in either case.
     Ok(if is_error {
         CallToolResult::structured_error(value)
     } else {
@@ -169,9 +166,6 @@ pub(super) fn fitting_prefix<T>(
     items: &[T],
     render: impl Fn(&[T]) -> Result<CallToolResult, ErrorData>,
 ) -> Result<Option<CallToolResult>, ErrorData> {
-    // The first `low` items fit (vacuously when `low` is 0); the first
-    // `high` do not, and at the start `high` is the whole page, which did
-    // not fit.
     let (mut low, mut high) = (0, items.len());
     while high - low > 1 {
         let middle = low + (high - low) / 2;
@@ -358,8 +352,6 @@ fn doctor_result(
             return whole;
         }
     }
-    // Stable priority order: actionable non-workspace problems first, then
-    // workspace problems, then ok findings.
     let mut ordered: Vec<&(bool, String)> = Vec::with_capacity(total);
     ordered.extend(
         findings
@@ -477,8 +469,6 @@ mod tests {
 
     #[test]
     fn oversized_single_doctor_finding_returns_bounded_summary_and_forward_cursor() {
-        // An oversized detail with multi-byte UTF-8 near the truncation boundary,
-        // sandwiched between a normal problem and a trailing ok finding.
         let huge = format!("{}é{}", "x".repeat(511), "\"\\".repeat(20_000));
         let findings = vec![
             (true, "Coordinator reachable.".into()),
@@ -487,8 +477,6 @@ mod tests {
             (true, "trailing ok finding".into()),
         ];
 
-        // Page 1 (offset 0) fits finding 0 ("first actionable problem") and stops
-        // before the oversized finding at index 1.
         let p1 = doctor_result(&findings, 0, "read", sample_findings_json);
         assert!(fits_one_frame(&p1));
         assert_eq!(p1.is_error, Some(false));
@@ -502,8 +490,6 @@ mod tests {
         );
         assert_eq!(s1["next_offset"], json!(1));
 
-        // Page 2 (offset 1) hits the single oversized finding: must not fail
-        // with reply_too_large; returns bounded summary + forward cursor 2.
         let p2 = doctor_result(&findings, 1, "read", sample_findings_json);
         assert!(fits_one_frame(&p2));
         assert_eq!(p2.is_error, Some(false));
@@ -530,7 +516,6 @@ mod tests {
         assert!(note.contains("offset 2"), "{note}");
         assert!(note.contains("langspan doctor --json"), "{note}");
 
-        // Page 3 (offset 2) reaches the remaining findings cleanly.
         let p3 = doctor_result(&findings, 2, "read", sample_findings_json);
         assert!(fits_one_frame(&p3));
         assert_eq!(p3.is_error, Some(false));

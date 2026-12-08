@@ -83,8 +83,6 @@ impl McpAdapter {
             peer.send_notification(ServerNotification::CustomNotification(event))
                 .await
                 .map_err(|error| format!("notify the host: {error}"))?;
-            // Recorded as delivered, so the next briefing does not repeat
-            // it; a failure here repeats it rather than losing it.
             let ack = Command::AckMessage {
                 session_id: pushed.session_id,
                 message_id: pushed.message_id.clone(),
@@ -287,7 +285,6 @@ mod tests {
         );
         assert_eq!(read_frame(&mut reader).await.unwrap(), None);
 
-        // Over the 64 KiB frame bound (even if valid JSON padded with spaces).
         let (client, mut server) = duplex(MAX_FRAME_BYTES * 2);
         let mut reader = BufReader::new(client);
         let mut oversized = vec![b' '; MAX_FRAME_BYTES];
@@ -296,7 +293,6 @@ mod tests {
         let error = read_frame(&mut reader).await.unwrap_err();
         assert!(error.to_string().contains("64 KiB"), "{error}");
 
-        // Unterminated line (EOF without trailing newline).
         let (client, mut server) = duplex(1024);
         let mut reader = BufReader::new(client);
         server.write_all(b"{\"type\":\"listening\"}").await.unwrap();
@@ -304,7 +300,6 @@ mod tests {
         let error = read_frame(&mut reader).await.unwrap_err();
         assert!(error.to_string().contains("newline"), "{error}");
 
-        // Malformed JSON.
         let (client, mut server) = duplex(1024);
         let mut reader = BufReader::new(client);
         server.write_all(b"{not-json\n").await.unwrap();

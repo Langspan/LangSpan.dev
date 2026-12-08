@@ -1,4 +1,3 @@
-// Unix only: the test writes to the Unix socket by hand.
 #![cfg(unix)]
 
 use super::*;
@@ -69,7 +68,6 @@ fn the_daemon_names_what_it_granted_only_when_fewer_than_asked() {
     assert_eq!(reply["capabilities"], serde_json::json!(all), "{reply}");
     assert_eq!(reply["outcome"]["type"], "version", "{reply}");
 
-    // A field of a capability this daemon lacks fails the request.
     let unread = serde_json::json!({"op": "version", "from_a_later_build": true});
     let fewer = &all[1..];
     let reply = ask(with(unread, fewer));
@@ -80,8 +78,6 @@ fn the_daemon_names_what_it_granted_only_when_fewer_than_asked() {
         "capabilities": later}));
     assert_eq!(reply["outcome"]["code"], "invalid_request", "{reply}");
     assert_eq!(reply["capabilities"], serde_json::json!(all), "{reply}");
-    // Without the request ID, as the client's fallback tests
-    // answer (review comment 4715859499).
     assert_eq!(reply["request_id"], "", "{reply}");
     drop(daemon);
     fs::remove_dir_all(&directory).unwrap();

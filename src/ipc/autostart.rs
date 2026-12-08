@@ -33,8 +33,6 @@ const LOG_LIMIT: u64 = 8 << 20;
 /// environment. Everything else, such as a host's API keys, is dropped.
 const KEPT_ENV: [&str; 20] = [
     "HOME",
-    // Where the hosts keep their configuration: the coordinator's host
-    // checks read the same directories as the session that started it.
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GEMINI_CLI_HOME",
@@ -86,10 +84,6 @@ pub fn child_environment(
             })
         })
         .map(|(name, value)| {
-            // The coordinator runs in `/`: a relative host directory
-            // resolves here, against the caller's working directory, as
-            // `UserHome` resolves it for setup and the hooks. A value that
-            // cannot be resolved is kept as written.
             let relative = !value.is_empty() && !Path::new(&value).is_absolute();
             if relative
                 && crate::hosts::HOST_DIRS.iter().any(|dir| name == *dir)
@@ -319,7 +313,6 @@ fn start(
     home: Option<&Path>,
     deadline: Instant,
 ) -> Result<Outcome, crate::Error> {
-    // A coordinator started here would exit at once.
     local::check_socket_fits(state_dir)?;
     local::private_directory(state_dir)?;
     let directory = fs::canonicalize(state_dir)?;
@@ -328,7 +321,6 @@ fn start(
         match lock.try_lock() {
             Ok(()) => break,
             Err(fs::TryLockError::WouldBlock) => {
-                // Another caller is starting one: wait for it, within bound.
                 if Instant::now() >= deadline {
                     return Ok(Outcome::Skipped("another_caller_starting"));
                 }
@@ -337,16 +329,12 @@ fn start(
             Err(fs::TryLockError::Error(error)) => return Err(error.into()),
         }
     }
-    // Checked again under the lock: the caller that held it may have
-    // started one meanwhile.
     if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
         return Ok(Outcome::Running);
     }
     let now = crate::time::clock::now_ms();
     let mut recorded = String::new();
     (&lock).take(64).read_to_string(&mut recorded)?;
-    // A record from before a reboot is larger than the clock now and is
-    // ignored, as is one that is not a number.
     if let Ok(last) = recorded.trim().parse::<u64>()
         && last <= now
         && now - last < RETRY_AFTER_MS
@@ -496,8 +484,6 @@ mod tests {
 
     #[test]
     fn a_relative_host_directory_resolves_against_the_callers_directory() {
-        // The coordinator runs in `/`, so `./config/codex` kept as written
-        // would point it at `/config/codex`.
         let mut vars = caller();
         vars.retain(|(name, _)| name != "CODEX_HOME" && name != "GEMINI_CLI_HOME");
         vars.push(("CODEX_HOME".into(), "./config/codex".into()));
@@ -510,7 +496,6 @@ mod tests {
             value(&env, "CLAUDE_CONFIG_DIR"),
             Some(resolved("/cfg/claude").as_str())
         );
-        // An empty override means none, as `UserHome` reads it.
         assert_eq!(value(&env, "GEMINI_CLI_HOME"), Some(""));
     }
 

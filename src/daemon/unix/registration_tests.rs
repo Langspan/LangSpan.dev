@@ -39,7 +39,6 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
     run(&mut store, register("/work"), register("/work"));
     let first = Registration::of(store.state(), "work").unwrap();
     assert!(refused(&store, &first).is_none());
-    // Switched to another checkout.
     run(
         &mut store,
         Command::WorkspaceMove {
@@ -59,8 +58,6 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
     ));
     let switched = Registration::of(store.state(), "work").unwrap();
     assert!(refused(&store, &switched).is_none());
-    // Switched back to the first checkout: a report from before
-    // both switches is of an earlier registration all the same.
     run(
         &mut store,
         Command::WorkspaceMove {
@@ -97,14 +94,12 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
     );
     let moved = Registration::of(store.state(), "work").unwrap();
     assert!(refused(&store, &moved).is_none());
-    // Removed: no registration is current.
     let remove = Command::WorkspaceRemove {
         workspace_id: "work".into(),
         apply: true,
     };
     run(&mut store, remove.clone(), remove);
     assert!(refused(&store, &moved).is_some());
-    // Registered again at the same root: a new lifetime.
     run(&mut store, register("/other"), register("/other"));
     let again = Registration::of(store.state(), "work").unwrap();
     assert_eq!(again.root, moved.root);
@@ -184,7 +179,6 @@ fn a_worktree_joins_its_repository_as_it_registers() {
     let git_of = |store: &Store, id: &str| store.state().workspace_git().get(id).cloned();
     let main_git = git_of(&store, "main").expect("main's repository is recorded");
     let tree_git = git_of(&store, "tree").expect("tree's repository is recorded");
-    // The ID the scan records, from the shared common directory.
     let common = fs::canonicalize(main.join(".git")).unwrap();
     let repository = crate::git::observer::repository_id(common.to_str().unwrap());
     assert_eq!(
@@ -198,7 +192,6 @@ fn a_worktree_joins_its_repository_as_it_registers() {
             Some("refs/heads/feature".to_owned())
         )
     );
-    // A directory outside Git registers with no repository.
     assert!(git_of(&store, "plain").is_none());
     call(
         &mut store,

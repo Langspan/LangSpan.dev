@@ -82,12 +82,9 @@ pub(super) fn host_worker(
             _ => None,
         };
         let failure = match known {
-            // The owner is busy or stopping: the next check counts.
             None => Some("the state owner did not answer".to_owned()),
             Some((roots, held)) => {
                 let reports = crate::install::user_install::detect::report(&home, &directory);
-                // A host that could not be inspected keeps the notice
-                // it has, and the reason is logged.
                 let observation = crate::install::user_install::detect::observe(
                     &reports, &roots, &directory, &held,
                 );
@@ -211,8 +208,6 @@ fn remote_pass(
         retire_refused,
         ..
     } = linked;
-    // Ordering and replay are decided by the core from each sender's
-    // sequence, so every attempt is its own request.
     let generation = generation.to_string();
     let id = |kind: &str, subject: &str| {
         super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
@@ -233,8 +228,6 @@ fn remote_pass(
             rejected.push(format!("{code}: {message}"));
         }
     }
-    // A ref that was there and is gone is a withdrawal, but only when
-    // every participant on the remote was listed.
     if received.complete {
         for participant in seen
             .iter()
@@ -255,10 +248,6 @@ fn remote_pass(
             .filter(|participant| participant != &link.participant)
             .collect();
     }
-    // A move to the other namespace leaves the old ref behind; it is
-    // removed once the new one is on the remote, checked every pass.
-    // A refusal here never stops publication: it is reported, and a
-    // refusal for good is asked again only after the longest wait.
     let retire = match retire_refused.held("retire") {
         Some(detail) => Some(detail),
         None => match crate::git::remote::retire_other(root, link, deadline) {
@@ -274,7 +263,6 @@ fn remote_pass(
             }
         },
     };
-    // Reported through the same once-per-change path as any failure.
     let rejections = |rejected: &[String]| match rejected.first() {
         _ if retire.is_some() => Err(retire.clone().unwrap_or_default()),
         None => Ok(()),
@@ -297,15 +285,11 @@ fn remote_pass(
     else {
         return Err(String::from("the daemon did not return this workspace's outbox").into());
     };
-    // Messages count as content: one left out of a push (the first one,
-    // or one too large) goes out at the next heartbeat.
     let heartbeat = (!publication.work.is_empty() || !publication.messages.is_empty())
         && last_publish.is_none_or(|at| at.elapsed() >= REMOTE_HEARTBEAT);
     if !changed && !heartbeat {
         return rejections(&rejected).map_err(RemoteFailure::from);
     }
-    // A refusal is the destination's answer about this content: a move
-    // to another remote or namespace is asked afresh.
     let refusal_key = format!(
         "{}\n{}\n{signature}",
         link.remote,
@@ -316,8 +300,6 @@ fn remote_pass(
     }
     let payload = match crate::git::remote::publish(root, directory, link, &publication, deadline) {
         Ok(payload) => payload,
-        // The host answered: the pass's own backoff is not touched, so
-        // receipt goes on; only this push waits.
         Err(refusal) if refusal.permanent => {
             *refused = Refused::hold(&refusal_key, "publish", &refusal.detail);
             return Err(refusal.detail.into());
@@ -329,9 +311,6 @@ fn remote_pass(
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
     *last_publish = Some(Instant::now());
-    // Recorded after the push: the log holds what left, not what was
-    // tried. If recording fails, the same sequence is pushed again next
-    // pass, which replaces the ref with the same content.
     match ask(
         sender,
         id("remote-published", &publication.sequence.to_string()),
@@ -341,7 +320,6 @@ fn remote_pass(
             signature,
             payload,
             published_at_ms,
-            // Where this push went: the owner may have moved meanwhile.
             as_branch: Some(link.publish_as_branch),
         },
     ) {
@@ -402,8 +380,6 @@ fn remote_withdraw(
                 let published_at_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-                // Recorded like any publication, so `remote sent` shows
-                // it and enabling again never reuses the number.
                 if let Some(Outcome::Error { code, message }) = ask(
                     sender,
                     super::coordinator_wire_id(
@@ -443,8 +419,6 @@ fn remote_withdraw(
     if !crate::git::remote::permanent(&said) {
         return Err(network("withdraw")(message));
     }
-    // The host will refuse again: ask it again only after the longest
-    // wait, in case the owner deleted the ref by hand meanwhile.
     if told {
         *refused = Refused::hold(WHAT, "withdraw", &message);
     }
@@ -493,8 +467,6 @@ pub(super) fn remote_worker(
                     &mut entry.refused,
                 )
             };
-            // Local coordination never waits for this: only this
-            // workspace's next remote pass is delayed.
             let failure = match result {
                 Ok(()) => {
                     entry.backoff.succeeded();
@@ -523,7 +495,6 @@ pub(super) fn remote_worker(
                     Some((detail, wait))
                 }
             };
-            // Logged once per change of failure or of the wait it causes.
             match (&failure, &entry.failure) {
                 (None, Some(_)) => {
                     log_json(

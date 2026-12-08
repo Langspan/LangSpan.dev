@@ -261,7 +261,6 @@ pub(in crate::daemon) async fn listen(
     loop {
         let push = tokio::select! {
             push = pushes.recv() => push,
-            // Unexpected input or EOF ends the listener.
             _ = read_line(&mut reader) => None,
         };
         let Some(push) = push else { return };

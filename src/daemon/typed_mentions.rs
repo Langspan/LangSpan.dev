@@ -29,7 +29,6 @@ pub(super) fn typed_mentions(
         .workspace_git()
         .get(&workspace_id)
         .map(|git| git.repository_id.as_str());
-    // The asking session and every typed session of its repository.
     let in_scope = |id: &str, intent_workspace: &str| {
         id == session_id
             || intent_workspace == workspace_id
@@ -44,8 +43,6 @@ pub(super) fn typed_mentions(
     let mut workspaces = BTreeSet::from([workspace_id.clone()]);
     let mut among = BTreeSet::new();
     let mut typed = false;
-    // The files of every session in scope, not only those with typed parts:
-    // a session that declared nothing still has files that mention a name.
     for session in state.sessions().values() {
         let id = session.session_id.as_str();
         if session.generation != state.generation() || !in_scope(id, &session.workspace_id) {

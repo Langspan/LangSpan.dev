@@ -79,7 +79,6 @@ mod ipc {
         deadline: Instant,
     ) -> Result<Response, ClientError> {
         remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
-        // Owner and agent text is redacted here, before it leaves the client.
         let mut request = request.clone();
         crate::text::redact::redact_command(&mut request.command);
         let (mut response, granted) = exchange(state_dir, &request, deadline)?;
@@ -147,10 +146,6 @@ mod ipc {
             );
             lost(&error, message)
         })?;
-        // A coordinator that stops during the call resets or closes the
-        // connection. That is the same unavailability as a refused connect,
-        // except the request may already be recorded, so the retry must reuse
-        // its request ID.
         let frame = with_deadline(stream, deadline)
             .and_then(|mut stream| {
                 stream.write_all(&bytes)?;
@@ -420,8 +415,6 @@ mod ipc {
             let mut stream = DeadlineStream::new(client, started + budget).unwrap();
             let error = stream.read(&mut [0]).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-            // Load can lengthen this wait, so there is no scheduling-sensitive
-            // upper latency assertion.
             assert!(started.elapsed() >= budget);
         }
 
@@ -438,8 +431,6 @@ mod ipc {
                 std::fs::Permissions::from_mode(0o600),
             )
             .unwrap();
-            // A coordinator that goes away after the connect: it accepts,
-            // then closes without answering.
             let peer = std::thread::spawn(move || drop(listener.accept().unwrap()));
             let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
             let error = call(&dir, &request).unwrap_err();
@@ -465,8 +456,6 @@ mod ipc {
 
         #[test]
         fn a_status_too_large_for_a_frame_is_read_from_its_records() {
-            // 29 November 2026: the dogfood coordinator's status no longer
-            // fitted a frame, so `land` and `status` refused before starting.
             use langspan_core::{Command, ErrorCode, Outcome, StatusRecord, Workspace};
             let workspace = Workspace {
                 workspace_id: "app".into(),
@@ -497,7 +486,6 @@ mod ipc {
             assert_eq!(state.workspaces().get("app"), Some(&workspace));
             assert!(summary.omitted.is_empty());
             assert_eq!(asked.len(), 2, "{asked:?}");
-            // Any other refusal is still the caller's error.
             let refused = crate::ipc::client::status_with(
                 |_| {
                     Ok(Outcome::Error {
@@ -606,7 +594,6 @@ mod ipc {
                     "replayed": false, "generation": 1, "lease_valid": null,
                     "outcome": {"type": "error", "code": "answered", "message": "in its version"}});
                 writeln!(&stream, "{reply}").unwrap();
-                // A second request would be accepted here; none may come.
                 listener.set_nonblocking(true).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 (request, listener.accept().is_ok())
@@ -669,7 +656,6 @@ mod ipc {
                     "replayed": false, "generation": 1, "lease_valid": null,
                     "outcome": {"type": "error", "code": "unsupported_version", "message": "older"}});
                 writeln!(&stream, "{reply}").unwrap();
-                // A second request would be accepted here; none may come.
                 listener.set_nonblocking(true).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 listener.accept().is_ok()
@@ -736,8 +722,6 @@ mod ipc {
                         "replayed": false, "generation": 1, "lease_valid": null,
                         "outcome": {"type": "error", "code": "answered", "message": "read"}});
                     if request["command"].get("symbol_findings").is_some() {
-                        // As the daemon answers a request it cannot read:
-                        // without its request ID (review comment 4715859499).
                         reply["request_id"] = serde_json::json!("");
                         reply["generation"] = serde_json::json!(0);
                         reply["outcome"] = serde_json::json!({"type": "error", "code": "invalid_request",
@@ -880,10 +864,6 @@ mod ipc {
                     let mut line = String::new();
                     BufReader::new(&stream).read_line(&mut line).unwrap();
                     let request: serde_json::Value = serde_json::from_str(&line).unwrap();
-                    // It reads requests with `deny_unknown_fields`, as
-                    // every earlier build does, and answers one it cannot
-                    // read without its request ID (review comment
-                    // 4715859499).
                     let unread = request.get("capabilities").is_some();
                     let outcome = if unread {
                         serde_json::json!({"type": "error", "code": "invalid_request",
@@ -937,10 +917,6 @@ mod ipc {
                     serde_json::json!(version)
                 ]
             );
-            // The same request, except that a briefing of changes only,
-            // which a daemon before version 7 cannot read, is asked of it
-            // as the full view (review follow-up #259). A daemon of version
-            // 7 or later, which gives changes only, is asked for them still.
             assert_eq!(asked[0]["command"]["changes_only"], true);
             assert!(asked[0].get("capabilities").is_some());
             assert!(asked[1].get("capabilities").is_none(), "{}", asked[1]);
@@ -1028,8 +1004,6 @@ pub fn read_all(
                     }
                     record
                 }
-                // A record begun on the last page that is now given whole
-                // changed meanwhile; the whole one is current.
                 record => {
                     part.clear();
                     record

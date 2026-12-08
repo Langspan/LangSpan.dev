@@ -84,10 +84,6 @@ fn a_worktree_without_a_first_scan_makes_the_briefing_partial() {
     assert!(partial(&index, &state), "the other worktree not scanned");
     scan(&mut index, "tree", &tree);
     assert!(!partial(&index, &state), "both scanned");
-    // A checkout with no other worktree misses nothing in flight,
-    // scanned or not.
-    // The state without the worktree's Git record: its JSON form, less that
-    // entry.
     let mut json = serde_json::to_value(&state).unwrap();
     json["workspace_git"]
         .as_object_mut()
@@ -114,8 +110,6 @@ fn a_common_name_in_more_than_three_files_gives_no_inflight_notice() {
     let (main, tree) = (directory.join("main"), directory.join("tree"));
     fs::create_dir_all(main.join("src")).unwrap();
 
-    // Base repo committed: `output` appears in 4 files (too common: > 3),
-    // `at_bound` appears in 3 files (allowed: <= 3), `parse_receipt` in 1 file.
     let base_files: [(&str, &str); 4] = [
         (
             "src/a.rs",
@@ -154,7 +148,6 @@ fn a_common_name_in_more_than_three_files_gives_no_inflight_notice() {
             .success()
     );
 
-    // Other worktree introduces uncommitted definitions for all three names.
     let new_defs = "pub fn output() -> u8 { 1 }\npub fn at_bound() -> u8 { 2 }\npub fn parse_receipt() -> u8 { 3 }\n";
     fs::write(tree.join("src/defs.rs"), new_defs).unwrap();
 

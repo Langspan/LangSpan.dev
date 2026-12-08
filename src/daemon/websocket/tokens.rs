@@ -109,8 +109,6 @@ mod tests {
         assert_eq!(token.len(), 64);
         let text = std::fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(!text.contains(&token), "{text}");
-        // Unix only: Windows has no file mode; the directory's access list
-        // is what keeps the file owner-only there.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

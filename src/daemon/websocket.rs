@@ -308,7 +308,6 @@ pub(super) struct Sender(tcp::OwnedWriteHalf);
 impl Sender {
     pub(super) async fn send(&mut self, frame: &Outgoing) -> io::Result<()> {
         let bytes = match frame {
-            // A line's newline is the socket's framing, not part of the JSON.
             Outgoing::Text(line) => encode(0x1, line.strip_suffix(b"\n").unwrap_or(line)),
             Outgoing::Pong(payload) => encode(0xa, payload),
         };

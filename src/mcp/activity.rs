@@ -129,7 +129,6 @@ fn cut_to_fit(view: &mut Value) {
         if let Some(flag) = view.get_mut("truncated") {
             *flag = json!(true);
         }
-        // Holds stay listed: a hold is what a peer most needs to see.
         if !["recent_events", "sessions"].iter().any(|key| {
             view.get_mut(*key)
                 .and_then(Value::as_array_mut)

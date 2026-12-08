@@ -87,8 +87,6 @@ pub(super) fn graph_query(
         } => return Err("session_id ranks a query: send it with rank set".into()),
         _ => None,
     };
-    // Roadmap D7: an old name asked for with `--renamed` is looked up
-    // under the newest name its recorded renames lead to.
     let mut renamed = match command {
         Command::GraphSymbol {
             name,
@@ -179,9 +177,7 @@ const IMPACT_BUDGET: Duration = Duration::from_millis(500);
 /// beside `rest` (the outcome's other lists); a level losing files and
 /// every level after it are marked `truncated`.
 fn fit_levels(levels: &mut [langspan_core::ImpactLevel], rest: &impl serde::Serialize) {
-    // The envelope, the request ID and the outcome's scalar fields.
     const ROOM: usize = 1024;
-    // A level's own fields, beside its files.
     const LEVEL: usize = 64;
     fn size(value: &impl serde::Serialize) -> usize {
         serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
@@ -262,11 +258,6 @@ fn add_notes_and_checks(
             notes
                 .unwrap_or_default()
                 .iter()
-                // A line has no room for a state: an anchored note is
-                // listed only with its own definition, found by its
-                // anchor rather than the note's paths, which may be
-                // empty (review comment 4713922971), and only while
-                // that is unchanged (roadmap E1).
                 .filter(|note| match (&note.anchor, note.anchor_state) {
                     (None, _) => note.paths.contains(&symbol.path),
                     (Some(anchor), state) => {
@@ -295,8 +286,6 @@ fn fit_frame(
     symbols: &mut Vec<langspan_core::SymbolRef>,
     coverage: &langspan_core::GraphCoverage,
 ) -> bool {
-    // The rest of the response: its envelope, the request ID and the
-    // outcome's other fields.
     const ROOM: usize = 1024;
     fn size(value: &impl serde::Serialize) -> usize {
         serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
@@ -375,7 +364,6 @@ fn fit_blind_spots(
         spots.unscanned.truncate(keep);
         spots
     };
-    // The largest prefix that fits; zero always does.
     let (mut low, mut high) = (0, crate::graph::MAX_RESULTS as usize);
     while low < high {
         let middle = (low + high).div_ceil(2);
@@ -496,7 +484,6 @@ fn fit_context(
     matches: &mut Vec<langspan_core::NameContext>,
     coverage: &langspan_core::GraphCoverage,
 ) -> bool {
-    // The envelope, the request ID and the outcome's other fields.
     const ROOM: usize = 1024;
     let fits = |matches: &Vec<langspan_core::NameContext>| {
         serde_json::to_vec(&(matches, coverage))
@@ -575,8 +562,6 @@ fn ranked_definitions(
     }
     langspan_core::rank_definitions(inputs, &mut definitions);
     definitions.truncate(limit as usize);
-    // The shown definitions' own files are read too, so each one's
-    // count of other files is exact.
     let mut asked = paths;
     asked.extend(definitions.iter().map(|symbol| symbol.path.clone()));
     asked.sort_unstable();
@@ -765,7 +750,6 @@ fn inflight_after(
         }
         let from = after.filter(|(from, _)| from == other).map(|(_, row)| row);
         let left = budget - rows.len();
-        // One more than is left, to tell the last row from a cut.
         let (read, coverage) =
             graph.with_coverage(&at, |graph| graph.inflight_after(other, from, left + 1))?;
         if !coverage.scanned {
@@ -804,7 +788,6 @@ fn brief_inflight(
     let Some(of) = Registration::of(state, workspace_id) else {
         return Ok((Vec::new(), false));
     };
-    // With no other worktree there is nothing in flight to miss.
     if inflight_worktrees(state, workspace_id).is_empty() {
         return Ok((Vec::new(), false));
     }
@@ -908,7 +891,6 @@ fn anchor_index(
         for (name, lookup) in lookups {
             let mut rows = Vec::new();
             for path in &lookup.paths {
-                // A file holds at most `MAX_SYMBOLS` definitions.
                 rows.extend(graph.anchor_definitions(
                     workspace_id,
                     Some(path),
@@ -931,7 +913,6 @@ fn anchor_index(
                 rows.extend(wide);
             }
             for symbol in rows {
-                // A file's definition found by both lookups is one.
                 let key = (
                     symbol.path.clone(),
                     symbol.line,
@@ -1037,8 +1018,6 @@ fn listed_inflight(
         return Ok((Vec::new(), langspan_core::GraphCoverage::default(), false));
     };
     let mut offered = Vec::new();
-    // One more row than the limit is read to tell a full worktree from
-    // a cut one.
     let mut capped = false;
     for (other, at) in inflight_worktrees(state, workspace_id) {
         let (mut rows, coverage) = graph.with_coverage(&at, |graph| {
@@ -1100,7 +1079,6 @@ pub(super) fn graph_inflight(
 /// `rest` (the outcome's other lists and its coverage). Returns whether
 /// any was left out.
 fn fit_items<T: serde::Serialize>(items: &mut Vec<T>, rest: &impl serde::Serialize) -> bool {
-    // The envelope, the request ID and the outcome's other fields.
     const ROOM: usize = 1024;
     fn size(value: &impl serde::Serialize) -> usize {
         serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
@@ -1275,8 +1253,6 @@ fn acknowledge_shown_notices(
     if notice_ids.is_empty() {
         return None;
     }
-    // Recorded before it is answered: an alert that could not be
-    // remembered is not given, so none is given twice.
     let record = Command::AcknowledgeInterface {
         session_id: session_id.to_owned(),
         notice_ids,
@@ -1330,8 +1306,6 @@ fn check_calls(
             callers: callers.clone(),
         })
     };
-    // Nothing is looked up before the index has a complete scan of the
-    // workspace's current registration.
     let (Some(graph), Some(of)) = (graph, Registration::of(store.state(), &workspace_id)) else {
         return not_ready(None);
     };
@@ -1347,10 +1321,6 @@ fn check_calls(
             );
         }
     }
-    // Each workspace's new signatures and the coverage they are judged
-    // with come from one snapshot of its index. A change in another
-    // worktree is judged in that worktree's index (issue #194), and
-    // only once it has a complete scan.
     let mut current = std::collections::BTreeMap::new();
     let mut coverage = None;
     for (notice_workspace, names) in &candidates {
@@ -1376,8 +1346,6 @@ fn check_calls(
                     notice_workspace.clone(),
                     langspan_core::IndexedNames {
                         definitions,
-                        // An absent name is gone only when the index
-                        // reads every file.
                         complete: scanned.blind_in_scope == 0,
                     },
                 );
@@ -1397,7 +1365,6 @@ fn check_calls(
             }
         }
     }
-    // The answer's coverage is the asking workspace's.
     let coverage = match coverage {
         Some(coverage) => coverage,
         None => match graph.with_coverage(&of, |_| Ok(())) {
@@ -1424,9 +1391,6 @@ fn check_calls(
         Ok(breaks) => breaks,
         Err(e) => return relayed(request_id, generation, e.code, e.message),
     };
-    // Only the notices the hook's alert will show are recorded: one
-    // left out for room stays to be told at a later write. The hook
-    // lays the alert out with the same function.
     let notice_ids = crate::regions::breaks::shown_notices(&breaks);
     if let Some(failure) =
         acknowledge_shown_notices(store, &request_id, generation, session_id, notice_ids, now)
@@ -1516,7 +1480,6 @@ pub(super) fn outline_read(
             graph.outline(&of.workspace_id, path, digest, OUTLINE_ENTRIES)
         })
     });
-    // The largest definitions, in line order, and how many there are.
     let (total, symbols) = match found {
         Some(Ok((Some((total, symbols)), coverage))) if coverage.scanned && !symbols.is_empty() => {
             (total, symbols)
@@ -1587,11 +1550,6 @@ pub(super) fn check_write(
             "the session's workspace is not registered",
         );
     };
-    // Definitions from one snapshot of the index: by name, or without
-    // names, those in the asked paths, each read one past the bound so
-    // truncation shows; and the definitions at each place (path and name)
-    // a recorded signature change or removal names, read whatever that
-    // bound left out. None without a complete scan.
     let noticed = langspan_core::write_check_noticed(state, session_id, &request, now);
     let definitions = match graph.map(|graph| {
         graph.with_coverage(&of, |graph| {
@@ -1609,7 +1567,6 @@ pub(super) fn check_write(
                 }
             } else {
                 for name in &request.names {
-                    // `symbol` reads one past its limit.
                     keep(graph.symbol(&of.workspace_id, name, WRITE_CHECK_DEFINITIONS)?);
                 }
             }
@@ -1636,14 +1593,12 @@ pub(super) fn check_write(
             );
         }
     };
-    // The asked paths first, then the definitions' files, up to the bound.
     let mut files: Vec<String> = request.paths.clone();
     for symbol in definitions.iter().flat_map(|(found, _, _)| found) {
         if files.len() < 2 * WRITE_CHECK_PATHS && !files.contains(&symbol.path) {
             files.push(symbol.path.clone());
         }
     }
-    // Each file's version and content, `None` when it could not be read.
     type Read = Option<(langspan_core::FileState, Option<Vec<u8>>)>;
     let read: std::collections::BTreeMap<&str, Read> = files
         .iter()
@@ -1670,7 +1625,6 @@ pub(super) fn check_write(
         definitions: found
             .into_iter()
             .map(|symbol| {
-                // Lines are placed only in the content the index read.
                 let content = read
                     .get(symbol.path.as_str())
                     .and_then(Option::as_ref)
