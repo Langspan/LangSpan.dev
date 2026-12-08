@@ -438,7 +438,6 @@ pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        // No host whose processes are known: nothing to look for.
         if !matches!(source, "codex" | "claude-code") {
             return None;
         }
@@ -624,8 +623,6 @@ mod macos_tests {
             .unwrap(),
             format!("{LINE}\n")
         );
-        // `ps -p` exits 1 with nothing listed when none of the processes
-        // exists: that is a complete, empty table.
         assert_eq!(
             macos::listing("/bin/sh", &["-c", "exit 1"], LISTING_TIMEOUT).unwrap(),
             ""

@@ -141,7 +141,6 @@ mod tests {
         let before = now_ms();
         let after = now_ms();
         assert!(after >= before && before > 0);
-        // On Linux the suspend-blind clock can only be behind it.
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             let awake = clock_gettime(ClockId::Monotonic);

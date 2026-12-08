@@ -385,7 +385,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
-        // Creates a new 0600 file and reuses the exact same token on reload.
         let token_path = dir.join("nested/dashboard.token");
         let created = load_or_create_token(&token_path).unwrap();
         assert_eq!(created.len(), 64);
@@ -405,29 +404,24 @@ mod tests {
         let reused = load_or_create_token(&token_path).unwrap();
         assert_eq!(reused, created);
 
-        // Rejects group/world-readable file (0644).
         let wide = dir.join("wide.token");
         fs::write(&wide, format!("{created}\n")).unwrap();
         fs::set_permissions(&wide, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(load_or_create_token(&wide).is_err());
 
-        // Rejects symlink to a valid token file.
         let link = dir.join("link.token");
         symlink(&token_path, &link).unwrap();
         let err = load_or_create_token(&link).unwrap_err().to_string();
         assert!(err.contains("symbolic link"), "{err}");
 
-        // Rejects dangling symlink without creating its target.
         let dangling_target = dir.join("never-created.token");
         let dangling = dir.join("dangling.token");
         symlink(&dangling_target, &dangling).unwrap();
         assert!(load_or_create_token(&dangling).is_err());
         assert!(!dangling_target.exists());
 
-        // Rejects directory.
         assert!(load_or_create_token(&dir).is_err());
 
-        // Rejects empty, whitespace and malformed contents even at 0600.
         for bad in [
             "",
             "\n",

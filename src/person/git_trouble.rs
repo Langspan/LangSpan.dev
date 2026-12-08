@@ -68,7 +68,6 @@ pub struct Baseline {
 /// 00:00 UTC.
 pub fn week_start(at_s: i64) -> i64 {
     let days = at_s.div_euclid(DAY_S);
-    // 1970-01-01 was a Thursday: Monday is 3 days before it.
     (days - (days + 3).rem_euclid(7)) * DAY_S
 }
 
@@ -249,7 +248,6 @@ mod tests {
             MONDAY_2027_03_01 - WEEK_S
         );
         assert_eq!(week_label(MONDAY_2027_03_01), "2027-W09");
-        // 2021-01-03 is a Sunday of 2020's week 53; 2024-12-30 starts 2025-W01.
         assert_eq!(week_label(week_start(1_609_632_000)), "2020-W53");
         assert_eq!(week_label(week_start(1_735_516_800)), "2025-W01");
         assert_eq!(week_label(week_start(0)), "1970-W01");

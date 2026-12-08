@@ -153,7 +153,6 @@ impl Reader {
             };
         }
 
-        // Seek over a long backlog instead of transferring it to render a screen.
         let width = u64::from(ROWS);
         let mut start = self.after;
         let probe = read_events(state_dir, start.saturating_add(width), 1)?;
@@ -184,8 +183,6 @@ impl Reader {
 
         let mut cursor = start;
         let mut additions = Vec::new();
-        // Pages also have a byte cap. Read up to the upper edge of the chosen
-        // window even when a large record makes its page shorter than ROWS.
         let end = start.saturating_add(2 * width);
         while cursor < end {
             let mut page = read_events(state_dir, cursor, (end - cursor).min(width) as u32)?;
@@ -199,7 +196,6 @@ impl Reader {
             additions.append(&mut page.events);
         }
         hide_snapshot_ignored(&snapshot, &mut additions);
-        // Keep the window for events people read; heartbeats would fill it.
         additions.retain(|e| e.kind != "session_liveness_observed");
         if start > self.after {
             self.events.clear();
@@ -375,7 +371,6 @@ fn about(snapshot: &langspan_core::Dashboard, path: &str) -> Vec<String> {
             ));
         }
     }
-    // Agents' words are data: labelled, cut and kept to one line.
     for m in snapshot
         .messages
         .iter()
@@ -555,8 +550,6 @@ fn lane_names(snapshot: &langspan_core::Dashboard) -> HashMap<String, (String, S
         })
         .collect::<Vec<_>>()
         .into_iter()
-        // Sessions on one branch are told apart by the session as the
-        // other sections name it, where the web view numbers them.
         .map(|(session, name, host)| {
             let name = if seen.get(&name).is_some_and(|n| *n > 1) {
                 format!(
@@ -655,7 +648,6 @@ fn project(
     let mut activity = Vec::new();
     let mut blocked_writes = Vec::new();
     for e in events.iter().rev() {
-        // Heartbeats say a session is alive; the agents list already shows that.
         if e.kind == "session_liveness_observed" {
             continue;
         }
@@ -769,7 +761,6 @@ pub(crate) fn swarms(snapshot: &langspan_core::Dashboard, id: Option<&str>) -> V
                 }),
             })
             .collect();
-        // A stable sort: the lead first, the rest as reserved.
         members.sort_by_key(|m| !m.lead);
         let waiting = (view.waiting.as_ref())
             .and_then(|w| members.iter().position(|m| m.session_id == w.session_id));
@@ -822,7 +813,6 @@ fn tasks(state_dir: &Path, swarm: &SwarmLive) -> Option<Tasks> {
     let reader = (swarm.members.iter()).find(|m| m.state == SwarmMemberState::Joined)?;
     let mut counts = Tasks::default();
     let mut after = None;
-    // The ledger holds at most 64 tasks, 16 to a page.
     for _ in 0..8 {
         let command = Command::TaskList {
             session_id: reader.session_id.clone(),

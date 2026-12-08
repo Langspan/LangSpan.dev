@@ -54,8 +54,6 @@ pub(crate) fn resolve_event_workspace(
     resolved.root = anchor.clone();
     let Some(cwd) = cwd else { return Ok(resolved) };
     let cwd = canonical_cwd(cwd)?;
-    // Linked worktrees can live under the checkout (for example .worktrees/x).
-    // A nested Git boundary wins over lexical containment.
     let nested_boundary = cwd
         .ancestors()
         .take_while(|p| *p != anchor)
@@ -68,7 +66,6 @@ pub(crate) fn resolve_event_workspace(
         .find(|dir| dir.join(".git").symlink_metadata().is_ok())
         .filter(|worktree| *worktree != anchor)
         .and_then(|worktree| install_at(config.vendor, &config.state_dir, worktree));
-    // Step aside only where the host is known to run the worktree's own install for this event.
     if let Some((file, _)) = &own
         && config.vendor.worktree_hooks() == crate::install::WorktreeHooks::Both
     {
@@ -88,7 +85,6 @@ pub(crate) fn resolve_event_workspace(
         ));
     }
     match own {
-        // Decide as the worktree's own install would; an opt-out in either install holds.
         Some((_, registration)) if registration.root == current_git.root => {
             resolved.workspace_id = registration.workspace_id;
             resolved.share_prompt &= registration.share_prompt;
@@ -193,7 +189,6 @@ fn project_install(
     git: &crate::git::Identity,
     event: Option<&str>,
 ) -> Result<Option<PathBuf>, Reply> {
-    // Antigravity reads `.agents/hooks.json` at the workspace root, passed as `cwd`.
     if vendor.project_hooks_at_cwd_only() {
         return vendor
             .project_hook_files()

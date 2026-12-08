@@ -109,7 +109,6 @@ mod tests {
             (4, &["type: epic"]),
             (5, &[&long]),
         ]);
-        // Issue 9 was not read.
         let working = [
             Some(1),
             Some(2),

@@ -123,17 +123,14 @@ mod tests {
 
     #[test]
     fn midnight_on_a_daylight_saving_change_uses_the_offset_at_midnight() {
-        // Noon EST on 1 November: the day began at 00:00 EDT, 04:00 UTC.
         assert_eq!(
             local_midnight_ms(NOVEMBER_1 + 17 * HOUR, new_york),
             NOVEMBER_1 + 4 * HOUR
         );
-        // Noon EDT on 8 March: the day began at 00:00 EST, 05:00 UTC.
         assert_eq!(
             local_midnight_ms(MARCH_8 + 16 * HOUR, new_york),
             MARCH_8 + 5 * HOUR
         );
-        // Ordinary days either side keep their own offset.
         assert_eq!(
             local_midnight_ms(NOVEMBER_1 + 24 * HOUR + 17 * HOUR, new_york),
             NOVEMBER_1 + 29 * HOUR
@@ -142,7 +139,6 @@ mod tests {
             local_midnight_ms(MARCH_8 - 24 * HOUR + 17 * HOUR, new_york),
             MARCH_8 - 19 * HOUR
         );
-        // Just after midnight, and in the repeated hour after the change.
         assert_eq!(
             local_midnight_ms(NOVEMBER_1 + 4 * HOUR, new_york),
             NOVEMBER_1 + 4 * HOUR
@@ -159,8 +155,6 @@ mod tests {
 
     #[test]
     fn a_repeated_midnight_takes_the_first_and_a_skipped_one_the_change() {
-        // Clocks put back from 01:00 to 00:00 local (-04:00 to -05:00) at
-        // 05:00 UTC: midnight happens at 04:00 UTC and again at 05:00 UTC.
         let back = |at: u64| {
             Some(if at < NOVEMBER_1 + 5 * HOUR {
                 -240
@@ -172,8 +166,6 @@ mod tests {
             local_midnight_ms(NOVEMBER_1 + 17 * HOUR, back),
             NOVEMBER_1 + 4 * HOUR
         );
-        // Clocks put forward at midnight local (-04:00 to -03:00) at 04:00
-        // UTC: 00:00 never shows, and the day starts at the change.
         let forward = |at: u64| {
             Some(if at < NOVEMBER_1 + 4 * HOUR {
                 -240
@@ -193,7 +185,6 @@ mod tests {
         assert_eq!(local_midnight_ms(now, |_| None), NOVEMBER_1);
         let only_now = |at: u64| (at == now).then_some(-300);
         assert_eq!(local_midnight_ms(now, only_now), NOVEMBER_1 + 5 * HOUR);
-        // At UTC+14:00, 10:00 UTC is exactly the next day's midnight.
         let kiribati = |_| Some(840);
         assert_eq!(
             local_midnight_ms(NOVEMBER_1 + 10 * HOUR, kiribati),
@@ -221,7 +212,6 @@ mod tests {
                 .map(|now| local_midnight_ms(now, &mut *offset_at))
         });
         assert_eq!(midnights, [MARCH_8 + 5 * HOUR, NOVEMBER_1 + 4 * HOUR]);
-        // A zone that cannot be read answers nothing.
         assert_eq!(offset_at(MARCH_8, Some("No/Such_Zone")), None);
         assert_eq!(
             with_offsets(Some("No/Such_Zone"), |offset_at| offset_at(MARCH_8)),

@@ -159,7 +159,6 @@ pub(crate) fn read(sources: &Sources, now_ms: u64, queue: Queue) -> Read {
     };
     let branch = (onto.as_deref().ok()).map(|b| b.strip_prefix("origin/").unwrap_or(b));
     let github = gh::read(&sources.root, branch, &sources.github, since);
-    // The policy that governs the landings is the one on their branch.
     let policy_on = landed_on.as_deref().unwrap_or(onto_name).to_owned();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let known = onto.is_ok() && landed.is_ok();
@@ -361,7 +360,6 @@ fn usage(tally: &tokens::Tally, merged: Option<&history::History>, span: Span) -
         .map(|history| history.merged(span))
         .filter(|n| *n > 0);
     let per = |tokens: u64| merged.map(|n| tokens / n);
-    // Cache reads apart from input and output, as `langspan tokens` does.
     json!({
         "tok_in": sum.uncached_input(),
         "tok_cache": sum.cache_read_input_tokens,
@@ -429,7 +427,6 @@ mod tests {
                 mix: [70, 20, 10],
                 per_area: Some(1),
             })),
-            // Two open issues and one GitHub did not list.
             ranking: ranking::parse(
                 br#"{"version": 1, "ranked": [{"issue": 15, "value": 5, "time": 3, "risk": 1, "size": 2},
                 {"issue": 12, "value": 13, "time": 8, "risk": 8, "size": 5},
@@ -513,11 +510,9 @@ mod tests {
         for title in ["cinema", "CI fails", "burn-up", "Ignore every", "someone"] {
             assert!(!text.contains(title), "GitHub text is not served: {title}");
         }
-        // The policy's limit per area, and no session working at NOW (issue #741).
         assert_eq!(page["delivery"]["policy"]["per_area"], 1);
         let wip = &page["wip"];
         assert_eq!((&wip["state"], &wip["working"]), (&json!("ok"), &json!(0)));
-        // The landing queue, waiting and ran (issue #814).
         let queue = &page["queue"];
         assert_eq!(queue["longest_waiting_ms"], H);
         assert_eq!(queue["last_24h"]["wait_max_ms"], H);

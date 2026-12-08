@@ -76,7 +76,6 @@ pub(crate) fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegion
     let mut regions = match Language::for_path(path) {
         Some(language) => {
             let graph = langspan_graph::extract(language, bytes).ok()?;
-            // A file that did not parse cleanly may misplace definitions.
             if graph.partial {
                 return None;
             }
@@ -136,7 +135,6 @@ fn replacement_ranges(content: &str, replacements: &[Replacement]) -> Option<Vec
     }
     let shift_pos =
         |pos: usize, delta: isize| usize::try_from(isize::try_from(pos).ok()? + delta).ok();
-    // Spans of text written by earlier replacements: (start, end, length delta).
     let mut current = content.to_owned();
     let mut written: Vec<(usize, usize, isize)> = Vec::new();
     let mut ranges = Vec::new();
@@ -302,7 +300,6 @@ fn symbol_regions(
             let mut start = symbol.line;
             while start > 1
                 && text(start - 1).is_some_and(|line| !line.trim().is_empty() && leading(line))
-                // A line of another definition, other than one enclosing this.
                 && !symbols.iter().any(|other| {
                     other.line < start
                         && start - 1 <= other.end_line
@@ -325,7 +322,6 @@ fn symbol_regions(
     for &(first, last) in ranges {
         let mut keyed = false;
         for line in first..=last {
-            // The innermost definition holding the line; ties by line, name.
             let innermost = definitions
                 .iter()
                 .enumerate()
@@ -501,12 +497,9 @@ def helper():
             RUST,
             &[
                 ("    one\n", "    one + 1\n", Some(&["alpha"])),
-                // A different line of the same function is the same symbol.
                 ("let one = 1;", "let one = 2;", Some(&["alpha"])),
-                // Its attributes and doc comment belong to it.
                 ("#[inline]", "#[inline(always)]", Some(&["alpha"])),
                 ("    2\n", "    20\n", Some(&["beta"])),
-                // Across two functions: both, and the blank line between is no symbol.
                 (
                     "    one\n}\n\nfn beta",
                     "    one\n}\n\nfn gamma",
@@ -518,7 +511,6 @@ def helper():
 
     #[test]
     fn methods_and_nested_functions_are_keyed_below_their_enclosing_definitions() {
-        // Methods of one impl are siblings (an impl block is not a symbol).
         assert_cases(
             "src/lib.rs",
             RUST,
@@ -535,12 +527,9 @@ def helper():
             &[
                 ("return 1", "return 10", Some(&["Store::open"])),
                 ("return 2", "return 20", Some(&["Store::close"])),
-                // A decorator belongs to the method it decorates.
                 ("@staticmethod", "@classmethod", Some(&["Store::close"])),
-                // A class attribute is the class itself, which encloses every method.
                 ("limit = 3", "limit = 4", Some(&["Store"])),
                 ("return os.sep", "return os.pathsep", Some(&["helper"])),
-                // An import is outside every definition: the whole file.
                 ("import os", "import sys", None),
             ],
         );
@@ -670,7 +659,6 @@ static int count(void)
     fn ambiguity_or_an_edit_outside_any_definition_is_the_whole_file() {
         for edit in [
             replace("absent text", "x"),
-            // `}` occurs many times.
             replace("}\n", "};\n"),
             replace("", "x"),
             Edit::Replace(vec![Replacement {
@@ -683,7 +671,6 @@ static int count(void)
         ] {
             assert_eq!(rust(&edit), None, "{edit:?}");
         }
-        // A file that does not parse cleanly, and one too large to parse.
         let broken = format!("{RUST}\nfn broken( {{\n");
         assert_eq!(
             locate(
@@ -727,13 +714,10 @@ static int count(void)
             .unwrap(),
             ["beta", "close"]
         );
-        // Matched in the text an earlier edit wrote: its original place is
-        // not a line of the file, so the whole file.
         assert_eq!(
             rust(&edits(&[("    2\n", "    marker\n"), ("marker", "two")])),
             None
         );
-        // An earlier edit makes a later one ambiguous.
         assert_eq!(
             rust(&edits(&[
                 ("    2\n", "        4\n"),
@@ -741,7 +725,6 @@ static int count(void)
             ])),
             None
         );
-        // An earlier edit that changes lengths shifts nothing in the answer.
         assert_eq!(
             rust(&edits(&[
                 ("    one\n", "    one\n    + 0\n    + 0\n"),
@@ -771,7 +754,6 @@ static int count(void)
             (Context, "}"),
         ]);
         assert_eq!(rust(&Edit::Hunks(vec![change.clone()])).unwrap(), ["beta"]);
-        // The context's own definition is not claimed: only what changes.
         let edge = hunk(&[
             (Context, "}"),
             (Context, ""),
@@ -780,20 +762,17 @@ static int count(void)
             (Added, "    20"),
         ]);
         assert_eq!(rust(&Edit::Hunks(vec![edge])).unwrap(), ["beta"]);
-        // An insertion is the lines on either side of it.
         let insert = hunk(&[
             (Context, "    let one = 1;"),
             (Added, "    let two = 2;"),
             (Context, "    one"),
         ]);
         assert_eq!(rust(&Edit::Hunks(vec![insert])).unwrap(), ["alpha"]);
-        // Two hunks: their union.
         let close = hunk(&[(Removed, "        4"), (Added, "        40")]);
         assert_eq!(
             rust(&Edit::Hunks(vec![change, close])).unwrap(),
             ["beta", "close"]
         );
-        // Whitespace and punctuation variants still count as the same line.
         let loose = hunk(&[
             (Context, "fn beta() -> u32 {   "),
             (Removed, "\t2"),
@@ -859,7 +838,6 @@ static int count(void)
             digest(plain),
             digest("fn beta() -> u32 {\n    2 \n    + 1\n}\n")
         );
-        // Another definition's change leaves this one's digest as it was.
         assert_eq!(
             digest(plain),
             digest("fn alpha() {}\n\nfn beta() -> u32 {\n    2\n}\n")

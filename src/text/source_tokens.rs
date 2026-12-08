@@ -170,7 +170,6 @@ fn rust_literal_end(text: &[u8], at: usize) -> Option<usize> {
     match text.get(i) {
         Some(b'"') => Some(quoted_end(text, i, true)),
         Some(b'\'') if i == at || text[at] == b'b' => {
-            // `'x'`, `'\n'`, `'\u{1F600}'`; a lone `'` is a lifetime's.
             let rest = &text[i + 1..];
             let length = if rest.first() == Some(&b'\\') {
                 rest.iter()
@@ -225,8 +224,6 @@ fn lex(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
     let count = text.split_inclusive(|byte| *byte == b'\n').count();
     let mut lines: Vec<Vec<&[u8]>> = vec![Vec::new(); count];
     let mut line = 0;
-    // The token `text[start..end]`, split where it spans lines; an empty
-    // one (no indentation) is kept.
     let mut push = |line: &mut usize, start: usize, end: usize| {
         if start == end {
             lines[*line].push(&text[start..end]);
@@ -242,7 +239,6 @@ fn lex(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
     let indented = matches!(language, Language::Python | Language::Indented);
     let block_comments = matches!(language, Language::Rust | Language::Script);
     let mut comment = Comment::None;
-    // Python's open brackets: inside them a line's indentation is layout.
     let mut brackets = 0usize;
     let mut at = 0;
     while at < text.len() {
@@ -344,7 +340,6 @@ fn opens_tuple(flat: &[&[u8]], at: usize) -> bool {
         return TUPLE_AFTER.contains(&before) || earlier == Some(b"'");
     }
     match before {
-        // `->` and `=>` end in `>` too.
         b">" => matches!(earlier, Some(b"-" | b"=")),
         b")" | b"]" | b"!" | b"?" => false,
         _ => true,
@@ -363,7 +358,6 @@ pub(crate) fn version_tokens(text: &[u8], language: Language) -> Vec<Vec<&[u8]>>
     }
     let flat: Vec<&[u8]> = lines.concat();
     let mut dropped = vec![false; flat.len()];
-    // Each open bracket's position and the commas directly inside it.
     let mut open: Vec<(usize, usize)> = Vec::new();
     for (at, &token) in flat.iter().enumerate() {
         match token {
@@ -430,9 +424,7 @@ mod tests {
         assert_ne!(tokens(b"let x", code), tokens(b"letx", code));
         assert_ne!(tokens(b"a(x,y)", code), tokens(b"a(x,z)", code));
         assert_eq!(tokens(b"\t\n", code), Vec::<&[u8]>::new());
-        // A non-ASCII character is part of its word.
         assert_eq!(tokens("é1 x".as_bytes(), code), vec!["é1".as_bytes(), b"x"]);
-        // Other files: all whitespace removed, so words may meet.
         let other = Language::Other;
         assert_eq!(tokens(b"let x", other), tokens(b"letx", other));
         assert_ne!(tokens(b"key: 1", other), tokens(b"key: 2", other));
@@ -471,7 +463,6 @@ mod tests {
         ] {
             assert!(same(wrapped, joined, rust), "{wrapped} and {joined}");
         }
-        // TypeScript and JavaScript have no one-element tuple syntax.
         assert!(same("let a = (x,)", "let a = (x)", Language::Script));
     }
 
@@ -545,7 +536,6 @@ mod tests {
                 ],
             );
         }
-        // Raw, byte, char, multiline strings, lifetimes, and quotes in comments.
         check_same(
             Language::Rust,
             &[
@@ -576,7 +566,6 @@ mod tests {
                 ),
             ],
         );
-        // Template literals (with substitutions) and unterminated quotes.
         check_same(
             Language::Script,
             &[

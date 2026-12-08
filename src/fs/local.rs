@@ -884,7 +884,6 @@ mod owner_only {
         let state = scratch.0.join("state");
         private_directory(&state).unwrap();
 
-        // Symlink target: refused without following or modifying the target.
         let outside = scratch.0.join("outside.txt");
         fs::write(&outside, b"untouched").unwrap();
         let link_target = state.join("link.json");
@@ -900,7 +899,6 @@ mod owner_only {
         );
         assert!(tmp_entries(&state).is_empty());
 
-        // Symlink parent: refused without writing into the linked directory.
         let real_dir = scratch.0.join("real_dir");
         private_directory(&real_dir).unwrap();
         let link_dir = scratch.0.join("link_dir");
@@ -909,17 +907,14 @@ mod owner_only {
         assert!(replace_private(&link_dir, "entry.json", b"data").is_err());
         assert_eq!(fs::read_dir(&real_dir).unwrap().count(), 0);
 
-        // Existing directory at target path: refused, with no temp file left.
         let subdir = state.join("subdir");
         private_directory(&subdir).unwrap();
         assert!(replace_file(&subdir, b"data", true).is_err());
         assert!(subdir.is_dir());
         assert!(tmp_entries(&state).is_empty());
 
-        // Missing parent directory: returns error and leaves nothing behind.
         assert!(replace_file(&scratch.0.join("missing/file.json"), b"data", true).is_err());
 
-        // Successful replace keeps owner-only 0600 mode and leaves no temp files.
         let target = state.join("config.json");
         replace_file(&target, b"{\"v\":1}", true).unwrap();
         replace_file(&target, b"{\"v\":2}", true).unwrap();
@@ -937,8 +932,6 @@ mod owner_only {
         private_directory(&state).unwrap();
         let target = state.join("entry.json");
 
-        // Pre-populate the next sequence slot to prove create_temp_file skips
-        // an existing file without deleting it.
         let next_seq = TEMP_SEQ.load(Ordering::Relaxed);
         let pre_existing = state.join(format!(".entry.json.tmp-{}-{next_seq}", std::process::id()));
         assert!(
@@ -1011,7 +1004,6 @@ mod owner_only {
     fn sync_parent_dir_classifies_errors_and_refuses_invalid_parents() {
         use std::os::unix::fs::symlink;
 
-        // Tolerated unsupported-directory-fsync errors (EINVAL / EROFS).
         for error in [
             io::Error::from(io::ErrorKind::InvalidInput),
             io::Error::from(io::ErrorKind::ReadOnlyFilesystem),
@@ -1029,7 +1021,6 @@ mod owner_only {
         }
         assert!(classify_dir_sync_result(Ok(())).is_ok());
 
-        // Real I/O errors must propagate without being swallowed.
         for kind in [
             io::ErrorKind::PermissionDenied,
             io::ErrorKind::NotFound,
@@ -1054,7 +1045,6 @@ mod owner_only {
             Some(rustix::io::Errno::IO.raw_os_error())
         );
 
-        // Real filesystem checks: directory succeeds; symlink, file, and missing fail.
         let scratch = Scratch::new("sync-dir");
         let real_dir = scratch.0.join("real");
         private_directory(&real_dir).unwrap();
@@ -1089,7 +1079,6 @@ mod owner_only {
         let state = scratch.0.join("state");
         private_directory(&state).unwrap();
 
-        // Exhaustive over all 64 group/other masks for the state directory (0o700..=0o777).
         for bits in 0_u32..=0o077 {
             let mode = 0o700 | bits;
             fs::set_permissions(&state, fs::Permissions::from_mode(mode)).unwrap();
@@ -1111,7 +1100,6 @@ mod owner_only {
         }
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
 
-        // Exhaustive over all 128 group/other/exec masks for a state file (0o600..=0o777).
         let file = state.join("state.sqlite3");
         private_file(&file, true).unwrap();
         for bits in 0_u32..=0o177 {
@@ -1141,7 +1129,6 @@ mod owner_only {
         }
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
 
-        // Exhaustive over all 128 group/other/exec masks for daemon.sock (0o600..=0o777).
         let sock_path = state.join("daemon.sock");
         let _listener = UnixListener::bind(&sock_path).unwrap();
         for bits in 0_u32..=0o177 {
@@ -1160,14 +1147,12 @@ mod owner_only {
         drop(_listener);
         fs::remove_file(&sock_path).unwrap();
 
-        // Symlink state directory pointing to a valid 0700 directory is refused.
         let link_dir = scratch.0.join("state-link");
         symlink(&state, &link_dir).unwrap();
         assert!(check_private_directory(&link_dir).is_err());
         assert!(private_directory(&link_dir).is_err());
         assert!(prepare_directory(&link_dir).is_err());
 
-        // Symlink state file pointing to a valid 0600 file is refused.
         let link_file = state.join("link.sqlite3");
         symlink(&file, &link_file).unwrap();
         assert!(private_file(&link_file, false).is_err());
@@ -1175,7 +1160,6 @@ mod owner_only {
         assert!(check_existing_file(&link_file).is_err());
         assert!(read_private(&link_file, 64).is_err());
 
-        // Symlink daemon.sock pointing to a valid 0600 socket is refused.
         let real_sock = scratch.0.join("real.sock");
         let _real_listener = UnixListener::bind(&real_sock).unwrap();
         fs::set_permissions(&real_sock, fs::Permissions::from_mode(0o600)).unwrap();

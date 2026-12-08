@@ -112,7 +112,6 @@ pub(crate) fn lanes(
 ) -> Vec<Lane> {
     let mut lanes: Vec<Lane> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
-    // Per lane: held paths, and whether each was read again since.
     let mut open: Vec<HashMap<String, bool>> = Vec::new();
     let mut held: Vec<(usize, usize, String)> = Vec::new();
     for e in events {
@@ -192,7 +191,6 @@ pub(crate) fn lanes(
             seq: e.seq,
         });
     }
-    // A held write names the holder's lane once that session has one.
     for (l, c, peer) in held {
         let peer = index.get(&peer).copied();
         if let Some(card) = lanes.get_mut(l).and_then(|lane| lane.cards.get_mut(c)) {

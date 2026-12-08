@@ -217,7 +217,6 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
                 "detail":"the dashboard is reachable beyond this machine; anyone with the token can read every session's work"})
         );
     }
-    // An unspecified bind is reached locally through loopback.
     let visible = match bound.ip() {
         IpAddr::V4(ip) if ip.is_unspecified() => {
             SocketAddr::new(Ipv4Addr::LOCALHOST.into(), bound.port())
@@ -289,7 +288,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
             .name("langspan-dashboard".into())
             .spawn(move || {
                 let _slot = slot;
-                let _ = connection(stream, &context); // The client went away.
+                let _ = connection(stream, &context);
             });
         if let Err(error) = spawned {
             warn_log("dashboard_thread_failed", &error);
@@ -389,8 +388,6 @@ fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, Reply> {
             if end + 4 > MAX_HEAD_BYTES {
                 return Err(Reply::text(431, "request header too large"));
             }
-            // Anything after the head is a body, refused by its headers, or
-            // a pipelined request, which is not served.
             head.truncate(end);
             return Ok(head);
         }
@@ -507,10 +504,6 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
         .split('&')
         .find_map(|pair| pair.strip_prefix("t="))
         .or_else(|| request.header(TOKEN_HEADER));
-    // With --token-file, an installed home-screen shortcut launches `/` without
-    // `?t=`: serve the empty static shell (no data) so the page can reuse its
-    // saved same-origin token or ask for it once; every `/api/*` route still
-    // requires the token.
     let shell_without_token =
         request.path == "/" && context.persistent_token && !context.demo && supplied.is_none();
     if !shell_without_token {
@@ -543,7 +536,6 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
                 context.page.as_bytes().to_vec(),
             )
         }
-        // Benchmark records, not the coordinator's: served with or without --demo.
         "/api/replay" => match &context.replay {
             Some(dir) => json_reply(200, &replay::read(dir)),
             None => Reply::text(
@@ -642,8 +634,6 @@ fn state(context: &Context) -> Reply {
     let state_dir = context.state_dir.as_path();
     match read_snapshot(state_dir) {
         Ok(dashboard) => {
-            // The install command for each uncovered host, naming this
-            // coordinator's state directory (roadmap A7).
             let advice: serde_json::Map<String, serde_json::Value> = dashboard
                 .uninstalled_hosts
                 .iter()
@@ -661,7 +651,6 @@ fn state(context: &Context) -> Reply {
                     "available": true,
                     "dashboard": dashboard,
                     "install_advice": advice,
-                    // This local month's refusals (roadmap H5).
                     "refusals_this_month": month_count(context),
                 }),
             )
@@ -734,7 +723,6 @@ fn feed_page(after: u64, events: &[langspan_core::RecordedEvent]) -> DashboardEv
                             ("path", Value::String(path)) => paths.push(path.clone()),
                             ("paths", Value::Array(items)) => paths
                                 .extend(items.iter().filter_map(Value::as_str).map(str::to_owned)),
-                            // Other sessions' holdings, not this event's files.
                             ("concurrent_holders", _) => {}
                             _ => queue.push_back(field),
                         }
@@ -801,7 +789,6 @@ fn hide_snapshot_ignored(dashboard: &langspan_core::Dashboard, rows: &mut [Dashb
             // character) matches nothing and stays shown.
             let args = [&["-c", "core.quotePath=false", "check-ignore", "--"], chunk].concat();
             let root = Path::new(&workspace.root);
-            // Exit 0 names the ignored paths; 1 means none is.
             if let Ok((status, out)) = crate::git::run_with_env(root, &args, &[], deadline, 1 << 20)
                 && status.success()
             {
@@ -1206,7 +1193,6 @@ mod tests {
             );
         }
         let mut icons = quoted_arguments(script, "icon(");
-        // Icons named in tables of marks, records and panel titles.
         for table in [", '", "icon: '"] {
             for name in quoted_arguments(script, table) {
                 if page.contains(&format!("data-icon=\"{name}\"")) {
@@ -1395,7 +1381,6 @@ mod tests {
             ]})
         );
         assert!(!page.to_string().contains("SECRET"), "{page}");
-        // An empty page resumes where it was asked from.
         assert_eq!(
             feed_json(46, []),
             serde_json::json!({"version": 2, "next": 46, "events": []})
@@ -1439,7 +1424,6 @@ mod tests {
                 &serde_json::json!("briefing")
             )
         );
-        // The owner's message has no sending session.
         assert_eq!(rows[2].get("session_id"), None);
         assert!(!page.to_string().contains("SECRET"), "{page}");
     }

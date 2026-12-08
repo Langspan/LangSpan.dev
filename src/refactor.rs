@@ -356,7 +356,6 @@ fn apply(
         )
     };
     let paths: Vec<String> = plan.files.iter().map(|file| file.path.clone()).collect();
-    // The operation's own fields and the paths: a rename's is as it was.
     if let Some(fields) = input.as_object_mut() {
         fields.insert("paths".into(), serde_json::json!(paths));
     }

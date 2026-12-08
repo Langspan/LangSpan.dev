@@ -370,7 +370,6 @@ impl History {
             "merged": merged,
             "feat": feat,
             "fix": fix,
-            // The share of merged changes that are fixes, in percent.
             "rework": percent(fix, merged),
             "deploys": self.releases.iter().filter(|(_, at)| span.holds(*at)).count(),
             "lead_h": median(leads).map(hours),
@@ -403,7 +402,6 @@ impl History {
             json!({
                 "total": total,
                 "types": bucket(&TYPES, "other", |c| c.kind),
-                // The classes of the work-mix policy (issue #741).
                 "classes": bucket(&policy::CLASSES, "unclassified", |c| policy::class(c.kind)),
             })
         };
@@ -567,7 +565,6 @@ pub(super) mod tests {
         assert_eq!(week["types"]["docs"], json!({"count": 1, "share": 20}));
         assert_eq!(week["types"]["other"], json!({"count": 1, "share": 20}));
         assert_eq!(day["types"]["docs"], json!({"count": 0, "share": 0}));
-        // feat is a feature, fix a bug, test and docs enablers, no type none.
         let classes = |window: &Value| {
             ["feature", "bug", "enabler", "unclassified"].map(|c| window["classes"][c].clone())
         };
@@ -599,7 +596,6 @@ pub(super) mod tests {
             from: 0,
             to: 40_000_000,
         };
-        // Lead times run from each landing: 1 h, 1 h and 6 h.
         assert_eq!(
             found.figures(span),
             json!({"merged": 3, "feat": 1, "fix": 1, "rework": 33, "deploys": 2, "lead_h": 1.0})
@@ -679,8 +675,6 @@ pub(super) mod tests {
             ]
         );
         assert_eq!(found.releases, [("v1".to_owned(), 50_000 * s)]);
-        // `s` carried `l1` and `l2` to main at once; `a` is main's own commit,
-        // from before trunk began, so no promotion carried it.
         let batches = json!([{"t": minute(30_000 * s), "batch": 2}]);
         assert_eq!(found.promotions(0), batches);
         assert_eq!(found.promotions(30_000 * s + 1), json!([]));
@@ -737,9 +731,7 @@ pub(super) mod tests {
         let refs = "1000\0a\0\0v0\n30000\0t\0b\0rc\n90000\0b\0\0v1\n";
         let since = 60_000_000;
         assert_eq!(previous(since, &tags(refs), "b\na\n").as_deref(), Some("a"));
-        // The log `read` asks for, which leaves out `a`.
         let found = History::parse("b 20000 20000 a\0feat: b\n", "b\na\n", refs, None).unwrap();
-        // The candidate released `b` first, so the stable release adds none.
         let v1 = json!({"tag": "v1", "t": minute(90_000_000), "feature": 0, "bug": 0,
             "enabler": 0, "unclassified": 0, "total": 0});
         assert_eq!(found.releases(since), json!([v1]));
@@ -923,8 +915,6 @@ pub(super) mod tests {
             figures,
             json!({"merged": 3, "feat": 2, "fix": 1, "rework": 33, "deploys": 1, "lead_h": 2.0})
         );
-        // The squash carried both landings to main in one batch, and v1
-        // released them; "feat: three" waits, not yet on main.
         let batch = &found.promotions(since)[0];
         assert_eq!(
             (&batch["t"], &batch["batch"]),

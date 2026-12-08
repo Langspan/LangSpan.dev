@@ -78,7 +78,6 @@ impl Log {
                     self.refusals.push((at, false));
                 }
             }
-            // A refused session that later holds one of the paths wrote it.
             Event::LeaseGranted { lease } => {
                 for path in &lease.paths {
                     let key = (lease.session_id.clone(), path.clone());
@@ -130,7 +129,6 @@ impl Log {
             Event::OperationObserved { observation } => {
                 self.step(&observation.session_id, observation.observed_at_ms);
             }
-            // The work a session is on (issue #741), from its owner's words.
             Event::SessionPrompted {
                 session_id,
                 summary,
@@ -309,7 +307,6 @@ pub(super) mod tests {
             refused("s1", "a.rs", 1),
             refused("s2", "c.rs", 2),
             refused("s3", "b.rs", 3),
-            // Another path of the same session, and the same path of another.
             lease("s2", "b.rs"),
             lease("s4", "c.rs"),
             lease("s3", "b.rs"),
@@ -334,7 +331,6 @@ pub(super) mod tests {
             found,
             json!({"type": "briefing_delivered", "session_id": "s", "signature": "x",
                 "told_at_ms": 4}),
-            // A hook confirming what it placed records the delivery again.
             json!({"type": "briefing_delivered", "session_id": "s", "signature": "x",
                 "told": [1, 2]}),
         ]);
@@ -377,7 +373,6 @@ pub(super) mod tests {
     /// steps counted once, are two agents at 0.5 on average.
     #[test]
     fn agents_at_once_is_working_time_over_the_span() {
-        // A version recorded for a write is not a step of its own, as in the Live view.
         let mut events = vec![anchor(1, 0, SPAN.from), observed("s3", "write", 0)];
         for session in ["s1", "s2"] {
             for minute in [0, 5, 10, 20, 30, 40, 50] {
@@ -388,7 +383,6 @@ pub(super) mod tests {
         let figures = log.figures(SPAN);
         assert_eq!(figures["agents"], 2);
         assert_eq!(figures["conc"], 0.5);
-        // Two hours of work over eight is 0.25, rounded to 0.3.
         let longer = Span {
             from: SPAN.from,
             to: SPAN.from + 8 * 3_600_000,

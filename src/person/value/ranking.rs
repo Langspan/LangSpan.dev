@@ -142,7 +142,6 @@ mod tests {
         };
         assert_eq!(item(13, 8, 13, 5).tenths(), 68);
         assert_eq!(item(3, 3, 8, 2).tenths(), 70);
-        // 29 / 13 is 2.23: rounded to 2.2; 1 / 4 is 0.25: rounded up to 0.3.
         assert_eq!(item(13, 8, 8, 13).tenths(), 22);
         assert_eq!(item(1, 0, 0, 4).tenths(), 3);
     }
@@ -195,7 +194,6 @@ mod tests {
             risk: 0,
             size,
         };
-        // Twelve open issues, one closed with the highest score, and a tie.
         let mut items: Vec<Item> = (1..=12).map(|n| item(n, n, 1)).collect();
         items.push(item(99, 500, 1));
         items.push(item(50, 24, 2));

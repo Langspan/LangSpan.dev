@@ -739,10 +739,8 @@ mod tests {
             limiter.admit(Kind::Refusal, at(299), &settings),
             Err("kind_limit")
         );
-        // Another kind is not held by the first.
         assert_eq!(limiter.admit(Kind::CheckFailed, at(1), &settings), Ok(()));
         assert_eq!(limiter.admit(Kind::Refusal, at(300), &settings), Ok(()));
-        // A dropped notice does not restart the interval.
         assert_eq!(
             limiter.admit(Kind::Refusal, at(500), &settings),
             Err("kind_limit")
@@ -761,7 +759,6 @@ mod tests {
             limiter.admit(Kind::HandoffWaiting, at(100), &quick),
             Err("hourly_limit")
         );
-        // The first falls out of the hour.
         assert_eq!(limiter.admit(Kind::Refusal, at(3600), &quick), Ok(()));
         assert_eq!(
             limiter.admit(Kind::Refusal, at(3600), &quick),

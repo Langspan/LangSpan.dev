@@ -297,7 +297,6 @@ mod tests {
                 ])
             )]
         );
-        // A first hunk without a header, an empty context line, CRLF.
         let bare = "*** Begin Patch\r\n*** Update File: b.rs\r\n-old\r\n\r\n+new\r\n*** End of File\r\n*** End Patch\r\n";
         assert_eq!(
             patch_edits(bare),

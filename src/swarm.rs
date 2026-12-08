@@ -286,7 +286,6 @@ mod unix {
 
     /// `start` with an explicit environment.
     pub fn start_with(request: &StartRequest, env: &Env) -> Result<Launched, crate::Error> {
-        // Preflight: nothing is reserved or opened until every check passes.
         if env.swarm.is_some() {
             return Err("This terminal is a swarm's pane: only the owner starts a swarm, from a terminal outside it.".into());
         }
@@ -374,7 +373,6 @@ mod unix {
             notices,
         );
         launched.inspect_err(|_| {
-            // Undo what was opened, so the workspace is not left busy.
             for pane in &opened {
                 let _ = tmux.kill_swarm_pane(pane, &swarm_id);
             }
@@ -1079,8 +1077,6 @@ mod unix {
                     .metadata()
                     .is_ok_and(|m| crate::fs::local::is_executable(&m))
         };
-        // The user hook defers to a project install. The inherited hook
-        // defers to the worktree's own install, even if it is incomplete.
         let project = |dir: &Path, settings: &serde_json::Value| {
             if install::managed_hooks(settings, |h| install::is_managed_for(vendor, h)).is_empty() {
                 return None;

@@ -524,7 +524,6 @@ pub(super) mod tests {
             refused(&one, &[], complete(), &member, false)
                 .starts_with("src/x.rs:1 mentions upload written as a member")
         );
-        // The same member call of a method is a site.
         let method = [symbol("src/net.rs", 1, "method")];
         assert_eq!(refused(&method, &[], complete(), &member, false), "");
         let mut broken = files();
