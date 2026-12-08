@@ -1,7 +1,5 @@
 # Semantic audit of engineering methods and multi-agent scaling
 
-Review boundary: main at `54cc8c8d`, compared with sections 4.2, 4.3, 4.8, 6 and 7 of the owner's living collection v0.2 (3 December 2026). The local UTF-8 copy with one terminal line feed has SHA-256 `b6676324ebff41dd3d65463e8faa80fc45fab5dc40ac012d3cba427d2f04193a`. These grades describe what a worker could recover and act on **before this audit**. A code or evidence link identifies the scope of a check; it does not certify an external source claim. The source transcripts and their attribution are indexed in the [registry](sources.md).
-
 | Grade | Meaning in this matrix |
 | --- | --- |
 | F | Fully preserved and actionable |
@@ -35,7 +33,6 @@ Review boundary: main at `54cc8c8d`, compared with sections 4.2, 4.3, 4.8, 6 and
 | --- | --- | --- |
 | VER-002, oracle established outside the candidate | F | The [frozen decision check](../../.github/workflows/decision-oracle.yml) obtains the base harness and vectors. The [runner](../../scripts/frozen-decision-oracle.sh) checks the emitted binary's source and actual executed counts. This covers the core decision surface. |
 | VER-003, prior implementation as characterization oracle | F | [Behavioral equivalence](../../.agents/skills/behavioral-equivalence/SKILL.md) captures reference behavior, including when no adequate preexisting suite exists. Known old defects need an independent expected result before the behavior is changed. |
-| VER-004, differential tests | F | Replay identical inputs and clocks, compare externally visible outcomes, normalize only contractually variable fields, retain same/refused/different and classify unsupported/unknown. An old refusal remains a recorded observation. |
 | VER-005, generated properties | F | [Core properties](../../crates/langspan-core/tests/properties.rs) and [parser properties](../../tests/parser_properties.rs) offer runnable precedents. State the property, seed and case count, inspect rejected inputs, shrink the failure and replay it. A no-panic property alone cannot show intended semantics. |
 | VER-006, mutation and triage | F | [Regression elimination](../../.agents/skills/regression-elimination/SKILL.md) tests a meaningful fault in an isolated copy. Separate killed, surviving, equivalent and timed-out/inconclusive mutations; preserve the reasoning for equivalence. Coverage alone cannot show that a fault would be noticed. |
 | VER-007, preserving or legitimately changing tests | F | The [integrity playbook](../../.agents/skills/test-integrity/SKILL.md) distinguishes ordinary test additions, approved contract changes and weakening to obtain green. Capture the old check failing and the final check passing. |
@@ -47,7 +44,6 @@ Review boundary: main at `54cc8c8d`, compared with sections 4.2, 4.3, 4.8, 6 and
 | Fuzzing vs generated properties vs mutation | F | [Fuzz targets and corpus](../../fuzz/README.md) seek new inputs; a property states the contract over those inputs. Differential testing compares outcomes; mutation evaluates whether an existing test detects a particular defect. Preserve seed, corpus, minimized counterexample, attempts and time bound as applicable. |
 | Tool names as requirements | X | `proptest` and the repository fuzz targets are available. `fast-check`, Stryker and mutmut are examples from other ecosystems; cargo-mutants, Loom and TLA+ need a suitable task and availability check. No new project dependency follows from their mention. |
 | Formal methods and scope of proof | I | The interface-hold search explores three sessions, two worktrees and three files to depth three. The separate [Kani waiter proof](../evidence/hot-path/kani/README.md) checks a symbolic deadline predicate and documents excluded state. A predicate proof cannot establish queue fairness. Concrete commands and witness expectations are now in the concurrency playbook. |
-| Test harness can affect the defect observed | I | The registry retains the bundled vs isolated defect counts. When a case fails only alone, change harness context as a controlled variable, keep the same input, and preserve both outcomes. |
 
 ### Reported quantitative evidence
 
@@ -56,11 +52,9 @@ These are source-reported figures from the supplied collection. No external stud
 | SRC-004 atom | Grade | Reconstruction and exception |
 | --- | --- | --- |
 | Existing JavaScript corpus, separated by unit | M | The registry kept the reason for leaving Claude Code in JavaScript, but omitted the inventory: 560,000 preexisting Claude Code tests, 53,578 test262 tests, 11,852 WebKit tests, 2,188 Bun **files**, 3,656 Node.js **files**. Summing tests and files would produce a meaningless total. |
-| Three-way comparison | F | Existing Bun JIT, new compiler, and new compiler after TypeScript type stripping. Expected behavior should persist under the specified type transformation. |
 | Per-suite same/refused/different | F | test262 49,473/1,685/0; WebKit 8,624/508/8; Node.js 2,894/81/0; Bun 1,867/15/3. These sum to 62,858 same, 2,289 refused, 11 different out of 65,158 recorded comparisons (reported roughly 65,000). Refused inputs stay in their own denominator. [Registry](sources.md) |
 | Input generation and known defects | F | 49 million generated programs in five days; among 31 known defects the bundled runner exposed 12 and isolated runs exposed 27. These are different measures, and shared code can make both implementations agree incorrectly. |
 | Rejected designs and final performance | P | Five attempts, four rejected. Distinguish an approximately 1 GB output, an unsound name-based shortcut, the approximately 140-agent attempt, and the approximately 50-second compile from the final under-20-second result. The reports also say roughly four times less memory, twice as fast startup and hourly comparisons. Those results apply to the stated source workload. |
-| Ported tests and real-request mismatch | P | More than 100 weakened checks, about 98% of Rust tests passing, only about **one quarter matching** on real requests. The old playbook example reversed “matched” into “differed.” The registry preserved the correct direction; this change fixes the operative example. |
 | Throughput moved a bottleneck | F | The registry attributes an increase from 15 to 160 PRs/day to an individual, followed by CI bottlenecking. PR count is a production rate; checked integration and queue time are distinct outcomes. |
 
 ## SRC-008: useful parallelism and its limits
@@ -71,10 +65,8 @@ These are source-reported figures from the supplied collection. No external stud
 | PAR-002, critical path | F | Group the 200 red tests after a framework upgrade by root cause. Fix the common break, rerun, then assign distinct remaining causes. A test count is not a worker count. |
 | PAR-003, role separation | F | One lead assigns scopes and independent acceptance to workers. Measure claim delay, ownership conflicts and time spent doing accepted work. |
 | PAR-004, durable external state | F | Use the existing coordinator for open/claimed/blocked/verified/done and ownership. Check restart/rejoin and competing claims; a shared scratch file is insufficient. |
-| PAR-005, contention and recovery | F | Short claims, bounded waits, lost-worker recovery and one authority. Verify fairness separately from safety; liveness never extends a LangSpan lease. |
 | PAR-006, physical isolation and combined integration | F | Separate worktrees preserve physical domains. Run the checker on the combined candidate, including overlap, repairs and failed landings. |
 | PAR-007, reference-assisted partitioning | I | The playbook names reference partitioning. The compiler example below specifies what stays known-good, what varies, and why whole-system verification remains necessary. |
-| PAR-008, adaptive decomposition | F | Repartition a bottleneck only if the children have separate inputs and meaningful checkers. Verify the parent's integrated obligation afterwards. |
 | PAR-009, externally checked completion | F | Protect the statement/contract identity, record the exact candidate, observe a meaningful checker pass, then verify integration. A checker for a formal statement does not certify the surrounding product. |
 | PAR-010, capability before scale | F | Run a representative task on the intended model before increasing worker count. Equal worker counts and a common checker can still yield different verified progress. |
 | PAR-011, marginal economics | I | The playbook required throughput and cost but lacked a numeric go/no-go example. The new worked example compares elapsed speedup, efficiency and cost per accepted change at the same verified output. |

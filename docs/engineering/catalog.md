@@ -2,29 +2,17 @@
 
 The index of LangSpan's engineering knowledge. You can give an agent a short,
 ambitious objective, and this page routes it to the methodology that carries
-it out. Each principle has one definition, which this page links to. Each
-methodology is a skill, which loads only when a task needs it.
-
-`scripts/knowledge-check.py` checks this page against the principles, the
-skills and the sources, and writes the [coverage matrix](coverage.md) from
-them. [Maintaining the knowledge](maintaining.md) says how to add a source, a
-principle or a skill.
+it out. Each principle has one definition, which this page links to.
 
 ## Priorities
 
-These apply to every task, in this order. A lower priority never overrides a
-higher one. `AGENTS.md` repeats this order in one sentence; change both
-together.
+`AGENTS.md` repeats this order in one sentence; change both together.
 
 | Priority | Kind | Rule |
 | --- | --- | --- |
-| P0 | Inviolable | Preserve correctness, security, data integrity, authorization, privacy and supported behavior. Never bypass Git, CI or admission controls. |
 | P1 | Assurance | Set an independent acceptance check before a material change. Keep tests honest. Report evidence as observed, including failures, skipped work and gaps. |
 | P1 | Accountability | Respect decisions and approvals that belong to people. Agreement between agents is neither proof nor approval. |
-| P1 | Scope | Work on the authorized objective. Challenge the approach where useful, but don't widen function, spend or access without authorization. |
-| P2 | Engineering defaults | Prefer the simplest correct implementation, one owner per rule, bounded resources, review matched to risk and loading only the knowledge a task needs. |
 | P2 | Product defaults | Terminal first, keyboard first, attention first, truthful progress, accessibility and feedback with a purpose. |
-| P3 | Stretch objectives | Pursue ambitious, measurable outcomes, such as 100 times faster or a class of regressions removed. A target never overrides P0 or P1. |
 | P4 | Preferences | Design and implementation defaults have reasons. Document a justified exception. |
 
 ## The improvement loop
@@ -32,24 +20,12 @@ together.
 Every skill below runs this loop at the depth its task needs:
 
 1. Establish a reproducible baseline.
-2. Define acceptance criteria that someone other than the implementer can check.
-3. Protect correctness and the existing behavioral contracts.
-4. Investigate from first principles: source, raw measurements, events and reproducible failures.
-5. Challenge the architectural assumptions.
-6. Generate competing hypotheses.
-7. Run one experiment at a time.
-8. Measure, and verify the result independently.
-9. Keep what improved and record what was rejected.
-10. Continue past the first failed approach, within the authorized budget.
-11. Seek counterexamples and adversarial evidence.
-12. Report the achieved outcome, its limits and the remaining opportunities.
-
-Activity is not progress, a passing check is not correctness, and a finished
-task is not delivered value. Never weaken a test, change a benchmark's
-workload or denominator, redefine success or remove required behavior to
-reach a target.
-
-For substantial work, report these items, scaled to the risk:
+2. Protect correctness and the existing behavioral contracts.
+3. Investigate from first principles: source, raw measurements, events and reproducible failures.
+4. Challenge the architectural assumptions.
+5. Generate competing hypotheses.
+6. Continue past the first failed approach, within the authorized budget.
+7. Seek counterexamples and adversarial evidence.
 
 - the objective and the baseline;
 - the constraints, hypotheses and methods;
@@ -91,9 +67,7 @@ lists where each host looks.
 | Narrow a shared response while keeping individual consumers working. | behavioral-equivalence | rust-engineering |
 | Diagnose a slow event-store read under concurrent writes. | performance-engineering | |
 | Review an installer write or a new subprocess boundary. | engineering-review | |
-| A competitor shipped a feature. Should LangSpan invest in it? | product-discovery | |
 | Turn an owner decision into dependency-aware issue drafts. | backlog-refinement | |
-| Codify a lesson. Compound what we learned so we don't learn it again. | compounding | |
 
 ## Skills
 
@@ -129,11 +103,6 @@ See the [domain intake decisions](domain-intake.md) for the evidence behind thes
 The [internal product factory](../factory/README.md) connects these capabilities to existing engineering and release work.
 
 ## Principles
-
-Each principle has one definition, in the page its row links to. An ID never
-changes or disappears. To retire a principle, mark it superseded on this page
-and name its replacement. The source column refers to the
-[source registry](sources.md).
 
 | ID | Principle | Defined in | Source |
 | --- | --- | --- | --- |
@@ -242,13 +211,6 @@ and name its replacement. The source column refers to the
 | ORG-014 | Verification-weighted budget | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
 | ORG-015 | Foundation before automation | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
 | ORG-016 | Post-release outer ring | [engineering standard](../engineering-standard.md#organic-engineering) | SRC-017 |
-
-Three principles keep a name that differs from the draft. The draft's
-names are aliases:
-
-- EXE-003, Empirical verification: draft name "Executable success criteria".
-- EXE-005, Adversarial verification: draft name "Adversarial collaboration".
-- EXE-007, Constraint preservation: draft name "Behavioral preservation".
 
 EXE-011 and STO-001 have no ID in the draft. They come from the earlier
 standard and the storytelling framework.

@@ -1,15 +1,10 @@
 # Process and sleep migration order
 
-The [restricted-API baseline](../../scripts/ratchets/restricted-apis.tsv) counts constructor and sleep sites. A constructor can serve several commands. The tables classify the 28 process sites in 20 files and the 43 sleep sites in 30 files at step 2 of #1161. Paths start at the repository root. Within each table, migrate from top to bottom, one module per commit. Migrate a module's related waits with its process operation.
-
 ## Starting processes
-
-Short commands move to `process::bounded` with a caller-owned deadline and bounded output. For background work, the named lifecycle owner must retain cancellation and child cleanup across the handoff. Interactive operations transfer the terminal with no timeout. A named exception identifies the adapter responsible for controlling a direct call.
 
 | Module | Sites and lifecycle | Proposed owner and behavior to preserve |
 | --- | --- | --- |
 | `src/process.rs` | 1 short | The process-list adapter runs `ps` through `bounded`, with a complete listing or an overflow error. |
-| `src/value/gh.rs` | 1 short | Value runs `gh` through `bounded`. Keep the complete-answer limit and the status-only mode. |
 | `src/person/notify.rs` | 1 short | The notification adapter runs the system notifier through `bounded`, including its busy-executable retry. |
 | `src/install/service.rs` | 1 short | The service adapter bounds the service-manager command. The installed service has its own lifetime. |
 | `src/ownership/commit_mine.rs` | 1 short | Migrated. Ownership selects the older-Git hook and interprets its result. `process::bounded::run_hook_executable` runs it in the repository with the supplied arguments, private-index environment and timeout. Both output streams go to stderr. |
@@ -54,7 +49,6 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/hook/admit.rs` | 1 keep | Hook admission checks the holders again within its wait budget. |
 | `src/hook/between_steps.rs` | 2 keep | The watcher backs off on coordinator failure and polls for a notice or closed turn within the watch limit. Preserve retry identity after transport failure. |
 | `src/refactor/recipe.rs` | 1 keep | The recipe retries a later step refused for an outdated index within its deadline. |
-| `src/landing.rs` | 3 keep | The landing queue retries a failed request, polls a queued turn and retries overflow within the caller's wait. Only the coordinator grants the turn. |
 | `src/daemon/endpoint.rs` | 1 keep | The local listener throttles another accept attempt after a failure. |
 | `src/daemon/websocket.rs` | 1 keep | The WebSocket listener backs off after a failed TCP accept. |
 | `src/mcp/channel.rs` | 1 keep | The MCP push listener backs off before reconnecting. |
@@ -67,5 +61,3 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/store/report_reader.rs` | 1 replace | The report fixture observes the existing reader-entered marker. Release that reader explicitly after the concurrent admission or hook returns. |
 | `src/store/retention.rs` | 1 replace | The compaction fixture signals that the transaction has reached the point before commit. Hold there until the test kills the daemon or releases the transaction. |
 | `src/cli/setup/brand.rs` | 2 UI | The setup animation owns the open and closed frame durations of one blink. |
-
-Sleep totals are 37 deadline, retry or scheduled waits to keep, 4 waits to replace with observations and 2 animation delays.

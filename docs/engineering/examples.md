@@ -1,9 +1,8 @@
 # Engineering examples
 
 A good and a bad example for each principle in the [catalog](catalog.md),
-from the knowledge system draft and its sources. The definitions stay in
-the pages the catalog links to; this page only illustrates them. Each
-skill's examples apply these to its task.
+from the knowledge system draft and its sources. Each skill's examples apply
+these to its task.
 
 ## Good and bad examples
 
@@ -135,19 +134,12 @@ Everyday analogies from SRC-003 that make the vocabulary memorable:
   "Show more".
 - Information scent: "Returns and refunds" rather than "Solutions", "Pricing"
   rather than "Plans", search results with helpful snippets.
-- Liveness: a lift that never moves is safe and useless.
 - Deadlock: four cars at a junction each waiting for the one on its right;
   two people each saying "after you".
 - Linearizability: the last seat on a flight and a confirmed balance, against
   like counts that lag.
 - Vacuous truth: "all my unicorns are purple" when there are none; five tests
   against zero; no errors with logging off.
-
-From SRC-002: a research prompt for a decades-old graph problem assumed an
-affirmative proof existed, asked for persistence past the first failed wave,
-at least eight hours before stopping and adversarial agents throughout. It
-illustrates EXE-004 and EXE-010; it is not a required time budget, and the
-transcript doesn't name the problem.
 
 From SRC-004: Armin Ronacher's practice of using an old implementation as
 the characterization oracle, even without a large existing test suite,
