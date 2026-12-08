@@ -36,7 +36,6 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let input: Vec<String> = std::env::args().skip(1).collect();
-    // The hook runs on the host's hot path: no async runtime, one event, exit 0.
     if input.first().map(String::as_str) == Some("hook") {
         return hook::hook(input);
     }

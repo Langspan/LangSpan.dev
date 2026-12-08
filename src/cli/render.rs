@@ -136,7 +136,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         );
     }
     match &response.outcome {
-        // Workspaces and sessions
         Outcome::Workspace { workspace } => println!(
             "Workspace {} registered at {:?}.",
             workspace.workspace_id, workspace.root
@@ -186,7 +185,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             session_id,
             confirmed,
         } => println!("Session {session_id}: {confirmed} briefing item(s) now told."),
-        // Intents and admissions
         Outcome::Intent { intent, overlaps } => intents::print_intent(intent, overlaps)?,
         Outcome::IntentEnded { session_id } => println!("Intent ended for {session_id}."),
         Outcome::Reserved { reservation, held } => {
@@ -220,7 +218,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             }
         }
         Outcome::Completed { lease_id } => println!("Admission {lease_id} completed."),
-        // Observed operations, files and branches
         Outcome::Observed { observation } => println!(
             "Observation {}: {} {:?} reported {:?} for {:?}; admission relation {:?}.",
             observation.observation_id,
@@ -241,7 +238,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::GitTroubleRecorded { session_id } => {
             println!("Git trouble recorded for session {session_id}.")
         }
-        // State, the event log and Git state
         Outcome::Status { state, summary } => {
             print_status(state, summary, state_dir)?;
             wake::print_lines(state);
@@ -278,7 +274,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Workspace {} is in repository {} on {:?}.",
             git.workspace_id, git.repository_id, git.branch_ref
         ),
-        // Prompts, presence and a session's turns
         Outcome::SessionPrompted { session_id, .. } => {
             println!("Task summary recorded for {session_id}.")
         }
@@ -321,7 +316,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         } => {
             println!("Batch of {calls} tool call(s) recorded for {session_id}.")
         }
-        // Automatic checks
         Outcome::AutoCheck { check } => {
             println!(
                 "Automatic check {} is on for workspace {}: after a session's writes, {:?} runs on the exact working tree (time limit {} s).",
@@ -346,7 +340,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::TaskLedger { tasks, next } => task::print(tasks, next.as_deref()),
         Outcome::Swarm { swarm } => println!("Swarm {}", swarm.swarm_id),
         Outcome::Wake { workspace_id, wake } => wake::print_setting(workspace_id, wake),
-        // Briefings, refused edits and source versions
         Outcome::Briefing { briefing } => {
             if !crate::briefing::render::has_content(briefing) {
                 println!("No relevant peer work.");
@@ -393,7 +386,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             println!("Recorded {files} file version(s) for {session_id}.")
         }
         Outcome::KeysReported { session_id, keys } => print_key_versions(session_id, keys),
-        // Remote publication and retention
         Outcome::RemoteLink { link } => println!(
             "Workspace {} publishes to Git remote {:?} as {:?} (participant {}) at {}{}; task lines {}; messages {}; last publication {}.",
             link.workspace_id,
@@ -446,7 +438,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             participant,
             accepted,
         } => println!("Publication from {participant}: accepted {accepted}."),
-        // Checks and test results
         Outcome::CheckRecorded { check } => {
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }
@@ -461,7 +452,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         | Outcome::ExampleRetired { .. }
         | Outcome::ExampleShown { .. } => examples::print(&response.outcome),
         Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
-        // Landings and landing turns
         Outcome::Landed { landing } => println!(
             "Landing {} on {} recorded.",
             landing.commit_oid, landing.onto
@@ -519,7 +509,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 "had already ended"
             }
         ),
-        // Interface changes and notes
         Outcome::InterfaceObserved { notice } => println!(
             "Interface change in {:?}: {} symbol(s), {} file(s) mention them.",
             notice.path,
@@ -546,7 +535,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 format!("No note {note_id} to forget.")
             }
         ),
-        // Messages
         Outcome::MessageSent { .. } => print_message_sent(&response.outcome),
         Outcome::MessageAcknowledged { .. } | Outcome::MessageOutputConfirmed { .. } => {
             messages::print_acknowledgement(&response.outcome)
@@ -571,7 +559,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 sessions(told_to_disregard)
             );
         }
-        // Scans, hosts, checkouts and uncoordinated changes
         Outcome::ScanObserved {
             workspace_id,
             failed,
@@ -599,7 +586,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             sessions.join(", "),
             paths.join(", ")
         ),
-        // Recaps, trails and reports
         Outcome::Recap { recap } => print_recap(recap)?,
         Outcome::Trails {
             workspace_id,
@@ -637,7 +623,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         ),
         o @ (Outcome::Usage { .. } | Outcome::UsageRecorded { .. }) => usage::print(o, state_dir)?,
         Outcome::StatusLine { line } => println!("{}", line.text()),
-        // Refusals, the conflict policy and waits
         Outcome::RefusalRecorded { session_id } => {
             println!("Refusal recorded for session {session_id}.")
         }
@@ -663,13 +648,10 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::WaitRecorded { session_id } => {
             println!("Wait recorded for session {session_id}.")
         }
-        // The dashboard and the daemon's version
-        // The view is for the dashboard page; a terminal gets it as data.
         Outcome::Dashboard { dashboard } => println!("{}", serde_json::to_string(dashboard)?),
         Outcome::Version { version, pid } => {
             println!("Coordinator version {version}, process {pid}.")
         }
-        // The source graph and write checks
         Outcome::Graph {
             symbols,
             references,
@@ -782,7 +764,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             scan_failure,
             truncated,
         } => print_blind_spots(blind_spots, coverage, scan_failure.as_ref(), *truncated),
-        // Interface notices, outlines and what is told between steps
         Outcome::InterfaceAcknowledged {
             session_id,
             notice_ids,
@@ -812,7 +793,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             interface_changes.len(),
             if *open { "open" } else { "over" }
         ),
-        // Errors
         Outcome::Error { code, message } => print_error(code, message)?,
     }
     Ok(())

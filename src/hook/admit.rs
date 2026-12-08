@@ -55,8 +55,6 @@ impl Session<'_> {
         snapshot_unknown: bool,
         break_check: BreakCheck,
     ) -> Reply {
-        // Placing an edit parses the file; it starts only while more than
-        // half the budget remains, so the admission itself keeps its time.
         let (base, regions, overwrites) = located_files(
             self.root,
             &keys,
@@ -66,8 +64,6 @@ impl Session<'_> {
                 .unwrap_or(self.deadline),
             Some((&self.config.state_dir, &ids.session_id)),
         );
-        // Found once: admission holds a call to a name a peer changed that
-        // this session was not told of (#917); the break check reads them.
         let calls = self.written_calls(&keys, edits, contents);
         let (called, whole_file) = (called_names(&calls), whole_file_paths(edits, contents));
         let admit = |request_id: String| {
@@ -94,7 +90,6 @@ impl Session<'_> {
             Ok(held) => return held,
             Err(notes) => notes,
         };
-        // A call a wait refused, delivered again: the same refusal (#244).
         if let Some(kept) = super::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
             return kept;
         }
@@ -114,9 +109,6 @@ impl Session<'_> {
                 admitted = admit(after);
             }
         }
-        // A current holder, in a workspace whose policy waits for one: wait
-        // for its admission to end, then ask again under a second request
-        // ID, with the base unchanged (ADR 0036).
         let mut waited: Option<Waited> = None;
         if let Ok(Response {
             outcome: Outcome::Conflict { holders },
@@ -140,7 +132,6 @@ impl Session<'_> {
                     let mut detail = if lease.base_unknown.is_empty() {
                         format!("admission {}; source version current", lease.lease_id)
                     } else {
-                        // No read of these was recorded, so nothing was compared.
                         format!(
                             "admission {}; source version not compared for {} file(s)",
                             lease.lease_id,
@@ -148,10 +139,6 @@ impl Session<'_> {
                         )
                     };
                     if snapshot_unknown && !lease.base_unknown.is_empty() {
-                        // The versions the admission was asked with, so the
-                        // record is exactly what was on disk when it was
-                        // decided. A replayed admission records them again
-                        // under the same request ID, which changes nothing.
                         let seen: Vec<_> = base
                             .into_iter()
                             .filter(|file| lease.base_unknown.contains(&file.path))
@@ -170,8 +157,6 @@ impl Session<'_> {
                             }
                         });
                     }
-                    // A write that will land: tell it, before its result,
-                    // about calls a peer's signature change breaks.
                     let mut reply = Reply::none("admitted", detail);
                     if let BreakCheck::Now = break_check
                         && let Some(alert) = self.break_alert(ids, calls)
@@ -179,7 +164,6 @@ impl Session<'_> {
                         add_alert(&mut reply, "PreToolUse", alert);
                     }
                     if let Some(wait) = &waited {
-                        // The post-tool run observes this admission.
                         if let Err(why) =
                             super::wait::mark(&self.config.state_dir, &ids.operation_id)
                         {
@@ -202,15 +186,9 @@ impl Session<'_> {
                     ),
                 ),
                 Outcome::Conflict { holders } if !response.replayed => match &waited {
-                    // Another holder took the file between the wait's end and
-                    // this admission.
                     Some(wait) => deny_after_wait(&holders, &regions, wait.waited),
                     None => deny(&holders, &regions),
                 },
-                // A stale or unread refusal is about this call's own input,
-                // refused once: the same call delivered again (same request,
-                // same input) gets the same refusal. A retry is a new call.
-                // The hook names no keys, so it is told of files only.
                 Outcome::StaleBase { stale, .. } => deny_stale(&stale, &ids.session_id, |path| {
                     crate::shell::change_note(&self.config.state_dir, self.root, path)
                 }),
@@ -229,7 +207,6 @@ impl Session<'_> {
                 "denied" => Some(langspan_core::WaitResult::RefusedConflict),
                 "denied_stale" => Some(langspan_core::WaitResult::RefusedStale),
                 "denied_unread" => Some(langspan_core::WaitResult::RefusedUnread),
-                // No decision: nothing to record.
                 _ => None,
             };
             if let Some(result) = result {
@@ -303,7 +280,6 @@ impl Session<'_> {
                 .iter()
                 .find(|row| row.case == langspan_core::PolicyCase::Conflict)
                 .map_or(0, |row| row.wait_ms),
-            // Refused at once, as without a policy.
             _ => 0,
         };
         if wait_ms == 0 {
@@ -353,8 +329,6 @@ impl Session<'_> {
                     holders.clear();
                 }
                 Err(failure) => {
-                    // As for coordination unavailable at any other time: no
-                    // decision.
                     let mut reply =
                         replaced_write(&failure).unwrap_or_else(|| failure_reply(failure));
                     reply.detail = format!(
@@ -386,8 +360,6 @@ impl Session<'_> {
             );
             return WaitEnd::Decided(reply);
         }
-        // The holder is gone. An edit planned against a version that is no
-        // longer on disk is refused, naming what changed.
         let (changed, unreadable) = changed_while_waiting(self.root, base, &wait);
         let wait = Waited {
             holder: wait.holder,

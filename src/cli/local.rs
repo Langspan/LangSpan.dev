@@ -69,7 +69,6 @@ fn commit_mine(
         "shell_hook"
     };
     let session = resolve_session(state_dir, &root, session)?;
-    // Issue #729: an ended session's lines are made this session's first.
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut adopted = Vec::new();
     if let Some(from) = &adopt {
@@ -146,7 +145,6 @@ fn git_hook(
         }
         ["git-hook", "remove"] => (remove(&root, apply)?, false),
         ["git-hook", "run", "pre-commit"] => {
-            // Never an error: a check that cannot run lets the commit through.
             return Ok(match pre_commit(state_dir, &root) {
                 Verdict::Pass(note) => {
                     if let Some(note) = note {

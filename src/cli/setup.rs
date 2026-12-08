@@ -48,8 +48,6 @@ pub fn hooks(
         langspan_core::validate_request_id(&registration.workspace_id)
             .map_err(|_| "--workspace must be 1..128 ASCII letters, digits, '.', '_' or '-'")?;
     }
-    // Cursor reads MCP servers from the project too: register `langspan
-    // mcp` beside the hooks.
     let server = registration.as_ref().map(|registration| McpServer {
         executable: registration.executable.clone(),
         state_dir: registration.state_dir.clone(),
@@ -60,8 +58,6 @@ pub fn hooks(
     let server = server.as_ref();
     type Plan<'a> =
         Box<dyn Fn(Option<serde_json::Value>) -> Result<serde_json::Value, String> + 'a>;
-    // Each file with its plan and whether it is the MCP configuration, which
-    // Antigravity leaves empty.
     let mut files: Vec<(PathBuf, Plan, bool)> = vec![(
         settings,
         Box::new(move |existing| install::plan_for(vendor, existing, registration)),
@@ -90,7 +86,6 @@ pub fn hooks(
             install::parse_json(path, bytes)
         }
     };
-    // Every file is planned, and every refusal raised, before any is written.
     let mut planned_files = Vec::new();
     for (path, plan, mcp) in &files {
         let original = crate::fs::settings_file::read_bytes(path)?;
@@ -99,8 +94,6 @@ pub fn hooks(
         let unchanged = existing.as_ref() == Some(&planned) || (existing.is_none() && !install);
         planned_files.push((path, plan, *mcp, original, planned, unchanged));
     }
-    // Cursor's and Antigravity's project rule: written with --skill, removed
-    // with the hooks wherever LangSpan's is found.
     let rule = if project_skill && (with_skill || !install) {
         let path = crate::cli::skill::project_path(vendor, &root);
         Some(crate::cli::skill::plan_file(vendor, &path, install)?)
@@ -169,9 +162,6 @@ pub fn hooks(
         );
     }
     if vendor == install::Vendor::Codex && install {
-        // Codex trusts project hooks by the exact path of their file: a
-        // session resumed under another path for the same directory runs
-        // none of them (issue #129).
         println!(
             "Codex: start and resume Codex in '{}', the resolved root with no symbolic links. Codex trusts a project's hooks only at the exact path they were trusted at, so a session started or resumed under another path for the same directory (a symbolic link, or /tmp for /private/tmp on macOS) runs none of LangSpan's hooks, without a warning.",
             root.display()
@@ -330,7 +320,6 @@ pub fn guidance(
     if json {
         return Err("--json is not valid for guidance; it prints text".into());
     }
-    // Accepted for every command; the guidance never uses the coordinator.
     options.remove("--state-dir");
     let install = match args {
         [] => {
@@ -523,7 +512,6 @@ pub fn user_install(
             .collect::<Result<_, _>>()?,
         None => found_hosts(&home, &state_dir)?,
     };
-    // Gemini CLI is named only to remove an earlier install.
     if install && vendors.iter().any(|vendor| vendor.removed()) {
         return Err(crate::hosts::vendor::GEMINI_REMOVED.into());
     }
@@ -537,8 +525,6 @@ pub fn user_install(
         );
     }
     let executable = hooks::installed_executable(&std::env::current_exe()?)?;
-    // Claude Code's `statusLine` (roadmap H2): only where none is set, and
-    // removed by `uninstall` only where it is LangSpan's.
     let status_line = match (install, status_line.as_deref()) {
         (false, _) => user_install::StatusLineChoice::Off,
         (true, None) => user_install::StatusLineChoice::Unchanged,
@@ -562,8 +548,6 @@ pub fn user_install(
         executable: executable.clone(),
         ..hook_options
     });
-    // Each host's entry: with `--mcp-tools hooked`, the Claude Code and Codex
-    // entries list fewer tools while their hooks report (roadmap I11).
     let servers: Vec<(Vendor, user_install::McpServer)> = if install {
         vendors
             .iter()
@@ -577,7 +561,6 @@ pub fn user_install(
                         executable: executable.clone(),
                         state_dir: state_dir.clone(),
                         hooked_host,
-                        // Only Claude Code shows a pushed message (ADR 0048).
                         accept_push: accept_push && vendor == Vendor::ClaudeCode,
                     },
                 )
@@ -586,7 +569,6 @@ pub fn user_install(
     } else {
         Vec::new()
     };
-    // A host may rewrite its file between this plan and the write.
     let mut plans: Vec<FilePlan> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     if hooked_tools {
@@ -603,8 +585,6 @@ pub fn user_install(
         }
     }
     let registration = registration.as_ref();
-    // On uninstall, a file LangSpan may have created is removed when nothing
-    // but LangSpan's entries was in it, rather than left holding `{}`.
     let emptied = |vendor: Vendor| {
         (!install).then(|| -> Box<hooks::LeftEmpty> {
             Box::new(move |bytes: &[u8]| hooks::json_left_empty(vendor, bytes))
@@ -656,8 +636,6 @@ pub fn user_install(
             ));
             continue;
         }
-        // Claude Code's status line lives in the same settings file as its
-        // hooks: one plan, one guarded write.
         let plan_file = move |existing: Option<serde_json::Value>| {
             let planned = hooks::plan_user_for(vendor, existing, registration)?;
             if vendor == Vendor::ClaudeCode {
@@ -707,8 +685,6 @@ pub fn user_install(
                 Some(existing) => {
                     let planned = user_install::plan_claude(existing.clone(), server)
                         .map_err(|e| format!("{}: {e}", files.mcp.display()))?;
-                    // The rest of this file is the host's account and project
-                    // state: a dry run shows only the entry that changes.
                     let shown = match planned
                         .get("mcpServers")
                         .and_then(|servers| servers.get(user_install::SERVER_NAME))
@@ -742,8 +718,6 @@ pub fn user_install(
                     ));
                 }
             },
-            // Cursor's mcp.json and Antigravity's mcp_config.json hold only
-            // MCP servers; LangSpan may create them.
             Vendor::Cursor | Vendor::Antigravity => {
                 let plan_mcp = move |existing: Option<serde_json::Value>| {
                     if vendor == Vendor::Antigravity {
@@ -809,13 +783,9 @@ pub fn user_install(
             }
             // Planned with its hooks, above.
             Vendor::Gemini => {}
-            // Never handed to this installer: not in `Vendor::from_name`.
             Vendor::Hermes => return Err("the Hermes agent has no installer yet (ADR 0053)".into()),
         }
     }
-    // The skill: written only with --skill, removed by uninstall wherever
-    // LangSpan's is found. Someone else's file of the same name stops an
-    // install here, before anything is written.
     let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
@@ -883,7 +853,6 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
     let Ok(state_dir) = std::path::absolute(state_dir) else {
         return;
     };
-    // The usual case, before anything else is looked up.
     if crate::ipc::client::accepts(
         &state_dir,
         until.min(std::time::Instant::now() + std::time::Duration::from_millis(100)),
@@ -1004,15 +973,12 @@ fn setup_plan(
     }
     options.insert("--skill".into(), String::new());
     let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
-    // Said before any plan is printed (issue #291).
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
     if !options.contains_key("--hosts") {
         let hosts = found_hosts(&home, &state_dir)?;
         if hosts.is_empty() {
             return Err(no_host(&home));
         }
-        // Apply the same selection the owner previews even if another agent
-        // appears between the question and the answer.
         options.insert(
             "--hosts".into(),
             hosts
@@ -1128,7 +1094,6 @@ fn setup_plan(
     }
     if !guided {
         println!("langspan doctor:");
-        // Setup itself succeeded; what doctor finds is reported, not its exit.
         doctor(&state_dir, None, &home, false)?;
         next_steps();
     }
@@ -1263,7 +1228,6 @@ fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
         );
         return Ok(1);
     }
-    // Another home's manager is not this login's: only the file goes.
     if !home.explicit() {
         for (program, args) in service::stop_commands(manager) {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1332,7 +1296,6 @@ fn gemini_shown(planned: &serde_json::Value, user: bool) -> Result<String, crate
             user_install::SERVER_NAME,
             serde_json::to_string(entry)?
         ),
-        // Not LangSpan's: kept as it is, and its contents are not shown.
         Some(_) => format!(
             "  \"mcpServers\".\"{}\" kept as it is: LangSpan did not write it",
             user_install::SERVER_NAME

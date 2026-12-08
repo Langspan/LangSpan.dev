@@ -101,7 +101,6 @@ async fn run(
             return Err(off(state_dir).into());
         }
     }
-    // One loop per state directory: a second would start every agent twice.
     let _lock = if dry_run {
         None
     } else {
@@ -141,8 +140,6 @@ async fn run(
                     }
                     print(&pass, dry_run, json)?;
                 }
-                // A pass that cannot read what it needs starts nothing; the
-                // next one tries again.
                 Err(error) if !once => eprintln!(
                     "{}",
                     serde_json::json!({"level": "warn", "event": "dispatch_pass_failed", "detail": error.to_string()})

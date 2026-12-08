@@ -287,7 +287,6 @@ impl Vendor {
             Self::Cursor => &[".cursor/hooks.json"],
             Self::Gemini => &[".gemini/settings.json"],
             Self::Antigravity => &[".agents/hooks.json"],
-            // Its hooks are its profile's, never a project's.
             Self::Hermes => &[],
         }
     }
@@ -315,7 +314,6 @@ impl Vendor {
             // Codex 0.171.0 on macOS (issue #2): only the main checkout's
             // project hooks run; the worktree's own never do.
             Self::Codex => WorktreeHooks::MainOnly,
-            // No run in a linked worktree has been retained.
             Self::Cursor | Self::Gemini | Self::Antigravity | Self::Hermes => {
                 WorktreeHooks::Unconfirmed
             }
@@ -602,8 +600,6 @@ pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration>
     if words.len() < 5 {
         return None;
     }
-    // Only the options this module writes, each at most once, in its order;
-    // the rebuilt command below must match.
     let (mut share_prompt, mut presence) = (true, Presence::default());
     let (mut outline_reads, mut usage) = (false, false);
     let mut options = &words[5..];
@@ -690,8 +686,6 @@ pub fn stale_matchers(
                 .as_array()
                 .into_iter()
                 .flatten()
-                // A Cursor entry is listed directly and holds its own
-                // matcher; it is its own group here (`entries_of`).
                 .filter(|group| entries_of(group).into_iter().any(&ours))
                 .any(|group| {
                     let outline = entries_of(group)
@@ -808,8 +802,6 @@ pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> 
     if words.len() < 9 {
         return None;
     }
-    // Only the opt-outs this module writes, each at most once. Rebuilding
-    // the command below also requires the order it writes them in.
     let (mut share_prompt, mut code_briefing) = (true, true);
     let mut presence = Presence::default();
     let (mut outline_reads, mut usage) = (false, false);
@@ -887,7 +879,6 @@ mod tests {
         fs::create_dir(base.join("other")).unwrap();
         let checks = [
             (link.join("state"), real.join("state"), true),
-            // No coordinator has started: the directory is not there yet.
             (link.join("new/state"), real.join("new/state"), true),
             (link.join("state"), base.join("other"), false),
             (link.join("new/state"), real.join("new/other"), false),
@@ -947,7 +938,6 @@ mod tests {
         let from = read_bytes(&path).unwrap();
         let mut changes = 0;
         let written = write_planned_with(&path, from.as_deref(), &add_ours, &mut || {
-            // The host rewrites its file once, after LangSpan planned.
             if changes == 0 {
                 fs::write(&path, b"{\"projects\":{\"/new\":{}}}\n").unwrap();
             }
@@ -1020,7 +1010,6 @@ mod tests {
             &remove_ours,
             &left_empty,
             &mut || {
-                // The host writes a setting of its own after LangSpan planned.
                 if changes == 0 {
                     fs::write(&path, b"{\"ours\":true,\"theirs\":1}\n").unwrap();
                 }
@@ -1046,7 +1035,6 @@ mod tests {
             &remove_ours,
             &left_empty,
             &mut || {
-                // Still nothing but LangSpan's entry, yet different bytes.
                 n += 1;
                 fs::write(&path, format!("{{\"ours\":true}}{}\n", " ".repeat(n))).unwrap();
             },
@@ -1084,7 +1072,6 @@ mod tests {
             once["hooks"]["PreToolUse"][0],
             existing["hooks"]["PreToolUse"][0]
         );
-        // The owner's (empty) Stop list now holds LangSpan's entry alone.
         assert_eq!(once["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert!(is_managed(&once["hooks"]["Stop"][0]["hooks"][0]));
         for event in EVENTS {
@@ -1096,7 +1083,6 @@ mod tests {
                 MATCHER
             };
             assert_eq!(ours["matcher"], expected);
-            // Shell commands are matched in every phase (ADR 0011).
             assert!(
                 expected.split('|').any(|tool| tool == "Bash"),
                 "{event}: {expected}"
@@ -1188,7 +1174,6 @@ mod tests {
                 once["hooks"]["PreToolUse"][0],
                 original["hooks"]["PreToolUse"][0]
             );
-            // The owner's own Stop hook stays first and unchanged.
             assert_eq!(once["hooks"]["Stop"][0], original["hooks"]["Stop"][0]);
             let ours = managed_hooks(&once, |hook| is_user_managed_for(vendor, hook));
             assert_eq!(ours.len(), vendor.hook_events().len());
@@ -1197,7 +1182,6 @@ mod tests {
                 !command.contains("--workspace") && !command.contains("--root"),
                 "{command}"
             );
-            // A user-level entry is never taken for a project-level one.
             assert!(managed_hooks(&once, |hook| is_managed_for(vendor, hook)).is_empty());
             let twice = plan_user_for(vendor, Some(once.clone()), Some(&user("/opt/bin/langspan")))
                 .unwrap();
@@ -1287,7 +1271,6 @@ mod tests {
             body.to_owned(),
             format!("{body} # langspan-managed:claude-code:v1"),
             format!("{body} --ttl-ms 1 # langspan-managed:claude-code:user:v1"),
-            // Presence options only in the order and form install writes.
             format!("{body} --presence-minutes 3 --presence off # langspan-managed:claude-code:user:v1"),
             format!("{body} --presence-minutes 10 # langspan-managed:claude-code:user:v1"),
             format!("{body} --presence-minutes 31 # langspan-managed:claude-code:user:v1"),
@@ -1344,11 +1327,8 @@ mod tests {
                 "{event}"
             );
         }
-        // Codex allows SessionEnd at most 3 seconds.
         assert_eq!(codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
         assert_eq!(codex["hooks"]["Stop"][0]["hooks"][0]["timeout"], 5);
-        // Events Codex does not send, or whose subagent identity it does not
-        // give, are not registered for it.
         for event in ["StopFailure", "SubagentStop", "PostToolBatch"] {
             assert!(codex["hooks"].get(event).is_none(), "{event}");
         }
@@ -1373,8 +1353,6 @@ mod tests {
             }
             group
         };
-        // What `hooks install claude-code` wrote before this change, next to
-        // the owner's own Stop hook.
         let old = json!({"hooks": {
             "PreToolUse": [ours(Some(MATCHER))],
             "PostToolUse": [ours(Some(POST_MATCHER))],
@@ -1426,7 +1404,6 @@ mod tests {
         ] {
             assert!(cursor["hooks"].get(event).is_none(), "cursor {event}");
         }
-        // The per-event timeout goes through the host's own entry shape.
         assert_eq!(cursor["hooks"]["sessionEnd"][0]["timeout"], 5);
     }
 
@@ -1452,7 +1429,6 @@ mod tests {
             plan_user_for(vendor, Some(json!({})), Some(&user)),
             Err(GEMINI_REMOVED.into())
         );
-        // What the last release with the adapter wrote, beside the owner's hook.
         let owner = json!({"matcher": "write_file", "hooks": [{"type": "command", "command": "/x/guard.sh"}]});
         let mut settings = json!({"hooks": {"BeforeTool": [owner.clone()]}});
         for (event, command) in vendor.hook_events().into_iter().map(|event| {
@@ -1516,7 +1492,6 @@ mod tests {
             executable_of(Vendor::Cursor, command),
             Some(PathBuf::from("/opt/bin/langspan"))
         );
-        // Each level is removed on its own, and the user's entry stays.
         assert_eq!(
             plan_user_for(Vendor::Cursor, Some(both.clone()), None).unwrap(),
             project
@@ -1527,8 +1502,6 @@ mod tests {
             plan_for(Vendor::Cursor, Some(project), None).unwrap(),
             original
         );
-        // `version` is required by Cursor: added when missing, and kept on
-        // removal, so a file that held only it round-trips exactly.
         let bare = json!({"version": 1});
         let installed = plan_for(
             Vendor::Cursor,
@@ -1542,7 +1515,6 @@ mod tests {
         );
         let fresh = plan_for(Vendor::Cursor, None, Some(&registration("/r"))).unwrap();
         assert_eq!(plan_for(Vendor::Cursor, Some(fresh), None).unwrap(), bare);
-        // An unmarked or altered command is the user's.
         for other in [
             "'/opt/bin/langspan' hook cursor --state-dir '/s' --workspace 'demo' --root '/r'",
             "LANGSPAN_MANAGED=cursor:v1 '/opt/bin/langspan' hook cursor --state-dir '/s' --workspace 'demo' --root '/r' ; rm -rf /",
@@ -1571,7 +1543,6 @@ mod tests {
                 parse_mcp_json(Vendor::Antigravity, path, Some(bytes)).unwrap(),
                 Some(json!({}))
             );
-            // Only Antigravity leaves it empty; another host's is still JSON.
             let error = parse_mcp_json(Vendor::Cursor, path, Some(bytes)).unwrap_err();
             assert!(error.to_string().contains("not valid JSON"), "{error}");
         }
@@ -1648,7 +1619,6 @@ mod tests {
                     assert_eq!(group["matcher"], matcher, "{vendor:?}");
                 }
             }
-            // The same install with it off has the matcher without the read.
             let off = plan_for(vendor, Some(settings), Some(&registration_off())).unwrap();
             assert!(stale_matchers(vendor, &off, ours).is_empty(), "{vendor:?}");
             assert!(!managed_hooks(&off, ours).iter().any(outline_reads_on));
@@ -1698,8 +1668,6 @@ mod tests {
 
     #[test]
     fn antigravity_entries_live_in_their_own_named_definition_and_name_their_event() {
-        // Antigravity's hooks.json maps hook names to definitions; the owner's
-        // definition is a sibling of LangSpan's and is never touched.
         let original = json!({
             "format-on-save": {
                 "PostToolUse": [{"matcher": "write_to_file", "hooks": [{"command": "./fmt.sh"}]}],
@@ -1721,8 +1689,6 @@ mod tests {
             ("SessionStart", None),
             ("PreInvocation", None),
         ] {
-            // Tool events nest their handlers in a matcher group; the others
-            // list the handler directly.
             let entry = match matcher {
                 Some(matcher) => {
                     assert_eq!(ours[event][0]["matcher"], matcher, "{event}");
@@ -1761,8 +1727,6 @@ mod tests {
             "reinstalling replaces rather than duplicates"
         );
 
-        // Both levels in one file, each removed on its own; nothing of ours
-        // is left, not even an empty definition.
         let both = plan_user_for(
             vendor,
             Some(project.clone()),
@@ -1800,13 +1764,11 @@ mod tests {
             executable_of(vendor, &project),
             Some(PathBuf::from("/opt/bin/langspan"))
         );
-        // Other hosts never carry the event.
         assert_eq!(
             registration("/r").command_for_event(Vendor::Cursor, Some("preToolUse")),
             registration("/r").command_for(Vendor::Cursor)
         );
         for command in [
-            // No event, an event LangSpan does not register, or one elsewhere.
             registration("/r").command_for(vendor),
             project.replace("--event PreToolUse", "--event Stop"),
             project.replace("--event PreToolUse ", "") + " --event PreToolUse",
@@ -1826,7 +1788,7 @@ mod tests {
         assert!(plan(Some(json!({"hooks": []})), None).is_err());
     }
 
-    #[cfg(unix)] // Unix only: Homebrew's links are symbolic links.
+    #[cfg(unix)]
     #[test]
     fn a_homebrew_keg_is_named_by_a_link_that_resolves_to_it_or_kept() {
         use std::os::unix::fs::symlink;
@@ -1843,15 +1805,12 @@ mod tests {
         fs::create_dir_all(base.join("opt")).unwrap();
         fs::create_dir_all(base.join("bin")).unwrap();
 
-        // No link resolves to the running keg: today's path is kept.
         assert_eq!(installed_executable(&old).unwrap(), old);
-        // `bin` alone resolves to it.
         symlink(&old, base.join("bin/langspan")).unwrap();
         assert_eq!(
             installed_executable(&old).unwrap(),
             base.join("bin/langspan")
         );
-        // `opt` is preferred once it resolves to it too.
         symlink(
             base.join("Cellar/langspan/0.1.0"),
             base.join("opt/langspan"),
@@ -1859,15 +1818,12 @@ mod tests {
         .unwrap();
         let opt = base.join("opt/langspan/bin/langspan");
         assert_eq!(installed_executable(&old).unwrap(), opt);
-        // Called through a link, the answer is the same.
         assert_eq!(
             installed_executable(&base.join("bin/langspan")).unwrap(),
             opt
         );
-        // Links that point at another version are not this binary.
         assert_eq!(installed_executable(&new).unwrap(), new);
 
-        // Not a keg: the canonical path, unchanged.
         let plain = base.join("plain/bin/langspan");
         fs::create_dir_all(plain.parent().unwrap()).unwrap();
         fs::write(&plain, "x").unwrap();
@@ -1903,8 +1859,6 @@ mod tests {
             let found = watchers(settings);
             assert_eq!(found.len(), 1, "{settings:#}");
             let watcher = &found[0];
-            // Claude Code's documented background hook that wakes the model
-            // on exit 2; it never decides anything.
             assert_eq!(watcher["asyncRewake"], json!(true));
             assert_eq!(
                 watcher["timeout"],
@@ -1914,12 +1868,10 @@ mod tests {
             assert_eq!(group.as_array().unwrap().len(), 2, "{group:#}");
             assert!(ours(&group[0]), "the prompt hook comes first");
             assert_eq!(group[1], *watcher);
-            // The watcher is the prompt hook's own command with the mode.
             let prompt = group[0]["command"].as_str().unwrap();
             let command = watcher["command"].as_str().unwrap();
             let (body, marker) = prompt.split_at(prompt.find(" # langspan-managed").unwrap());
             assert_eq!(command, format!("{body} --mode between-steps{marker}"));
-            // No other event has one.
             let all: usize = settings["hooks"]
                 .as_object()
                 .unwrap()
@@ -1930,7 +1882,6 @@ mod tests {
                 .count();
             assert_eq!(all, 1);
         }
-        // Reinstalling replaces it; removing takes it away with the rest.
         let twice = plan(Some(project.clone()), Some(&registration("/r"))).unwrap();
         assert_eq!(
             twice, project,
@@ -1939,7 +1890,6 @@ mod tests {
         assert!(watchers(&plan(Some(project), None).unwrap()).is_empty());
         let removed = plan_user_for(Vendor::ClaudeCode, Some(user), None).unwrap();
         assert!(watchers(&removed).is_empty(), "{removed:#}");
-        // The other hosts document no between-step delivery.
         for vendor in [Vendor::Codex, Vendor::Cursor, Vendor::Antigravity] {
             let settings = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
             assert!(watchers(&settings).is_empty(), "{}", vendor.name());
@@ -1950,7 +1900,6 @@ mod tests {
     fn a_hand_written_watcher_like_entry_is_not_taken_for_langspan_s() {
         let registered = plan(None, Some(&registration("/r"))).unwrap();
         let watcher = watchers(&registered)[0].clone();
-        // Without asyncRewake, or with another mode, it is the owner's.
         let mut sync = watcher.clone();
         sync.as_object_mut().unwrap().remove("asyncRewake");
         let mut other = watcher.clone();

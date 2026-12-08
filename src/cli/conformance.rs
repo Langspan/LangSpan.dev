@@ -110,7 +110,6 @@ fn differs(step: &Step, answer: &Answer, generation: u64, replayed: bool) -> Opt
     let asked = |name: &str| step.request.get(name).unwrap_or(&Value::Null);
     let want = step.outcome();
     let got = field("outcome");
-    // An error's code is the contract; a coordinator words its own message.
     let refused = kind(want) == "error";
     let outcome = if refused {
         let code = |v: &Value| json!({"type": kind(v), "code": v.get("code")});
@@ -193,7 +192,6 @@ fn replay(
             }
         };
         check("", step, false)?;
-        // A read is never recorded, and a refusal need not be.
         if step
             .request
             .pointer("/command/op")
@@ -207,7 +205,6 @@ fn replay(
             ..step.clone()
         };
         check(", sent again", &again, true)?;
-        // The first step's request under this step's ID is another command.
         let Some(other) =
             first.filter(|first| first.request.get("command") != step.request.get("command"))
         else {

@@ -65,8 +65,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         .ok_or(
             "usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--workspace ID --root DIR]",
         )?;
-        // Only a host whose events do not name themselves takes `--event`,
-        // and it must be one the install registers.
         let event = match (vendor.names_event(), options.remove("--event")) {
             (true, Some(event)) if vendor.hook_events().contains(&event.as_str()) => Some(event),
             (true, Some(event)) => {
@@ -84,8 +82,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             }
             (false, None) => None,
         };
-        // Without a workspace and root, the hook is the user-level form and
-        // takes both from each event's working directory.
         let (workspace_id, root, user_level) =
             match (options.remove("--workspace"), options.remove("--root")) {
                 (Some(workspace), Some(root)) => (workspace, root.into(), false),
@@ -98,7 +94,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 }
             };
         let presence = presence(&mut options)?;
-        // The between-step watcher (issue #214): Claude Code only.
         let watcher = match options.remove("--mode") {
             None => false,
             Some(mode)
@@ -138,7 +133,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         // the log line is written only when it does not wake the session.
         if watcher {
             let watched = match &input {
-                // A panic is a bug, but must not become the host's error.
                 Ok(bytes) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     langspan::hook::between_steps::watch(bytes, &config)
                 }))
@@ -163,7 +157,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             );
             return Ok(0);
         }
-        // At most half of what is left, so the event itself keeps the rest.
         let now = std::time::Instant::now();
         start_coordinator(
             &config.state_dir,
@@ -323,7 +316,6 @@ fn capture(bytes: &[u8], event: &str) {
         );
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        // On Windows the file takes the ACL of the directory the user named.
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let _ = options

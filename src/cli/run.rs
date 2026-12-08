@@ -88,7 +88,6 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
     {
-        // The front door: the interface, or the setup guide first.
         return langspan::cli::setup::guide::interactive(input.get(1), true).map(Some);
     }
     if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {
@@ -152,7 +151,6 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["hosts"] => {
             no_unused_options(&options)?;
             let home = UserHome::new(home_option)?;
-            // The state directory `install` would use in the same home.
             let state_dir = std::path::absolute(home.state_dir(state_option))?;
             return hosts_report(&home, &state_dir, json);
         }
@@ -210,12 +208,10 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
         ["promote"] => return crate::land::promote(&state_dir, &mut options, json),
-        // `adopt SESSION` or `adopt -- SESSION`, for an ID that begins with
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["dispatch", rest @ ..] => {
             return crate::dispatch::dispatch(&state_dir, rest, &mut options, json).await;
         }
-        // a hyphen.
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
         }

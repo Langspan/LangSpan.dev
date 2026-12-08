@@ -45,8 +45,6 @@ pub(super) fn run(home: &UserHome, state: &Path) -> Result<bool, crate::Error> {
             println!("Nothing was changed.");
             return Ok(false);
         }
-        // Apply the exact bytes reviewed above. The guarded writer refuses
-        // to overwrite a concurrent edit to the profile.
         FileOutput {
             home,
             mode: Mode::GuideApply,

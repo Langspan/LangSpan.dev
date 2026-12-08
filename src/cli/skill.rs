@@ -60,7 +60,6 @@ pub(crate) const PROJECT_HOSTS: [Vendor; 2] = [Vendor::Cursor, Vendor::Antigravi
 /// For a project's Antigravity rule, see `project_path`.
 pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     match vendor {
-        // The Hermes agent reads the same `skills/<name>/SKILL.md` layout.
         Vendor::ClaudeCode | Vendor::Hermes => dir.join("skills").join(NAME).join("SKILL.md"),
         Vendor::Codex => dir.join("AGENTS.md"),
         Vendor::Gemini => dir.join("GEMINI.md"),
@@ -68,8 +67,6 @@ pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
             .join(".cursor")
             .join("rules")
             .join(format!("{NAME}.mdc")),
-        // `~/.gemini/config/rules/*.md` and `.agents/rules/*.md`
-        // (<https://antigravity.google/docs/rules/>).
         Vendor::Antigravity => dir.join("rules").join(format!("{NAME}.md")),
     }
 }
@@ -204,7 +201,6 @@ fn plan(vendor: Vendor, existing: Option<&str>, install: bool) -> Result<Option<
     let planned = match (split_section(text)?, install) {
         (Some((before, _, after)), true) => format!("{before}{}{after}", render(vendor)),
         (Some((before, _, after)), false) => {
-            // Undo the blank separator install adds before a section at the end.
             let before = if after.is_empty() && before.ends_with("\n\n") {
                 before.strip_suffix('\n').unwrap_or(before)
             } else {
@@ -222,7 +218,6 @@ fn plan(vendor: Vendor, existing: Option<&str>, install: bool) -> Result<Option<
         }
         (None, false) => return Ok(existing.map(str::to_owned)),
     };
-    // A file that held only LangSpan's section goes with it.
     Ok((!planned.is_empty()).then_some(planned))
 }
 
@@ -287,9 +282,6 @@ impl FilePlan {
         if self.vendor == Vendor::ClaudeCode
             && let Some(folder) = path.parent()
         {
-            // The skill's own folder goes too, but only when nothing else is
-            // in it: `remove_dir` refuses a folder that is not empty, and
-            // then it is left as it is.
             let _ = fs::remove_dir(folder);
         }
         Ok(true)
@@ -438,7 +430,6 @@ mod tests {
         for vendor in Vendor::ALL {
             let text = render(vendor);
             assert_eq!(text.matches(SOURCE).count(), 1, "{}", vendor.name());
-            // Nothing but the host's own wrapper is added around it.
             let wrapper = text.replace(SOURCE, "");
             assert!(wrapper.lines().count() <= 8, "{}: {wrapper}", vendor.name());
         }
@@ -473,8 +464,6 @@ mod tests {
                 );
             }
         }
-        // Claude Code truncates a skill's description in its listing at
-        // 1,536 characters.
         assert!(DESCRIPTION.len() <= headroom(1536));
     }
 
@@ -554,8 +543,6 @@ mod tests {
                     .any(|tool| span.starts_with(tool))
             })
             .collect();
-        // (command, what it reaches with FILE... given as `web/a.ts`):
-        // `None` rewrites nothing.
         let expected: [(&str, Option<Reach>); 5] = [
             (
                 "rustfmt FILE...",
@@ -595,7 +582,6 @@ mod tests {
         for vendor in [Vendor::ClaudeCode, Vendor::Cursor, Vendor::Antigravity] {
             let written = plan(vendor, None, true).unwrap().unwrap();
             assert_eq!(state(vendor, Some(&written)), Ok(State::Current));
-            // An older or edited copy of LangSpan's is replaced.
             let older = written.replace("Never edit", "Do not edit");
             assert_eq!(state(vendor, Some(&older)), Ok(State::Outdated));
             assert_eq!(
@@ -604,8 +590,6 @@ mod tests {
             );
             assert_eq!(plan(vendor, Some(&older), false).unwrap(), None);
             assert_eq!(plan(vendor, None, false).unwrap(), None);
-            // Someone else's file of the same name stops the install and is
-            // never removed.
             let error = plan(vendor, Some(OWNER), true).unwrap_err();
             assert!(error.contains("not written by LangSpan"), "{error}");
             assert_eq!(
@@ -631,14 +615,12 @@ mod tests {
                 plan(vendor, Some(&installed), false).unwrap(),
                 Some(OWNER.into())
             );
-            // A section the owner moved is replaced where it is.
             let moved = format!("{}\n{OWNER}", render(vendor)).replace("Never edit", "Do not edit");
             assert_eq!(state(vendor, Some(&moved)), Ok(State::Outdated));
             assert_eq!(
                 plan(vendor, Some(&moved), true).unwrap().unwrap(),
                 format!("{}\n{OWNER}", render(vendor))
             );
-            // A file that held only the section is removed with it.
             let fresh = plan(vendor, None, true).unwrap().unwrap();
             assert_eq!(fresh, render(vendor));
             assert_eq!(plan(vendor, Some(&fresh), false).unwrap(), None);
@@ -684,8 +666,6 @@ mod tests {
 
     #[test]
     fn antigravitys_rule_has_the_frontmatter_without_which_it_is_discarded() {
-        // A rule file without valid frontmatter and a known trigger is
-        // silently discarded (<https://antigravity.google/docs/rules/>).
         let text = render(Vendor::Antigravity);
         assert!(
             text.starts_with("---\ntrigger: always_on\ndescription: \""),
@@ -693,7 +673,6 @@ mod tests {
         );
         let frontmatter = text.split("\n---\n").next().unwrap();
         assert_eq!(frontmatter.lines().count(), 3, "{frontmatter}");
-        // Antigravity truncates a rule file past 24,000 bytes.
         assert!(text.len() <= 24_000);
     }
 }

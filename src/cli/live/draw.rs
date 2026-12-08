@@ -154,7 +154,6 @@ fn pulse(view: &View) -> Option<Vec<u32>> {
             *slot += card.count;
         }
     }
-    // A line of empty minutes says nothing; leave it out.
     minutes.iter().any(|m| *m > 0).then_some(minutes)
 }
 
@@ -164,8 +163,6 @@ pub(super) fn wrap_details(text: &str, width: u16) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for source in text.split('\n') {
         let mut line = String::new();
-        // Whole words where they fit; a word wider than the line is broken
-        // between graphemes.
         for word in source.split_inclusive(' ') {
             if !line.is_empty() && size(&line) + size(word.trim_end()) > width {
                 lines.push(Line::from(std::mem::take(&mut line).trim_end().to_owned()));
@@ -327,7 +324,6 @@ impl View {
             hints.push(("?", "keys".into(), KeyCode::Char('?')));
         }
         hints.push(("q", "quit".into(), KeyCode::Char('q')));
-        // Drop from the middle until it fits, keeping the first and quit.
         let size = |h: &[(&str, String, KeyCode)]| -> usize {
             h.iter()
                 .map(|(k, w, _)| k.chars().count() + w.chars().count() + 6)
@@ -383,7 +379,6 @@ impl View {
         } else {
             ("◌", t.warn)
         };
-        // The title keeps its place: a long reason is cut, and the body says it whole.
         let room = usize::from(area.width).saturating_sub(22);
         let mut said: String = status.to_lowercase().chars().take(room).collect();
         if said.chars().count() < status.chars().count() {
@@ -449,7 +444,6 @@ impl View {
     }
 
     fn draw_rail(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
-        // The rail is a filled surface where the terminal can show one.
         if let Some(surface) = t.surface {
             frame.render_widget(
                 ratatui::widgets::Block::new().style(Style::new().bg(surface)),
@@ -528,7 +522,6 @@ impl View {
                     label.push('•');
                 }
                 let width = u16::try_from(label.chars().count()).unwrap_or(0);
-                // At 80 columns keep Overview separate and fit every section on the row.
                 let gap = if area.width < 85 && index > 0 {
                     " "
                 } else {
@@ -689,7 +682,6 @@ impl View {
         self.value_marks = marks;
         let max = lines.len().saturating_sub(usize::from(inside.height));
         self.scroll = self.scroll.min(u16::try_from(max).unwrap_or(u16::MAX));
-        // Prose is wrapped already; a chart or table wider than the panel is cut, not broken.
         let paragraph = Paragraph::new(lines);
         frame.render_widget(paragraph.scroll((self.scroll, 0)), inside);
     }
@@ -848,8 +840,6 @@ impl View {
     ) {
         let inner = block.inner(body);
         let section = self.section;
-        // Before the first answer, and on an Overview with nothing at all to
-        // show, the screen is a home: the lockup and what to do next.
         let quiet = self.quiet();
         if self.data.is_none() || (section == 0 && quiet && self.filter.is_empty()) {
             let now_ms = crate::store::wall_now_ms();
@@ -898,7 +888,6 @@ impl View {
                     ]),
                 ],
             };
-            // The home shows only when nothing is happening, so Ember rests.
             let pose =
                 crate::cli::ember::pose(crate::cli::ember::Mood::Resting, now_ms, self.animate);
             let mut lines = logo::lockup(t, inner.width, pose, below);
@@ -958,7 +947,6 @@ impl View {
         let now_ms = self.data.as_ref().map_or(0, |d| d.now_ms);
         let width = usize::from(inside.width).saturating_sub(2);
         let mut items = Vec::new();
-        // Each item's height and the row it shows, for clicks.
         let mut shape: Vec<(u16, Option<usize>)> = Vec::new();
         let mut previous_group = None;
         for (i, (group, row)) in rows.into_iter().enumerate() {
@@ -991,7 +979,6 @@ impl View {
             if i == self.selection {
                 state.select(Some(items.len()));
             }
-            // The subject and its age on the first line, the details dimmed under it.
             let age = row
                 .at_ms
                 .map(|at| ago(now_ms.saturating_sub(at)))

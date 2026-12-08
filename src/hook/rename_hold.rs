@@ -62,8 +62,6 @@ impl Session<'_> {
         const LATE: &str = "rename check skipped: too little of the hook budget left";
         let state_dir = &self.config.state_dir;
         let warning = wire_id("rename-held", &[self.source, &ids.operation_id]);
-        // Before admission: each step starts only while half the budget
-        // remains, so the admission keeps its time.
         let start_by = self.deadline.checked_sub(self.config.budget / 2);
         let late = || start_by.is_none_or(|start_by| Instant::now() >= start_by);
         let mut renamed: Vec<Renamed> = Vec::new();
@@ -108,7 +106,6 @@ impl Session<'_> {
         let Some(start_by) = start_by.filter(|_| !late()) else {
             return Some(Err(LATE.into()));
         };
-        // Answered by then too, or the admission that follows has no time.
         let checked = self.call_by(
             wire_id("rename-check", &[self.source, &ids.operation_id]),
             Command::CheckCalls {
@@ -161,7 +158,6 @@ impl Session<'_> {
         {
             return Some(Err(format!("continued rename warning {earlier}")));
         }
-        // Without a mark the repeated write would be held again.
         let marks: Vec<String> = held.iter().map(|r| mark_key(&ids.session_id, r)).collect();
         if let Err(why) = held_once::mark(&state_dir.join(DIR), &marks, &ids.operation_id) {
             return Some(Err(format!("rename not held: {why}")));
@@ -268,7 +264,6 @@ fn renamed_names(path: &str, before: &[u8], after: &[u8]) -> Vec<Renamed> {
     ) else {
         return Vec::new();
     };
-    // A syntax error or a bound can drop definitions that are still there.
     if old.partial || new.partial {
         return Vec::new();
     }
@@ -447,8 +442,6 @@ mod tests {
                 private: None,
             }]
         );
-        // A version with a syntax error may have lost definitions that
-        // are still there: nothing is held.
         assert_eq!(
             renamed_names("src/config.rs", BEFORE.as_bytes(), &[0xff, 0xfe, 0x00]),
             []
@@ -474,7 +467,6 @@ mod tests {
         std::fs::create_dir_all(&state).unwrap();
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::write(root.join("src/config.rs"), BEFORE).unwrap();
-        // Connections queue in the backlog; none is ever answered.
         let socket = state.join("daemon.sock");
         let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -506,8 +498,6 @@ mod tests {
             crate::regions::Edit::Write(BEFORE.replace("parse_config", "load_config")),
         )];
         let note = session.rename_hold(&ids, &[key], &edits, &[], ("", &[]));
-        // Load can only make this later; the wrong value is the deadline
-        // itself, two seconds after the bound.
         let left = deadline.saturating_duration_since(Instant::now());
         std::fs::remove_dir_all(&base).unwrap();
         assert!(

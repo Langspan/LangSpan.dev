@@ -168,8 +168,6 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
             "missing Cursor tool-call identity; no ID generated",
         );
     };
-    // A subagent's calls are a session of their own, under the parent call
-    // that started it, whichever conversation ID they carry.
     let (host_session, parent) = match event.parent_tool_call_id.as_deref() {
         None => (conversation.clone(), None),
         Some(call) => match hook::subagent_session(&conversation, call) {
@@ -194,8 +192,6 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
         let Some(command) = input.get("command").and_then(Value::as_str) else {
             return Reply::none("unsupported", "Cursor Shell input has no command");
         };
-        // Shell's own `cwd` is where the command runs; empty means the
-        // event's directory.
         let cwd = input
             .get("cwd")
             .and_then(Value::as_str)
@@ -235,8 +231,6 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
     }
     let phase = match (tool, phase) {
         (READ_TOOL, Phase::Post(ToolResult::Succeeded)) => Phase::Read,
-        // With `--outline-reads on`, a whole read of a large indexed file
-        // is refused once with its outline (roadmap A11).
         (READ_TOOL, Phase::Pre) if config.outline_reads => {
             let Some(file_path) = input.get("file_path").and_then(Value::as_str) else {
                 return Reply::none("unsupported", "Cursor tool input names no file");
@@ -281,10 +275,6 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
             tool: tool.into(),
             paths: vec![key.clone()],
             input_fingerprint: hook::input_fingerprint(tool, input),
-            // A Write states the whole new content and a Delete none: the
-            // file is held whole. The content is compared with the file for
-            // the lines it changes, as Claude Code's `Write` is (ADR 0028),
-            // and checked for breaks.
             edits: match (tool, input.get("content").and_then(Value::as_str)) {
                 ("Write", Some(content)) => {
                     vec![(key.clone(), crate::regions::Edit::Write(content.to_owned()))]
@@ -294,10 +284,8 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
             phase,
             mid_turn_context: true,
             parent,
-            // It reports its reads, so it gets no snapshot.
             snapshot_unknown: false,
             shell: None,
-            // A `Write`'s content is in `edits`.
             contents: Vec::new(),
             // Cursor documents `additional_context` on `preToolUse`, but its
             // `Write` input has not been seen from a real Cursor: its writes
@@ -370,7 +358,6 @@ mod tests {
     #[test]
     fn the_break_check_is_on_exactly_when_a_captured_write_fixture_is_named() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        // Every `pre-write.json` outside the constructed set is a capture.
         let captured: Vec<String> = std::fs::read_dir(root.join("fixtures"))
             .unwrap()
             .flatten()

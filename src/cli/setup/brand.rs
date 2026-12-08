@@ -67,7 +67,6 @@ fn ember_code(ink: Option<Ink>, light: Light, background: bool) -> String {
             format!("\x1b[{layer};2;{r};{g};{b}m")
         }
         Depth::Indexed => format!("\x1b[{layer};5;{indexed}m"),
-        // 30–37 and 40–47; bright black is 90 and 100.
         Depth::Sixteen if sixteen < 8 => format!("\x1b[{}m", layer - 8 + sixteen),
         Depth::Sixteen => format!("\x1b[{}m", layer + 52),
     }
@@ -151,20 +150,16 @@ pub(super) fn intro(blink: bool) -> io::Result<()> {
     } else {
         "LangSpan"
     };
-    // Setup runs before any swarm, so Ember rests; the word says so
-    // without colour.
     let still = ember::pose(Mood::Resting, 0, false);
     let beside = [title.to_owned(), dim(TAGLINE), dim(still.mood.word())];
     let rows = ember_rows(still, color);
     let mut out = io::stdout().lock();
     writeln!(out)?;
-    // Too narrow for the tagline beside Ember, the words go under it.
     let size = crossterm::terminal::size().ok();
     if size.is_some_and(|(columns, _)| !beside_fits(columns)) {
         for row in &rows {
             writeln!(out, "  {row}")?;
         }
-        // One column in, so the tagline fits 40 columns.
         for word in &beside {
             writeln!(out, " {word}")?;
         }
@@ -219,7 +214,6 @@ pub(super) fn room_for_mark() -> bool {
     crossterm::terminal::size().is_ok_and(|(_, rows)| rows >= 30)
 }
 
-// Text labels carry the same information on a monochrome terminal.
 pub(super) fn primary(label: &str) -> String {
     if colors() {
         format!("{}{label}\x1b[0m", coral())

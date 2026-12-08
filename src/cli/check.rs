@@ -121,16 +121,12 @@ pub(crate) fn evidence(
     let (head, before) = snapshot(&root)?;
     let (ran, duration_ms, output) = integrate::run_command_reading(&root, command, limit)?;
     let (_, after) = snapshot(&root)?;
-    // A result is about a tree only if the tree held still while it ran.
     let result = match ran {
         _ if before != after => CheckResult::Inconclusive {},
         integrate::Ran::Exited(0) => CheckResult::Passed {},
         integrate::Ran::Exited(exit_code) => CheckResult::Failed { exit_code },
         integrate::Ran::Unfinished => CheckResult::Inconclusive {},
     };
-    // The tests its output named, to learn which flip on unchanged code;
-    // none for a command that looks like it holds a secret, whose identity
-    // (a digest of it) is not sent.
     let tests = match (&result, &output) {
         (CheckResult::Inconclusive {}, _) | (_, None) => None,
         _ if writes_before.is_none() => None,
@@ -233,7 +229,6 @@ pub(crate) fn flaky_tests(
                 seconds => format!("{}d", seconds / 86_400),
             };
             for test in &tests {
-                // Test names come from the check command's output.
                 println!(
                     "{}  {:?}  runs {}  flips {}  last flip {} ago",
                     test.check_name,

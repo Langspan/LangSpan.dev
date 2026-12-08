@@ -21,7 +21,7 @@ fn git(root: &Path, args: &[&str], limit: usize) -> Result<Option<String>, Error
     let (status, out) = crate::git::run_with_env(root, args, &[], deadline(), limit)?;
     match status.code() {
         Some(0) => Ok(Some(String::from_utf8(out)?.trim_end().to_owned())),
-        Some(1) => Ok(None), // Git found no matching ref.
+        Some(1) => Ok(None),
         _ => Err(format!("Could not read the repository ({status}). Check its Git state.").into()),
     }
 }

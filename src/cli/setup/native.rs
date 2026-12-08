@@ -53,8 +53,6 @@ pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8,
 }
 
 fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
-    // A terminal too small for the inline guide is too small for the
-    // interface too: the plain guide offers it instead.
     if !inline::supported() {
         return super::run(home_option);
     }
@@ -65,8 +63,6 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
     let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
     let claude = ClaudeSetup::inspect(&home);
     let plugin = claude.as_ref().is_ok_and(|config| config.plugin);
-    // The mark opens every run with room for it, drawn a row at a time only
-    // the first time on this computer; a short terminal gets one line.
     if !brand::room_for_mark() {
         brand::mark_line("Connect agents to this checkout.");
     } else {
@@ -134,7 +130,6 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
                 PlanResult::Cancelled => return Ok(0),
                 PlanResult::Applied => {}
             }
-            // Establish all baselines before the owner opens the first fresh agent session.
             for (&host, old) in hosts.iter().zip(before) {
                 let now = host_files(&home, host)?;
                 if host == Vendor::ClaudeCode && now.1.is_none() {

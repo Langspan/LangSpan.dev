@@ -373,13 +373,11 @@ mod tests {
             stale_reason(None, Some((me, "b")), me)
                 .contains("(changed by a shell command of this session: cargo fmt")
         );
-        // The command left another version: something since changed it.
         let moved = stale_reason(None, Some((peer, "c")), me);
         assert!(
             moved.contains("(changed outside any reported edit)") && !moved.contains("shell"),
             "{moved}"
         );
-        // The daemon names a different session's later edit.
         let other = stale_reason(Some("codex.other"), Some((peer, "b")), me);
         assert!(
             other.contains("(last reported edit by session codex.other)")

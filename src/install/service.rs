@@ -421,7 +421,6 @@ pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<
                 "systemctl".into(),
                 vec!["--user".into(), "enable".into(), UNIT.into()],
             ),
-            // Starts it, or restarts one running from an earlier file.
             (
                 "systemctl".into(),
                 vec!["--user".into(), "restart".into(), UNIT.into()],
@@ -509,24 +508,21 @@ mod tests {
         None
     }
 
-    #[cfg(unix)] // Unix only: checks the Unix mode of the service file.
+    #[cfg(unix)]
     #[test]
     fn write_refuses_a_service_file_that_changed_after_the_plan() {
         let base = std::env::temp_dir().join(format!("ls-service-write-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        // The plan saw "planned"; the file is edited before setup applies it.
         let path = base.join("langspan.service");
         std::fs::write(&path, "edited\n").unwrap();
         let error = write(&path, Some("planned\n"), "new\n").unwrap_err();
         assert!(error.to_string().contains("changed"), "{error}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "edited\n");
-        // The plan saw no file; one appears before setup applies it.
         let appeared = base.join("appeared.service");
         std::fs::write(&appeared, "not ours\n").unwrap();
         assert!(write(&appeared, None, "new\n").is_err());
         assert_eq!(std::fs::read_to_string(&appeared).unwrap(), "not ours\n");
-        // Unchanged since the plan: replaced; a new file is owner-only.
         write(&path, Some("edited\n"), "new\n").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
         let absent = base.join("absent.service");
@@ -537,7 +533,7 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    #[cfg(unix)] // Unix only: the launchd plist contains Unix paths.
+    #[cfg(unix)]
     #[test]
     fn launch_agent_runs_the_daemon_at_login_and_after_a_failure() {
         let text = Manager::Launchd
@@ -584,7 +580,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: the launchd plist contains Unix paths.
+    #[cfg(unix)]
     #[test]
     fn launch_agent_escapes_markup_in_paths() {
         let text = Manager::Launchd
@@ -598,7 +594,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: the systemd unit contains Unix paths.
+    #[cfg(unix)]
     #[test]
     fn systemd_unit_names_the_binary_state_directory_and_log() {
         let text = Manager::Systemd
@@ -621,7 +617,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: systemd interprets these Unix paths.
+    #[cfg(unix)]
     #[test]
     fn systemd_unit_refuses_paths_systemd_would_change() {
         for dir in ["/a b", "/a%h", "/a$HOME", "/a\"b", "/a\\b", "/a\nb"] {
@@ -641,7 +637,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: the service managers use a Unix search path.
+    #[cfg(unix)]
     #[test]
     fn both_services_keep_the_tool_search_path_setup_ran_with() {
         let search = "/home/u/.cargo/bin:relative/bin:/opt/a b/bin:/x/%h:/y/$HOME:/usr/bin";
@@ -666,7 +662,6 @@ mod tests {
             Manager::Systemd.state_dir_of(&systemd),
             Some(PathBuf::from("/s"))
         );
-        // No usable directory: no entry, and the manager's own default.
         for manager in [Manager::Launchd, Manager::Systemd] {
             for search in [None, Some(""), Some("relative:/a\"b")] {
                 let text = manager
@@ -681,7 +676,7 @@ mod tests {
         }
     }
 
-    #[cfg(unix)] // Unix only: the service managers validate Unix paths.
+    #[cfg(unix)]
     #[test]
     fn both_services_keep_the_host_directories_setup_installed_into() {
         let env = |name: &str| match name {
@@ -719,8 +714,6 @@ mod tests {
             assert!(!text.contains("GEMINI_CLI_HOME"), "{text}");
             assert!(!text.contains("secret"), "{text}");
         }
-        // A directory systemd would expand is refused, not dropped: the
-        // service would otherwise read another directory than setup used.
         let error = Manager::Systemd
             .render(
                 Path::new("/opt/langspan"),
@@ -730,8 +723,6 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("CODEX_HOME"), "{error}");
-        // A relative directory is resolved where setup runs, as install
-        // resolved it.
         let relative = Manager::Launchd
             .render(
                 Path::new("/opt/langspan"),

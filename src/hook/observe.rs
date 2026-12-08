@@ -12,7 +12,6 @@ impl Session<'_> {
         if let Err(failure) = self.attach(ids) {
             return failure_reply(failure);
         }
-        // The admission asked for after a wait, when the pre-tool run waited.
         let lease_id =
             super::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
         let observed = self.call(
@@ -33,8 +32,6 @@ impl Session<'_> {
             return Reply::none("unknown", "unexpected observation outcome");
         };
         if result == ToolResult::Succeeded {
-            // What the session just wrote is the version it now knows. A
-            // failure to record it only leaves that file's base unknown.
             let files = files
                 .into_iter()
                 .filter(|file| observation.paths.contains(&file.path))

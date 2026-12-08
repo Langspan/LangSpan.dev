@@ -502,7 +502,6 @@ pub(super) fn print_graph(
     levels: &Option<Vec<ImpactLevel>>,
     renamed: &Option<Vec<Rename>>,
 ) -> Result<(), crate::Error> {
-    // Roadmap D7: the renames followed, names and path quoted.
     for hop in renamed.iter().flatten() {
         println!(
             "{} was renamed to {} in {}{}",
@@ -522,7 +521,6 @@ pub(super) fn print_graph(
         print_symbol_detail(symbol);
     }
     match levels {
-        // Level 1 lists the files of `references`, once each.
         Some(levels) => print_impact_levels(levels, coverage),
         None => {
             for r in references {

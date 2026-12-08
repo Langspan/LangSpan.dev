@@ -110,7 +110,6 @@ fn a_briefing_that_fits_places_everything_and_forgets_nothing() {
     assert_placed_items_are_shown(&text, &placed);
     assert_eq!(placed, delivered);
     assert!(unplaced_keys(&delivered, Some(&placed)).is_empty());
-    // Nothing placed at all: every key is forgotten.
     assert_eq!(
         unplaced_keys(&delivered, None).len(),
         langspan_core::briefing_keys(&delivered).len()
@@ -154,7 +153,6 @@ fn paths_past_a_cut_and_a_task_cut_short_are_not_placed() {
     assert!(shown.recent.len() < 30, "{text}");
     assert_eq!(shown.summary, None, "the task was cut: {text}");
     assert_placed_items_are_shown(&text, &placed);
-    // The first path left out is not whole in the text, with its age.
     let next = &delivered.peers[0].recent[shown.recent.len()].path;
     assert!(
         !text.contains(&format!("{} (1s ago)", quoted(next))),
@@ -173,13 +171,11 @@ fn presence_without_room_is_not_placed() {
         }],
         ..peer(id, &paths(id, 2, width))
     };
-    // Roomy: presence is shown and placed.
     let roomy = briefing(vec![looking("bob", 20)]);
     let (text, placed) = render_briefing_placed(&roomy, BRIEFING_LIMIT, None);
     assert!(text.contains("looking at"), "{text}");
     assert_eq!(placed.peers[0].looking.len(), 1);
     assert!(unplaced_keys(&roomy, Some(&placed)).is_empty());
-    // Crowded: the work lines take the room, presence is left out.
     let crowded = briefing((0..8).map(|n| looking(&format!("p{n}"), 100)).collect());
     let (text, placed) = render_briefing_placed(&crowded, BRIEFING_LIMIT, None);
     assert_placed_items_are_shown(&text, &placed);
@@ -241,8 +237,6 @@ fn peer_lines_left_out_for_a_check_result_are_not_placed() {
     );
 }
 
-// Issue #93: the peer's line says the session stopped on a limit, with the
-// time and the intent kept, and says it is not a request.
 #[test]
 fn a_limited_peer_is_named_with_its_limit_and_its_task() {
     let mut limited = peer("bob", &[]);

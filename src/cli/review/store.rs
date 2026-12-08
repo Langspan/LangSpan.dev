@@ -365,7 +365,6 @@ mod tests {
         let state_dir = scratch_state("concurrent");
         let repo_common = state_dir.join("repo.git");
 
-        // Seed 6 concerns C1..=C6 before launching concurrent writers.
         let seed_concerns: Vec<String> = (1..=6).map(|i| format!("seeded concern {i}")).collect();
         let (_, seeded, unresolved) = record_handoff(
             &state_dir,
@@ -385,9 +384,6 @@ mod tests {
         assert_eq!(seeded.len(), 6);
         assert_eq!(unresolved, 6);
 
-        // 6 threads record new handoffs (2 concerns each = 12 new concerns),
-        // 6 threads resolve C1..=C6, and 2 extra threads contend on C1 so
-        // only one of the three C1 resolvers may succeed.
         let total_threads = 6 + 6 + 2;
         let barrier = Arc::new(Barrier::new(total_threads));
         let mut handles = Vec::with_capacity(total_threads);
@@ -467,15 +463,12 @@ mod tests {
             results.push(handle.join().expect("worker thread panicked"));
         }
 
-        // First 6 handoffs must all succeed.
         for (idx, res) in results[0..6].iter().enumerate() {
             assert!(res.is_ok(), "handoff thread {idx} failed: {res:?}");
         }
-        // C2..=C6 resolvers (indices 7..12) must all succeed.
         for (offset, res) in results[7..12].iter().enumerate() {
             assert!(res.is_ok(), "resolver C{} failed: {res:?}", offset + 2);
         }
-        // Exactly 1 of the 3 C1 contenders (indices 6, 12, 13) succeeds; the other 2 see already-resolved.
         let c1_results = [&results[6], &results[12], &results[13]];
         let c1_ok = c1_results.iter().filter(|r| r.is_ok()).count();
         assert_eq!(c1_ok, 1, "expected exactly one C1 winner: {c1_results:?}");

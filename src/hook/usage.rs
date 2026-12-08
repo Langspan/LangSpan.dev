@@ -46,8 +46,6 @@ impl Session<'_> {
                 cache_read: delta.cache_read_tokens,
             },
         };
-        // The same bytes of the same session are one request, so a retry
-        // after a lost answer is not counted twice.
         let request_id = wire_id(
             "usage",
             &[

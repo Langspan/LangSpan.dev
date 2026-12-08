@@ -32,14 +32,9 @@ impl Told {
                 format!("no session {} was registered at event {at}; leave out --session to list them all", clean(id, 128))
             })?),
         };
-        // Another session's work in the session's workspace; everything
-        // when no session is named.
         let theirs = |workspace: &str, session: &str| {
             me.is_none_or(|me| me.workspace_id == workspace && me.session_id != session)
         };
-        // A briefing shows peers and intents of the current generation only:
-        // a restart leaves the earlier ones in the state until they register
-        // or set them again.
         let current = |generation: u64| me.is_none() || generation == state.generation();
         let here = |workspace: &str| me.is_none_or(|me| me.workspace_id == workspace);
         Ok(Self {

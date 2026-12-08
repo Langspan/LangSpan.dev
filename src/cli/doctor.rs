@@ -12,7 +12,6 @@ use std::path::PathBuf;
 mod in_use;
 mod stale_copy;
 
-// Doctor needs these parts even when the bounded status view omits them.
 const REQUIRED_STATUS_PARTS: &[&str] = &[
     "workspaces",
     "workspace_git",
@@ -97,12 +96,8 @@ pub fn findings(
                 .join(", ")
         ),
     );
-    // Registered workspace roots and the hosts whose sessions work in them.
     let mut in_use: Option<InUse> = None;
-    // The running coordinator's build, when it says (roadmap I5).
     let mut running: Option<(String, u32)> = None;
-    // Each executable an installed hook or MCP entry for this state
-    // directory names, with what names it, in the order found.
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
     let coordinator_state = match crate::ipc::client::status_with(
         |command| {
@@ -161,7 +156,6 @@ pub fn findings(
                     state.sessions().len() - stale
                 ),
             );
-            // The normal state of a fresh install, not a fault (issue #291).
             if state.workspaces().is_empty() {
                 note(
                     true,
@@ -208,8 +202,6 @@ pub fn findings(
                         )
                     }
                 };
-            // Cursor and Antigravity are newer and optional: their absence
-            // is not a problem.
             if managed.is_empty() && matches!(vendor, Vendor::Cursor | Vendor::Antigravity) {
                 continue;
             }
@@ -226,8 +218,6 @@ pub fn findings(
                 );
                 continue;
             }
-            // Each event's registration is read on its own, so each may name
-            // its own executable and state directory: all of them count.
             let points_here = managed
                 .iter()
                 .all(|hook| install::same_directory(&hook.state_dir, state_dir));
@@ -288,13 +278,10 @@ pub fn findings(
                             ". Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified; Cursor runs project hooks only in a trusted workspace.",
                         Vendor::Antigravity =>
                             ". Antigravity: hooks verified on a real host, agy 1.5.14 (ADR 0035); `/hooks` in its CLI lists the hooks it loaded.",
-                        // Not in `Vendor::ALL`: see `gemini_leftovers`.
-                        // The Hermes agent has no project install (ADR 0053).
                         Vendor::ClaudeCode | Vendor::Gemini | Vendor::Hermes => ".",
                     }
                 ),
             );
-            // Only this coordinator's bindings judge hooks that talk to it.
             let here = managed
                 .iter()
                 .filter(|hook| install::same_directory(&hook.state_dir, state_dir))
@@ -426,8 +413,6 @@ fn workspace_status_findings(
                 ),
             ),
             None if state.workspace_git().contains_key(id) => match state.scan_coverage().get(id) {
-                // A stated limit of the scan, not a fault the owner
-                // can fix: reported, without failing the check.
                 Some(coverage) => note(
                     true,
                     format!(
@@ -646,8 +631,6 @@ fn worktree_install_findings(
             )];
         }
     };
-    // The main worktree comes first; a listed worktree that no longer
-    // exists on disk has no install to run.
     let mut trees = listed
         .split(|byte| *byte == 0)
         .filter_map(|field| field.strip_prefix(b"worktree "))
@@ -807,7 +790,6 @@ fn version_findings(
     let mut grouped: Vec<(Vec<&str>, &std::path::Path)> = Vec::new();
     for (label, path) in binaries {
         match grouped.iter_mut().find(|(_, seen)| *seen == path.as_path()) {
-            // Each hook event of one install adds the same label.
             Some((labels, _)) if labels.contains(&label.as_str()) => {}
             Some((labels, _)) => labels.push(label),
             None => grouped.push((vec![label], path)),
@@ -818,7 +800,6 @@ fn version_findings(
         let labels = labels.join(", ");
         let path_text = path.display();
         let version = match binary_version::of_file(path) {
-            // A missing executable is already reported with its install.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => {
                 findings.push((
@@ -1042,7 +1023,6 @@ fn user_level_findings(
                 }
             };
         let server: Result<Option<user_install::McpServer>, String> = match vendor {
-            // Gemini CLI is not in `Vendor::ALL`: see `gemini_leftovers`.
             Vendor::ClaudeCode | Vendor::Cursor | Vendor::Gemini | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
                 Err(error) => Err(error.to_string()),
                 Ok(config) => match config
@@ -1059,7 +1039,6 @@ fn user_level_findings(
             Vendor::Codex => install::read_text(&files.mcp)
                 .map_err(|e| e.to_string())
                 .and_then(|text| user_install::parse_codex(text.as_deref().unwrap_or(""))),
-            // No MCP entry is written to its profile (ADR 0053).
             Vendor::Hermes => Ok(None),
         };
         let server = match server {
@@ -1075,8 +1054,6 @@ fn user_level_findings(
         let readable = findings.len() == before;
         user_skill_findings(vendor, &files, &mut findings);
         if hooks.is_empty() && server.is_none() {
-            // Needs attention when the coordinator is in use by another
-            // host's sessions and nothing covers this one (roadmap A7).
             let uncovered = in_use.filter(|in_use| {
                 in_use.hosts.iter().any(|host| host != name)
                     && readable
@@ -1097,7 +1074,6 @@ fn user_level_findings(
             ));
             continue;
         }
-        // Every event's registration, as for a project install.
         for hook in &hooks {
             if install::same_directory(&hook.state_dir, state_dir) {
                 binaries.push((

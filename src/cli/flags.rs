@@ -661,9 +661,6 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
             "--symbol" => symbols.push(input.next().ok_or("--symbol needs a value")?),
             "--tag" => tags.push(input.next().ok_or("--tag needs a value")?),
             "--apply" => apply = true,
-            // A flag some command declares. Its words are not known yet, so
-            // these are kept with the options, and only the commands that
-            // read them accept them.
             name if takes_value(name) == Some(false) => {
                 if options.insert(arg.clone(), String::new()).is_some() {
                     return Err(format!("duplicate option {arg}").into());

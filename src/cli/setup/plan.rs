@@ -79,9 +79,6 @@ impl FileOutput<'_> {
                 Planned::Json(_, planned, _) => hooks::json_bytes(planned)?,
                 Planned::Text(_, planned) => planned.clone().into_bytes(),
             };
-            // A planned removal of a file that is there is a change even when
-            // its content would not change, as with the `{}` an earlier
-            // uninstall left; an absent file stays unchanged.
             let removed =
                 original.is_some() && empty.as_ref().is_some_and(|empty| empty(&planned_bytes));
             let (unchanged, text) = match plan {
@@ -104,8 +101,6 @@ impl FileOutput<'_> {
             }
             changed += 1;
             if self.mode.applies() {
-                // The plan is made again from the bytes it was shown from, and
-                // written (or removed) only if the file still holds them.
                 let never = |_: &[u8]| false;
                 let empty = empty.as_deref().unwrap_or(&never);
                 let result =
@@ -131,11 +126,9 @@ impl FileOutput<'_> {
         install: bool,
     ) -> Result<usize, crate::Error> {
         let mut changed = 0;
-        // Install shows the skill once; uninstall shows each file's own remainder.
         let mut shown: Option<&std::path::Path> = None;
         for plan in skills {
             if plan.unchanged() {
-                // Uninstall says nothing about a skill that is not there.
                 if install {
                     self.unchanged(&plan.path);
                 }
@@ -160,7 +153,6 @@ impl FileOutput<'_> {
                 }
             } else if plan.apply()? {
                 self.applied(&plan.path, plan.planned.is_none());
-                // Claude Code's `skills` folder, when the skill was all it held.
                 if plan.planned.is_none() && plan.vendor == Vendor::ClaudeCode {
                     let _ = plan.path.ancestors().nth(2).map(std::fs::remove_dir);
                 }

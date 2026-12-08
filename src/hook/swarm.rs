@@ -53,7 +53,6 @@ pub(crate) fn change(event: &str, detail: Option<&str>) -> Option<Option<WaitKin
         ("Notification", Some("idle_prompt")) => Some(WaitKind::Idle),
         ("PreToolUse" | "PermissionRequest", Some("AskUserQuestion")) => Some(WaitKind::Question),
         ("PermissionRequest", Some(_)) => Some(WaitKind::Permission),
-        // Not StopFailure: a failed reply is not the session waiting.
         ("Stop", _) => Some(WaitKind::Idle),
         ("UserPromptSubmit" | "PostToolBatch", _) => None,
         _ => return None,
@@ -97,7 +96,6 @@ pub(crate) fn observe(
         output.push((command, lock.clone()));
         return;
     }
-    // Each report is its own request: the core records only a change.
     let nonce = format!(
         "{}-{}",
         std::process::id(),

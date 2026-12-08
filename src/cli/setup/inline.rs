@@ -129,7 +129,6 @@ pub(super) fn menu(
                 } else {
                     Style::new()
                 };
-                // A name, then its state: the state in its color, or dimmed.
                 let (name, state) = label.split_once("  ").unwrap_or((label, ""));
                 let tone = match state.trim() {
                     "Detected" | "Configured" => Style::new().fg(Color::Green),

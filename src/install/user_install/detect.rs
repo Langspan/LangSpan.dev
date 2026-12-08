@@ -206,7 +206,6 @@ fn user_install_of(
             .map(user_install::parse_codex)
             .transpose()?
             .flatten(),
-        // No MCP entry is written to its profile (ADR 0053).
         Vendor::Hermes => None,
     };
     let same = install::same_directory;
@@ -258,8 +257,6 @@ pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> Host
     let (present, user_install, error) = match native {
         Ok(false) if vendor != Vendor::Antigravity => (Some(false), UserInstall::None, None),
         _ => match user_install_of(vendor, &files, state_dir) {
-            // An existing LangSpan install in Antigravity's shared configuration
-            // identifies the host even before it creates its own data directory.
             Ok(state) if state != UserInstall::None => (Some(true), state, None),
             Ok(state) => match native {
                 Ok(found) => (Some(found), state, None),

@@ -275,9 +275,6 @@ fn lifecycle(
     if Instant::now() >= deadline {
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
-    // A prompt the host numbered is one request however often it is
-    // delivered. Other lifecycle events carry no identity, so each delivery
-    // is a new request; repeating one only repeats a registration.
     let nonce = match event_id {
         Some(id) => format!("prompt-{id}"),
         None => format!(
@@ -291,8 +288,6 @@ fn lifecycle(
     };
     let ids = identities_for(source, host_session, &nonce);
     let starting = kind == LifecycleKind::Start;
-    // An ended session runs nothing: its shell runs whose result never came
-    // are closed, whatever the coordinator answers.
     let closed = if kind == LifecycleKind::End {
         closed_runs(&config.state_dir, &ids.session_id, "the session ended")
     } else {
@@ -335,9 +330,6 @@ fn lifecycle(
     let mut prompt_text = None;
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
-            // The trail's line ranges and uncommitted files (roadmap C9),
-            // read within half the time left; past it, what was read goes
-            // with the end, marked partial.
             let now = Instant::now();
             let until = now + deadline.saturating_duration_since(now) / 2;
             let trail = context::trail_facts(
@@ -372,7 +364,6 @@ fn lifecycle(
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
     session.count_turn(&ids);
-    // Reserve the session ID and fixed roster before sizing the other sections.
     let mut away_note = String::new();
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
     let room = room.saturating_sub(id_room + swarm_room);
@@ -382,16 +373,11 @@ fn lifecycle(
     let room = since_section
         .as_ref()
         .map_or(room, |text| room.saturating_sub(text.len() + 2));
-    // The target branch's changes to code this session edited (issue #558).
     let (upstream, since_section, room) =
         super::main_moved::after(since_section, config, &ids.session_id, room, deadline);
     // The code section is looked up before the briefing, so that the files
     // this prompt points at are compared with other sessions' in it.
     let code = session.code_context(&ids, ask);
-    // Prompt targets (roadmap C8) go with a recorded prompt: only with the
-    // prompt summary and the code briefing on, and only from an index with
-    // a complete scan. Paths only; a failure to record them is noted and
-    // leaves the briefing as it would have been.
     let mut targets_note = String::new();
     if prompt_recorded
         && let Some((matches, coverage)) = code.as_ref()
@@ -413,9 +399,6 @@ fn lifecycle(
             );
         }
     }
-    // At a start, the sessions whose journaled lines are still uncommitted
-    // here: the coordinator names the ended ones nobody adopted (issue
-    // #161). Half the time left at most, so the briefing still has its own.
     let left = if starting {
         let now = Instant::now();
         let until = now + deadline.saturating_duration_since(now) / 2;
@@ -435,16 +418,11 @@ fn lifecycle(
             deliver,
             mid_turn: false,
             left: left.clone(),
-            // What changed recently goes only into a starting context.
             recent: starting,
             recent_window_ms: None,
             mcp: false,
-            // A new or resumed context gets the full view; a prompt in a
-            // continuing one only what changed since it was last told.
             changes_only: !starting,
-            // Told only once this hook confirms it placed it (issue #531).
             confirm: deliver,
-            // This hook renders teammates' messages from other machines.
             confirm_messages: deliver,
             confirm_inflight: deliver,
             remote_messages: true,
@@ -467,7 +445,6 @@ fn lifecycle(
         None
     } else {
         match brief("brief-preview", false) {
-            // The preview only sizes the reply; a note about it is not kept.
             Ok(preview) => {
                 Some(session.confirm_recent(preview, &ids.session_id, starting, &mut String::new()))
             }
@@ -505,23 +482,18 @@ fn lifecycle(
         },
     };
     let deliver = briefing.is_some();
-    // The code section is about this prompt, so it is sent whether or not
-    // the peer briefing changed. It is never remembered as delivered.
     let (context, placed) = compose_context_placed(briefing.as_ref(), code_part(), room, own)
         .map_or((None, None), |(text, placed)| (Some(text), placed));
-    // A worked example of a task like this one (roadmap C11), last.
     let offer_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
     let offer = (code.as_ref().filter(|(_, coverage)| coverage.scanned))
         .and_then(|(matches, _)| session.example_offer(&ids, matches, offer_room));
     let context = joined(context, offer);
-    // The area's work-in-progress limit (issue #760), after the rest.
     let wip_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
     let wip = super::wip_limit::notice(&step, config, &ids.session_id, prompt_text.as_deref());
     let context = joined(context, wip.filter(|text| text.len() <= wip_room));
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = joined(since_section, context);
-    // A deferred peer briefing can still supply the roster without acknowledging messages.
     let roster = || match &delivered {
         Some(briefing) => briefing.swarm.clone(),
         None => brief("swarm-roster", false).ok()?.swarm,
@@ -787,11 +759,7 @@ fn turn_event(
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
     let session = Session::new(&config, deadline, source, parent.as_deref(), false);
-    // The prompt whose reply finished, which ends a between-step watcher
-    // started for it (issue #214). A subagent's stop ends no prompt.
     let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);
-    // Claude Code's transcript format only; the transcript is never opened
-    // unless usage is on.
     let transcript = match &kind {
         TurnKind::Stop {
             read_usage: true, ..
@@ -803,9 +771,6 @@ fn turn_event(
         } => None,
     }
     .filter(|_| config.usage);
-    // A woken session's final reply is its wake's answer to the owner (ADR
-    // 0049); no other session's is read. One the coordinator refuses (the
-    // session is not a running wake's) changes nothing.
     if matches!(kind, TurnKind::Stop { failure: None, .. })
         && crate::hosts::wake::wake_id().is_some()
         && let Some(text) =
@@ -820,7 +785,6 @@ fn turn_event(
         TurnKind::Stop { failure, .. } => session.stop(&own, failure, prompt, false),
         TurnKind::SubagentStop => session.stop(&own, None, None, true),
     };
-    // A session the coordinator never saw has no counts to keep either.
     if let Some(transcript) = transcript.filter(|_| reply.coverage != "no_session") {
         let recorded = session.record_usage(&own, transcript.as_deref());
         reply.detail.push_str(&recorded);
@@ -859,9 +823,6 @@ impl Session<'_> {
                 .unwrap_or(0)
         );
         let ids = identities_for(self.source, own, &nonce);
-        // No call of an ended reply is still running: a shell run whose
-        // result never came (the host refused it) is closed here, whatever
-        // the coordinator answers.
         let closed = closed_runs(&self.config.state_dir, &ids.session_id, "the reply ended");
         let stopped = self.call(
             wire_id("session-stop", &[self.source, &ids.operation_id]),
@@ -902,8 +863,6 @@ impl Session<'_> {
         }
         match self.call(
             wire_id("session-end", &[self.source, &ids.operation_id]),
-            // A subagent leaves no trail of its own: its parent's has its
-            // work (roadmap C9).
             Command::SessionEnd {
                 session_id: ids.session_id.clone(),
                 trail: None,
@@ -1073,7 +1032,6 @@ impl Session<'_> {
             placed.as_ref(),
         );
         if let Some(text) = &text {
-            // A failure costs at most a notice told twice (issue #214).
             let _ = report_shown(
                 &|kind: &str, command| {
                     self.call(wire_id(kind, &[self.source, &ids.operation_id]), command)
@@ -1089,8 +1047,6 @@ impl Session<'_> {
                 placed,
             );
         }
-        // Its caller counts the reply that carries it, with anything else
-        // the reply adds.
         text.map(|text| (text, guard.placed(placed.as_ref())))
     }
 
@@ -1203,7 +1159,6 @@ impl Session<'_> {
         if ask.names.is_empty() || Instant::now() >= self.deadline {
             return None;
         }
-        // Ranked for this session (roadmap C2): its own files first.
         let response = self
             .call(
                 wire_id("code-context", &[self.source, &ids.operation_id]),

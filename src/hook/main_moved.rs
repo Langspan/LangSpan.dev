@@ -89,8 +89,6 @@ fn section(
     let deadline = now + deadline.saturating_duration_since(now) / 4;
     let git = |args: &[&str]| git(root, args, deadline);
     let (name, tip, base) = upstream_base(&git)?;
-    // The session's files: those it journaled, then those the branch's own
-    // commits changed, which `langspan commit --mine` drops from the journal.
     let journaled = worktree::session_paths(state_dir, root, session_id, deadline);
     let committed = git(&[
         "diff",
@@ -149,8 +147,6 @@ fn section(
                 let moved = blob(&tip, to).map(|bytes| digest(&bytes));
                 vec![Item::FileMoved(to.to_owned(), moved.unwrap_or_default())]
             }
-            // A version Git did not give says nothing; a deletion is empty,
-            // and so is the base of a file the target added too.
             to => {
                 let before = if *added {
                     Some(Vec::new())
@@ -303,8 +299,6 @@ fn upstream_base(git: &impl Fn(&[&str]) -> Option<String>) -> Option<(String, St
             }
         }
     }
-    // A broken listing or a remote ref pointing to a non-commit still gets
-    // Git's per-ref resolution, including the next target when one is unusable.
     let (name, tip) = TARGETS.iter().find_map(|target| {
         let tip = git(&[
             "rev-parse",
@@ -334,7 +328,6 @@ fn compare(path: &str, base: &[u8], now: &[u8], tip: &[u8], moved_to: &MovedTo) 
     let mut items = Vec::new();
     let mut mine = 0;
     let mut whole = outside(base, &base_graph) != outside(now, &now_graph);
-    // A base symbol the session renamed or deleted is one it changed too.
     let mut seen = Vec::new();
     for symbol in now_graph.symbols.iter().chain(&base_graph.symbols) {
         let (name, kind) = (symbol.name.as_str(), symbol.kind);
@@ -347,7 +340,6 @@ fn compare(path: &str, base: &[u8], now: &[u8], tip: &[u8], moved_to: &MovedTo) 
         before.sort();
         edited.sort();
         if before.is_empty() {
-            // Both added this name: their definitions may clash.
             let mut theirs = bodies(tip, &tip_graph, name, kind);
             theirs.sort();
             whole |= !theirs.is_empty() && theirs != edited;
@@ -356,8 +348,6 @@ fn compare(path: &str, base: &[u8], now: &[u8], tip: &[u8], moved_to: &MovedTo) 
         if before == edited {
             continue;
         }
-        // Unqualified names repeat (two impls' `value`): which definition
-        // is which cannot be told, so the file is told whole.
         let tip_count = bodies(tip, &tip_graph, name, kind).len();
         if before.len() > 1 || edited.len() > 1 || tip_count > 1 {
             whole = true;
@@ -374,7 +364,6 @@ fn compare(path: &str, base: &[u8], now: &[u8], tip: &[u8], moved_to: &MovedTo) 
             Some(after) => Item::Changed(name, digest(body(tip, after).unwrap_or_default())),
             None => match moved_to(&symbol.name, symbol.kind) {
                 Some((to, moved)) => Item::MovedTo(name, to, moved),
-                // Both removed it: nothing to reconcile.
                 None if gone => continue,
                 None => Item::Removed(name),
             },
@@ -608,7 +597,6 @@ mod tests {
             items(&now, &added("2"), None).as_slice(),
             [Item::FileChanged(_)]
         ));
-        // The same addition on both sides is nothing to reconcile.
         assert_eq!(items(&now, &added("1"), None), []);
     }
 
@@ -660,7 +648,6 @@ mod tests {
     fn a_changed_symbol_whose_name_repeats_is_told_with_its_file() {
         let base = "struct A;\nstruct B;\nimpl A {\n    fn value() -> u32 {\n        1\n    }\n}\n\
                     impl B {\n    fn value() -> u32 {\n        2\n    }\n}\n";
-        // The session also changes `A` itself, so it has symbol work there.
         let now = base
             .replace("struct A;", "struct A(u8);")
             .replace("        2\n", "        3\n");
@@ -679,7 +666,6 @@ mod tests {
             matches!(changed.as_slice(), [Item::FileChanged(_)]),
             "{changed:?}"
         );
-        // Same-named code the session left alone is not its work.
         let base = format!("{base}{BASE}");
         let now = base.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,");
         let tip = base.replace("        2\n", "        4\n");

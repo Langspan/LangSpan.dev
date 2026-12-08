@@ -133,7 +133,6 @@ fn flag(swarm: &SwarmLive) -> Option<String> {
     if lane.lead && lane.state == SwarmMemberState::Exited {
         return Some("The lead has left".into());
     }
-    // A name past 24 characters is cut, as in its lane.
     let mut name: String = lane.name.chars().take(24).collect();
     if name.len() < lane.name.len() {
         name.pop();
@@ -465,10 +464,7 @@ impl View {
             out
         };
         let mut lines: Vec<Line> = Vec::new();
-        // The line each row is drawn on, for scrolling and clicks.
         let mut at = Vec::with_capacity(picks.len());
-        // Narrow, the role goes and the words shorten, so the name and
-        // its state in words still fit on the lane's one line.
         let narrow = width < 64;
         let longest = (data.swarms.iter().flat_map(|s| &s.members))
             .map(|l| state(l, narrow).1.chars().count() + 2)
@@ -635,8 +631,6 @@ impl View {
             frame.render_widget(Paragraph::new(lines).style(base), inside);
             return;
         }
-        // What needs the owner comes first, across the whole width and
-        // wrapped, never cut: the not-joined label says what to look for.
         let said = match self.waiting().and_then(|(s, _)| flag(s)) {
             Some(said) => Line::from(vec![
                 Span::styled(format!("⚑ {said}"), t.warn.bold()),
@@ -658,7 +652,6 @@ impl View {
                 .wrap(ratatui::widgets::Wrap { trim: true }),
             top,
         );
-        // Ember takes the corner when the lanes keep their room; never over them.
         let corner = inside.width >= LANES_MIN + ember::WIDTH + 2 && inside.height > ember::HEIGHT;
         let (lanes, corner) = if corner {
             let [lanes, corner] = Layout::horizontal([
@@ -673,12 +666,10 @@ impl View {
         let width = usize::from(lanes.width);
         let picks = self.picks();
         let (mut lines, at) = self.lane_lines(&picks, width, t);
-        // Keep the selected row on screen.
         let height = usize::from(lanes.height);
         let selected = (at.iter())
             .find(|(i, _)| *i == self.selection)
             .map_or(0, |a| a.1);
-        // The waiting member's lane also stays in view when both fit.
         let waiting = (data.swarms.iter().enumerate())
             .find_map(|(s, w)| Some(Pick::Member(s, w.waiting?)))
             .and_then(|w| picks.iter().position(|p| *p == w))

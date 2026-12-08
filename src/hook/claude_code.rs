@@ -201,8 +201,6 @@ fn dispatch(
     }
     let event: HostEvent = serde_json::from_slice(&bytes)
         .map_err(|_| Reply::none("unknown", "malformed host event"))?;
-    // A swarm member's permission prompt or question waits on the owner.
-    // The report leaves the reply below as it is.
     if let Some(host_session) = event.session_id.as_deref() {
         let detail = match event.hook_event_name.as_str() {
             "Notification" => event.notification_type.as_deref(),
@@ -244,7 +242,6 @@ fn dispatch(
         }
     };
     let (host_session, parent, tool_use_id) = event_identity(&event, true)?;
-    // NotebookEdit names its file `notebook_path`; the others `file_path`.
     let (config, host_session, parent, key, input) = resolve_file(
         &event,
         &["file_path", "notebook_path"],
@@ -266,10 +263,8 @@ fn dispatch(
             phase,
             mid_turn_context: true,
             parent,
-            // Claude Code reports its reads.
             snapshot_unknown: false,
             shell: None,
-            // A `Write`'s content is in `edits`.
             contents: Vec::new(),
             pre_tool_context: true,
         },
@@ -468,8 +463,6 @@ mod tests {
             "00000000-0000-4000-8000-000000000001",
             "toolu_018A5huJynCN32GAjA9oC2mA",
         );
-        // Golden vectors computed independently (Python hashlib); changing the
-        // derivation changes retry identity.
         assert_eq!(ids.admit, "lsh1-admit-887b5271ce369e6b398b1f0163a28fe9");
         assert_eq!(ids.operation_id, "lsh1-op-7b1f4e085dccc9999494f3c8a32e1792");
         for id in [&ids.admit, &ids.complete, &ids.register, &ids.operation_id] {
@@ -569,7 +562,6 @@ mod tests {
             subagent_session(parent, "agent-abc123").as_deref(),
             Some("00000000-0000-4000-8000-000000000001.agent-abc123")
         );
-        // Outside the grammar, or long: a digest, distinct per agent ID.
         let odd = subagent_session(parent, "agent/with spaces").unwrap();
         let other = subagent_session(parent, "agent/with  spaces").unwrap();
         let long = subagent_session(parent, &"a".repeat(300)).unwrap();
@@ -640,7 +632,6 @@ mod tests {
             text.contains(r#""src/lib.rs" is held as the whole file"#),
             "{text}"
         );
-        // Repository text in a key stays on its line.
         let text = reason(vec![located('1', vec![symbol(&["evil\u{202e}name"])])], &[]);
         assert!(!text.contains('\u{202e}'), "{text}");
     }

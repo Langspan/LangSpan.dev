@@ -70,7 +70,6 @@ impl Tones {
             (Depth::True, true) => (fg(Color::Rgb(184, 84, 52)), fg(Color::Rgb(100, 100, 110))),
             (Depth::Indexed, false) => (fg(Color::Indexed(173)), fg(Color::Indexed(247))),
             (Depth::Indexed, true) => (fg(Color::Indexed(130)), fg(Color::Indexed(242))),
-            // Sixteen colours follow the terminal's own theme, light or dark.
             (Depth::Sixteen, _) => (fg(Color::Magenta), Style::new().add_modifier(Modifier::DIM)),
         };
         let paint = |color| {
@@ -168,7 +167,6 @@ pub(super) fn overlay<'a>(title: &str, t: &Tones) -> Block<'a> {
         .border_style(t.accent)
         .padding(Padding::horizontal(1))
         .title(Span::styled(title.to_owned(), t.accent.bold()));
-    // Raised on the surface colour, where there is one.
     match t.surface {
         Some(surface) => block.style(Style::new().bg(surface)),
         None => block,

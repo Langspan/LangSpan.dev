@@ -53,8 +53,6 @@ pub(super) fn draw(c: &Chart<'_>, t: &Tones) -> Vec<Line<'static>> {
     let target_row = c
         .target
         .map(|(v, _)| (scale(v) / 8.0).ceil().clamp(1.0, HEIGHT as f64) as usize);
-    // Title, note and target on lines of their own keep a chart narrow
-    // enough for two side by side at 80 columns.
     let mut out = vec![
         Line::styled(c.title.to_owned(), Style::new().bold()),
         Line::styled(c.note.to_owned(), t.muted),
@@ -120,7 +118,6 @@ fn cell(height: Option<f64>, inner: Option<f64>, row: usize, t: &Tones) -> (char
     };
     let floor = (row - 1) as f64 * 8.0;
     let eighths = (height - floor).round().clamp(0.0, 8.0) as u32;
-    // A value above zero shows at least the lowest eighth.
     let eighths = if row == 1 && height > 0.0 {
         eighths.max(1)
     } else {
@@ -128,7 +125,6 @@ fn cell(height: Option<f64>, inner: Option<f64>, row: usize, t: &Tones) -> (char
     };
     let glyph = match eighths {
         0 => ' ',
-        // ▁ (U+2581) to █ (U+2588).
         n => char::from_u32(0x2580 + n).unwrap_or('█'),
     };
     let under_inner = inner.is_some_and(|inner| inner > floor + 4.0 || (inner > 0.0 && row == 1));
@@ -278,7 +274,6 @@ mod tests {
         assert!(line(1 + HEIGHT).contains('█'), "the bottom row: {lines:#?}");
         assert!(line(2 + HEIGHT).contains("└───────────────"));
         assert!(line(3 + HEIGHT).contains("Thu") && line(3 + HEIGHT).ends_with("Mon"));
-        // 1, 4, 8 on days 0, 2 and 3: up 2.21 h a day; the partial 2 is left out.
         assert_eq!(line(4 + HEIGHT), "Trend ↗ +2.21 h a day");
         assert_eq!(line(5 + HEIGHT), "┄ Elite: 10 h");
     }

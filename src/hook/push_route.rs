@@ -146,8 +146,6 @@ pub(crate) fn route(config: &Config, call: &ShellCall, deadline: Instant) -> Rou
     if let Ok(None) = parsed {
         return Routed::NotAPush;
     }
-    // Most of the time left: the dry run asks the remote, and nothing runs
-    // after a refused push.
     let now = Instant::now();
     let until = now + deadline.saturating_duration_since(now) * 2 / 3;
     let start = call
@@ -158,9 +156,6 @@ pub(crate) fn route(config: &Config, call: &ShellCall, deadline: Instant) -> Rou
         Ok(Some(GitPush { cwd: Some(cwd), .. })) => start.join(cwd),
         _ => start,
     };
-    // The opt-out lets every push through, so it is read before the push's
-    // words are refused. It is read from the repository's configuration,
-    // which the command's own `git -c` or environment does not reach.
     match direct(&dir, until) {
         Err(why) if why.passes() => return Routed::Passed(format!("push route: {why}")),
         Err(why) if parsed.is_ok() => return Routed::Denied(refused(&why.to_string())),
@@ -467,7 +462,6 @@ fn anonymous(url: &str) -> String {
         let slash = if rest.contains('/') { "/" } else { "" };
         return format!("{scheme}://{host}{slash}{path}");
     }
-    // `user@host:path`, as `scp` writes it; a local path stays as it is.
     match url.split_once(':') {
         Some((host, path)) if !host.contains('/') => {
             let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
@@ -531,7 +525,6 @@ fn refused(why: &str) -> Reply {
 }
 
 fn denied(config: &Config, hit: &ToDefault, deadline: Instant) -> Reply {
-    // Only plain names are shown; anything else is left as a placeholder.
     let name =
         |text: &str, placeholder: &str| if plain(text) { text } else { placeholder }.to_owned();
     let onto = name(&hit.onto, "DEFAULT_BRANCH");
@@ -647,7 +640,6 @@ mod tests {
             std::env::temp_dir().join(format!("ls-push-route-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        // The snapshot wants the top level as Git names it, without links.
         let base = base.canonicalize().unwrap();
         let work = base.join("work");
         git_ok(&base, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
@@ -870,7 +862,6 @@ mod tests {
         git_ok(&repo.work, &["tag", "feat", "main"]);
         let reason = routed(&repo, "git push origin refs/heads/feat:refs/heads/main");
         assert!(reason.contains(&lands("feat")), "{reason}");
-        // As `integrate::commit` resolves the source: `rev-parse NAME^{commit}`.
         let resolve = |name: &str| {
             let out = Command::new("git")
                 .args([
@@ -895,7 +886,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: Git runs a `#!/bin/sh` hook made executable by its mode.
+    #[cfg(unix)]
     #[test]
     fn a_push_to_the_default_branch_is_routed_to_the_landing_command() {
         let repo = repo("routed");
@@ -914,7 +905,6 @@ mod tests {
         for command in [
             "git push origin feat:main",
             "git push origin HEAD:refs/heads/main",
-            // The remote's URL is the remote.
             "git push ../origin.git feat:main",
         ] {
             let reason = routed(&repo, command);
@@ -922,7 +912,6 @@ mod tests {
             assert!(reason.contains("pushes only when it passes"), "{reason}");
             assert!(!reason.contains(DIRECT_SETTING), "{reason}");
             assert!(!reason.contains("forces"), "{reason}");
-            // The same push is refused every time.
             assert_eq!(routed(&repo, command), reason);
         }
         main_ahead(&repo);
@@ -958,7 +947,6 @@ mod tests {
             "git push origin HEAD",
             "git push origin +feat",
             "git push origin feat:refs/tags/main",
-            // Up to date: the default branch is not updated.
             "git push origin main",
         ] {
             assert_eq!(passed(&repo, command), NOT_DEFAULT, "{command}");
@@ -1049,7 +1037,6 @@ mod tests {
         let delete = routed(&repo, "git push origin :main");
         assert!(delete.contains("would delete main"), "{delete}");
         assert!(!delete.contains("land "), "{delete}");
-        // The options are refused; the refusal says to use a refspec.
         for command in [
             "git push -f origin feat:main",
             "git push --force-with-lease origin feat:main",
@@ -1221,7 +1208,6 @@ mod tests {
             reason.contains("--onto main --remote fork --name CHECK refs/heads/main"),
             "{reason}"
         );
-        // `branch.NAME.pushRemote` comes before `remote.pushDefault`.
         git_ok(&repo.work, &["config", "branch.feat.pushRemote", "origin"]);
         let reason = routed(&repo, "git push");
         assert!(reason.contains(&lands("main")), "{reason}");
@@ -1234,7 +1220,7 @@ mod tests {
     /// without their logins, is refused. Git's SSH transport is what is
     /// verified, so this runs Git through an SSH command that serves each
     /// login's own repository.
-    #[cfg(unix)] // Unix only: the SSH command is an executable `sh` script.
+    #[cfg(unix)]
     #[test]
     fn remotes_that_differ_only_by_login_are_told_apart() {
         let repo = repo("logins");
@@ -1251,7 +1237,6 @@ mod tests {
                 ],
             );
         }
-        // Bob's repository has another default branch.
         let bob = repo.base.join("bob/repo.git");
         git_ok(&bob, &["branch", "trunk", "main"]);
         git_ok(&bob, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
@@ -1287,13 +1272,9 @@ mod tests {
                 "{command}: {reason}"
             );
         }
-        // A URL without the login is either remote's (the SSH command
-        // serves it from alice's repository).
         std::os::unix::fs::symlink(repo.base.join("alice"), repo.base.join("example")).unwrap();
         let reason = refused(&repo, "git push example:repo.git feat:main");
         assert!(reason.contains("remotes alice and bob"), "{reason}");
-        // `main` is not bob's default branch, so this is not routed (through
-        // alice, as it was); Git rejects it as behind bob's `main`.
         let reason = refused(&repo, "git push bob feat:main");
         assert!(reason.contains("Git refused its dry run"), "{reason}");
         git_ok(&repo.work, &["config", "remote.pushDefault", "bob"]);
@@ -1351,8 +1332,6 @@ mod tests {
     fn the_repositorys_setting_an_unknown_default_or_an_unknown_url_passes_with_a_detail() {
         let repo = repo("setting");
         git_ok(&repo.work, &["config", DIRECT_SETTING, "direct"]);
-        // Review of PR #576: the setting lets every push through, so it is
-        // read before any refusal of the push's syntax.
         for command in [
             "git push origin feat:main",
             "git push --force-with-lease origin main",
@@ -1394,8 +1373,6 @@ mod tests {
                 update('=', "refs/heads/x", "refs/heads/x"),
             ])
         );
-        // Git's own messages hold no ref, and `--no-porcelain`'s list (which
-        // `git_push` refuses) is read as none.
         for empty in [
             "",
             "Everything up-to-date\n",

@@ -200,7 +200,6 @@ fn entries(state_dir: &Path) -> Vec<Kept> {
         return Vec::new();
     };
     let mut kept = Vec::new();
-    // Bounded: anything past this many files is not looked at in this run.
     for item in listing.filter_map(Result::ok).take(4 * MAX_ENTRIES) {
         let path = item.path();
         match path.extension().and_then(|e| e.to_str()) {
@@ -267,7 +266,6 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> 
     let bytes = encode_entry(entry)?;
     let mut total: u64 = others.iter().map(|k| k.bytes).sum::<u64>() + bytes.len() as u64;
     let mut count = others.len() + 1;
-    // Oldest first.
     for kept in &others {
         if count <= MAX_ENTRIES && total <= MAX_TOTAL_BYTES {
             break;
@@ -452,7 +450,7 @@ mod tests {
         let state = scratch("bounds");
         for n in 0..(MAX_ENTRIES + 10) {
             let mut e = entry(&format!("e{n:04}"), "s", &format!("f{n}.txt"));
-            e.created_wall_ms += n as u64; // a strict age order
+            e.created_wall_ms += n as u64;
             keep(&state, &e).unwrap();
         }
         let kept = entries(&state);
@@ -461,7 +459,6 @@ mod tests {
         crate::fs::local::check_private_directory(&directory(&state)).unwrap();
         crate::fs::local::private_file(&kept[0].path, false).unwrap();
 
-        // Large entries: the byte bound holds before the count does.
         let state = scratch("bytes");
         for n in 0..40 {
             let mut e = entry(&format!("b{n:04}"), "s", "x");
@@ -478,7 +475,6 @@ mod tests {
         assert!(total <= MAX_TOTAL_BYTES, "{total}");
         assert!(kept.len() < 40 && kept.last().unwrap().entry.request_id == "b0039");
 
-        // A file that does not read back as an entry is removed, not sent.
         fs::write(directory(&state).join("junk.json"), "{}").unwrap();
         fs::write(
             directory(&state).join("big.json"),
@@ -506,10 +502,8 @@ mod tests {
             2,
             "kept once, tries and all"
         );
-        // Another session's report of the same file does not replace it.
         keep(&state, &entry("b1", "bob", "b.txt")).unwrap();
         assert_eq!(entries(&state).len(), 2);
-        // Alice's newer report of b.txt does.
         keep(&state, &entry("a2", "alice", "b.txt")).unwrap();
         let ids: Vec<_> = entries(&state)
             .into_iter()

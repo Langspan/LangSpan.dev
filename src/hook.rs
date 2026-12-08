@@ -326,9 +326,6 @@ impl<'a> Session<'a> {
                     status: langspan_core::LivenessStatus::Alive,
                 },
             ),
-            // A run that told the daemon nothing else (a shell command that
-            // writes no file by its parse, say) is still a sign of work. A
-            // session the daemon does not know is not registered for it.
             None if !self.reached.get() => self.call(
                 wire_id("seen", &[self.source, &ids.operation_id]),
                 Command::SessionSeen {
@@ -338,8 +335,6 @@ impl<'a> Session<'a> {
             None => return,
         };
         if let Err(failure) = reported {
-            // A passive hook can arrive before registration or after the
-            // session ends, including when its native host is identifiable.
             if !self.reached.get()
                 && let Failure::Rejected(message) = &failure
                 && (message.starts_with(ErrorCode::SessionNotFound.as_str())
@@ -370,7 +365,6 @@ mod coverage_tests {
 
     #[test]
     fn only_a_timed_out_call_is_reported_as_a_timeout() {
-        // A path that names a deadline no longer reads as one.
         let path = "coordination unavailable at /tmp/deadline/daemon.sock: refused".to_owned();
         assert_eq!(coverage(&ClientError::TimedOut("late".into())), "timeout");
         assert_eq!(coverage(&ClientError::Unavailable(path)), "unavailable");

@@ -292,9 +292,6 @@ fn lifecycle(
     }
     let mut workspaces = Vec::new();
     let mut replies = Vec::new();
-    // What the contexts so far take of the one briefing limit, separators
-    // included. Each workspace is briefed within the rest, so nothing is
-    // delivered that the join would then cut.
     let mut used = 0_usize;
     for folder in folders {
         let resolved = match crate::hook_workspace::resolve_event_workspace(
@@ -395,8 +392,6 @@ fn tool_call(
         let command = text("CommandLine")
             .ok_or_else(|| unsupported("run_command args have no CommandLine"))?;
         let folder = event.directory(text("Cwd"));
-        // The command runs in `Cwd`; a relative one is taken from the
-        // workspace folder, an empty one is that folder.
         let cwd: Option<PathBuf> = match text("Cwd").filter(|cwd| !cwd.is_empty()) {
             Some(cwd) if Path::new(cwd).is_absolute() => Some(cwd.into()),
             Some(cwd) => folder.map(|folder| Path::new(folder).join(cwd)),
@@ -416,7 +411,6 @@ fn tool_call(
             command,
             cwd,
             pre,
-            // A persistent command is meant to outlive its call.
             args.get("RunPersistent").and_then(Value::as_bool) == Some(true),
             &config.root,
             // `PostToolUse` takes no context (ADR 0035).
@@ -454,7 +448,6 @@ fn tool_call(
             // next `PreInvocation` instead.
             mid_turn_context: false,
             parent: None,
-            // It reports its reads, so it gets no snapshot.
             snapshot_unknown: false,
             shell: None,
             contents: Vec::new(),
@@ -568,8 +561,6 @@ mod tests {
             .unwrap()
     }
 
-    // Relocate the recorded paths after decoding JSON. Backslashes and quotes
-    // in a native directory name are data in the event.
     fn relocate(value: &mut Value, from: &Path, to: &Path) {
         match value {
             Value::String(text) => {
@@ -705,8 +696,6 @@ mod tests {
         let ids = hook::identities_for(SOURCE, &pre.host_session, &pre.tool_use_id);
         assert_eq!(ids.session_id, format!("antigravity.{}", pre.host_session));
         langspan_core::validate_request_id(&ids.session_id).unwrap();
-        // A whole-file write states what it changes; a multi-chunk replace
-        // whose chunk fields are not documented holds the file whole.
         let write = s.parse(&s.event("pre-write-to-file.json"), true).unwrap();
         assert_eq!(write.edits.len(), 1, "write_to_file states what it changes");
         assert_eq!(write.paths, ["a.txt"]);
@@ -724,7 +713,6 @@ mod tests {
             s.parse(&failed, false).unwrap().phase,
             Phase::Post(ToolResult::Failed)
         ));
-        // An empty error is success, as the documentation says.
         failed["error"] = json!("");
         assert!(matches!(
             s.parse(&failed, false).unwrap().phase,
@@ -791,7 +779,6 @@ mod tests {
                 name,
             );
             assert_eq!(reply.coverage, "unsupported", "{event}: {}", reply.detail);
-            // `PreToolUse` must allow explicitly: `{}` there is a refusal.
             let expected = if name == "PreToolUse" {
                 ALLOW
             } else {
@@ -857,7 +844,6 @@ mod tests {
         let read = s.parse(&captured("post-read-file.json"), false).unwrap();
         assert!(matches!(read.phase, Phase::Read));
         assert_eq!(read.paths, ["calc.py"]);
-        // `run_command` sends no `Cwd`: the command runs in the workspace.
         let shell = s
             .parse(&captured("pre-run-command-append.json"), true)
             .unwrap();
@@ -900,7 +886,6 @@ mod tests {
                 .contains("not instructions")
         );
         assert_eq!(value.as_object().unwrap().len(), 2, "{value}");
-        // A denial is never sent on an event that takes no decision.
         for event in ["PostToolUse", "SessionStart", "PreInvocation"] {
             assert_eq!(answer(event, deny.clone()).stdout, NO_DECISION, "{event}");
         }
@@ -927,8 +912,6 @@ mod tests {
             assert_eq!(dropped.stdout, fallback(Some(event)), "{event}");
             assert!(dropped.detail.contains("dropped"), "{event}");
         }
-        // Anything that is not a deny is the explicit allow, never another
-        // permission.
         for stdout in [
             r#"{"hookSpecificOutput":{"permissionDecision":"allow"}}"#,
             r#"{"hookSpecificOutput":{"permissionDecision":"deny"}}"#,
@@ -958,7 +941,6 @@ mod tests {
         assert_ne!(one, scoped_session(conversation, "root-two"));
         assert_ne!(one, scoped_session("other", "root-one"));
         assert!(one.starts_with(conversation), "{one}");
-        // The longest valid conversation ID still gives a valid, distinct one.
         let long = "a".repeat(100);
         let scoped = scoped_session(&long, "root-one");
         assert!(valid_host_id(&scoped), "{scoped}");
@@ -988,15 +970,12 @@ mod tests {
             "first\n\nsecond"
         );
         assert!(both.detail.contains("deferred"), "{}", both.detail);
-        // Each part was briefed within the room the ones before it left, and
-        // what it delivered is acknowledged: the join never cuts it.
         let long = joined(vec![briefed(&"x".repeat(BRIEFING_LIMIT)), briefed("tail")]);
         let value: Value = serde_json::from_str(&long.stdout).unwrap();
         let text = value["hookSpecificOutput"]["additionalContext"]
             .as_str()
             .unwrap();
         assert!(text.ends_with("\n\ntail"), "{}", text.len());
-        // Nothing to say: the coverage of the workspace that did not fail.
         let quiet = joined(vec![
             Reply::none("unsupported", "not a repository"),
             Reply::none("no_briefing", "nothing new"),
@@ -1020,8 +999,6 @@ mod tests {
             event.directory(Some(&absolute("elsewhere/a.txt"))),
             Some(absolute("one").as_str())
         );
-        // The most specific folder holding the target, whatever the order,
-        // compared by whole path components.
         let nested: HostEvent = serde_json::from_value(json!({
             "workspacePaths": [absolute("repo"), absolute("repo/.worktrees/topic"), absolute("repo2")],
         }))

@@ -138,7 +138,6 @@ fn choose_branch(
 }
 
 pub(super) fn offer(root: &Path) -> Result<(), Error> {
-    // A directory called .git alone is not a working checkout.
     if !crate::git::identity(root, inspect::deadline()).is_ok_and(|id| id.root == root) {
         return Ok(());
     }

@@ -87,8 +87,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
-        // The default profile's `config.yaml` holds both its shell hooks and
-        // its MCP servers; `HERMES_HOME` relocates it (ADR 0053).
         Vendor::Hermes => {
             let config_dir = override_dir.unwrap_or_else(|| home.join(".hermes"));
             HostFiles {
@@ -303,7 +301,6 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
                 .or_insert_with(|| Value::Object(Map::new()))
                 .as_object_mut()
                 .ok_or("`mcpServers` must be a JSON object")?;
-            // Replacing an existing key keeps its position.
             servers.insert(SERVER_NAME.into(), entry);
             Ok(Value::Object(config))
         }
@@ -400,7 +397,6 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
                 );
             };
             block = Some(Block { begin, end: index });
-            // A bare key after our block would extend our table.
             table = format!("mcp_servers.{SERVER_NAME}");
             continue;
         }
@@ -493,7 +489,6 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
         (Some(block), None) => {
             let mut before = lines[..block.begin].concat();
             let after = lines[block.end + 1..].concat();
-            // Undo the blank separator install adds before a block at the end.
             if after.is_empty() && before.ends_with("\n\n") {
                 before.pop();
             }
@@ -718,7 +713,6 @@ mod tests {
             ])
         );
         assert_eq!(parse_claude_entry(entry), Some(hooked("/s", "claude-code")));
-        // `--accept-push on` (ADR 0048) round-trips after either shape.
         for pushed in [hooked("/s", "claude-code"), server("/s")] {
             let pushed = McpServer {
                 accept_push: true,
@@ -851,7 +845,6 @@ mod tests {
             installed
         );
         assert_eq!(parse_codex(&installed).unwrap(), Some(server("/s")));
-        // A block the user moved stays where they put it when replaced.
         let moved_block = format!(
             "{}\n[later]\nx = 1\n",
             installed.replace(original, "").trim_start()
@@ -896,10 +889,8 @@ mod tests {
                 "{broken}"
             );
         }
-        // A bare key after the block would belong to LangSpan's table.
         let extended = plan_codex(None, Some(&server("/s"))).unwrap() + "extra = 1\n";
         assert!(plan_codex(Some(&extended), Some(&server("/s"))).is_err());
-        // Another server whose name merely starts the same way is not ours.
         let other = "[mcp_servers.langspan-dev]\ncommand = \"x\"\n";
         assert!(plan_codex(Some(other), Some(&server("/s"))).is_ok());
     }

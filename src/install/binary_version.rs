@@ -38,7 +38,6 @@ fn prefix() -> &'static [u8] {
         .iter()
         .position(|byte| *byte == b'=')
         .map_or(bytes.len(), |at| at + 1);
-    // Without the leading NUL, which is common in a binary.
     &bytes[1..end]
 }
 
@@ -87,7 +86,6 @@ fn scan(mut reader: impl Read, chunk: usize) -> io::Result<Option<String>> {
         let read = reader.read(&mut piece)?;
         done = read == 0;
         buffer.extend_from_slice(&piece[..read]);
-        // A marker that starts this close to the end may still be cut off.
         let complete = if done {
             buffer.len()
         } else {
@@ -162,8 +160,6 @@ mod tests {
         let mut file = vec![b'l'; 300];
         file.extend(marked("1.2.3"));
         file.extend(vec![0; 300]);
-        // Every chunk size from one byte puts a read boundary at each point
-        // of the marker in turn.
         for chunk in 1..80 {
             assert_eq!(
                 scan(file.as_slice(), chunk).unwrap().as_deref(),
@@ -171,7 +167,6 @@ mod tests {
                 "chunk {chunk}"
             );
         }
-        // At the very end of the file.
         assert_eq!(
             scan(marked("0.9.0").as_slice(), 4).unwrap().as_deref(),
             Some("0.9.0")
@@ -188,7 +183,6 @@ mod tests {
         let mut same = marked("1.0.0");
         same.extend(marked("1.0.0"));
         assert_eq!(scan(same.as_slice(), 3).unwrap().as_deref(), Some("1.0.0"));
-        // Not NUL-terminated, empty, or longer than a version may be.
         for bad in [
             [prefix(), b"1.0.0 "].concat(),
             [prefix(), b"\0"].concat(),
@@ -241,7 +235,7 @@ mod tests {
         path
     }
 
-    #[cfg(unix)] // Unix only: a FIFO.
+    #[cfg(unix)]
     #[test]
     fn a_fifo_with_no_writer_is_refused_without_waiting() {
         let dir = temporary_dir("fifo");
@@ -252,12 +246,11 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(unix)] // Unix only: a FIFO.
+    #[cfg(unix)]
     #[test]
     fn a_fifo_with_an_idle_writer_is_refused_without_waiting() {
         let dir = temporary_dir("idle");
         let path = fifo(&dir);
-        // Read and write: opens at once, and holds a writer that never writes.
         let _writer = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -268,16 +261,14 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(unix)] // Unix only: a FIFO, and a symbolic link, which needs a privilege on Windows.
+    #[cfg(unix)]
     #[test]
     fn a_device_or_a_directory_is_refused_and_a_symlink_to_a_file_is_followed() {
-        // Endless zeros: refused, never read for a gigabyte.
         let error = of_file_within_a_bound(Path::new("/dev/zero")).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error}");
         let dir = temporary_dir("kinds");
         let error = of_file_within_a_bound(&dir).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error}");
-        // A package manager's `bin/langspan` is a symlink to the keg's file.
         let file = dir.join("real");
         std::fs::write(&file, marked("1.2.3")).unwrap();
         let link = dir.join("link");
@@ -286,13 +277,11 @@ mod tests {
             of_file_within_a_bound(&link).unwrap().as_deref(),
             Some("1.2.3")
         );
-        // A symlink to a FIFO is the FIFO.
         let fifo = fifo(&dir);
         let to_fifo = dir.join("to-fifo");
         std::os::unix::fs::symlink(&fifo, &to_fifo).unwrap();
         let error = of_file_within_a_bound(&to_fifo).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error}");
-        // A missing file stays NotFound, which doctor reports elsewhere.
         let error = of_file_within_a_bound(&dir.join("missing")).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound, "{error}");
         std::fs::remove_dir_all(dir).unwrap();

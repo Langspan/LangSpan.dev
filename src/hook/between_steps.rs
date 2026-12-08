@@ -148,8 +148,6 @@ pub fn watch_within(
     if let Some(quiet) = foreground(entrypoint) {
         return quiet;
     }
-    // Where the main checkout's install steps aside for a worktree's own,
-    // so does its watcher: one watcher per session is enough.
     let config = match resolve_workspace(config, event.cwd.as_deref(), started + CALL_BUDGET) {
         Ok(config) => config,
         Err(reply) => return Watched::quiet(reply.detail),
@@ -166,13 +164,9 @@ pub fn watch_within(
         Err(error) => return Watched::quiet(error.to_string()),
     };
     let mut registered = None;
-    // Unique to this watcher, so no ask is ever answered from another's
-    // receipt.
     let nonce = watch_turn::instance();
     let mut stops = None;
     let mut ask = 0_u64;
-    // Since when the coordinator has not answered: within the grace, the
-    // same ask is asked again.
     let mut failing_since: Option<Instant> = None;
     let wait_for_poll = || {
         let next_poll = started + (started.elapsed() + POLL).min(limit);
@@ -214,9 +208,6 @@ pub fn watch_within(
                 interface_changes, ..
             }) if !interface_changes.is_empty() => {
                 let stderr = render(&interface_changes);
-                // What the wake places in the model's context is counted, as
-                // a hook's reply is (issue #222). A measurement only: a
-                // failure is left unsaid, and the notice is shown either way.
                 let _ = client::call_until(
                     &config.state_dir,
                     &Request::new(
@@ -250,8 +241,6 @@ pub fn watch_within(
                 }
             }
             Ok(_) => return Watched::quiet("unexpected coordinator answer"),
-            // The coordinator may have recorded what this ask told before
-            // its answer was lost: the same request ID gets its receipt.
             Err(error) => {
                 if failing_since.get_or_insert_with(Instant::now).elapsed() >= grace {
                     return Watched::quiet(format!("coordinator unavailable: {error}"));
@@ -477,8 +466,6 @@ mod tests {
                 "{watched:?}"
             );
         }
-        // A prompt it would serve ends before any ask (no coordinator
-        // listens here); input it cannot read says so in any session.
         let (dir, config) = scratch("entrypoint");
         let prompt = br#"{"hook_event_name":"UserPromptSubmit","session_id":"alice"}"#;
         let started = Instant::now();

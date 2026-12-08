@@ -141,8 +141,6 @@ pub(super) fn lockup(
         Line::styled(pose.mood.word(), light(t, pose.mood.light())),
         Line::raw(""),
     ];
-    // Ember sits beside the wordmark, tagline and state; longer lines below
-    // may run on past them.
     let text = words.iter().map(Line::width).max().unwrap_or(0);
     words.extend(below);
     let block = words.iter().map(Line::width).max().unwrap_or(0);
@@ -156,7 +154,6 @@ pub(super) fn lockup(
     if width >= mark + 3 + text {
         let left = width.saturating_sub(mark + 3 + block) / 2;
         let rows = lines(t, pose);
-        // The words start level with Ember's antennae.
         let top = 1;
         let height = rows.len().max(top + words.len());
         (0..height)

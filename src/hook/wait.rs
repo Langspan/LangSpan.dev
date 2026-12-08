@@ -137,7 +137,6 @@ mod tests {
         crate::fs::local::private_directory(&state).unwrap();
         assert_eq!(admission_of(&state, "op-1", "first"), "first");
         mark(&state, "op-1").unwrap();
-        // Owner-only: mode 0600 on Unix, this user's ACL on Windows.
         crate::fs::local::private_file(&path(&state, "op-1"), false).unwrap();
         assert_eq!(admission_of(&state, "op-1", "first"), admission_id("first"));
         assert_eq!(

@@ -106,9 +106,6 @@ impl Plan {
             .into());
         }
         fs::remove_file(path).map_err(|e| format!("remove {}: {e}", path.display()))?;
-        // The skill's folder, then Claude Code's `skills` folder, each only
-        // when nothing else is in it. The general skill is removed first, so
-        // the `skills` folder is empty only once the last task skill goes.
         for folder in path.ancestors().skip(1).take(2) {
             if fs::remove_dir(folder).is_err() {
                 break;
@@ -145,7 +142,6 @@ fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, cr
     let existing = install::parse_text(&path, original.as_deref())?;
     let planned = match (refuse_foreign(&path, existing.as_deref()), install) {
         (Err(error), true) => return Err(error),
-        // Not LangSpan's: left as it is.
         (Err(_), false) => return Ok(untouched(path)),
         (Ok(()), true) => Some(render(skill)),
         (Ok(()), false) => None,

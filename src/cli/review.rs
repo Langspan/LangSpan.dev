@@ -649,7 +649,6 @@ mod review_tests {
         assert_eq!(added1[0].id, "C1");
         assert_eq!(open1, 1);
 
-        // Recording a second handoff keeps C1 unresolved and appends C2.
         let (_, added2, open2) = record_handoff(
             &state_dir,
             &repo_common,
@@ -668,7 +667,6 @@ mod review_tests {
         assert_eq!(added2[0].id, "C2");
         assert_eq!(open2, 2);
 
-        // Resolution without evidence or note is refused.
         let missing_ev = resolve_concern(
             &state_dir,
             &repo_common,
@@ -684,7 +682,6 @@ mod review_tests {
         );
         assert!(missing_ev.is_err());
 
-        // Resolution with explicit disposition and evidence succeeds.
         let resolved = resolve_concern(
             &state_dir,
             &repo_common,
@@ -705,7 +702,6 @@ mod review_tests {
             Disposition::Addressed
         );
 
-        // Double resolution is refused.
         let twice = resolve_concern(
             &state_dir,
             &repo_common,
@@ -721,7 +717,6 @@ mod review_tests {
         );
         assert!(twice.is_err());
 
-        // C2 remains unresolved; store file is owner-only 0600 on Unix.
         let loaded = load(&state_dir, &repo_common).unwrap().unwrap();
         assert_eq!(loaded.concerns.len(), 2);
         assert!(loaded.concerns[0].resolution.is_some());
@@ -748,7 +743,6 @@ mod review_tests {
                     .any(|p| p.extension().and_then(|e| e.to_str()) == Some("lock")),
                 "expected per-repo lock file alongside store"
             );
-            // Corrupt store fails fast instead of silently resetting.
             std::fs::write(json_path, b"{not valid json").unwrap();
             assert!(load(&state_dir, &repo_common).is_err());
         }

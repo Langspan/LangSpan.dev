@@ -69,7 +69,6 @@ impl Session<'_> {
                 failure_reply(failure).detail
             );
         }
-        // One tool call is one request, so a redelivered hook counts once.
         let request_id = wire_id(
             "git-trouble",
             &[self.source, &ids.session_id, &ids.operation_id],
