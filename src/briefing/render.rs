@@ -983,29 +983,21 @@ pub(crate) fn render_peers_placed(
     let mut remote = String::new();
     let mut peers_placed: Vec<Option<PeerPlacing>> = vec![None; briefing.peers.len()];
     for (index, peer) in briefing.peers.iter().enumerate() {
-        let (host, id) = peer
-            .session_id
-            .split_once('.')
-            .unwrap_or(("agent", &peer.session_id));
         let short = |id: &str| id.chars().take(8).collect::<String>();
-        // A subagent's ID is its parent's joined to its own. An Antigravity
-        // conversation's is joined to its workspace's scope, not an agent
-        // (`antigravity::scoped_session`): it is named by the conversation.
-        let subagent = id
-            .split_once('.')
-            .filter(|_| host != crate::hosts::ANTIGRAVITY_SOURCE);
-        let id = match host {
-            crate::hosts::ANTIGRAVITY_SOURCE => id.split_once('.').map_or(id, |(head, _)| head),
-            _ => id,
-        };
-        let mut line = match subagent {
-            Some((parent, agent)) => format!(
+        let mut line = match PeerSession::parse(&peer.session_id) {
+            PeerSession::Subagent {
+                host,
+                parent,
+                agent,
+            } => format!(
                 "- {} session {} subagent {}",
                 clean(host, 32),
                 short(parent),
                 clean(&short(agent), 8)
             ),
-            None => format!("- {} session {}", clean(host, 32), short(id)),
+            PeerSession::Conversation { host, id } => {
+                format!("- {} session {}", clean(host, 32), short(id))
+            }
         };
         match peer.relation {
             Some(langspan_core::PeerRelation::Subagent) => {
@@ -1630,4 +1622,66 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
         || !briefing.left_work.is_empty()
         || !briefing.tasks.is_empty()
         || briefing.trail.is_some()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PeerSession<'a> {
+    Conversation {
+        host: &'a str,
+        id: &'a str,
+    },
+    Subagent {
+        host: &'a str,
+        parent: &'a str,
+        agent: &'a str,
+    },
+}
+
+impl<'a> PeerSession<'a> {
+    fn parse(session_id: &'a str) -> Self {
+        let (host, rest) = session_id.split_once('.').unwrap_or(("agent", session_id));
+        if host == crate::hosts::ANTIGRAVITY_SOURCE {
+            let id = rest.split_once('.').map_or(rest, |(head, _)| head);
+            return Self::Conversation { host, id };
+        }
+        match rest.split_once('.') {
+            Some((parent, agent)) => Self::Subagent {
+                host,
+                parent,
+                agent,
+            },
+            None => Self::Conversation { host, id: rest },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PeerSession;
+
+    #[test]
+    fn peer_session_distinguishes_antigravity_scope_from_subagent() {
+        assert_eq!(
+            PeerSession::parse("antigravity.conv1234.w9abcdef"),
+            PeerSession::Conversation {
+                host: "antigravity",
+                id: "conv1234",
+            }
+        );
+        assert_eq!(
+            PeerSession::parse("claude-code.parent12.agent34"),
+            PeerSession::Subagent {
+                host: "claude-code",
+                parent: "parent12",
+                agent: "agent34",
+            }
+        );
+        assert_eq!(
+            PeerSession::parse("codex.sess1234"),
+            PeerSession::Conversation {
+                host: "codex",
+                id: "sess1234",
+            }
+        );
+    }
 }
