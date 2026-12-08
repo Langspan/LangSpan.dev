@@ -8,7 +8,7 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
@@ -17,7 +17,7 @@ mod slow_reads;
 
 struct Fixture {
     root: PathBuf,
-    child: Option<Child>,
+    child: Option<support::Owned>,
 }
 impl Fixture {
     fn new() -> Self {
@@ -32,7 +32,7 @@ impl Fixture {
         self.start_with(&[]);
     }
     fn start_with(&mut self, env: &[(&str, &str)]) {
-        self.child = Some(
+        self.child = Some(support::Owned::spawn(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
@@ -40,17 +40,15 @@ impl Fixture {
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        );
+                .stderr(Stdio::piped()),
+        ));
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if client::call(&self.state_dir(), &Request::new("ready", Command::Status)).is_ok() {
                 break;
             }
-            if let Some(status) = self.child.as_mut().unwrap().try_wait().unwrap() {
-                let output = self.child.take().unwrap().wait_with_output().unwrap();
+            if let Some(status) = self.child.as_mut().unwrap().child().try_wait().unwrap() {
+                let output = self.child.take().unwrap().wait_with_output();
                 panic!(
                     "daemon exited before readiness: {status}: {}",
                     String::from_utf8_lossy(&output.stderr)
@@ -65,8 +63,7 @@ impl Fixture {
     }
     fn stop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            child.stop();
         }
     }
     fn setup(&self) {
@@ -233,19 +230,15 @@ fn daemon_rejects_path_escape_and_unifies_symlink_aliases() {
 #[test]
 fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
     for _ in 0..20 {
-        let mut f = Fixture::new();
+        let f = Fixture::new();
         let socket = f.state_dir().join("daemon.sock");
-        // Owned by the fixture at once, so a failed assertion below still
-        // stops it (issue #239).
-        let child = f.child.insert(
+        let mut daemon = support::Owned::spawn(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(f.state_dir()))
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
+                .stderr(Stdio::null()),
         );
         let deadline = Instant::now() + Duration::from_secs(10);
         // Spin without sleeping, so the first sight of the path is as early
@@ -255,12 +248,15 @@ fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
                 Ok(metadata) => break metadata.permissions().mode(),
                 Err(_) => {
                     assert!(Instant::now() < deadline, "daemon did not bind its socket");
-                    assert!(child.try_wait().unwrap().is_none(), "daemon exited");
+                    assert!(
+                        daemon.child().try_wait().unwrap().is_none(),
+                        "daemon exited"
+                    );
                 }
             }
         };
         let answer = client::call(&f.state_dir(), &Request::new("first", Command::Status));
-        f.stop();
+        daemon.stop();
         assert_eq!(mode & 0o077, 0, "socket first seen with mode {mode:o}");
         assert!(answer.is_ok(), "{:?}", answer.err());
     }

@@ -8,7 +8,7 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
@@ -24,7 +24,7 @@ const LONG_CONFLICT_WAIT_MS: u64 = 20_000;
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    _daemon: support::Owned,
     calls: AtomicU64,
     conflict_wait_ms: Option<u64>,
 }
@@ -63,27 +63,13 @@ impl Fixture {
         git(&work, &["commit", "-q", "-m", "start"]);
         git(&work, &["remote", "add", "origin", hub.to_str().unwrap()]);
         git(&work, &["push", "-q", "origin", "main"]);
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        // Owned before anything can panic, so `Drop` stops it (issue #239).
+        let daemon = support::coordinator(&base.join("state"));
         let fixture = Self {
             base,
-            child: Some(child),
+            _daemon: daemon,
             calls: AtomicU64::new(0),
             conflict_wait_ms,
         };
-        let socket = fixture.base.join("state/daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
         let root = fixture.work().to_string_lossy().into_owned();
         let (code, text) = fixture.cli(&["workspace", "add", "work", &root, "--request-id", "w"]);
         assert_eq!(code, 0, "{text}");
@@ -348,10 +334,6 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         let _ = fs::remove_dir_all(&self.base);
     }
 }

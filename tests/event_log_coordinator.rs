@@ -333,22 +333,16 @@ fn the_coordinator_chains_waiting_events_in_the_background_and_logs_progress() {
     support::daemon_ready(&world.state_dir());
     world.call("after", session("codex.after"));
     support::wait_until(
-        "the coordinator to chain the log",
-        std::time::Duration::from_secs(60),
-        || verify(&world.store()).is_ok_and(|verdict| verdict.ok && verdict.unchained == 0),
-    );
-    // The database commit becomes visible before the worker emits its final log line.
-    // Let the running child finish both observable parts of the operation.
-    support::wait_until(
-        "the coordinator to report the completed chain",
+        "the coordinator to chain the log and emit event_log_chained",
         std::time::Duration::from_secs(60),
         || {
-            fs::read_to_string(&log).is_ok_and(|text| {
-                text.lines().any(|line| {
-                    serde_json::from_str::<Value>(line)
-                        .is_ok_and(|entry| entry["event"] == "event_log_chained")
+            verify(&world.store()).is_ok_and(|verdict| verdict.ok && verdict.unchained == 0)
+                && fs::read_to_string(&log).is_ok_and(|text| {
+                    text.lines().any(|line| {
+                        serde_json::from_str::<Value>(line)
+                            .is_ok_and(|entry| entry["event"] == "event_log_chained")
+                    })
                 })
-            })
         },
     );
     coordinator.stop();
