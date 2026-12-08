@@ -427,7 +427,6 @@ fn refill(open: &BTreeMap<u64, Issue>, present: &BTreeSet<u64>, count: usize) ->
 pub struct Started {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) offer: Option<failures::Offer>,
-    #[serde(default)]
     pub host: Host,
     pub issue: u64,
     pub attempt: u32,
@@ -457,8 +456,16 @@ pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
     (String::from_utf8_lossy(&bytes).lines())
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
-            let mut record: Started = serde_json::from_str(line)
-                .map_err(|e| format!("{}: a line is not a start record: {e}", path.display()))?;
+            let mut record: Started = serde_json::from_str(line).map_err(|e| {
+                if e.to_string().starts_with("missing field `host`") {
+                    format!(
+                        "{}: a start record was recorded by LangSpan < 0.29, which this version does not read; move the file aside",
+                        path.display()
+                    )
+                } else {
+                    format!("{}: a line is not a start record: {e}", path.display())
+                }
+            })?;
             if let Some(job_id) = &record.job_id {
                 let recorded = worker_commit_channel::load_job_commits(state_dir, job_id)?;
                 if !recorded.is_empty() {
@@ -1256,6 +1263,34 @@ fn worker_commit_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_start_recorded_without_its_host_is_named_as_from_before_0_29() {
+        let state = std::env::temp_dir().join(format!("ls-started-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        local::private_directory(&state).unwrap();
+        local::private_directory(&state.join(DIR)).unwrap();
+        let line = |host: Option<&str>| {
+            let mut record = serde_json::json!({"issue": 2, "attempt": 1, "model": "sonnet",
+                "at_ms": 100, "log": "x.log"});
+            if let Some(host) = host {
+                record["host"] = serde_json::json!(host);
+            }
+            format!("{record}\n")
+        };
+        local::replace_private(&state.join(DIR), RECORDS, line(None).as_bytes()).unwrap();
+        let error = records(&state).unwrap_err().to_string();
+        assert_eq!(error.lines().count(), 1, "{error}");
+        assert!(error.contains("recorded by LangSpan < 0.29"), "{error}");
+        local::replace_private(
+            &state.join(DIR),
+            RECORDS,
+            line(Some("claude-code")).as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(records(&state).unwrap()[0].host, Host::ClaudeCode);
+        std::fs::remove_dir_all(state).unwrap();
+    }
 
     fn issue(labels: &[&str], title: &str) -> Issue {
         Issue::new(labels.iter().map(|l| (*l).to_owned()).collect(), title, "")
