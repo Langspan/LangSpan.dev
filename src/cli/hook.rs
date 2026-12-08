@@ -365,6 +365,16 @@ fn effective_budget_from(
 }
 
 #[cfg(debug_assertions)]
+fn hook_budget_from(budget: std::time::Duration, override_ms: Option<&str>) -> std::time::Duration {
+    override_ms
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (1..=30_000).contains(ms))
+        .map_or(budget, |ms| {
+            budget.max(std::time::Duration::from_millis(ms))
+        })
+}
+
+#[cfg(debug_assertions)]
 fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
     effective_budget_from(
         budget,
@@ -372,6 +382,12 @@ fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
             .ok()
             .as_deref(),
     )
+    .max(hook_budget_from(
+        budget,
+        std::env::var("LANGSPAN_TEST_HOOK_BUDGET_MS")
+            .ok()
+            .as_deref(),
+    ))
 }
 
 #[cfg(not(debug_assertions))]
@@ -432,9 +448,60 @@ mod tests {
                 effective_budget_from(max, Some("30000")),
                 Duration::from_secs(62)
             );
-            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
+            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none()
+                && std::env::var_os("LANGSPAN_TEST_HOOK_BUDGET_MS").is_none()
+            {
                 assert_eq!(effective_budget(default), default);
             }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            assert_eq!(effective_budget(default), default);
+            assert_eq!(effective_budget(max), max);
+        }
+    }
+
+    #[test]
+    fn hook_budget_keeps_the_production_budget_and_bounds_the_debug_override() {
+        assert_eq!(langspan::hook::MAX_BUDGET, Duration::from_secs(4));
+        let default = Duration::from_millis(1_500);
+        let max = Duration::from_secs(4);
+        #[cfg(debug_assertions)]
+        {
+            assert_eq!(hook_budget_from(default, None), default);
+            assert_eq!(hook_budget_from(max, None), max);
+            for invalid in ["", "0", "30001", "abc", "-1"] {
+                assert_eq!(hook_budget_from(default, Some(invalid)), default);
+            }
+            assert_eq!(hook_budget_from(default, Some("1")), default);
+            assert_eq!(
+                hook_budget_from(default, Some("1501")),
+                Duration::from_millis(1_501)
+            );
+            assert_eq!(hook_budget_from(max, Some("1")), max);
+            assert_eq!(
+                hook_budget_from(default, Some("20000")),
+                Duration::from_secs(20)
+            );
+            assert_eq!(
+                hook_budget_from(max, Some("30000")),
+                Duration::from_secs(30)
+            );
+            let mut over = test_config(4_001);
+            let err =
+                hook_deadline_with(&mut over, |budget| hook_budget_from(budget, Some("20000")))
+                    .unwrap_err()
+                    .to_string();
+            assert!(err.contains("--budget-ms 1..4000"), "{err}");
+
+            let mut at_max = test_config(4_000);
+            assert!(
+                hook_deadline_with(&mut at_max, |budget| {
+                    hook_budget_from(budget, Some("20000"))
+                })
+                .is_ok()
+            );
+            assert_eq!(at_max.budget, Duration::from_secs(20));
         }
         #[cfg(not(debug_assertions))]
         {

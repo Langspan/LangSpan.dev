@@ -2,7 +2,6 @@
 # A file not listed may hold none. Lower a count or remove the line as
 # raw sleeps and short (< 5 s) wait/poll ceilings migrate to tests/support/mod.rs;
 # never raise a count.
-tests/adopt.rs	2
 tests/anchored_notes.rs	4
 tests/antigravity.rs	1
 tests/auto_checks.rs	14

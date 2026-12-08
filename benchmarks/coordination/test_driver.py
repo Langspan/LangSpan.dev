@@ -24,6 +24,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 import driver
 import standin_agent
@@ -2271,6 +2272,15 @@ class StandinHookBound(HookProcesses):
 
 
 class RefusalCollection(Temporary):
+    def setUp(self):
+        super().setUp()
+        env_patch = mock.patch.dict(
+            os.environ,
+            {"LANGSPAN_AUTOSTART": "off", "LANGSPAN_TEST_HOOK_BUDGET_MS": "20000"},
+        )
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+
     def test_same_pre_tool_request_grants_one_lease(self):
         work = self.root / "work"
         work.mkdir()

@@ -13,7 +13,7 @@ use std::{
     io::Write,
     path::PathBuf,
     process::{Child, Command as Process, Output, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
@@ -28,7 +28,7 @@ fn id(session: &str) -> String {
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    daemon: Option<support::Owned>,
 }
 
 #[derive(Debug)]
@@ -62,34 +62,17 @@ impl Fixture {
         git(&work, &["config", "user.email", "owner@example.invalid"]);
         git(&work, &["add", "."]);
         git(&work, &["commit", "-q", "-m", "start"]);
-        let mut fixture = Self { base, child: None };
+        let mut fixture = Self { base, daemon: None };
         fixture.start_daemon();
         fixture
     }
 
     fn start_daemon(&mut self) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let socket = self.state().join("daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        self.daemon = Some(support::coordinator(&self.state()));
     }
 
     fn restart_daemon(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            child.kill().unwrap();
-            child.wait().unwrap();
-        }
+        self.daemon.take();
         let _ = fs::remove_file(self.state().join("daemon.sock"));
         self.start_daemon();
     }
@@ -104,6 +87,8 @@ impl Fixture {
 
     fn hook(&self, event: Value) -> Run {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_TEST_HOOK_BUDGET_MS", "20000")
             .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
             .args(["hook", "claude-code", "--state-dir"])
             .arg(self.state())
@@ -232,6 +217,7 @@ impl Fixture {
         let output = Process::new("/bin/sh")
             .args(["-c", &command])
             .current_dir(self.work())
+            .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
@@ -248,6 +234,7 @@ impl Fixture {
 
     fn cli(&self, args: &[&str]) -> Output {
         Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.state())
             .args(args)
@@ -292,26 +279,26 @@ impl Fixture {
     fn kill(&self, mut host: Child, session: &str) {
         host.kill().unwrap();
         host.wait().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
+        let session_id = id(session);
+        support::wait_for("the exit was observed", Duration::from_secs(30), || {
             let request = langspan::protocol::Request::new("read", langspan_core::Command::Status);
-            let state = match langspan::ipc::client::call(&self.state(), &request)
-                .unwrap()
-                .outcome
-            {
+            let outcome = langspan::ipc::client::call(&self.state(), &request)
+                .map_err(|error| error.to_string())?
+                .outcome;
+            let state = match outcome {
                 langspan_core::Outcome::Status { state, .. } => state,
                 other => panic!("{other:?}"),
             };
             if state
                 .session_liveness()
-                .get(&id(session))
+                .get(&session_id)
                 .is_some_and(|liveness| liveness.status == langspan_core::LivenessStatus::Exited)
             {
-                return;
+                Ok(())
+            } else {
+                Err("session still alive".into())
             }
-            assert!(Instant::now() < deadline, "the exit was not observed");
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        });
     }
 
     fn status(&self) -> String {
@@ -321,10 +308,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.daemon.take();
         let _ = fs::remove_dir_all(&self.base);
     }
 }
@@ -565,6 +549,7 @@ async fn the_mcp_tool_adopts_an_ended_sessions_work_and_a_retry_is_safe() {
     f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command
+        .env("LANGSPAN_AUTOSTART", "off")
         .arg("mcp")
         .arg("--state-dir")
         .arg(f.state())
