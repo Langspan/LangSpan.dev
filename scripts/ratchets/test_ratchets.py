@@ -1657,6 +1657,23 @@ class TestExecutableWrites(unittest.TestCase):
         self.assertIn("remove the row", failures[0])
 
 
+class WallClockRatchet(unittest.TestCase):
+    def test_system_time_now_banned_outside_owner_and_shrink_only(self):
+        ws = Workspace(self)
+        ws.write("src/store.rs", "fn wall() { let _ = std::time::SystemTime::now(); }\n")
+        ws.write("src/a.rs", "fn deadline() {\n    let _ = SystemTime::now();\n}\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:2", failures[0])
+        self.assertIn("crate::time::clock::now_ms", failures[0])
+        ws.write(ratchets.WALL_CLOCK, "src/a.rs\t1\n")
+        self.assertEqual(ws.check(), ([], []))
+        ws.write("src/a.rs", "#[cfg(test)]\nmod tests { fn t() { let _ = SystemTime::now(); } }\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("remove the row", failures[0])
+
+
 class Interface(unittest.TestCase):
     def setUp(self):
         self.ws = Workspace(self)

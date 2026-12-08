@@ -59,6 +59,9 @@ COMMENTS = "scripts/ratchets/comments.tsv"
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
 LIB_ALIASES = "scripts/ratchets/lib-aliases.tsv"
 TEST_BIN_WRITES = "scripts/ratchets/test-bin-writes.tsv"
+WALL_CLOCK = "scripts/ratchets/wall-clock.tsv"
+WALL_CLOCK_OWNERS = ("src/store.rs",)
+_WALL_CLOCK = re.compile(r"\bSystemTime\s*::\s*now\s*\(")
 HARD_BANS = {"sql", "git"}
 RESTRICTED_APIS = {
     "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
@@ -1105,6 +1108,45 @@ def restricted_failures(ws):
     return failures
 
 
+def _is_owner(path, owners):
+    return any(path.startswith(o) if o.endswith("/") else path == o for o in owners)
+
+
+def _pattern_ratchet_failures(ws, pattern, owners, table, label, fix):
+    rows = load_crate_rows(ws.root, table) if table else {}
+    uses = {}
+    for path, source in ws.sources.items():
+        if _is_owner(path, owners):
+            continue
+        lines = [source.text.count("\n", 0, m.start()) + 1 for m in pattern.finditer(source.text)]
+        if lines:
+            uses[path] = lines
+    failures = []
+    for path in sorted(uses.keys() | rows.keys()):
+        lines = uses.get(path, [])
+        allowed = rows.get(path, 0)
+        if len(lines) > allowed:
+            sites = ", ".join(f"{path}:{line}" for line in lines)
+            detail = (f"{label} count {len(lines)} exceeds allowlist {allowed}"
+                      if table else f"forbidden {label}")
+            failures.append(f"{sites}: {detail}. {fix}")
+        elif len(lines) < allowed:
+            action = f"lower the count to {len(lines)}" if lines else "remove the row (0 uses)"
+            failures.append(f"{table}: {path} has fewer {label} uses ({len(lines)} < {allowed}); {action}")
+    return failures
+
+
+def wall_clock_failures(ws):
+    return _pattern_ratchet_failures(
+        ws,
+        _WALL_CLOCK,
+        WALL_CLOCK_OWNERS,
+        WALL_CLOCK,
+        "SystemTime::now",
+        "Use Instant or crate::time::clock::now_ms for deadlines, and crate::store::wall_now_ms for ages shown to people",
+    )
+
+
 def load_lib_aliases(root):
     """{statement: reason} from LIB_ALIASES, or None when the workspace has no allowlist."""
     path = os.path.join(root, LIB_ALIASES)
@@ -1628,6 +1670,7 @@ def check(root):
     failures += lib_alias_failures(ws)
     failures += restricted_failures(ws)
     failures += test_executable_write_failures(root)
+    failures += wall_clock_failures(ws)
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)
         failures, improvements = failures + grown, improvements + shrunk
