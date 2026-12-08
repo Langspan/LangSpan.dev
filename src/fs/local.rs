@@ -584,6 +584,45 @@ pub(crate) fn pipe_name(state_dir: &Path) -> Result<String, crate::Error> {
     )?)
 }
 
+/// Minimum interval between `ENOTCONN` `peer_refused` warnings.
+#[cfg(unix)]
+const PEER_NOT_CONNECTED_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(unix)]
+struct PeerClosedLog {
+    last_logged: Option<Instant>,
+    suppressed: u64,
+}
+
+#[cfg(unix)]
+impl PeerClosedLog {
+    const fn new() -> Self {
+        Self {
+            last_logged: None,
+            suppressed: 0,
+        }
+    }
+
+    fn record(&mut self, now: Instant, interval: std::time::Duration) -> Option<u64> {
+        match self.last_logged {
+            Some(last) if now.saturating_duration_since(last) < interval => {
+                self.suppressed = self.suppressed.saturating_add(1);
+                None
+            }
+            _ => {
+                let count = self.suppressed.saturating_add(1);
+                self.suppressed = 0;
+                self.last_logged = Some(now);
+                Some(count)
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+static PEER_CLOSED_LOG: std::sync::Mutex<PeerClosedLog> =
+    std::sync::Mutex::new(PeerClosedLog::new());
+
 /// Whether the peer of an accepted connection is this process's user, as the
 /// kernel reports it; a peer that is not, or whose user cannot be read, is
 /// logged as `peer_refused`. Another user cannot reach the owner-only socket;
@@ -595,10 +634,31 @@ pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
         .map_err(crate::Error::from)
         .and_then(|peer| check_peer(peer.uid()));
     if let Err(error) = &peer {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()})
-        );
+        let not_connected = error
+            .downcast_ref::<io::Error>()
+            .is_some_and(|io_err| io_err.kind() == io::ErrorKind::NotConnected);
+        if not_connected {
+            let count = PEER_CLOSED_LOG
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .record(Instant::now(), PEER_NOT_CONNECTED_INTERVAL);
+            if let Some(count) = count {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({
+                        "level": "warn",
+                        "event": "peer_refused",
+                        "error": error.to_string(),
+                        "count": count,
+                    })
+                );
+            }
+        } else {
+            eprintln!(
+                "{}",
+                serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()})
+            );
+        }
     }
     peer.is_ok()
 }
@@ -1170,5 +1230,31 @@ mod owner_only {
         fs::set_permissions(&real_sock, fs::Permissions::from_mode(0o600)).unwrap();
         symlink(&real_sock, &sock_path).unwrap();
         assert!(check_endpoint(&state).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn peer_closed_log_summarizes_enotconn_once_per_interval() {
+        let mut log = PeerClosedLog::new();
+        let interval = std::time::Duration::from_secs(60);
+        let start = Instant::now();
+        assert_eq!(log.record(start, interval), Some(1));
+        assert_eq!(
+            log.record(start + std::time::Duration::from_secs(1), interval),
+            None
+        );
+        assert_eq!(
+            log.record(start + std::time::Duration::from_secs(30), interval),
+            None
+        );
+        assert_eq!(log.record(start + interval, interval), Some(3));
+        assert_eq!(
+            log.record(
+                start + interval + std::time::Duration::from_secs(10),
+                interval
+            ),
+            None
+        );
+        assert_eq!(log.record(start + interval * 2, interval), Some(2));
     }
 }
