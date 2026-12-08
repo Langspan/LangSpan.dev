@@ -165,7 +165,8 @@ fn type_of(event: &Event) -> String {
 fn every_event_type_is_in_the_log_at_the_line_the_match_names() {
     let log = read_log();
     for event in &log {
-        let line = covering_line(event);
+        let line = covering_line(event)
+            .unwrap_or_else(|| panic!("events.jsonl contains unlogged event `{}`", type_of(event)));
         let covering = log
             .get(line - 1)
             .unwrap_or_else(|| panic!("covering_line names line {line}, past the log's end"));
@@ -262,8 +263,8 @@ fn each_changed_event_is_refused_with_the_committed_error() {
 
 /// The line of `events.jsonl` that applies an event of this type. A new
 /// variant does not compile until it has an arm, and so a line in the log.
-fn covering_line(event: &Event) -> usize {
-    match event {
+fn covering_line(event: &Event) -> Option<usize> {
+    Some(match event {
         Event::Booted { .. } => 1,
         Event::ConflictTableLoaded { .. } => 115,
         Event::ClockAnchored { .. } => 2,
@@ -379,7 +380,16 @@ fn covering_line(event: &Event) -> usize {
         Event::ExampleShown { .. } => 117,
         Event::ExampleRetired { .. } => 118,
         Event::RemoteMessageDelivered { .. } => 114,
-        // Never in a log: `apply` refuses it (tests/opaque_events.rs).
-        Event::Opaque { .. } => 0,
-    }
+        Event::Opaque { .. } => return None,
+    })
+}
+
+#[test]
+fn opaque_event_has_no_covering_line() {
+    assert_eq!(
+        covering_line(&Event::Opaque {
+            name: "future_event".into(),
+        }),
+        None
+    );
 }
