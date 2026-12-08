@@ -27,22 +27,23 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 #[cfg(debug_assertions)]
 const CALL_TIMEOUT_OVERRIDE_ENV: &str = "LANGSPAN_TEST_SWARM_CALL_MS";
 #[cfg(debug_assertions)]
-const MIN_CALL_TIMEOUT_OVERRIDE_MS: u64 = 1;
+const MIN_CALL_TIMEOUT_OVERRIDE: Duration = Duration::from_millis(1);
 #[cfg(debug_assertions)]
-const MAX_CALL_TIMEOUT_OVERRIDE_MS: u64 = 30_000;
+const MAX_CALL_TIMEOUT_OVERRIDE: Duration = Duration::from_secs(30);
 
 #[cfg(debug_assertions)]
-fn clamp_call_timeout(timeout: Duration) -> Duration {
-    let ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
-    Duration::from_millis(ms.clamp(MIN_CALL_TIMEOUT_OVERRIDE_MS, MAX_CALL_TIMEOUT_OVERRIDE_MS))
+fn validate_call_timeout(timeout: Duration) -> Option<Duration> {
+    (MIN_CALL_TIMEOUT_OVERRIDE..=MAX_CALL_TIMEOUT_OVERRIDE)
+        .contains(&timeout)
+        .then_some(timeout)
 }
 
 #[cfg(debug_assertions)]
 fn parse_call_timeout_override(value: Option<&str>) -> Option<Duration> {
     value
         .and_then(|text| text.trim().parse::<u64>().ok())
-        .filter(|ms| (MIN_CALL_TIMEOUT_OVERRIDE_MS..=MAX_CALL_TIMEOUT_OVERRIDE_MS).contains(ms))
         .map(Duration::from_millis)
+        .and_then(validate_call_timeout)
 }
 
 #[cfg(debug_assertions)]
@@ -227,11 +228,13 @@ impl TmuxEnv {
     }
 
     #[cfg(debug_assertions)]
+    fn validated_call_timeout(&self) -> Option<Duration> {
+        self.call_timeout.and_then(validate_call_timeout)
+    }
+
+    #[cfg(debug_assertions)]
     pub(crate) fn call_timeout(&self) -> Duration {
-        self.call_timeout
-            .map(clamp_call_timeout)
-            .or_else(call_timeout_from_env)
-            .unwrap_or(CALL_TIMEOUT)
+        self.validated_call_timeout().unwrap_or(CALL_TIMEOUT)
     }
 
     #[cfg(not(debug_assertions))]
@@ -1251,6 +1254,14 @@ fn pane_env_pairs(
     if let Some(path) = path_val {
         pairs.push(("PATH".into(), path));
     }
+    #[cfg(debug_assertions)]
+    if let Some(timeout) = env.validated_call_timeout() {
+        pairs.retain(|(key, _)| key != CALL_TIMEOUT_OVERRIDE_ENV);
+        pairs.push((
+            CALL_TIMEOUT_OVERRIDE_ENV.into(),
+            OsString::from(timeout.as_millis().to_string()),
+        ));
+    }
     Ok(pairs)
 }
 
@@ -1445,19 +1456,53 @@ mod tests {
                 parse_call_timeout_override(Some("30000")),
                 Some(Duration::from_secs(30))
             );
-            assert_eq!(clamp_call_timeout(Duration::ZERO), Duration::from_millis(1));
-            assert_eq!(
-                clamp_call_timeout(Duration::from_secs(60)),
-                Duration::from_secs(30)
-            );
-            if std::env::var_os(CALL_TIMEOUT_OVERRIDE_ENV).is_none() {
-                assert_eq!(TmuxEnv::default().call_timeout(), CALL_TIMEOUT);
+            assert_eq!(TmuxEnv::default().call_timeout(), CALL_TIMEOUT);
+            for out_of_range in [
+                Duration::ZERO,
+                Duration::from_micros(500),
+                Duration::from_millis(30_001),
+                Duration::from_secs(60),
+            ] {
+                let env = TmuxEnv {
+                    call_timeout: Some(out_of_range),
+                    ..TmuxEnv::default()
+                };
+                assert_eq!(env.call_timeout(), CALL_TIMEOUT);
+                let pairs = pane_env_pairs("s1", Path::new("/tmp"), &env, &[]).unwrap();
+                assert!(
+                    !pairs
+                        .iter()
+                        .any(|(key, _)| key == CALL_TIMEOUT_OVERRIDE_ENV),
+                    "out-of-range timeout {out_of_range:?} must not be forwarded"
+                );
             }
+            let default_pairs =
+                pane_env_pairs("s1", Path::new("/tmp"), &TmuxEnv::default(), &[]).unwrap();
+            assert!(
+                !default_pairs
+                    .iter()
+                    .any(|(key, _)| key == CALL_TIMEOUT_OVERRIDE_ENV)
+            );
             let explicit = TmuxEnv {
                 call_timeout: Some(Duration::from_secs(15)),
                 ..TmuxEnv::default()
             };
             assert_eq!(explicit.call_timeout(), Duration::from_secs(15));
+            let pairs = pane_env_pairs(
+                "s1",
+                Path::new("/tmp"),
+                &explicit,
+                &[(CALL_TIMEOUT_OVERRIDE_ENV.into(), OsString::from("999"))],
+            )
+            .unwrap();
+            let forwarded: Vec<_> = pairs
+                .iter()
+                .filter(|(key, _)| key == CALL_TIMEOUT_OVERRIDE_ENV)
+                .collect();
+            assert_eq!(
+                forwarded,
+                vec![&(CALL_TIMEOUT_OVERRIDE_ENV.into(), OsString::from("15000"))]
+            );
         }
     }
 }
