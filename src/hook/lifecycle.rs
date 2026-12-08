@@ -123,14 +123,14 @@ pub(crate) fn lifecycle_event(
         BRIEFING_LIMIT,
     );
     if prompted {
-        super::swarm::observe(
+        super::swarm::observe_for_reply(
             &config.state_dir,
             source,
             &host_session,
             false,
             (&event.hook_event_name, None),
             deadline,
-            Some(&mut reply.message_output),
+            &mut reply.message_output,
         );
     }
     Some(reply)
@@ -515,36 +515,71 @@ fn lifecycle(
     if let Some(briefing) = &briefing {
         targets_note.push_str(&report_shown(&step, briefing, &context));
     }
-    // Last before the reply: a hook that timed out before this leaves what
-    // it would have shown untold (issue #531).
-    if let Some(placed) = placed.as_ref().filter(|_| deliver) {
-        session.confirm_placed(
-            wire_id("confirm", &[source, &ids.operation_id]),
-            &ids.session_id,
-            placed,
-        );
-    }
-    upstream.inspect(|up| up.told(&config.state_dir));
-    let stdout = json!({
-        "hookSpecificOutput": {
-            "hookEventName": event_name,
-            "additionalContext": context,
-        }
-    })
-    .to_string();
-    let matched = code.map_or(0, |(matches, _)| matches.len());
-    Reply {
-        stdout,
-        message_output: output.map_or_else(Vec::new, |guard| guard.placed(placed.as_ref())),
+    PendingReply {
+        session: &session,
+        source,
+        ids: &ids,
+        state_dir: &config.state_dir,
+        event_name,
+        context,
+        placed: placed.filter(|_| deliver),
+        upstream,
+        output,
         coverage: if deliver || told_since || told_swarm {
             "briefed"
         } else {
             "code_briefed"
         },
         detail: format!(
-            "{} peer session(s); {matched} prompt name(s) found in the source index{targets_note}",
-            briefing.as_ref().map_or(0, |b| b.peers.len())
+            "{} peer session(s); {} prompt name(s) found in the source index{targets_note}",
+            briefing.as_ref().map_or(0, |b| b.peers.len()),
+            code.map_or(0, |(matches, _)| matches.len()),
         ),
+    }
+    .finish()
+}
+
+struct PendingReply<'a> {
+    session: &'a Session<'a>,
+    source: &'a str,
+    ids: &'a Identities,
+    state_dir: &'a Path,
+    event_name: &'a str,
+    context: String,
+    placed: Option<langspan_core::Briefing>,
+    upstream: Option<super::main_moved::Upstream>,
+    output: Option<super::message_output::MessageOutput>,
+    coverage: &'static str,
+    detail: String,
+}
+
+impl PendingReply<'_> {
+    fn finish(self) -> Reply {
+        if let Some(placed) = &self.placed {
+            self.session.confirm_placed(
+                wire_id("confirm", &[self.source, &self.ids.operation_id]),
+                &self.ids.session_id,
+                placed,
+            );
+        }
+        if let Some(up) = self.upstream {
+            up.told(self.state_dir);
+        }
+        let stdout = json!({
+            "hookSpecificOutput": {
+                "hookEventName": self.event_name,
+                "additionalContext": self.context,
+            }
+        })
+        .to_string();
+        Reply {
+            stdout,
+            message_output: self
+                .output
+                .map_or_else(Vec::new, |guard| guard.placed(self.placed.as_ref())),
+            coverage: self.coverage,
+            detail: self.detail,
+        }
     }
 }
 
@@ -789,14 +824,14 @@ fn turn_event(
         let recorded = session.record_usage(&own, transcript.as_deref());
         reply.detail.push_str(&recorded);
     }
-    super::swarm::observe(
+    super::swarm::observe_for_reply(
         &config.state_dir,
         source,
         &own,
         event.agent_id.is_some(),
         (&event.hook_event_name, None),
         deadline,
-        Some(&mut reply.message_output),
+        &mut reply.message_output,
     );
     reply
 }

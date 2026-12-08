@@ -51,14 +51,13 @@ fn parse_event(
         .map_err(|_| Reply::none("unknown", "malformed Codex hook JSON"))?;
     if event.hook_event_name == "PermissionRequest" {
         let session = host_identity(event.session_id.as_deref())?;
-        hook::swarm::observe(
+        hook::swarm::observe_now(
             &config.state_dir,
             SOURCE,
             &session,
             event.agent_id.is_some(),
             (&event.hook_event_name, event.tool_name.as_deref()),
             deadline,
-            None,
         );
         return Err(Reply::none("observed", "Codex requested permission"));
     }

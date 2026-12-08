@@ -206,14 +206,13 @@ fn dispatch(
             "Notification" => event.notification_type.as_deref(),
             _ => event.tool_name.as_deref(),
         };
-        crate::hook::swarm::observe(
+        crate::hook::swarm::observe_now(
             &config.state_dir,
             SOURCE,
             host_session,
             event.agent_id.is_some(),
             (&event.hook_event_name, detail),
             deadline,
-            None,
         );
     }
     let phase = match event.hook_event_name.as_str() {

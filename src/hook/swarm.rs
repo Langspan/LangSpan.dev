@@ -59,28 +59,30 @@ pub(crate) fn change(event: &str, detail: Option<&str>) -> Option<Option<WaitKin
     })
 }
 
-/// Report what `event` says of the session's waiting, for a swarm member
-/// of a host swarms are offered for. A subagent's events are its parent's
-/// session, which does not wait on them. Every outcome is ignored.
-pub(crate) fn observe(
-    state_dir: &Path,
+pub(crate) enum WaitingAction {
+    None,
+    SendNow {
+        session_id: String,
+        command: Command,
+    },
+    Defer(OutputConfirmation),
+}
+
+pub(crate) fn plan_observation(
     source: &str,
     host_session: &str,
     subagent: bool,
     (event, detail): (&str, Option<&str>),
-    deadline: Instant,
-    after_output: Option<&mut Vec<OutputConfirmation>>,
-) {
-    if swarm_id().is_none()
-        || subagent
+    pending_output: &[OutputConfirmation],
+) -> WaitingAction {
+    if subagent
         || !Vendor::from_name(source).is_some_and(Vendor::supports_swarm)
         || !valid_host_id(host_session)
-        || Instant::now() >= deadline
     {
-        return;
+        return WaitingAction::None;
     }
     let Some(waiting) = change(event, detail) else {
-        return;
+        return WaitingAction::None;
     };
     let session_id = format!("{source}.{host_session}");
     let command = Command::ObserveSessionWaiting {
@@ -88,14 +90,73 @@ pub(crate) fn observe(
         waiting,
         wait_source: None,
     };
-    // A slow report can consume the entire deadline. If the reply carries
-    // a message, let the host write and acknowledge it first.
-    if let Some(output) = after_output
-        && let Some((_, lock)) = output.last()
-    {
-        output.push((command, lock.clone()));
+    if let Some((_, lock)) = pending_output.last() {
+        return WaitingAction::Defer((command, lock.clone()));
+    }
+    WaitingAction::SendNow {
+        session_id,
+        command,
+    }
+}
+
+/// Report what `event` says of the session's waiting, for a swarm member
+/// of a host swarms are offered for. A subagent's events are its parent's
+/// session, which does not wait on them. Every outcome is ignored.
+pub(crate) fn observe_now(
+    state_dir: &Path,
+    source: &str,
+    host_session: &str,
+    subagent: bool,
+    (event, detail): (&str, Option<&str>),
+    deadline: Instant,
+) {
+    if swarm_id().is_none() || Instant::now() >= deadline {
         return;
     }
+    if let WaitingAction::SendNow {
+        session_id,
+        command,
+    } = plan_observation(source, host_session, subagent, (event, detail), &[])
+    {
+        send_waiting(state_dir, &session_id, event, command, deadline);
+    }
+}
+
+pub(crate) fn observe_for_reply(
+    state_dir: &Path,
+    source: &str,
+    host_session: &str,
+    subagent: bool,
+    (event, detail): (&str, Option<&str>),
+    deadline: Instant,
+    reply_output: &mut Vec<OutputConfirmation>,
+) {
+    if swarm_id().is_none() || Instant::now() >= deadline {
+        return;
+    }
+    match plan_observation(
+        source,
+        host_session,
+        subagent,
+        (event, detail),
+        reply_output,
+    ) {
+        WaitingAction::None => {}
+        WaitingAction::Defer(confirmation) => reply_output.push(confirmation),
+        WaitingAction::SendNow {
+            session_id,
+            command,
+        } => send_waiting(state_dir, &session_id, event, command, deadline),
+    }
+}
+
+fn send_waiting(
+    state_dir: &Path,
+    session_id: &str,
+    event: &str,
+    command: Command,
+    deadline: Instant,
+) {
     let nonce = format!(
         "{}-{}",
         std::process::id(),
@@ -104,7 +165,7 @@ pub(crate) fn observe(
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     );
-    let request = Request::new(wire_id("waiting", &[&session_id, event, &nonce]), command);
+    let request = Request::new(wire_id("waiting", &[session_id, event, &nonce]), command);
     let _stale_flag_at_worst = client::call_until(state_dir, &request, deadline);
 }
 
@@ -225,5 +286,44 @@ mod tests {
         for (event, detail, expected) in cases {
             assert_eq!(change(event, detail), expected, "{event} {detail:?}");
         }
+    }
+
+    #[test]
+    fn plan_observation_defers_when_reply_carries_pending_output() {
+        let send_now = plan_observation("claude-code", "s1", false, ("Stop", None), &[]);
+        assert!(matches!(
+            send_now,
+            WaitingAction::SendNow { ref session_id, .. } if session_id == "claude-code.s1"
+        ));
+        let path = std::env::temp_dir().join(format!("ls-swarm-defer-{}", std::process::id()));
+        let file = std::sync::Arc::new(
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .open(&path)
+                .unwrap(),
+        );
+        let dummy_confirm = (
+            Command::ObserveSessionWaiting {
+                session_id: "claude-code.s1".into(),
+                waiting: None,
+                wait_source: None,
+            },
+            std::sync::Arc::clone(&file),
+        );
+        let deferred =
+            plan_observation("claude-code", "s1", false, ("Stop", None), &[dummy_confirm]);
+        let _ = std::fs::remove_file(&path);
+        assert!(matches!(
+            deferred,
+            WaitingAction::Defer((
+                Command::ObserveSessionWaiting {
+                    waiting: Some(WaitKind::Idle),
+                    ..
+                },
+                ref lock
+            )) if std::sync::Arc::ptr_eq(lock, &file)
+        ));
     }
 }
