@@ -113,7 +113,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 .into());
             }
         };
-        let config = langspan::hook::Config {
+        let mut config = langspan::hook::Config {
             state_dir: state_dir(&mut options)?,
             workspace_id,
             root,
@@ -129,12 +129,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             usage: usage(&mut options)?,
         };
         no_unused_options(&options)?;
-        if !(1..=60_000).contains(&config.ttl_ms)
-            || !(1..=langspan::hook::MAX_BUDGET.as_millis()).contains(&config.budget.as_millis())
-        {
-            return Err("hook limits: --ttl-ms 1..60000 and --budget-ms 1..4000".into());
-        }
-        let deadline = std::time::Instant::now() + config.budget;
+        let deadline = hook_deadline(&mut config)?;
         let input = langspan::hook::read_stdin_until(deadline);
         // A watcher starts no coordinator and writes nothing to stdout. On
         // exit 2 its stderr is the notice Claude Code shows the model, so
@@ -333,4 +328,32 @@ fn capture(bytes: &[u8], event: &str) {
             .open(dir.join(name))
             .and_then(|mut file| file.write_all(bytes));
     }
+}
+
+fn hook_deadline(
+    config: &mut langspan::hook::Config,
+) -> Result<std::time::Instant, langspan::Error> {
+    if !(1..=60_000).contains(&config.ttl_ms)
+        || !(1..=langspan::hook::MAX_BUDGET.as_millis()).contains(&config.budget.as_millis())
+    {
+        return Err("hook limits: --ttl-ms 1..60000 and --budget-ms 1..4000".into());
+    }
+    config.budget = effective_budget(config.budget);
+    Ok(std::time::Instant::now() + config.budget)
+}
+
+#[cfg(debug_assertions)]
+fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
+    std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (1..=30_000).contains(ms))
+        .map_or(budget, |ms| {
+            budget.max(std::time::Duration::from_millis(ms * 2 + 2_000))
+        })
+}
+
+#[cfg(not(debug_assertions))]
+fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
+    budget
 }

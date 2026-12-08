@@ -3,6 +3,23 @@ use super::*;
 /// How often a waiting hook asks whether the holder is gone.
 const WAIT_POLL: Duration = Duration::from_millis(20);
 
+#[cfg(debug_assertions)]
+fn conflict_wait(wait_ms: u32) -> Duration {
+    std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (1..=30_000).contains(ms))
+        .map_or_else(
+            || Duration::from_millis(u64::from(wait_ms)),
+            Duration::from_millis,
+        )
+}
+
+#[cfg(not(debug_assertions))]
+fn conflict_wait(wait_ms: u32) -> Duration {
+    Duration::from_millis(u64::from(wait_ms))
+}
+
 /// A wait for a current holder that ended with the holder gone.
 struct Waited {
     waited: Duration,
@@ -284,7 +301,7 @@ impl Session<'_> {
             return WaitEnd::NotWaited;
         }
         let left = self.deadline.saturating_duration_since(started);
-        let until = started + Duration::from_millis(u64::from(wait_ms)).min(left / 2);
+        let until = started + conflict_wait(wait_ms).min(left / 2);
         let mut holders = holders.to_vec();
         let mut holder = holders.first().map(|holder| holder.session_id.clone());
         while !holders.is_empty() {

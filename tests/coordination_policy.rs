@@ -20,11 +20,13 @@ use support::git;
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const LINES: &str = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\n";
+const LONG_CONFLICT_WAIT_MS: u64 = 20_000;
 
 struct Fixture {
     base: PathBuf,
     child: Option<Child>,
     calls: AtomicU64,
+    conflict_wait_ms: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -37,6 +39,12 @@ struct Run {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_conflict_wait(None)
+    }
+    fn with_long_wait() -> Self {
+        Self::with_conflict_wait(Some(LONG_CONFLICT_WAIT_MS))
+    }
+    fn with_conflict_wait(conflict_wait_ms: Option<u64>) -> Self {
         let base = support::scratch_dir("ls-policy");
         let hub = base.join("hub.git");
         git(
@@ -68,6 +76,7 @@ impl Fixture {
             base,
             child: Some(child),
             calls: AtomicU64::new(0),
+            conflict_wait_ms,
         };
         let socket = fixture.base.join("state/daemon.sock");
         let deadline = Instant::now() + support::DAEMON_START_HANG;
@@ -93,6 +102,7 @@ impl Fixture {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         command
             .env("LANGSPAN_AUTOSTART", "off")
+            .env_remove("LANGSPAN_TEST_CONFLICT_WAIT_MS")
             .args(["hook", vendor, "--state-dir"])
             .arg(self.base.join("state"))
             .args(["--workspace", "work", "--root"])
@@ -103,6 +113,9 @@ impl Fixture {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(wait_ms) = self.conflict_wait_ms {
+            command.env("LANGSPAN_TEST_CONFLICT_WAIT_MS", wait_ms.to_string());
+        }
         if let Some(budget) = budget_ms {
             command.args(["--budget-ms", &budget.to_string()]);
         }
@@ -350,7 +363,7 @@ impl Drop for Fixture {
 /// edit is admitted and his post-tool run completes that admission.
 #[test]
 fn a_wait_admits_the_edit_once_the_holder_ends_its_admission_with_the_file_unchanged() {
-    let f = Fixture::new();
+    let f = Fixture::with_long_wait();
     f.wait_policy(&["--wait-ms", "2000"]);
     f.alice_holds("alice-1");
     let bob = std::thread::scope(|scope| {
@@ -392,7 +405,7 @@ fn a_wait_admits_the_edit_once_the_holder_ends_its_admission_with_the_file_uncha
 /// historical conflict.
 #[test]
 fn a_pre_tool_event_delivered_again_after_a_wait_keeps_its_admission() {
-    let f = Fixture::new();
+    let f = Fixture::with_long_wait();
     f.wait_policy(&["--wait-ms", "2000"]);
     f.alice_holds("alice-1");
     let bob = std::thread::scope(|scope| {
@@ -422,7 +435,7 @@ fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
         ("over the size bound", "refused_unreadable"),
         ("removed", "refused_stale"),
     ] {
-        let f = Fixture::new();
+        let f = Fixture::with_long_wait();
         f.wait_policy(&["--wait-ms", "2000"]);
         f.alice_holds("alice-1");
         // Prepare auxiliary files before Bob starts waiting so disk writes do
@@ -531,7 +544,7 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
 /// it took.
 #[test]
 fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
-    let f = Fixture::new();
+    let f = Fixture::with_long_wait();
     f.wait_policy(&[]);
     f.alice_holds("alice-1");
     let bob = std::thread::scope(|scope| {
@@ -588,7 +601,7 @@ fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
 /// the refusal kept in the state directory across two hook processes.
 #[test]
 fn a_call_delivered_again_after_a_stale_refusal_gets_the_same_refusal() {
-    let f = Fixture::new();
+    let f = Fixture::with_long_wait();
     f.wait_policy(&[]);
     f.alice_holds("alice-1");
     let bob = std::thread::scope(|scope| {
