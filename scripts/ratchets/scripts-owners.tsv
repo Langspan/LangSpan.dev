@@ -4,7 +4,7 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	64
+ceiling	63
 scripts/advisory-ignores.py	checks	scripts/check.sh
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
 scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
@@ -62,7 +62,6 @@ scripts/skill-size.py	cli	scripts/land-tier1.py
 scripts/slow-tests.py	checks	.github/workflows/check.yml
 scripts/stray-followers.py	checks	scripts/ratchets/test_stray_followers.py
 scripts/test-deadlines.py	checks	tests/ratchets.rs
-scripts/test-deadlines.tsv	checks	scripts/test-deadlines.py
 scripts/test-foreign-home.sh	checks	scripts/check.sh
 scripts/test-integrity.py	checks	scripts/verify-promotion.sh
 scripts/trunk-hold.py	checks	.github/workflows/check.yml

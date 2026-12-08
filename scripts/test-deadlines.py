@@ -15,7 +15,7 @@ import sys
 LIMIT_NS = 5_000_000_000
 MAX_FILE_BYTES = 4 * 1024 * 1024
 DEFAULT_ALLOWLIST = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "test-deadlines.tsv"
+    os.path.dirname(os.path.abspath(__file__)), "ratchets", "test-deadlines.tsv"
 )
 
 _TOKEN = re.compile(r"//|/\*|b?r#*\"|b?\"|b?'")
