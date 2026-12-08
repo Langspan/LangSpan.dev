@@ -87,6 +87,7 @@ pub(super) fn forward_report(store: &Store, reports: &mpsc::SyncSender<ReportJob
 /// Opens the report reader on `state_dir` and spawns its worker thread.
 pub(super) fn start_report_reader(
     state_dir: &Path,
+    _store: &Store,
 ) -> Result<mpsc::SyncSender<ReportJob>, crate::Error> {
     let mut reader = ReportReader::open(&state_dir.join("state.sqlite3"))
         .map_err(|e| format!("open the report reader on the coordination store: {e}"))?;

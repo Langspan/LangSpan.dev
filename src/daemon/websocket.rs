@@ -68,14 +68,24 @@ impl Settings {
     }
 }
 
-/// Binds the listener when the owner configured one, and serves it on a
-/// task of its own. A non-loopback address is refused here too.
-pub(super) async fn start(
+pub(super) struct BoundWebSocket {
+    listener: TcpListener,
+    settings: Settings,
+}
+
+impl BoundWebSocket {
+    pub(super) fn serve(self, context: &Context) {
+        tokio::spawn(accept_web(self.listener, self.settings, context.clone()));
+    }
+}
+
+/// Binds the listener when the owner configured one, refusing a non-loopback
+/// address before startup reports readiness.
+pub(super) async fn bind(
     settings: Option<Settings>,
-    context: &Context,
-) -> Result<(), crate::Error> {
+) -> Result<Option<BoundWebSocket>, crate::Error> {
     let Some(settings) = settings else {
-        return Ok(());
+        return Ok(None);
     };
     settings.check()?;
     let listener = TcpListener::bind(settings.address)
@@ -86,8 +96,7 @@ pub(super) async fn start(
         "{}",
         serde_json::json!({"level":"info","event":"websocket_ready","address":bound.to_string()})
     );
-    tokio::spawn(accept_web(listener, settings, context.clone()));
-    Ok(())
+    Ok(Some(BoundWebSocket { listener, settings }))
 }
 
 /// Accepts WebSocket clients for ever. Each holds a held-connection slot
@@ -477,5 +486,23 @@ mod tests {
             assert!(error.contains("not a loopback address"), "{error}");
         }
         assert!(settings("127.0.0.1:0", &["localhost"]).check().is_err());
+    }
+
+    #[tokio::test]
+    async fn bind_returns_bound_listener_for_loopback_and_rejects_non_loopback() {
+        assert!(bind(None).await.unwrap().is_none());
+        let refused = bind(Some(Settings {
+            address: "0.0.0.0:7341".parse().unwrap(),
+            origins: Vec::new(),
+        }))
+        .await;
+        assert!(refused.is_err());
+        let bound = bind(Some(Settings {
+            address: "127.0.0.1:0".parse().unwrap(),
+            origins: Vec::new(),
+        }))
+        .await
+        .unwrap();
+        assert!(bound.is_some());
     }
 }

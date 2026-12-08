@@ -240,17 +240,22 @@ fn wait_to_report(gate: Option<&Path>) -> bool {
     true
 }
 
+pub(super) struct IndexSchemaReady(());
+
 /// The indexer's index, opened with its schema complete. The daemon calls
 /// this before its owner thread answers a request, so no request's reader
 /// finds the file without its tables or locked while they are created.
-pub(super) fn open_index(path: &Path) -> Result<crate::graph::Index, OpenFailure> {
+pub(super) fn open_index(
+    path: &Path,
+) -> (Result<crate::graph::Index, OpenFailure>, IndexSchemaReady) {
     #[cfg(unix)]
     if let Some(gate) =
         crate::store::fixture_gate::configured(path, "LANGSPAN_TEST_INDEX_OPEN_GATE", "index-open")
+        && let Err(error) = crate::store::fixture_gate::wait(&gate, Duration::from_secs(10))
     {
-        crate::store::fixture_gate::wait(&gate, Duration::from_secs(10))?;
+        return (Err(error.into()), IndexSchemaReady(()));
     }
-    crate::graph::Index::open(path)
+    (crate::graph::Index::open(path), IndexSchemaReady(()))
 }
 
 /// Why the index could not be opened, as the index reports it.

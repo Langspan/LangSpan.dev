@@ -50,7 +50,10 @@ enum Control {
 pub(super) struct Hub(mpsc::SyncSender<Control>, pub(super) relay::Relay);
 
 impl Hub {
-    pub(super) fn start(state_dir: &Path) -> Result<Self, crate::Error> {
+    pub(super) fn start(
+        state_dir: &Path,
+        _store: &crate::store::Store,
+    ) -> Result<Self, crate::Error> {
         let reader = EventReader::open(&state_dir.join("state.sqlite3")).map_err(|e| {
             format!("open the subscriptions' reader on the coordination store: {e}")
         })?;

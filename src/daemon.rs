@@ -531,22 +531,20 @@ mod unix {
         std::thread::Builder::new()
             .name("langspan-git-reader".into())
             .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
-        // After the owner's store, whose tables they read.
-        let report_sender = start_report_reader(&directory)?;
-        let hub = Hub::start(&directory)?;
+        let report_sender = start_report_reader(&directory, &store)?;
+        let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexJob>(1);
         let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
-        {
+        let index_ready = {
             let sender = sender.clone();
-            // Opened here, before the owner thread answers anything, so no
-            // request's reader finds the file without its tables.
-            let index = open_index(&graph_path);
+            let (index, index_ready) = open_index(&graph_path);
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
                 .spawn(move || {
                     index_worker(index_receiver, transfer_receiver, sender, index, generation)
                 })?;
-        }
+            index_ready
+        };
         let (check_sender, check_receiver) = mpsc::sync_channel::<auto_check::Message>(256);
         let write_counts = auto_check::WriteCounts::default();
         {
@@ -597,11 +595,18 @@ mod unix {
         let (owner_slots, owner_held) = (slots.clone(), held.clone());
         let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
         let max_clients = config.max_clients;
+        struct OwnerGuard {
+            _lock: std::fs::File,
+            _index_ready: super::index_worker::IndexSchemaReady,
+        }
+        let owner_guard = OwnerGuard {
+            _lock: lock,
+            _index_ready: index_ready,
+        };
         std::thread::Builder::new()
             .name("langspan-owner".into())
             .spawn(move || {
-                // Holding the file handle keeps ownership for exactly the writer's lifetime.
-                let _lock = lock;
+                let _owner_guard = owner_guard;
                 let mut handoffs = notify::Handoffs::default();
                 super::wake_worker::record_interrupted(&mut store);
                 let raise = |notice: notify::Notice| {
@@ -817,10 +822,11 @@ mod unix {
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
-        let websocket = config.websocket.clone();
+        let websocket = super::websocket::bind(config.websocket.clone()).await?;
         let context = Context::new(sender, config, directory, hub, (slots, held), activity);
-        // Bound before `daemon_ready`, so a refused address stops the start.
-        super::websocket::start(websocket, &context).await?;
+        if let Some(websocket) = websocket {
+            websocket.serve(&context);
+        }
         eprintln!(
             "{}",
             serde_json::json!({"level":"info","event":"daemon_ready","generation":generation})
