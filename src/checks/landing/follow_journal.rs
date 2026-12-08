@@ -35,12 +35,12 @@ fn start_run(dir: &Path, handed_over: bool) -> Result<String, crate::Error> {
     }
     let latest = dir.join("state.json");
     if !handed_over && previous.is_empty() && latest.try_exists()? {
-        let mut legacy: serde_json::Map<String, Value> = serde_json::from_reader(
+        let state: serde_json::Map<String, Value> = serde_json::from_reader(
             std::io::BufReader::new(local::private_file(&latest, false)?),
         )?;
-        legacy.insert("run_id".into(), json!("0"));
-        local::replace_private(&runs, "0.json", &serde_json::to_vec(&legacy)?)?;
-        previous.push((0, runs.join("0.json")));
+        if !state.contains_key("run_id") && !state.contains_key("recovery") {
+            return Err(from_before_0_52(&latest));
+        }
     }
     previous.sort_unstable_by(|a, b| b.cmp(a));
     let number = previous
@@ -78,11 +78,17 @@ pub(super) struct Journal<'a> {
 #[derive(serde::Deserialize)]
 struct HoldBudget {
     deadline_ms: u64,
-    #[serde(default)]
     hold_attempts: usize,
     reason: String,
-    #[serde(default)]
     terminal: bool,
+}
+
+fn from_before_0_52(path: &Path) -> crate::Error {
+    format!(
+        "follower state from LangSpan < 0.52.0; move {} aside",
+        path.display()
+    )
+    .into()
 }
 
 fn previous_hold(dir: &Path) -> Result<Option<HoldBudget>, crate::Error> {
@@ -98,25 +104,10 @@ fn previous_hold(dir: &Path) -> Result<Option<HoldBudget>, crate::Error> {
     if phase == Some("holding")
         || (matches!(phase, Some("failed" | "reconciling")) && count.unwrap_or(0) > 0)
     {
-        let attempts = count.map_or_else(
-            || {
-                state
-                    .get("decisions")
-                    .and_then(Value::as_array)
-                    .map_or(0, |ds| {
-                        ds.iter()
-                            .rev()
-                            .take_while(|d| {
-                                d.get("state").and_then(Value::as_str) == Some("holding")
-                            })
-                            .count()
-                    })
-            },
-            |n| n as usize,
-        );
-        let mut budget: HoldBudget = serde_json::from_value(state)?;
-        budget.hold_attempts = attempts;
-        Ok(Some(budget))
+        if count.is_none() || !state.get("terminal").is_some_and(Value::is_boolean) {
+            return Err(from_before_0_52(&latest));
+        }
+        Ok(Some(serde_json::from_value(state)?))
     } else {
         Ok(None)
     }
@@ -178,12 +169,13 @@ impl<'a> Journal<'a> {
     }
 
     pub(super) fn new(dir: &'a Path) -> Result<Self, crate::Error> {
+        let hold = previous_hold(dir)?;
         Ok(Self {
             checkpoint: None,
             dir,
             run_id: start_run(dir, false)?,
             deadline_ms: crate::shell::now_ms().saturating_add(LIMIT.as_millis() as u64),
-            hold: previous_hold(dir)?,
+            hold,
             decisions: Vec::new(),
         })
     }

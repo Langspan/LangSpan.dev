@@ -674,10 +674,15 @@ mod tests {
     }
 
     #[test]
-    fn retention_keeps_the_last_50_runs_and_the_failure_from_before_upgrade() {
+    fn retention_keeps_the_last_50_runs_and_every_failure() {
         let dir = dir("retention");
-        let legacy = serde_json::json!({"state":"failed","reason":"old failure","decisions":[{"state":"failed","reason":"old failure"}]});
-        local::replace_private(&dir, "state.json", &serde_json::to_vec(&legacy).unwrap()).unwrap();
+        assert!(
+            follow_with(&dir, || Err("old failure".into()), |_| {})
+                .unwrap()
+                .failed
+        );
+        let failure: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
         let mut successes = Vec::new();
         for _ in 0..51 {
             follow_with(&dir, || ran(Promoted::NothingToPromote), |_| {}).unwrap();
@@ -698,9 +703,31 @@ mod tests {
             .iter()
             .find(|run| run["state"] == "failed")
             .unwrap();
-        assert!(old["run_id"].is_string());
-        assert_eq!(old["decisions"], legacy["decisions"]);
-        assert_eq!(old["reason"], legacy["reason"]);
+        assert_eq!(old, &failure);
+        assert_eq!(old["reason"], "old failure");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_follower_state_from_before_0_52_is_refused_in_one_line() {
+        let dir = dir("before-0-52");
+        let legacy = serde_json::json!({"state":"failed","reason":"old failure","decisions":[{"state":"failed","reason":"old failure"}]});
+        local::replace_private(&dir, "state.json", &serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let error = follow_with(&dir, || panic!("an unread follower ran"), |_| {})
+            .err()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            error,
+            format!(
+                "follower state from LangSpan < 0.52.0; move {} aside",
+                dir.join("state.json").display()
+            )
+        );
+        let kept: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+        assert_eq!(kept, legacy);
+        assert_eq!(std::fs::read_dir(dir.join("runs")).unwrap().count(), 0);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

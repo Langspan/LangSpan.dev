@@ -5,15 +5,23 @@ fn held() -> Result<Promotion, crate::Error> {
     Err(promote::admission::Held("open trunk-red issue 7".into()).into())
 }
 
+fn write_run(dir: &Path, record: &Value) {
+    let bytes = serde_json::to_vec(record).unwrap();
+    local::private_directory(dir).unwrap();
+    local::replace_private(dir, "state.json", &bytes).unwrap();
+    local::private_directory(&dir.join("runs")).unwrap();
+    local::replace_private(&dir.join("runs"), "1.json", &bytes).unwrap();
+}
+
 #[test]
 fn restart_retains_the_outstanding_holds_deadline() {
     let dir = tests::dir("restart-obligation");
     local::private_directory(&dir).unwrap();
     let past = crate::shell::now_ms() - 1;
-    let decision = json!({"state":"holding", "admission":"held", "deadline_ms":past,
-        "reason":"open trunk-red issue 7", "decisions":[]});
+    let decision = json!({"run_id":"1", "state":"holding", "admission":"held", "deadline_ms":past,
+        "hold_attempts":0, "terminal":false, "reason":"open trunk-red issue 7", "decisions":[]});
     let state = dir.join("state.json");
-    local::replace_private(&dir, "state.json", &serde_json::to_vec(&decision).unwrap()).unwrap();
+    write_run(&dir, &decision);
     let mut sleeps = 0;
     let result = follow_with(
         &dir,
@@ -37,23 +45,25 @@ fn restart_retains_the_outstanding_holds_deadline() {
 }
 
 #[test]
-fn a_legacy_holds_last_attempt_survives_restart() {
-    let dir = tests::dir("legacy-last-attempt");
-    let state = json!({"state":"holding","deadline_ms":crate::shell::now_ms()+60_000,
+fn a_hold_from_before_0_52_is_refused_in_one_line() {
+    let dir = tests::dir("hold-before-0-52");
+    let state = json!({"run_id":"1","state":"holding","deadline_ms":crate::shell::now_ms()+60_000,
         "reason":"issue 7","decisions":vec![json!({"state":"holding"}); RUNS - 1]});
-    local::replace_private(&dir, "state.json", &serde_json::to_vec(&state).unwrap()).unwrap();
-    let mut attempts = 0;
-    let end = follow_with(
-        &dir,
-        || {
-            attempts += 1;
-            held()
-        },
-        |_| panic!("slept past attempt bound"),
-    )
-    .unwrap();
-    assert!(end.failed);
-    assert_eq!(attempts, 1);
+    write_run(&dir, &state);
+    let before = std::fs::read(dir.join("state.json")).unwrap();
+    let refusal = format!(
+        "follower state from LangSpan < 0.52.0; move {} aside",
+        dir.join("state.json").display()
+    );
+    let error = journal::expire_orphan(&dir).err().unwrap().to_string();
+    assert_eq!(error, refusal);
+    let error = follow_with(&dir, || panic!("an unread hold was probed"), |_| {})
+        .err()
+        .unwrap()
+        .to_string();
+    assert_eq!(error, refusal);
+    assert_eq!(std::fs::read(dir.join("state.json")).unwrap(), before);
+    assert_eq!(std::fs::read_dir(dir.join("runs")).unwrap().count(), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -119,9 +129,9 @@ fn a_git_probe_timeout_keeps_the_outstanding_hold_until_its_deadline() {
 fn restart_counts_a_timed_out_probe_once_and_preserves_terminal_failure() {
     let dir = tests::dir("restart-probe-timeout");
     let deadline = crate::shell::now_ms() + 60_000;
-    let previous = json!({"state":"holding","deadline_ms":deadline,"hold_attempts":RUNS-1,
-        "reason":"waiting for the push proof","decisions":[]});
-    local::replace_private(&dir, "state.json", &serde_json::to_vec(&previous).unwrap()).unwrap();
+    let previous = json!({"run_id":"1","state":"holding","deadline_ms":deadline,"hold_attempts":RUNS-1,
+        "terminal":false,"reason":"waiting for the push proof","decisions":[]});
+    write_run(&dir, &previous);
     for attempt in 0..3 {
         let result = follow_until(
             &dir,
