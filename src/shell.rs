@@ -1402,7 +1402,8 @@ mod change_notes {
         fs::create_dir_all(&one).unwrap();
         fs::create_dir_all(&two).unwrap();
         let long = format!(
-            "TOKEN=ghp_0123456789abcdefghijABCDEFGHIJ012345 {}",
+            "TOKEN={}0123456789abcdefghijABCDEFGHIJ012345 {}",
+            "ghp_",
             "y".repeat(300)
         );
         note_changes(

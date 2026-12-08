@@ -70,7 +70,9 @@ PATTERNS = [
     ("restricted-access wording", re.compile(
         r"repository access is [r]equired|private (?:core )?[r]epositor|requires? (?:source|repository) access", re.I)),
     ("literal live-key-shaped string", re.compile(
-        r"(?:sk|rk)_live_[0-9A-Za-z]{8,}|xox[abposr]-[0-9A-Za-z-]{8,}")),
+        r"(?:sk|rk)_live_[0-9A-Za-z]{8,}|xox[abposr]-[0-9A-Za-z-]{8,}"
+        r"|ghp_[0-9A-Za-z]{8,}|github_pat_[0-9A-Za-z_]{8,}"
+        r"|\bsk-[0-9A-Za-z_-]{8,}|\bnpm_[0-9A-Za-z]{16,}\b")),
 ]
 
 
@@ -217,6 +219,8 @@ SESSION_TRAILER = re.compile(r"^claude-session:", re.I)
 FIXES = {
     "agent session link": "public text never links an agent session; delete the URL (a Co-Authored-By trailer may stay)",
     "agent session trailer": "public text never links an agent session; delete the Claude-Session: line",
+    "home directory": "keep personal home paths out of fixtures, evidence and source; replace with a placeholder such as /Users/owner or /home/user",
+    "literal live-key-shaped string": "keep secrets and tokens out of fixtures, evidence and source; redact or construct test values at run time",
     "subject not in Conventional Commits form": "reword the subject as type(scope): summary, such as fix(cli): name the missing flag, then amend",
 }
 SUBJECT = re.compile(

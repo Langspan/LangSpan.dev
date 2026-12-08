@@ -690,7 +690,9 @@ mod tests {
         let log = concat!(
             "Linux build\tBuild\t2026-12-02T12:23:12.0000000Z \x1b[1;31merror[E0616]\x1b[0m: field `workspaces` of struct `langspan_core::State` is private\n",
             "Linux build\tBuild\t2026-12-02T12:23:12.0000001Z    --> src/daemon/prepare.rs:693:19\n",
-            "Linux build\tBuild\t2026-12-02T12:23:13.0000000Z error[E0616]: secret ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
+            "Linux build\tBuild\t2026-12-02T12:23:13.0000000Z error[E0616]: secret ",
+            "ghp",
+            "_abcdefghijklmnopqrstuvwxyz0123456789\n",
             "Linux build\tBuild\t2026-12-02T12:23:13.0000001Z   --> ../escape.rs:1:1\n",
             "Linux build\tBuild\t2026-12-02T12:23:14.0000000Z error[E0616]: field `leases` is private\n",
             "Linux build\tBuild\t2026-12-02T12:23:14.0000001Z   --> src/daemon/unix/liveness_tests.rs:45:31\n",

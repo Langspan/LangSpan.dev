@@ -878,7 +878,7 @@ fn the_command_named_in_a_refusal_is_redacted_and_capped_and_must_match_the_file
     let f = Fixture::new();
     f.write(BOB, "bob-1", "b.txt", "b line\n");
     f.write(BOB, "bob-2", "a.txt", "a line\nBob's\n");
-    let secret = "ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    let secret = concat!("ghp", "_0123456789abcdefghijABCDEFGHIJ012345");
     let padding = "x".repeat(400);
     let command = format!(
         "GITHUB_TOKEN={secret} true; for f in b.txt a.txt; do printf 'more\\n' >> $f; done; : {padding}"

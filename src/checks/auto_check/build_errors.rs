@@ -278,7 +278,11 @@ error: could not compile `langspan` (bin) due to 1 previous error
         for file in &files {
             output.push_str(&format!("{file}:5:1: error: {}\n", "é".repeat(300)));
         }
-        output.push_str("f9.rs:1:1: error: token ghp_abcdefghijklmnopqrstuvwxyz0123456789\n");
+        output.push_str(concat!(
+            "f9.rs:1:1: error: token ",
+            "ghp",
+            "_abcdefghijklmnopqrstuvwxyz0123456789\n"
+        ));
         let errors = read(root.path(), output.as_bytes(), false);
         assert_eq!(errors.len(), MAX_BUILD_ERRORS);
         assert_eq!(errors[0].message, "error: first");
@@ -290,7 +294,12 @@ error: could not compile `langspan` (bin) due to 1 previous error
         let root = workspace(&["s.rs"]);
         let secret = read(
             root.path(),
-            b"s.rs:1:1: error: token ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
+            concat!(
+                "s.rs:1:1: error: token ",
+                "ghp",
+                "_abcdefghijklmnopqrstuvwxyz0123456789\n"
+            )
+            .as_bytes(),
             false,
         );
         assert!(!secret[0].message.contains("ghp_abcdef"), "{secret:?}");
