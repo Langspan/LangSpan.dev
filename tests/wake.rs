@@ -29,15 +29,17 @@ const TEXT: &str = "Finish the retry test in tests/retry.rs.";
 /// then exit 0), `hold` (start one, then stay until stopped) or `silent`
 /// (exit 1 without one, as a host that is not signed in does).
 const HOST: &str = r#"#!/bin/sh
+if [ "${1:-}" = "--prewarm" ]; then exit 0; fi
 out="$WAKE_TEST_RECORD"
+if [ "$WAKE_TEST_MODE" = hold ]; then trap 'echo term > "$out/signal"; exit 143' TERM; fi
 for arg in "$@"; do printf '%s\n' "$arg"; done > "$out/args"
 env > "$out/env"
 pwd > "$out/cwd"
-echo $$ > "$out/pid"
+printf '%s\n' "$$" > "$out/pid.tmp" && mv "$out/pid.tmp" "$out/pid"
 if [ "$WAKE_TEST_MODE" = silent ]; then exit 1; fi
 hook() { "$WAKE_TEST_LANGSPAN" hook claude-code --state-dir "$WAKE_TEST_STATE" --workspace demo --root "$WAKE_TEST_ROOT"; }
 printf '{"hook_event_name":"SessionStart","session_id":"woken-1","cwd":"%s","source":"startup","transcript_path":"/tmp/t.jsonl"}' "$PWD" | hook > "$out/briefing"
-if [ "$WAKE_TEST_MODE" = hold ]; then trap 'echo term > "$out/signal"; exit 143' TERM; while :; do sleep 1; done; fi
+if [ "$WAKE_TEST_MODE" = hold ]; then sleep 60 & wait; fi
 printf '{"hook_event_name":"PreToolUse","session_id":"woken-1","cwd":"%s","transcript_path":"/dev/null","tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"git push origin HEAD"}}' "$PWD" | hook > "$out/push"
 printf '{"hook_event_name":"Stop","session_id":"woken-1","cwd":"%s","transcript_path":"/dev/null","stop_hook_active":false,"last_assistant_message":"Added the retry test.\\nIt passes."}' "$PWD" | hook > "$out/stop"
 exit 0
@@ -64,6 +66,14 @@ impl Wake {
         support::git(&root, &["commit", "-qm", "init"]);
         let host = base.join("bin/claude");
         support::write_executable(&host, HOST);
+        let warmed = Command::new(&host)
+            .arg("--prewarm")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("pre-warm wake host stub");
+        assert!(warmed.success(), "pre-warm wake host stub failed: {warmed}");
         let state = base.join("state");
         support::owner_grants(&state, true);
         let daemon = support::Owned::spawn(
