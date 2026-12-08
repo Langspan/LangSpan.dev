@@ -1131,20 +1131,6 @@ mod unix {
     /// An unchanged process observation younger than this is not recorded
     /// again, nor re-probed when a hook reports it.
     pub(super) const LIVENESS_COALESCE_MS: u64 = 15_000;
-    #[cfg(all(test, target_os = "linux"))]
-    fn observe_processes(store: &mut Store, after: &mut Option<String>, now: u64) {
-        let observations = super::liveness_worker::select_batch(store.state(), after);
-        let processes: Vec<_> = observations
-            .iter()
-            .map(|prior| prior.process.clone())
-            .collect();
-        let statuses = crate::process::probe_all(&processes);
-        super::liveness_worker::record_batch(
-            store,
-            observations.into_iter().zip(statuses).collect(),
-            now,
-        );
-    }
     fn current_response(store: &Store, id: String, mut execution: Execution) -> Response {
         if let Outcome::Admitted { lease } = &execution.outcome {
             let now = now_ms();
@@ -1474,7 +1460,7 @@ mod unix {
     mod event_paging_tests;
     #[cfg(test)]
     mod frame_tests;
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, unix))]
     mod liveness_tests;
     #[cfg(test)]
     mod registration_tests;

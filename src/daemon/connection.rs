@@ -289,15 +289,18 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                         };
                         match timeout(wait, rx).await {
                             Ok(Ok(reply)) => reply,
-                            late => {
-                                let reason = if late.is_err() { "timeout" } else { "closed" };
+                            outcome => {
+                                let event = if outcome.is_err() {
+                                    "owner_reply_late"
+                                } else {
+                                    "owner_reply_dropped"
+                                };
                                 eprintln!(
                                     "{}",
                                     serde_json::json!({
                                         "level": "warn",
-                                        "event": "owner_reply_late",
+                                        "event": event,
                                         "request_id": id,
-                                        "reason": reason,
                                         "queue_age_ms": u64::try_from(queued_at.elapsed().as_millis()).unwrap_or(u64::MAX),
                                     })
                                 );

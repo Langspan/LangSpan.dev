@@ -3,6 +3,7 @@ use super::*;
 fn process_exit_is_recorded_without_releasing_admission_authority() {
     let directory =
         std::env::temp_dir().join(format!("langspan-liveness-owner-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
     fs::create_dir(&directory).unwrap();
     let mut store = Store::open(&directory.join("store.sqlite")).unwrap();
     let mut commands = vec![
@@ -40,9 +41,33 @@ fn process_exit_is_recorded_without_releasing_admission_authority() {
     }
     child.kill().unwrap();
     child.wait().unwrap();
-    observe_processes(&mut store, &mut None, 2);
+    let (owner_tx, _owner_rx) = mpsc::sync_channel(4);
+    let mut worker = LivenessWorker::start(owner_tx).unwrap();
+    let mut after = None;
+    worker.poll_periodic(store.state(), &mut after);
+    assert_eq!(after.as_deref(), Some("session"));
+    let recorded = crate::process::bounded::poll_until(
+        Instant::now() + Duration::from_secs(10),
+        Duration::from_millis(10),
+        || {
+            worker.drain_periodic(&mut store, 2);
+            if store.state().session_liveness()["session"].status
+                == langspan_core::LivenessStatus::Exited
+            {
+                return Ok(Some(()));
+            }
+            worker.poll_periodic(store.state(), &mut after);
+            Ok(None)
+        },
+    )
+    .unwrap();
+    assert!(
+        recorded.is_some(),
+        "periodic liveness worker did not record process exit"
+    );
     let actual = store.state().session_liveness()["session"].status;
     let lease = store.state().leases()["fixture-2"].status.clone();
+    drop(worker);
     drop(store);
     fs::remove_dir_all(directory).unwrap();
     assert_eq!(actual, langspan_core::LivenessStatus::Exited);

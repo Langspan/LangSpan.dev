@@ -2,7 +2,7 @@
 //! then rewriting a command into its verified or prepared form before the
 //! core decides.
 
-use super::unix::{LIVENESS_COALESCE_MS, now_ms};
+use super::unix::now_ms;
 use langspan_core::{Command, ErrorCode, KeyReport, ObservedFile, State, UnitKey};
 use std::{
     collections::BTreeSet,
@@ -328,12 +328,11 @@ pub(super) fn prepare(
     standings: &langspan_core::Standings,
 ) -> Result<Command, crate::Error> {
     match command {
-        Command::SessionResume {
-            session_id,
-            process,
-            ..
-        } => {
-            return prepare_resume(state, session_id, process);
+        Command::ObserveSessionLiveness { .. } | Command::SessionResume { .. } => {
+            return Err(
+                "internal error: liveness command reached prepare without the liveness worker"
+                    .into(),
+            );
         }
         Command::StatusLine { root, from_ms } => {
             return Ok(crate::person::status_line::resolved(root, *from_ms));
@@ -418,54 +417,9 @@ pub(super) fn prepare(
         Command::ObserveSource {
             session_id, files, ..
         } => prepare_files(state, session_id, files)?,
-        Command::ObserveSessionLiveness {
-            session_id,
-            process,
-            status,
-        } => {
-            *status = match state.session_liveness().get(session_id) {
-                Some(prior)
-                    if prior.process == *process
-                        && prior.generation == state.generation()
-                        && prior.status == langspan_core::LivenessStatus::Alive
-                        && now_ms().saturating_sub(prior.observed_at_ms) < LIVENESS_COALESCE_MS =>
-                {
-                    langspan_core::LivenessStatus::Alive
-                }
-                _ => langspan_core::LivenessStatus::Unknown,
-            };
-        }
         _ => {}
     }
     Ok(prepared)
-}
-
-/// Fallback when a resume command reaches `prepare` directly without the liveness worker.
-fn prepare_resume(
-    state: &State,
-    session_id: &str,
-    process: &langspan_core::ProcessIdentity,
-) -> Result<Command, crate::Error> {
-    let prior = state
-        .session_liveness()
-        .get(session_id)
-        .filter(|prior| prior.generation == state.generation() && prior.process != *process);
-    if prior.is_none() {
-        return prepare(
-            state,
-            &Command::ObserveSessionLiveness {
-                session_id: session_id.into(),
-                process: process.clone(),
-                status: langspan_core::LivenessStatus::Unknown,
-            },
-            &Default::default(),
-        );
-    }
-    Ok(Command::SessionResume {
-        session_id: session_id.into(),
-        process: process.clone(),
-        exited: None,
-    })
 }
 
 fn prepare_bounded<T>(
