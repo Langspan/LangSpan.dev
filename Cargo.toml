@@ -32,7 +32,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 sha2 = { version = "=0.11.1", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
-rmcp = { version = "=3.11.0", default-features = false, features = ["server", "macros", "transport-io"] }
+rmcp = { version = "=3.12.0", default-features = false, features = ["server", "macros", "transport-io"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "sync", "process", "signal", "time"] }
 rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "time", "stdio", "termios"] }
 
@@ -44,7 +44,7 @@ signal-hook = "=0.3.18"
 langspan-windows = { workspace = true }
 
 [dev-dependencies]
-rmcp = { version = "=3.11.0", default-features = false, features = ["client", "transport-child-process"] }
+rmcp = { version = "=3.12.0", default-features = false, features = ["client", "transport-child-process"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 
 # Against the real Claude Code CLI; ignored, and the owner runs it (issue #534).

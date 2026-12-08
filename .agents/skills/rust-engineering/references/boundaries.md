@@ -10,7 +10,7 @@ The macOS process sampler in `src/process.rs` distinguishes a valid empty proces
 
 ## Wire and storage
 
-At the MCP boundary, distinguish a transport or join failure from a daemon response that records a refusal. Preserve the request ID and existing machine-readable error when adding human context. Use the existing tool result serializer and check the actual client-visible shape. A test that serializes just the core state cannot establish that shape. [rmcp 3.11.0](https://docs.rs/rmcp/3.11.0/rmcp/) · [Serde 1.0.229](https://docs.rs/serde/1.0.229/serde/)
+At the MCP boundary, distinguish a transport or join failure from a daemon response that records a refusal. Preserve the request ID and existing machine-readable error when adding human context. Use the existing tool result serializer and check the actual client-visible shape. A test that serializes just the core state cannot establish that shape. [rmcp 3.12.0](https://docs.rs/rmcp/3.12.0/rmcp/) · [Serde 1.0.229](https://docs.rs/serde/1.0.229/serde/)
 
 In `src/store/replay.rs`, a receipt query can find a row, find no row, or fail to read the database. Use `OptionalExtension::optional` for the no-row case and propagate SQL errors. A found receipt whose old payload cannot be decoded has its own outcome. Treating either error as absence would allow a retry to repeat work. Exercise replay from an existing store in `tests/golden_stores.rs`. For transactional changes, include an interrupted write, reopen a disposable database, then check both durable effects and receipt identity. [rusqlite 0.43.0](https://docs.rs/rusqlite/0.43.0/rusqlite/trait.OptionalExtension.html) · [SQLite transactions](https://sqlite.org/lang_transaction.html)
 
