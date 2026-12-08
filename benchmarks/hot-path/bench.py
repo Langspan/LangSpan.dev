@@ -236,6 +236,22 @@ class Arm:
         shutil.rmtree(self.base, ignore_errors=True)
 
 
+MAX_UNIX_SOCKET_BYTES = 100
+
+
+def validate_base_socket_path(base, prefix):
+    if os.name == "nt":
+        return
+    resolved = os.path.realpath(base)
+    sample = os.path.join(resolved, prefix + "X" * 8, "s", "daemon.sock")
+    size = len(sample.encode("utf-8"))
+    if size > MAX_UNIX_SOCKET_BYTES:
+        raise SystemExit(
+            f"--base {base!r} resolves to a {size}-byte daemon.sock path "
+            f"(limit {MAX_UNIX_SOCKET_BYTES} bytes on Unix); pass a shorter --base"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--langspan", action="append", required=True, help="a build to time; repeat to compare")
@@ -248,9 +264,9 @@ def main():
     options = parser.parse_args()
     if options.dirty < options.peers or options.files <= options.dirty:
         raise SystemExit("need --peers <= --dirty < --files")
+    validate_base_socket_path(options.base, "hp")
     arms = []
     try:
-        # A Unix socket path is limited to about 100 bytes: keep --base short.
         for langspan in options.langspan:
             arm = Arm(langspan, options.base, options)
             arms.append(arm)

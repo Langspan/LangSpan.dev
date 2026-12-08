@@ -72,6 +72,22 @@ def outcome(reply, step):
     return kind
 
 
+MAX_UNIX_SOCKET_BYTES = 100
+
+
+def validate_base_socket_path(base, prefix):
+    if os.name == "nt":
+        return
+    resolved = os.path.realpath(base)
+    sample = os.path.join(resolved, prefix + "X" * 8, "s", "daemon.sock")
+    size = len(sample.encode("utf-8"))
+    if size > MAX_UNIX_SOCKET_BYTES:
+        raise SystemExit(
+            f"--base {base!r} resolves to a {size}-byte daemon.sock path "
+            f"(limit {MAX_UNIX_SOCKET_BYTES} bytes on Unix); pass a shorter --base"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--langspan", required=True, help="the build to time")
@@ -79,8 +95,8 @@ def main():
     parser.add_argument("--samples", type=int, default=1000)
     parser.add_argument("--rows", action="store_true", help="print every sample as a JSON line on stderr")
     options = parser.parse_args()
+    validate_base_socket_path(options.base, "nl")
     langspan = os.path.abspath(options.langspan)
-    # A Unix socket path is limited to about 100 bytes: keep --base short.
     base = tempfile.mkdtemp(prefix="nl", dir=options.base)
     root, state = os.path.join(base, "r"), os.path.join(base, "s")
     os.makedirs(os.path.join(root, "src"))
