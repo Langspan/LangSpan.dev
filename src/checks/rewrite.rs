@@ -269,7 +269,6 @@ fn parse_added(diff: &str) -> Result<Vec<Added>, String> {
     };
     let mut added = Vec::new();
     let mut path = None::<String>;
-    // The next new line's number, and the old and new lines left in the hunk.
     let (mut next, mut old_left, mut new_left) = (0_u32, 0_u32, 0_u32);
     for line in diff.lines() {
         if old_left > 0 || new_left > 0 {
@@ -350,7 +349,6 @@ fn header_path(header: &str) -> Option<String> {
             byte => bytes.push(byte),
         }
     }
-    // Nothing follows the closing quote but Git's optional tab.
     matches!(chars.as_slice(), b"" | b"\t")
         .then(|| String::from_utf8(bytes).ok())
         .flatten()?
@@ -387,7 +385,6 @@ pub(crate) fn find(
             "the target changed more than {MAX_CHANGED_SOURCES} source files since {branch_name} started; renames were not looked for"
         )));
     }
-    // Each definition removed whose body reappears under a new name.
     let mut candidates = Vec::new();
     for (path, language) in sources {
         let (before, after) = match (
@@ -508,7 +505,6 @@ fn uncertain(
             line.path, line.line
         )));
     }
-    // The branch must leave the old definition as it found it.
     let same = match graph(root, branch, &rename.path, language, deadline) {
         Ok(Some(g)) => g
             .symbols
@@ -523,7 +519,6 @@ fn uncertain(
             rename.path
         )));
     }
-    // No use may be a definition of the old name the branch adds.
     let mut paths: Vec<&str> = rename.uses.iter().map(|u| u.path.as_str()).collect();
     paths.dedup();
     for path in paths {
@@ -549,7 +544,6 @@ fn uncertain(
             Err(why) => return Ok(Some(why)),
         }
     }
-    // The target must not still define the old name anywhere.
     let args = [
         "grep", "-l", "-z", "-w", "-F", "-I", "-e", from, target, "--",
     ];
@@ -609,7 +603,6 @@ pub(crate) fn adapt(
     deadline: Instant,
 ) -> Result<String, String> {
     let scratch = Scratch::new()?;
-    // A private index: the owner's is never read into or written.
     let index = scratch.0.join("index");
     let env = [("GIT_INDEX_FILE", index.as_os_str())];
     git::output_with_env(root, &["read-tree", branch], &env, deadline, 1024)?;

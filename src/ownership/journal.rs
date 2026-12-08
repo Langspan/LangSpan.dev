@@ -218,8 +218,6 @@ fn migrate(legacy: &Path, directory: &Path) {
             }
         }
     }
-    // Fails while an entry is left or another version still writes there;
-    // a later access retries.
     let _ = fs::remove_dir(legacy);
 }
 
@@ -294,7 +292,6 @@ fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     let path = blobs(state_dir).join(&digest);
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_file() => {
-            // Still wanted: a later write may start from it.
             let file = crate::fs::local::private_file(&path, true).map_err(err)?;
             let _ = file.set_modified(SystemTime::now());
         }
@@ -434,13 +431,9 @@ pub fn record(
         Origin::Shell { .. } => (None, String::new()),
     };
     let directory = workspace_dir(state_dir, root);
-    // A bulk change (a checkout, generated files) is not journaled line by
-    // line: it would crowd out every other session's entries.
     if paths.len() > MAX_PATHS_PER_WRITE {
         return Ok(0);
     }
-    // Another session's overlapping run may have credited this change
-    // already (`reformat_authors`), after this command started.
     let kept = match origin {
         Origin::Shell { started_ms, .. } => since(entries_for(state_dir, root, paths), started_ms),
         Origin::Edit { .. } => Vec::new(),
@@ -454,8 +447,6 @@ pub fn record(
         }
         let (after, lines) = match read_file(root, path) {
             None => {
-                // Over the bound: attributed whole, by its version. A file
-                // that cannot be versioned at all is not recorded.
                 let Some(after) = crate::fs::file_state::file_state(root, path) else {
                     continue;
                 };
@@ -540,7 +531,6 @@ pub(crate) fn shell_before(
             FileState::Missing => Some(Vec::new()),
             FileState::Present { digest, .. } => blob(state_dir, digest),
         },
-        // Not listed: on disk as in HEAD, or absent from both.
         None => head_content(root, path, snapshot.head.as_deref(), deadline),
     }
 }
@@ -562,7 +552,6 @@ pub(crate) fn rewrites_others(
     snapshot: &crate::shell::Snapshot,
     deadline: Instant,
 ) -> Vec<String> {
-    // A write of more files is not journaled, nor credited (`record`).
     if paths.len() > MAX_PATHS_PER_WRITE {
         return Vec::new();
     }
@@ -713,8 +702,6 @@ fn head_blob(
 }
 
 fn write_entry(directory: &Path, operation: &str, entry: &Entry) -> Result<(), String> {
-    // Named by the call and the path, so a repeated hook rewrites the same
-    // entry; a shell entry is named by its content's time.
     let time = if operation.is_empty() {
         entry.at_ms.to_string()
     } else {
@@ -791,8 +778,6 @@ fn prune(state_dir: &Path, directory: &Path) {
             }
         }
     }
-    // A path directory left empty for a day goes (a write that finds it
-    // gone as it starts writes again).
     for (path, modified) in listing(directory) {
         if now.saturating_sub(modified) > DAY_MS {
             let _ = fs::remove_dir(path);
@@ -1060,10 +1045,8 @@ mod tests {
         added.sort();
         assert_eq!(lines.added, added);
         assert_eq!(lines.removed, vec![line_key(b"b\n")]);
-        // A moved line is neither added nor removed.
         let moved = diff_lines(b"a\nb\n", b"b\na\n").unwrap();
         assert!(moved.added.is_empty() && moved.removed.is_empty());
-        // A line repeated once more is added once.
         let repeated = diff_lines(b"}\n", b"}\n}\n").unwrap();
         assert_eq!(repeated.added, vec![line_key(b"}\n")]);
     }
@@ -1154,7 +1137,6 @@ mod tests {
             .collect();
         owners.sort();
         let owned = |session: &str, path: &str| (session.to_owned(), path.to_owned());
-        // "ab" is another session, not a subagent of "a"; "c" keeps its own.
         assert_eq!(
             owners,
             vec![
@@ -1165,7 +1147,6 @@ mod tests {
             ]
         );
         assert_eq!(ages(&dirs), before, "entries expire when they would have");
-        // Nothing is left to move a second time.
         assert!(
             reassign(&dirs.state, &dirs.root, "a", &[], "b")
                 .unwrap()
@@ -1183,10 +1164,8 @@ mod tests {
             write_entry(&directory, &format!("op-{index}"), &entry).unwrap();
         }
         entry_reads();
-        // A fresh path: no other path's entry is opened.
         assert!(entries_for(&dirs.state, &dirs.root, &["src/fresh.rs".into()]).is_empty());
         assert_eq!(entry_reads(), 0);
-        // A path with entries: exactly its own, however many others exist.
         for index in 0..2 {
             let entry = entry_of("b", "src/fresh.rs", now);
             write_entry(&directory, &format!("fresh-{index}"), &entry).unwrap();
@@ -1200,7 +1179,6 @@ mod tests {
                 .all(|e| e.path == "src/fresh.rs" && e.session_id == "b")
         );
         assert_eq!(entry_reads(), 2);
-        // `commit --mine` forgets one path's entries reading only those.
         let sessions = BTreeSet::from(["b".to_owned()]);
         forget(
             &dirs.state,
@@ -1210,7 +1188,6 @@ mod tests {
         );
         assert_eq!(entry_reads(), 2);
         assert!(entries_for(&dirs.state, &dirs.root, &paths[..1]).is_empty());
-        // The whole journal is still there for the commit guard.
         assert_eq!(entries(&dirs.state, &dirs.root).len(), 300);
     }
 
@@ -1224,11 +1201,9 @@ mod tests {
             write_entry(&directory, &format!("op-{index}"), &entry).unwrap();
         }
         entry_reads();
-        // Past its deadline the read opens no entry and says so.
         let (found, complete) = entries_until(&dirs.state, &dirs.root, Instant::now());
         assert!(found.is_empty() && !complete);
         assert_eq!(entry_reads(), 0);
-        // In time, it reads every entry.
         let later = Instant::now() + std::time::Duration::from_secs(60);
         let (found, complete) = entries_until(&dirs.state, &dirs.root, later);
         assert!(complete);
@@ -1245,7 +1220,6 @@ mod tests {
             &[&workspace.to_string_lossy()],
         ));
         let now = now_ms();
-        // As the earlier version wrote them: one file per entry, flat.
         let old = [
             ("e1", entry_of("a", "src/a.rs", now - 1000)),
             ("e2", entry_of("b", "src/a.rs", now - 500)),
@@ -1270,7 +1244,6 @@ mod tests {
             !legacy.exists(),
             "the flat directory is emptied and removed"
         );
-        // Same name, same modification time (expiry is unchanged).
         let moved = path_dir(&workspace_dir(&dirs.state, &dirs.root), "src/a.rs").join("e1");
         assert_eq!(fs::metadata(moved).unwrap().modified().unwrap(), a_day_ago);
         assert_eq!(entries(&dirs.state, &dirs.root).len(), 3);
@@ -1283,14 +1256,10 @@ mod tests {
             ..entry_of(session, "f", at_ms)
         };
         let change = written("a", 2_000);
-        // An overlapping run credited the same change after the command
-        // started: not again.
         let kept = since(vec![written("a", 1_500)], 1_000);
         assert!(already_credited(&kept, &change));
-        // The same lines written before it started are an earlier write.
         let kept = since(vec![written("a", 900)], 1_000);
         assert!(!already_credited(&kept, &change));
-        // Another session's, other lines, or another version: not the same.
         let kept = since(vec![written("b", 1_500)], 1_000);
         assert!(!already_credited(&kept, &change));
         let mut other = written("a", 1_500);
@@ -1383,7 +1352,6 @@ mod tests {
         );
         fs::remove_file(&blob_path).unwrap();
 
-        // A regular blob with widened or executable permissions is refused.
         keep_blob(&dirs.state, content).unwrap();
         for mode in [0o644_u32, 0o700] {
             fs::set_permissions(&blob_path, fs::Permissions::from_mode(mode)).unwrap();

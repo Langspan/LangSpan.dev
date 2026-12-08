@@ -170,8 +170,6 @@ fn record_ran(state_dir: &Path, path: &Path, entry: &Waiting, result: String) {
         ran_ms: now_ms(),
         result,
     };
-    // With the time it ran, so the same landing queued again later keeps
-    // both records.
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let name = format!("{stem}-{}.json", ran.ran_ms);
     let written = serde_json::to_vec(&ran)
@@ -303,7 +301,6 @@ pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
             }
             continue;
         }
-        // A later promotion must ask for the turn again after a busy receipt.
         let id = super::fresh_id(
             &entry.session,
             "queued-landing-run",
@@ -329,7 +326,6 @@ pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
                     .map(|(_, id)| id)
             });
         record_ran(state_dir, &path, &entry, result_tag(&outcome));
-        // Gone before it is told, so a failure to tell never runs it twice.
         let _ = fs::remove_file(&path);
         if let Some(workspace) = workspace {
             tell(

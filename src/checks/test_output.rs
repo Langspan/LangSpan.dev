@@ -53,8 +53,6 @@ pub fn parse(output: &str) -> Option<Named> {
     if named.failed.is_empty() && named.passed.is_empty() && named.skipped.is_empty() {
         return None;
     }
-    // A test named as failing anywhere failed, and one named as skipped
-    // anywhere else is not known to have passed; each name once.
     let mut seen = BTreeSet::new();
     named.failed.retain(|name| seen.insert(name.clone()));
     named.skipped.retain(|name| seen.insert(name.clone()));
@@ -90,7 +88,6 @@ pub fn results(named: &Named, all_passed: bool, prefer: &[String]) -> Option<Tes
     if all_passed && skipped.len() < named.skipped.len() {
         return None;
     }
-    // A run that passed says every test it ran passed: names add nothing.
     let passed = if all_passed {
         Vec::new()
     } else {
@@ -226,9 +223,6 @@ mod tests {
 
     #[test]
     fn a_skipped_test_is_kept_and_a_passing_run_never_says_it_passed() {
-        // `cargo test` 1.x on a crate with one failing and two ignored
-        // tests, then the same crate with the failing test ignored: output
-        // captured from real runs.
         let failing = "\
 running 4 tests
 test needs_net ... ignored, needs network
@@ -266,8 +260,6 @@ test result: ok. 1 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fini
         let rerun = read(passing.as_bytes(), false, true, &list(&["fails"])).unwrap();
         assert!(rerun.all_passed);
         assert_eq!(rerun.skipped, ["fails", "needs_net", "slow_one"]);
-        // `pytest -v`, and its `-rA` summary, whose skip line names a
-        // location rather than a test.
         let pytest = "\
 tests/test_a.py::test_ok PASSED                                          [ 25%]
 tests/test_a.py::test_net SKIPPED (needs network)                        [ 50%]
@@ -292,7 +284,6 @@ XPASS tests/test_a.py::test_lucky
                 ]
             )
         );
-        // `go test -v`, a skipped test and a skipped subtest.
         let go = "\
 === RUN   TestOne
 --- PASS: TestOne (0.00s)
@@ -317,13 +308,10 @@ ok  \texample.com/pkg\t0.004s
                 &["TestNet", "TestTable/slow"]
             )
         );
-        // A test skipped and also named as passing is not known to have
-        // passed; one that failed anywhere failed.
         assert_eq!(
             parse("test a ... ok\ntest a ... ignored\ntest b ... ignored\ntest b ... FAILED\n"),
             named_skipping(&["b"], &[], &["a"])
         );
-        // An output naming only skipped tests still names them.
         assert_eq!(
             parse("test a ... ignored\n"),
             named_skipping(&[], &[], &["a"])
@@ -342,7 +330,6 @@ ok  \texample.com/pkg\t0.004s
             None,
             "unnamed skips read as passed"
         );
-        // A failing run says nothing of the tests it left out.
         let failing = results(&named, false, &[]).unwrap();
         assert_eq!(failing.skipped.len(), MAX_TEST_NAMES);
     }
@@ -378,9 +365,6 @@ test result: FAILED. 3 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out
 
     #[test]
     fn go_test_output_names_its_tests_with_log_lines_before_or_after_the_result() {
-        // Go 1.14 and later stream a test's log lines before its result
-        // line, as the CI runner's `go test -v` printed them; earlier
-        // versions printed them indented after it.
         let streamed = "=== RUN   TestAdd\n    calc_test.go:7: add\n--- FAIL: TestAdd (0.00s)\n=== RUN   TestNet\n    calc_test.go:11: timed out\n--- FAIL: TestNet (0.00s)\n=== RUN   TestReady\n--- PASS: TestReady (0.00s)\nFAIL\nFAIL\texample.com/calc\t0.001s\nFAIL\n";
         let after = "=== RUN   TestAdd\n--- FAIL: TestAdd (0.00s)\n    calc_test.go:7: add\n=== RUN   TestNet\n--- FAIL: TestNet (0.00s)\n    calc_test.go:11: timed out\n=== RUN   TestReady\n--- PASS: TestReady (0.00s)\nFAIL\nFAIL\texample.com/calc\t0.001s\n";
         for go in [streamed, after] {
@@ -439,7 +423,6 @@ FAILED (failures=1)
         assert_eq!(results.passed.len(), MAX_TEST_NAMES - 1);
         assert_eq!(results.passed[0], "pass_149");
         assert_eq!(results.passed[1], "pass_000");
-        // A run that passed names no test: all of them passed.
         let passing = super::results(&parse("test a ... ok\n").unwrap(), true, &[]).unwrap();
         assert!(passing.all_passed && passing.passed.is_empty());
     }
@@ -450,7 +433,6 @@ FAILED (failures=1)
         assert_eq!(parse(&long), None);
         let secret = "test password=hunter2hunter2 ... FAILED\ntest fine ... FAILED\n";
         assert_eq!(parse(secret), named(&["fine"], &[]));
-        // A test that failed and also passed (retried by its runner) failed.
         assert_eq!(
             parse("test a ... ok\ntest a ... FAILED\n"),
             named(&["a"], &[])

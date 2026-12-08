@@ -177,8 +177,6 @@ pub(super) fn excused(
         return Ok(None);
     };
     use std::io::{Seek, SeekFrom, Write};
-    // Added after the landing's own output: the base's run shares this
-    // offset.
     let quarantine_report = log.with_extension("quarantine");
     let log = crate::fs::local::private_file(log, true)?;
     let mut sink = &log;

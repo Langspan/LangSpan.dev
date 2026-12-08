@@ -499,8 +499,6 @@ pub(super) fn record_failure(
     {
         repair_state.other.insert(other.key(), other);
     }
-    // If this exact candidate + job is already tracked as active, reuse its
-    // original timestamps and avoid re-fetching logs or sending a second notice.
     if let Some(active) = repair_state
         .active
         .as_mut()
@@ -862,8 +860,6 @@ fn verify_repair_candidate(
         return Ok(Decision::Proceed(Some(summary)));
     }
 
-    // Focused verification failed: route one deduplicated notice for this
-    // repaired candidate and do NOT relaunch full promotion.
     let deadline = deadline::fresh_budget();
     let (workspace, coord_state) = read_coordinator(ctx.state_dir, ctx.root, deadline);
     let repair_commits = unpromoted_commits(ctx.root, tip, &active.candidate, &[], deadline);
@@ -1066,9 +1062,6 @@ fn build_repair_paths(
     deadline: Instant,
 ) -> Vec<String> {
     let mut paths: BTreeSet<String> = parsed.blamed_paths.iter().cloned().collect();
-    // When a single non-merge commit introduced the failure (e.g. a visibility
-    // change in file A that broke Linux-only file B), editing either file B or
-    // reverting file A is a valid repair candidate.
     if range_commits.len() == 1
         && let Some(only) = range_commits.first()
     {
@@ -1103,7 +1096,6 @@ fn attribute_failure(
             reason: "the attribution commit range reached its limit".into(),
         };
     }
-    // A missing attribution must not make the only known editor look responsible.
     let mut relevant = Vec::new();
     for commit in range_commits {
         if !blamed_paths.is_empty()

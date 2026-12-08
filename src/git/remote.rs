@@ -374,8 +374,6 @@ pub(crate) fn fetch_for_pass(
         {
             continue;
         }
-        // Refs that are not participant refs were skipped above, so junk
-        // on the remote cannot use up the limit.
         if !present.iter().any(|known| known == participant) {
             if present.len() == PEER_LIMIT {
                 complete = false;
@@ -414,8 +412,6 @@ fn read(root: &Path, oid: &str, participant: &str, deadline: Instant) -> Option<
         PAYLOAD_LIMIT,
     )
     .ok()?;
-    // The ref name is the identity the remote vouches for; a payload that
-    // names someone else is not believed.
     match serde_json::from_slice::<PeerPayload>(&bytes) {
         Ok(payload)
             if payload.v == PAYLOAD_VERSION && payload.publication.participant == participant =>
@@ -473,7 +469,6 @@ pub fn publish(
         messages: Vec::new(),
         ..publication.clone()
     };
-    // What the remote holds of this participant, as the last fetch saw it.
     let parent = git::output(
         root,
         &[
@@ -487,9 +482,6 @@ pub fn publish(
     .ok()
     .and_then(|bytes| line(bytes).ok().flatten());
     let mut payload = encode(publication)?;
-    // A push that creates the ref succeeds even where forced updates are
-    // refused, and would then stay in the history of every later one: the
-    // first publication carries no messages.
     if !publication.messages.is_empty() && (payload.len() > PAYLOAD_LIMIT || parent.is_none()) {
         payload = encode(&without_messages)?;
     }
@@ -500,9 +492,6 @@ pub fn publish(
     let index = state_dir.join(format!("publish-{}.index", link.workspace_id));
     let result = (|| -> Result<Vec<u8>, Refusal> {
         let tree = tree_of(root, &scratch, &index, &payload, deadline)?;
-        // No parent: the ref holds the current state and no history. What
-        // was published earlier, including a task line the owner has since
-        // stopped sharing, is not kept reachable from it.
         let message = format!("langspan publication {}", publication.sequence);
         let args = [
             "-c",
@@ -515,20 +504,11 @@ pub fn publish(
             &message,
         ];
         let commit = object(line(git::output(root, &args, deadline, 256)?)?)?;
-        // Replacing this participant's own single-writer ref. The ref
-        // carries no source, and the owner's pre-push hooks are written for
-        // their branches: do not run them for it.
         let target = format!("+{commit}:{}", peer_ref(link));
         let (status, said) = push(root, link, &target, deadline)?;
         if status.success() {
             return Ok(payload.clone());
         }
-        // Some remotes refuse every forced update, even of a ref nobody else
-        // writes (a "block force pushes" rule, or a hosting proxy). Publish
-        // the same tree as an ordinary fast-forward on top of what the remote
-        // holds. Earlier publications then stay reachable in the ref's
-        // history: ADR 0006 records the cost. Messages are held there, never
-        // kept readable for good (ADR 0041, `history_kept`).
         let Some(parent) = &parent else {
             return Err(refused_publication(link, "", &said));
         };
@@ -595,7 +575,6 @@ fn tree_of(
         deadline,
         256,
     )?)?)?;
-    // A private index keeps the owner's index and working tree untouched.
     let _ = fs::remove_file(index);
     let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
     git::output_with_env(
@@ -677,9 +656,6 @@ pub enum Withdrawal {
 /// the last state. Call after `fetch`, so the tracking refs show what the
 /// remote holds.
 pub fn withdraw(root: &Path, link: &RemoteLink, deadline: Instant) -> Result<Withdrawal, String> {
-    // Every ref is tried: a refused one that already says "withdrawn" must
-    // not hide another, still active, in the other namespace. The first ref
-    // that still shows work is reported, so it gets its own withdrawal.
     let mut refused_told = None;
     for (remote_ref, tracking) in own_refs(root, link, deadline)? {
         let (status, said) = git::network(
@@ -732,7 +708,6 @@ fn holds_withdrawal(root: &Path, tracking: &str, link: &RemoteLink, deadline: In
 /// The final publication sent in place of a deletion the host refused.
 pub fn withdrawal(link: &RemoteLink, remote_ref: &str) -> (Publication, RemoteLink) {
     let mut target = link.clone();
-    // Publish to the ref that is still there, in its own namespace.
     target.publish_as_branch = remote_ref.starts_with(BRANCH_PEERS);
     (
         Publication {
@@ -880,7 +855,6 @@ mod tests {
         }
         assert_eq!(waits, [0, 5, 30, 120, 600, 600, 600]);
 
-        // Another kind of failure is counted from the start.
         assert_eq!(backoff.failed("publish", now), Duration::ZERO);
         assert_eq!(backoff.failed("publish", now), Duration::from_secs(5));
 
@@ -896,7 +870,6 @@ mod tests {
         assert_eq!(backoff.refused("publish", now), Duration::from_secs(600));
         assert!(!backoff.due(now + Duration::from_secs(599)));
         assert!(backoff.due(now + Duration::from_secs(600)));
-        // Refused again after the wait: still the longest, not the start.
         let later = now + Duration::from_secs(600);
         assert_eq!(backoff.failed("publish", later), Duration::from_secs(600));
         backoff.succeeded();

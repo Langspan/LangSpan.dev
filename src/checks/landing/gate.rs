@@ -453,7 +453,6 @@ pub fn land_commits(
     wait_s: u64,
 ) -> Result<GatedLanding, crate::Error> {
     let deadline = Instant::now() + BUDGET;
-    // No commits named: the session's own that the branch lacks.
     let unlanded_of = match (commits.is_empty(), session_id) {
         (true, None) => {
             return Err(
@@ -464,8 +463,6 @@ pub fn land_commits(
         (true, session) => session,
         (false, _) => None,
     };
-    // Fail closed: without the coordinator there is no push turn, and no
-    // word of whether the line is stopped.
     let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces", "checks"])
         .map_err(|e| {
             super::submission::Transient(format!(
@@ -473,7 +470,6 @@ pub fn land_commits(
             ))
         })?;
     let (root, workspace_id) = registered(&state, root, deadline)?;
-    // Named commits are checked before anything is fetched.
     let named = match unlanded_of {
         None => pick::picks(&root, commits, deadline)?,
         Some(_) => Vec::new(),
@@ -507,7 +503,6 @@ pub fn land_commits(
         not_closed: Vec::new(),
         promotion: None,
     };
-    // Before the turn, so a held landing keeps no one else waiting.
     if let Some(held) = super::line::held(&state, &root, &base, commits, deadline)? {
         let held = defer(
             state_dir,
@@ -520,8 +515,6 @@ pub fn land_commits(
         );
         return Ok(done(0, held));
     }
-    // Checked alone first, so a conflict or an empty landing is said at
-    // once instead of after the wait for the turn.
     let count = match pick::pick_onto(&root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => {
             return Ok(done(
@@ -607,8 +600,6 @@ fn defer(
     ) = (session_id, &mut held)
     {
         super::line::report(state_dir, root, session, undeclared);
-        // Queued so the agent can take its next task; if the queue can't
-        // be written the hold stands as it did before, and says so.
         match super::deferred::enqueue(state_dir, workspace, session, commits, queued_ms) {
             Ok(()) => *queued = true,
             Err(e) => eprintln!(
@@ -679,9 +670,6 @@ fn land_in_batch(
     if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
         return Ok((read_back(&earlier)?, Vec::new(), Vec::new(), None));
     }
-    // While the line is stopped, a landing that may not land leaves the line
-    // for the push turn, so the one that fixes the failure gets it next, and
-    // the holder's batch carries only landings that may land.
     let held_now = |commits: &[String]| {
         super::line::held_now(state_dir, root, &local.remote, &local.onto, base, commits)
     };
@@ -716,10 +704,7 @@ fn land_in_batch(
             if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
                 return Ok((None, Some(earlier), None));
             }
-            // Held since it took the turn: the turn still lands the batch
-            // that may, a fix first among it.
             let mut held = held_out()?;
-            // Oldest first, a batch at a time, until this landing's.
             let mut settled = Vec::new();
             for _ in 0..super::batch::BATCHES {
                 let more = super::batch::settle(
@@ -747,9 +732,6 @@ fn land_in_batch(
     );
     let (settled, earlier) = match batched {
         Ok(Ok((settled, earlier, None))) => (settled, earlier),
-        // Held by the stopped line: queued in its place for the promotion
-        // that passes. Otherwise not waiting any longer: canceled, as a
-        // single landing is.
         Ok(Ok((_, _, Some(busy)))) | Ok(Err(busy)) => {
             let queued_ms = super::batch::queued_ms(state_dir, workspace_id, &key);
             super::batch::leave(state_dir, workspace_id, &key);
@@ -885,7 +867,6 @@ mod tests {
 
     #[test]
     fn an_unknown_key_another_version_or_no_gate_is_refused() {
-        // A misspelt "gate" must not land everything ungated.
         assert!(
             error(r#"{"version": 1, "onto": "trunk", "gates": ["make"]}"#)
                 .contains("unknown field")
@@ -906,7 +887,6 @@ mod tests {
             "feat: x\n\nFixes #725",
             "fix: y (Closes #3, resolves: #4.)",
             "FIXED #9\nfixes #725",
-            // Not closing: no keyword, another word, a number with more.
             "Part of #10\nRefs #11\nfixes #12abc\nfixes 13\nfix #\nprefixes #14",
         ] {
             fixed_issues(message, &mut issues);
@@ -921,7 +901,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.close_issue.unwrap()[3], "{issue}");
-        // This repository's own, which landings here read from trunk.
         let ours = parse(include_bytes!("../../../.langspan/land.json")).unwrap();
         assert!(ours.close_issue.is_some_and(|close| close[0] == "gh"));
         for close in [r#"[]"#, r#"["gh", "issue", "close"]"#, r#"["", "{issue}"]"#] {

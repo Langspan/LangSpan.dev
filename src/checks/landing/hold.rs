@@ -47,7 +47,6 @@ pub(super) fn keep<T>(
         scope.spawn(move || {
             let until = Instant::now() + bound;
             let mut renewal = 0u32;
-            // Ends when `work` returns and `stop` is dropped.
             while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(ttl / RENEWALS_PER_TTL)
             {
                 if Instant::now() >= until {
@@ -68,8 +67,6 @@ pub(super) fn keep<T>(
                 );
                 let Err(error) = renewed else { continue };
                 let error = error.to_string();
-                // The landing finds the turn gone at its next step and
-                // pushes nothing; renewing again cannot bring it back.
                 let lost = error.starts_with(ErrorCode::TurnLost.as_str());
                 eprintln!(
                     "{}",

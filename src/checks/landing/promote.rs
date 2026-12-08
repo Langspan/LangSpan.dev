@@ -898,8 +898,6 @@ fn promoted(
             .ok()
             .filter(|tree| oid(tree))
     };
-    // `head`'s history by tree, newest commit first; read only if a
-    // recorded head needs placing by tree.
     let mut by_tree: Option<BTreeMap<String, String>> = None;
     let mut placed = Vec::new();
     let mut lost = false;
@@ -1074,7 +1072,6 @@ fn merge_back(
         None,
         |root, _, _, _| {
             let deadline = deadline::fresh_budget();
-            // Fetched again under the turn: whatever landed meanwhile.
             let tip = integrate::remote_tip(root, remote, onto, deadline)?;
             let main = integrate::remote_tip(root, remote, into, deadline)?;
             if integrate::is_ancestor(root, &main, &tip, deadline)? {
@@ -1113,9 +1110,6 @@ fn merge_back(
                 format!("{e}; a merge commit needs your Git user.name and user.email")
             })?;
             let commit = String::from_utf8_lossy(&made).trim().to_owned();
-            // A tree the integration branch already has passed its gate
-            // when it landed; any other, such as a release's version bump
-            // meeting new code, is gated here before it is pushed.
             let tip_tree = git::output(
                 root,
                 &["rev-parse", &format!("{tip}^{{tree}}")],
@@ -1178,7 +1172,6 @@ fn record_line(state_dir: &Path, root: &Path, head: &str, failed: bool, deadline
             fix_line: super::line::fix_line(head),
         },
         Ok(()) => {
-            // The line starts again: landings that waited for it run now.
             super::deferred::drain(state_dir, root);
             Line::Green
         }
@@ -1561,8 +1554,6 @@ pub(crate) mod tests {
         git(&["add", "."]);
         git(&["commit", "-q", "-m", "c"]);
         let stray = head();
-        // Drop the commit from the history but keep its object, so its tree
-        // is known here and carried by no commit `tip` reaches.
         git(&["reset", "-q", "--soft", &tip]);
         let (placed, lost) = promoted(
             &root,
@@ -1833,11 +1824,9 @@ pub(crate) mod tests {
         );
         assert!(record.contains("max_batch of 3"), "{record}");
         assert!(!at_limit.record(3, "trunk").contains("max_batch"));
-        // A later run says the same, so the pull request is not edited.
         let later = Batch::new(4, oldest(), 3, landed + 86_400_000);
         assert_ne!(later.oldest_age_s, over.oldest_age_s);
         assert_eq!(later.record(4, "trunk"), record);
-        // A clock behind the landing gives no negative age.
         assert_eq!(Batch::new(1, oldest(), 3, 0).oldest_age_s, Some(0));
         let none = Batch::new(0, None, 3, landed);
         assert_eq!(

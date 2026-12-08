@@ -696,8 +696,6 @@ fn run_check(
     check: &Check,
     check_id: String,
 ) -> Result<(CheckRecord, bool, Option<Inconclusive>), crate::Error> {
-    // Before the command, from the object database: advisory, and never
-    // part of the result.
     let symbol_findings = check.symbols.then(|| {
         let branches: Vec<(String, String)> = target
             .branches
@@ -712,7 +710,6 @@ fn run_check(
             crate::checks::definitions::budget(),
         ))
     });
-    // Where a landing's gate names the failures it had, if it can.
     let failures = baseline::failures_file(check)?;
     let quarantine = quarantine::for_landing(root, merged, &failures)?;
     let (ran, duration_ms, held, inconclusive) =
@@ -797,8 +794,6 @@ fn run_check(
             result,
             duration_ms,
             report: None,
-            // A combination's check teaches nothing about flips: each one
-            // runs on a new temporary checkout of a combined tree.
             tests: None,
             rerun: None,
             writes_before: None,
@@ -1009,7 +1004,6 @@ pub fn land(
             },
         });
     }
-    // A retry of a request that already landed reports that landing.
     let replayed = |state: &State| {
         state
             .landings()
@@ -1038,7 +1032,6 @@ pub fn land(
         1,
         None,
         |root, turn, ttl_ms, attempts| {
-            // The same request may have landed while this one waited in its place.
             match read_state(state_dir).map(|state| replayed(&state)) {
                 Ok(Some(landed)) => Ok(landed),
                 Ok(None) => attempt(
@@ -1117,10 +1110,6 @@ fn wait_for_turn(
         };
         let answer = match take(Some(queueing), fresh_id(request_id, "wait", &[])) {
             Ok(answer) => answer,
-            // A coordinator busy with a loaded machine can miss one poll's
-            // I/O deadline (30 November 2026, load 52: a landing waiting in
-            // line gave up and lost its place). The line keeps a landing that
-            // stops asking for a while, so ask again while the wait lasts.
             Err(error) if Instant::now() < deadline => {
                 eprintln!(
                     "{}",
@@ -1159,11 +1148,7 @@ fn wait_for_turn(
                 if now < deadline {
                     std::thread::sleep(WAIT_POLL.min(deadline - now));
                 }
-                // Asked again only while the wait lasts: the coordinator's own
-                // deadline for it, counted from when it joined, is later.
                 if Instant::now() >= deadline {
-                    // Out of line now; if this fails, the coordinator drops
-                    // it at its own deadline.
                     let _ = cancel(
                         state_dir,
                         &target.workspace_id,
@@ -1287,14 +1272,10 @@ fn attempt(
     attempts: &mut Vec<LandingAttempt>,
     batch: &submission::BatchRun,
 ) -> Result<Landed, crate::Error> {
-    // Still holding the turn, for another `ttl_ms`; refuse to go on without
-    // it. The answer's version is the daemon's.
     let renew = |step: String| turn::renew(state_dir, request_id, turn, ttl_ms, &step);
     let mut moved = false;
     for number in 1..=MAX_LANDING_ATTEMPTS {
         renew(format!("{number}-start"))?;
-        // Always fetched after the turn is held: whatever landed while this
-        // landing waited is part of what it combines.
         let (tip, combination) = fetch_and_combine(root, target)?;
         if let Some(paths) = combination.conflict_paths() {
             record(attempts, &tip, None, AttemptResult::not_combinable(paths));
@@ -1367,8 +1348,6 @@ fn attempt(
                 .map(|adapted| adapted.commit.clone())
                 .collect(),
         };
-        // A daemon that could not record this landing is found out now,
-        // while nothing is pushed, not after.
         let version = renew(format!("{number}-push"))?;
         if !crate::protocol::fits(version, &record_landing) {
             return Err(format!(
@@ -1377,8 +1356,6 @@ fn attempt(
             )
             .into());
         }
-        // From here on the remote may change: no failure is an error that
-        // could be read as "nothing was pushed".
         let verify = format!(
             "git -C {} ls-remote {} refs/heads/{}",
             shell_word(&root.to_string_lossy()),
@@ -1398,8 +1375,6 @@ fn attempt(
             Instant::now() + push_budget(),
         ) {
             Ok(refusal) => refusal,
-            // The push did not finish. Where the remote's branch is now
-            // tells the two outcomes apart, when it is one of the two tips.
             Err(error) => match integrate::remote_branch_tip(
                 root,
                 &target.remote,
@@ -1468,8 +1443,6 @@ fn attempt(
                 },
             });
         };
-        // Refused. Only a target that moved is a lost race worth retrying;
-        // anything else (a hook, a permission, a protection rule) is final.
         let now = integrate::remote_tip(
             root,
             &target.remote,

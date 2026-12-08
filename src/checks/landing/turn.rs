@@ -102,7 +102,6 @@ pub(super) fn held_out(
         return Ok(None);
     };
     if joined {
-        // If this fails, the coordinator drops it when it stops asking.
         let _ = super::cancel(
             state_dir,
             &target.workspace_id,
@@ -133,9 +132,6 @@ pub(super) fn with_turn<T>(
 ) -> Result<Result<(Result<T, crate::Error>, u64), Landed>, crate::Error> {
     let state = read_state(state_dir)?;
     let root = root_in(&state, &target.workspace_id)?;
-    // The turn's deadline is short and renewed while this landing lives, so
-    // a crashed landing blocks the target only that long. Renewing stops
-    // after every attempt's fetch, combine, check if one may run, and push.
     let one = GIT_BUDGET * 3
         + SNAPSHOT_BUDGET * 2
         + check_again.map_or(Duration::ZERO, |check| Duration::from_secs(check.timeout_s))
@@ -167,11 +163,8 @@ pub(super) fn with_turn<T>(
             result: AttemptResult::Error {},
         });
     }
-    // A batch makes several runs in one turn; the coordinator keeps the
-    // last attempts of the turn.
     let keep_from = attempts.len().saturating_sub(MAX_LANDING_ATTEMPTS);
     let attempts = attempts.split_off(keep_from);
-    // Released on every return. If this fails, the turn's deadline ends it.
     if let Err(error) = ask(
         state_dir,
         step_id(request_id, "release", &[]),

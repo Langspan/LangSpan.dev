@@ -145,9 +145,6 @@ pub(super) fn enqueue(
         submitted: super::submission::queued(&receipt, queued_ms)?,
         process: crate::process::identify(std::process::id()).ok(),
     };
-    // An earlier run of the same landing that landed is read back, not
-    // queued again (`done` answers first); one that was refused is tried
-    // again.
     let landed_before = match done(state_dir, workspace_id, &key) {
         Some(Done {
             landing_id: Some(_),
@@ -368,7 +365,6 @@ fn try_together(
                 }
                 picks.extend(more);
             }
-            // A landing whose commits this checkout can't read fails alone.
             Err(_) if entries.len() > 1 => {
                 return split(
                     state_dir, root, template, request_id, entries, run, runs, settled,

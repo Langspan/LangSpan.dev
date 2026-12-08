@@ -12,7 +12,6 @@ pub(crate) use transport::{FetchError, push, push_candidate, remote_tip};
 pub(crate) mod pick;
 pub mod ship;
 
-// The module that writes the owner's checkout, apart from the rest.
 pub mod catch_up;
 
 use crate::{git, process::group::ProcessGroup};
@@ -397,8 +396,6 @@ pub(crate) fn combine(
     let mut inputs = vec![current.clone()];
     let mut renames = Vec::new();
     let mut notes = crate::checks::rewrite::Notes::default();
-    // The result up to its last change, and how many adapted commits it
-    // holds: a merge that changes nothing moves `current` only.
     let mut kept = (current.clone(), 0);
     for branch in branches {
         let named = commit(root, branch, deadline)?;
@@ -430,8 +427,6 @@ pub(crate) fn combine(
                 }
             }
         }
-        // Linear history is checked before the fast-forward shortcut, so a
-        // rebase landing never brings in a merge commit unchanged.
         if shape.rebase {
             let range = format!("{current}..{theirs}");
             if !text(root, &["rev-list", "--merges", "-n", "1", &range], deadline)?.is_empty() {
@@ -460,12 +455,6 @@ pub(crate) fn combine(
         }
         match merge_tree(root, &current, &theirs, None, deadline)? {
             Merge::Clean(tree) => {
-                // A branch whose changes are all on the target already, as
-                // after a rebase landing of it, changes nothing. Its merge
-                // is still made: a later branch stacked on it must merge
-                // from its history, not from an older base that would undo
-                // its own changes. It is left out below if nothing after
-                // it changes the result.
                 let changes = tree != tree_of(root, &current, deadline)?;
                 if changes {
                     renames.extend(renames_followed(root, &current, &theirs, branch, deadline)?);
@@ -498,9 +487,6 @@ pub(crate) fn combine(
             }
         }
     }
-    // Merges after the last change are left out, with the commits adapted
-    // for their branches, so a landing never pushes merges that change
-    // nothing and a combination of such merges alone is the target itself.
     let (current, adapted) = kept;
     notes.adapted.truncate(adapted);
     Ok(Combination::Clean(Merged {
@@ -525,8 +511,6 @@ fn adapt_branch(
     let base = oid(text(root, &["merge-base", current, &theirs], deadline)?)?;
     let mut found = rewrite::find(root, &base, current, branch, &theirs, deadline)?;
     let room = rewrite::MAX_RENAMES - notes.identifier_renames.len();
-    // Renames dropped for the landing's bound are still renames this
-    // branch uses: adapting it would be partial, so it stops below.
     let dropped = found.renames.len() > room;
     if dropped {
         found.renames.truncate(room);
@@ -596,8 +580,6 @@ fn raw_merge_tree(
     match status.code() {
         Some(0) => Ok(Some(TreeMerge::Clean(tree?))),
         Some(1) => {
-            // The conflicted paths, up to an empty field; then Git's
-            // messages, each: a path count, the paths, a type, a text.
             let paths = fields
                 .by_ref()
                 .take_while(|f| !f.is_empty())
@@ -666,7 +648,6 @@ pub(crate) fn side_wins(
             files: Vec::new(),
         });
     }
-    // A private index, so the checkout's own is untouched.
     let index = temp_path("side-wins");
     let env = [("GIT_INDEX_FILE", index.as_os_str())];
     let result = (|| -> Result<String, crate::Error> {
@@ -789,7 +770,6 @@ fn replay(
             notes: std::mem::take(notes),
         }))
     };
-    // The bound is on the whole landing, as the core records it.
     let room = MAX_REWRITTEN.saturating_sub(notes.rebased.len());
     let range = format!("{onto}..{theirs}");
     let count: usize = text(root, &["rev-list", "--count", &range], deadline)?
@@ -807,7 +787,6 @@ fn replay(
         };
         return refused(reason, notes);
     }
-    // `-` marks a commit whose change the target already has.
     let cherry = text(root, &["cherry", onto, theirs], deadline)?;
     let present: BTreeSet<&str> = cherry
         .lines()
@@ -860,8 +839,6 @@ fn replay(
             to: tip.clone(),
         });
     }
-    // The adapted commit was replayed too: name the copy that lands, or none
-    // when its replay changed nothing.
     if let Some(last) = notes.adapted.last_mut()
         && last.commit == theirs
     {
@@ -903,8 +880,6 @@ fn renames_followed(
         ours,
     )?;
     let changed = diff(&["--name-only", "--no-renames"], theirs)?;
-    // Each rename is three fields: a status such as R087, the old path and
-    // the new one.
     Ok(renamed
         .as_chunks::<3>()
         .0
@@ -1001,11 +976,6 @@ fn conflict_file(
         return Ok(file);
     }
     let (mut hunks, total, resolved) = hunks(&String::from_utf8_lossy(&bytes));
-    // Lines outside a conflict include each side's clean changes, so a line
-    // number counted in the merged file is not one in either side's file.
-    // Each side's starts are counted in the merged file with that side
-    // chosen in every conflict, and mapped to the side's own file by Git's
-    // diff of the two.
     for (index, (commit, text)) in sides.iter().zip(resolved).enumerate() {
         let map = side_lines(root, commit, path, &text, deadline)?;
         for hunk in &mut hunks {
@@ -1058,7 +1028,6 @@ fn map_line(hunks: &[DiffHunk], n: u32) -> u32 {
         if before {
             shift += i64::from(old_count) - i64::from(new_count);
         } else if new <= n && new_count > 0 {
-            // Inside a changed range: the side's range starts here.
             return old.max(1);
         }
     }
@@ -1081,7 +1050,6 @@ fn side_lines(
     if String::from_utf8_lossy(&own).lines().eq(resolved.lines()) {
         return Ok(Some(Vec::new()));
     }
-    // Two private files, compared outside any repository.
     let dir = temp_path("hunks");
     let result = (|| {
         crate::fs::local::new_private_directory(&dir)
@@ -1217,7 +1185,6 @@ fn spawn_group(
     stderr: Stdio,
 ) -> Result<(Child, ProcessGroup), crate::Error> {
     let (program, args) = argv.split_first().ok_or("give a command after --")?;
-    // Its own process group, so everything it starts can be stopped with it.
     crate::process::group::spawn(
         Command::new(program)
             .args(args)
@@ -1257,7 +1224,6 @@ pub fn run_command_reading(
     let (mut child, group) = spawn_group(dir, argv, &[], writer.into(), error_writer.into())
         .map_err(|e| e.to_string())?;
     let (done, read) = std::sync::mpsc::channel::<Option<Vec<u8>>>();
-    // Passed on to standard error as it comes, as before; kept while it fits.
     let reading = std::thread::Builder::new()
         .name("langspan-check-output".into())
         .spawn(move || {
@@ -1288,8 +1254,6 @@ pub fn run_command_reading(
     }
     let (ran, duration_ms) =
         wait_bounded(&mut child, &group, started, limit).map_err(|e| e.to_string())?;
-    // A process that left the group can hold the pipe open: its output is
-    // not waited for beyond a second.
     let output = read.recv_timeout(Duration::from_secs(1)).ok().flatten();
     Ok((ran, duration_ms, output))
 }

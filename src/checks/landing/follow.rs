@@ -475,8 +475,6 @@ mod tests {
 
     #[test]
     fn work_that_lands_while_a_promotion_is_checked_reaches_the_default_branch_next() {
-        // A is in CI when B lands. A merges; the next run opens B's pull
-        // request, which then merges too; nothing else waits.
         let dir = dir("b-follows-a");
         let results = RefCell::new(vec![
             Promoted::AutoMergeRequested {
@@ -838,9 +836,6 @@ mod tests {
 
     #[test]
     fn a_second_start_while_one_follows_hands_over_and_the_holder_runs_once_more() {
-        // Two starts at once: the second finds the lock held, leaves its
-        // mark and returns. The holder sees the mark once it is done and
-        // runs again, so one follower opens every pull request.
         let dir = dir("handover");
         let runs = RefCell::new(0);
         let second = RefCell::new(None);
@@ -860,7 +855,6 @@ mod tests {
         assert!(second.handed_over && second.runs.is_empty());
         assert_eq!(*runs.borrow(), 2, "the holder ran again for the mark");
         assert!(!followed.handed_over);
-        // Nothing left marked: the next start runs at once.
         assert!(!dir.join("again").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

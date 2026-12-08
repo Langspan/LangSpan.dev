@@ -281,8 +281,6 @@ pub fn catch_up(
         })?;
         oid(String::from_utf8_lossy(&made).trim().to_owned())?
     };
-    // Look again just before writing: a file or the branch that moved since
-    // the plan was made is not written over.
     let raced = |written| CaughtUp::Raced {
         branch: name.clone(),
         upstream: upstream.clone(),
@@ -340,7 +338,6 @@ fn write_all(
                         let full = root.join(&change.path);
                         fs::remove_file(&full)
                             .map_err(|e| format!("cannot remove {}: {e}", change.path))?;
-                        // Git removes the directories a deletion empties; so does this.
                         let mut dir = full.parent();
                         while let Some(at) =
                             dir.filter(|at| *at != root && fs::remove_dir(at).is_ok())
