@@ -1865,15 +1865,21 @@ fn a_push_that_timed_out_while_the_target_moved_stays_unknown_with_how_to_check(
     let w = World::new();
     let hub_main = || git(&w.hub(), &["rev-parse", "refs/heads/main"]);
     let teammate = w.teammate("t.txt");
-    let teammate = teammate.display().to_string();
+    git(
+        &teammate,
+        &["push", "--quiet", "origin", "HEAD:refs/heads/staged"],
+    );
+    let theirs = git(&teammate, &["rev-parse", "HEAD"]);
+    let hub = w.hub().display().to_string();
     w.pre_push(&format!(
-        "git -C {teammate} push --quiet origin HEAD:main; sleep 5"
+        "git -C {hub} update-ref refs/heads/main {theirs}; sleep 60"
     ));
     let (code, text) = w.cli_with_push_budget(
-        2_000,
+        15_000,
         &land_args("feature-a", &["--check-again", "--", "test", "-f", "a.txt"]),
     );
     let now = hub_main();
+    assert_eq!(now, theirs, "{text}");
     assert_eq!(code, 9, "{text}");
     assert!(
         text.contains("Whether the remote branch changed is not known"),
