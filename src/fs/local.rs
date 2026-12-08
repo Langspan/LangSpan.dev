@@ -626,22 +626,27 @@ mod owner_only {
 
     struct Scratch(PathBuf);
 
+    fn socket_safe_temp_dir(name: &str) -> PathBuf {
+        let leaf = format!(
+            "ls-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        );
+        let candidate = std::env::temp_dir().join(&leaf);
+        if check_socket_fits(&candidate.join("daemon.sock")).is_ok() {
+            return candidate;
+        }
+        let fallback = PathBuf::from("/tmp").join(&leaf);
+        assert!(check_socket_fits(&fallback.join("daemon.sock")).is_ok());
+        fallback
+    }
+
     impl Scratch {
         fn new(name: &str) -> Self {
-            // Short: the state directory's socket must fit under it, and
-            // macOS's per-user temporary directory is too long for that.
-            #[cfg(unix)]
-            let base = PathBuf::from("/tmp");
-            #[cfg(not(unix))]
-            let base = std::env::temp_dir();
-            let path = base.join(format!(
-                "ls-{name}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .subsec_nanos()
-            ));
+            let path = socket_safe_temp_dir(name);
             fs::create_dir(&path).unwrap();
             Self(path)
         }
