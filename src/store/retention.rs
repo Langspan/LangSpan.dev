@@ -192,6 +192,14 @@ fn anchor_from(connection: &Connection, target: i64, cutoff: i64) -> StoreResult
     Ok(start.unwrap_or(i64::MAX))
 }
 
+pub(super) struct ChainedLog(());
+
+impl ChainedLog {
+    pub(super) fn new() -> Self {
+        Self(())
+    }
+}
+
 impl Store {
     /// Compact the log to the last `keep_days` days; with `apply` false,
     /// report what would go and delete nothing. Takes as long as replaying
@@ -206,11 +214,7 @@ impl Store {
                 ),
             });
         }
-        if apply {
-            // The gaps it records need the digests of the rows it deletes.
-            // The daily compaction waits for the chain instead (#700).
-            self.chain_all()?;
-        }
+        let chained = apply.then(|| self.chain_all()).transpose()?;
         let cutoff = (self.wall_ms)().saturating_sub(u64::from(keep_days) * DAY_MS);
         let cutoff_sql = i64::try_from(cutoff).unwrap_or(i64::MAX);
         let previous = self.snapshot_seq;
@@ -299,9 +303,37 @@ impl Store {
             bytes: u64::try_from(event_bytes)?.saturating_add(u64::try_from(receipt_bytes)?),
             held_by,
         };
-        if !apply || (snapshot.is_none() && events == 0 && receipts == 0) {
+        let Some(chained) = chained else {
+            return Ok(Outcome::Compaction { report });
+        };
+        if snapshot.is_none() && events == 0 && receipts == 0 {
             return Ok(Outcome::Compaction { report });
         }
+        self.apply_compaction(
+            chained,
+            target,
+            target_sql,
+            cutoff,
+            cutoff_sql,
+            anchor_sql,
+            events,
+            snapshot.as_deref(),
+        )?;
+        Ok(Outcome::Compaction { report })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_compaction(
+        &mut self,
+        _chained: ChainedLog,
+        target: u64,
+        target_sql: i64,
+        cutoff: u64,
+        cutoff_sql: i64,
+        anchor_sql: i64,
+        events: i64,
+        snapshot: Option<&str>,
+    ) -> StoreResult<()> {
         let since = since_ms(&self.connection)?.unwrap_or(0);
         let since = if events > 0 { since.max(cutoff) } else { since };
         let since_sql = i64::try_from(since).unwrap_or(i64::MAX);
@@ -309,7 +341,7 @@ impl Store {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(json) = &snapshot {
+        if let Some(json) = snapshot {
             transaction.execute(
                 "INSERT INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
                  VALUES (?1, ?2, ?3, ?4)",
@@ -341,7 +373,7 @@ impl Store {
         }
         transaction.commit()?;
         self.snapshot_seq = target;
-        Ok(Outcome::Compaction { report })
+        Ok(())
     }
 
     /// The state at `target` as snapshot JSON, if that snapshot read back
