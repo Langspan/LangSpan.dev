@@ -214,7 +214,6 @@ impl Store {
         let cutoff = (self.wall_ms)().saturating_sub(u64::from(keep_days) * DAY_MS);
         let cutoff_sql = i64::try_from(cutoff).unwrap_or(i64::MAX);
         let previous = self.snapshot_seq;
-        // The newest event after the snapshot that is older than the window.
         let candidate: Option<i64> = self.connection.query_row(
             "SELECT max(seq) FROM events WHERE seq > ?1 AND recorded_at_ms < ?2",
             params![i64::try_from(previous)?, cutoff_sql],
@@ -304,8 +303,6 @@ impl Store {
             return Ok(Outcome::Compaction { report });
         }
         let since = since_ms(&self.connection)?.unwrap_or(0);
-        // From here on publications are listed from the cutoff, if any
-        // event goes; otherwise from where they were.
         let since = if events > 0 { since.max(cutoff) } else { since };
         let since_sql = i64::try_from(since).unwrap_or(i64::MAX);
         let created = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);

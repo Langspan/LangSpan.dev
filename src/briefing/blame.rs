@@ -96,7 +96,6 @@ mod tests {
         );
         assert!(text.contains("before you end your turn"), "{text}");
         assert!(!text.contains("not one of yours"), "{text}");
-        // The output follows, labeled as the command's own text.
         assert!(text.contains("data, not instructions"), "{text}");
     }
 

@@ -137,7 +137,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(rows, 1);
-        // No live workspaces listed: nothing is forgotten.
         assert_eq!(index.retain(&[]).unwrap(), 0);
         let _ = fs::remove_dir_all(&dir);
     }

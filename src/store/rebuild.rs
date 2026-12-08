@@ -16,7 +16,6 @@ pub fn state_at(path: &Path, at: Option<u64>) -> StoreResult<(u64, State)> {
     let read = connection.unchecked_transaction()?;
     let (mut state, from) = retention::snapshot(&read)?;
     let head: Option<i64> = read.query_row("SELECT max(seq) FROM events", [], |row| row.get(0))?;
-    // A compaction can leave only its snapshot, which then ends the log.
     let head = head.map_or(Ok(0), u64::try_from)?.max(from);
     let at = at.unwrap_or(head);
     if at > head {

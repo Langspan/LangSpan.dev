@@ -214,7 +214,6 @@ impl Index {
             )?;
             Ok((listed, count))
         };
-        // Rows the last scan still read; unread files are listed by reason instead.
         const READ: &str = "workspace_id = ?1 AND path NOT IN
             (SELECT path FROM unread WHERE workspace_id = ?1)";
         let (never_clean, never_clean_count) = paths(&format!(
@@ -439,7 +438,6 @@ impl Index {
                 })
             },
         )?;
-        // A call within the definition itself (recursion) is not a caller.
         const OUTSIDE: &str = "FROM calls WHERE workspace_id = ?1 AND callee = ?5
              AND NOT (path = ?2 AND line BETWEEN ?3 AND ?4)";
         let count: u32 = self.query_one(
@@ -708,7 +706,6 @@ impl Index {
                         if seen.contains(&mention) {
                             continue;
                         }
-                        // `seen` includes the starting file, so `> limit` means `limit` reached.
                         if seen.len() > limit {
                             truncated = true;
                             break 'level;
@@ -802,7 +799,6 @@ impl Index {
                         break 'expand;
                     }
                     let room = max_edges - edges;
-                    // Query imported files on their own so the bound never drops them.
                     let by_path = match imports.get(&at.path) {
                         Some(imported) => self.definitions(
                             workspace_id,
@@ -1227,7 +1223,6 @@ pub fn last_checks(
     deadline: Instant,
 ) -> BTreeMap<String, langspan_core::LastCheck> {
     use langspan_core::CheckResult;
-    // Blob IDs in both SHA-1 and SHA-256 object formats, read once per file.
     let blobs: BTreeMap<&str, [Option<String>; 2]> = files
         .iter()
         .take_while(|_| Instant::now() < deadline)
@@ -1273,7 +1268,6 @@ pub fn last_checks(
         let Ok(listing) = crate::git::output(root, &args, deadline, 1 << 20) else {
             continue;
         };
-        // Each entry: `MODE SP TYPE SP OID TAB PATH NUL`.
         for entry in listing.split(|&b| b == 0) {
             let entry = String::from_utf8_lossy(entry);
             let Some((meta, path)) = entry.split_once('\t') else {

@@ -43,7 +43,6 @@ pub fn confirm_left(
             return Err("its share of the hook's deadline passed".into());
         }
         left.paths.retain(|path| remains(&left.session_id, path));
-        // Cap after filtering so newer committed files never hide older uncommitted ones.
         left.paths.truncate(BRIEF_PATHS);
         if !left.paths.is_empty() {
             kept.push(left);
@@ -297,7 +296,6 @@ mod tests {
             text.ends_with(&format!("({} more not shown.)", total - shown + 5)),
             "{text}"
         );
-        // A smaller room still holds a heading and an item, or nothing.
         for limit in [0, 50, 120, 200, 400] {
             let (text, unshown) = render(&recent, limit);
             assert!(text.len() <= limit, "{limit}: {text}");

@@ -9,7 +9,6 @@ pub(crate) fn text(root: &str, own_root: Option<&str>) -> String {
         let to: Vec<_> = Path::new(root).components().collect();
         let from: Vec<_> = Path::new(own).components().collect();
         let common = to.iter().zip(&from).take_while(|(a, b)| a == b).count();
-        // Sharing only the filesystem root is no shorter.
         (common > 1).then(|| {
             let ups = from.len().saturating_sub(common);
             let mut parts = vec!["..".to_owned(); ups];

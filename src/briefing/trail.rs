@@ -56,7 +56,6 @@ pub(crate) fn text(view: &TrailView) -> String {
         if rendered.len() <= TRAIL_BYTES {
             return rendered;
         }
-        // Drop a path from the longest list shown; with none left, truncate.
         let Some(longest) = shown.iter_mut().filter(|n| **n > 0).max_by_key(|n| **n) else {
             return truncate(&rendered, TRAIL_BYTES);
         };
@@ -323,7 +322,6 @@ mod tests {
             assert!(end_frame(&facts).is_ok());
             assert!(facts.partial);
             assert!(serde_json::to_vec(&facts).unwrap().len() <= FACTS_BYTES);
-            // The newest files are kept, in order, in both lists.
             let all = largest_facts(quote);
             assert!(!facts.edited.is_empty());
             assert_eq!(facts.edited[..], all.edited[..facts.edited.len()]);
@@ -348,7 +346,6 @@ mod tests {
         let before = facts.clone();
         fit(&mut facts);
         assert_eq!(facts, before);
-        // The budget holds on an empty end too.
         let mut empty = TrailFacts::default();
         fit(&mut empty);
         assert_eq!(empty, TrailFacts::default());

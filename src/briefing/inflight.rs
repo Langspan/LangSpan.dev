@@ -59,7 +59,6 @@ pub(crate) fn inflight_line(
         .map(|path| quoted(path))
         .collect::<Vec<_>>()
         .join(", ");
-    // The label always ends the line: only the values before it are cut.
     let line = truncate(
         &format!(
             "In flight in worktree {} ({by}, not committed): {body}. Your files that mention it: {mentioned}",

@@ -35,8 +35,6 @@ impl Store {
             });
         }
         let mut statement = self.connection.prepare_cached(TROUBLE_NEWEST)?;
-        // The markers come with the trouble, so a few more rows than the
-        // trouble events it counts.
         let mut rows = statement.query([i64::try_from(GIT_TROUBLE_EVENTS.saturating_mul(2))?])?;
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {

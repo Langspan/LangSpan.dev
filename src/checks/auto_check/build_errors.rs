@@ -23,7 +23,6 @@ pub(super) fn read(root: &Path, output: &[u8], cut: bool) -> Vec<BuildError> {
         lines.next();
     }
     let mut errors: Vec<BuildError> = Vec::new();
-    // rustc's error line, waiting for the location on a later line.
     let mut header: Option<&str> = None;
     for line in lines {
         if errors.len() >= MAX_BUILD_ERRORS {
@@ -83,7 +82,6 @@ fn error_at(root: &Path, location: &str, message: &str) -> Option<BuildError> {
             let last = parts.next()?;
             let before = parts.next()?;
             match parts.next() {
-                // `path:line:col`, unless `before` is part of the path.
                 Some(path) if before.parse::<u32>().is_ok() => (path, before),
                 _ => (location.rsplit_once(':')?.0, last),
             }
@@ -121,7 +119,6 @@ fn workspace_path(root: &Path, raw: &str) -> Option<String> {
     if path.is_empty() || path.len() > 512 || path.contains(['\\', '\0']) {
         return None;
     }
-    // A link in any component, a parent directory too, resolves elsewhere.
     let canonical = root.canonicalize().ok()?.join(&path);
     let file =
         canonical.canonicalize().ok()? == canonical && canonical.symlink_metadata().ok()?.is_file();
@@ -243,7 +240,7 @@ error: could not compile `langspan` (bin) due to 1 previous error
         );
     }
 
-    #[cfg(unix)] // Unix only: Windows needs a privilege to make a symbolic link.
+    #[cfg(unix)]
     #[test]
     fn only_regular_files_inside_the_root_are_kept() {
         let root = workspace(&["in.rs"]);
@@ -303,7 +300,6 @@ error: could not compile `langspan` (bin) due to 1 previous error
             false,
         );
         assert!(!secret[0].message.contains("ghp_abcdef"), "{secret:?}");
-        // A cut output's first line can be the end of a longer one.
         assert!(read(root.path(), b"s.rs:1:1: error: partial\n", true).is_empty());
     }
 }

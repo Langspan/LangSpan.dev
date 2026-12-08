@@ -322,7 +322,6 @@ pub(super) fn step(
                 *before,
             )?;
             let found = rows.iter().find_map(|(s, d)| Some((*s, d.clone()?)));
-            // A short batch reached the first row.
             let more = i64::try_from(rows.len())? == BATCH;
             match (found, rows.last()) {
                 (Some((seq, head)), _) => {
@@ -351,7 +350,6 @@ pub(super) fn step(
             )?;
             for (seq, json) in &rows {
                 let seq_u = u64::try_from(*seq)?;
-                // A gap that does not follow `head` stays a break, for `verify`.
                 let from = gap(&gaps, *after, seq_u).map_or(head.as_str(), |(_, gap)| &gap.digest);
                 let digest = link(from, json);
                 transaction.execute(
@@ -362,7 +360,6 @@ pub(super) fn step(
             }
             transaction.commit()?;
             backfill.chained += u64::try_from(rows.len())?;
-            // Only this connection writes, so a short batch is the last.
             (i64::try_from(rows.len())? < BATCH).then(|| tail(&gaps, *after, head.clone()))
         }
     };
@@ -412,13 +409,10 @@ pub(super) fn record_gaps(
         "SELECT seq, digest, ({removed}) FROM events WHERE seq <= ?1 ORDER BY seq"
     ))?;
     let mut rows = statement.query(arguments)?;
-    // The digest of the last kept row, and the last deleted row of the run
-    // that follows it, if any.
     let mut kept: Option<String> = Some(GENESIS.to_string());
     let mut run: Option<(i64, Option<String>)> = None;
     let end_run = |kept: &Option<String>, run: &mut Option<(i64, Option<String>)>, next: u64| {
         if let (Some(from), Some((seq, Some(digest)))) = (kept, run.take()) {
-            // A later gap that did not follow the run stays a break.
             let (seq, digest) = match gap(&existing, u64::try_from(seq)?, next) {
                 Some((later, old)) if old.from == digest => {
                     (i64::try_from(later)?, old.digest.clone())
@@ -444,7 +438,6 @@ pub(super) fn record_gaps(
             kept = digest;
         }
     }
-    // Rows after the snapshot's sequence are kept.
     let next: Option<i64> = transaction.query_row(
         "SELECT MIN(seq) FROM events WHERE seq > ?1",
         [last],
@@ -502,8 +495,6 @@ fn check(connection: &Connection) -> StoreResult<Verdict> {
                 (after, head, events) = (seq, expected, events + 1);
             }
             _ if stored.is_none() => {
-                // Waiting for the coordinator only if no row from here on
-                // has a digest; otherwise this row is a break.
                 let (rows, chained): (i64, i64) = read.query_row(
                     "SELECT count(*), count(digest) FROM events WHERE seq >= ?1",
                     [i64::try_from(seq)?],
@@ -518,7 +509,6 @@ fn check(connection: &Connection) -> StoreResult<Verdict> {
             _ => return Ok(verdict(events, None, Some(seq), 0)),
         }
     }
-    // A gap after the last row must follow it too.
     let Some(head) = previous(&gaps, after, u64::MAX, &head) else {
         let seq = gap(&gaps, after, u64::MAX).map_or(after, |(seq, _)| seq);
         return Ok(verdict(events, None, Some(seq), 0));
@@ -597,7 +587,6 @@ mod tests {
         assert_eq!((verdict.ok, verdict.events), (true, 2), "{verdict:?}");
         compact(&mut connection, "seq >= 4 AND ?1 > 0");
         assert_eq!(check(&connection).unwrap().head, head);
-        // Then a new row chains from that head.
         connection
             .execute("INSERT INTO events(event_json) VALUES ('{\"n\":6}')", [])
             .unwrap();

@@ -372,10 +372,6 @@ impl Store {
             today_events: TODAY_EVENTS,
             report_history_events: langspan_core::REPORT_HISTORY_EVENTS,
         };
-        // The generation's clock against the wall clock, so times can be
-        // placed on a day (the status line and `today`). The same wall clock
-        // stamps records' ages, so a retention cutoff and a placed time are
-        // on one clock.
         let anchor = ClockAnchor {
             generation,
             clock_ms: crate::time::clock::now_ms(),
@@ -474,7 +470,6 @@ impl Store {
         prepared: &Command,
         now_ms: u64,
     ) -> StoreResult<Execution> {
-        // Refused before a receipt or an event could hold it.
         if let Some(refused) = crate::text::redact::refuse_secret(original) {
             return Ok(self.execution(refused, false, now_ms));
         }
@@ -482,10 +477,8 @@ impl Store {
             return Ok(replayed);
         }
         let outcome = match original.route() {
-            // A read: decided by the core, never recorded.
             Route::Read => {
                 match decide(&self.state, prepared, request_id, now_ms).outcome {
-                    // What matters now, in one frame however long the history.
                     Outcome::Status {
                         mut state,
                         summary: Some(mut summary),
@@ -505,8 +498,6 @@ impl Store {
                         Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
-                    // Oldest trails first out of an answer past one frame,
-                    // counted in `omitted`.
                     Outcome::Trails {
                         workspace_id,
                         mut trails,
@@ -524,8 +515,6 @@ impl Store {
                             omitted,
                         }
                     }
-                    // A recap or a recall must fit one frame with room for
-                    // the envelope.
                     Outcome::Recap { mut recap } => {
                         recap.since = self.since(prepared)?;
                         recap.collisions = self
@@ -552,12 +541,6 @@ impl Store {
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
                 let decision = decide(&self.state, prepared, request_id, now_ms);
-                // A hook run inside the interval writes nothing, not even a
-                // receipt, so a burst of them costs no storage (roadmap J12).
-                // Nor does a between-step watcher's ask with nothing to tell,
-                // made about once a second while a turn runs (issue #214), or
-                // the indexer's anchor recheck after a pass that changed no
-                // note's state (roadmap E1).
                 let quiet = matches!(
                     original,
                     Command::SessionSeen { .. }
@@ -667,7 +650,6 @@ impl Store {
                 after,
                 limit,
             } => self.changes(workspace_id, *after, *limit)?,
-            // Nothing else routes here; the core refuses it.
             _ => decide(&self.state, prepared, request_id, now_ms).outcome,
         })
     }
@@ -704,7 +686,6 @@ impl Store {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // While older rows wait to be chained, new rows wait after them.
         let mut head = self.head.chained().map(str::to_owned);
         for (event, json) in events.iter().zip(&encoded) {
             head = head.map(|head| chain::link(&head, json));
@@ -712,9 +693,6 @@ impl Store {
                 "INSERT INTO events(event_json, recorded_at_ms, digest) VALUES (?1, ?2, ?3)",
                 params![json, recorded_at, head],
             )?;
-            // The last scan was of the old checkout: the next scan of the
-            // new root starts a fresh baseline, so files that differ between
-            // the two checkouts are not reported as changes.
             if let Event::WorkspaceMoved {
                 workspace: langspan_core::Workspace { workspace_id, .. },
                 ..
@@ -789,7 +767,6 @@ impl Store {
             }
             _ => error,
         })?;
-        // `None` orders first: a build of no release version never records.
         if this > newest {
             connection.execute(
                 "INSERT INTO newest_writer (id, version) VALUES (1, ?1)
@@ -865,7 +842,6 @@ mod tests {
         let mut store = Store::open(&path).unwrap();
         assert_eq!(store.maintenance_wait(idle), Duration::ZERO);
         assert!(!store.compaction_due(Instant::now()));
-        // One step looks back for the newest chained row, one chains.
         store.maintain(1).unwrap();
         assert_eq!(store.maintenance_wait(idle), Duration::ZERO);
         store.maintain(1).unwrap();
@@ -888,7 +864,6 @@ mod tests {
         ));
         std::fs::create_dir(&directory).unwrap();
         let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
-        // Thirty workspaces with 2 KB roots: 60 KB, past one page's bytes.
         let mut commands: Vec<Command> = (0..30)
             .map(|n| Command::WorkspaceRegister {
                 workspace_id: format!("w{n}"),
@@ -924,8 +899,6 @@ mod tests {
             "the page reached a session: {first:?}"
         );
         assert!(first.len() > 30, "the workspaces were held for the reply");
-        // The second session ends the page: the workspace after it is the
-        // next page's, with nothing the client reads.
         let second = page(last.seq, 1);
         assert!(sessions(&second.last().unwrap().event));
         let rest = page(second.last().unwrap().seq, 1);
@@ -1015,7 +988,6 @@ mod tests {
         ));
         std::fs::create_dir(&directory).unwrap();
         let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
-        // The report reads the newest 8 events, so a short log crosses it.
         store.today_events = 8;
         let run = |store: &mut Store, id: &str, command: Command| {
             let now = crate::time::clock::now_ms();
@@ -1046,8 +1018,6 @@ mod tests {
             register("claude-code.filler", "elsewhere"),
         );
         let from_ms = wall_now_ms();
-        // Enough events after the registration that it is not among the
-        // newest `today_events` read.
         let generation = store.state.generation();
         let filler: Vec<Event> = (0..store.today_events)
             .map(|_| Event::SessionSeen {
@@ -1057,7 +1027,6 @@ mod tests {
             })
             .collect();
         store.commit(&filler, None).unwrap();
-        // A prompt carries a time of its own, which places the read after it.
         run(
             &mut store,
             "p",
@@ -1088,7 +1057,6 @@ mod tests {
             },
         );
         run(&mut store, "s-again", register(alice, "elsewhere"));
-        // Registered again, so its report can be asked for.
         run(
             &mut store,
             "w-work-again",
@@ -1209,7 +1177,6 @@ mod tests {
             }
         }
         let from_ms = wall_now_ms();
-        // Enough events after the intent that it is not among those read.
         let generation = store.state.generation();
         let filler: Vec<Event> = (0..TODAY_EVENTS)
             .map(|_| Event::SessionSeen {
@@ -1219,7 +1186,6 @@ mod tests {
             })
             .collect();
         store.commit(&filler, None).unwrap();
-        // A prompt carries a time of its own, which places the end after it.
         run(
             &mut store,
             "p",
@@ -1269,7 +1235,6 @@ mod tests {
         ));
         std::fs::create_dir(&directory).unwrap();
         let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
-        // The product's bounds, lowered below so a short log crosses both.
         assert_eq!(
             (store.today_events, store.report_history_events),
             (TODAY_EVENTS, langspan_core::REPORT_HISTORY_EVENTS)
@@ -1301,9 +1266,6 @@ mod tests {
             );
         }
         let generation = store.state.generation();
-        // The window holds the prompt and at most the newest 3 of these;
-        // the 5 or more older are past the budget of 4, so the fold stops
-        // short of Alice's registration.
         let history: Vec<Event> = (0..8)
             .map(|index| {
                 if index % 2 == 0 {
@@ -1327,9 +1289,6 @@ mod tests {
             })
             .collect();
         store.commit(&history, None).unwrap();
-        // The window starts now as the report places events: on the
-        // daemon's clock through this generation's anchor, which a long test
-        // may see drift from the wall clock.
         let anchor = store.state.clock_anchor().unwrap();
         let from_ms = anchor.wall_ms + (crate::time::clock::now_ms() - anchor.clock_ms);
         run(
@@ -1347,7 +1306,6 @@ mod tests {
         let Outcome::Report { report } = outcome else {
             panic!("{outcome:?}");
         };
-        // Through JSON, so the check reads what a client is sent.
         let report = serde_json::to_value(&report).unwrap();
         assert_eq!(report["partial"], serde_json::json!(true), "{report:#}");
         let rows = report["sessions"].as_array().unwrap();
@@ -1522,7 +1480,6 @@ mod tests {
             .connection
             .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))
             .unwrap();
-        // More following messages than one answer reads, then the forget.
         let messages: Vec<Event> = (0..HISTORY_EVENTS)
             .map(|index| Event::MessageSent {
                 message: Message {
@@ -1562,7 +1519,6 @@ mod tests {
             panic!("{outcome:?}");
         };
         assert_eq!(history.entries.len(), 1, "{history:?}");
-        // The note never forgotten still shows; the forgotten one does not.
         let notes: Vec<&str> = history.entries[0]
             .notes
             .iter()
@@ -1767,8 +1723,6 @@ mod tests {
             let paged = store
                 .history(("work", "save", None), 10, Some(before), at.at_ms)
                 .unwrap();
-            // Unpaged, the change is within the events read only without
-            // the filler.
             let newest = (filler == 0).then(|| {
                 store
                     .history(("work", "save", None), 10, None, at.at_ms)

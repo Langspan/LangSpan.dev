@@ -34,7 +34,6 @@ impl Index {
             |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))),
         )?;
         let retries = Retries::load(&self.connection, workspace_id, Retries::COMPARE, pass)?;
-        // Not read by this scan: what was said of it still holds.
         let kept = |p: &String| scan.dirty.contains_key(p) || scan.unobserved.contains(p);
         let tx = self.connection.transaction()?;
         for path in compared.keys().filter(|p| !kept(p)) {
@@ -266,7 +265,6 @@ fn head_graph(
     let bytes = match cat_file(&["blob", object], MAX_SOURCE_BYTES) {
         Ok(bytes) => bytes,
         Err(_) => {
-            // Only Git's own word on the blob's size makes an unread blob terminal.
             let size = cat_file(&["-s", object], 64).map_err(|_| HeadUnread)?;
             return match String::from_utf8_lossy(&size).trim().parse::<u64>() {
                 Ok(n) if n > MAX_SOURCE_BYTES as u64 => Ok(None),

@@ -84,10 +84,6 @@ impl Store {
         if let Outcome::CheckRecorded { check } = &mut outcome {
             crate::text::redact::redact_check(check);
         }
-        // A retried adoption rewrites the line journal from its answer, so it
-        // is decided again: the ended session may have resumed since, or a
-        // subagent may have started, and the cached answer would hand their
-        // new lines over. Only an answer that records nothing new is used.
         if let Outcome::Adopted { recorded, .. } = outcome {
             let decision = decide(&self.state, original, request_id, now_ms);
             outcome = match decision.outcome {
