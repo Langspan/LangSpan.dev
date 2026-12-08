@@ -72,7 +72,6 @@ fn an_added_or_removed_same_named_definition_is_recorded_with_both_counts() {
         MAX_DEFINITION_COUNT,
     );
     assert_eq!(refused(many), None);
-    // The kinds recorded before counts existed are still accepted as they were.
     assert_eq!(refused(change("removed", None, None)), None);
     assert_eq!(
         refused(change(
@@ -99,10 +98,8 @@ fn a_count_change_without_its_counts_or_in_the_wrong_direction_is_refused() {
         counted(removed(), 1, 2),
         counted(removed(), 1, 0),
         counted(removed(), MAX_DEFINITION_COUNT + 1, 1),
-        // The signatures that came go in `after`, those that went in `before`.
         counted(change("definition_added", Some(SIGNATURE), None), 1, 2),
         counted(change("definition_removed", None, Some(SIGNATURE)), 2, 1),
-        // Only a count change has counts, and it has both.
         counted(
             change("signature_changed", Some(SIGNATURE), Some(SIGNATURE)),
             1,

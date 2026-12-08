@@ -180,9 +180,7 @@ fn a_failure_then_a_pass_on_a_rerun_of_the_identical_tree_is_one_flip() {
         100,
     );
     assert_eq!(history(&state, "net::times_out"), Some((1, 1)));
-    // A test that passed both times flipped nowhere and is not tracked.
     assert_eq!(history(&state, "parser::keeps_order"), None);
-    // One flip is not yet "known to flip".
     assert_eq!(
         notice_failures(&state),
         [TestFailure {
@@ -192,7 +190,6 @@ fn a_failure_then_a_pass_on_a_rerun_of_the_identical_tree_is_one_flip() {
         }]
     );
     assert!(flaky(&mut state, None).is_empty());
-    // The record is the failure; the rerun's pass is no record.
     let checks = &state.checks()["work"];
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].result, CheckResult::Failed { exit_code: 101 });
@@ -210,11 +207,8 @@ fn a_failure_then_a_pass_after_a_write_is_no_flip() {
         100,
     );
     write(&mut state, "w1");
-    // Even on the same tree (the write was undone), a write between is a
-    // change: nothing is compared.
     record(&mut state, "c2", &tree('a'), passing(), None, 200);
     assert_eq!(history(&state, "net::times_out"), None);
-    // A different tree without a write between is not compared either.
     record(
         &mut state,
         "c3",
@@ -230,8 +224,6 @@ fn a_failure_then_a_pass_after_a_write_is_no_flip() {
 fn a_rerun_after_a_write_recorded_since_its_first_run_is_not_compared() {
     let mut state = ready();
     let mark = state.writes().get("work").copied().unwrap_or(0);
-    // Written and put back while the rerun ran: the tree is the same, the
-    // writes were recorded, and both results arrive together afterwards.
     write(&mut state, "w1");
     write(&mut state, "w2");
     let outcome = record_marked(
@@ -248,13 +240,8 @@ fn a_rerun_after_a_write_recorded_since_its_first_run_is_not_compared() {
         "{outcome:?}"
     );
     assert_eq!(history(&state, "net::times_out"), None);
-    // Nor is the first run's result learned from: the writes may have been
-    // recorded while it ran, so the next run on this tree, with no write
-    // since, is not compared with it either.
     record(&mut state, "c2", &tree('a'), passing(), None, 200);
     assert_eq!(history(&state, "net::times_out"), None);
-    // That next run was of unchanged code, and the one after it is
-    // compared with it.
     record(
         &mut state,
         "c2b",
@@ -264,7 +251,6 @@ fn a_rerun_after_a_write_recorded_since_its_first_run_is_not_compared() {
         250,
     );
     assert_eq!(history(&state, "net::times_out"), Some((1, 1)));
-    // A rerun without its mark is refused.
     let outcome = record_marked(
         &mut state,
         "c3",
@@ -284,7 +270,6 @@ fn results_of_two_commands_that_share_a_summary_are_not_compared() {
     let second = || Some("2".repeat(64));
     let failed = || failing(&["net::times_out"], &[]);
     let writes = Some(0);
-    // Both are summarized `cargo test`: their identities differ.
     record_as(
         &mut state,
         "c1",
@@ -306,7 +291,6 @@ fn results_of_two_commands_that_share_a_summary_are_not_compared() {
         200,
     );
     assert_eq!(history(&state, "net::times_out"), None);
-    // A rerun counts as the same command as its own record.
     record_as(
         &mut state,
         "c3",
@@ -318,7 +302,6 @@ fn results_of_two_commands_that_share_a_summary_are_not_compared() {
         300,
     );
     assert_eq!(history(&state, "net::times_out"), Some((1, 1)));
-    // Compared with the last result of the same identity only.
     record_as(
         &mut state,
         "c4",
@@ -330,8 +313,6 @@ fn results_of_two_commands_that_share_a_summary_are_not_compared() {
         400,
     );
     assert_eq!(history(&state, "net::times_out"), Some((2, 2)));
-    // Test results without an identity, or with a malformed one, are
-    // refused; so is an identity without test results.
     for command_id in [None, Some("C".repeat(64)), Some("1".repeat(63))] {
         let outcome = record_as(
             &mut state,
@@ -374,7 +355,6 @@ fn a_test_skipped_by_a_passing_run_is_neither_a_pass_nor_a_flip() {
     let mut state = ready();
     let failed = || failing(&["net::times_out"], &["parser::keeps_order"]);
     record(&mut state, "c1", &tree('a'), failed(), None, 100);
-    // Fails, is skipped by a passing rerun, fails again: no flip.
     record(
         &mut state,
         "c2",
@@ -385,7 +365,6 @@ fn a_test_skipped_by_a_passing_run_is_neither_a_pass_nor_a_flip() {
     );
     record(&mut state, "c3", &tree('a'), failed(), None, 300);
     assert_eq!(history(&state, "net::times_out"), None);
-    // Skipped in a failing run, too.
     record(
         &mut state,
         "c4",
@@ -398,7 +377,6 @@ fn a_test_skipped_by_a_passing_run_is_neither_a_pass_nor_a_flip() {
         400,
     );
     assert_eq!(history(&state, "net::times_out"), None);
-    // A test the passing run did not name as skipped still passed in it.
     record(
         &mut state,
         "c5",
@@ -408,7 +386,6 @@ fn a_test_skipped_by_a_passing_run_is_neither_a_pass_nor_a_flip() {
         500,
     );
     assert_eq!(history(&state, "net::times_out"), Some((1, 1)));
-    // One name in two lists is refused.
     let outcome = record(
         &mut state,
         "c6",
@@ -434,8 +411,6 @@ fn two_records_on_one_tree_with_no_write_between_are_compared() {
         None,
         100,
     );
-    // A pass named in a failing run counts: the second run failed on
-    // another test, and named this one as passing.
     record(
         &mut state,
         "c2",
@@ -495,8 +470,6 @@ fn after_two_flips_a_failure_is_labelled_with_its_counts_and_is_still_a_failure(
         ("net::times_out", "tests", 2, 2, 1_000_000 - 2_000)
     );
     assert!(flaky(&mut state, Some("other")).is_empty());
-    // Every failure of a flaky test: the record is still failed, and a
-    // landing does not accept it.
     record(
         &mut state,
         "c3",
@@ -582,7 +555,6 @@ fn forgetting_a_test_drops_its_last_result_so_no_flip_is_counted_against_it() {
             100,
         );
     }
-    // The last result on tree b, before forgetting, is a failure.
     record(&mut state, "c2", &tree('b'), failed(), None, 200);
     assert!(notice_failures(&state)[0].flaky.is_some());
     let outcome = run(
@@ -605,14 +577,11 @@ fn forgetting_a_test_drops_its_last_result_so_no_flip_is_counted_against_it() {
         ),
         "{outcome:?}"
     );
-    // Fail, forget, pass, fail on one unchanged tree: only the pass and the
-    // failure after the forget are compared, one flip, so it is unlabeled.
     record(&mut state, "c3", &tree('b'), passing(), None, 400);
     assert_eq!(history(&state, "net::times_out"), None);
     record(&mut state, "c4", &tree('b'), failed(), None, 500);
     assert_eq!(history(&state, "net::times_out"), Some((1, 1)));
     assert!(notice_failures(&state)[0].flaky.is_none());
-    // The state after a forget is the one its events rebuild on a restart.
     assert_eq!(replayed(), state);
 }
 
@@ -631,7 +600,6 @@ fn a_test_with_no_flip_in_its_last_fifty_runs_is_no_longer_flaky() {
         );
     }
     assert_eq!(flaky(&mut state, None).len(), 1);
-    // Passing runs of the same tree: each one is a run without a flip.
     for n in 0..FLAKY_DECAY_RUNS - 1 {
         record(
             &mut state,
@@ -680,7 +648,6 @@ fn test_results_are_bounded_and_belong_to_a_conclusive_working_tree_check() {
         refused_marked(state, tests, result, Some(0))
     };
     let failed = CheckResult::Failed { exit_code: 1 };
-    // Test results without the write generation the run took are refused.
     assert!(refused_marked(
         &mut state,
         failing(&["a"], &["b"]),
@@ -705,7 +672,6 @@ fn test_results_are_bounded_and_belong_to_a_conclusive_working_tree_check() {
     ));
     assert!(refused(&mut state, failing(&["a\nb"], &[]), failed.clone()));
     assert!(refused(&mut state, failing(&["a"], &["a"]), failed.clone()));
-    // Passed as a whole with a failing test, or the reverse.
     assert!(refused(&mut state, passing(), failed.clone()));
     assert!(refused(
         &mut state,
@@ -749,12 +715,10 @@ fn the_wire_forms_of_flaky_test_commands_outcomes_and_events_are_fixed() {
         Some(&failing(&["net::times_out"], &["parser::keeps_order"]))
     );
     assert_eq!(rerun.as_ref(), Some(&passing()));
-    // Skipped tests have a list of their own.
     assert_eq!(
         serde_json::to_value(passing_skipping(&["net::times_out"])).unwrap(),
         json!({"skipped": ["net::times_out"], "all_passed": true})
     );
-    // The write generation check runs take is in the status reply.
     let mut state = ready();
     write(&mut state, "w1");
     let (view, _) = langspan_core::status_view(&state, 10);
@@ -804,7 +768,6 @@ fn the_wire_forms_of_flaky_test_commands_outcomes_and_events_are_fixed() {
     for event in &decision.events {
         apply(&mut state, event).unwrap();
     }
-    // Two flips, so it is listed.
     write(&mut state, "w1");
     record(
         &mut state,
@@ -833,7 +796,6 @@ fn the_wire_forms_of_flaky_test_commands_outcomes_and_events_are_fixed() {
         serde_json::to_value(&state.check_notices()["alice"][0].failures).unwrap(),
         json!([{"test": "net::times_out", "flaky": {"flips": 2, "runs": 2}, "class": "already_failing"}])
     );
-    // It failed in c1, from before alice's first write (issue #69).
     assert_eq!(
         state.check_notices()["alice"][0]
             .baseline_check_id

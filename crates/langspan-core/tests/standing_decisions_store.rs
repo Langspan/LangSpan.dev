@@ -62,7 +62,6 @@ fn a_decision_is_listed_with_its_author_and_time_and_forgotten_by_id() {
     assert_eq!(held[0].recorded_ms, 42);
     assert_eq!(held[0].decision.avoid, ["  uploadId: string,"]);
 
-    // A replay of the same request does not hold it twice.
     run(
         &mut state,
         "dec-1",

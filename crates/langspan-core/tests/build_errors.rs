@@ -91,7 +91,6 @@ fn told<'a>(state: &'a State, session: &str) -> &'a [ErrorBlame] {
 #[test]
 fn the_editor_of_the_broken_file_is_told_first_and_the_writer_that_it_is_not_theirs() {
     let mut state = ready();
-    // Bob's writes started the run; the error is in alice's file.
     let outcome = record(&mut state, &["bob"], failed(), vec![error_at("src/run.rs")]);
     assert!(
         matches!(outcome, Outcome::CheckRecorded { .. }),
@@ -105,7 +104,6 @@ fn the_editor_of_the_broken_file_is_told_first_and_the_writer_that_it_is_not_the
     let bob = told(&state, "bob");
     assert!(!bob[0].yours, "{bob:?}");
     assert_eq!(bob[0].by, ["alice"]);
-    // Carol neither wrote before the run nor edited an error's file.
     assert!(!state.check_notices().contains_key("carol"));
 }
 
@@ -195,7 +193,6 @@ fn build_errors_are_refused_unless_bounded_and_on_a_failure() {
             "{errors:?}"
         );
     }
-    // Refused as a path, before anything is recorded.
     for path in ["../outside.rs", "/etc/passwd", ""] {
         refused(failed(), vec![error_at(path)]);
     }

@@ -157,7 +157,6 @@ fn list_shows_each_workspace_with_what_it_holds() {
     assert_eq!(work.checks, 1);
     assert!(work.auto_check);
     assert!(!work.remote_sharing);
-    // Only the daemon can look at the filesystem.
     assert!(!work.root_exists);
     let other = &workspaces[0];
     assert_eq!((other.sessions_current, other.notes), (1, 0));
@@ -201,7 +200,6 @@ fn a_move_rebinds_the_root_and_keeps_notes_messages_checks_and_landings() {
     );
     assert_eq!(state.workspaces()["work"].root, "/work/app");
     assert!(state.auto_checks().contains_key("work"));
-    // Versions read under the old root say nothing about the new one.
     assert!(state.activity()["alice"].known.is_empty());
 
     let Outcome::Recap { recap } = run(
@@ -221,7 +219,6 @@ fn a_move_rebinds_the_root_and_keeps_notes_messages_checks_and_landings() {
     assert_eq!(recap.checks.len(), 1);
     assert_eq!(recap.landings.len(), 1);
 
-    // The ID now registers at the new root; the old root is someone else's.
     assert!(matches!(
         run(
             &mut state,
@@ -438,9 +435,6 @@ fn remote_sharing_refuses_removal_until_disabled_and_withdrawn() {
         },
         12,
     );
-    // The published ref is not yet gone: removing now would leave it there,
-    // and moving now would send the withdrawal to the new root's remote,
-    // which may not be the one the ref was published to.
     for (id, command) in [("r2", remove(true)), ("m2", move_to("/work/app", false))] {
         let outcome = run(&mut state, id, command, 13);
         let (code, message) = error_code(&outcome);
@@ -496,7 +490,6 @@ fn a_removed_workspace_forgets_what_its_tests_taught() {
     );
     assert!(state.test_learning().contains_key("work"));
     run(&mut state, "rm", remove(true), 10);
-    // An ID registered again is a new workspace: its tests start unlearned.
     assert!(!state.test_learning().contains_key("work"));
 }
 
@@ -553,12 +546,10 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
         panic!("carol is briefed")
     };
     assert!(briefing.peers.is_empty());
-    // A second removal has nothing to remove.
     assert_eq!(
         error_code(&run(&mut state, "rm-2", remove(true), 12)).0,
         "workspace_not_found"
     );
-    // Registered again, the ID starts with nothing.
     run(
         &mut state,
         "w-again",
@@ -612,7 +603,6 @@ fn a_removed_workspace_forgets_its_message_history_and_withdrawal_notices() {
         "{:?}",
         state.retracted_notices()
     );
-    // The same IDs registered again start with no withdrawal to deliver.
     run(
         &mut state,
         "w-again",
@@ -803,7 +793,6 @@ fn the_list_pages_in_id_order_from_a_cursor() {
     assert_eq!(pages, 3);
     assert_eq!(seen, ids);
 
-    // The cursor's own workspace is removed: the next page is unchanged.
     let (first, cursor) = page(&mut state, None);
     let cursor = cursor.unwrap();
     assert_eq!(first.last(), Some(&cursor));
@@ -818,9 +807,7 @@ fn the_list_pages_in_id_order_from_a_cursor() {
         20,
     );
     assert_eq!(page(&mut state, Some(&cursor)).0, expected);
-    // Past the last: an empty page, no cursor.
     assert_eq!(page(&mut state, Some("z")), (Vec::new(), None));
-    // Not a workspace ID: refused.
     let refused = run(
         &mut state,
         "read",

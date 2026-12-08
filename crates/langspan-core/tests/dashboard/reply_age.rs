@@ -62,8 +62,6 @@ proptest! {
             }
             replying[actor] = starts_reply;
         }
-        // A final observed tool step makes both last-activity times known.
-        // An observation itself neither starts nor stops a reply.
         let last_step = 2_000;
         for (actor, session) in SESSIONS.iter().enumerate() {
             edited(&mut state, session, &format!("src/{actor}.rs"), last_step);

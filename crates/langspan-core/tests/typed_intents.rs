@@ -170,7 +170,6 @@ fn unrelated_symbols_in_one_file_predict_nothing() {
     );
     edited(&mut state, "bob", "src/net.rs");
     edited(&mut state, "alice", "src/net.rs");
-    // The index finds each name only in a file neither session works on.
     let mentions: &[(&str, &[&str])] = &[("upload", &["src/other.rs"]), ("download", &[])];
     for session in ["alice", "bob"] {
         let briefing = briefed(&mut state, session, mentions, true);
@@ -213,7 +212,6 @@ fn without_a_complete_scan_prediction_says_it_is_unavailable() {
     let alice = &briefing.peers[0];
     assert!(alice.prediction_unavailable);
     assert!(alice.predicted.is_empty());
-    // Nobody has a typed part: nothing to be unavailable.
     let mut plain = two_sessions();
     edited(&mut plain, "bob", "src/cli.rs");
     edited(&mut plain, "alice", "src/net.rs");

@@ -19,9 +19,6 @@ const SHOWN: usize = 40;
 
 /// `state` as pretty JSON with its derived fields, ending in a newline.
 pub fn state_json(state: &State) -> String {
-    // As the store writes it: a derived field left empty is left out, as the
-    // state's own empty fields are, so a snapshot lists only what the
-    // replay holds.
     let value = serde_json::to_value(SnapshotRecord::of(state)).expect("a state serializes");
     serde_json::to_string_pretty(&sorted(value)).expect("a state serializes") + "\n"
 }
@@ -53,7 +50,6 @@ pub fn check(path: &Path, actual: &str) {
 
 /// As `check`, returning the mismatch instead of panicking.
 pub fn differs(path: &Path, actual: &str) -> Option<String> {
-    // Named from the crate root, so no local path reaches the output.
     let relative = path
         .strip_prefix(env!("CARGO_MANIFEST_DIR"))
         .expect("a snapshot is in its crate");
@@ -62,13 +58,10 @@ pub fn differs(path: &Path, actual: &str) -> Option<String> {
         std::fs::write(path, actual).unwrap_or_else(|e| panic!("cannot write {name}: {e}"));
         return None;
     }
-    // A missing file compares as empty, so a new snapshot fails until it is
-    // written on purpose.
     let expected = std::fs::read_to_string(path).unwrap_or_default();
     if expected == actual {
         return None;
     }
-    // The whole replay, to diff with the committed file or copy over it.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .find(|dir| dir.join("Cargo.lock").is_file())
@@ -110,7 +103,6 @@ fn difference(expected: &str, actual: &str) -> String {
 
 #[test]
 fn a_snapshot_sorts_keys_whatever_the_serde_json_features() {
-    // `preserve_order` keeps this insertion order; `sorted` must not.
     let mut inner = serde_json::Map::new();
     inner.insert("b".into(), json!(1));
     inner.insert("a".into(), json!([{"d": 1, "c": 2}]));

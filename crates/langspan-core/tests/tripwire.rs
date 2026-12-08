@@ -88,20 +88,16 @@ fn mid_turn(state: &mut State, session: &str, now: u64) -> Briefing {
 fn a_tripwire_fires_on_the_first_write_of_each_other_session_only() {
     let mut state = ready();
     remember(&mut state, &["tripwire"]);
-    // Not told before a write, not even to a session that reads the file.
     read(&mut state, "bob", "src/auth.rs", 20);
     assert!(mid_turn(&mut state, "bob", 21).notes.is_empty());
     edit(&mut state, "bob", "src/auth.rs", 30);
     let fired = mid_turn(&mut state, "bob", 31);
     assert_eq!(fired.notes.len(), 1, "{fired:?}");
     assert_eq!(fired.notes[0].note_id, "note-7");
-    // Once per session per note.
     edit(&mut state, "bob", "src/auth.rs", 40);
     assert!(mid_turn(&mut state, "bob", 41).notes.is_empty());
-    // Every other session gets its own first time.
     edit(&mut state, "carol", "src/auth.rs", 50);
     assert_eq!(mid_turn(&mut state, "carol", 51).notes.len(), 1);
-    // The session that recorded it is never told, even on its own write.
     edit(&mut state, "alice", "src/auth.rs", 60);
     assert!(mid_turn(&mut state, "alice", 61).notes.is_empty());
 }
@@ -112,7 +108,6 @@ fn a_tripwire_for_another_file_does_not_fire_and_a_plain_note_is_unchanged() {
     remember(&mut state, &["tripwire"]);
     edit(&mut state, "bob", "src/other.rs", 30);
     assert!(mid_turn(&mut state, "bob", 31).notes.is_empty());
-    // A note without the tag is told to a session that only read the file.
     let mut plain = ready();
     remember(&mut plain, &[]);
     read(&mut plain, "bob", "src/auth.rs", 20);
@@ -207,7 +202,6 @@ fn a_symbol_tripwire_fires_only_on_an_edit_inside_that_definition() {
     );
     edit_in(&mut state, "bob", "l2", 40);
     assert_eq!(mid_turn(&mut state, "bob", 41).notes.len(), 1);
-    // An edit that was not placed in a definition may have changed it.
     lease(
         &mut state,
         "l3",

@@ -219,7 +219,6 @@ fn expiration_is_explicit_and_deadline_is_exclusive() {
         )),
         "lease_expired"
     );
-    // Defensive time check permits the new grant even before the expiry event is applied.
     assert!(matches!(
         decide(&state, &admit("bob", &["a.rs"], 10), "lease-b", 110).outcome,
         Outcome::Admitted { .. }

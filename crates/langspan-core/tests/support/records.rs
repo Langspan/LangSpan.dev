@@ -12,10 +12,6 @@ use langspan_core::{
     ToolIdentity, TrailFacts, TurnQueueing, TypedMentions, UnitKey, WrittenLines, apply, decide,
 };
 
-// ---------------------------------------------------------------------------
-// Pure-core state runners
-// ---------------------------------------------------------------------------
-
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
 /// events, and returns the outcome and emitted events.
 #[allow(dead_code)]
@@ -135,10 +131,6 @@ pub fn tool(
         input_digest: input_digest.into(),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Core record builders
-// ---------------------------------------------------------------------------
 
 /// Optional fields of `langspan_core::Workspace`.
 #[derive(Default)]
@@ -550,10 +542,6 @@ impl RemoteMessage {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Command builders
-// ---------------------------------------------------------------------------
 
 /// The settings of a `Command::Brief` other than the session. The default is
 /// the quiet, undelivered look: no peers, nothing remembered as told.

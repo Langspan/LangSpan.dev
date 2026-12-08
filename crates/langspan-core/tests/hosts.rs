@@ -28,19 +28,16 @@ fn a_host_is_recorded_once_and_cleared_when_covered() {
         matches!(&events[..], [Event::HostNotInstalled { host }] if host.host == "cursor" && host.at_ms == 10),
         "{events:?}"
     );
-    // The same answer again is not a new fact.
     for now in [20, 30] {
         let (_, events) = run(&mut state, &format!("h{now}"), observe(&["cursor"]), now);
         assert!(events.is_empty(), "{events:?}");
     }
     assert_eq!(state.uninstalled_hosts()["cursor"].at_ms, 10);
 
-    // A daemon restart replays the record: still once.
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     let (_, events) = run(&mut state, "h40", observe(&["cursor"]), 40);
     assert!(events.is_empty(), "{events:?}");
 
-    // Covered now: cleared, and a later loss of coverage is recorded anew.
     let (_, events) = run(&mut state, "h50", observe(&[]), 50);
     assert_eq!(
         events,
@@ -54,7 +51,6 @@ fn a_host_is_recorded_once_and_cleared_when_covered() {
     let (_, events) = run(&mut state, "h70", observe(&["codex", "cursor"]), 70);
     assert_eq!(events.len(), 2, "{events:?}");
 
-    // The bounded status view and the dashboard both carry them.
     let (Outcome::Status { state: view, .. }, _) = run(&mut state, "read", Command::Status, 71)
     else {
         panic!("status expected");
@@ -66,7 +62,6 @@ fn a_host_is_recorded_once_and_cleared_when_covered() {
     };
     assert_eq!(dashboard.uninstalled_hosts, ["codex", "cursor"]);
 
-    // `status --all` carries the record and rebuilds it.
     let (_, records) = status_records(&state, None).unwrap();
     let mut rebuilt = State::default();
     for (_, record) in records {

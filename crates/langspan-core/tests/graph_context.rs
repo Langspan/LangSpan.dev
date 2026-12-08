@@ -84,8 +84,6 @@ fn the_wire_form_is_strict() {
     assert!(serde_json::from_str::<Command>(&extra).is_err());
 }
 
-// Roadmap C2: the fixed ranking rules.
-
 use langspan_core::{
     BRIEF_HORIZON_MS, Dependent, FileState, KnownVersion, LivenessStatus, ProcessIdentity,
     RankReason, SessionActivity, SessionLiveness, StatusRecord, SymbolRef, TouchedPath,
@@ -193,7 +191,6 @@ fn a_definition_in_a_file_this_session_edited_ranks_first() {
     assert_eq!(reasons(&found[0]), [RankReason::OwnFile { edited: true }]);
     assert!(reasons(&found[1]).is_empty(), "an unranked one says so");
 
-    // A file the session only read ranks the same way, and says it was read.
     let mut state = world();
     read(&mut state, "claude-code.alice", "b/upload.rs");
     let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &[], NOW);
@@ -221,7 +218,6 @@ fn a_live_peers_file_ranks_above_an_unrelated_exported_one_and_names_the_peer() 
     );
     assert_eq!(reasons(&found[1]), [RankReason::Exported]);
 
-    // A file the peer holds under a live lease counts too.
     let mut held = world();
     StatusRecord::Lease {
         key: "lease-1".into(),
@@ -287,16 +283,13 @@ fn an_ended_exited_stale_or_unrelated_peer_does_not_rank_a_file() {
         let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &[], NOW);
         assert!(inputs.peers.is_empty(), "case {case}: {inputs:?}");
     }
-    // The asking session is never its own peer.
     let mut state = world();
     touched(&mut state, "claude-code.alice", "b/upload.rs", NOW - 1000);
     let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &[], NOW);
     assert!(inputs.peers.is_empty(), "{inputs:?}");
-    // Without a session, every live session's work is a peer's.
     let inputs = rank_inputs(&state, "work", None, &[], NOW);
     assert!(inputs.own.is_empty());
     assert_eq!(inputs.peers["b/upload.rs"], "claude-code.alice");
-    // The session's own files count only in its own workspace.
     let inputs = rank_inputs(&state, "elsewhere", Some("claude-code.alice"), &[], NOW);
     assert!(inputs.own.is_empty(), "{inputs:?}");
 }
@@ -324,7 +317,6 @@ fn exported_ranks_above_qualified_which_ranks_above_path_order() {
     );
     assert_eq!(reasons(&found[1]), [RankReason::QualifiedInPrompt]);
 
-    // A qualifier names a directory, a file stem or name, or a path suffix.
     for (qualifier, path) in [
         ("store", "src/store/upload.rs"),
         ("store", "src/store.rs"),

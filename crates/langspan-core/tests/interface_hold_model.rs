@@ -213,8 +213,6 @@ impl Node {
                     notice_ids,
                 } => {
                     for id in notice_ids {
-                        // What the session was told: the notice as held, or
-                        // as made if it is no longer held.
                         let mut held = self.state.interface_notices().values().flatten();
                         let told = match held.find(|n| n.notice_id == *id) {
                             Some(notice) => Change::of(notice),
@@ -363,7 +361,6 @@ impl Node {
         let at = (WORKSPACES[HOME[by]].to_owned(), FILES[path].to_owned());
         let mut outcome = self.admit(by, path);
         if matches!(outcome, Outcome::InterfaceHeld { .. }) {
-            // The hold told the session, so its retry goes through.
             outcome = self.admit(by, path);
         }
         let Outcome::Admitted { lease } = outcome else {
@@ -444,7 +441,6 @@ fn no_write_to_a_dependent_is_admitted_before_its_session_is_told_in_any_reachab
                     panic!("{violation}, after {:?}", child.trace);
                 }
                 checked += 1;
-                // Nothing is taken after the last level, so it needs no key.
                 if depth < DEPTH && seen.insert(child.key()) {
                     next.push(child);
                 }

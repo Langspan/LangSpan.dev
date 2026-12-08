@@ -199,9 +199,6 @@ fn member_briefings_carry_owned_tasks_and_rejoins_add_open_tasks_under_the_cap()
         .1,
         1
     );
-    // t1: claimed by LEAD; t2: blocked by LEAD; t3: verified by LEAD;
-    // t4: done by LEAD (excluded); t5: claimed by WORKER (excluded for LEAD);
-    // t6..=t13: 8 open tasks (shown only on start/rejoin, capped at 8 total).
     for n in 1..=13 {
         assert_eq!(send(&mut state, add(LEAD, &format!("task {n}"))).1, 1);
     }
@@ -235,7 +232,6 @@ fn member_briefings_carry_owned_tasks_and_rejoins_add_open_tasks_under_the_cap()
             .unwrap_or_default()
     };
 
-    // A session outside the swarm sees no ledger tasks at all.
     let (out, _) = send(
         &mut state,
         json!({"op":"brief","session_id":outside,"max_peers":4,"deliver":false,"recent":true}),
@@ -243,8 +239,6 @@ fn member_briefings_carry_owned_tasks_and_rejoins_add_open_tasks_under_the_cap()
     assert!(out["briefing"].get("tasks").is_none());
     assert!(out["briefing"].get("omitted_tasks").is_none());
 
-    // Continuing turn (`recent: false, changes_only: true`): LEAD sees only its
-    // own unfinished tasks (t1, t2, t3), never done, worker-owned or open ones.
     let prompt_brief = json!({
         "op": "brief",
         "session_id": LEAD,
@@ -257,20 +251,15 @@ fn member_briefings_carry_owned_tasks_and_rejoins_add_open_tasks_under_the_cap()
     assert_eq!(task_ids(&first), ["t1", "t2", "t3"]);
     assert!(first["briefing"].get("omitted_tasks").is_none());
 
-    // An unchanged continuing turn does not repeat those tasks.
     let (repeat, _) = send(&mut state, prompt_brief.clone());
     assert_eq!(repeat["briefing"]["changed"], false);
     assert!(repeat["briefing"].get("tasks").is_none());
 
-    // Changing one owned task makes it news again.
     act(&mut state, LEAD, "t2", "claim", json!({}));
     let (changed, _) = send(&mut state, prompt_brief.clone());
     assert_eq!(changed["briefing"]["changed"], true);
     assert_eq!(task_ids(&changed), ["t2"]);
 
-    // Rejoining after a restart (`recent: true, changes_only: false`, across a
-    // daemon boot generation) returns owned unfinished tasks first, then open
-    // tasks, capped at 8 with the rest counted in `omitted_tasks`.
     apply(&mut state, &langspan_core::Event::Booted { generation: 2 }).unwrap();
     assert_eq!(
         send(
@@ -299,7 +288,6 @@ fn member_briefings_carry_owned_tasks_and_rejoins_add_open_tasks_under_the_cap()
     );
     assert_eq!(rejoin["briefing"]["omitted_tasks"], 3);
 
-    // Stopping the swarm removes ledger tasks from briefings.
     assert_eq!(
         send(&mut state, json!({"op":"swarm_stop","swarm_id":"s"})).1,
         1
@@ -318,7 +306,6 @@ proptest! {
         assert_eq!(send(&mut state, add(LEAD, "work")).1, 1);
         let mut status = "open";
         let mut owner = None;
-        // Exercise completion by both roles on every run, then explore arbitrary interleavings.
         let prefix = [(1,0),(1,2),(1,3),(0,3),(0,5)];
         for (actor, op) in prefix.into_iter().chain(steps) {
             let id = [LEAD,WORKER,PEER][actor];

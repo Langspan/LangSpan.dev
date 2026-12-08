@@ -89,8 +89,6 @@ fn a_file_a_session_reported_after_the_scan_read_it_is_not_recorded() {
         ));
     };
     write(&mut state, "w1", "1", 100);
-    // The scan starts at 500 and reads version 1; Claude writes version 2 at
-    // 600; the scan's result reaches the core at 1_000.
     write(&mut state, "w2", "2", 600);
     let stale = |from: Option<u64>| Command::ObserveUncoordinated {
         workspace_id: "work".into(),
@@ -105,8 +103,6 @@ fn a_file_a_session_reported_after_the_scan_read_it_is_not_recorded() {
             .is_empty()
     );
 
-    // A report from before the scan started explains only its own version:
-    // a different one on disk is still a change no session reported.
     let outcome = run(&mut state, "scan-2", stale(Some(700)), 1_000);
     assert_eq!(
         recorded(outcome),
@@ -162,8 +158,6 @@ fn an_unreported_change_is_told_once_to_each_session_of_the_checkout_naming_the_
     assert!(again.uncoordinated.is_empty(), "told once");
     assert!(!again.changed);
 
-    // Each session of the checkout is told once, the Codex session too: its
-    // own next briefing comes only once its hooks run again.
     assert_eq!(brief(&mut state, CODEX, "b3", 4_000).uncoordinated.len(), 1);
     assert!(
         brief(&mut state, CODEX, "b4", 5_000)
@@ -181,8 +175,6 @@ fn an_unreported_change_is_told_once_to_each_session_of_the_checkout_naming_the_
 #[test]
 fn a_change_a_session_reported_or_is_editing_or_with_no_codex_session_is_not_recorded() {
     let mut state = ready(true);
-    // Claude read a.rs at this version; Codex holds b.rs for an admitted edit
-    // whose report has not arrived yet.
     ok(run(
         &mut state,
         "read",
@@ -216,7 +208,6 @@ fn a_change_a_session_reported_or_is_editing_or_with_no_codex_session_is_not_rec
             .is_empty()
     );
 
-    // Without a registered Codex session nothing names a likely cause.
     let mut state = ready(false);
     let outcome = observe(&mut state, "scan-2", vec![file("src/c.rs", "c")], 1_000);
     assert_eq!(recorded(outcome), (vec![], vec![]));
@@ -354,8 +345,6 @@ fn texts(briefing: &Briefing) -> Vec<String> {
 #[test]
 fn a_briefing_with_an_uncoordinated_change_reserves_its_line_before_choosing_messages() {
     let mut state = ready(true);
-    // Two messages at the longest rendered line: both fit a briefing alone,
-    // but not beside an uncoordinated change's line, so the second waits.
     for (id, letter) in [("m1", "x"), ("m2", "y")] {
         ok(run(
             &mut state,

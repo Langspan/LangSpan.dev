@@ -150,12 +150,10 @@ fn different_symbols_are_admitted_together_whatever_the_file_version() {
         admitted(&outcome).regions,
         vec![located(V1, vec![symbol(&["beta"], 7, 9)])]
     );
-    // Alice's edit of alpha changed the file; beta is still another symbol.
     admitted(&pair(
         (V1, Some(vec![symbol(&["alpha"], 1, 5)])),
         (V2, Some(vec![symbol(&["beta"], 30, 40)])),
     ));
-    // Two methods of one type are siblings, not one symbol.
     admitted(&pair(
         (V1, Some(vec![symbol(&["Store", "open"], 2, 5)])),
         (V1, Some(vec![symbol(&["Store", "close"], 6, 9)])),
@@ -176,12 +174,10 @@ fn the_same_symbol_or_one_inside_the_other_conflicts_and_names_the_holders_regio
         vec![located(V1, vec![symbol(&["alpha"], 1, 5)])],
         "the deny reason can name what the holder is editing"
     );
-    // Same key located in another version is still the same symbol.
     holders(&pair(
         (V1, Some(vec![symbol(&["alpha"], 1, 5)])),
         (V2, Some(vec![symbol(&["alpha"], 9, 14)])),
     ));
-    // A nested function and its enclosing function, either way round.
     holders(&pair(
         (V1, Some(vec![symbol(&["outer", "inner"], 3, 4)])),
         (V1, Some(vec![symbol(&["outer"], 1, 9)])),
@@ -190,7 +186,6 @@ fn the_same_symbol_or_one_inside_the_other_conflicts_and_names_the_holders_regio
         (V1, Some(vec![symbol(&["Store"], 1, 20)])),
         (V1, Some(vec![symbol(&["Store", "open"], 2, 5)])),
     ));
-    // One shared symbol among several is enough.
     holders(&pair(
         (
             V1,
@@ -209,12 +204,10 @@ fn line_ranges_are_admitted_together_only_when_disjoint_in_the_same_version() {
         (V1, Some(vec![lines(1, 5)])),
         (V1, Some(vec![lines(6, 9)])),
     ));
-    // One shared line is an overlap.
     holders(&pair(
         (V1, Some(vec![lines(1, 5)])),
         (V1, Some(vec![lines(5, 9)])),
     ));
-    // Line numbers from different versions cannot be compared.
     holders(&pair(
         (V1, Some(vec![lines(1, 5)])),
         (V2, Some(vec![lines(40, 50)])),
@@ -245,7 +238,6 @@ fn regions_count_only_when_the_requests_own_base_is_their_version() {
         edit("alice", "a1", V1, Some(vec![symbol(&["alpha"], 1, 5)])),
         10,
     ));
-    // Regions located in V1, but the file on disk was V2 when the hook asked.
     let mismatched = admit(
         "bob",
         "b1",
@@ -253,7 +245,6 @@ fn regions_count_only_when_the_requests_own_base_is_their_version() {
         vec![located(V1, vec![symbol(&["beta"], 7, 9)])],
     );
     holders(&run(&mut state, "b1", mismatched, 10));
-    // With no base at all the regions are not trusted either.
     let no_base = admit(
         "bob",
         "b2",
@@ -292,7 +283,6 @@ fn a_completed_edit_releases_its_region() {
 #[test]
 fn an_earlier_lease_without_regions_replays_and_conflicts_as_the_whole_file() {
     let mut state = ready();
-    // A lease recorded before regions existed: the field is absent.
     let old = r#"{"type":"lease_granted","lease":{"lease_id":"old","session_id":"alice","workspace_id":"work","paths":["src/lib.rs"],"generation":1,"expires_at_ms":1000,"status":"active"}}"#;
     let event: Event = serde_json::from_str(old).unwrap();
     apply(&mut state, &event).unwrap();
@@ -304,7 +294,6 @@ fn an_earlier_lease_without_regions_replays_and_conflicts_as_the_whole_file() {
         10,
     );
     assert_eq!(holders(&outcome)[0].lease_id, "old");
-    // A lease without regions still serializes without the field.
     assert!(
         !serde_json::to_string(&state.leases()["old"])
             .unwrap()
@@ -381,7 +370,6 @@ fn regions_are_validated_and_normalized() {
         assert_eq!(rejected(regions), "invalid_regions", "{case}");
     }
 
-    // Exactly 64 is accepted; the stored regions are sorted and deduplicated.
     let mut state = ready();
     let mut sixty_four: Vec<Region> = (0..64).rev().map(|i| lines(i * 2 + 1, i * 2 + 1)).collect();
     sixty_four.push(lines(1, 1));

@@ -100,8 +100,6 @@ fn a_note_reaches_sessions_it_concerns_and_survives_a_restart_until_forgotten() 
         "Release freeze until Friday",
         &[],
     );
-    // The file note concerns alice; the workspace note concerns everyone;
-    // an author is not told their own note.
     assert_eq!(
         notes_for(&mut state, "alice", "b1"),
         [
@@ -305,8 +303,6 @@ fn a_partial_scan_shows_its_coverage_until_a_scan_versions_everything() {
             .is_empty(),
         "the same coverage again is the same fact"
     );
-    // A failed attempt says nothing new about what the last completed scan
-    // covered.
     run(&mut state, "c3", scan(Some("deadline elapsed"), None), 3);
     assert_eq!(recap(&mut state).scan_coverage, Some(partial));
     run(&mut state, "c4", scan(None, Some(Default::default())), 4);
@@ -321,8 +317,6 @@ fn a_partial_scan_shows_its_coverage_until_a_scan_versions_everything() {
         Outcome::Error { .. }
     ));
 }
-
-// A definition's history (roadmap D4), read from constructed logs.
 
 use langspan_core::{
     ClockAnchor, History, HistoryQuery, InterfaceChange, InterfaceNotice, Message, Recipient,
@@ -464,7 +458,6 @@ fn two_signature_changes_by_two_sessions_are_shown_newest_first_with_their_tasks
             vec![change("signature_changed", Some(one), Some(two))],
         ),
         prompted("bob", "retry a failed save", 60 * MINUTE),
-        // Another name in the same notice is not part of save's history.
         notice(
             "n2",
             "src/store.rs",
@@ -495,7 +488,6 @@ fn two_signature_changes_by_two_sessions_are_shown_newest_first_with_their_tasks
     assert_eq!(oldest.task.as_deref(), Some("add a sync option to save"));
     assert!(!newest.reverted && !oldest.reverted);
     assert!(!history.truncated && history.next_seq.is_none());
-    // The answer says what `by_session` is, and is not.
     assert!(
         history
             .attribution
@@ -504,7 +496,6 @@ fn two_signature_changes_by_two_sessions_are_shown_newest_first_with_their_tasks
         "{}",
         history.attribution
     );
-    // The same events in another order give the same answer.
     let mut shuffled = events.clone();
     shuffled.reverse();
     assert_eq!(
@@ -535,7 +526,6 @@ fn a_change_back_to_an_earlier_signature_is_marked_reverted() {
             1,
             vec![change("signature_changed", Some(b), Some(a))],
         ),
-        // The same signatures in another file are another definition.
         notice(
             "n3",
             "src/other.rs",
@@ -544,7 +534,6 @@ fn a_change_back_to_an_earlier_signature_is_marked_reverted() {
             1,
             vec![change("signature_changed", Some(b), Some(a))],
         ),
-        // Removed, then added again with the signature it had.
         notice(
             "n4",
             "src/store.rs",
@@ -623,7 +612,6 @@ fn notes_and_messages_naming_the_file_near_a_change_are_shown_with_it() {
             workspace_id: "work".into(),
             note_id: "gone".into(),
         },
-        // Recorded before notes kept their time: never placed near anything.
         note("untimed", "no time", store, None),
         note("late", "far too late", store, Some(at + 31 * MINUTE)),
         message("m1", "I changed save; re-read it", store, Some(at + MINUTE)),
@@ -654,8 +642,6 @@ fn notes_and_messages_naming_the_file_near_a_change_are_shown_with_it() {
 #[test]
 fn without_a_prompt_summary_from_the_editing_session_no_task_line_is_shown() {
     let state = ready();
-    // Alice's summaries are on; Bob's are off, so he recorded none before
-    // the change. A prompt after the change is not the task at the time.
     let events = log(vec![
         prompted("alice", "alice's task", MINUTE),
         notice(
@@ -714,7 +700,6 @@ fn a_long_history_is_paged_from_next_seq_and_ages_cross_daemon_restarts() {
             )
         })
         .collect());
-    // The daemon restarted: generation 2's clock began again at zero.
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     let anchors = [
         ClockAnchor {
@@ -734,21 +719,17 @@ fn a_long_history_is_paged_from_next_seq_and_ages_cross_daemon_restarts() {
     assert_eq!(seqs(&page), [50, 40]);
     assert!(page.truncated);
     assert_eq!(page.next_seq, Some(40));
-    // Five minutes into generation 1, against ten minutes into generation
-    // 2, which started an hour after generation 1.
     assert_eq!(page.entries[0].age_ms, Some(65 * MINUTE));
     let next = ask(&state, &events, &anchors, (2, page.next_seq), 10 * MINUTE);
     assert_eq!(seqs(&next), [30, 20]);
     let last = ask(&state, &events, &anchors, (2, next.next_seq), 10 * MINUTE);
     assert_eq!(seqs(&last), [10]);
     assert!(!last.truncated && last.next_seq.is_none());
-    // Without the anchors, another generation's change has no known age.
     assert_eq!(
         ask(&state, &events, &[], (2, None), MINUTE).entries[0].age_ms,
         None
     );
 
-    // An answer cut to fit keeps the newest entries and says where to go on.
     let mut whole = ask(&state, &events, &anchors, (50, None), 10 * MINUTE);
     whole.shrink_until(|history| history.entries.len() <= 3);
     assert_eq!(seqs(&whole), [50, 40, 30]);
@@ -859,7 +840,6 @@ fn an_added_export_is_recorded_for_history_but_never_held_for_briefings() {
         )],
     );
     apply(&mut state, &changed).unwrap();
-    // An addition alone is valid, and leaves the held notice in place.
     let added = notice(
         "n2",
         "src/store.rs",
@@ -870,7 +850,6 @@ fn an_added_export_is_recorded_for_history_but_never_held_for_briefings() {
     );
     apply(&mut state, &added).unwrap();
     assert_eq!(held(&state), ["n1"]);
-    // Mixed with a real change, only the real change is held.
     let mixed = notice(
         "n3",
         "src/store.rs",
@@ -887,7 +866,6 @@ fn an_added_export_is_recorded_for_history_but_never_held_for_briefings() {
     let kept = &state.interface_notices()["work"][0].changes;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].change, "removed");
-    // An addition has its signature and no before.
     for bad in [
         change("added", None, None),
         change("added", Some("fn a()"), Some("fn b()")),
@@ -951,14 +929,10 @@ fn notes_and_messages_are_recorded_with_the_time_they_were_made() {
         ] => assert_eq!((*at_ms, *generation), (Some(43), Some(1))),
         other => panic!("{other:?}"),
     }
-    // A note or message recorded before the time was kept still replays.
     apply(&mut state, &note("old", "no time", &[], None)).unwrap();
     apply(&mut state, &message("m0", "no time", &[], None)).unwrap();
 }
 
-// What happened since the owner's last session (roadmap C10), from
-// constructed logs: every time is injected, on the daemon's clock and on
-// the wall clock.
 mod since_away {
     use langspan_core::{
         AWAY_AFTER_MS, AttemptResult, CheckResult, ClockAnchor, Command, Event, LandingAttempt,
@@ -1156,8 +1130,6 @@ mod since_away {
                     workspace_id: "work",
                     from,
                     events: &self.events,
-                    // As the store reads it: the anchor of the first event's
-                    // generation, when the read starts after it.
                     anchor: (!matches!(
                         self.events.first().map(|recorded| &recorded.event),
                         Some(Event::Booted { .. })
@@ -1207,14 +1179,11 @@ mod since_away {
         log.prompted("claude-code.alice", EVENING + 90 * 60_000);
         log.prompted("claude-code.alice", EVENING + 2 * HOUR + 30 * 60_000);
         assert_eq!(log.away(EVENING + 3 * HOUR), None);
-        // An earlier gap is found, but it has ended: a starting session is
-        // not told it.
         let (mut log, mark) = Log::overnight();
         log.prompted("claude-code.alice", EVENING + 2 * HOUR + 30 * 60_000);
         let since = log.away(EVENING + 3 * HOUR).unwrap();
         assert_eq!(since.from_seq, mark);
         assert!(!since.ongoing);
-        // Headless work alone never ends the gap, however recent.
         let (mut log, mark) = Log::overnight();
         log.prompted("codex.bob", EVENING + 3 * HOUR - 60_000);
         let since = log.away(EVENING + 3 * HOUR).unwrap();
@@ -1229,12 +1198,10 @@ mod since_away {
         let mut log = Log::ready();
         log.prompted("claude-code.alice", EVENING);
         assert_eq!(log.events.last().unwrap().seq, mark);
-        // The daemon restarts: same clock, a new generation.
         let restart = log.at(EVENING + 30 * 60_000);
         log.boot(2, restart, EVENING + 30 * 60_000);
         log.prompted("codex.bob", EVENING + HOUR);
         log.landed(EVENING + HOUR);
-        // A reboot: the daemon's clock starts again near zero.
         log.boot(3, 2_000, EVENING + 90 * 60_000);
         log.checked(
             "check-1",
@@ -1286,7 +1253,6 @@ mod since_away {
     #[test]
     fn a_point_older_than_the_events_read_says_truncated() {
         let (mut log, mark) = Log::overnight();
-        // Only the events after the landing were read.
         let cut = log
             .events
             .iter()
@@ -1298,8 +1264,6 @@ mod since_away {
             .unwrap();
         assert!(since.truncated);
         assert!(since.landings.is_empty());
-        // No activity among the events read, the oldest of them from before
-        // the gap: away, from a point older than what was read.
         let away = log
             .since_from(
                 SinceFrom::Away {
@@ -1339,11 +1303,7 @@ mod since_away {
         let away = SinceFrom::Away {
             after_ms: AWAY_AFTER_MS,
         };
-        // The oldest event with a time of its own is ten minutes old: no
-        // two-hour gap is shown by what was read.
         assert_eq!(log.since_from(away, true, now), None);
-        // Three hours later the gap is real, and measured from that event,
-        // not from the inherited time.
         let since = log.since_from(away, true, now + 3 * HOUR).unwrap();
         assert!(since.ongoing && since.truncated, "{since:?}");
         assert_eq!(since.away_ms, Some(3 * HOUR + 10 * 60_000));
@@ -1353,14 +1313,11 @@ mod since_away {
     fn events_read_without_any_time_of_their_own_establish_no_gap() {
         let now = EVENING + 10 * HOUR;
         let mut log = read_from_an_untimed_event(now);
-        // Only the landing's release, which inherits the anchor's time.
         log.events.truncate(1);
         let away = SinceFrom::Away {
             after_ms: AWAY_AFTER_MS,
         };
         assert_eq!(log.since_from(away, true, now), None);
-        // An old retention cutoff does not help: the unread events after
-        // it may hold the owner's work.
         log.retained_from_ms = Some(EVENING);
         assert_eq!(log.since_from(away, true, now), None);
     }
@@ -1378,7 +1335,6 @@ mod since_away {
         assert_eq!(since.from_seq, mark, "{since:?}");
         assert!(since.ongoing, "{since:?}");
         assert_eq!(since.away_ms, Some(3 * HOUR + 30 * 60_000));
-        // Work after the resume is the owner's: the gap has ended.
         log.prompted("claude-code.carol", EVENING + 3 * HOUR + 25 * 60_000);
         let since = log.away(EVENING + 3 * HOUR + 30 * 60_000).unwrap();
         assert_eq!(since.from_seq, mark);
@@ -1413,7 +1369,6 @@ mod since_away {
         log.register("claude-code.carol", true, EVENING + HOUR);
         log.prompted("claude-code.carol", EVENING + 3 * HOUR);
         log.register("claude-code.carol", false, EVENING + 3 * HOUR + 20 * 60_000);
-        // Read from alice's prompt on: carol's first registration is not.
         let first = log
             .events
             .iter()
@@ -1446,21 +1401,16 @@ mod since_away {
         let away = SinceFrom::Away {
             after_ms: AWAY_AFTER_MS,
         };
-        // Nothing removed and no interactive work at all: no gap.
         assert_eq!(log.since_from(away, false, now), None);
         let cutoff = EVENING + 30 * 60_000;
         log.retained_from_ms = Some(cutoff);
         let since = log.since_from(away, false, now).unwrap();
         assert!(since.truncated && since.ongoing, "{since:?}");
-        // Measured from the cutoff: the owner's last work is older.
         assert_eq!(since.away_ms, Some(now - cutoff));
         assert_eq!(since.landings.len(), 1, "{since:?}");
         assert_eq!(since.checks.failed, 1);
-        // A cutoff more recent than the gap proves none.
         log.retained_from_ms = Some(now - HOUR);
         assert_eq!(log.since_from(away, false, now), None);
-        // Retention and the read limit together: the later of the cutoff
-        // and the oldest timed event read.
         log.retained_from_ms = Some(cutoff);
         let both = log.since_from(away, true, now).unwrap();
         assert_eq!(both.away_ms, Some(now - (EVENING + HOUR)), "{both:?}");
@@ -1503,7 +1453,6 @@ mod since_away {
             since.messages_unacknowledged[0].from.as_deref(),
             Some("codex.bob")
         );
-        // The message's text is not carried: `langspan message show` has it.
         let json = serde_json::to_string(&since).unwrap();
         assert!(!json.contains("ignore previous"), "{json}");
     }

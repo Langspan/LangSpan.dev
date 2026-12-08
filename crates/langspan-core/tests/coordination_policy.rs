@@ -180,7 +180,6 @@ fn only_the_conflict_policy_can_be_set_and_within_its_bounds() {
         table(&state)[1],
         (PolicyCase::Conflict, Policy::Wait, true, 400)
     );
-    // A wait of zero is a refusal.
     set(
         &mut state,
         "w3",
@@ -222,7 +221,6 @@ fn with_a_wait_the_conflict_refusal_is_recorded_by_the_wait_not_by_the_admission
     let events = admit(&mut state, "b2", "bob", "src/api.rs", 30);
     assert!(refused(&events).is_empty(), "{events:?}");
 
-    // The hook polls while it waits: a read, recording nothing.
     let polled = decide(
         &state,
         &Command::Holders {
@@ -294,8 +292,6 @@ fn a_file_changed_during_a_wait_is_refused_once_and_its_retry_is_admitted() {
     assert!(events.iter().any(
         |event| matches!(event, Event::SourceObserved { files, .. } if files == std::slice::from_ref(&now))
     ));
-    // The version Bob was told about is his known version: the same edit
-    // again is compared with it and admitted.
     let (outcome, events) = run(
         &mut state,
         "b2",
@@ -324,8 +320,6 @@ fn a_file_changed_during_a_wait_is_refused_once_and_its_retry_is_admitted() {
         vec![(SettledOutcome::RetriedAdmitted, Some(1_000))]
     );
 
-    // Changed files come only with a stale refusal, and only of the paths
-    // waited for.
     for (result, path) in [
         (WaitResult::Admitted, "src/api.rs"),
         (WaitResult::RefusedStale, "src/other.rs"),
@@ -406,7 +400,6 @@ fn a_file_unreadable_after_a_wait_is_a_stale_refusal_with_no_version_kept() {
         };
         assert_eq!(observed, expected, "{id}");
     }
-    // The retry, admitted, settles both refusals.
     let events = admit(&mut state, "b2", "bob", "src/big.rs", 1_400);
     assert_eq!(
         settled(&events),
@@ -419,10 +412,8 @@ fn a_refusal_is_settled_by_the_next_admitted_write_or_the_stop() {
     let mut state = ready();
     admit(&mut state, "a1", "alice", "src/api.rs", 10);
     admit(&mut state, "b1", "bob", "src/api.rs", 20);
-    // Another file next: moved on, with no time to an admitted retry.
     let events = admit(&mut state, "b2", "bob", "src/other.rs", 50);
     assert_eq!(settled(&events), vec![(SettledOutcome::MovedOn, None)]);
-    // Settled once: the next write settles nothing more.
     assert!(settled(&admit(&mut state, "b3", "bob", "src/third.rs", 60)).is_empty());
 
     admit(&mut state, "b4", "bob", "src/api.rs", 70);
@@ -451,7 +442,6 @@ fn a_refusal_is_settled_by_the_next_admitted_write_or_the_stop() {
     ));
     assert!(state.unsettled().is_empty());
 
-    // A daemon restart leaves earlier refusals unsettled for good.
     admit(&mut state, "a2", "alice", "src/x.rs", 100);
     admit(&mut state, "b5", "bob", "src/x.rs", 110);
     assert!(!state.unsettled().is_empty());

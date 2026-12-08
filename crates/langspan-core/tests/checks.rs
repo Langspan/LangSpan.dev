@@ -124,7 +124,6 @@ fn an_observed_file_change_makes_a_working_tree_check_stale_and_keeps_its_histor
         CheckResult::Passed {},
         vec![oid('1'), oid('2')],
     );
-    // The observer's first baseline of a file is not a change.
     disk_change(&mut state, "d0", None);
     assert_eq!(
         views(&mut state, None)[1],
@@ -133,9 +132,7 @@ fn an_observed_file_change_makes_a_working_tree_check_stale_and_keeps_its_histor
     disk_change(&mut state, "d1", Some('1'));
     let all = views(&mut state, None);
     assert_eq!(all[1], ("c1".into(), Applicability::Stale));
-    // A check of a merged tree does not depend on any working tree.
     assert_eq!(all[0], ("merged".into(), Applicability::Unknown));
-    // The record is still there, and still exactly right about its own tree.
     assert_eq!(
         views(&mut state, Some('a'))[1],
         ("c1".into(), Applicability::Current)
@@ -165,7 +162,6 @@ fn failed_and_inconclusive_results_never_make_a_tree_ready_and_a_rerun_replaces_
         1,
         "one record per name and tree"
     );
-    // A later failure on the same tree withdraws readiness again.
     record(
         &mut state,
         "c4",
@@ -411,7 +407,6 @@ fn the_newest_promotion_verdict_outlives_every_other_check() {
     assert_eq!(kept.last().map(String::as_str), Some("red"), "{kept:?}");
     assert!(!kept.contains(&"old".into()), "only the newest is kept");
     assert_eq!(kept.first().map(String::as_str), Some("c127"));
-    // A newer verdict takes its place; the one it replaced goes as usual.
     check(&mut state, "green", PROMOTION_CHECK, 3, passed());
     for n in 0..MAX_CHECKS {
         check(&mut state, &format!("d{n}"), "test", 300 + n, passed());

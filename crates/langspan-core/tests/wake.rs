@@ -150,7 +150,6 @@ fn wake_is_off_by_default_and_after_disable() {
     );
     send(&mut state, "m1", None, 0);
     assert_eq!(due(&state, 60 * MINUTE), None);
-    // Sent while wake was off: turning it on later does not wake for it.
     let on = Command::WakeEnable {
         workspace_id: "work".into(),
         setting: setting(4),
@@ -192,7 +191,6 @@ fn the_woken_session_in_its_own_worktree_takes_the_message_at_its_start() {
     let mut state = ready(4);
     send(&mut state, "m1", None, 0);
     start(&mut state, "k1", "m1", 20 * MINUTE);
-    // The wake's worktree is a workspace of its own.
     let worktree = wire(
         json!({"op": "workspace_register", "workspace_id": "work-k1",
         "root": "/state/wake-worktrees/k1"}),
@@ -209,7 +207,6 @@ fn the_woken_session_in_its_own_worktree_takes_the_message_at_its_start() {
         }
         .of("woken")
     };
-    // Not yet bound: another workspace's message is not its own.
     match run(&mut state, "b0", brief(), 20 * MINUTE) {
         Outcome::Briefing { briefing } => assert!(briefing.messages.is_empty()),
         other => panic!("not a briefing: {other:?}"),
@@ -235,7 +232,6 @@ fn the_woken_session_in_its_own_worktree_takes_the_message_at_its_start() {
     for event in &decision.events {
         apply(&mut state, event).unwrap();
     }
-    // Taken: no longer due, and not given again.
     finish(&mut state, "k1", 30 * MINUTE);
     assert_eq!(due(&state, 60 * MINUTE), None);
 }
@@ -330,8 +326,6 @@ fn the_day_limit_counts_starts_in_the_last_24_hours() {
 fn a_restart_delays_a_wake_but_never_brings_one_forward() {
     let mut state = ready(4);
     send(&mut state, "m1", None, 0);
-    // The coordinator stops after 9 minutes and starts again 1 minute later:
-    // the message waits 10 minutes from the new run's start.
     boot(&mut state, 2, 10 * MINUTE);
     assert_eq!(due(&state, 11 * MINUTE), None);
     assert_eq!(due(&state, 19 * MINUTE), None);
@@ -380,7 +374,6 @@ fn a_bound_wake_leaves_its_answer_for_the_next_session_and_wakes_nothing_more() 
     };
     run(&mut state, "attach", attach, 20 * MINUTE);
     end(&mut state, "woken", 20 * MINUTE);
-    // Only the bound session answers; a too-long or empty answer is refused.
     let answer = |session: &str, text: &str| Command::WakeAnswer {
         session_id: session.into(),
         text: text.into(),
@@ -393,7 +386,6 @@ fn a_bound_wake_leaves_its_answer_for_the_next_session_and_wakes_nothing_more() 
         let refused = run(&mut state, "a1", answer("woken", text), 20 * MINUTE);
         assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
     }
-    // At most 400 bytes; the handoff cuts it to fit its own 400.
     let long = "Added the test. ".repeat(24);
     let taken = run(&mut state, "a2", answer("woken", long.trim()), 25 * MINUTE);
     assert!(matches!(taken, Outcome::Wake { .. }), "{taken:?}");
@@ -436,6 +428,5 @@ fn a_bound_wake_leaves_its_answer_for_the_next_session_and_wakes_nothing_more() 
     for event in &decision.events {
         apply(&mut state, event).unwrap();
     }
-    // A session's handoff never starts a wake.
     assert_eq!(due(&state, 600 * MINUTE), None);
 }

@@ -109,7 +109,6 @@ fn classes(notice: &CheckNotice) -> Vec<(String, Option<FailureClass>)> {
 #[test]
 fn failures_are_compared_with_the_result_from_before_the_sessions_first_write() {
     let mut state = ready(&["alice"]);
-    // The baseline: before alice wrote anything.
     record(
         &mut state,
         "c0",
@@ -121,7 +120,6 @@ fn failures_are_compared_with_the_result_from_before_the_sessions_first_write() 
         &[],
     );
     write(&mut state, "alice", "w1");
-    // A record after her first write is never her baseline.
     record(
         &mut state,
         "c1",
@@ -178,7 +176,6 @@ fn a_baseline_that_passed_as_a_whole_makes_every_failure_new() {
         classes(notice(&state, "alice")),
         [("parser::keeps_order".into(), Some(FailureClass::New))]
     );
-    // And the run that fixes it says so.
     write(&mut state, "alice", "w2");
     record(&mut state, "c2", &tree('c'), Some(passing()), &["alice"]);
     let fixed = notice(&state, "alice");
@@ -202,7 +199,6 @@ fn without_a_baseline_or_without_named_tests_nothing_is_classified() {
     assert_eq!(classes(first), [("parser::keeps_order".into(), None)]);
     assert!(first.fixed.is_empty() && first.writers.is_empty());
 
-    // An output no parser recognized: no classes, whatever the baseline.
     let mut state = ready(&["alice"]);
     record(&mut state, "c0", &tree('a'), Some(passing()), &[]);
     write(&mut state, "alice", "w1");
@@ -215,7 +211,6 @@ fn without_a_baseline_or_without_named_tests_nothing_is_classified() {
 #[test]
 fn the_sessions_that_wrote_between_the_two_trees_are_named() {
     let mut state = ready(&["alice", "bob", "carol"]);
-    // Carol wrote before the baseline: her write is in both trees.
     write(&mut state, "carol", "w0");
     record(&mut state, "c0", &tree('a'), Some(passing()), &[]);
     write(&mut state, "bob", "w1");
@@ -228,7 +223,6 @@ fn the_sessions_that_wrote_between_the_two_trees_are_named() {
         Some(failing(&["parser::keeps_order"], &[])),
         &["alice", "bob"],
     );
-    // Each session is told of the others' writes, never of its own.
     assert_eq!(notice(&state, "alice").writers, ["bob"]);
     assert_eq!(notice(&state, "bob").writers, ["alice"]);
     for session in ["alice", "bob"] {
@@ -237,7 +231,6 @@ fn the_sessions_that_wrote_between_the_two_trees_are_named() {
             [("parser::keeps_order".into(), Some(FailureClass::New))]
         );
     }
-    // A write after the tree was taken is not in it.
     let writes = state.writes()["work"];
     write(&mut state, "carol", "w4");
     run(
@@ -324,7 +317,6 @@ fn a_record_and_its_landing_answer_are_the_same_with_and_without_classification(
 #[test]
 fn a_result_of_another_command_with_the_same_summary_is_no_baseline() {
     let mut state = ready(&["alice"]);
-    // `cargo test` too, by its summary, but another argument list.
     run(
         &mut state,
         "c0",
@@ -409,8 +401,6 @@ fn record_taken_at(
 #[test]
 fn a_run_whose_write_count_moved_before_it_was_recorded_is_no_baseline() {
     let mut state = ready(&["alice"]);
-    // The run takes count 0, then alice's first write breaks a test before
-    // the run takes its tree: the tree it tests already holds her write.
     write(&mut state, "alice", "w1");
     record_taken_at(
         &mut state,
@@ -445,8 +435,6 @@ fn a_run_whose_write_count_moved_before_it_was_recorded_is_no_baseline() {
 fn an_older_record_whose_write_count_had_moved_is_no_baseline_on_replay() {
     let mut state = ready(&["alice"]);
     write(&mut state, "alice", "w1");
-    // An event an earlier version stored: results kept although a write was
-    // counted after the run took its count.
     let event = Event::CheckRecorded {
         check: records::Check {
             duration_ms: 900,
@@ -489,7 +477,6 @@ fn a_wider_check_is_graded_and_classified_for_each_session_it_tells() {
     );
     write(&mut state, "alice", "w1");
     write(&mut state, "bob", "w2");
-    // The run is for alice's change; bob works on a file that mentions it.
     let writes = state.writes()["work"];
     run(
         &mut state,

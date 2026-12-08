@@ -52,9 +52,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         "unreviewed dependency in the pure core"
     );
 
-    // Keep the production std boundary explicit. An intentional new pure import
-    // can extend this list; clocks, files, sockets and root adapters cannot slip
-    // into the current boundary with an otherwise routine dependency addition.
     let source = include_str!("../src/lib.rs");
     let allowed_imports = [
         "use std::collections::{BTreeMap, BTreeSet};",
@@ -79,9 +76,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
             "an extern alias bypasses the explicit import boundary"
         );
     }
-    // A submodule may import only the same pure standard-library items, serde
-    // and its own crate. Every file under src/ is a submodule, found when the
-    // test runs, so a new module is checked without an edit here.
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let files = rust_files(&src);
     let submodules: Vec<String> = files
@@ -89,8 +83,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         .filter(|path| **path != src.join("lib.rs"))
         .map(|path| fs::read_to_string(path).expect("read a core source file"))
         .collect();
-    // Range bounds, `mem::take` and `iter::empty` for the status pages, and
-    // `Borrow` so a map keyed by an ID is read with a `&str`: pure.
     let allowed_imports = [
         &allowed_imports[..],
         &[
@@ -119,8 +111,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         );
         assert!(!line.contains("extern crate"));
     }
-    // Each module the crate declares is one of the scanned files, so none can
-    // come from outside src/ (`#[path]`) and escape the import check.
     assert!(
         !source.contains("#[path"),
         "a core module must live under src/"

@@ -250,8 +250,6 @@ fn a_landing_that_does_not_combine_is_open_until_the_same_session_lands_onto_tha
     assert_eq!(item.paths, ["a.rs", "b.rs"]);
     assert_eq!(item.sessions, ["claude"]);
     assert_eq!(item.at_ms, WALL_ZERO + 1_000);
-    // Another session's landing, and this session's onto another target,
-    // leave it open; a second failure updates the same item.
     log.landing(Some("codex"), "main", 2_000, AttemptResult::Landed {});
     log.landing(Some("claude"), "release", 3_000, AttemptResult::Landed {});
     log.landing(Some("claude"), "main", 4_000, conflict(&["a.rs"]));
@@ -280,8 +278,6 @@ fn a_landing_item_from_the_terminal_names_no_session_and_expires_after_a_day() {
 #[test]
 fn a_landing_that_stopped_without_conflicting_paths_is_no_item() {
     let mut log = Log::new();
-    // Turns released before paths were recorded, and landings that stopped
-    // at a rewrite, name no paths.
     log.landing(Some("claude"), "main", 1_000, conflict(&[]));
     log.landing(Some("claude"), "main", 2_000, AttemptResult::Moved {});
     assert!(log.list(WALL_ZERO + 3_000, false).items.is_empty());
@@ -328,7 +324,6 @@ fn a_resolution_by_hand_closes_the_item_and_a_new_refusal_opens_another() {
     assert_eq!(list.items.len(), 1);
     assert_eq!(list.items[0].state, CollisionState::Resolved);
     assert_eq!(list.items[0].resolved_by.as_deref(), Some("codex"));
-    // The same refusal again is a new item, not an update of the closed one.
     log.refused(
         "claude",
         Some("codex"),

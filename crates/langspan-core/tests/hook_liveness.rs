@@ -71,13 +71,11 @@ fn lists_alice(briefing: &Briefing) -> bool {
 fn a_session_that_only_reads_for_forty_minutes_stays_in_a_peers_briefing() {
     let mut state = ready();
     let mut quiet = state.clone();
-    // Reads and test runs: a hook run every five minutes, no edit, no prompt.
     for minute in (5..=40).step_by(5) {
         seen(&mut state, "alice", minute * MINUTE);
     }
     let briefing = brief(&mut state, 40 * MINUTE);
     assert!(lists_alice(&briefing), "{briefing:?}");
-    // Without those hook runs her task line is older than the horizon.
     assert!(!lists_alice(&brief(&mut quiet, 40 * MINUTE)));
 }
 
@@ -96,7 +94,6 @@ fn a_session_with_no_hook_run_for_thirty_one_minutes_leaves_peers_briefings() {
 fn a_burst_of_hook_runs_records_at_most_one_sighting_per_interval() {
     let mut state = ready();
     let mut recorded = 0;
-    // One hundred hook runs within one interval, then one at its end.
     for run in 0..100 {
         recorded += seen(&mut state, "alice", MINUTE + run * 100).len();
     }
@@ -112,7 +109,6 @@ fn a_burst_of_hook_runs_records_at_most_one_sighting_per_interval() {
             generation: 1,
         }]
     );
-    // Bob's first hook run is recorded however recently Alice's was.
     assert_eq!(seen(&mut state, "bob", MINUTE + 1).len(), 1);
 }
 
@@ -150,7 +146,6 @@ fn a_sighting_starts_over_in_a_new_generation_and_needs_a_current_session() {
     let mut state = ready();
     seen(&mut state, "alice", 10 * MINUTE);
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
-    // Not registered in this generation: refused, nothing recorded.
     let refused = decide(
         &state,
         &Command::SessionSeen {
@@ -172,7 +167,6 @@ fn a_sighting_starts_over_in_a_new_generation_and_needs_a_current_session() {
         },
         1,
     );
-    // The earlier generation's time is not compared with this one's.
     assert_eq!(seen(&mut state, "alice", 2).len(), 1);
     assert_eq!(state.activity()["alice"].last_hook_ms, 2);
     assert_eq!(state.activity()["alice"].generation, 2);
@@ -206,7 +200,6 @@ fn a_sighting_is_a_versioned_wire_record() {
         serde_json::to_string(&event).unwrap(),
         r#"{"type":"session_seen","session_id":"alice","at_ms":5,"generation":1}"#
     );
-    // Activity recorded before this field existed is still read.
     let old: langspan_core::SessionActivity =
         serde_json::from_str(r#"{"session_id":"alice","generation":1,"last_ms":3}"#).unwrap();
     assert_eq!(old.last_hook_ms, 0);

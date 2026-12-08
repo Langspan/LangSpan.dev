@@ -20,8 +20,6 @@ fn registered_at(root: &str) -> State {
 #[test]
 fn a_refused_registration_names_the_root_the_id_is_bound_to() {
     let state = registered_at("/old/shared");
-    // The hook asks to register the ID at the checkout's new root, and is
-    // refused: the daemon notes each refusal.
     let refused = decide(
         &state,
         &Command::WorkspaceRegister {
@@ -66,13 +64,11 @@ fn a_resolved_old_or_unknown_refusal_is_not_shown() {
     let mut refusals = Refusals::default();
     refusals.record("shared".into(), "/new/shared".into(), 1_000);
     refusals.record("gone".into(), "/new/gone".into(), 1_000);
-    // The person moved the ID to the refused root: nothing is left to fix.
     assert!(
         refusals
             .rows(&registered_at("/new/shared"), 2_000)
             .is_empty()
     );
-    // Still bound elsewhere, but refused longer ago than the horizon.
     let state = registered_at("/old/shared");
     assert_eq!(refusals.rows(&state, 1_000 + BRIEF_HORIZON_MS).len(), 1);
     assert!(refusals.rows(&state, 1_001 + BRIEF_HORIZON_MS).is_empty());
@@ -85,14 +81,12 @@ fn the_record_keeps_the_most_recent_refusals_up_to_its_bound() {
     for at in 0..=MAX_REFUSED as u64 {
         refusals.record("shared".into(), format!("/new/{at}"), 1_000 + at);
     }
-    // The same pair again is not a new entry.
     refusals.record("shared".into(), format!("/new/{MAX_REFUSED}"), 2_000);
     let roots: Vec<String> = refusals
         .rows(&state, 3_000)
         .into_iter()
         .map(|row| row.root)
         .collect();
-    // The newest first; `/new/0`, refused longest ago, made way.
     let expected: Vec<String> = (1..=MAX_REFUSED)
         .rev()
         .map(|at| format!("/new/{at}"))
@@ -104,7 +98,6 @@ fn the_record_keeps_the_most_recent_refusals_up_to_its_bound() {
 fn the_rows_shown_fit_their_share_of_one_frame() {
     let state = registered_at("/old/shared");
     let mut refusals = Refusals::default();
-    // Roots that encode at six bytes a character, each clipped to 240.
     for at in 0..MAX_REFUSED {
         let root = format!("/{at}{}", "\u{1}".repeat(400));
         refusals.record("shared".into(), root, 1_000 + at as u64);
@@ -134,7 +127,6 @@ fn a_session_whose_last_tool_call_is_a_long_command_stays_active() {
         },
         0,
     );
-    // The command's PreToolUse hook reaches the daemon, which notes it.
     run(
         &mut state,
         "seen",

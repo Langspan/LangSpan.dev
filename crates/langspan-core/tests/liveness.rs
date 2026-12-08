@@ -118,7 +118,6 @@ fn a_delayed_resume_or_probe_cannot_reclaim_a_reused_pid() {
         process: new,
         exited: Some(old.clone()),
     };
-    // A wire caller cannot supply the daemon's evidence of exit.
     let mut forged = serde_json::to_value(&resume).unwrap();
     forged["exited"] = json!(old);
     assert!(serde_json::from_value::<Command>(forged).is_err());

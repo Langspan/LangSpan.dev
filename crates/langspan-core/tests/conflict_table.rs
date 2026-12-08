@@ -43,7 +43,6 @@ fn the_shipped_table_loads() {
 
 #[test]
 fn a_missing_cell_is_refused_by_name() {
-    // The shipped table without its last row.
     let text = langspan_core::CONFLICT_TABLE
         .lines()
         .filter(|line| !line.starts_with("disjoint  replace"))
@@ -152,7 +151,6 @@ fn columns_may_come_in_any_order_and_comments_are_ignored() {
         }
     }
     let table = ConflictTable::load(&text).expect("a complete table");
-    // The fifth column is signature_change here.
     assert_eq!(
         table.cell(Relation::Same, ChangeKind::Add, ChangeKind::SignatureChange),
         Composition::Commute
@@ -162,10 +160,6 @@ fn columns_may_come_in_any_order_and_comments_are_ignored() {
         Composition::Conflict
     );
 }
-
-// ---------------------------------------------------------------------------
-// The decisions: one test per row of the ADR's table
-// ---------------------------------------------------------------------------
 
 fn run(state: &mut State, id: &str, command: Command) -> Outcome {
     records::run(state, id, command, 10)
@@ -305,7 +299,6 @@ fn decide_cell(relation: Relation, recorded: ChangeKind, write: ChangeKind) -> O
         ChangeKind::Remove | ChangeKind::Rename => MISSING,
         _ => H2,
     };
-    // A change inside the written key refreshes its hash.
     let enclosing = match relation {
         Relation::Enclosed => vec![KeyHash {
             key: written.clone(),
@@ -359,8 +352,6 @@ fn check_row(relation: Relation, recorded: ChangeKind, expected: [Composition; 6
                 assert_eq!(over.kind, recorded, "{case}");
                 assert_eq!(over.session_id.as_deref(), Some("alice"), "{case}");
                 assert!(over.to_version > over.from_version, "{case}: {over:?}");
-                // A rekey follows the rename: `Store::open` under a renamed
-                // `Store` is `Store_a::open`.
                 let to = (cell == Composition::Rekey).then(|| moved(&written, &changed));
                 assert_eq!(over.rekeyed, to, "{case}");
             }
@@ -394,7 +385,6 @@ macro_rules! rows {
     };
 }
 
-// Columns: body_edit, signature_change, rename, add, remove, replace.
 rows! {
     same_body_edit: Same BodyEdit => [Conflict, Conflict, Conflict, Conflict, Conflict, Conflict];
     same_signature_change: Same SignatureChange => [Conflict, Conflict, Conflict, Conflict, Conflict, Conflict];
@@ -424,7 +414,6 @@ rows! {
 
 #[test]
 fn a_stale_base_no_recorded_change_explains_is_refused() {
-    // Bob names a base hash the coordinator never recorded for the key.
     let mut state = ready();
     let open = symbol(&["Store", "open"]);
     let base = reports(
@@ -449,10 +438,6 @@ fn a_stale_base_no_recorded_change_explains_is_refused() {
     assert_eq!(keys.len(), 1);
     assert_eq!(keys[0].change, None);
 }
-
-// ---------------------------------------------------------------------------
-// A rekey: the write follows the rename, then is decided again
-// ---------------------------------------------------------------------------
 
 fn body_edit(key: &UnitKey, base_version: u64, base_hash: &str, observed: &str) -> KeyedWrite {
     KeyedWrite {
@@ -487,7 +472,6 @@ fn a_followed_rename_is_decided_again_against_the_new_keys_later_changes() {
         "a-rename",
         vec![report(&open, ChangeKind::Rename, H1, vec![])],
     );
-    // Alice then edits the body under its new name, which Bob never saw.
     let open_a = moved(&open, &open);
     reports(
         &mut state,
@@ -502,8 +486,6 @@ fn a_followed_rename_is_decided_again_against_the_new_keys_later_changes() {
 
 #[test]
 fn a_rename_is_followed_only_from_the_state_it_started_from() {
-    // Alice edits the body Bob read, then renames it: the rename's record
-    // hides the edit, but its starting hash is not Bob's base.
     let mut state = ready();
     let open = symbol(&["Store", "open"]);
     let base = reports(
@@ -525,8 +507,6 @@ fn a_rename_is_followed_only_from_the_state_it_started_from() {
     assert_eq!(key.change, Some(ChangeKind::Rename));
     assert_eq!(key.intent.as_deref(), Some("Split the store"));
 
-    // The same for a key inside: Alice changes `Store` after Bob's base,
-    // then renames it; Bob's `Store::open` does not follow.
     let mut state = ready();
     let store = symbol(&["Store"]);
     let base = reports(
@@ -590,8 +570,6 @@ fn a_write_follows_at_most_eight_renames() {
 
 #[test]
 fn a_rename_logged_without_its_new_names_add_is_not_followed() {
-    // A log where the rename's entry is not followed by the add of its new
-    // name, as `report_keys` records it: the new key is unknown.
     let mut state = ready();
     let open = symbol(&["Store", "open"]);
     let base = reports(

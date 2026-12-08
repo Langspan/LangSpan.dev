@@ -213,7 +213,6 @@ impl Run {
 
     fn record(&mut self, event: Event) -> Result<(), TestCaseError> {
         if let Err(error) = apply(&mut self.state, &event) {
-            // Property 1. Every other check needs the events applied too.
             return Err(TestCaseError::fail(format!(
                 "apply refused a decided event: {}: {}: {event:?}",
                 error.code, error.message
@@ -853,10 +852,6 @@ fn a_boot_must_advance_the_generation() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Property 13 (C11): every kept list stays within its stated bound.
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone)]
 enum BoundStep {
     SendMessage {
@@ -1194,8 +1189,6 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
             }
         }
         BoundStep::RefuseWrite { session } => {
-            // Ensure a peer in `w1` holds `src/a.rs`, then request a tool
-            // admission for `session` so it records an unsettled refusal.
             let holder = (session + 1) % 3;
             run.decide_fast(Command::Admit {
                 session_id: SESSIONS[holder].0.into(),
@@ -1297,7 +1290,6 @@ proptest! {
 fn kept_lists_cap_at_exact_limits_when_overflowed() {
     let mut run = Run::new(Check::ApplyAccepts).expect("run starts");
 
-    // 1. Unacknowledged messages: 80 > MAX_MESSAGES (64).
     for _ in 0..(MAX_MESSAGES + 16) {
         run_bound_step(
             &mut run,
@@ -1312,15 +1304,12 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
     }
     assert_eq!(run.state.messages()["w1"].len(), MAX_MESSAGES);
 
-    // 2. Notes: 80 > MAX_NOTES (64).
     for _ in 0..(MAX_NOTES + 16) {
         run_bound_step(&mut run, &BoundStep::Remember { workspace: 0 }).expect("remember");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
     assert_eq!(run.state.notes()["w1"].len(), MAX_NOTES);
 
-    // 3. Check records (including a promotion check pushed past index 64):
-    //    80 > MAX_CHECKS (64).
     run_bound_step(
         &mut run,
         &BoundStep::RecordCheck {
@@ -1348,14 +1337,12 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         "promotion check stays kept within MAX_CHECKS"
     );
 
-    // 4. Landings: 48 > MAX_LANDINGS (32).
     for _ in 0..(MAX_LANDINGS + 16) {
         run_bound_step(&mut run, &BoundStep::RecordLanding { workspace: 0 }).expect("landing");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
     assert_eq!(run.state.landings()["w1"].len(), MAX_LANDINGS);
 
-    // 5. Push-turn waiters: 12 attempts after a turn is held > MAX_TURN_QUEUE (8).
     for _ in 0..(MAX_TURN_QUEUE + 5) {
         run_bound_step(
             &mut run,
@@ -1376,14 +1363,12 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         .unwrap_or(0);
     assert_eq!(waiters, MAX_TURN_QUEUE);
 
-    // 6. Unsettled refusals: 16 > MAX_UNSETTLED (8).
     for _ in 0..(MAX_UNSETTLED + 8) {
         run_bound_step(&mut run, &BoundStep::RefuseWrite { session: 0 }).expect("refuse write");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
     assert_eq!(run.state.unsettled()["s0"].len(), MAX_UNSETTLED);
 
-    // 7. Known source versions: 160 distinct files > MAX_KNOWN (128).
     for chunk in 0..10 {
         run_bound_step(
             &mut run,

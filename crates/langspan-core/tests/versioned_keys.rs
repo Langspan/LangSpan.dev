@@ -158,14 +158,12 @@ fn a_peers_write_to_another_function_of_the_file_leaves_this_key_current() {
         F1,
         vec![write(symbol(&["Store", "open"]), 0, H1, H1)],
     ));
-    // Alice changes Store::close; the file's bytes change with it.
     reports(
         &mut state,
         "alice",
         "a1",
         vec![report(symbol(&["Store", "close"]), H2, vec![])],
     );
-    // Bob's next edit of Store::open, from the version he had, is current.
     let outcome = admit(
         &mut state,
         "bob",
@@ -174,7 +172,6 @@ fn a_peers_write_to_another_function_of_the_file_leaves_this_key_current() {
         vec![write(symbol(&["Store", "open"]), 1, H1, H1)],
     );
     admitted(&outcome);
-    // Without keys the same edit is decided per file and refused as before.
     let per_file = admit(&mut state, "bob", "b2", F2, Vec::new());
     assert!(
         matches!(&per_file, Outcome::StaleBase { stale, keys } if stale.len() == 1 && keys.is_empty()),
@@ -191,7 +188,6 @@ fn a_key_changed_outside_any_report_is_refused_once() {
         "a1",
         vec![report(symbol(&["Store", "open"]), H1, vec![])],
     );
-    // A checkout changed Store::open to H2 without any report.
     let outcome = admit(
         &mut state,
         "bob",
@@ -206,7 +202,6 @@ fn a_key_changed_outside_any_report_is_refused_once() {
         stale[0].hash, H2,
         "the hash on disk is now the recorded one"
     );
-    // The same edit again, as a host that reports no reads would send it.
     admitted(&admit(
         &mut state,
         "bob",
@@ -241,7 +236,6 @@ fn a_peers_reported_change_to_the_same_key_is_stale_and_names_the_peer() {
     let stale = stale_keys(&outcome);
     assert!(!stale[0].outside_report);
     assert_eq!(stale[0].changed_by.as_deref(), Some("alice"));
-    // Refused once: what Bob was told about is his base for the retry.
     admitted(&admit(
         &mut state,
         "bob",
@@ -254,7 +248,6 @@ fn a_peers_reported_change_to_the_same_key_is_stale_and_names_the_peer() {
 #[test]
 fn a_nested_write_refreshes_the_hash_of_every_enclosing_key_the_coordinator_knows() {
     let mut state = ready();
-    // Bob wrote Store and the file, so the coordinator knows both.
     let bob = reports(
         &mut state,
         "bob",
@@ -267,8 +260,6 @@ fn a_nested_write_refreshes_the_hash_of_every_enclosing_key_the_coordinator_know
             },
         ],
     );
-    // Alice changes Store::close; her client sends the new hashes of every
-    // key that encloses it, known to the coordinator or not.
     let alice = reports(
         &mut state,
         "alice",
@@ -280,9 +271,6 @@ fn a_nested_write_refreshes_the_hash_of_every_enclosing_key_the_coordinator_know
         )],
     );
     assert_eq!(alice.len(), 3, "the change and both refreshed keys");
-    // Bob writes Store from his old version. On disk Store is S2, which the
-    // refreshed hash says a reported write made: stale, and Alice is named,
-    // not "changed outside any reported edit".
     let outcome = admit(
         &mut state,
         "bob",
@@ -293,7 +281,6 @@ fn a_nested_write_refreshes_the_hash_of_every_enclosing_key_the_coordinator_know
     let stale = stale_keys(&outcome);
     assert!(!stale[0].outside_report, "{stale:?}");
     assert_eq!(stale[0].changed_by.as_deref(), Some("alice"));
-    // The file key was refreshed too.
     let file = admit(
         &mut state,
         "bob",
@@ -307,7 +294,6 @@ fn a_nested_write_refreshes_the_hash_of_every_enclosing_key_the_coordinator_know
     let stale = stale_keys(&file);
     assert!(!stale[0].outside_report, "{file:?}");
     assert_eq!(stale[0].changed_by.as_deref(), Some("alice"));
-    // Alice, who wrote S2, writes Store from her own version: current.
     admitted(&admit(
         &mut state,
         "alice",
@@ -331,8 +317,6 @@ fn a_nested_write_records_no_enclosing_key_the_coordinator_did_not_know() {
         )],
     );
     assert_eq!(recorded.len(), 1, "only the reported key");
-    // Store was never recorded, so a hash other than S2 on disk is an
-    // unknown base, not a change outside any report.
     let outcome = admit(
         &mut state,
         "bob",
@@ -368,7 +352,6 @@ fn a_rename_is_held_against_its_source_and_its_destination() {
             vec![rename(&["Store", "open"], &["Store", "start"])],
         ),
     ));
-    // Bob's edit of the destination meets Alice's rename.
     let destination = run(
         &mut state,
         "b1",
@@ -384,7 +367,6 @@ fn a_rename_is_held_against_its_source_and_its_destination() {
         matches!(&destination, Outcome::Conflict { holders } if holders[0].session_id == "alice"),
         "{destination:?}"
     );
-    // So is his edit of the source.
     let source = run(
         &mut state,
         "b2",
@@ -397,7 +379,6 @@ fn a_rename_is_held_against_its_source_and_its_destination() {
         ),
     );
     assert!(matches!(source, Outcome::Conflict { .. }), "{source:?}");
-    // Another method of Store is still separate.
     admitted(&run(
         &mut state,
         "b3",
@@ -460,8 +441,6 @@ fn a_reported_rename_moves_the_hash_to_its_destination() {
             ..report(symbol(&["Store", "open"]), H1, vec![])
         }],
     );
-    // A peer's later signature change of the old name finds it gone: stale.
-    // (A body edit follows the rename instead: tests/conflict_table.rs.)
     let gone = admit(
         &mut state,
         "bob",
@@ -505,7 +484,6 @@ fn malformed_keys_are_refused_with_what_to_fix() {
         write(symbol(&["Store"]), 0, H1, H1),
     ]);
     assert!(message.contains("once"), "{message}");
-    // A report's enclosing key must enclose what it reports.
     let outcome = run(
         &mut state,
         "r",
@@ -540,8 +518,6 @@ fn replay_refuses_a_key_record_out_of_version_order() {
     };
     let error = apply(&mut state, &event).unwrap_err();
     assert_eq!(error.code, "invalid_event");
-    // An event whose first entry applies and second does not leaves the
-    // state as it was.
     let before = state.clone();
     let Event::KeysRecorded { keys, .. } = &event else {
         unreachable!()
@@ -568,7 +544,6 @@ fn replay_refuses_a_key_record_out_of_version_order() {
 #[test]
 fn a_full_workspace_drops_its_oldest_record_only_after_the_whole_report_applies() {
     let mut state = ready();
-    // The file key first, so it is the oldest record.
     reports(
         &mut state,
         "alice",
@@ -587,8 +562,6 @@ fn a_full_workspace_drops_its_oldest_record_only_after_the_whole_report_applies(
             reports(&mut state, "alice", &format!("batch-{batch}"), keys);
         }
     }
-    // A new key pushes the store past its bound, and its report refreshes
-    // the oldest record: both apply, and then the oldest is dropped.
     let versions = reports(
         &mut state,
         "alice",
@@ -600,7 +573,6 @@ fn a_full_workspace_drops_its_oldest_record_only_after_the_whole_report_applies(
         )],
     );
     assert_eq!(versions.len(), 2);
-    // The file key is gone, so its next write's base is unknown.
     let outcome = admit(
         &mut state,
         "bob",
@@ -629,7 +601,6 @@ fn a_refusal_for_a_hash_refreshed_without_a_new_version_is_refused_once() {
             ..report(file_key(), F1, vec![])
         }],
     );
-    // Alice's method edit refreshes the file's hash to F2 at its version.
     reports(
         &mut state,
         "alice",
@@ -646,7 +617,6 @@ fn a_refusal_for_a_hash_refreshed_without_a_new_version_is_refused_once() {
     };
     let refused = admit(&mut state, "bob", "b1", F2, vec![file_write()]);
     assert_eq!(stale_keys(&refused)[0].version, bob[0], "same version");
-    // The unchanged retry, from a client that reports no reads.
     admitted(&admit(&mut state, "bob", "b2", F2, vec![file_write()]));
 }
 
@@ -659,7 +629,6 @@ fn a_refusal_for_an_enclosing_change_is_refused_once() {
         "b0",
         vec![report(symbol(&["Store", "open"]), H1, vec![])],
     );
-    // Alice changes Store's signature; Store::open's bytes stay H1.
     reports(
         &mut state,
         "alice",
@@ -673,7 +642,6 @@ fn a_refusal_for_an_enclosing_change_is_refused_once() {
     let refused = admit(&mut state, "bob", "b1", F1, vec![method()]);
     let stale = stale_keys(&refused);
     assert_eq!(stale[0].changed_by.as_deref(), Some("alice"));
-    // Bob adopts what the refusal returned, which is what he already had.
     assert_eq!((stale[0].version, stale[0].hash.as_str()), (bob[0], H1));
     admitted(&admit(&mut state, "bob", "b2", F1, vec![method()]));
 }
@@ -687,7 +655,6 @@ fn a_refusal_for_a_removed_rename_destination_is_refused_once() {
         "a0",
         vec![report(symbol(&["Store", "open"]), H1, vec![])],
     );
-    // Bob removes Store::start after Alice's base.
     reports(
         &mut state,
         "bob",
@@ -703,9 +670,7 @@ fn a_refusal_for_a_removed_rename_destination_is_refused_once() {
     };
     let refused = admit(&mut state, "alice", "a1", F1, vec![renaming()]);
     assert_eq!(stale_keys(&refused)[0].key, symbol(&["Store", "start"]));
-    // Still missing, and acknowledged: the retry is admitted.
     admitted(&admit(&mut state, "alice", "a2", F1, vec![renaming()]));
-    // A destination that exists again is refused, acknowledgement or not.
     reports(
         &mut state,
         "bob",
@@ -755,7 +720,6 @@ fn a_workspace_moved_to_another_checkout_forgets_its_keys() {
             switch: false,
         },
     );
-    // H2 in the new checkout is an unknown base, not an outside change.
     base_unknown(&bob_writes_open(&mut state, "b1"));
 }
 
@@ -796,7 +760,6 @@ fn a_workspace_registered_again_under_a_removed_id_starts_without_keys() {
         );
     }
     base_unknown(&bob_writes_open(&mut state, "b1"));
-    // The clock continues: a new change takes a later version.
     let later = reports(
         &mut state,
         "alice",

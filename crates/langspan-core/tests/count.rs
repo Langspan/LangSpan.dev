@@ -118,7 +118,6 @@ fn each_part_of_the_key_makes_its_own_refusal() {
     let mut log = Log::new(MARCH_1);
     let at = 10 * HOUR;
     log.refused("claude-code.alice", RefusalKind::Conflict, &["a.rs"], at);
-    // Another session, kind, path set and day each count again.
     log.refused("codex.bob", RefusalKind::Conflict, &["a.rs"], at);
     log.refused("claude-code.alice", RefusalKind::StaleBase, &["a.rs"], at);
     log.refused(
@@ -140,18 +139,13 @@ fn each_part_of_the_key_makes_its_own_refusal() {
 
 #[test]
 fn a_day_is_the_given_local_day_not_the_utc_one() {
-    // New York in March 2027 before the change (EST, -05:00): March 2
-    // starts at 05:00 UTC.
     let days: Vec<u64> = (0..=31).map(|day| MARCH_1 + 5 * HOUR + day * DAY).collect();
     let mut log = Log::new(MARCH_1);
-    // 23:00 and 01:00 UTC on March 2: both 18:00 and 20:00 local on March 1.
     let late = DAY - HOUR + 5 * HOUR;
     log.refused("s", RefusalKind::UnreadLines, &["a.rs"], DAY - HOUR);
     log.refused("s", RefusalKind::UnreadLines, &["a.rs"], DAY + HOUR);
     assert_eq!(log.count(&days).refusals, 1);
-    // In UTC they are on two days.
     assert_eq!(log.count(&march()).refusals, 2);
-    // 05:00 UTC on March 2 is local midnight: a new day.
     log.refused("s", RefusalKind::UnreadLines, &["a.rs"], late + HOUR);
     assert_eq!(log.count(&days).refusals, 2);
 }
@@ -159,8 +153,6 @@ fn a_day_is_the_given_local_day_not_the_utc_one() {
 #[test]
 fn refusals_in_other_months_are_left_to_their_own_month() {
     let mut log = Log::new(MARCH_1 - DAY);
-    // February 28 at 23:59:59.999, March 31 at 23:59:59.999, April 1 at
-    // 00:00.
     log.refused("s", RefusalKind::Conflict, &["a.rs"], DAY - 1);
     log.refused("s", RefusalKind::Conflict, &["b.rs"], DAY);
     log.refused("s", RefusalKind::Conflict, &["c.rs"], 32 * DAY - 1);
@@ -194,7 +186,6 @@ fn kinds_always_add_up_to_the_total() {
     assert!(count.refusals > 0);
     assert_eq!(count.by_kind.values().sum::<u32>(), count.refusals);
     assert_eq!(count.by_workspace.values().sum::<u32>(), count.refusals);
-    // Every kind is named, with zero when there was none.
     let empty = Log::new(MARCH_1).count(&march());
     let mut every: Vec<(String, u32)> = COUNT_KINDS
         .iter()
@@ -219,8 +210,6 @@ fn a_refusal_is_retried_through_when_its_session_was_next_admitted_on_the_same_f
     });
     assert_eq!(count.refusals, 3);
     assert_eq!(count.retried_through, 1, "{count:?}");
-    // Asked once per refusal counted, after its last repeat; a held commit
-    // has no admission to look for.
     assert_eq!(
         asked,
         vec![
@@ -236,7 +225,6 @@ fn unanchored_generations_and_workspaces_are_reported_apart() {
     log.refused_in(1, "one", "s", RefusalKind::Conflict, &["a.rs"], HOUR);
     log.refused_in(1, "two", "t", RefusalKind::Conflict, &["a.rs"], HOUR);
     log.refused_in(1, "two", "u", RefusalKind::Conflict, &["a.rs"], HOUR);
-    // Generation 2 was started by a build that recorded no anchor.
     log.refused_in(2, "one", "s", RefusalKind::Conflict, &["a.rs"], HOUR);
     let count = log.count(&march());
     assert_eq!(count.refusals, 3);
@@ -254,7 +242,6 @@ fn a_read_that_starts_inside_the_month_says_truncated() {
         !log.count_with(&march(), false, |_, _, _, _| false)
             .truncated
     );
-    // The oldest refusal read is before the month: nothing was missed.
     let mut log = Log::new(MARCH_1 - DAY);
     log.refused("s", RefusalKind::Conflict, &["a.rs"], 0);
     log.refused("s", RefusalKind::Conflict, &["a.rs"], 3 * DAY);
@@ -281,8 +268,6 @@ fn the_answer_round_trips_and_ignores_unknown_fields() {
     let count = log.count(&march());
     let json = serde_json::to_string(&count).unwrap();
     assert_eq!(serde_json::from_str::<RefusalCount>(&json).unwrap(), count);
-    // Only responses carry a count, so a later daemon's field is ignored
-    // (issue #414).
     let extra = json.replacen('{', r#"{"saved":1,"#, 1);
     assert_eq!(serde_json::from_str::<RefusalCount>(&extra).unwrap(), count);
 }
@@ -293,7 +278,6 @@ fn workspaces_past_the_cap_are_counted_not_named() {
     let workspaces = COUNT_WORKSPACES as u64 + 6;
     for index in 0..workspaces {
         let workspace = format!("w{index:03}");
-        // The first workspace has two refusals, the rest one each.
         for file in if index == 0 {
             &["a.rs", "b.rs"][..]
         } else {

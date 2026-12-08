@@ -231,7 +231,6 @@ fn a_message_to_a_name_reaches_a_session_on_a_file_the_index_found_it_in() {
     );
     assert!(told(&mut state, "carol", "b2", 40).is_empty());
     assert!(told(&mut state, "bob", "b3", 50).is_empty(), "once");
-    // Held for the horizon only.
     work_on(&mut state, "carol", "web/client.ts", 20);
     assert!(told(&mut state, "carol", "b4", 30 + BRIEF_HORIZON_MS + 1).is_empty());
 }

@@ -173,11 +173,8 @@ fn the_wider_command_is_stored_with_the_check_and_needs_a_name_of_its_own() {
     assert!(matches!(outcome, Outcome::AutoCheck { .. }), "{outcome:?}");
     let check = &state.auto_checks()["work"];
     assert_eq!(check.on_interface_change, wider("all"));
-    // Replacing it with none removes it.
     enable(&mut state, None);
     assert_eq!(state.auto_checks()["work"].on_interface_change, None);
-    // The same name as the regular check, an empty command or a time limit
-    // out of range is refused, and nothing changes.
     for bad in [
         wider("fast"),
         Some(WiderCheck {
@@ -212,7 +209,6 @@ fn a_check_enabled_before_wider_checks_existed_still_replays() {
     .unwrap();
     apply(&mut state, &event).unwrap();
     assert_eq!(state.auto_checks()["work"].on_interface_change, None);
-    // And a check without one is written as it was before.
     let written = serde_json::to_value(&state.auto_checks()["work"]).unwrap();
     assert!(written.get("on_interface_change").is_none(), "{written}");
 }
@@ -221,8 +217,6 @@ fn a_check_enabled_before_wider_checks_existed_still_replays() {
 fn a_failing_wider_check_grades_the_change_broke_and_tells_the_sessions_on_mentioning_files() {
     let mut state = ready();
     enable(&mut state, wider("all"));
-    // Bob works on a file that mentions the changed export; dave on another
-    // file; carol in another workspace on a file of the same name.
     write(&mut state, "bob", "b1", "cli/src/main.rs");
     write(&mut state, "dave", "d1", "docs/notes.md");
     write(&mut state, "carol", "c1", "cli/src/main.rs");
@@ -250,8 +244,6 @@ fn a_failing_wider_check_grades_the_change_broke_and_tells_the_sessions_on_menti
 fn a_session_on_a_mentioning_file_past_the_shown_eight_is_still_told() {
     let mut state = ready();
     enable(&mut state, wider("all"));
-    // Nine files mention the change; the cause shows the first eight, and
-    // bob works only on the ninth.
     let all: Vec<String> = (0..9).map(|n| format!("src/f{n}.rs")).collect();
     write(&mut state, "bob", "b1", &all[8]);
     let shown: Vec<&str> = all[..8].iter().map(String::as_str).collect();
@@ -268,7 +260,6 @@ fn a_session_on_a_mentioning_file_past_the_shown_eight_is_still_told() {
     let notices = waiting(&state, "bob");
     assert_eq!(notices.len(), 1, "bob works on the ninth mentioning file");
     assert_eq!(notices[0].interface_grade, Some(InterfaceGrade::Broke));
-    // The notice still shows eight files and counts the rest.
     let shown = notices[0].interface.as_ref().unwrap();
     assert_eq!(shown.dependents.len(), 8);
     assert_eq!(shown.more_dependents, 1);
@@ -326,7 +317,6 @@ fn a_passing_wider_check_grades_the_change_kept_and_an_inconclusive_one_is_not_g
     let notice = &waiting(&state, "alice")[0];
     assert_eq!(notice.interface_grade, None);
     assert!(notice.interface.is_some());
-    // A regular check is never graded.
     record(
         &mut state,
         "fast-1",

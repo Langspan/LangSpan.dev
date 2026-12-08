@@ -84,7 +84,6 @@ fn found() -> FoundDefinitions {
                 "src/auth.rs",
                 "pub fn require_role(req: &Request, role: Role)",
             ),
-            // Its own definition, called from another: not a helper it used.
             def(
                 "list_invoices",
                 "src/api/invoices.rs",
@@ -113,7 +112,6 @@ fn a_passing_check_after_the_last_write_leaves_one_example_naming_the_helpers() 
     assert_eq!(example.task, "Add the invoices endpoint");
     assert_eq!(example.check_name, "tests");
     assert_eq!(example.files, files());
-    // The test file's helper is not what the task added.
     let names = |defs: &[ExampleDefinition]| -> Vec<String> {
         defs.iter().map(|d| d.name.clone()).collect()
     };
@@ -144,7 +142,6 @@ fn a_failed_or_inconclusive_check_leaves_no_example() {
 fn a_check_whose_tree_may_predate_the_last_write_leaves_no_example() {
     let files = files();
     let passed = check(CheckResult::Passed {});
-    // The command started at 1000; a write at 1001 may not be in its tree.
     let late = record_example(&task(&files, 1001), &passed, found(), "e".into(), WALL);
     assert_eq!(late, Err(NoExample::NotAfterLastWrite));
     let at_start = record_example(&task(&files, 1000), &passed, found(), "e".into(), WALL);
@@ -155,7 +152,6 @@ fn a_check_whose_tree_may_predate_the_last_write_leaves_no_example() {
     };
     let made = record_example(&task(&files, 900), &changed, found(), "e".into(), WALL);
     assert_eq!(made, Err(NoExample::NotAfterLastWrite));
-    // Another generation's clock is not comparable.
     let earlier = CheckRecord {
         generation: 2,
         ..passed.clone()
@@ -175,7 +171,6 @@ fn no_task_line_test_files_alone_or_nothing_added_leave_no_example() {
     let files = files();
     let passed = check(CheckResult::Passed {});
     for line in [None, Some("  ")] {
-        // `--prompt-summary off` keeps no task line.
         let off = FinishedTask {
             task: line,
             ..task(&files, 900)
@@ -237,7 +232,6 @@ fn a_workspace_keeps_one_example_per_session_and_at_most_the_bound() {
         );
     }
     assert_eq!(kept.len(), MAX_EXAMPLES);
-    // The three offered least recently went.
     assert!(
         !kept
             .iter()
@@ -300,7 +294,6 @@ fn a_prompt_naming_a_used_helper_in_the_same_module_is_offered_the_example_once(
     let mut prompt = Prompt::orders();
     let offered = offer_example(&examples, &prompt.asking(WALL + 1), |_| true);
     assert_eq!(offered.map(|e| e.example_id.as_str()), Some("example-1"));
-    // The caller records the offer; the same session is not offered it again.
     prompt.offered.insert("example-1".into());
     assert!(offer_example(&examples, &prompt.asking(WALL + 2), |_| true).is_none());
 }
@@ -314,7 +307,6 @@ fn an_example_needs_a_shared_name_and_a_shared_directory() {
     let mut unrelated = Prompt::orders();
     unrelated.names = set(&["list_orders"]);
     assert!(offer_example(&examples, &unrelated.asking(WALL), |_| true).is_none());
-    // A name it added counts as much as one it used.
     let mut added = Prompt::orders();
     added.names = set(&["list_invoices"]);
     assert!(offer_example(&examples, &added.asking(WALL), |_| true).is_some());
@@ -453,7 +445,6 @@ fn a_retired_example_is_kept_no_more_and_its_offers_go_with_it() {
         recorded(invoices_example()),
         shown("example-1", "codex.bob", WALL + 60_000),
         retired.clone(),
-        // Shown or retired again after it went: nothing to change.
         shown("example-1", "codex.bob", WALL + 120_000),
         retired,
     ])
@@ -509,7 +500,6 @@ fn an_example_past_its_bounds_or_of_an_unknown_workspace_is_refused() {
     for example in cases {
         assert!(fold(&[recorded(example.clone())]).is_err(), "{example:?}");
     }
-    // Another session's example may not take a kept example's ID.
     let taken = Example {
         session_id: "codex.bob".into(),
         ..invoices_example()
@@ -532,7 +522,6 @@ fn a_session_offered_an_example_is_remembered_once_and_the_earliest_go_past_the_
     assert!(offered(&state, "s0").is_empty());
     assert!(!offered(&state, "s1").is_empty());
     assert!(!offered(&state, "s64").is_empty());
-    // An earlier offer's time never winds the example's back.
     let mut later = events.clone();
     later.push(shown("example-1", "s9", WALL));
     assert_eq!(
@@ -540,10 +529,6 @@ fn a_session_offered_an_example_is_remembered_once_and_the_earliest_go_past_the_
         WALL + 3
     );
 }
-
-// ---------------------------------------------------------------------------
-// Recording at a passing check, through `decide`
-// ---------------------------------------------------------------------------
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     let before = state.clone();
@@ -632,7 +617,6 @@ fn the_sessions_a_check_looks_up_wrote_outside_tests_and_have_a_task_line() {
     assert_eq!(sessions[0].session_id, "claude-code.alice");
     assert_eq!(sessions[0].files.len(), 2);
     assert!(example_sessions(&state, &"other".into()).is_empty());
-    // Test files only: nothing to look up.
     assert!(example_sessions(&working(&["tests/invoices.rs"]), &ws()).is_empty());
 }
 
@@ -667,7 +651,6 @@ fn a_failed_check_or_one_begun_before_the_last_write_records_no_example() {
     for (result, duration_ms) in [
         (CheckResult::Failed { exit_code: 1 }, 500),
         (CheckResult::Inconclusive {}, 500),
-        // Recorded at 1500 after 700 ms: its tree was taken at 800.
         (CheckResult::Passed {}, 700),
     ] {
         let mut state = working(&ALICE_FILES);
@@ -742,10 +725,6 @@ fn a_prepared_check_holds_a_check_record() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Listing, offering once and retiring
-// ---------------------------------------------------------------------------
-
 /// Alice's example recorded by a passing check.
 fn recorded_state() -> State {
     let mut state = working(&ALICE_FILES);
@@ -779,7 +758,6 @@ fn an_example_is_shown_once_per_session_and_listed_as_offered_to_it() {
     assert_eq!(listed.len(), 1);
     assert!(listed[0].offered && !listed[0].expired);
     assert_eq!(listed[0].fresh, Some(true));
-    // Alice, live, edited its files at 900: for bob, her line wins.
     assert!(listed[0].peer_editing);
     let later = 900 + BRIEF_HORIZON_MS + 1;
     let quiet = listed_examples(&state, &ws(), Some(&bob), (WALL, later), |_| None).unwrap();
@@ -821,7 +799,6 @@ fn a_retired_example_is_listed_no_more_and_its_retirement_is_an_event() {
         matches!(again, Outcome::ExampleRetired { retired: false, .. }),
         "{again:?}"
     );
-    // Shown after its retirement: nothing to record.
     assert!(!show(&mut state, "show-1", "codex.bob"));
     let refused = decide(&state, &retire("two words"), "retire-3", 2200).outcome;
     assert!(

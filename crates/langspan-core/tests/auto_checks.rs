@@ -160,7 +160,6 @@ fn automatic_checks_are_off_until_enabled_and_off_again_when_disabled() {
     let check = &state.auto_checks()["work"];
     assert_eq!((check.name.as_str(), check.timeout_s), ("test", 600));
     assert_eq!(check.argv, ["cargo", "test"]);
-    // The same configuration again records nothing new.
     let decision = decide(
         &state,
         &Command::AutoCheckEnable {
@@ -236,7 +235,6 @@ fn a_batch_or_stop_says_whether_the_session_wrote_since_the_last_one() {
     let mut state = ready();
     assert!(!batch(&mut state, "alice", "b0"), "nothing written yet");
     write(&mut state, "alice", "w1", "a.rs", ToolResult::Succeeded);
-    // Another session's write is not Alice's.
     assert!(!batch(&mut state, "bob", "b-bob"));
     assert!(batch(&mut state, "alice", "b1"));
     assert!(!batch(&mut state, "alice", "b2"), "the batch consumed it");
@@ -268,10 +266,8 @@ fn a_reported_result_is_a_check_record_and_is_delivered_once_to_each_session() {
         matches!(outcome, Outcome::CheckRecorded { .. }),
         "{outcome:?}"
     );
-    // Ordinary evidence about that exact tree.
     assert_eq!(state.checks()["work"][0].check_id, "auto-1");
     assert_eq!(state.checks()["work"][0].tree_oid, "a".repeat(40));
-    // A look from outside delivers nothing.
     let look = run(
         &mut state,
         "look",
@@ -412,7 +408,6 @@ fn a_report_that_disagrees_with_its_record_or_has_none_does_not_apply() {
         "no record"
     );
     record(&mut state, "auto-9", 'a', &["alice"], "x");
-    // The record failed (exit 101); a notice saying it passed is refused.
     assert!(apply(&mut state, &report(&notice)).is_err());
 }
 

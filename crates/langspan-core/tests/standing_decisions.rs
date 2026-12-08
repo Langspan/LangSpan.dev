@@ -124,7 +124,6 @@ fn a_new_file_adding_an_avoid_line_is_reversed() {
 #[test]
 fn line_terminators_do_not_change_what_a_line_is() {
     let avoid = decision(&[], &["  uploadId: string,"]);
-    // A last line without a newline, and a CRLF file.
     let found = reversals(
         &avoid,
         "src/types.ts",
@@ -139,7 +138,6 @@ fn line_terminators_do_not_change_what_a_line_is() {
         "a\r\n  uploadId: string,\r\n",
     );
     assert_eq!(found.len(), 1);
-    // A longer line that merely contains it is another line.
     let found = reversals(
         &avoid,
         "src/types.ts",
@@ -175,7 +173,6 @@ fn a_decision_refuses_what_could_not_be_compared_or_quoted() {
     assert!(
         validate_standing_decision(&decision(&[&"x".repeat(DECISION_LINE_BYTES)], &[])).is_ok()
     );
-    // A tab is source text; the text of the decision is one line.
     assert!(validate_standing_decision(&decision(&["\tindented"], &[])).is_ok());
     let mut text = decision(&["a"], &[]);
     text.text = "two\nlines".into();

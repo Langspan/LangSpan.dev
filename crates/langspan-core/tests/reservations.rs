@@ -96,11 +96,9 @@ fn two_worktrees_get_different_numbers_and_see_each_others_claim() {
     let second = reserve(&mut state, "r2", "bob", "adr", 39);
     let (bob, held) = reserved(&second);
     assert_eq!((bob.number, bob.session_id.as_str()), (41, "bob"));
-    // The second is told who holds the number before its own.
     assert_eq!(held, std::slice::from_ref(alice));
     assert_eq!(claims(&brief(&state, "alice")), [("adr", 41, "bob")]);
     assert_eq!(claims(&brief(&state, "bob")), [("adr", 40, "alice")]);
-    // Another repository counts on its own and is told of neither.
     let third = reserve(&mut state, "r3", "carol", "adr", 5);
     assert_eq!(reserved(&third).0.number, 6);
     assert!(brief(&state, "carol").reserved.is_empty());
@@ -112,7 +110,6 @@ fn a_number_above_every_claim_wins_and_none_is_handed_out_twice() {
     reserve(&mut state, "r1", "alice", "migration", 0);
     let outcome = reserve(&mut state, "r2", "bob", "migration", 7);
     assert_eq!(reserved(&outcome).0.number, 8);
-    // An ended session's claim leaves briefings, but not the counter.
     run(
         &mut state,
         "end",
@@ -187,7 +184,6 @@ fn a_key_is_short_and_plain_and_the_keys_are_bounded() {
         }
         other => panic!("{other:?}"),
     }
-    // A key already counted still takes its next number.
     let outcome = reserve(&mut state, "again", "bob", "k0", 0);
     assert_eq!(reserved(&outcome).0.number, 2);
 }
@@ -247,8 +243,6 @@ fn a_workspace_not_yet_scanned_is_refused_until_its_repository_is_known() {
     apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
     register(&mut state, "one", "alice");
     register(&mut state, "two", "bob");
-    // Two new worktrees of one repository, neither scanned yet: counting each
-    // alone would give both 1.
     for session in ["alice", "bob"] {
         let before = state.clone();
         match reserve(&mut state, &format!("early-{session}"), session, "adr", 0) {
@@ -295,8 +289,6 @@ fn a_checkout_that_counted_alone_joins_its_repository_above_its_own_numbers() {
     for id in ["a1", "a2", "a3"] {
         reserve(&mut state, id, "alice", "adr", 0);
     }
-    // The scan succeeds later: the repository's counter has not handed out
-    // 1 to 3, but this workspace has.
     observe_git(&mut state, "g1", "one", "repo-app");
     let outcome = reserve(&mut state, "r1", "alice", "adr", 0);
     let (claim, _) = reserved(&outcome);
@@ -313,12 +305,9 @@ fn another_worktree_counts_above_a_checkout_that_counted_alone() {
     for id in ["a1", "a2", "a3"] {
         reserve(&mut state, id, "alice", "adr", 0);
     }
-    // The other worktree counts in the repository before the first joins it.
     observe_git(&mut state, "g2", "two", "repo-app");
     let early = reserve(&mut state, "b1", "bob", "adr", 0);
     assert_eq!(reserved(&early).0.number, 1);
-    // Once the first checkout's repository is known, the other worktree is
-    // the next to reserve, and takes a number above all of the first's.
     observe_git(&mut state, "g1", "one", "repo-app");
     let outcome = reserve(&mut state, "b2", "bob", "adr", 0);
     let (claim, held) = reserved(&outcome);
@@ -343,7 +332,6 @@ fn a_session_whose_process_exited_is_neither_held_nor_briefed() {
     let mut state = ready();
     reserve(&mut state, "r1", "bob", "adr", 0);
     assert_eq!(claims(&brief(&state, "alice")), [("adr", 1, "bob")]);
-    // No end report, but its process is known to have exited.
     run(
         &mut state,
         "l1",
