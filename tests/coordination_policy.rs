@@ -800,3 +800,27 @@ fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait
         ]
     );
 }
+
+#[test]
+fn hook_cli_rejects_budget_above_max_budget_regardless_of_wait_override() {
+    for override_ms in [None, Some("20000")] {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env_remove("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+            .args(["hook", "claude-code", "--budget-ms", "4001"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(wait_ms) = override_ms {
+            command.env("LANGSPAN_TEST_CONFLICT_WAIT_MS", wait_ms);
+        }
+        let output = command.output().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{override_ms:?}: {stderr}");
+        assert!(
+            stderr.contains("--budget-ms 1..4000"),
+            "{override_ms:?}: {stderr}"
+        );
+    }
+}

@@ -333,19 +333,28 @@ fn capture(bytes: &[u8], event: &str) {
 fn hook_deadline(
     config: &mut langspan::hook::Config,
 ) -> Result<std::time::Instant, langspan::Error> {
+    hook_deadline_with(config, effective_budget)
+}
+
+fn hook_deadline_with(
+    config: &mut langspan::hook::Config,
+    adjust: impl FnOnce(std::time::Duration) -> std::time::Duration,
+) -> Result<std::time::Instant, langspan::Error> {
     if !(1..=60_000).contains(&config.ttl_ms)
         || !(1..=langspan::hook::MAX_BUDGET.as_millis()).contains(&config.budget.as_millis())
     {
         return Err("hook limits: --ttl-ms 1..60000 and --budget-ms 1..4000".into());
     }
-    config.budget = effective_budget(config.budget);
+    config.budget = adjust(config.budget);
     Ok(std::time::Instant::now() + config.budget)
 }
 
 #[cfg(debug_assertions)]
-fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
-    std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
-        .ok()
+fn effective_budget_from(
+    budget: std::time::Duration,
+    override_ms: Option<&str>,
+) -> std::time::Duration {
+    override_ms
         .and_then(|text| text.trim().parse::<u64>().ok())
         .filter(|ms| (1..=30_000).contains(ms))
         .map_or(budget, |ms| {
@@ -353,7 +362,117 @@ fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
         })
 }
 
+#[cfg(debug_assertions)]
+fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
+    effective_budget_from(
+        budget,
+        std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+            .ok()
+            .as_deref(),
+    )
+}
+
 #[cfg(not(debug_assertions))]
 fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
     budget
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn test_config(budget_ms: u64) -> langspan::hook::Config {
+        langspan::hook::Config {
+            state_dir: PathBuf::new(),
+            workspace_id: String::new(),
+            root: PathBuf::new(),
+            vendor: Vendor::ClaudeCode,
+            user_level: true,
+            ttl_ms: 30_000,
+            budget: Duration::from_millis(budget_ms),
+            share_prompt: false,
+            code_briefing: false,
+            presence: false,
+            presence_window_ms: 0,
+            outline_reads: false,
+            usage: false,
+        }
+    }
+
+    #[test]
+    fn effective_budget_keeps_the_production_budget_and_bounds_the_debug_override() {
+        assert_eq!(langspan::hook::MAX_BUDGET, Duration::from_secs(4));
+        let default = Duration::from_millis(1_500);
+        let max = Duration::from_secs(4);
+        #[cfg(debug_assertions)]
+        {
+            assert_eq!(effective_budget_from(default, None), default);
+            assert_eq!(effective_budget_from(max, None), max);
+            assert_eq!(effective_budget_from(default, Some("")), default);
+            assert_eq!(effective_budget_from(default, Some("0")), default);
+            assert_eq!(effective_budget_from(default, Some("30001")), default);
+            assert_eq!(effective_budget_from(default, Some("abc")), default);
+            assert_eq!(
+                effective_budget_from(default, Some("1")),
+                Duration::from_millis(2_002)
+            );
+            assert_eq!(effective_budget_from(max, Some("1")), max);
+            assert_eq!(
+                effective_budget_from(default, Some("20000")),
+                Duration::from_secs(42)
+            );
+            assert_eq!(
+                effective_budget_from(max, Some("20000")),
+                Duration::from_secs(42)
+            );
+            assert_eq!(
+                effective_budget_from(max, Some("30000")),
+                Duration::from_secs(62)
+            );
+            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
+                assert_eq!(effective_budget(default), default);
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            assert_eq!(effective_budget(default), default);
+            assert_eq!(effective_budget(max), max);
+        }
+    }
+
+    #[test]
+    fn hook_rejects_budget_above_max_budget_regardless_of_override() {
+        assert_eq!(
+            hook(vec![
+                "hook".into(),
+                "claude-code".into(),
+                "--budget-ms".into(),
+                "4001".into(),
+            ]),
+            ExitCode::FAILURE
+        );
+        let mut over = test_config(4_001);
+        let err = hook_deadline(&mut over).unwrap_err().to_string();
+        assert!(err.contains("--budget-ms 1..4000"), "{err}");
+        #[cfg(debug_assertions)]
+        {
+            let mut over_with_override = test_config(4_001);
+            let err = hook_deadline_with(&mut over_with_override, |budget| {
+                effective_budget_from(budget, Some("20000"))
+            })
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains("--budget-ms 1..4000"), "{err}");
+
+            let mut at_max = test_config(4_000);
+            assert!(
+                hook_deadline_with(&mut at_max, |budget| {
+                    effective_budget_from(budget, Some("20000"))
+                })
+                .is_ok()
+            );
+            assert_eq!(at_max.budget, Duration::from_secs(42));
+        }
+    }
 }

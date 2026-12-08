@@ -4,15 +4,24 @@ use super::*;
 const WAIT_POLL: Duration = Duration::from_millis(20);
 
 #[cfg(debug_assertions)]
-fn conflict_wait(wait_ms: u32) -> Duration {
-    std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
-        .ok()
+fn conflict_wait_from(wait_ms: u32, override_ms: Option<&str>) -> Duration {
+    override_ms
         .and_then(|text| text.trim().parse::<u64>().ok())
         .filter(|ms| (1..=30_000).contains(ms))
         .map_or_else(
             || Duration::from_millis(u64::from(wait_ms)),
             Duration::from_millis,
         )
+}
+
+#[cfg(debug_assertions)]
+fn conflict_wait(wait_ms: u32) -> Duration {
+    conflict_wait_from(
+        wait_ms,
+        std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+            .ok()
+            .as_deref(),
+    )
 }
 
 #[cfg(not(debug_assertions))]
@@ -698,4 +707,58 @@ fn changed_while_waiting(
         }
     }
     (changed, unreadable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflict_wait_uses_the_configured_wait_and_bounds_the_debug_override() {
+        assert_eq!(langspan_core::MAX_WAIT_MS, 2_000);
+        #[cfg(debug_assertions)]
+        {
+            assert_eq!(
+                conflict_wait_from(2_000, None),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(conflict_wait_from(300, None), Duration::from_millis(300));
+            assert_eq!(
+                conflict_wait_from(2_000, Some("")),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("0")),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("30001")),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("abc")),
+                Duration::from_millis(2_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("1")),
+                Duration::from_millis(1)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("20000")),
+                Duration::from_millis(20_000)
+            );
+            assert_eq!(
+                conflict_wait_from(2_000, Some("30000")),
+                Duration::from_millis(30_000)
+            );
+            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
+                assert_eq!(conflict_wait(2_000), Duration::from_millis(2_000));
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            assert_eq!(conflict_wait(2_000), Duration::from_millis(2_000));
+            assert_eq!(conflict_wait(300), Duration::from_millis(300));
+        }
+    }
 }
