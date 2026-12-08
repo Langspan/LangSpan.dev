@@ -148,6 +148,10 @@ fn the_top_level_modules_are_the_listed_namespaces() {
         root.join("scripts/ratchets/src-top-level.tsv").is_file(),
         "scripts/ratchets/src-top-level.tsv must exist to cap top-level modules in src/"
     );
+    assert!(
+        root.join("scripts/ratchets/scripts-owners.tsv").is_file(),
+        "scripts/ratchets/scripts-owners.tsv must exist to hold scripts/ ownership and ceiling"
+    );
 }
 
 #[test]
