@@ -69,7 +69,6 @@ pub mod checks;
 pub mod integrate;
 pub mod landing;
 pub mod rewrite;
-pub mod test_output;
 
 // briefing
 pub mod briefing;

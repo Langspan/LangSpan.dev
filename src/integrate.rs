@@ -1273,7 +1273,7 @@ pub fn run_command_reading(
                 let _ = stderr.write_all(got);
                 if let Some(bytes) = &mut kept {
                     bytes.extend_from_slice(got);
-                    if bytes.len() > crate::test_output::MAX_OUTPUT_BYTES {
+                    if bytes.len() > crate::checks::test_output::MAX_OUTPUT_BYTES {
                         kept = None;
                     }
                 }

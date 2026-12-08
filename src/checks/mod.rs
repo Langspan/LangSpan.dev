@@ -1,4 +1,5 @@
 pub mod auto_check;
 pub(crate) mod definitions;
+pub mod test_output;
 
 pub use definitions::lines as definition_lines;

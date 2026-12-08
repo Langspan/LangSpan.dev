@@ -135,9 +135,12 @@ pub(crate) fn evidence(
         (CheckResult::Inconclusive {}, _) | (_, None) => None,
         _ if writes_before.is_none() => None,
         _ if langspan::text::redact::contains_secret(&command.join(" ")) => None,
-        (result, Some(bytes)) => {
-            langspan::test_output::read(bytes, false, matches!(result, CheckResult::Passed {}), &[])
-        }
+        (result, Some(bytes)) => langspan::checks::test_output::read(
+            bytes,
+            false,
+            matches!(result, CheckResult::Passed {}),
+            &[],
+        ),
     };
     let outcome = ask(
         state_dir,

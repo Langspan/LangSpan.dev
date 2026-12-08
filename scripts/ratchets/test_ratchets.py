@@ -903,6 +903,9 @@ class Namespaces(unittest.TestCase):
     def test_definition_checks_cannot_import_the_daemon(self):
         self.assert_repository_edge_rejected("checks::definitions", "daemon")
 
+    def test_moved_checks_modules_reject_unrelated_dependencies(self):
+        self.assert_repository_edge_rejected("checks::test_output", "daemon", "checks::definitions")
+
     def test_only_the_ownership_worktree_calls_the_formatter_and_lines(self):
         self.assert_repository_edge_rejected("ownership", "ownership::formatter", "ownership::lines")
 

@@ -89,7 +89,7 @@ namespace	integrate	application
 namespace	landing	application
 namespace	rewrite	application
 role	checks::auto_check	module
-namespace	test_output	application
+role	checks::test_output	module
 namespace	checks	application
 role	checks::definitions	module
 allow	checks	checks::definitions
@@ -139,8 +139,8 @@ allow	ownership::formatter	ownership
 allow	ownership	ownership::reformat
 allow	checks::auto_check	integrate
 allow	checks::auto_check	landing
-allow	checks::auto_check	test_output
-allow	integrate	test_output
+allow	checks::auto_check	checks::test_output
+allow	integrate	checks::test_output
 allow	integrate	journal
 allow	landing	checks::definitions
 allow	landing	integrate
