@@ -1377,9 +1377,10 @@ async fn stdio_activity_subscription_updates_at_most_every_five_seconds() {
         .unsubscribe(rmcp::model::UnsubscribeRequestParams::new(uri))
         .await
         .expect("unsubscribe");
-    // An update already on its way may land; after that nothing arrives for
-    // longer than an interval, although events keep coming.
-    sleep(Duration::from_millis(100)).await;
+    client
+        .list_tools(Default::default())
+        .await
+        .expect("round-trip after unsubscribe");
     let before = log.0.lock().expect("update log").len();
     let quiet_until = Instant::now() + Duration::from_secs(6);
     while Instant::now() < quiet_until {

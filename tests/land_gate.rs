@@ -1195,15 +1195,15 @@ const TURN_TTL: &str = "LANGSPAN_TEST_TURN_TTL_MS";
 /// that runs several times the turn's deadline keeps the turn, and a landing
 /// that arrives meanwhile waits instead of taking it over. Across processes
 /// and the coordinator's clock, so this runs real landings.
+const TURN_TTL_MS_WITH_RENEWAL_SLACK: &str = "3000";
+
 #[test]
 fn a_gate_longer_than_the_turns_deadline_keeps_the_turn_and_lands() {
     let w = World::new();
     let first = w.commit("Alice", "one.txt", "1\n");
     let second = w.commit("Bob", "two.txt", "2\n");
     let hold = w.base.join("hold");
-    // Renewed every second: a renewal may be 2 s late on a loaded runner
-    // before the turn ends.
-    let ttl = Path::new("3000");
+    let ttl = Path::new(TURN_TTL_MS_WITH_RENEWAL_SLACK);
     let one = Owned::spawn(&mut w.command(
         &["land", &first, "--session", "s1"],
         &[("LAND_HOLD", hold.as_path()), (TURN_TTL, ttl)],
@@ -1242,10 +1242,6 @@ fn a_killed_landings_turn_passes_to_the_next_landing_at_its_short_deadline() {
     let first = w.commit("Alice", "one.txt", "1\n");
     let second = w.commit("Bob", "two.txt", "2\n");
     let hold = w.base.join("hold");
-    // The killed landing's checkout of the result stays behind; here, with
-    // the rest of the test's files.
-    let tmp = w.base.join("tmp");
-    fs::create_dir(&tmp).unwrap();
     let ttl = Path::new("2000");
     let first_path = w.base.join("first-path");
     let second_path = w.base.join("second-path");
@@ -1255,7 +1251,6 @@ fn a_killed_landings_turn_passes_to_the_next_landing_at_its_short_deadline() {
             ("LAND_HOLD", hold.as_path()),
             ("LANGSPAN_TEST_GATE_PATH", first_path.as_path()),
             (TURN_TTL, ttl),
-            ("TMPDIR", tmp.as_path()),
         ],
     ));
     support::wait_until(

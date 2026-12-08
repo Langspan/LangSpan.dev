@@ -835,8 +835,11 @@ fn a_second_landing_waits_its_turn_and_lands_on_the_new_target_with_its_check_ru
     let before = w.checkout();
     let hub_main = || git(&w.hub(), &["rev-parse", "refs/heads/main"]);
     let original = hub_main();
-    // A slow pre-push hook keeps the first landing inside its turn.
-    w.pre_push("sleep 3");
+    let hold = w.base.join("pre-push-release");
+    w.pre_push(&format!(
+        "while [ ! -f '{}' ]; do sleep 0.02; done",
+        hold.display()
+    ));
     let again = ["--json", "--check-again", "--", "sh", "-c", VERIFY];
     let first = w.spawn(
         &[
@@ -861,6 +864,7 @@ fn a_second_landing_waits_its_turn_and_lands_on_the_new_target_with_its_check_ru
     assert_eq!(queue["waiting"][0]["position"], 1, "{queue}");
     assert_eq!(queue["waiting"][0]["session_id"], "agent-2", "{queue}");
     assert_eq!(queue["waiting"].as_array().unwrap().len(), 1, "{queue}");
+    fs::write(&hold, "").unwrap();
 
     let (code, out, text) = finish(first);
     assert_eq!(code, 0, "the first landing lands: {text}");
@@ -1964,8 +1968,11 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
         "{conflict}"
     );
 
-    // A landing holds the turn and another waits: an agent sees both.
-    w.pre_push("sleep 5");
+    let hold = w.base.join("pre-push-release");
+    w.pre_push(&format!(
+        "while [ ! -f '{}' ]; do sleep 0.02; done",
+        hold.display()
+    ));
     let again = ["--check-again", "--", "sh", "-c", VERIFY];
     let first = w.spawn(
         &[
@@ -2017,6 +2024,7 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
     let (code, _, text) = finish(waiter);
     assert_eq!(code, 7, "{text}");
     assert!(text.contains("canceled"), "{text}");
+    fs::write(&hold, "").unwrap();
     let (code, _, text) = finish(first);
     assert_eq!(code, 0, "{text}");
     client.cancel().await.unwrap();
@@ -3103,29 +3111,25 @@ async fn two_agent_sessions_landing_through_mcp_land_in_arrival_order() {
         land("agent-1", "feature-a", "session-1"),
     );
     let second = async {
-        // Polled on a blocking thread so the first call keeps running.
         let state = w.base.join("state");
-        tokio::task::spawn_blocking(move || {
-            let deadline = Instant::now() + Duration::from_secs(20);
-            loop {
-                let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-                    .env("LANGSPAN_AUTOSTART", "off")
-                    .arg("--state-dir")
-                    .arg(&state)
-                    .args(["land-queue", "app", "--onto", "main", "--json"])
-                    .output()
-                    .unwrap();
-                let queue: serde_json::Value =
-                    serde_json::from_slice(&output.stdout).unwrap_or_default();
-                if holds(&queue, "agent-1") {
-                    return;
-                }
-                assert!(Instant::now() < deadline, "the first never took the turn");
-                std::thread::sleep(Duration::from_millis(50));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+                .env("LANGSPAN_AUTOSTART", "off")
+                .arg("--state-dir")
+                .arg(&state)
+                .args(["land-queue", "app", "--onto", "main", "--json"])
+                .output()
+                .await
+                .unwrap();
+            let queue: serde_json::Value =
+                serde_json::from_slice(&output.stdout).unwrap_or_default();
+            if holds(&queue, "agent-1") {
+                break;
             }
-        })
-        .await
-        .unwrap();
+            assert!(Instant::now() < deadline, "the first never took the turn");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         call(
             &two,
             "langspan_land",
