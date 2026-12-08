@@ -58,6 +58,7 @@ STR_IDS = "scripts/ratchets/str-ids.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
 LIB_ALIASES = "scripts/ratchets/lib-aliases.tsv"
+SRC_TOP_LEVEL = "scripts/ratchets/src-top-level.tsv"
 TEST_BIN_WRITES = "scripts/ratchets/test-bin-writes.tsv"
 WALL_CLOCK = "scripts/ratchets/wall-clock.tsv"
 WALL_CLOCK_OWNERS = ("src/store.rs",)
@@ -662,6 +663,12 @@ class Workspace:
             name = parts[1][:-3] if len(parts) == 2 else parts[1]
             if name not in ("lib", "main"):
                 tops.setdefault(name, self.module_root(name) or path)
+        src_dir = os.path.join(self.root, "src")
+        if os.path.isdir(src_dir):
+            for entry in sorted(os.listdir(src_dir)):
+                if not entry.startswith(".") and os.path.isdir(os.path.join(src_dir, entry)):
+                    tops.setdefault(entry, f"src/{entry}")
+        failures += src_top_level_failures(self, tops)
         if self.ns:
             for name in sorted(set(tops) - set(self.ns.layer)):
                 failures.append(
@@ -1180,6 +1187,69 @@ def network_failures(ws):
         "network socket API",
         "Keep TCP listeners inside the documented loopback servers (src/dashboard.rs, src/daemon/websocket.rs)",
     )
+
+
+SRC_TOP_LEVEL_KEYS = ("src_top_level_modules", "namespace_rows")
+
+
+def load_src_top_level_caps(root):
+    """{key: ceiling} from SRC_TOP_LEVEL, or None when the workspace has no ceiling file."""
+    path = os.path.join(root, SRC_TOP_LEVEL)
+    if not os.path.isfile(path):
+        return None
+    caps = {}
+    with open(path, encoding="utf-8") as f:
+        for number, line in enumerate(f, 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            fields = line.rstrip("\n").split("\t")
+            at = f"{SRC_TOP_LEVEL}:{number}"
+            if len(fields) != 2 or fields[0] not in SRC_TOP_LEVEL_KEYS or not fields[1].isdigit():
+                raise RatchetError(
+                    f"{at}: expected `({'|'.join(SRC_TOP_LEVEL_KEYS)})\\tN`, tab-separated; got {line.rstrip()!r}"
+                )
+            if fields[0] in caps:
+                raise RatchetError(f"{at}: duplicate ceiling key {fields[0]!r}")
+            caps[fields[0]] = int(fields[1])
+    missing = [key for key in SRC_TOP_LEVEL_KEYS if key not in caps]
+    if missing:
+        raise RatchetError(f"{SRC_TOP_LEVEL}: missing required ceiling key(s): {', '.join(missing)}")
+    return caps
+
+
+def src_top_level_failures(ws, tops):
+    """Enforce shrink-only ceilings on src/ top-level modules and namespaces.tsv namespace rows."""
+    caps = load_src_top_level_caps(ws.root)
+    if caps is None:
+        return []
+    failures = []
+    mod_count = len(tops)
+    mod_cap = caps["src_top_level_modules"]
+    if mod_count > mod_cap:
+        failures.append(
+            f"src/ has {mod_count} top-level modules, {mod_cap} allowed; put the new module "
+            f"under its owning namespace ({ARCHITECTURE}), don't add a top-level one"
+        )
+    elif mod_count < mod_cap:
+        failures.append(
+            f"{SRC_TOP_LEVEL}: src/ has {mod_count} top-level modules, fewer than the {mod_cap} "
+            f"allowed; lower src_top_level_modules to {mod_count}"
+        )
+    if ws.ns is not None:
+        ns_count = len(ws.ns.layer)
+        ns_cap = caps["namespace_rows"]
+        if ns_count > ns_cap:
+            failures.append(
+                f"{NAMESPACES}: {ns_count} namespace rows, {ns_cap} allowed; put the new module "
+                f"under its owning namespace ({ARCHITECTURE}), don't add a top-level one"
+            )
+        elif ns_count < ns_cap:
+            failures.append(
+                f"{SRC_TOP_LEVEL}: {NAMESPACES} has {ns_count} namespace rows, fewer than the "
+                f"{ns_cap} allowed; lower namespace_rows to {ns_count}"
+            )
+    return failures
 
 
 def load_lib_aliases(root):

@@ -144,6 +144,10 @@ fn the_top_level_modules_are_the_listed_namespaces() {
         declared, listed,
         "mod lines of src/lib.rs against namespaces.tsv"
     );
+    assert!(
+        root.join("scripts/ratchets/src-top-level.tsv").is_file(),
+        "scripts/ratchets/src-top-level.tsv must exist to cap top-level modules in src/"
+    );
 }
 
 #[test]
