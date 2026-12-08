@@ -4179,3 +4179,16 @@ fn the_nightly_load_run_tests_trunk_once_and_reports_one_flake_issue() {
         assert!(!text.contains(forbidden), "load.yml names {forbidden}");
     }
 }
+
+#[test]
+fn the_wip_limit_runs_the_base_branch_script_on_each_pull_request_with_read_only_tokens() {
+    let text = workflow("pr-wip-limit.yml");
+    assert!(text.contains("  pull_request:\n    types: [opened, reopened, synchronize]\n"));
+    assert!(text.contains("\npermissions: {}\n"));
+    let limit = job(&text, "limit");
+    assert!(limit.contains("          ref: ${{ github.event.pull_request.base.sha }}\n"));
+    assert!(limit.contains("      pull-requests: read # "));
+    assert!(limit.contains("python3 -I -B scripts/trunk-hold.py wip-limit --pr \"$PR\""));
+    assert!(!text.contains("write #") && !text.contains(": write"));
+    assert!(!text.contains("pull_request_target"));
+}

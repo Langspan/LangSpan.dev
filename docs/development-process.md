@@ -14,6 +14,7 @@ Use Opus at high effort for a large feature one agent owns, security work, a des
 
 - Keep at most 5 pull requests open, not counting release pull requests. Keep at least one slot for bugs, review follow-ups or flaky tests.
 - Keep at most one open pull request per hot component of the [module map](architecture.md#module-map): `protocol`, `briefing`, `install`, `cli` and `graph`.
+- [`pr-wip-limit.yml`](../.github/workflows/pr-wip-limit.yml) checks both limits on each pull request with `scripts/trunk-hold.py wip-limit`; a hot component is its `src/NAME.rs` and `src/NAME/`.
 - Attend to a pull request older than an hour before you start new work.
 - Allow at most one session per roadmap area at a time (the `wip` limit in `.langspan/work-mix.json`). A pull request that moves the work-mix shares says why.
 
