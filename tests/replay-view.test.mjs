@@ -1,10 +1,3 @@
-// The Replay view's render test (issue #495), run by tests/live_view.rs. It
-// loads the page's own model and renderer (src/dashboard/dashboard-replay.js and
-// src/dashboard/dashboard-replay-view.js) and draws two run records into a small
-// element tree that stands in for the browser's (node ships no DOM and the
-// page takes no runtime dependency). The tree keeps what the page's helpers
-// set, so the test can read every drawn text and see that a record's text
-// is only ever text: the renderer has no way to parse markup.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

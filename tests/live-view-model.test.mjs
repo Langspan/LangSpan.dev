@@ -1,6 +1,3 @@
-// The Live view's model (issue #491), run by tests/live_view.rs. It loads
-// src/dashboard/dashboard-live.js as the page will, a plain script, and checks the
-// lanes, cards and wires it builds from /api/state and /api/events rows.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -11,7 +8,6 @@ const source = readFileSync(new URL("../src/dashboard/dashboard-live.js", import
 vm.runInThisContext(source);
 const Live = globalThis.LangSpanLive;
 
-// Times in UTC, so the tests don't depend on the machine's zone.
 const utc = (ms) => new Date(ms).toISOString().slice(11, 19);
 const model = (state, events) => Live.model(state, events, { time: utc });
 
@@ -43,7 +39,6 @@ const STATE = {
   ],
 };
 
-// Alice changes the file; Bob is held, re-reads it and saves.
 function incident() {
   seq = 0;
   return [anchor(), registered(A), registered(B), op(A, 2000), held(B, A, 3000), read(B, 3500), op(B, 4000)];
@@ -60,8 +55,6 @@ test("one lane per local session with a timed step, named by its branch with the
 });
 
 test("a session's prompt text never reaches a label, the details or anything else the view draws", () => {
-  // The state row's task line is the agent's first prompt: untrusted text.
-  // Each shorter than the 32 characters the lane names were once clipped to.
   const prompts = ["answer the review findings", "<task-notification>", "<task-id>bthzp03gb</task-id>"];
   const state = { agents: prompts.map((task, i) => agent(["claude-code.p" + i, "codex.q" + i, "cursor.r" + i][i], "claude-code", task, { branch_ref: i ? null : "refs/heads/feat/x" })),
     workspaces: [{ workspace_id: "app", branch_ref: null }] };
@@ -69,7 +62,6 @@ test("a session's prompt text never reaches a label, the details or anything els
   const events = [anchor(), ...state.agents.map((a, i) => op(a.session_id, 2000 + i * 1000))];
   const drawn = JSON.stringify(Live.pace(model(state, events), events));
   for (const text of prompts) assert.ok(!drawn.includes(text), text + " was drawn");
-  // Without a branch, the workspace names the lane.
   assert.deepEqual(model(state, events).lanes.map((l) => [l.label, l.meta]), [["feat/x", "Claude Code"], ["app", "Claude Code"], ["app (2)", "Claude Code"]]);
 });
 
@@ -95,7 +87,6 @@ test("agents working counts sessions with a tool step in the last 10 minutes; a 
   const lease = (id) => row({ type: "lease_granted", session_id: id, workspace_id: "app", paths: [F] });
   const events = [anchor(), registered("codex.carol"), op(A, 2000), lease(B), op(A, 700_000, "b.ts"), lease(B)];
   const p = Live.pace(model(STATE, events), events, { now_ms: 700_000 });
-  // At 700 s, A's edit and B's lease (placed at 700 s) are in the window; carol only registered.
   assert.deepEqual([p.status.at(-1).agents, p.working], [2, [0]]);
   assert.equal(model(STATE, events).status.agents, 2);
   const idle = Live.pace(model(STATE, events), events, { now_ms: 700_000 + 600_000 });
@@ -167,8 +158,8 @@ test("exactly one held wire per held write whose peer has a lane, and no other w
   seq = 0;
   const events = [
     anchor(), op(A, 2000), held(B, A, 3000), read(B, 3500), op(B, 4000),
-    held(B, null, 5000, "conflict", "src/x.ts"), // no recorded peer
-    held(B, "claude-code.ghost", 6000, "stale_base", "src/y.ts"), // a peer without a lane
+    held(B, null, 5000, "conflict", "src/x.ts"),
+    held(B, "claude-code.ghost", 6000, "stale_base", "src/y.ts"),
     op(A, 7000, null, "Bash"),
   ];
   const m = model(STATE, events);
@@ -199,7 +190,6 @@ test("the held card says why in words, from the refusal kind", () => {
     "the commit would take another agent’s changes",
     "the integration branch is red; only its fix lands",
   ]);
-  // A landing held while the line is stopped is not a write.
   assert.deepEqual(m.cards.map((c) => c.title), [...Array(4).fill("Write held"), "Landing held"]);
   assert.deepEqual(m.cards[0].rows, [["File", F], ["Time", "08:00:01"], ["Why", "changed since this agent read it"]]);
 });
@@ -260,8 +250,8 @@ const got = (id, at, message_id, via = "briefing") => row({ type: "message_ackno
 test("a message is a Sent card in its sender's lane, a Got card in each lane it reached, and a wire between", () => {
   seq = 0;
   const events = [anchor(), op(A, 2000), sent(A, 2500, "m1"), op(B, 2800, "b.ts"), got(B, 3000, "m1"),
-    got(B, 4000, "m9", "mid_turn"), // its sending isn't in view
-    sent(A, 5000, "m2", [])]; // not received yet
+    got(B, 4000, "m9", "mid_turn"),
+    sent(A, 5000, "m2", [])];
   const m = model(STATE, events);
   assert.deepEqual(m.cards.map((c) => [c.lane, c.kind, c.verb, c.sub]), [
     [0, "edit", "Edited", undefined],
@@ -273,11 +263,9 @@ test("a message is a Sent card in its sender's lane, a Got card in each lane it 
   ]);
   assert.deepEqual(m.cards[1].rows, [["To", "feat/billing (2)"], ["About", F], ["Time", "08:00:01"]]);
   assert.deepEqual(m.wires, [{ kind: "message", label: "Message", from: "c1", to: "c3", seq: [3, 5] }]);
-  // Neither is a hold, and an owner's message (no sender, no ID) is no card.
   assert.equal(m.status.held, 0);
   seq = 0;
   assert.deepEqual(model(STATE, [anchor(), row({ type: "message_sent", workspace_id: "app", at_ms: 2000, paths: [] })]).cards, []);
-  // Played as the hero plays one: a short stop at the arrival, the wire soon after.
   const P = hero.pacing;
   const p = paced(events);
   const arrival = p.cards[3].at;
@@ -320,7 +308,6 @@ test("an edit of several files saves a hold on any of them, and its card names e
     ["held", "Write held", "b.ts"], ["read", "Read", "b.ts"], ["saved", "Saved after re-reading", "a.ts"],
   ]);
   assert.deepEqual(m.cards[2].rows, [["File", "a.ts, b.ts"], ["Time", "08:00:03"], ["Started from", "the current file"]]);
-  // The hold is saved: a later edit of b.ts is a plain edit.
   seq = 0;
   const later = model(STATE, [anchor(), held(B, A, 3000, "stale_base", "b.ts"), multi(B, 4000, ["a.ts", "b.ts"]), op(B, 60_000, "b.ts")]);
   assert.deepEqual(later.cards.map((c) => c.verb), ["Write held", "Saved on retry", "Edited"]);
@@ -337,7 +324,6 @@ test("one edit that saves two holds clears both, and is re-read only if both fil
 test("a hold on several files is re-read only when each file it saves was read", () => {
   seq = 0;
   const hold = () => Object.assign(held(B, A, 3000), { paths: ["a.ts", "b.ts"] });
-  // a.ts was read again; the edit saves b.ts, which was not.
   const m = model(STATE, [anchor(), hold(), read(B, 3500, "a.ts"), op(B, 4000, "b.ts")]);
   assert.equal(m.cards[2].verb, "Saved on retry");
   seq = 0;
@@ -347,12 +333,9 @@ test("a hold on several files is re-read only when each file it saves was read",
 
 test("each row's time comes from its own generation's clock anchor", () => {
   seq = 0;
-  // A restart re-anchors: at 1000 the clock read 08:00:00 in the first
-  // generation; at 9000 it read 09:00:00 in the second.
   const events = [anchor(), op(A, 2000), row({ type: "clock_anchored", wall_ms: 1_800_003_600_000, clock_ms: 9000 }),
     op(A, 70_000, "b.ts")];
   assert.deepEqual(model(STATE, events).cards.map((c) => c.time), ["08:00:01", "09:01:01"]);
-  // A row before the first anchor read has no known generation, so no time.
   seq = 0;
   const late = model(STATE, [op(A, 2000), anchor(), op(A, 70_000, "b.ts")]);
   assert.deepEqual(late.cards.map((c) => c.time), [null, "08:01:09"]);
@@ -380,7 +363,6 @@ test("a hold on several files lists them, and its wire starts at the peer's edit
   assert.deepEqual(m.wires, [{ kind: "held", label: "Held", from: "c0", from_lane: 0, to: "c1", seq: [3] }]);
 });
 
-// pace: the playback fields the renderer reads, from the events alone.
 const hero = JSON.parse(readFileSync(new URL("../fixtures/live-view-hero.json", import.meta.url), "utf8"));
 const paced = (events, opts) => Live.pace(model(STATE, events), events, opts);
 
@@ -392,15 +374,11 @@ test("pace is deterministic and spaces cards as the hero does, with a stop for e
   const a = paced(incident());
   assert.deepEqual(a, paced(incident()));
   const P = hero.pacing;
-  // Edit at 2 s, held at 3 s, read at 3.5 s, saved at 4 s: each gap is
-  // under 30 s, so it plays a little over gap_min_s.
   assert.deepEqual(a.cards.map((c) => [c.kind, c.at]), [["edit", 0.4], ["held", 0.753], ["read", 4.305], ["saved", 4.657]]);
   assert.deepEqual(a.stops_s, [[0.753, 3.953, "held"], [4.657, 5.657, "saved"]]);
   assert.deepEqual(a.wires, [{ kind: "held", label: "Held", from: "c0", from_lane: 0, to: "c1", seq: [5],
     at: 1.553, ms: P.wire_draw_ms, stop: [0.753, 3.953], emphasis_at: 2.203 }]);
   assert.equal(a.live, true);
-  // The clock rests at the end of the last stop, so the newest wire is
-  // still at full strength.
   assert.equal(a.duration_s, 5.657);
   assert.equal(a.final_s, a.duration_s);
   assert.deepEqual(a.lanes, model(STATE, incident()).lanes);
@@ -427,7 +405,6 @@ test("pace counts agents and the writes held in the 10 minutes before each card,
   seq = 0;
   const events = [anchor(), op(A, 2000), held(B, A, 3000), op(A, 700_000, "b.ts"), held(B, A, 701_000, "stale_base", "b.ts")];
   const p = paced(events);
-  // At 700 s only A has worked in the last 10 minutes.
   assert.deepEqual(p.status.map((s) => [s.agents, s.held]), [[1, 0], [2, 1], [1, 0], [2, 1]]);
   const later = paced(events, { now_ms: 701_000 + 600_000 });
   assert.deepEqual(later.status.at(-1), { at: later.cards.at(-1).at, agents: 0, held: 0 });
@@ -463,10 +440,6 @@ test("readFeed stops at its page bound, and on a page that doesn't advance", asy
   assert.deepEqual(await Live.readFeed(stuck, 7, 3), { events: [], next: 7, complete: false });
 });
 
-// A coordinator's /api/events over `log`: the rows after `after`, at most
-// `limit` and at most `cap`, counting every row it serves. The store ends a
-// page at 48 KiB, so a real page often holds far fewer rows than asked: 133
-// of 1000 in a dogfood log's burst of branch observations.
 function server(log, cap = Infinity) {
   const served = { rows: 0, pages: 0 };
   const fetchPage = async (after, limit) => {
@@ -479,7 +452,6 @@ function server(log, cap = Infinity) {
   return { fetchPage, served };
 }
 const TAIL = { window_ms: 10 * 60 * 1000, keep: 4000, page: 1000 };
-// A clock anchor at boot, then `n` edits `every` ms apart, seqs `step` apart.
 function longLog(n, every, step = 1) {
   const log = [{ seq: 1, type: "clock_anchored", wall_ms: 1_800_000_000_000, clock_ms: 0, paths: [], more_paths: 0 }];
   for (let i = 0; i < n; i++) {
@@ -498,10 +470,8 @@ test("the first read of a 50,000-event log takes only the last 10 minutes, witho
     const window = log.filter((e) => e.at_ms >= newest.at_ms - TAIL.window_ms);
     assert.equal(window.length, 601);
     assert.deepEqual(tail, { events: window, next: newest.seq }, "step " + step);
-    // One page of the tail and two one-row probes per bit of the newest seq.
     assert.ok(served.rows <= TAIL.page + 2 * 18, served.rows + " rows read, step " + step);
     assert.ok(served.pages <= 1 + 2 * 18, served.pages + " pages read, step " + step);
-    // And it draws: both lanes, the newest edit last.
     const m = Live.pace(Live.model(STATE, tail.events), tail.events);
     assert.equal(m.lanes.length, 2);
     assert.deepEqual(m.cards.at(-1).seq, [newest.seq]);
@@ -514,8 +484,6 @@ test("a tail read through pages the store cut short still holds every newest row
   const tail = await Live.readTail(fetchPage, TAIL);
   const newest = log.at(-1);
   assert.deepEqual(tail, { events: log.filter((e) => e.at_ms >= newest.at_ms - TAIL.window_ms), next: newest.seq });
-  // Each 1000-seq span is about 333 rows here, three short pages and the
-  // probes; the last page of a span can run past it into rows already read.
   assert.ok(served.pages <= 3 * 4 + 2 * 18, served.pages + " pages read");
 });
 
@@ -525,18 +493,14 @@ test("the view's clock anchor times a tail that holds none, and replaces an olde
   assert.ok(!tail.some((e) => e.type === "clock_anchored"));
   const given = { generation: 1, clock_ms: 0, wall_ms: 1_800_000_000_000 };
   const events = Live.withAnchor(tail, given, 1);
-  // Every row of the tail is after the boot's anchor, so the anchor leads.
   assert.deepEqual(events.slice(1), tail);
   assert.deepEqual(events[0], { seq: 0, type: "clock_anchored", paths: [], more_paths: 0, clock_ms: 0, wall_ms: 1_800_000_000_000 });
   assert.ok(Live.pace(model(STATE, events), events).cards.every((c) => c.time !== null), "every card is timed");
-  // Wall time now, 2 s after the newest edit, through the anchor.
   const now = Live.daemonNow(events, given.wall_ms + log.at(-1).at_ms + 2000);
   assert.equal(now, log.at(-1).at_ms + 2000);
   const p = Live.pace(model(STATE, events), events, { now_ms: now });
   assert.equal(p.cards.at(-1).time, utc(given.wall_ms + log.at(-1).at_ms));
   assert.deepEqual(p.working, [0, 1]);
-  // The tail's own anchor stands when it is the view's; an older one gives
-  // way; without either the tail is untimed.
   const own = [{ seq: 5, type: "clock_anchored", clock_ms: 0, wall_ms: given.wall_ms, paths: [], more_paths: 0 }, ...tail];
   assert.equal(Live.withAnchor(own, given, 1), own);
   const old = [{ ...own[0], clock_ms: -5 }, ...tail];
@@ -546,15 +510,11 @@ test("the view's clock anchor times a tail that holds none, and replaces an olde
 });
 
 test("a tail last read in another generation stays untimed under the view's anchor", () => {
-  // The daemon restarted (generation 2) and the events read failed, so the
-  // cached tail is generation 1's; the new clock must not time its rows.
   const tail = longLog(900, 1000).slice(-601);
   const after = { generation: 2, clock_ms: 0, wall_ms: 1_800_000_000_000 };
   assert.equal(Live.withAnchor(tail, after, 1), tail);
   assert.ok(Live.pace(model(STATE, tail), tail).cards.every((c) => c.time === null), "every card is untimed");
-  // Nor before any read has succeeded.
   assert.equal(Live.withAnchor(tail, after, undefined), tail);
-  // Read again in generation 2, the anchor leads them.
   assert.equal(Live.withAnchor(tail, after, 2)[0].wall_ms, after.wall_ms);
 });
 
@@ -566,7 +526,6 @@ test("a busy tail stops at its row bound, a short log is read whole with its anc
   assert.ok(one.served.rows <= TAIL.keep + 2 * 18, one.served.rows + " rows read");
   const short = longLog(20, 1000);
   assert.deepEqual(await Live.readTail(server(short).fetchPage, TAIL), { events: short, next: short.at(-1).seq });
-  // Older than the window, but still the clock.
   const old = longLog(900, 1000);
   const kept = await Live.readTail(server(old).fetchPage, TAIL);
   assert.deepEqual(kept.events[0], old[0]);
@@ -577,7 +536,5 @@ test("a busy tail stops at its row bound, a short log is read whole with its anc
 test("the Files view never draws a session's task line or intent: the agent's prompt, untrusted text", () => {
   const page = readFileSync(new URL("../src/dashboard/dashboard.html", import.meta.url), "utf8");
   const script = page.slice(page.indexOf("<script"));
-  // The page builds text only from fields it names, so naming neither of
-  // these fields is what keeps them off the screen.
   assert.deepEqual([...script.matchAll(/\.(task|intent)\b|\[['"](task|intent)['"]\]/g)].map((m) => m[0]), []);
 });

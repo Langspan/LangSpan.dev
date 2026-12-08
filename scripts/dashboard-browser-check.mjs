@@ -57,13 +57,12 @@ async function until(what, probe, ms = 10000) {
   }
 }
 function cleanup() {
-  for (const child of children) { try { child.kill('SIGKILL'); } catch { /* gone */ } }
+  for (const child of children) { try { child.kill('SIGKILL'); } catch { } }
   if (base) fs.rmSync(base, { recursive: true, force: true });
 }
 process.on('exit', cleanup);
 process.on('SIGINT', () => process.exit(130));
 
-// ---- A real coordinator with hostile data -------------------------------
 const HOSTILE = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script> & </title>';
 const HOSTILE_FILE = '<b onclick=alert(1)>&"q".txt';
 function git(root, ...rest) {
@@ -98,8 +97,6 @@ async function coordinator() {
   });
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c1', HOSTILE_FILE));
   hook(stateDir, root, 'codex', patch('22222222-0000-4000-8000-00000000000c', 'c2', HOSTILE_FILE));
-  // Six more sessions finish an edit each, before a.txt's newer work, so the
-  // Live canvas has more lanes than it shows at once and the wheel scrolls them.
   LANE_FILES.forEach((file, i) => {
     const session = '4444444' + i + '-0000-4000-8000-00000000000e';
     hook(stateDir, root, 'codex', patch(session, 'l' + i, file));
@@ -108,14 +105,10 @@ async function coordinator() {
       tool_response: 'Success. Updated the following files:\nM ' + file + '\n' });
   });
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c3', 'a.txt'));
-  // A finished edit is a timed step, so a.txt has a Live card; a lease alone has none.
   fs.writeFileSync(path.join(root, 'a.txt'), 'hi\n');
   hook(stateDir, root, 'codex', { ...patch('11111111-0000-4000-8000-00000000000b', 'c3', 'a.txt'), hook_event_name: 'PostToolUse',
     tool_response: 'Success. Updated the following files:\nM a.txt\n' });
-  // And held again, so the Files matrix lists it as a signal.
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c4', 'a.txt'));
-  // An unrelated repository with the same relative path: its note must not
-  // appear in the inspector for this repository's a.txt.
   const other = path.join(base, 'other');
   fs.mkdirSync(other);
   fs.writeFileSync(path.join(other, 'a.txt'), 'hello\n');
@@ -124,8 +117,6 @@ async function coordinator() {
   git(other, 'commit', '--quiet', '-m', 'fixture');
   hook(stateDir, other, 'claude-code', { session_id: '33333333-0000-4000-8000-00000000000d', transcript_path: '/dev/null', cwd: other,
     hook_event_name: 'UserPromptSubmit', prompt: 'other work' }, 'other');
-  // Request IDs are index-based: a request ID admits only ASCII letters,
-  // digits, dots, underscores and hyphens, and the hostile file name has others.
   for (const [i, command] of [['message', 'work', HOSTILE, HOSTILE_FILE], ['remember', 'work', HOSTILE, HOSTILE_FILE],
     ['remember', 'work', 'NOTE-HERE', 'a.txt'], ['remember', 'other', 'NOTE-OTHER-REPO', 'a.txt']].entries()) {
     const run = spawnSync(binary, ['--state-dir', stateDir, ...command, '--request-id', 'browser-fixture-' + i]);
@@ -134,8 +125,6 @@ async function coordinator() {
         + '): ' + run.stderr + run.stdout);
     }
   }
-  // The Value view reads this repository's history and this empty Claude
-  // Code folder, never the machine's own transcripts.
   fs.mkdirSync(path.join(base, 'claude', 'projects'), { recursive: true });
   return { stateDir, daemon, value: ['--root', root, '--onto', 'main'] };
 }
@@ -152,7 +141,6 @@ async function dashboard(stateDir, demo, listen = '127.0.0.1:0', more = []) {
   return { url, origin: new URL(url).origin, child };
 }
 
-// ---- A headless browser over the DevTools protocol ---------------------------
 async function browser() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-browser-profile-'));
   const proc = spawn(browserPath, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profile,
@@ -220,7 +208,6 @@ async function page(b, origin) {
   return p;
 }
 
-// ---- Accessibility and layout rules run in the page ---------------------------
 const AUDIT = String.raw`(() => {
   const problems = [];
   const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
@@ -278,9 +265,6 @@ async function audit(p, label, axe) {
   }
 }
 
-// ---- The Live view's frame (issue #730) ----------------------------------------
-// What the frame around the canvas shows, and whether each zoom icon sits
-// at its button's center.
 const LIVE_CHROME_SEEN = "(() => { const q = (s) => document.querySelector(s), mid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];"
   + " const off = (k) => { const b = q('[data-cam=' + k + ']'), [bx, by] = mid(b.getBoundingClientRect()), [sx, sy] = mid(b.querySelector('svg').getBoundingClientRect());"
   + " return Math.max(Math.abs(bx - sx), Math.abs(by - sy)); };"
@@ -290,9 +274,6 @@ const LIVE_CHROME = "(() => { const s = " + LIVE_CHROME_SEEN + ";"
   + " return !s.subtitle && !s.list && s.pause && !s.footer && !s.health && /^\\d+ agents? active$/.test(s.chip)"
   + " && /^\\d+ writes? held in the last 10 min$/.test(s.status) && s.zoom.every((d) => d < 1); })()";
 
-// ---- The Value view (issue #658) ---------------------------------------------
-// The answer `/api/value` is pinned to, GitHub connected, with hostile text
-// in every string the page shows from an answer.
 function hostileValue() {
   const answer = JSON.parse(fs.readFileSync(new URL('../fixtures/value-v1.json', import.meta.url), 'utf8'));
   for (const section of ['coordination', 'delivery', 'tokens', 'github']) answer[section].source = HOSTILE;
@@ -300,11 +281,9 @@ function hostileValue() {
   Object.assign(answer.github.ranking, { source: HOSTILE });
   answer.delivery.releases[0].tag = HOSTILE;
   answer.confounders = [HOSTILE];
-  // A day's failure rate under the target too, so one bar is neutral and one red.
   answer.github.dora.days[0].cfr = 3;
   return answer;
 }
-// What the Value view shows, or null while it is hidden or any region is still a skeleton.
 const VALUE_DRAWN = "(() => { const v = document.getElementById('value-view'), all = (s) => [...v.querySelectorAll(s)], texts = (s) => all(s).map((n) => n.textContent);"
   + " if (v.hidden || all('.vv-skeleton').length) return null;"
   + " return { scope: document.getElementById('value-scope').textContent, val: texts('[data-region=val] .kpi-label').join(), dora: texts('[data-region=dora] .kpi-label').join(),"
@@ -323,9 +302,7 @@ const VALUE_DRAWN = "(() => { const v = document.getElementById('value-view'), a
   + " cfr: (() => { const c = all('.vv-chart').find((n) => n.querySelector('h3').textContent === 'Change failure rate'), bars = c ? [...c.querySelectorAll('svg.vv-plot rect:not(.hit)')] : [];"
   + " return c && { neutral: bars.filter((b) => b.classList.contains('s1')).length, over: bars.filter((b) => b.classList.contains('sbad')).length, key: c.querySelector('.vv-key')?.textContent || '' }; })(),"
   + " errors: all('.vv-error').length, retries: all('[data-value-retry]').length, empty: texts('.vv-state:not(.vv-error) strong').length, text: v.textContent }; })()";
-// The owner's order (issue #743): value delivered first.
 const VALUE_ORDER = 'Value delivered,Delivery performance,Work mix,Backlog,Coordination';
-// Delivery performance's charts are one row of small ones, two rows on a tablet and one column on a phone.
 const SMALL_ROWS = (width) => (width < 768 ? 4 : width < 1024 ? 2 : 1);
 const VALUE_VAL = 'Features released, 24 h,Fixes released, 24 h,Waiting for a release,Oldest waiting change';
 const VALUE_DORA = 'Deployment frequency,Lead time for changes,Change failure rate,Time to restore';
@@ -335,7 +312,6 @@ async function valueView(p, live, axe) {
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
         await p.size(width, theme);
-        // A resize redraws each chart a frame after its box settles.
         const state = await until('the Value charts to fit', async () => { const s = await p.eval(VALUE_DRAWN); return s && s.fit && s; }, 3000)
           .catch(() => p.eval(VALUE_DRAWN));
         check(state && state.fit, label + ' ' + theme + ' ' + width + ': each chart is drawn at its box\'s width, its labels 11 px'
@@ -349,8 +325,6 @@ async function valueView(p, live, axe) {
     await p.size(1280, 'light');
     await sleep(250);
   };
-  // The real answer: this coordinator's log and repository, no transcripts,
-  // and GitHub not connected, so its tiles keep their place.
   await p.size(1280, 'light');
   await p.go('about:blank');
   await p.go(live.url + '#value');
@@ -358,8 +332,6 @@ async function valueView(p, live, axe) {
   check(real && real.dora === VALUE_DORA && real.work === VALUE_WORK && real.off === 2 && real.ghosts === 2 && real.needs === 'Needs GitHub'
     && real.banner && real.errors === 0 && /^Last 7 days, measured /.test(real.scope),
     'value: /api/value drawn value first, GitHub keys and charts kept as ghosts with Connect GitHub (' + JSON.stringify({ ...real, text: undefined }) + ')');
-  // The owner's order (issue #743): value delivered leads, no controlled
-  // test, and no icon in a label, title or source.
   check(real && real.order === VALUE_ORDER && !real.text.includes('Controlled test') && real.icons === 0,
     'value: ' + VALUE_ORDER + ', and no icons in labels, titles or sources (' + JSON.stringify(real && { order: real.order, icons: real.icons }) + ')');
   const sheet = await p.eval("(async () => { const $ = (id) => document.getElementById(id), sheet = $('value-sheet'), texts = (s) => [...sheet.querySelectorAll(s)].map((n) => n.textContent);"
@@ -371,29 +343,19 @@ async function valueView(p, live, axe) {
     && sheet.commands.length === 3 && sheet.commands[2] === sheet.served && sheet.served.endsWith('config langspan.dashboardGithub true'),
     'value: Connect GitHub opens three steps, the last with the server\'s command (' + JSON.stringify(sheet) + ')');
   await sized('value without GitHub');
-  // The pinned answer through the page's own model and renderer, with the
-  // next poll held off: every tile full, with its measured arrow.
   const full = await p.eval("(() => { Object.assign(valueView, { asked: Date.now() + 3600e3, failure: '', model: LangSpanValue.model(" + JSON.stringify(hostileValue()) + ") });"
     + " renderValue(); return Object.assign(" + VALUE_DRAWN + ", { pwned: window.__pwned === undefined, scripts: document.scripts.length, imgs: document.images.length }); })()");
-  // Value delivered: the waiting row above v0.1.0. Delivery performance:
-  // four keys with a band each, and a line where two days have a value
-  // (releases and failure rate). Work mix: two bars, each with the
-  // target's two marks, then work in progress against the limit per area
-  // (issue #741). Backlog: the two open ranked issues, each a link.
   check(full.val === VALUE_VAL && full.dora === VALUE_DORA && full.arrows === 2 && full.rels === 2 && full.waiting === 1 && full.bands === 4
     && full.sparks === 2 && full.text.includes('Too few days for a trend') && full.mixes === 2 && full.ticks === 4 && full.ranked === 2
     && full.text.includes('0 sessions working now, against a limit of 1 per area. No area is over it.')
     && full.links === 0 && full.off === 0 && full.ghosts === 0 && !full.banner && full.plots >= 8 && full.trends >= 1 && full.tables === 6 && full.errors === 0,
     'value: the pinned answer draws all five sections from its figures (' + JSON.stringify({ ...full, text: undefined }) + ')');
   check(full.pwned && full.scripts === 1 && full.imgs === 0 && full.text.includes('onerror'), 'value: hostile text in an answer is shown as text, never markup');
-  // Delivery performance's four charts are the short ones.
   const h = full.heights;
   check(['Releases', 'Lead time', 'Change failure rate', 'Time to restore'].every((title) => h[title] === 140) && full.icons === 0,
     'value: Delivery performance draws four short charts (' + JSON.stringify(h) + ')');
   check(full.cfr && full.cfr.neutral === 1 && full.cfr.over === 1 && full.cfr.key.includes('Above target'),
     'value: change failure rate bars are neutral, red only above the target, with an Above target key (' + JSON.stringify(full.cfr) + ')');
-  // A redraw keeps an open disclosure open, with focus on it; charts inside
-  // a closed one fit their box once it opens.
   const kept = await p.eval("(async () => { const find = (name) => document.querySelector('#value-view details[data-keep=' + name + ']'), before = find('dora');"
     + " before.open = true; before.querySelector('summary').focus(); renderValue(); const after = find('dora'), work = find('work');"
     + " work.open = true; await new Promise((r) => setTimeout(r, 200)); const plots = [...work.querySelectorAll('svg.vv-plot')];"
@@ -402,7 +364,6 @@ async function valueView(p, live, axe) {
   check(kept.redrawn && kept.open && kept.focus && kept.rows === 7 && kept.opened === 4 && kept.fit,
     'value: a redraw keeps a disclosure open and focused, with one table row per day (' + JSON.stringify(kept) + ')');
   await sized('value');
-  // No answer: every region says so with a way to read again, which asks the server.
   const failed = await p.eval("(() => { Object.assign(valueView, { model: null, failure: 'The dashboard server gave no value data (it answered HTTP 503).' }); renderValue(); return " + VALUE_DRAWN + "; })()");
   check(failed.errors === 5 && failed.retries === 5 && failed.text.includes('HTTP 503'), 'value: without an answer every region shows the error state and Read it again');
   await p.eval("document.querySelector('#value-view [data-value-retry]').click()");
@@ -412,19 +373,15 @@ async function valueView(p, live, axe) {
   check(asked.length >= 2 && asked.every((url) => url === live.origin + '/api/value'), 'value: requests /api/value without the token in its URL (' + asked.length + ' requests)');
 }
 
-// ---- The run ----------------------------------------------------------------
 async function main() {
   if (!fs.existsSync(binary)) fail('no binary at ' + binary + '; build it first');
   const b = await browser();
   try {
     if (args['state-dir']) {
-      // Read-only: only `langspan dashboard` against an existing coordinator,
-      // with its Value view read from --root and --onto when given.
       const more = ['root', 'onto'].flatMap((name) => (typeof args[name] === 'string' ? ['--' + name, args[name]] : []));
       const live = await dashboard(path.resolve(String(args['state-dir'])), false, undefined, more);
       const p = await page(b, live.origin);
       if (typeof args['live-shot'] === 'string') {
-        // One 1280 px light screenshot of the Live view (or of --view moments), saved as --live-shot NAME.png.
         await p.size(1280, 'light');
         await p.go(typeof args.view === 'string' ? live.url.replace(/#.*$/, '') + '#' + args.view : live.url);
         await until('a view', () => p.eval("document.getElementById('status-text').textContent === 'Live'"), 15000);
@@ -440,10 +397,8 @@ async function main() {
           await until('a view', () => p.eval("document.getElementById('status-text').textContent === 'Live'"), 15000);
           await sleep(300);
           await p.shot('real-' + theme + '-' + width + '.png');
-          // A full 390 px page is too tall to read when scaled down; keep its top too.
           if (width === 390) await p.shot('real-' + theme + '-390-top.png', 1400);
           if (!args['screens-only']) await audit(p, 'real ' + theme + ' ' + width, args.axe);
-          // The Value view of the same run, once every region has drawn.
           await p.go(live.url.replace(/#.*$/, '') + '#value');
           // A cold first read of a large log can pass the page's 60 s wait;
           // then the page offers Read it again, which a person would press.
@@ -469,7 +424,6 @@ async function main() {
     const live = await dashboard(stateDir, false, undefined, value);
     const demo = await dashboard(stateDir, true);
 
-    // The demo: every width and theme.
     const d = await page(b, demo.origin);
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
@@ -478,9 +432,6 @@ async function main() {
         await until('the demo', () => d.eval("!!document.querySelector('.grid')"));
         const state = await d.eval("({ theme: document.documentElement.dataset.theme, label: document.getElementById('status-text').textContent, banner: document.getElementById('banner').textContent })");
         check(state.theme === theme && state.label === 'Simulated data' && state.banner.includes('Simulated'), 'demo ' + theme + ' ' + width + ': labeled simulated, theme follows the system');
-        // The matrix either fits its panel or scrolls inside it (the audit
-        // checks that the page itself never scrolls sideways). At 390 px the
-        // demo's matrix is wider than the panel, so it must scroll there.
         const inner = await d.eval("(() => { const s = document.getElementById('scope'); const t = s.querySelector('.grid');"
           + " const wide = t.getBoundingClientRect().width > s.clientWidth + 1; const scrolls = getComputedStyle(s).overflowX === 'auto' && s.scrollWidth > s.clientWidth;"
           + " return { wide, ok: !wide || scrolls }; })()");
@@ -492,18 +443,11 @@ async function main() {
     check(d.requests.every((url) => !url.includes('/api/state')), 'demo: never requests coordinator state');
     check(d.errors.length === 0, 'demo: no page errors ' + d.errors.join(' | '));
     check(d.foreign().length === 0, 'demo: no request beyond the page origin ' + d.foreign().join(' '));
-    // Scenes change state without moving the selection.
     await d.size(1280, 'light');
     await d.go(demo.url);
     await until('the demo', () => d.eval("!!document.querySelector('.grid')"));
     const kept = await d.eval("(async () => { document.querySelector('.session').click(); const before = document.getElementById('inspector-subject').textContent; document.getElementById('demo-prev').click(); await new Promise((r) => setTimeout(r, 50)); return [before, document.getElementById('inspector-subject').textContent]; })()");
     check(kept[0] && kept[0] === kept[1], 'demo: a selected session stays selected across scenes (' + kept.join(' / ') + ')');
-    // The Files panels are the demo's; the live page shows Live instead.
-    // Selection, focus and scroll survive a redraw of new data (the scene
-    // drawn again). Focus first, as a pointer or keyboard does: the click
-    // redraws the view, and the redraw must put focus back on the redrawn
-    // cell. At 390 px the matrix is wider than its panel, so there is a
-    // scroll position to keep.
     await d.size(390, 'light');
     await sleep(300);
     const before = await d.eval("(() => { const cell = document.querySelector('.cell-button'); cell.focus(); cell.click(); const s = document.getElementById('scope'); s.scrollLeft = s.scrollWidth; return { subject: document.getElementById('inspector-subject').textContent, focus: document.activeElement.dataset.focus, left: document.getElementById('scope').scrollLeft }; })()");
@@ -519,7 +463,6 @@ async function main() {
     const filtered = await d.eval("(() => { const s = document.getElementById('path-view'); s.value = 'all'; s.dispatchEvent(new Event('change')); return document.querySelectorAll('.path-head').length; })()");
     check(filtered >= 2, 'demo: all observed paths widen the matrix (' + filtered + ' paths)');
 
-    // The live page.
     const p = await page(b, live.origin);
     await p.size(1280, 'light');
     await p.go(live.url);
@@ -527,17 +470,13 @@ async function main() {
     const hostile = await p.eval("({ pwned: window.__pwned === undefined, scripts: document.scripts.length, imgs: document.images.length, text: document.body.textContent })");
     check(hostile.pwned && hostile.scripts === 1 && hostile.imgs === 0, 'live: hostile task, path and message text is never markup');
     check(hostile.text.includes('onerror'), 'live: the hostile text is shown as text');
-    // A path's inspector lists only its own repository's messages and notes.
     const scoped = await p.eval("(() => { const head = [...document.querySelectorAll('.path-head')].find((h) => JSON.parse(h.dataset.key)[1] === 'a.txt');"
       + " if (!head) return null; head.click(); const text = document.getElementById('inspector').textContent;"
       + " return { here: text.includes('NOTE-HERE'), other: text.includes('NOTE-OTHER-REPO') }; })()");
     check(scoped && scoped.here && !scoped.other, 'live: a path lists notes from its own repository only (' + JSON.stringify(scoped) + ')');
-    // The evidence footer carries this month's refusal count, as `langspan count` reports it.
     const month = await p.eval("document.getElementById('feed-foot').textContent");
     check(month.includes('refusal') && month.includes('once per session, kind and files a day') && month.includes('A refusal is not proof of avoided rework.'),
       'live: the evidence footer shows this month\'s refusal count (' + month + ')');
-    // Peer identities are not unique across repositories: an overlap's members
-    // join only rows in the overlap's own repository group.
     const grouped = await p.eval("(() => { const peer = (ws, group) => ({ id: 'peer:m1:claude-code:abcd1234', workspace_id: ws, group, machine: 'm1', host: 'claude-code', session: 'abcd1234' });"
       + " const m = buildModel({ agents: [peer('w1', 'repo:one'), peer('w2', 'repo:two'), { id: 'local:s1', local: true, session_id: 's1', host: 'codex', session: 's1', workspace_id: 'w1', group: 'repo:one' }],"
       + " overlaps: [{ path: 'x.rs', group: 'repo:one', workspace_id: 'w1', agents: ['m1: claude-code abcd1234', 'codex s1'], members: ['peer:m1:claude-code:abcd1234', 'local:s1'] }] });"
@@ -545,8 +484,6 @@ async function main() {
       + " return { members: [...col.members].map((k) => m.rowsByKey.get(k).group), unmatched: col.unmatched }; })()");
     check(grouped && grouped.members.length === 2 && grouped.members.every((g) => g === 'repo:one') && grouped.unmatched.length === 0,
       'live: an overlap joins only rows in its own repository (' + JSON.stringify(grouped) + ')');
-    // The coordinator bounds its editing list separately from each row's, so
-    // a row can list a held path the editing list omits: it is still a hold.
     const truncated = await p.eval("(() => { const agents = [], editing = [];"
       + " for (let s = 0; s < 4; s++) { const paths = []; for (let f = 0; f < 6; f++) paths.push('s' + s + '/f' + f + '.rs');"
       + " agents.push({ id: 'local:s' + s, local: true, session_id: 's' + s, host: 'codex', session: 's' + s, workspace_id: 'w1', group: 'repo:one', editing: paths }); }"
@@ -558,9 +495,6 @@ async function main() {
     check(truncated && truncated.columns === 24 && truncated.hidden.length === 0 && truncated.score === 4 && truncated.text === 'held'
       && truncated.inspect.includes('Held on this machine') && truncated.inspect.includes('not in this view'),
       'live: a row-level hold the editing list omits is still a held signal (' + JSON.stringify(truncated) + ')');
-    // A path no session lists has no column, yet its messages and notes are
-    // still in the records: a card's popover shows them, from the path's own
-    // repository only.
     const orphan = await p.eval("(() => { const saved = model; try {"
       + " const at = (ws, text) => ({ workspace_id: ws, author: 'x', text, paths: ['gone.rs'] });"
       + " model = buildModel({ agents: [], workspaces: [{ workspace_id: 'w1', group: 'repo:one' }, { workspace_id: 'w2', group: 'repo:two' }],"
@@ -570,8 +504,6 @@ async function main() {
     check(orphan && orphan.columns === 0 && orphan.card.includes('NOTE-ORPHAN') && orphan.card.includes('MSG-ORPHAN') && orphan.card.includes('No session lists this file now.')
       && !orphan.card.includes('NOTE-ORPHAN-ELSEWHERE'),
       'live: a path with no column still shows its own repository\'s messages and notes (' + JSON.stringify(orphan) + ')');
-    // Two views, Live and Value, kept in the URL; what is not coordinated
-    // shows with Live only, and only while this machine has a problem.
     await until('Live', () => p.eval("location.hash === '#live' && !document.getElementById('live-view').hidden"), 15000);
     const views = await p.eval("(async () => { const $ = (id) => document.getElementById(id), wait = () => new Promise((r) => setTimeout(r, 100));"
       + " const seen = (h) => ({ hash: location.hash, live: !$('live-view').hidden, value: !$('value-view').hidden, problems: !$('uncoordinated').hidden, files: !$('files-view').hidden });"
@@ -584,8 +516,6 @@ async function main() {
       && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.problems && views.value.text === 'Value delivery'
       && views.files.hash === '#live' && views.files.live && views.back.hash === '#value' && views.back.value,
       'live: Live and Value views in the URL, #files lands on Live, problems under Live only (' + JSON.stringify(views) + ')');
-    // The page picks its view after its first reads, not at load: wait for the
-    // normalized fragment and its panel, the other panel hidden.
     for (const [hash, want, other] of [['#value', 'value', 'live'], ['#files', 'live', 'value']]) {
       await p.go('about:blank');
       await p.go(live.url + hash);
@@ -593,8 +523,6 @@ async function main() {
         + " && document.getElementById('" + other + "-view').hidden"), 15000).catch(() => false);
       check(landed, 'live: a link to ' + hash + ' opens ' + want + ' (' + await p.eval('location.hash') + ')');
     }
-    // A card's popover: its file's facts one click deeper, from this
-    // repository only, as text with nothing that selects in the hidden Files panels.
     await until('the a.txt card', () => p.eval("!!document.querySelector('.card-hit[title=\"a.txt\"]')"), 15000);
     const more = await p.eval("(async () => { document.querySelector('.card-hit[title=\"a.txt\"]').click(); const pop = document.querySelector('[data-pop]');"
       + " const d = pop.querySelector('details.pop-more'); if (!d) return null; const closed = !d.open; d.querySelector('summary').click();"
@@ -604,8 +532,6 @@ async function main() {
     check(more && more.closed && more.label === 'More about this file' && more.text.includes('Path') && more.text.includes('NOTE-HERE')
       && !more.text.includes('NOTE-OTHER-REPO') && more.actions === 0 && more.inside,
       'live: a card\'s popover has its file\'s facts, collapsed, from its own repository (' + JSON.stringify(more) + ')');
-    // With focus inside the canvas and more lanes than it shows, the wheel
-    // scrolls the lanes, but over the popover it is left to scroll the popover.
     const wheel = await p.eval("(() => { const canvas = document.querySelector('[data-canvas]'), pop = canvas.querySelector('[data-pop]');"
       + " pop.querySelector('details.pop-more summary').focus();"
       + " const send = (target, deltaY) => { const e = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }); target.dispatchEvent(e); return e.defaultPrevented; };"
@@ -617,8 +543,6 @@ async function main() {
       await sleep(200);
       await audit(p, 'live popover ' + theme + ' 1280', args.axe);
     }
-    // A poll redraws an open popover's facts, its disclosure still open and
-    // focus still on it: a note recorded after it opened appears.
     await p.eval("document.querySelector('[data-pop] details.pop-more summary').focus()");
     const noted = spawnSync(binary, ['--state-dir', stateDir, 'remember', 'work', 'NOTE-LATER', 'a.txt', '--request-id', 'browser-fixture-later']);
     check(noted.status === 0, 'live: a note recorded while the popover is open (' + noted.stderr + ')');
@@ -631,9 +555,6 @@ async function main() {
     await sleep(4500);
     const polledLater = await p.eval("performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/state')).length");
     check(polledLater >= polled + 2, 'live: polls /api/state about every 2 s (' + polled + ' then ' + polledLater + ')');
-    // With motion on and no Pause button, the view holds while a card's
-    // details are open, past the 8 s after which it otherwise resumes, and
-    // resumes once they close and the view is left alone.
     await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await p.go(live.url);
     await until('the a.txt card', () => p.eval("!!document.querySelector('.card-hit[title=\"a.txt\"]')"), 15000);
@@ -645,10 +566,6 @@ async function main() {
     const resumed = await p.eval("liveView.clock().playing");
     check(holding.open && !holding.playing && resumed, 'live: an open card holds the view, which resumes once it closes ('
       + JSON.stringify({ ...holding, resumed }) + ')');
-    // WCAG 2.2.2: the moving view has a visible Pause that Tab reaches and
-    // that has an accessible name. Pressed from the keyboard, it keeps the
-    // clock stopped past the 8 s after which an interaction pause resumes,
-    // through another interaction, until the viewer presses Play.
     await p.go(live.url);
     await until('the Live canvas', () => p.eval("!document.querySelector('[data-camera]').hidden"), 15000);
     const key = async (k, code, vk) => {
@@ -670,7 +587,6 @@ async function main() {
     if (control && control.focused) await key('Enter', 'Enter', 13);
     await sleep(300);
     const paused = await p.eval("({ clock: liveView.clock(), label: document.querySelector('[data-hero-play]') && document.querySelector('[data-hero-play]').textContent })");
-    // Another interaction while paused must not schedule a resume.
     await p.eval("document.querySelector('[data-cam=in]').click(), true");
     await sleep(9500);
     const still = await p.eval("liveView.clock()");
@@ -685,7 +601,6 @@ async function main() {
     const stateRequests = p.requests.filter((url) => url.includes('/api/state'));
     check(stateRequests.length > 0 && stateRequests.every((url) => url === live.origin + '/api/state'),
       'live: requests /api/state without the token in its URL');
-    // The server's answers the page depends on: no token, a wrong token, the right one.
     const codes = await p.eval("Promise.all([fetch('/api/state'), fetch('/api/state', { headers: { 'X-LangSpan-Token': '0'.repeat(64) } }),"
       + " fetch('/api/state', { headers: { 'X-LangSpan-Token': new URLSearchParams(location.search).get('t') } })].map((r) => r.then((x) => x.status)))");
     check(codes.join() === '401,403,200', 'live: /api/state answers 401 without a token, 403 with a wrong one, 200 with this run\'s (' + codes.join(', ') + ')');
@@ -706,11 +621,9 @@ async function main() {
     check(p.foreign().length === 0, 'live: no request beyond the page origin ' + p.foreign().join(' '));
     check(p.console.filter((text) => /Content Security Policy|Refused to/.test(text)).length === 0, 'live: no content security policy violation ' + p.console.join(' | '));
 
-    // A wrong token: the page says so.
     await p.go(live.origin + '/?t=' + '0'.repeat(64));
     const wrong = await p.eval('document.body.textContent');
     check(wrong.includes('wrong access token'), 'live: a wrong token is refused before the page loads');
-    // The coordinator stops: the last view stays, dimmed and labeled stale.
     await p.size(1280, 'light');
     await p.go(live.url);
     // Live cards are drawn after the status says Live, at the end of the first refresh.
@@ -721,8 +634,6 @@ async function main() {
     check(stale.banner.includes('Coordinator unavailable') && stale.banner.includes('Showing what was known') && stale.dim && stale.kept,
       'live: a 503 keeps the last view, dims it and says since when (' + JSON.stringify(stale) + ')');
     await p.shot('live-stale-1280.png');
-    // The dashboard restarts with a new token on the same address: the open
-    // page's polls get 403 and it says its token is no longer valid.
     const port = new URL(live.url).port;
     live.child.kill('SIGKILL');
     await new Promise((resolve) => live.child.once('exit', resolve));
@@ -737,8 +648,6 @@ async function main() {
   }
 }
 
-// --docs DIR copies the demo screenshots the documentation shows. They hold
-// only the demo's fictional data: no token, path or name from this machine.
 const DOC_SHOTS = ['demo-light-1280.png', 'demo-dark-1280.png', 'demo-light-390.png'];
 main().then(() => {
   if (args.docs && !failures.length && !args['state-dir']) {

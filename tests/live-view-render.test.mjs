@@ -1,11 +1,3 @@
-// The Live view renderer's QA checks (issue #491), run by tests/live_view.rs.
-// They are the homepage hero's checks, as geometry on the renderer's pure
-// part (src/dashboard/dashboard-live-view.js): no wire through a card, a chain between
-// a lane's consecutive cards, both ends of a held wire in view while it
-// draws, readable text under the framing scale, and labels that fit. Each
-// runs on the hero's own recording (fixtures/live-view-hero.json) and on
-// live work paced from /api/events rows, at 1440 and 390 px. A real browser
-// measures the drawn page as well (docs/evidence/dashboard-live).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -18,20 +10,15 @@ const Live = globalThis.LangSpanLive;
 const View = globalThis.LangSpanLiveView;
 const HERO = JSON.parse(readFileSync(new URL("../fixtures/live-view-hero.json", import.meta.url), "utf8"));
 
-// The canvas sizes the CSS sets (src/dashboard/dashboard-live-view.css, equal to the
-// hero's), and the canvas the hero has at a 1440 px and a 390 px window.
 const WIDE = { W: 136, H: 80, HH: 108, row: 154, top: 56, G: 200, gap: 12, K: 72, Wc: 1358, Hc: 520, minText: 12, narrow: false };
 const NARROW = { W: 96, H: 100, HH: 150, row: 200, top: 48, G: 84, gap: 8, K: 46, Wc: 336, Hc: 640, minText: 12, narrow: true };
 const MIN_TEXT = { wide: 10, narrow: 12 };
-// A live canvas is as tall as the lanes in view (mount's measure).
 function dims(base, timing) {
   if (!timing.live) return base;
   const shown = Math.max(1, Math.min(timing.lanes.length, View.VISIBLE[base.narrow ? "narrow" : "wide"]));
   return { ...base, Hc: base.top + shown * base.row };
 }
 
-// Live work: sessions edit, hold and save, with a hold across lanes that
-// aren't neighbours so the wire must pass the lanes between.
 let seq = 0;
 const row = (fields) => ({ seq: ++seq, paths: [], more_paths: 0, ...fields });
 const anchor = () => row({ type: "clock_anchored", wall_ms: 1_800_000_000_000, clock_ms: 0 });
@@ -46,26 +33,22 @@ function liveEvents(lanes) {
   for (let round = 0; round < 4; round++) {
     for (let i = 0; i < lanes; i++) out.push(edit(S(i), (t += 1500), "src/lane" + i + "/file" + round + ".rs"));
   }
-  // Lane 0 edits a file; the last lane is held on it, re-reads and saves.
   out.push(edit(S(0), (t += 2000), "src/shared.rs"));
   for (let i = 1; i < lanes - 1; i++) out.push(edit(S(i), (t += 300), "src/lane" + i + "/busy.rs"));
   out.push(held(S(lanes - 1), S(0), (t += 1000), "src/shared.rs"));
   out.push(read(S(lanes - 1), (t += 500), "src/shared.rs"));
   out.push(edit(S(lanes - 1), (t += 500), "src/shared.rs"));
-  // And a neighbour's hold the other way, after an idle minute.
   out.push(edit(S(lanes - 1), (t += 60_000), "src/next.rs"));
   out.push(held(S(lanes - 2), S(lanes - 1), (t += 800), "src/next.rs"));
   return out;
 }
 const live = (lanes) => { const ev = liveEvents(lanes); return Live.pace(Live.model({ agents: [] }, ev), ev); };
 
-// The dashboard's own lane spacing (src/dashboard/dashboard.html), wide then narrow.
 const PAGE = readFileSync(new URL("../src/dashboard/dashboard.html", import.meta.url), "utf8");
 const [DASH_WIDE_ROW, DASH_NARROW_ROW] = [...PAGE.matchAll(/#live-view \.live-canvas \{ --row-h: (\d+)px; \}/g)].map((m) => +m[1]);
 const DASH = { "1440": { ...WIDE, row: DASH_WIDE_ROW }, "390": { ...NARROW, row: DASH_NARROW_ROW } };
 
 const SCENES = [["the hero's recording", HERO], ["live work in three lanes", live(3)], ["live work in four lanes", live(4)]];
-// The hero draws at its own sizes; live work draws at the dashboard's.
 const sizes = (timing) => (timing.live ? [["1440", DASH["1440"]], ["390", DASH["390"]]] : [["1440", WIDE], ["390", NARROW]]);
 
 test("the dashboard's lanes are 76 px apart, card edge to card edge, at 1440 and 390 px", () => {
@@ -73,12 +56,9 @@ test("the dashboard's lanes are 76 px apart, card edge to card edge, at 1440 and
 });
 const samples = (timing) => { const out = []; for (let t = 0; t <= timing.duration_s; t += 1 / 15) out.push(t); return out; };
 
-// Axis-aligned segments of a route; the curve of a short route lies
-// inside its control polygon, which is the same points.
 const segments = (points) => points.slice(1).map((p, i) => [points[i], p]);
 function crosses([[x1, y1], [x2, y2]], r) {
   const [ax, bx] = [Math.min(x1, x2), Math.max(x1, x2)], [ay, by] = [Math.min(y1, y2), Math.max(y1, y2)];
-  // The open rectangle, 1 px in, so a wire may end on a card's edge.
   return ax < r.x + r.w - 1 && bx > r.x + 1 && ay < r.y + r.h - 1 && by > r.y + 1;
 }
 function rects(V, L) {
@@ -86,7 +66,6 @@ function rects(V, L) {
   for (const n of V.live ? [0] : [-1, 0]) {
     for (const c of V.CARDS) out.push({ id: n + ":" + c.id, x: L.x[c.id] + n * L.period, y: V.cardY(L, c), w: L.W, h: V.cardH(L, c) });
   }
-  // A NaN would make every comparison false and the check pass unseen.
   for (const r of out) assert.ok([r.x, r.y, r.w, r.h].every(Number.isFinite), JSON.stringify(r));
   return out;
 }
@@ -153,13 +132,10 @@ for (const [name, timing] of SCENES) {
     });
 
     test(`${name} at ${size}: labels, markers and chips fit inside the canvas`, () => {
-      // Width bounded from the text at the CSS sizes: 11 px bold (about
-      // 0.62 em a character) plus padding and border.
       const width = (text, px) => text.length * px * 0.62 + 24;
       const room = L.Wc - L.G - 8;
       for (const w of V.WIRES) assert.ok(width(w.label, 11) <= room, w.label);
       assert.ok(width("earlier", 11) <= room);
-      // A chip wraps within its max width, min(240, 90% of the lanes' width).
       assert.ok(Math.min(240, (L.Wc - L.G) * 0.9) <= room);
     });
   }
@@ -172,7 +148,6 @@ test("the hero's recording loops, and live work rests at its newest card", () =>
   assert.equal(V.frameState(t.duration_s + 5).t, t.duration_s);
   const st = V.frameState(t.duration_s);
   assert.equal(st.newest, V.CARDS.at(-1).id);
-  // The newest wire is still at full strength at rest.
   assert.equal(st.fade.at(-1), 1);
 });
 
@@ -192,7 +167,6 @@ test("live: with 12 lanes the canvas shows 6, opens on the busiest, and scrolls 
   const ev = [anchor()];
   let t = 1000;
   for (let i = 0; i < 12; i++) ev.push(edit(S(i), (t += 1000), "a" + i + ".rs"));
-  // Lanes 5 to 10 are the busiest window.
   for (let k = 0; k < 6; k++) for (let i = 5; i <= 10; i++) ev.push(edit(S(i), (t += 25_000), "b" + i + "-" + k + ".rs"));
   const timing = Live.pace(Live.model({ agents: [] }, ev), ev);
   assert.equal(timing.lanes.length, 12);
@@ -208,8 +182,6 @@ test("live: with 12 lanes the canvas shows 6, opens on the busiest, and scrolls 
 });
 
 test("live: the view opens on the lanes with the newest work, not on lanes that were busier earlier", () => {
-  // The dogfood log's shape: six sessions worked hard and stopped; three
-  // others work now, in lanes past the first window. Leases carry no time.
   seq = 0;
   const ev = [anchor()];
   let t = 1000;
@@ -242,7 +214,6 @@ test("live: a hold between lanes too far apart to show together is framed with a
   const V = View.prepare(timing), L = V.layout(dims(WIDE, timing));
   const fr = V.frameFor(L, 0);
   assert.equal(fr.mode, "chip");
-  // The camera scrolls to the held card's lane while the wire draws.
   const w = V.WIRES[0], st = V.frameState(w.at + 0.3), cam = V.flowView(L, st, 1, 0);
   const top = L.top + 9 * L.row + cam.y;
   assert.ok(top >= L.top - 1 && top + L.HH <= L.Hc + 1, `held lane at ${top}`);
@@ -261,17 +232,14 @@ test("a held wire says the recorded refusal, not a stale read, for every kind", 
     const V = View.prepare(Live.pace(Live.model({ agents: [] }, ev), ev));
     assert.equal(V.WIRES.length, 1, refusal);
     assert.equal(V.heldWhy(0), words, refusal);
-    // The source chip too, never "edited … earlier" for a hold that isn't one.
     assert.equal(V.chipText(0), " · " + V.T.lanes[V.WIRES[0].from_lane].short + ": " + words.charAt(0).toLowerCase() + words.slice(1, -1), refusal);
   }
-  // The hero's recording keeps its own sentence.
   const hero = View.prepare(HERO), i = hero.WIRES.findIndex((w) => w.kind === "held");
   assert.match(hero.heldWhy(i), / last read it\.$/);
   assert.match(hero.chipText(i), / edited \S+ earlier$/);
 });
 
 test("the route of a hero wire is the hero's own path", () => {
-  // The hero's c1 is held from lane 1 (chip), c31 from c3 in lane 0.
   const V = View.prepare(HERO), L = V.layout(WIDE);
   const i = HERO.wires.findIndex((w) => w.to === "c31"), fr = V.frameFor(L, i), rt = V.wireRoute(L, i, 0, fr, 0);
   const from = V.byId[fr.from], to = V.byId["c31"];
