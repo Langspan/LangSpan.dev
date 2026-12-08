@@ -860,7 +860,7 @@ jobs:
         run: python3 -I -B scripts/trunk-hold.py check
   trunk-red:
     needs: [linux-result, trunk-decisions, trunk-typescript, workflows]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/trunk' && contains(needs.*.result, 'failure')
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/trunk' && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
