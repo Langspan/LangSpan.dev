@@ -1,0 +1,11 @@
+{"level":"info","event":"daemon_ready","generation":1}
+{"level":"warn","event":"host_check_failed","detail":"codex: LangSpan's block in config.toml was edited and is no longer recognized; nothing was changed. Remove the block by hand, then run this again"}
+{"level":"info","event":"daemon_stopping","reason":"signal","detail":"received SIGTERM"}
+Traceback (most recent call last):
+  File "~/claude-remote/lsd/feat-1151/tests/live/claude_swarm_lifecycle.py", line 205, in <module>
+    exercise(Path(sys.argv[1]).resolve(), evidence, Path(directory).resolve())
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/claude-remote/lsd/feat-1151/tests/live/claude_swarm_lifecycle.py", line 166, in exercise
+    assert len(prompts) == 1 and prompts[0]["stdout"].count(worker["member"] + " left") == 1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

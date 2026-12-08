@@ -1,7 +1,7 @@
 //! State, the event log and Git state.
 
 use super::workspaces::context_line;
-use crate::user_install::detect::status_line;
+use crate::install::user_install::detect::status_line;
 use langspan_core::{LeaseStatus, SessionActivity, State, StatusSummary};
 
 fn print_activity(activity: &SessionActivity) {

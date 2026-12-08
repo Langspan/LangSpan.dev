@@ -50,7 +50,7 @@ impl InUse {
             .into_iter()
             .filter_map(|(id, root)| {
                 let bound = self.bound.get(id)?;
-                if bound == root || crate::observer::same_root(bound, root) {
+                if bound == root || crate::git::observer::same_root(bound, root) {
                     return None;
                 }
                 Some(format!(

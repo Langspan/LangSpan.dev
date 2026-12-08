@@ -8,7 +8,11 @@
 //! requests without a body are read, each within a deadline; and at most
 //! `MAX_CONNECTIONS` are served at once. See ADR 0013.
 
-use crate::{client, count, protocol::Request, value};
+use crate::{
+    ipc::client,
+    person::{count, value},
+    protocol::Request,
+};
 
 mod mobile;
 mod redirect;
@@ -40,10 +44,10 @@ const REQUEST_DEADLINE: Duration = Duration::from_secs(5);
 const TOKEN_HEADER: &str = "x-langspan-token";
 /// The page: one inline style block, one inline script block, and markers
 /// that `page` fills.
-const SHELL: &str = include_str!("dashboard.html");
+const SHELL: &str = include_str!("dashboard/dashboard.html");
 /// Fictional scenes for `--demo`, shown labeled as simulated. The live page
 /// never contains them.
-const DEMO_SCENES: &str = include_str!("dashboard-demo.js");
+const DEMO_SCENES: &str = include_str!("dashboard/dashboard-demo.js");
 /// The brand lockup (mark and outlined wordmark), from the approved kit,
 /// used as is.
 const LOCKUP_LIGHT: &str = include_str!("../docs/assets/brand/langspan-lockup-light.svg");
@@ -58,18 +62,18 @@ macro_rules! part {
 /// View models, renderers and styles placed inside the page's one script
 /// and one style block (Live #491, Moments #756, Replay #495, Value #658).
 const PAGE_PARTS: [(&str, &str); 12] = [
-    part!("live-model", "dashboard-live.js"),
-    part!("live-view", "dashboard-live-view.js"),
-    part!("live-view-css", "dashboard-live-view.css"),
-    part!("moments-model", "dashboard-moments.js"),
-    part!("moments-view", "dashboard-moments-view.js"),
-    part!("moments-view-css", "dashboard-moments.css"),
-    part!("replay-model", "dashboard-replay.js"),
-    part!("replay-view", "dashboard-replay-view.js"),
-    part!("replay-view-css", "dashboard-replay.css"),
-    part!("value-model", "dashboard-value.js"),
-    part!("value-view", "dashboard-value-view.js"),
-    part!("value-view-css", "dashboard-value.css"),
+    part!("live-model", "dashboard/dashboard-live.js"),
+    part!("live-view", "dashboard/dashboard-live-view.js"),
+    part!("live-view-css", "dashboard/dashboard-live-view.css"),
+    part!("moments-model", "dashboard/dashboard-moments.js"),
+    part!("moments-view", "dashboard/dashboard-moments-view.js"),
+    part!("moments-view-css", "dashboard/dashboard-moments.css"),
+    part!("replay-model", "dashboard/dashboard-replay.js"),
+    part!("replay-view", "dashboard/dashboard-replay-view.js"),
+    part!("replay-view-css", "dashboard/dashboard-replay.css"),
+    part!("value-model", "dashboard/dashboard-value.js"),
+    part!("value-view", "dashboard/dashboard-value-view.js"),
+    part!("value-view-css", "dashboard/dashboard-value.css"),
 ];
 
 pub struct Options {
@@ -646,7 +650,8 @@ fn state(context: &Context) -> Reply {
                 .map(|host| {
                     (
                         host.clone(),
-                        crate::user_install::detect::preview_command(host, state_dir).into(),
+                        crate::install::user_install::detect::preview_command(host, state_dir)
+                            .into(),
                     )
                 })
                 .collect();

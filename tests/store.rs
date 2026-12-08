@@ -1,11 +1,10 @@
+mod support;
+
 use langspan::store::Store;
 use langspan_core::{Command, LeaseStatus, Outcome};
 use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct Database {
     directory: PathBuf,
@@ -13,20 +12,7 @@ struct Database {
 
 impl Database {
     fn new() -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-store-test-{}-{}",
-            std::process::id(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder
-            .create(&directory)
-            .expect("create isolated test directory");
+        let directory = support::scratch_dir("langspan-store-test");
         Self { directory }
     }
 
@@ -276,6 +262,7 @@ fn swarm_terminal_and_server_loss_receipts_replay_once_after_restart() {
             &mut store,
             "read",
             Command::SwarmGet {
+                swarm_id: None,
                 workspace_id: "app".into()
             },
             3
@@ -526,8 +513,8 @@ fn observation_pages_fit_frames_and_the_cursor_loses_no_records() {
     );
 }
 
-fn scan_fixture(digest: char, dirty: bool) -> langspan::observer::Snapshot {
-    use langspan::observer::{BranchRecord, FileKind, FileVersion, Snapshot};
+fn scan_fixture(digest: char, dirty: bool) -> langspan::git::observer::Snapshot {
+    use langspan::git::observer::{BranchRecord, FileKind, FileVersion, Snapshot};
     Snapshot {
         root: "/test-workspace".into(),
         common_dir: "/test-workspace/.git".into(),
@@ -630,7 +617,7 @@ fn initial_dirty_file_has_unknown_before_and_symlink_identity_survives() {
     store.record_scan("workspace", &snapshot, 1).unwrap();
     let (events, _) = changes(&mut store);
     assert!(events.iter().any(|event| matches!(&event.event, langspan_core::Event::DiskObserved {observation} if observation.before.is_none())));
-    snapshot.files.get_mut("a.rs").unwrap().kind = langspan::observer::FileKind::Symlink;
+    snapshot.files.get_mut("a.rs").unwrap().kind = langspan::git::observer::FileKind::Symlink;
     assert_eq!(
         store.record_scan("workspace", &snapshot, 2).unwrap(),
         1,

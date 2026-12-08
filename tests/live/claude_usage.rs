@@ -84,7 +84,7 @@ fn usage_events(state: &Path) -> Vec<(String, Option<String>, TokenCounts)> {
             limit: 1000,
         },
     );
-    match langspan::client::call(state, &page).unwrap().outcome {
+    match langspan::ipc::client::call(state, &page).unwrap().outcome {
         Outcome::Events { events } => events
             .into_iter()
             .filter_map(|recorded| match recorded.event {

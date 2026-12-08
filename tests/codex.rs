@@ -9,7 +9,7 @@ mod fixture_name;
 mod support;
 
 use langspan::{
-    client,
+    ipc::client,
     protocol::{Request, Response},
 };
 use langspan_core::{Command, Event, LeaseStatus, Outcome};
@@ -19,11 +19,9 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const CODEX_SESSION: &str = "00000000-0000-4000-8000-000000000001";
 const CLAUDE_SESSION: &str = "00000000-0000-4000-8000-000000000002";
 const HOOK_BUDGET_MS: u64 = 4000;
@@ -35,14 +33,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "lscx-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        support::private_dir(&base);
+        let base = support::scratch_dir("lscx");
         fs::create_dir_all(base.join("work/src")).unwrap();
         for file in ["a.txt", "b.txt", "src/c.txt"] {
             fs::write(base.join("work").join(file), "old\n").unwrap();
@@ -63,7 +54,7 @@ impl Fixture {
             Process::new(support::langspan_executable())
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())
                 .spawn()

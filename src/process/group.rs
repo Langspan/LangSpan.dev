@@ -201,3 +201,421 @@ mod tests {
         assert_ne!(pid, rustix::process::getpgrp());
     }
 }
+
+#[cfg(unix)]
+use langspan_core::ProcessIdentity;
+#[cfg(unix)]
+use rustix::process::{Pid, Signal};
+#[cfg(unix)]
+use std::time::Instant;
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_group(stat: &str) -> Option<(i32, i32, i32)> {
+    let (pid, comm) = stat.split_once(" (")?;
+    let (_, tail) = comm.rsplit_once(") ")?;
+    let mut fields = tail.split_ascii_whitespace();
+    let positive = |s: &str| s.parse::<i32>().ok().filter(|id| *id > 0);
+    let group = positive(fields.nth(2)?)?;
+    Some((positive(pid)?, group, positive(fields.next()?)?))
+}
+
+#[cfg(target_os = "linux")]
+fn proc_group(pid: Pid) -> Option<(Pid, Pid)> {
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.as_raw_nonzero())).ok()?;
+    let (observed, group, session) = parse_proc_group(&stat)?;
+    if Pid::from_raw(observed) != Some(pid) {
+        return None;
+    }
+    Some((Pid::from_raw(group)?, Pid::from_raw(session)?))
+}
+
+#[cfg(test)]
+mod proc_stat_tests {
+    use super::*;
+
+    #[test]
+    fn parses_group_and_session_after_comm() {
+        assert_eq!(
+            parse_proc_group("1234 (a) b) c) S 1 345 678 0"),
+            Some((1234, 345, 678))
+        );
+    }
+
+    #[test]
+    fn skips_zero_process_identifiers() {
+        for stat in ["0 (p) R 1 2 3", "2 (p) R 1 0 3", "2 (p) R 1 2 0"] {
+            assert_eq!(parse_proc_group(stat), None, "{stat}");
+        }
+    }
+
+    #[test]
+    fn skips_malformed_process_metadata() {
+        for stat in [
+            "",
+            "garbage",
+            "2 p) R 1 2 3",
+            "2 (p) R 1 2",
+            "2 (p) R 1 x 3",
+            "2 (p) R 1 2 -3",
+            "2 (p) R 1 2147483648 3",
+        ] {
+            assert_eq!(parse_proc_group(stat), None, "{stat}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+pub(crate) struct RecordedGroup(Pid);
+
+#[cfg(unix)]
+impl RecordedGroup {
+    pub(crate) fn from_pid(pid: u32) -> Option<Self> {
+        i32::try_from(pid)
+            .ok()
+            .filter(|id| *id > 1)
+            .and_then(Pid::from_raw)
+            .map(Self)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_leader(self) -> bool {
+        proc_group(self.0).is_some_and(|(group, _)| group == self.0)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn has_leader(self) -> bool {
+        rustix::process::getpgid(Some(self.0)) == Ok(self.0)
+    }
+
+    pub(crate) fn wait_for_leader(self, deadline: Instant) -> bool {
+        super::bounded::poll_until(deadline, std::time::Duration::from_millis(10), || {
+            if self.has_leader() {
+                return Ok(Some(true));
+            }
+            if rustix::process::test_kill_process(self.0) == Err(rustix::io::Errno::SRCH) {
+                return Ok(Some(false));
+            }
+            Ok(None)
+        })
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+    }
+
+    fn exists(self) -> io::Result<bool> {
+        self.signal_result(rustix::process::test_kill_process_group(self.0))
+    }
+
+    pub(crate) fn has_live_members(self, _deadline: Instant) -> io::Result<bool> {
+        let exists = self.exists()?;
+        #[cfg(target_os = "linux")]
+        if exists {
+            return if self.only_zombies(_deadline) {
+                Ok(false)
+            } else {
+                self.exists()
+            };
+        }
+        Ok(exists)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn only_zombies(self, deadline: Instant) -> bool {
+        use super::bounded;
+
+        let Ok(mounts) = std::fs::read_to_string("/proc/self/mounts") else {
+            return false;
+        };
+        let mut proc_mounts = mounts.lines().filter_map(|line| {
+            let mut fields = line.split_ascii_whitespace().skip(1);
+            (fields.next() == Some("/proc")).then(|| (fields.next(), fields.next()))
+        });
+        let (Some((Some("proc"), Some(options))), None) = (proc_mounts.next(), proc_mounts.next())
+        else {
+            return false;
+        };
+        if options.split(',').any(|opt| opt.starts_with("hidepid=")) {
+            return false;
+        }
+        let Ok(bounded::BoundedOutput::Exited { status, stdout, .. }) = bounded::run_program(
+            "/bin/ps",
+            &["-eL", "-o", "pgid=,state="],
+            bounded::Environment {
+                clear: true,
+                set: &[],
+            },
+            deadline,
+            bounded::Capture::Complete(1024 * 1024),
+            bounded::Capture::Prefix(0),
+        ) else {
+            return false;
+        };
+        let Ok(listing) = std::str::from_utf8(&stdout) else {
+            return false;
+        };
+        let mut found = false;
+        for row in listing.lines() {
+            let mut fields = row.split_ascii_whitespace();
+            let Some(group) = fields.next().and_then(|p| p.parse::<u32>().ok()) else {
+                return false;
+            };
+            if group == self.0.as_raw_pid().cast_unsigned() {
+                if fields.next() != Some("Z") {
+                    return false;
+                }
+                found = true;
+            }
+        }
+        status.success() && found
+    }
+
+    fn signal_result(self, result: rustix::io::Result<()>) -> io::Result<bool> {
+        match result {
+            Ok(()) => Ok(true),
+            Err(rustix::io::Errno::SRCH) => Ok(false),
+            #[cfg(target_os = "macos")]
+            Err(rustix::io::Errno::PERM) => {
+                let pgid = self.0.as_raw_nonzero().to_string();
+                let states = super::macos::listing(
+                    "/bin/ps",
+                    &["-x", "-g", &pgid, "-o", "state="],
+                    super::LISTING_TIMEOUT,
+                )?;
+                let exited = if states.is_empty() {
+                    rustix::process::test_kill_process_group(self.0) == Err(rustix::io::Errno::SRCH)
+                } else {
+                    states
+                        .lines()
+                        .all(|line| line.trim_start().starts_with('Z'))
+                };
+                if exited {
+                    Ok(false)
+                } else {
+                    Err(rustix::io::Errno::PERM.into())
+                }
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn has_member_pid(self, pid: u32) -> bool {
+        Self::from_pid(pid)
+            .is_some_and(|Self(pid)| pid != self.0 && proc_group(pid) == Some((self.0, self.0)))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn has_member_pid(self, pid: u32) -> bool {
+        Self::from_pid(pid).is_some_and(|Self(pid)| {
+            pid != self.0
+                && rustix::process::getpgid(Some(pid)) == Ok(self.0)
+                && rustix::process::getsid(Some(pid)) == Ok(self.0)
+        })
+    }
+
+    pub(crate) fn contains(self, identity: &ProcessIdentity) -> bool {
+        self.has_member_pid(identity.pid)
+            && super::identify(identity.pid).as_ref().ok() == Some(identity)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn members(self) -> io::Result<Vec<ProcessIdentity>> {
+        Ok(super::macos::own_processes(super::STOP_LISTING_TIMEOUT)?
+            .into_values()
+            .filter(|sample| self.has_member_pid(sample.identity.pid))
+            .map(|sample| sample.identity)
+            .collect())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn members(self) -> io::Result<Vec<ProcessIdentity>> {
+        let mut members = Vec::new();
+        for entry in std::fs::read_dir("/proc")? {
+            let name = entry?.file_name();
+            if let Some(pid) = name.to_str().and_then(|name| name.parse().ok())
+                && self.has_member_pid(pid)
+                && let Ok(identity) = super::identify(pid)
+                && self.has_member_pid(pid)
+            {
+                members.push(identity);
+            }
+        }
+        Ok(members)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn members(self) -> io::Result<Vec<ProcessIdentity>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    fn signal(self, signal: Signal) -> io::Result<()> {
+        self.signal_result(rustix::process::kill_process_group(self.0, signal))
+            .map(|_| ())
+    }
+
+    pub(crate) fn terminate(self) -> io::Result<()> {
+        self.signal(Signal::TERM)
+    }
+
+    pub(crate) fn kill(self) -> io::Result<()> {
+        self.signal(Signal::KILL)
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn recorded_group_tracks_only_its_session_members_and_stops_them() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::Stdio;
+    let mut child = Command::new("python3")
+        .args([
+            "-c",
+            "import os; os.setsid(); os.execl('/bin/sh', 'sh', '-c', 'sleep 20 & echo $!; wait')",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let member = super::identify(line.trim().parse().unwrap()).unwrap();
+    let group = RecordedGroup::from_pid(child.id()).unwrap();
+    assert!(group.has_leader() && group.exists().unwrap());
+    assert_eq!(group.members().unwrap(), vec![member.clone()]);
+    assert!(group.contains(&member));
+    let mut stale = member;
+    stale.start_token.push('0');
+    assert!(!group.contains(&stale));
+    assert!(!group.contains(&super::identify(std::process::id()).unwrap()));
+    group.terminate().unwrap();
+    assert_eq!(child.wait().unwrap().signal(), Some(15));
+    group.kill().unwrap();
+    assert!(RecordedGroup::from_pid(0).is_none());
+    assert!(RecordedGroup::from_pid(1).is_none());
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn stopping_an_unreaped_group_succeeds() {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+    use std::os::unix::process::CommandExt;
+
+    let mut child = Command::new("/usr/bin/true")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = Pid::from_child(&child);
+    waitid(
+        WaitId::Pid(pid),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    )
+    .unwrap();
+    let group = RecordedGroup(pid);
+    let terminated = group.terminate();
+    let killed = group.kill();
+    let existed = group.exists();
+    assert!(child.wait().unwrap().success());
+    terminated.unwrap();
+    killed.unwrap();
+    assert!(!existed.unwrap());
+    group.kill().unwrap();
+    assert!(!group.exists().unwrap());
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn a_group_finishes_when_its_last_process_exits_before_reaping() {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+    use std::os::unix::process::CommandExt;
+
+    let mut child = Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let group = RecordedGroup::from_pid(child.id()).unwrap();
+    let mut sibling = Command::new("sleep")
+        .arg("60")
+        .process_group(child.id().try_into().unwrap())
+        .spawn()
+        .unwrap();
+    let finished = || {
+        !group
+            .has_live_members(Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap()
+    };
+    let leader_running = !finished();
+    child.kill().unwrap();
+    waitid(
+        WaitId::Pid(Pid::from_child(&child)),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    )
+    .unwrap();
+    let still_running = !finished();
+    sibling.kill().unwrap();
+    sibling.wait().unwrap();
+    let finished = finished();
+    child.wait().unwrap();
+    assert!(leader_running);
+    assert!(still_running, "another process in the group is running");
+    assert!(finished, "the group contains only an unreaped process");
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn wait_for_leader_waits_for_delayed_setsid_and_rejects_non_leaders() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let mut delayed = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            "import os, sys; sys.stdout.write('ready\\n'); sys.stdout.flush(); sys.stdin.readline(); os.setsid(); sys.stdin.readline()",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(delayed.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    let delayed_group = RecordedGroup::from_pid(delayed.id()).unwrap();
+    let before_setsid = delayed_group.has_leader();
+    let mut delayed_stdin = delayed.stdin.take().unwrap();
+    let trigger = std::thread::spawn(move || {
+        let _ = delayed_stdin.write_all(b"go\n");
+        let _ = delayed_stdin.flush();
+        delayed_stdin
+    });
+    let after_setsid = delayed_group.wait_for_leader(Instant::now() + Duration::from_secs(2));
+    let delayed_stdin = trigger.join().unwrap();
+    drop(delayed_stdin);
+    let _ = delayed.kill();
+    let _ = delayed.wait();
+    assert_eq!(ready.trim(), "ready");
+    assert!(!before_setsid);
+    assert!(after_setsid);
+
+    let mut non_leader = Command::new("sleep").arg("60").spawn().unwrap();
+    let non_leader_group = RecordedGroup::from_pid(non_leader.id()).unwrap();
+    let stayed_non_leader =
+        non_leader_group.wait_for_leader(Instant::now() + Duration::from_millis(30));
+    let _ = non_leader.kill();
+    let _ = non_leader.wait();
+    let started = Instant::now();
+    let exited_leader = non_leader_group.wait_for_leader(Instant::now() + Duration::from_secs(5));
+    let exited_elapsed = started.elapsed();
+    assert!(!stayed_non_leader);
+    assert!(!exited_leader);
+    assert!(
+        exited_elapsed < Duration::from_secs(1),
+        "{exited_elapsed:?}"
+    );
+}

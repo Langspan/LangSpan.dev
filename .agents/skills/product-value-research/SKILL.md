@@ -14,7 +14,6 @@ results get reported.
 From the [catalog](../../../docs/engineering/catalog.md): EXE-003, EXE-005,
 REV-005, REV-007, REV-009, VER-001 to VER-009 and STO-001. The
 [mission](../../../docs/mission.md#what-success-means) defines the measures.
-Public numbers follow `docs/claims.json`, checked by `scripts/claims.py`.
 
 ## Protect first
 

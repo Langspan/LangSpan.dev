@@ -670,6 +670,29 @@ pub(crate) fn stage_safe(
     Ok(())
 }
 
+fn format_timeout(timeout: Duration) -> String {
+    if timeout.subsec_nanos() == 0 {
+        let secs = timeout.as_secs();
+        if secs > 0 && secs.is_multiple_of(60) {
+            let minutes = secs / 60;
+            return if minutes == 1 {
+                "1 minute".into()
+            } else {
+                format!("{minutes} minutes")
+            };
+        }
+        return if secs == 1 {
+            "1 second".into()
+        } else {
+            format!("{secs} seconds")
+        };
+    }
+    if timeout.as_secs() == 0 && timeout.subsec_nanos().is_multiple_of(1_000_000) {
+        return format!("{} ms", timeout.as_millis());
+    }
+    format!("{timeout:?}")
+}
+
 /// How the owner's Git hooks are run: by `git hook run` (Git 2.36 and
 /// later), or from the hooks directory, `core.hooksPath` respected.
 enum Hooks {
@@ -747,7 +770,8 @@ impl Hooks {
                 "the {name} hook ended without an exit code ({status})"
             )),
             None => Err(format!(
-                "the {name} hook did not finish within 10 minutes and was stopped"
+                "the {name} hook did not finish within {} and was stopped",
+                format_timeout(timeout)
             )),
         }
     }

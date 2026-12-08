@@ -1,6 +1,10 @@
 # ADR 0061: Verification before and after a trunk push
 
-**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the presubmit lane and its budget.
+**Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
+4 December 2026, in part: the build, six local shards and pull request checks
+before the push, the ban on the fast lane and the 1–2 minute target. These
+run after each trunk push, and main needs their full results. Build-once
+sharding where measured and the existing benchmark triggers stand.
 Accepted process decision for this repository, 1 December 2026.
 Builds on [ADR 0054](0054-landing-gate-declared-in-the-repository.md) (repository
 gate) and [ADR 0060](0060-land-throughput-under-a-fat-gate.md) (exact-tree gate

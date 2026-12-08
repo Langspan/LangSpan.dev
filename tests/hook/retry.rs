@@ -82,46 +82,45 @@ fn busy(request: &Request) -> Response {
     }
 }
 
+fn start_with_reader_gate(f: &mut Fixture) {
+    f.start_with(&[("LANGSPAN_TEST_WORKSPACE_READER_GATE", "1")]);
+}
+
 fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
-    let database = f.state_dir().join("graph.sqlite3");
-    let saved = f.base.join("saved-graph");
-    let fifo = f.base.join("reader-gate");
-    assert!(
-        Process::new("mkfifo")
-            .args(["-m", "600"])
-            .arg(&fifo)
-            .status()
-            .unwrap()
-            .success()
-    );
-    fs::rename(&database, &saved).unwrap();
-    fs::hard_link(&fifo, &database).unwrap();
+    let fill = |index| {
+        f.call(
+            &format!("fill-{index}"),
+            Command::CheckWrite {
+                session_id: "probe".into(),
+                paths: vec!["a.txt".into()],
+                symbols: vec![],
+            },
+        )
+    };
     thread::scope(|scope| {
         let (sent, answers) = std::sync::mpsc::channel();
-        for index in 0..8 {
+        let active = scope.spawn(|| fill(0));
+        let gate = support::fixture_entered(&f.state_dir(), "workspace-reading");
+        for index in 1..8 {
             let sent = sent.clone();
+            let fill = &fill;
             scope.spawn(move || {
-                let reply = f.call(
-                    &format!("fill-{index}"),
-                    Command::CheckWrite {
-                        session_id: "probe".into(),
-                        paths: vec!["a.txt".into()],
-                        symbols: vec![],
-                    },
-                );
+                let reply = fill(index);
                 let _ = sent.send(reply.outcome);
             });
         }
         drop(sent);
-        assert!(answers.iter().any(|answer| matches!(answer, Outcome::Error { message, .. } if message.contains("workspace reader busy"))));
+        let answer = answers
+            .recv_timeout(Duration::from_secs(30))
+            .expect("workspace reader to refuse a filler");
+        assert!(
+            matches!(answer, Outcome::Error { message, .. } if message.contains("workspace reader busy"))
+        );
+        let mut active = Some(active);
         let mut release = move || {
-            if saved.exists() {
-                fs::rename(&saved, &database).unwrap();
-                fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .open(&fifo)
-                    .unwrap();
+            if let Some(active) = active.take() {
+                support::release_fixture(&gate);
+                active.join().unwrap();
                 for _ in &answers {}
             }
         };
@@ -134,7 +133,7 @@ fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
 fn capacity_returns_and_the_same_edit_is_admitted_once() {
     let mut f = Fixture::new();
     support::git(&f.root(), &["init", "--quiet"]);
-    f.start();
+    start_with_reader_gate(&mut f);
     assert!(matches!(
         f.call(
             "alias",
@@ -181,7 +180,7 @@ fn capacity_returns_and_the_same_edit_is_admitted_once() {
 #[test]
 fn busy_reader_exhausts_the_original_hook_budget() {
     let mut f = Fixture::new();
-    f.start();
+    start_with_reader_gate(&mut f);
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
     let config = langspan::hook::Config::new(
         f.state_dir(),

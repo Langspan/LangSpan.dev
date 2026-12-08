@@ -30,6 +30,7 @@ struct Fixture {
     /// Write call IDs remapped after a one-time `denied_stale` of an unseen
     /// present file, so PostToolUse follows the admitted retry.
     write_retries: RefCell<BTreeMap<String, String>>,
+    env: &'static [(&'static str, &'static str)],
 }
 
 struct Run {
@@ -41,7 +42,10 @@ struct Run {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("msg");
+        Self::with_env(&[])
+    }
+    fn with_env(env: &'static [(&'static str, &'static str)]) -> Self {
+        let base = support::scratch_dir("ls-msg");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
         for file in ["a.txt", "b.txt"] {
@@ -51,6 +55,7 @@ impl Fixture {
             base,
             child: None,
             write_retries: RefCell::default(),
+            env,
         };
         fixture.start();
         fixture
@@ -65,8 +70,9 @@ impl Fixture {
         self.child = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
+                .envs(self.env.iter().copied())
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -405,7 +411,7 @@ fn send_now(f: &Fixture, session: &str, text: &str, id: &str) -> (Value, Duratio
 /// second one within 30 seconds waits for that prompt instead.
 #[test]
 fn a_message_sent_now_is_pushed_into_an_accepting_session_once_and_then_rate_limited() {
-    let f = Fixture::new();
+    let f = Fixture::with_env(&[("LANGSPAN_TEST_PUSH_CONFIRM_MS", "10000")]);
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
     let listener = Listener::start(&f, &alice, true);

@@ -74,12 +74,9 @@ fn an_untaken_owner_message_wakes_real_claude_code_headless_and_its_answer_comes
         std::env::var_os("CLAUDE_CONFIG_DIR").is_some(),
         "set CLAUDE_CONFIG_DIR to the agents' own sign-in folder"
     );
-    let base = std::path::PathBuf::from(format!("/tmp/ls-live-wake-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&base);
+    let base = support::scratch_dir("ls-lw");
     fs::create_dir_all(base.join("state")).unwrap();
-    fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
     fs::set_permissions(base.join("state"), fs::Permissions::from_mode(0o700)).unwrap();
-    let base = fs::canonicalize(base).unwrap();
     let (root, state) = (base.join("work"), base.join("state"));
     fs::create_dir(&root).unwrap();
     fs::write(
@@ -119,7 +116,7 @@ fn an_untaken_owner_message_wakes_real_claude_code_headless_and_its_answer_comes
             .env_remove("CLAUDE_CODE_ENTRYPOINT")
             .env_remove("CLAUDECODE")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(fs::File::create(&log).unwrap()),
     );

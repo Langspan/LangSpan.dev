@@ -49,12 +49,6 @@ result.
   command, a convention a linter enforces. Turn a rule that can be a check
   into a check (the engineering standard's "each principle needs
   enforcement").
-- A line written to correct an older model. As reported, newer models read
-  `NEVER` and `IMPORTANT` literally and may follow them where they don't
-  apply, adding tool calls and worse results. Prefer a plain reason to
-  capitals, and the wanted behavior to a ban, as
-  [maintaining the knowledge](../../../../docs/engineering/maintaining.md#how-hosts-find-the-skills)
-  says.
 
 ## Before you cut a line
 
@@ -67,9 +61,7 @@ the result stays within the floor. Record the prompt with the change.
 - A skill that never fires is no skill. The routing benchmark
   (`benchmarks/skills`) measures whether a skill is chosen; ablation measures
   whether it helps once chosen. Both are needed.
-- Keep a skill body under about 500 lines and put detail in linked files, as
-  [maintaining the knowledge](../../../../docs/engineering/maintaining.md#add-or-change-a-skill)
-  says. Move a step that runs the same every time into a script.
+- Move a step that runs the same every time into a script.
 - As reported by Uber, the kinds that kept winning handed the agent something
   from inside the company (documents, internal sites, the data warehouse);
   four kinds that do what a good agent already does, such as code search,

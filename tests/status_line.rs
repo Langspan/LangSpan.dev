@@ -4,7 +4,7 @@
 //! a daemon, and with one that never answers; and its `install` entry in a
 //! temporary home.
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Event, Outcome, RefusalKind};
 use serde_json::{Value, json};
 use std::{
@@ -28,9 +28,7 @@ const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
 const INPUT: &str = include_str!("../fixtures/claude-code-statusline-constructed.json");
 
 fn base(name: &str) -> PathBuf {
-    let base = support::scratch_path(name);
-    support::private_dir(&base);
-    base
+    support::scratch_dir(&format!("ls-{name}"))
 }
 
 /// `langspan statusline` with `input` on stdin, and how long it took.
@@ -96,7 +94,7 @@ impl Fixture {
         let daemon = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
+            .arg(support::socket_fits(base.join("state")))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -357,7 +355,7 @@ fn the_command_writes_nothing_to_the_state_directory() {
 
 #[test]
 fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
-    let base = base("statusline-down");
+    let base = base("line-down");
     let work = base.join("work");
     fs::create_dir(&work).unwrap();
     let input = INPUT.replace("__CWD__", &work.to_string_lossy());
@@ -402,7 +400,7 @@ struct Home {
 
 impl Home {
     fn new() -> Self {
-        let base = base("statusline-home");
+        let base = base("line-home");
         fs::create_dir_all(base.join("home/.claude")).unwrap();
         Self { base }
     }

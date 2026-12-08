@@ -458,7 +458,7 @@ asked to record the check without them.
 the editor and the other writer apart, name an ended editor without telling
 it, refuse unbounded errors and errors on a pass, and keep the older notice
 shape; breaking the rule that tells the editor makes the first fail. The
-daemon's reader is tested on real files (`src/auto_check/build_errors.rs`),
+daemon's reader is tested on real files (`src/checks/auto_check/build_errors.rs`),
 the briefing text alone (`src/briefing/blame.rs`), and the wiring through
 the real hook, daemon and check process (`tests/auto_checks.rs`,
 `a_build_error_in_one_sessions_file_tells_it_to_fix_it_and_the_other_to_wait`).

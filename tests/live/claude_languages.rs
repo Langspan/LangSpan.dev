@@ -20,7 +20,7 @@
 //! `langspan hooks install claude-code --apply` in a throwaway repository.
 
 use serde_json::Value;
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command, time::Duration};
+use std::{fs, path::Path, process::Command, time::Duration};
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -201,15 +201,7 @@ fn the_notice_reaches_a_real_session(fixture: &Fixture) {
     }
     let (x, x_text) = fixture.definition;
     let (y, y_text) = fixture.caller;
-    let base = std::env::temp_dir().join(format!(
-        "ls-live-lang-{}-{}",
-        fixture.name,
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&base);
-    fs::create_dir(&base).unwrap();
-    fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
-    let base = fs::canonicalize(&base).unwrap();
+    let base = support::scratch_dir(&format!("ls-lang-{}", fixture.name));
     let (root, state) = (base.join("work"), base.join("state"));
     for (path, content) in [(x, x_text), (y, y_text)] {
         let file = root.join(path);

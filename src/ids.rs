@@ -33,6 +33,14 @@ pub fn user_workspace_id(root: &Path) -> String {
     wire_id("root", &[&root.to_string_lossy()])
 }
 
+pub(crate) fn workspace_session(host: &str, workspace: &str) -> Option<String> {
+    let digest = sha256::hex(&sha256::digest(workspace.as_bytes()));
+    digest
+        .get(..8)
+        .map(|prefix| format!("{host}.w{prefix}"))
+        .filter(|id| valid_host_id(id))
+}
+
 /// The request ID, and so the admission ID, of the admission asked for
 /// after a wait.
 pub(crate) fn admission_id(first: &str) -> String {

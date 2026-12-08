@@ -1,5 +1,5 @@
 {
   "version": 2,
-  "mix": {"feature": 70, "bug": 20, "enabler": 10},
+  "mix": {"feature": 20, "bug": 40, "enabler": 40},
   "wip": {"per_area": 1}
 }

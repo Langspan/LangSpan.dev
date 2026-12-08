@@ -4,6 +4,7 @@
 //! driver) keep the argument dispatch and help text.
 
 pub mod conformance;
+pub(crate) mod demo;
 mod dispatch_attempts;
 pub mod doctor;
 pub(crate) mod ember;
@@ -15,6 +16,7 @@ pub mod render;
 pub mod replay;
 mod review;
 pub mod setup;
+pub mod skill;
 
 pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
@@ -26,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub fn run_demo(executable: &Path, out: &mut dyn std::io::Write) -> Result<(), crate::Error> {
-    crate::demo::run(executable, out, |input, config| {
+    crate::cli::demo::run(executable, out, |input, config| {
         hook::claude_code::run(input, config)
     })
 }

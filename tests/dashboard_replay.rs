@@ -7,6 +7,8 @@
 //! model itself and the drawn view are checked by `tests/replay.test.mjs`
 //! and `tests/replay-view.test.mjs`, run from `tests/live_view.rs`.
 
+mod support;
+
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -84,10 +86,7 @@ fn record(arm: &str, started: &str, seed: u64) -> Value {
 
 #[test]
 fn replay_serves_the_newest_pair_of_one_task_behind_the_token_and_only_with_replay() {
-    let base = fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!("ls-replay-{}", std::process::id()));
-    fs::create_dir(&base).unwrap();
+    let base = support::scratch_dir("ls-replay");
     fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
     let mut run = Run(Vec::new(), base.clone());
     let (state, results) = (base.join("state"), base.join("results"));

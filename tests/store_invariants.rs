@@ -33,6 +33,8 @@
 //!   refusal for directory and state files, and coordinator exit when opened to
 //!   others or replaced.
 
+mod support;
+
 #[cfg(unix)]
 use langspan::daemon::issue_token;
 use langspan::daemon::{coordinator_wire_id, internal_request_id, wake_step_request_id};
@@ -44,7 +46,7 @@ use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
 use langspan::store::{PAGE_BUDGET_BYTES, ReportReader, Store, event_fits_page};
 #[cfg(unix)]
-use langspan::{autostart, client};
+use langspan::{ipc::autostart, ipc::client};
 use langspan_core::{
     AutoCheck, CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus,
     LivenessStatus, ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State,
@@ -67,26 +69,13 @@ const SESSIONS: [&str; 2] = ["alice", "bob"];
 const PATHS: [&str; 3] = ["src/a.rs", "src/b.rs", "src/c.rs"];
 const ONTO: [&str; 2] = ["main", "trunk"];
 
-static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
-
 struct Scratch {
     dir: PathBuf,
 }
 
 impl Scratch {
     fn new(label: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "ls-inv-{label}-{}-{}",
-            std::process::id(),
-            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&dir).expect("create temp dir");
+        let dir = support::scratch_dir(&format!("ls-inv-{label}"));
         Self { dir }
     }
 
@@ -474,6 +463,7 @@ struct StoreHarness {
     next_id: u64,
     granted_leases: Vec<String>,
     highest_seq_seen: u64,
+    retained_digests: BTreeMap<u64, String>,
 }
 
 impl StoreHarness {
@@ -481,7 +471,6 @@ impl StoreHarness {
         let wall = Wall::at(START_WALL_MS);
         let mut store = wall.open(&path);
         setup_workspace(&mut store);
-        let highest_seq_seen = Self::max_seq(&path);
         Self {
             path,
             wall,
@@ -489,7 +478,8 @@ impl StoreHarness {
             mono_ms: 100,
             next_id: 0,
             granted_leases: Vec::new(),
-            highest_seq_seen,
+            highest_seq_seen: 0,
+            retained_digests: BTreeMap::new(),
         }
     }
 
@@ -709,7 +699,7 @@ impl StoreHarness {
         }
     }
 
-    fn verify_sequences_and_chain(&mut self) -> Result<(), TestCaseError> {
+    fn verify_sequences_and_chain(&mut self, compacted: bool) -> Result<(), TestCaseError> {
         let conn = Connection::open(&self.path).expect("open sqlite");
         let mut stmt = conn
             .prepare("SELECT seq, event_json, digest FROM events ORDER BY seq")
@@ -743,8 +733,19 @@ impl StoreHarness {
         // S2: sequences strictly increase and never drop below or reuse prior highs.
         let mut prev_seq = 0_u64;
         let mut head = GENESIS.to_owned();
+        let mut retained = BTreeMap::new();
         for (seq, json, digest) in &rows {
             prop_assert!(*seq > prev_seq, "non-increasing seq {seq} after {prev_seq}");
+            if let Some(previous) = self.retained_digests.remove(seq) {
+                prop_assert_eq!(digest.as_ref(), Some(&previous), "event {} changed", seq);
+            } else {
+                prop_assert!(!compacted, "compaction introduced event {seq}");
+                prop_assert!(
+                    *seq > self.highest_seq_seen,
+                    "new event {seq} did not exceed prior high {}",
+                    self.highest_seq_seen
+                );
+            }
             if *seq > prev_seq + 1 {
                 let bridge = gaps
                     .range(prev_seq.saturating_add(1)..*seq)
@@ -771,17 +772,22 @@ impl StoreHarness {
                 "event {} digest mismatch",
                 seq
             );
+            retained.insert(*seq, expected.clone());
             head = expected;
             prev_seq = *seq;
         }
-        if let Some((last_seq, _, _)) = rows.last() {
-            prop_assert!(
-                *last_seq >= self.highest_seq_seen,
-                "sequence regressed from {} to {last_seq}",
-                self.highest_seq_seen
-            );
-            self.highest_seq_seen = *last_seq;
-        }
+        prop_assert!(
+            compacted || self.retained_digests.is_empty(),
+            "events disappeared without compaction"
+        );
+        self.retained_digests = retained;
+        self.highest_seq_seen = self.highest_seq_seen.max(prev_seq);
+        let last_gap = gaps.last_key_value().map_or(0, |(&seq, _)| seq);
+        prop_assert_eq!(
+            prev_seq.max(last_gap),
+            self.highest_seq_seen,
+            "the last retained event or recorded gap must account for the highest sequence"
+        );
 
         let verdict = verify(&self.path).expect("verify chain");
         prop_assert!(verdict.ok, "chain::verify failed: {verdict:?}");
@@ -842,10 +848,13 @@ proptest! {
         let scratch = Scratch::new("s2s3");
         let path = scratch.db("state.sqlite");
         let mut harness = StoreHarness::new(path);
+        harness.verify_sequences_and_chain(false)?;
         for step in &steps {
             let before_max = harness.highest_seq_seen;
             harness.apply_step(step, true);
-            if matches!(step, HistoryStep::Compact) {
+            let compacted = matches!(step, HistoryStep::Compact);
+            harness.verify_sequences_and_chain(compacted)?;
+            if compacted {
                 harness.exec(Command::Remember {
                     workspace_id: "w1".into(),
                     author: None,
@@ -859,8 +868,8 @@ proptest! {
                     after_max > before_max,
                     "post-compaction seq {after_max} did not exceed prior high {before_max}"
                 );
+                harness.verify_sequences_and_chain(false)?;
             }
-            harness.verify_sequences_and_chain()?;
         }
     }
 
@@ -875,10 +884,11 @@ proptest! {
         let scratch = Scratch::new("s3-tamper");
         let path = scratch.db("state.sqlite");
         let mut harness = StoreHarness::new(path.clone());
+        harness.verify_sequences_and_chain(false)?;
         for step in &steps {
             harness.apply_step(step, true);
+            harness.verify_sequences_and_chain(matches!(step, HistoryStep::Compact))?;
         }
-        harness.verify_sequences_and_chain()?;
         drop(harness);
 
         let conn = Connection::open(&path).expect("open sqlite");
@@ -2015,7 +2025,7 @@ proptest! {
 /// bounded while preserving exact counts.
 #[test]
 fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
-    use langspan::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
+    use langspan::git::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
     use langspan_core::{ScanCoverage, ScanSummary};
 
     let scratch = Scratch::new("s11-scan");
@@ -2361,7 +2371,7 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
 /// so paging and `verify` recover cleanly.
 #[test]
 fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction() {
-    let scratch = Scratch::new("s11-legacy");
+    let scratch = Scratch::new("s11-old");
     let path = scratch.db("state.sqlite");
     let wall = Wall::at(START_WALL_MS);
 
@@ -3017,19 +3027,9 @@ struct ShortScratch {
 #[cfg(unix)]
 impl ShortScratch {
     fn new(label: &str) -> Self {
-        use std::os::unix::fs::DirBuilderExt;
         // Short `/tmp` path so `daemon.sock` always fits within the 100-byte
         // Unix socket path limit on macOS.
-        let root = PathBuf::from("/tmp").join(format!(
-            "ls-{label}-{}-{}",
-            std::process::id(),
-            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&root);
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&root)
-            .expect("create short scratch dir");
+        let root = support::scratch_dir_in(Path::new("/tmp"), &format!("ls-{label}"));
         Self { root }
     }
 }
@@ -3053,16 +3053,17 @@ impl DaemonGuard {
         use std::process::{Command as Process, Stdio};
         use std::time::{Duration, Instant};
 
+        static NEXT_LOG: AtomicU64 = AtomicU64::new(0);
         let log_path = root.join(format!(
             "daemon-{}.log",
-            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+            NEXT_LOG.fetch_add(1, Ordering::Relaxed)
         ));
         let log = fs::File::create(&log_path).expect("create daemon log");
         let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .env_remove("LANGSPAN_TEST_IDLE_EXIT_MS")
             .args(["daemon", "--state-dir"])
-            .arg(state_dir)
+            .arg(support::socket_fits(state_dir))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)
@@ -3264,7 +3265,7 @@ fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
                 Process::new(env!("CARGO_BIN_EXE_langspan"))
                     .env("LANGSPAN_AUTOSTART", "off")
                     .args(["daemon", "--state-dir"])
-                    .arg(&state_dir)
+                    .arg(support::socket_fits(&state_dir))
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::piped())
@@ -3291,7 +3292,7 @@ fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(&state_dir)
+            .arg(support::socket_fits(&state_dir))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -3581,7 +3582,7 @@ fn run_daemon_expect_refused(state_dir: &Path) -> String {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["daemon", "--state-dir"])
-        .arg(state_dir)
+        .arg(support::socket_fits(state_dir))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

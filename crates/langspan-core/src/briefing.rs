@@ -1112,6 +1112,9 @@ pub(crate) fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
 /// names the keys of the items it could not place to `Command::ForgetTold`.
 pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     let mut keys = Vec::new();
+    if let Some(swarm) = &briefing.swarm {
+        keys.extend(swarm.notices.iter().map(|(key, _)| *key));
+    }
     keys.extend(briefing.stale_reads.iter().map(stale_key));
     keys.extend(briefing.checkout_changes.iter().map(checkout_key));
     keys.extend(briefing.notes.iter().map(note_key));
@@ -1173,6 +1176,9 @@ fn keep_changes(
         .checkout_changes
         .retain(|change| keep(checkout_key(change), false));
     briefing.notes.retain(|note| keep(note_key(note), false));
+    if let Some(swarm) = &mut briefing.swarm {
+        swarm.notices.retain(|(key, _)| keep(*key, false));
+    }
     // Each notice's ID goes with its change, so the hook's report of what it
     // showed names the right one (issue #269).
     let mut ids = briefing.interface_notice_ids.clone().into_iter();
@@ -1487,13 +1493,7 @@ pub(crate) fn decide_brief(
     // it merely aged out, it is not (see `brief`).
     let differs = without_presence(&signature) != without_presence(previous)
         || (!*mid_turn && new_presence(&signature, previous));
-    let once = !briefing.messages.is_empty()
-        || !briefing.remote_messages.is_empty()
-        || !briefing.uncoordinated.is_empty()
-        || !briefing.retracted.is_empty()
-        || !briefing.checks.is_empty()
-        || !briefing.left_work.is_empty()
-        || briefing.trail.is_some();
+    let once = delivery::has_pending_items(&briefing);
     // What the session was told, and when: from this generation
     // only, since times from an earlier one do not compare.
     let activity = state

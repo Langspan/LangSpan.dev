@@ -251,13 +251,15 @@ were taken at their smallest:
   journal's bound of 4,096). Entries an earlier version kept in one flat
   directory are moved into the per-path directories on the first access,
   under the same names and modification times, so they stay readable and
-  expire as before. Measured on an Apple M6 (12 cores, 16 GB, macOS 27.2),
-  release build, with the launch validation's growth run (one session
+  expire as before. On 25 November 2026, PR #57 compared LangSpan 0.1.0
+  release builds before and after the per-path change on an Apple M6
+  (12 cores, 16 GB, macOS 27.2) with the launch validation's growth run (one session
   writing 50 files in turn, 4,300 turns, 300 PreToolUse Write calls per
   row): p50 / p95 went from 5.2 / 7.1 ms at 0–300 entries, 18.5 / 20.7 at
   1,000–1,300 and 60.3 / 66.3 at 4,000–4,300 to 3.2 / 3.6, 4.0 / 4.6 and
-  6.8 / 10.7. What remains grows with the written file's own entries (about
-  86 per file at the end of that run).
+  6.8 / 10.7 ms. The remaining cost grew with the written file's own entries
+  (about 86 per file at the end of that run). The exact measured revisions
+  are unrecorded. [Launch and journal study inventory](../evidence/benchmark-inventory.md).
 
 Tests:
 
@@ -267,7 +269,7 @@ Tests:
 - `src/hook.rs` (`journal_lookup`): no written lines past the locating
   deadline.
 - `crates/langspan-core/tests/line_ownership.rs`: the rule and its bounds.
-- `src/lines.rs`: the changed lines and the journal lookup.
+- `src/ownership/lines.rs`: the changed lines and the journal lookup.
 - `tests/adopt.rs` and `crates/langspan-core/tests/adoption.rs`: adoption,
   with a killed session's host, a third session's lines, a daemon restart and
   the MCP tool; `src/journal.rs`: crediting entries in place.

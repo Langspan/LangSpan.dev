@@ -9,6 +9,8 @@
 //! the pull request, its commits and its comments are written as the files
 //! the workflow fetches with `gh api`.
 
+mod support;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -68,11 +70,7 @@ fn comment(by: Value, body: &str) -> Value {
 
 impl Remote {
     fn new() -> Remote {
-        let dir = std::env::temp_dir().join(format!(
-            "ls-cla-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let dir = support::scratch_dir("ls-cla");
         fs::create_dir_all(&dir).unwrap();
         let remote = Remote(dir);
         let init = Command::new("git")

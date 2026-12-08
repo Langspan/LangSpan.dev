@@ -1,6 +1,7 @@
 //! Version 10 of the local IPC contract, with named capabilities (ADR 0037).
 //! One bounded JSON line per connection.
 
+use langspan_core::Event as E;
 use langspan_core::{
     Command, ContextUse, Event, Outcome, RecordedEvent, SessionActivity, StatusRecord,
 };
@@ -90,6 +91,9 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("standing_decisions", None),
     ("subscriptions", None),
     ("swarm_add", None),
+    ("swarm_end", None),
+    ("swarm_observations", None),
+    ("swarm_pane_watcher", None),
     ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("task_ledger", None),
@@ -322,6 +326,9 @@ pub(crate) fn encode_chained(
             _ => {}
         }
     }
+    if !granted.has("swarm_end") {
+        without_swarm_end(&mut earlier.outcome);
+    }
     if !granted.has("swarm_add") {
         match &mut earlier.outcome {
             Outcome::Swarm { swarm } => without_swarm_add(swarm),
@@ -361,6 +368,27 @@ pub(crate) fn encode_chained(
         with_links(&mut value, links);
     }
     encode(&value)
+}
+
+fn without_swarm_end(outcome: &mut Outcome) {
+    match outcome {
+        Outcome::Dashboard { dashboard } => {
+            dashboard.swarms.retain(|view| view.swarm.ended.is_none());
+            for view in &mut dashboard.swarms {
+                view.notice_count = 0;
+            }
+        }
+        Outcome::Swarm { swarm }
+            if swarm
+                .ended
+                .as_ref()
+                .is_some_and(|e| e.reason != langspan_core::SwarmExitReason::ServerGone) =>
+        {
+            swarm.ended = None;
+            swarm.stopped = true;
+        }
+        _ => {}
+    }
 }
 
 fn without_swarm_add(swarm: &mut langspan_core::Swarm) {
@@ -461,6 +489,32 @@ pub fn encode_record_with(
 /// from those reshaped before it is a value (`without_outline_reads`,
 /// `without_briefing_memory`, a briefing's `inflight_partial`).
 fn earlier_shape(granted: Capabilities, value: &mut Value) {
+    if !granted.has("swarm_observations") {
+        strip(value, |f| has_all(f, &["kind", "since"]), &["wait_source"]);
+        strip(
+            value,
+            |f| has_all(f, &["state", "session_id", "host", "lead"]),
+            &["joined"],
+        );
+    }
+    if !granted.has("swarm_pane_watcher") {
+        strip(
+            value,
+            |f| f.get("type").and_then(Value::as_str) == Some("swarm_member_exited"),
+            &["notify_lead"],
+        );
+        strip(
+            value,
+            |f| f.get("exit_reason").and_then(Value::as_str) == Some("pane_closed"),
+            &["exit_reason"],
+        );
+        strip(value, |f| f.contains_key("is_lead"), &["notices"]);
+        strip(
+            value,
+            |f| f.contains_key("swarm_id") && f.contains_key("members"),
+            &["pending_notices", "notice_sequence", "session_exit_notices"],
+        );
+    }
     if !granted.has("inflight_output") {
         strip(
             value,
@@ -595,7 +649,6 @@ enum Needs {
 /// compile until it has an entry. `fixtures/event-types/` holds the types
 /// each release reads.
 fn event_needs(event: &Event) -> Needs {
-    use Event as E;
     match event {
         E::ContextAdded { .. } | E::ToldForgotten { .. } => Needs::Capability("briefing_memory"),
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
@@ -631,13 +684,18 @@ fn event_needs(event: &Event) -> Needs {
         E::SwarmMemberRequested { .. } | E::SwarmMemberUnstarted { .. } => {
             Needs::Capability("swarm_add")
         }
+        E::SwarmEnded { end, .. } if end.reason != langspan_core::SwarmExitReason::ServerGone => {
+            Needs::Capability("swarm_end")
+        }
+        E::SwarmJoinObserved { .. } => Needs::Capability("swarm_observations"),
+        E::SwarmPaneClosed { .. } => Needs::Capability("swarm_pane_watcher"),
+        E::SwarmMemberExited { reason, .. } => exit_needs(*reason),
         E::SwarmStarted { .. }
         | E::SwarmMemberStarted { .. }
         | E::SwarmMemberJoined { .. }
         | E::SwarmMemberRebound { .. }
         | E::SwarmOpened { .. }
         | E::SwarmEnded { .. }
-        | E::SwarmMemberExited { .. }
         | E::SwarmStopped { .. }
         | E::SessionWaitingObserved { .. } => Needs::Capability("swarms"),
         E::WakeEnabled { .. }
@@ -738,6 +796,14 @@ fn event_needs(event: &Event) -> Needs {
         | E::CheckoutChanged { .. }
         | E::HostNotInstalled { .. }
         | E::HostCleared { .. } => Needs::Version(OLDEST_PROTOCOL_VERSION),
+    }
+}
+
+fn exit_needs(reason: Option<langspan_core::SwarmExitReason>) -> Needs {
+    if reason == Some(langspan_core::SwarmExitReason::PaneClosed) {
+        Needs::Capability("swarm_pane_watcher")
+    } else {
+        Needs::Capability("swarms")
     }
 }
 
@@ -911,6 +977,14 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::TaskAdd { .. } | Command::TaskUpdate { .. } | Command::TaskList { .. } => {
             granted.has("task_ledger")
         }
+        Command::ObserveSwarm {
+            step: langspan_core::SwarmStep::PaneClosed { .. },
+            ..
+        } => granted.has("swarms") && granted.has("swarm_pane_watcher"),
+        Command::SwarmEnd { .. }
+        | Command::SwarmGet {
+            swarm_id: Some(_), ..
+        } => granted.has("swarms") && granted.has("swarm_end"),
         Command::SwarmAdd { .. }
         | Command::ObserveSwarm {
             step: langspan_core::SwarmStep::Unstarted { .. },
@@ -946,6 +1020,11 @@ pub fn fits(version: u16, command: &Command) -> bool {
 /// (issue #213). A hook's briefing is asked of a daemon without
 /// `confirmed_briefings` as before: told when decided (issue #531).
 pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
+    if !granted.has("swarm_observations")
+        && let Command::SwarmAttach { join_event, .. } = command
+    {
+        *join_event = None;
+    }
     if let Command::ObserveCheckoutRun {
         finished_clock_ms, ..
     } = command

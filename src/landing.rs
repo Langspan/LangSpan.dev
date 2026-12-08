@@ -703,11 +703,11 @@ fn run_check(
             .cloned()
             .zip(merged.inputs.iter().skip(1).cloned())
             .collect();
-        Box::new(crate::definitions::findings(
+        Box::new(crate::checks::definitions::findings(
             root,
             &merged.inputs[0],
             &branches,
-            crate::definitions::budget(),
+            crate::checks::definitions::budget(),
         ))
     });
     // Where a landing's gate names the failures it had, if it can.

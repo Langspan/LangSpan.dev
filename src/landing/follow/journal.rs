@@ -170,7 +170,7 @@ pub(super) fn expire_orphan(dir: &Path) -> Result<(), crate::Error> {
 impl<'a> Journal<'a> {
     pub(super) fn recheck_delay(&self) -> Duration {
         let attempts = self.hold.as_ref().map_or(0, |hold| hold.hold_attempts);
-        (FIRST_RECHECK * (1 << attempts.min(4))).min(POLL)
+        (FIRST_RECHECK * (1 << attempts.min(4))).min(poll())
     }
 
     pub(super) fn awaiting_recheck(&self) -> bool {

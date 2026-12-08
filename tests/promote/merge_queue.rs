@@ -249,9 +249,22 @@ fn restart_recovers_a_lost_enqueue_reply_without_enqueuing_twice() {
 }
 
 fn registered_coordinator(w: &World, state: &std::path::Path) -> support::Owned {
+    registered_coordinator_with(w, state, &[])
+}
+
+fn registered_coordinator_with(
+    w: &World,
+    state: &std::path::Path,
+    env: &[(&str, &str)],
+) -> support::Owned {
     let mut daemon = support::Owned::spawn(
-        w.command(&["daemon", "--state-dir", state.to_str().unwrap()])
-            .env("LANGSPAN_TEST_IDLE_EXIT_MS", "0"),
+        w.command(&[
+            "daemon",
+            "--state-dir",
+            support::socket_fits(state).to_str().unwrap(),
+        ])
+        .env("LANGSPAN_TEST_IDLE_EXIT_MS", "0")
+        .envs(env.iter().copied()),
     );
     support::daemon_started(state, &mut daemon);
     ok(&w.langspan(&[

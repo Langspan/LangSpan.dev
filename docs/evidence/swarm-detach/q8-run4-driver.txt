@@ -1,0 +1,4 @@
+{"level":"info","event":"daemon_ready","generation":1}
+{"level":"warn","event":"host_check_failed","detail":"codex: LangSpan's block in config.toml was edited and is no longer recognized; nothing was changed. Remove the block by hand, then run this again"}
+{"level":"info","event":"daemon_stopping","reason":"signal","detail":"received SIGTERM"}
+Recorder exit status 0

@@ -39,8 +39,7 @@ failure even while its cause and fix remain open.
 
 ## Tools
 
-Use `rg` to find existing defenses and `gh issue list --state all --search`
-to find earlier work. For a catalog change, follow
+For a catalog change, follow
 [Maintaining the engineering knowledge](../../../docs/engineering/maintaining.md).
 
 ## Examples

@@ -22,7 +22,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
@@ -59,13 +58,7 @@ fn large_rust() -> String {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-outline-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-outline");
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::write(work.join("src/store.rs"), large_rust()).unwrap();
@@ -104,7 +97,7 @@ impl World {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.base.join("state"))
+                .arg(support::socket_fits(self.base.join("state")))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

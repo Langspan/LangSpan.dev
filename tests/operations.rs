@@ -9,13 +9,10 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 mod support;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct World {
     base: PathBuf,
@@ -24,13 +21,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-ops-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-ops");
         fs::create_dir_all(base.join("work/src")).unwrap();
         fs::write(base.join("work/src/api.rs"), "pub fn api() {}\n").unwrap();
         let state = base.join("state");
@@ -53,7 +44,7 @@ impl World {
         self.daemon = Some(
             self.langspan()
                 .args(["daemon", "--state-dir"])
-                .arg(self.base.join("state"))
+                .arg(support::socket_fits(self.base.join("state")))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

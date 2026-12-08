@@ -7,6 +7,7 @@
 // `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
+pub(crate) mod activity;
 mod adoptable;
 pub(crate) mod process;
 
@@ -1223,7 +1224,7 @@ pub(crate) fn decide_session_end(
     } else {
         Vec::new()
     };
-    events.extend(crate::swarm::session_exit(state, session));
+    events.extend(crate::swarm::session_exit(state, session, now_ms));
     // A trail is built once per end, from the state before it.
     if ending && let Some(trail) = trail::build(state, session, trail.as_ref(), now_ms) {
         events.push(Event::TrailRecorded { trail });

@@ -73,8 +73,9 @@ def contract_steps(paths):
     if core_or_protocol or wire_tests.intersection(paths) or any(
             p.startswith(("fixtures/", "src/protocol/")) for p in paths):
         yield 55, nextest + ["--test", "event_vectors", "--test", "tolerant_responses"]
-    if {"src/skill.md", "src/skill.rs", "src/hosts/vendor.rs"}.intersection(paths):
-        name = "skill::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes"
+    if {"src/skill.md", "src/skill.rs", "src/cli/skill.rs", "src/hosts/vendor.rs"}.intersection(paths):
+        skill = "cli::skill" if Path("src/cli/skill.rs").is_file() else "skill"
+        name = f"{skill}::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes"
         yield 55, nextest + ["--lib", "-E", f"test(={name})"]
 
 

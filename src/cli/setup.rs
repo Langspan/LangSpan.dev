@@ -11,7 +11,7 @@ mod plan;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch, usage};
-use crate::user_install::detect::UserHome;
+use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub fn hooks(
@@ -39,7 +39,7 @@ pub fn hooks(
         false => None,
     };
     let with_skill = options.remove("--skill").is_some();
-    let project_skill = crate::skill::PROJECT_HOSTS.contains(&vendor);
+    let project_skill = crate::cli::skill::PROJECT_HOSTS.contains(&vendor);
     if with_skill && !(install && project_skill) {
         return Err("--skill is valid for `hooks install cursor` and `hooks install antigravity` only: they read the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
     }
@@ -50,14 +50,12 @@ pub fn hooks(
     }
     // Cursor reads MCP servers from the project too: register `langspan
     // mcp` beside the hooks.
-    let server = registration
-        .as_ref()
-        .map(|registration| crate::user_install::McpServer {
-            executable: registration.executable.clone(),
-            state_dir: registration.state_dir.clone(),
-            hooked_host: None,
-            accept_push: false,
-        });
+    let server = registration.as_ref().map(|registration| McpServer {
+        executable: registration.executable.clone(),
+        state_dir: registration.state_dir.clone(),
+        hooked_host: None,
+        accept_push: false,
+    });
     let registration = registration.as_ref();
     let server = server.as_ref();
     type Plan<'a> =
@@ -74,9 +72,9 @@ pub fn hooks(
             root.join(mcp),
             Box::new(move |existing| {
                 if vendor == install::Vendor::Antigravity {
-                    crate::user_install::plan_antigravity(existing, server)
+                    crate::install::user_install::plan_antigravity(existing, server)
                 } else {
-                    crate::user_install::plan_claude(
+                    crate::install::user_install::plan_claude(
                         existing.unwrap_or_else(|| serde_json::json!({})),
                         server,
                     )
@@ -104,8 +102,8 @@ pub fn hooks(
     // Cursor's and Antigravity's project rule: written with --skill, removed
     // with the hooks wherever LangSpan's is found.
     let rule = if project_skill && (with_skill || !install) {
-        let path = crate::skill::project_path(vendor, &root);
-        Some(crate::skill::plan_file(vendor, &path, install)?)
+        let path = crate::cli::skill::project_path(vendor, &root);
+        Some(crate::cli::skill::plan_file(vendor, &path, install)?)
     } else {
         None
     };
@@ -233,7 +231,7 @@ pub fn hosts_report(
     state_dir: &std::path::Path,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    let reports = crate::user_install::detect::report(home, state_dir);
+    let reports = crate::install::user_install::detect::report(home, state_dir);
     if json {
         println!("{}", serde_json::json!({ "hosts": reports }));
         return Ok(0);
@@ -245,7 +243,7 @@ pub fn hosts_report(
                 host.error.as_deref().unwrap_or("not readable")
             ),
             (Some(false), _) => "not present".to_owned(),
-            (Some(true), crate::user_install::detect::UserInstall::Unknown) => format!(
+            (Some(true), crate::install::user_install::detect::UserInstall::Unknown) => format!(
                 "present; install unknown: {}",
                 host.error.as_deref().unwrap_or("not readable")
             ),
@@ -288,7 +286,7 @@ type FilePlan<'a> = (
 /// hooks added (`registration`) or taken out (ADR 0053). It holds its MCP
 /// servers too, so no other plan writes it.
 fn hermes_plan<'a>(
-    files: &crate::user_install::HostFiles,
+    files: &crate::install::user_install::HostFiles,
     registration: Option<&'a crate::install::UserRegistration>,
 ) -> Result<FilePlan<'a>, crate::Error> {
     use crate::install::{self as hooks, hermes_profile};
@@ -328,7 +326,7 @@ pub fn guidance(
     json: bool,
     apply: bool,
 ) -> Result<u8, crate::Error> {
-    use crate::guidance::{self, Format};
+    use crate::install::guidance::{self, Format};
     if json {
         return Err("--json is not valid for guidance; it prints text".into());
     }
@@ -427,7 +425,7 @@ fn found_hosts(
     home: &UserHome,
     state_dir: &std::path::Path,
 ) -> Result<Vec<crate::install::Vendor>, crate::Error> {
-    use crate::{install::Vendor, user_install::detect};
+    use crate::{install::Vendor, install::user_install::detect};
     let mut selected = Vec::new();
     let mut elsewhere = Vec::new();
     for vendor in Vendor::ALL {
@@ -477,7 +475,7 @@ pub fn user_install(
     options: &mut BTreeMap<String, String>,
     mode: Mode,
 ) -> Result<usize, crate::Error> {
-    use crate::{install as hooks, install::Vendor, user_install};
+    use crate::{install as hooks, install::Vendor, install::user_install};
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
@@ -818,18 +816,18 @@ pub fn user_install(
     // The skill: written only with --skill, removed by uninstall wherever
     // LangSpan's is found. Someone else's file of the same name stops an
     // install here, before anything is written.
-    let mut skills: Vec<crate::skill::FilePlan> = Vec::new();
+    let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
         // `uninstall --hosts gemini-cli` takes out the section an earlier
         // `install --skill` put in ~/.gemini/GEMINI.md, which Antigravity
         // reads too.
         if vendor.removed() {
-            let path = crate::skill::path(vendor, &home.files(vendor).config_dir);
-            skills.push(crate::skill::plan_file(vendor, &path, false)?);
+            let path = crate::cli::skill::path(vendor, &home.files(vendor).config_dir);
+            skills.push(crate::cli::skill::plan_file(vendor, &path, false)?);
             continue;
         }
-        if !crate::skill::USER_HOSTS.contains(&vendor) {
+        if !crate::cli::skill::USER_HOSTS.contains(&vendor) {
             if with_skill && mode == Mode::GuidePreview {
                 println!("  Add the Cursor project skill per checkout with:");
                 println!(
@@ -843,8 +841,8 @@ pub fn user_install(
         if install && !with_skill {
             continue;
         }
-        let path = crate::skill::path(vendor, &home.files(vendor).config_dir);
-        skills.push(crate::skill::plan_file(vendor, &path, install)?);
+        let path = crate::cli::skill::path(vendor, &home.files(vendor).config_dir);
+        skills.push(crate::cli::skill::plan_file(vendor, &path, install)?);
         if vendor == Vendor::ClaudeCode {
             let dir = &home.files(vendor).config_dir;
             task_skills.extend(crate::task_skills::plan_all(dir, install)?);
@@ -879,14 +877,14 @@ pub fn user_install(
 /// installed for it, waiting at most until `until`. Never fails: what
 /// happened goes to stderr as one structured line.
 pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) {
-    if crate::autostart::disabled() {
+    if crate::ipc::autostart::disabled() {
         return;
     }
     let Ok(state_dir) = std::path::absolute(state_dir) else {
         return;
     };
     // The usual case, before anything else is looked up.
-    if crate::client::accepts(
+    if crate::ipc::client::accepts(
         &state_dir,
         until.min(std::time::Instant::now() + std::time::Duration::from_millis(100)),
     ) {
@@ -898,11 +896,11 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
     let outcome = match executable {
         Ok(executable) => {
             let service = UserHome::new(None)
-                .is_ok_and(|home| crate::service::installed_for(&home, &state_dir));
-            crate::autostart::ensure(&state_dir, &executable, None, service, until)
+                .is_ok_and(|home| crate::install::service::installed_for(&home, &state_dir));
+            crate::ipc::autostart::ensure(&state_dir, &executable, None, service, until)
         }
         Err(error) => {
-            crate::autostart::Outcome::Failed(format!("cannot find this executable: {error}"))
+            crate::ipc::autostart::Outcome::Failed(format!("cannot find this executable: {error}"))
         }
     };
     if let Some(line) = outcome.log_line(&state_dir) {
@@ -918,7 +916,7 @@ enum ServicePlan {
     Unchanged(PathBuf),
     /// The file to write, its text, and what is there now.
     Install {
-        manager: crate::service::Manager,
+        manager: crate::install::service::Manager,
         path: PathBuf,
         text: String,
         existing: Option<String>,
@@ -930,7 +928,7 @@ fn plan_service(
     executable: &std::path::Path,
     state_dir: &std::path::Path,
 ) -> Result<ServicePlan, crate::Error> {
-    use crate::service::{self, Manager};
+    use crate::install::service::{self, Manager};
     let Some(manager) = Manager::current() else {
         return Ok(ServicePlan::None(
             "this platform has no supported login service".into(),
@@ -1024,7 +1022,7 @@ fn setup_plan(
                 .join(","),
         );
     }
-    crate::autostart::check_state_dir(&state_dir)?;
+    crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
     let mode = if guided {
         brand::heading("Review changes");
@@ -1050,7 +1048,7 @@ fn setup_plan(
         plan::show_service(&service, verbose);
     }
     let service_changes = matches!(service, ServicePlan::Install { .. });
-    let running = crate::client::accepts(
+    let running = crate::ipc::client::accepts(
         &state_dir,
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
@@ -1099,7 +1097,7 @@ fn setup_plan(
     if guided {
         println!("Checking the coordinator...");
     }
-    crate::autostart::prepare_state_dir(&state_dir)?;
+    crate::ipc::autostart::prepare_state_dir(&state_dir)?;
     match service {
         ServicePlan::Install {
             manager,
@@ -1118,7 +1116,7 @@ fn setup_plan(
         }
         ServicePlan::Unchanged(_) => {}
         ServicePlan::None(_) => {
-            let outcome = crate::autostart::ensure(
+            let outcome = crate::ipc::autostart::ensure(
                 &state_dir,
                 &executable,
                 home.explicit().then_some(home.home.as_path()),
@@ -1178,23 +1176,23 @@ const ONE_CHECKOUT: &str = "Run your agents in one checkout: LangSpan refuses th
 /// the plan was shown, and starts it, then waits up to five seconds for the
 /// coordinator to accept connections.
 fn install_service(
-    manager: crate::service::Manager,
+    manager: crate::install::service::Manager,
     path: &std::path::Path,
     planned: Option<&str>,
     text: &str,
     state_dir: &std::path::Path,
     guided: bool,
 ) -> Result<(), crate::Error> {
-    use crate::service;
+    use crate::install::service;
     use std::time::{Duration, Instant};
     // The manager creates the log as it starts the service: owner-only first.
-    drop(crate::autostart::open_log(&std::fs::canonicalize(
+    drop(crate::ipc::autostart::open_log(&std::fs::canonicalize(
         state_dir,
     )?)?);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    crate::service::write(path, planned, text)?;
+    crate::install::service::write(path, planned, text)?;
     if !guided {
         println!("Wrote {}.", path.display());
     }
@@ -1219,7 +1217,7 @@ fn install_service(
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut ready = false;
     while Instant::now() < deadline {
-        if crate::client::accepts(state_dir, deadline) {
+        if crate::ipc::client::accepts(state_dir, deadline) {
             ready = true;
             break;
         }
@@ -1233,7 +1231,7 @@ fn install_service(
     } else {
         println!(
             "Started the login service, but the coordinator did not accept connections within 5 seconds; see {}.",
-            brand::literal(crate::client::log_path(state_dir).display())
+            brand::literal(crate::ipc::client::log_path(state_dir).display())
         );
     }
     Ok(())
@@ -1242,7 +1240,7 @@ fn install_service(
 /// On uninstall, stops and removes the login service LangSpan wrote, if
 /// any. Returns 1 when there is one to remove, else 0.
 fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
-    use crate::service::{self, Manager};
+    use crate::install::service::{self, Manager};
     let Some(manager) = Manager::current() else {
         return Ok(0);
     };
@@ -1292,13 +1290,13 @@ fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
 fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, crate::Error> {
     use std::time::{Duration, Instant};
     if !apply {
-        let runs = crate::autostart::running(state_dir)?;
+        let runs = crate::ipc::autostart::running(state_dir)?;
         if runs {
             println!("The coordinator would be stopped.");
         }
         return Ok(usize::from(runs));
     }
-    let stopped = crate::autostart::stop(state_dir, Instant::now() + Duration::from_secs(5))?;
+    let stopped = crate::ipc::autostart::stop(state_dir, Instant::now() + Duration::from_secs(5))?;
     if stopped {
         println!("Stopped the coordinator.");
     }
@@ -1309,7 +1307,7 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
 /// only. The rest of the file can hold the owner's MCP server credentials
 /// and is neither shown nor changed.
 fn gemini_shown(planned: &serde_json::Value, user: bool) -> Result<String, crate::Error> {
-    use crate::{install, user_install};
+    use crate::{install, install::user_install};
     let ours = install::managed_hooks(planned, |hook| {
         if user {
             install::is_user_managed_for(install::Vendor::Gemini, hook)

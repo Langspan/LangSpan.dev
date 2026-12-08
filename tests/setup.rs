@@ -13,7 +13,7 @@
 mod guide;
 mod support;
 
-use langspan::client;
+use langspan::ipc::client;
 use serde_json::json;
 use std::{
     fs,
@@ -34,13 +34,7 @@ impl Base {
         // Not `temp_dir()`: on macOS it is a long path under `/var/folders`,
         // and the home's `.local/state/langspan/daemon.sock` would not fit
         // in a Unix socket address.
-        let base = Path::new("/tmp").join(format!(
-            "ls-setup-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
-        let base = Base(fs::canonicalize(base).unwrap());
+        let base = Base(support::scratch_dir_in(Path::new("/tmp"), "ls-setup"));
         fs::create_dir_all(base.home().join(".claude")).unwrap();
         // Where Claude Code keeps it with `--home`, and with
         // `CLAUDE_CONFIG_DIR` set (as `support::in_home` sets it).
@@ -62,7 +56,7 @@ impl Base {
         support::in_home(&mut command, &self.home())
             .args(args)
             .env_remove("XDG_CONFIG_HOME")
-            .env_remove(langspan::autostart::ENV)
+            .env_remove(langspan::ipc::autostart::ENV)
             .stdin(Stdio::null());
         if let Some(bin) = bin {
             let path = std::env::var_os("PATH").unwrap_or_default();
@@ -605,7 +599,7 @@ fn run_hook(base: &Path, state_dir: &Path, budget_ms: u64, bin: &Path) -> (Durat
         .arg(state_dir)
         .args(["--budget-ms", &budget_ms.to_string()])
         .env_remove("XDG_CONFIG_HOME")
-        .env_remove(langspan::autostart::ENV)
+        .env_remove(langspan::ipc::autostart::ENV)
         .env(
             "PATH",
             std::env::join_paths(
@@ -688,7 +682,7 @@ fn the_on_demand_start_can_be_turned_off() {
     support::in_home(&mut command, &base.home())
         .args(["hook", "claude-code", "--state-dir"])
         .arg(&state_dir)
-        .env(langspan::autostart::ENV, "off")
+        .env(langspan::ipc::autostart::ENV, "off")
         .stdin(Stdio::null());
     let output = command.output().unwrap();
     assert!(output.status.success(), "{}", text(&output));
@@ -710,7 +704,7 @@ fn mcp_with_a_tool_list_starts_a_coordinator_and_a_refused_one_does_not() {
             .arg("--state-dir")
             .arg(&state_dir)
             .env_remove("XDG_CONFIG_HOME")
-            .env_remove(langspan::autostart::ENV)
+            .env_remove(langspan::ipc::autostart::ENV)
             .current_dir(&base.0)
             .stdin(Stdio::null());
         command.output().unwrap()
@@ -759,7 +753,7 @@ fn setup_with_an_explicit_home_starts_a_coordinator_that_checks_that_home() {
         .arg(&home)
         .arg("--yes")
         .env_remove("XDG_CONFIG_HOME")
-        .env_remove(langspan::autostart::ENV)
+        .env_remove(langspan::ipc::autostart::ENV)
         .stdin(Stdio::null());
     let output = command.output().unwrap();
     let shown = text(&output);

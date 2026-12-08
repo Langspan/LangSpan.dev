@@ -59,6 +59,24 @@ def edit_identity(session, call):
     return "claude-code." + session, "lsh1-op-" + digest.hexdigest()[:32]
 
 
+def pre_tool_hook_decision(entry):
+    try:
+        output = json.loads(entry.get("stdout") or "{}")
+    except ValueError:
+        output = {}
+    specific = output.get("hookSpecificOutput") if isinstance(output, dict) else None
+    decision = specific.get("permissionDecision") if isinstance(specific, dict) else None
+    coverage = None
+    for line in (entry.get("stderr") or "").splitlines():
+        try:
+            said = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(said, dict) and said.get("event") == "langspan_hook":
+            coverage = said.get("coverage")
+    return decision, coverage
+
+
 def task_line(prompt):
     """The line LangSpan shares as a session's task, without its marker."""
     lines = [line for line in prompt.splitlines() if line.startswith("Task: ")]
@@ -1360,6 +1378,73 @@ class DriverUnitTests(Temporary):
             {"session": 2, "seq": 4, "type": "scan_recovered", "detail": None}])
         self.assertEqual(driver.scan_summary(None, "worktrees")["status"], "not_applicable")
         self.assertEqual(driver.scan_summary(None, "langspan")["status"], "unknown")
+
+    def test_check_edit_grants_accounts_for_interface_hold_refusals(self):
+        session = "11111111-1111-1111-1111-111111111111"
+        held_call = "edit-held"
+        admitted_call = "edit-admitted"
+        full_session, admitted_op = edit_identity(session, admitted_call)
+        transcript = "\n".join(json.dumps(line) for line in (
+            {"type": "system", "subtype": "init", "session_id": session},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": held_call, "name": "Write", "input": {"file_path": "a.py"}}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": held_call, "is_error": True, "content": "refused by a hook"}]}},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": admitted_call, "name": "Write", "input": {"file_path": "a.py"}}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": admitted_call, "is_error": False, "content": "done"}]}},
+        )) + "\n"
+        deny_stdout = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "LangSpan interface change."}})
+        deny_stderr = json.dumps({"level": "info", "event": "langspan_hook", "coverage": "denied_interface", "detail": "told 1 interface notice(s) before the write"}) + "\n"
+        admit_stderr = json.dumps({"level": "info", "event": "langspan_hook", "coverage": "admitted", "detail": "admission lsh1-admit-1"}) + "\n"
+        hook_log = "\n".join(json.dumps(line) for line in (
+            {"event": "PreToolUse", "tool": "Write", "tool_use_id": held_call, "session_id": session, "stdout": deny_stdout, "stderr": deny_stderr},
+            {"event": "PreToolUse", "tool": "Write", "tool_use_id": admitted_call, "session_id": session, "stdout": "", "stderr": admit_stderr},
+        )) + "\n"
+        events = [
+            {"seq": 1, "event": {"type": "interface_notices_told", "session_id": full_session, "notice_ids": ["n1"], "via": "admission"}},
+            {"seq": 2, "event": {"type": "lease_granted", "lease": {"session_id": full_session, "operation": {"operation_id": admitted_op}}}},
+        ]
+        record = {"tasks": [{"transcript": "s1.jsonl", "hook_log": "hooks-s1.jsonl"}]}
+
+        def write_case(name, log_text, event_rows, transcript_text=transcript):
+            case_dir = self.root / name
+            case_dir.mkdir()
+            (case_dir / "s1.jsonl").write_text(transcript_text, encoding="utf-8")
+            (case_dir / "hooks-s1.jsonl").write_text(log_text, encoding="utf-8")
+            (case_dir / "events.jsonl").write_text("\n".join(json.dumps(row) for row in event_rows) + "\n", encoding="utf-8")
+            return case_dir
+
+        DryRun.check_edit_grants(self, write_case("held-then-admitted", hook_log, events), record)
+
+        with self.assertRaises(AssertionError):
+            DryRun.check_edit_grants(self, write_case("missing-grant", hook_log, events[:1]), record)
+
+        with self.assertRaises(AssertionError):
+            DryRun.check_edit_grants(self, write_case("missing-admission-notice", hook_log, events[1:]), record)
+
+        timeout_hook_log = json.dumps({"event": "PreToolUse", "tool": "Write", "tool_use_id": held_call, "session_id": session, "stdout": "", "stderr": "hook-log: the hook did not finish in time\n"}) + "\n"
+        with self.assertRaises(AssertionError):
+            DryRun.check_edit_grants(self, write_case("non-interface-refusal", timeout_hook_log, events), record)
+
+        retried_then_held_log = "\n".join(json.dumps(line) for line in (
+            {"event": "PreToolUse", "tool": "Write", "tool_use_id": held_call, "session_id": session, "stdout": "", "stderr": json.dumps({"level": "info", "event": "langspan_hook", "coverage": "unavailable", "detail": "busy"}) + "\n"},
+            {"event": "PreToolUse", "tool": "Write", "tool_use_id": held_call, "session_id": session, "stdout": deny_stdout, "stderr": deny_stderr},
+            {"event": "PreToolUse", "tool": "Write", "tool_use_id": admitted_call, "session_id": session, "stdout": "", "stderr": admit_stderr},
+        )) + "\n"
+        DryRun.check_edit_grants(self, write_case("retried-then-held", retried_then_held_log, events), record)
+
+        applied_only_transcript = "\n".join(json.dumps(line) for line in (
+            {"type": "system", "subtype": "init", "session_id": session},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": admitted_call, "name": "Write", "input": {"file_path": "a.py"}}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": admitted_call, "is_error": False, "content": "done"}]}},
+        )) + "\n"
+        with self.assertRaises(AssertionError):
+            DryRun.check_edit_grants(self, write_case("extra-admission-notice", hook_log, events, applied_only_transcript), record)
+
+        missing_result_transcript = "\n".join(json.dumps(line) for line in (
+            {"type": "system", "subtype": "init", "session_id": session},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": admitted_call, "name": "Write", "input": {"file_path": "a.py"}}]}},
+        )) + "\n"
+        with self.assertRaises(AssertionError):
+            DryRun.check_edit_grants(self, write_case("missing-tool-result", hook_log, events[1:], missing_result_transcript), record)
 
 
 class HookLogWrapper(Temporary):
@@ -2747,6 +2832,7 @@ class DryRun(Temporary):
 
     def check_edit_grants(self, output, record):
         expected = []
+        expected_interface_holds = []
         sessions = set()
         for task in record["tasks"]:
             stream = driver.transcript_events((output / task["transcript"]).read_text())
@@ -2758,10 +2844,41 @@ class DryRun(Temporary):
                      and block.get("name") in ("Edit", "Write")]
             self.assertTrue(calls, "no scripted edit for session " + session)
             self.assertEqual(len(calls), len(set(calls)), session)
-            expected.extend(edit_identity(session, call) for call in calls)
+            results = {}
+            for event in stream:
+                if event.get("type") != "user":
+                    continue
+                for block in event["message"]["content"]:
+                    if block.get("type") == "tool_result":
+                        call_id = block["tool_use_id"]
+                        self.assertNotIn(call_id, results, (session, call_id))
+                        results[call_id] = block
+            applied = []
+            refused = []
+            for call in calls:
+                self.assertIn(call, results, (session, call))
+                if results[call].get("is_error"):
+                    refused.append(call)
+                else:
+                    applied.append(call)
+            self.assertTrue(applied, "no applied scripted edit for session " + session)
+            expected.extend(edit_identity(session, call) for call in applied)
+            if refused:
+                self.assertTrue(task.get("hook_log"), (session, refused))
+                decisions = {}
+                for line in (output / task["hook_log"]).read_text().splitlines():
+                    entry = json.loads(line)
+                    if entry.get("event") == "PreToolUse" and entry.get("tool_use_id"):
+                        decisions[entry["tool_use_id"]] = pre_tool_hook_decision(entry)
+                for call in refused:
+                    self.assertEqual(decisions.get(call), ("deny", "denied_interface"), (session, call))
+                    expected_interface_holds.append("claude-code." + session)
         events = [json.loads(line)["event"] for line in (output / "events.jsonl").read_text().splitlines()]
         grants = [event["lease"] for event in events if event["type"] == "lease_granted"]
         self.assertCountEqual([(g["session_id"], g["operation"]["operation_id"]) for g in grants], expected)
+        admission_holds = [event["session_id"] for event in events
+                           if event["type"] == "interface_notices_told" and event.get("via") == "admission"]
+        self.assertCountEqual(admission_holds, expected_interface_holds)
 
     def check_arm(self, arm, sizes, modes=("ignore", "follow")):
         # push_contention's sessions land by pushing: test_shared.py runs its

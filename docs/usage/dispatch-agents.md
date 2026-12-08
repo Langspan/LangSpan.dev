@@ -120,6 +120,8 @@ An enrolled worker requests one local commit through its private channel:
 langspan dispatch worker-commit request --request-id save-1 -m "Save the validated change" --path src/example.rs
 ```
 
+Repeat `-m` or `--message` for each paragraph of the commit message.
+
 The trusted writer compares completed Codex patch events with the proposed
 Git tree and preserves other work in the shared index. The optional path
 limits the request. Unobserved shell changes, a changed preimage, or a
@@ -168,9 +170,23 @@ An issue starts when all of these hold:
   whose prompt names it;
 - each issue it needs is closed, or fixed by a commit on the integration
   branch;
-- its `area:` has fewer agents than the work-mix policy's `per_area`;
-- for a bug or an enabler, fewer agents of its class work than its share of
-  `--max` (at least 1).
+- its `area:` has fewer agents than the work-mix policy's `per_area`.
+
+Dispatch reserves a share of `--max` for each ready class and counts
+agents already working. It rounds each share down and gives the remaining
+slots to the largest fractional remainders. Ties go to bugs, then enablers,
+then features. For example, with four slots and a 20/40/40 mix, dispatch
+reserves one slot for features, two for bugs and one for enablers.
+
+Dispatch fills reservations in queue order. If a class has too few ready
+issues, another class can use its slots. For each spare slot, dispatch
+chooses the ready class with the highest percentage divided by the number
+of agents it would have after that start. Queue order breaks ties.
+If work becomes ready while another class is borrowing its slot, the
+running agents finish normally. Dispatch fills the reservation when a
+slot opens. The skip reason says when a class has no reserved slots.
+When a class exceeds a nonzero reservation, the reason gives both the
+number of agents working and the reserved count.
 
 The model is the issue's `model: NAME` label on a first attempt. A retry,
 an issue labeled `security`, a `size: L` feature and a

@@ -16,9 +16,13 @@ fn a_partial_key_allows_live_to_redraw_at_its_new_size() {
     exercise_terminal("partial-key");
 }
 
+#[test]
+fn quitting_picker_with_hanging_version_probe_returns_promptly() {
+    exercise_terminal("picker-quit");
+}
+
 fn exercise_terminal(mode: &str) {
-    let state = support::scratch_path("live-hangup");
-    support::private_dir(&state);
+    let state = support::scratch_dir("ls-live-hangup");
     let out = Command::new("python3")
         .args(["-I", "-B", "-c", include_str!("live_terminal/hangup.py")])
         .arg(mode)

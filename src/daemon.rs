@@ -42,8 +42,8 @@ mod unix {
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
+    use crate::{checks::auto_check, local, person::notify};
     use crate::{
-        auto_check, local, notify,
         protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
         store::{Execution, Store},
     };
@@ -947,9 +947,9 @@ mod unix {
             outcome: execution.outcome,
         }
     }
-    /// The time the core is told: see `crate::clock` for why it counts sleep.
+    /// The time the core is told: see `crate::time::clock` for why it counts sleep.
     pub(super) fn now_ms() -> u64 {
-        crate::clock::now_ms()
+        crate::time::clock::now_ms()
     }
     /// When this daemon started, on the same clock, for the uptime shown.
     static STARTED_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -1357,7 +1357,7 @@ mod unix {
                     generation: store.state().generation(),
                     lease_valid: None,
                     outcome: Outcome::Version {
-                        version: crate::binary_version::VERSION.into(),
+                        version: crate::install::binary_version::VERSION.into(),
                         pid: std::process::id(),
                     },
                 };
@@ -1365,13 +1365,7 @@ mod unix {
             Route::Index => 'index: {
                 let answer = match &command {
                     Command::CheckCalls { .. } => {
-                        return checked_calls(
-                            store,
-                            graph,
-                            request_id,
-                            &command,
-                            inputs.standings(),
-                        );
+                        return checked_calls(store, graph, request_id, &command, inputs);
                     }
                     Command::GraphPath {
                         workspace_id,

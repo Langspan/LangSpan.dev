@@ -7,9 +7,9 @@
 //! the policy itself. Without a limit, a named issue or a known area,
 //! nothing is said and the coordinator is not asked.
 use crate::{
-    issue_areas::{self, POLICY_PATH, issue_named},
     protocol::Response,
     text::clean,
+    work_mix::issue_areas::{self, POLICY_PATH, issue_named},
 };
 use langspan_core::{Command, MAX_BRIEF_PEERS, Outcome, PeerWork};
 

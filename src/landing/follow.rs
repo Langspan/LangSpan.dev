@@ -35,6 +35,19 @@ const DIR: &str = "promote-follow";
 /// How long a follower waits between runs while a pull request is checked.
 const POLL: Duration = Duration::from_secs(60);
 const FIRST_RECHECK: Duration = Duration::from_secs(5);
+
+#[cfg(debug_assertions)]
+fn poll() -> Duration {
+    std::env::var("LANGSPAN_TEST_FOLLOW_POLL_MS")
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (1000..=60_000).contains(ms))
+        .map_or(POLL, Duration::from_millis)
+}
+#[cfg(not(debug_assertions))]
+fn poll() -> Duration {
+    POLL
+}
 /// The longest one follower keeps going, and the most runs it makes.
 const LIMIT: Duration = Duration::from_secs(4 * 3600);
 const RUNS: usize = 240;
@@ -311,7 +324,7 @@ fn drive(
             let expired = step != Step::Stop
                 && !accepted
                 && (attempts.max(hold_attempts) >= RUNS || retries == 0 || remaining.is_zero());
-            let wait = if state == "holding" { delay } else { POLL };
+            let wait = if state == "holding" { delay } else { poll() };
             let wait = wait.min(remaining);
             if expired {
                 let error: crate::Error = format!(
@@ -357,7 +370,7 @@ fn drive(
                 sleep(wait)
             }
             delay = if state == "holding" {
-                (delay * 2).min(POLL)
+                (delay * 2).min(poll())
             } else {
                 FIRST_RECHECK
             };
@@ -416,8 +429,21 @@ fn spawn(state_dir: &Path, root: &Path, log: &Path) -> Result<(), crate::Error> 
         .stdin(std::process::Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out);
-    crate::process::group::spawn_detached(&mut command)?;
+    spawn_follower(&mut command)?;
     Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn spawn_follower(command: &mut std::process::Command) -> std::io::Result<()> {
+    if std::env::var_os("LANGSPAN_TEST_FOLLOWER_IN_CALLER_GROUP").is_some() {
+        command.spawn().map(drop)
+    } else {
+        crate::process::group::spawn_detached(command).map(drop)
+    }
+}
+#[cfg(not(debug_assertions))]
+fn spawn_follower(command: &mut std::process::Command) -> std::io::Result<()> {
+    crate::process::group::spawn_detached(command).map(drop)
 }
 
 #[cfg(test)]

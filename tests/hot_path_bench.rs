@@ -5,6 +5,8 @@
 //! coordinator, because the script fails on a hook reply with the wrong
 //! coverage. The timings themselves are not asserted; load decides them.
 
+mod support;
+
 use std::process::Command;
 
 const PATHS: [&str; 7] = [
@@ -22,10 +24,9 @@ fn every_timed_path_reaches_the_coordinator() {
     // A Unix socket path is limited to about 100 bytes, so the base is short.
     // On Windows the named pipe's name does not depend on path length.
     #[cfg(unix)]
-    let root = std::path::PathBuf::from("/tmp");
+    let base = support::scratch_dir_in(std::path::Path::new("/tmp"), "hb");
     #[cfg(not(unix))]
-    let root = std::env::temp_dir();
-    let base = root.join(format!("hb{}", std::process::id()));
+    let base = support::scratch_dir("hb");
     assert!(
         std::fs::create_dir_all(&base).is_ok(),
         "create {}",
@@ -82,7 +83,7 @@ fn every_timed_path_reaches_the_coordinator() {
 #[cfg(unix)]
 #[test]
 fn every_notice_latency_sample_ends_in_the_hold() {
-    let base = std::path::PathBuf::from(format!("/tmp/nl{}", std::process::id()));
+    let base = support::scratch_dir_in(std::path::Path::new("/tmp"), "nl");
     assert!(
         std::fs::create_dir_all(&base).is_ok(),
         "create {}",

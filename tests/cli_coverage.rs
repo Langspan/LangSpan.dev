@@ -18,8 +18,7 @@ struct Base(PathBuf);
 
 impl Base {
     fn new() -> Self {
-        let base = support::scratch_path("cli-coverage");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-cli-coverage");
         Self(base)
     }
     fn state(&self) -> PathBuf {
@@ -130,7 +129,7 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("daemon")
         .arg("--state-dir")
-        .arg(base.state())
+        .arg(support::socket_fits(base.state()))
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let _daemon = support::Owned::spawn(&mut daemon);

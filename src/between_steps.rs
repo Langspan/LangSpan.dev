@@ -23,14 +23,16 @@
 //! (`interface_notices_told`, via `between_steps`), so a briefing leaves it
 //! out and no second watcher tells it again.
 use crate::briefing::render::{BRIEFING, interface_impact_line};
-use crate::client;
 use crate::hook_workspace::resolve_workspace;
 use crate::hosts::{CLAUDE_CODE_SOURCE, port::Config};
 use crate::ids::{prompt_event_id, wire_id};
+use crate::ipc::client;
 use crate::protocol::Request;
 use langspan_core::{Command, Outcome};
 use serde::Deserialize;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
+mod session;
+pub(crate) mod watch_turn;
 
 /// The value of `--mode` that runs the watcher instead of the hook.
 pub const MODE: &str = "between-steps";
@@ -152,17 +154,21 @@ pub fn watch_within(
         Ok(config) => config,
         Err(reply) => return Watched::quiet(reply.detail),
     };
-    let session_id = format!("{CLAUDE_CODE_SOURCE}.{host_session}");
     let prompt_id = prompt_event_id(event.prompt_id.as_deref()).map(str::to_owned);
+    let mut turn = match watch_turn::WatchTurn::acquire(
+        &config.state_dir,
+        &host_session,
+        prompt_id.as_deref(),
+        started + limit.min(POLL + CALL_BUDGET * 2),
+    ) {
+        Ok(Some(turn)) => turn,
+        Ok(None) => return Watched::quiet("the turn is over or another watcher is running"),
+        Err(error) => return Watched::quiet(error.to_string()),
+    };
+    let mut registered = None;
     // Unique to this watcher, so no ask is ever answered from another's
     // receipt.
-    let nonce = format!(
-        "{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_nanos())
-    );
+    let nonce = watch_turn::instance();
     let mut stops = None;
     let mut ask = 0_u64;
     // Since when the coordinator has not answered: within the grace, the
@@ -176,15 +182,33 @@ pub fn watch_within(
         if started.elapsed() >= limit {
             return Watched::quiet("watch limit reached");
         }
+        match turn.open(prompt_id.as_deref()) {
+            Ok(true) => {}
+            Ok(false) => return Watched::quiet("the turn is over"),
+            Err(error) => return Watched::quiet(error.to_string()),
+        }
+        let deadline = Instant::now() + CALL_BUDGET;
+        let session_id = match &registered {
+            Some(id) => id,
+            None => match session::registered(&config, &host_session, deadline) {
+                Ok(id) => registered.insert(id),
+                Err(error) if started.elapsed() >= grace => {
+                    return Watched::quiet(error.to_string());
+                }
+                Err(_) => {
+                    wait_for_poll();
+                    continue;
+                }
+            },
+        };
         let request = Request::new(
-            wire_id("between-steps", &[&session_id, &nonce, &ask.to_string()]),
+            wire_id("between-steps", &[session_id, &nonce, &ask.to_string()]),
             Command::BetweenSteps {
                 session_id: session_id.clone(),
                 stops,
                 prompt_id: prompt_id.clone(),
             },
         );
-        let deadline = Instant::now() + CALL_BUDGET;
         match client::call_until(&config.state_dir, &request, deadline).map(|r| r.outcome) {
             Ok(Outcome::BetweenSteps {
                 interface_changes, ..
@@ -196,7 +220,7 @@ pub fn watch_within(
                 let _ = client::call_until(
                     &config.state_dir,
                     &Request::new(
-                        wire_id("between-steps-context", &[&session_id, &nonce]),
+                        wire_id("between-steps-context", &[session_id, &nonce]),
                         Command::RecordContext {
                             session_id: session_id.clone(),
                             bytes: u64::try_from(stderr.len()).unwrap_or(u64::MAX),

@@ -17,7 +17,7 @@
 //! for this throwaway repository only; no mode that skips prompts is used.
 
 use serde_json::Value;
-use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+use std::{fs, process::Command};
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -37,11 +37,7 @@ fn a_real_merge_conflict_in_claude_code_is_counted_once() {
         eprintln!("skipped: set LANGSPAN_LIVE_CLAUDE=1 to run against the real claude");
         return;
     }
-    let base = std::env::temp_dir().join(format!("ls-live-git-trouble-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&base);
-    fs::create_dir(&base).unwrap();
-    fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
-    let base = fs::canonicalize(&base).unwrap();
+    let base = support::scratch_dir("ls-live-git-trouble");
     let (root, state) = (base.join("work"), base.join("state"));
     fs::create_dir(&root).unwrap();
     git(&root, &["init", "-q", "-b", "main"]);

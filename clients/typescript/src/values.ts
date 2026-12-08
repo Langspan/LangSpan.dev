@@ -43,6 +43,7 @@ export interface SwarmTerminal {
 }
 
 export type SwarmStep =
+  | { step: "pane_closed"; member: string }
   | { step: "opened"; terminal: SwarmTerminal }
   | { step: "server_gone" }
   | { step: "unstarted"; member: string; reason: string }
@@ -52,7 +53,7 @@ export type SwarmStep =
 export type WaitKind = "permission" | "question" | "not_joined" | "idle";
 
 export type SwarmMemberState = "requested" | "unstarted" | "reserved" | "started" | "joined" | "exited";
-export type SwarmExitReason = "server_gone" | "session_ended";
+export type SwarmExitReason = "lead_ended" | "owner_ended" | "all_left" | "pane_closed" | "server_gone" | "session_ended";
 
 export interface Stamp {
   at_ms: U64;
@@ -61,6 +62,7 @@ export interface Stamp {
 
 export interface SwarmEnd {
   reason: SwarmExitReason;
+  summary?: string;
   at: Stamp;
 }
 
@@ -71,13 +73,22 @@ export interface SwarmPane {
   started_wall_ms?: U64;
 }
 
+export type WaitSource = "hooks" | "inferred" | "unknown";
+
 export interface SwarmWait {
   kind: WaitKind;
   since: Stamp;
+  wait_source?: WaitSource;
+}
+
+export interface SwarmJoin {
+  at: Stamp;
+  event: string;
 }
 
 export type SwarmMember = SwarmReservation & {
   state: SwarmMemberState;
+  joined?: SwarmJoin;
   requested?: Stamp;
   requested_wall_ms?: U64;
   unstarted_reason?: string;

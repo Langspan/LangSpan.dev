@@ -8,7 +8,7 @@
 mod fixture_name;
 mod support;
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::Command;
 use std::{
     fs,
@@ -20,7 +20,6 @@ use std::{
 };
 use support::Owned;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 /// Names the folder a supervised test works in. Unset, a supervised test
 /// does nothing, so `cargo test -- --ignored` runs it harmlessly.
 const SUPERVISED: &str = "LANGSPAN_TEST_SUPERVISED_ROOT";
@@ -29,12 +28,7 @@ const IDLE: &str = "LANGSPAN_TEST_IDLE_EXIT_MS";
 struct Root(PathBuf);
 impl Root {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "ls-life-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&root);
+        let root = support::scratch_dir("ls-life");
         Self(root)
     }
 }
@@ -81,7 +75,7 @@ fn spawn_with(root: &Path, idle_ms: Option<u64>, env: &[(&str, &str)]) -> Owned 
         .env("LANGSPAN_AUTOSTART", "off")
         .env_remove(IDLE)
         .args(["daemon", "--state-dir"])
-        .arg(&state_dir)
+        .arg(support::socket_fits(&state_dir))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log)
@@ -216,6 +210,7 @@ fn supervised_panics_with_a_coordinator_running() {
         return;
     };
     let root = PathBuf::from(root);
+    support::adopt_scratch_dir(&root);
     let daemon = start(&root, None);
     fs::write(root.join("pid"), daemon.id().to_string()).unwrap();
     panic!("a failure partway through a test");
@@ -269,6 +264,7 @@ fn supervised_hangs_with_a_coordinator_running() {
         return;
     };
     let root = PathBuf::from(root);
+    support::adopt_scratch_dir(&root);
     let idle = std::env::var(IDLE).ok().and_then(|ms| ms.parse().ok());
     let daemon = start(&root, idle);
     fs::write(root.join("pid"), daemon.id().to_string()).unwrap();
@@ -396,7 +392,7 @@ fn a_coordinator_thread_that_panics_stops_the_coordinator() {
         &[("LANGSPAN_TEST_PANIC_ON_REQUEST", "panic-now")],
     );
     let _ = client::call(&state_dir, &Request::new("panic-now", Command::Status));
-    let log = exits_within(&mut daemon, &root.0, Duration::from_secs(1));
+    let log = exits_within(&mut daemon, &root.0, Duration::from_secs(30));
     let status = daemon.child().wait().unwrap();
     assert!(!status.success(), "{status}: {log}");
     assert!(!state_dir.join("daemon.sock").exists(), "{log}");

@@ -92,12 +92,14 @@ fn text_ok(text: &str, max: usize) -> bool {
 }
 
 impl LedgerTask {
-    pub(crate) fn release_on_server_loss(&mut self) {
+    pub(crate) fn release(&mut self, reason: &str) -> bool {
         if matches!(self.state, TaskState::Claimed | TaskState::Blocked) {
             self.state = TaskState::Open;
             self.owner = None;
-            self.reason = Some("server_gone".into());
+            self.reason = Some(reason.into());
+            return true;
         }
+        false
     }
 
     fn add(swarm: &Swarm, title: &str) -> Result<Self, CoreError> {

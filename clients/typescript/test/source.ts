@@ -18,6 +18,7 @@ export type Shape = Map<string, WireField>;
 const PRIMITIVES: Record<string, string> = {
   String: "string",
   SessionId: "string",
+  WorkspaceId: "string",
   bool: "boolean",
   u8: "number",
   u16: "number",
@@ -114,10 +115,10 @@ function fields(lines: string[], indent: string, structDefault: boolean, prefix 
 
 /** A Rust `pub struct` by name: its fields on the wire. */
 export function rustStruct(sources: string[], name: string): Shape | undefined {
-  const item = body(sources, new RegExp(`^pub struct ${name} \\{$`));
+  const item = body(sources, new RegExp(`^pub(?:\\(crate\\))? struct ${name} \\{$`));
   if (!item) return undefined;
   const structDefault = /serde\((.*, )?default\b/.test(item.attributes);
-  return fields(item.lines, "    ", structDefault, "pub ");
+  return fields(item.lines, "    ", structDefault, "pub(?:\\(crate\\))? ");
 }
 
 /**

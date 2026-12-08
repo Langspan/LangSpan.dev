@@ -225,7 +225,7 @@ impl Index {
             // confirmed. Not read (removed, not a regular file any more, not
             // readable, changed or grown since the scan): tried again with a
             // bound, as the next scan usually brings its new state.
-            let scanned = crate::observer::Limits::default().max_file_bytes;
+            let scanned = crate::git::observer::Limits::default().max_file_bytes;
             let Some(bytes) = read_exact_version(root, path, digest, scanned) else {
                 retries.failed(&self.connection, path, digest, failures)?;
                 continue;
@@ -699,12 +699,12 @@ mod review_regressions {
             fs::write(root.join(format!("z/C{n}.scala")), "class C {}\n").unwrap();
         }
         fs::write(root.join("z/README.md"), "notes\n").unwrap();
-        let limits = crate::observer::Limits {
+        let limits = crate::git::observer::Limits {
             max_files: 2,
             max_file_bytes: 100,
-            ..crate::observer::Limits::default()
+            ..crate::git::observer::Limits::default()
         };
-        let snapshot = crate::observer::scan_with_limits(
+        let snapshot = crate::git::observer::scan_with_limits(
             &root,
             Instant::now() + Duration::from_secs(10),
             limits,

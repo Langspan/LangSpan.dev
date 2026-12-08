@@ -2,8 +2,12 @@
 //! or removes (issue #213), for the hook to hold that write once. Read
 //! from the index and answered, never recorded.
 
+use super::super::workspace_reader::Inputs;
 use super::{PROTOCOL_VERSION, Response, Store, check_calls, error, inflight_worktrees, relayed};
-use langspan_core::{Command, ErrorCode, NOTICE_DEPENDENTS, Outcome, PeerCallers, State};
+#[cfg(test)]
+use langspan_core::NOTICE_DEPENDENTS;
+use langspan_core::{Command, ErrorCode, Outcome, PeerCallers, State};
+use std::time::Instant;
 
 /// Worktrees one answer names callers in, at most.
 const MAX_CALLER_WORKTREES: usize = 8;
@@ -18,7 +22,7 @@ pub(in crate::daemon) fn checked_calls(
     graph: Option<&crate::graph::Index>,
     request_id: String,
     command: &Command,
-    standings: &langspan_core::Standings,
+    inputs: Inputs,
 ) -> Response {
     let generation = store.state().generation();
     let Command::CheckCalls {
@@ -34,29 +38,17 @@ pub(in crate::daemon) fn checked_calls(
             "not a write check",
         );
     };
-    let callers = if renamed.is_empty() {
-        Vec::new()
-    } else {
-        let asking = match langspan_core::validate_renamed(store.state(), session_id, renamed) {
-            Ok(asking) => asking.workspace_id.clone(),
-            Err(e) => return relayed(request_id, generation, e.code, e.message),
-        };
-        match graph.map(|g| peer_callers(store.state(), g, &asking, renamed)) {
-            Some(Ok(found)) => found,
-            Some(Err(failure)) => {
-                return error(
-                    request_id,
-                    generation,
-                    ErrorCode::IndexUnavailable,
-                    failure.to_string(),
-                );
-            }
-            None => Vec::new(),
-        }
-    };
+    if !renamed.is_empty()
+        && let Err(e) = langspan_core::validate_renamed(store.state(), session_id, renamed)
+    {
+        return relayed(request_id, generation, e.code, e.message);
+    }
+    let (standings, callers) = inputs.into_call_check();
+    let ready = callers.is_some();
+    let callers = callers.unwrap_or_default();
     if !calls.is_empty() || renamed.is_empty() {
         return check_calls(
-            store, graph, request_id, session_id, calls, callers, standings,
+            store, graph, request_id, session_id, calls, callers, &standings,
         );
     }
     Response {
@@ -68,7 +60,7 @@ pub(in crate::daemon) fn checked_calls(
         outcome: Outcome::CallBreaks {
             breaks: Vec::new(),
             coverage: Default::default(),
-            ready: graph.is_some(),
+            ready,
             callers,
         },
     }
@@ -81,24 +73,43 @@ pub(in crate::daemon) fn checked_calls(
 /// read in one snapshot of its index, and only once that index has a
 /// complete scan: a worktree without one names no callers, so the hold
 /// errs toward letting the write through.
-fn peer_callers(
+pub(in crate::daemon) fn peer_callers(
     state: &State,
     graph: &crate::graph::Index,
     workspace_id: &str,
     renamed: &[String],
 ) -> Result<Vec<PeerCallers>, crate::Error> {
     let mut callers = Vec::new();
+    let Some(repo) = state.workspace_git().get(workspace_id) else {
+        return Ok(callers);
+    };
     if renamed.is_empty() {
         return Ok(callers);
     }
+    let deadline = Instant::now() + super::standing_budget();
     for (other, registration) in inflight_worktrees(state, workspace_id)
         .into_iter()
+        .take_while(|_| Instant::now() < deadline)
+        .filter(|(_, registration)| registration.root.is_dir())
         .take(MAX_CALLER_WORKTREES)
     {
         let (found, coverage) = graph.with_coverage(&registration, |graph| {
             let mut found = Vec::new();
+            if !graph.has_inflight_callers(&registration, renamed)? {
+                return Ok(found);
+            }
+            let Some(dirty) = crate::git::observer::worktree_changes(
+                &registration.root,
+                &repo.repository_id,
+                deadline,
+            ) else {
+                return Ok(found);
+            };
+            if dirty.is_empty() {
+                return Ok(found);
+            }
             for name in renamed {
-                let paths = graph.inflight_mentioning(other, name, NOTICE_DEPENDENTS)?;
+                let paths = graph.inflight_mentioning(&registration, name, &dirty, deadline)?;
                 if !paths.is_empty() {
                     found.push((name.clone(), paths));
                 }
@@ -142,9 +153,6 @@ fn within_budget(callers: Vec<PeerCallers>) -> Vec<PeerCallers> {
 
 #[cfg(test)]
 mod tests {
-    //! In-process: a real index file and `State` values, no daemon, Git
-    //! or socket. What is verified is the join of the index's references
-    //! and in-flight files, and which worktrees are read.
     use super::*;
     use langspan_core::{Command, Outcome};
     use std::{
@@ -213,7 +221,7 @@ mod tests {
                 key: (*id).into(),
                 git: langspan_core::WorkspaceGit {
                     workspace_id: (*id).into(),
-                    repository_id: "repository".into(),
+                    repository_id: repository(root),
                     branch_ref: None,
                 },
             }
@@ -238,6 +246,54 @@ mod tests {
     }
 
     const CALLER: &str = "fn run() -> u8 { parse_config() }\n";
+
+    fn fixture_git(root: &Path, args: &[&str]) {
+        let mut configured = vec![
+            "-c",
+            "user.name=Tester",
+            "-c",
+            "user.email=tester@example.invalid",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgSign=false",
+        ];
+        configured.extend_from_slice(args);
+        crate::git::output(
+            root,
+            &configured,
+            Instant::now() + Duration::from_secs(10),
+            8192,
+        )
+        .unwrap();
+    }
+
+    impl Scratch {
+        fn linked(&self) -> (PathBuf, PathBuf) {
+            let (main, tree) = (self.0.join("main"), self.0.join("tree"));
+            fs::create_dir_all(main.join("src")).unwrap();
+            fixture_git(&main, &["init", "--quiet"]);
+            fs::write(main.join("src/clean.rs"), CALLER).unwrap();
+            fixture_git(&main, &["add", "src/clean.rs"]);
+            fixture_git(&main, &["commit", "--quiet", "-m", "base"]);
+            fixture_git(
+                &main,
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    "--detach",
+                    crate::git::plain(tree.as_os_str()).to_str().unwrap(),
+                ],
+            );
+            (main, tree)
+        }
+    }
+
+    fn repository(root: &Path) -> String {
+        let git = crate::git::identity(root, Instant::now() + Duration::from_secs(10)).unwrap();
+        crate::git::observer::repository_id(git.common_dir.to_str().unwrap())
+    }
 
     /// The most callers an answer can find (8 worktrees, 8 names, 32 long
     /// paths each) are cut to the budget, keeping whole entries first.
@@ -266,9 +322,49 @@ mod tests {
     }
 
     #[test]
+    fn checking_a_clean_indexed_peer_starts_no_git_process() {
+        const TRACE: &str = "LANGSPAN_TEST_RENAME_TRACE";
+        let Some(trace) = std::env::var_os(TRACE) else {
+            let scratch = Scratch::new("clean-rename-trace");
+            let trace = scratch.0.join("trace.json");
+            let test = std::thread::current();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", test.name().unwrap(), "--nocapture"])
+                .env(TRACE, &trace)
+                .env("GIT_TRACE2_EVENT", &trace)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+            return;
+        };
+        let scratch = Scratch::new("clean-rename-peer");
+        let (main, tree) = scratch.linked();
+        let state = state(&[("main", &main), ("tree", &tree)]);
+        let mut index = crate::graph::Index::open(&scratch.0.join("graph.sqlite3")).unwrap();
+        scan(&mut index, "tree", &tree, &[("src/clean.rs", CALLER)], &[]);
+        let before = fs::metadata(&trace).unwrap().len();
+        assert!(before > 0);
+        assert!(
+            peer_callers(&state, &index, "main", &["parse_config".into()])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            fs::metadata(trace).unwrap().len(),
+            before,
+            "clean peer started Git"
+        );
+    }
+
+    #[test]
     fn another_worktrees_uncommitted_callers_of_a_renamed_name_are_found() {
         let scratch = Scratch::new("rename-callers");
-        let (main, tree) = (scratch.0.join("main"), scratch.0.join("tree"));
+        let (main, tree) = scratch.linked();
         let mut index = crate::graph::Index::open(&scratch.0.join("graph.sqlite3")).unwrap();
         let mut state = state(&[("main", &main), ("tree", &tree)]);
         let renamed = ["parse_config".to_owned()];
@@ -339,7 +435,7 @@ mod tests {
     #[test]
     fn a_check_of_renamed_names_alone_answers_the_peers_callers() {
         let scratch = Scratch::new("rename-check");
-        let (main, tree) = (scratch.0.join("main"), scratch.0.join("tree"));
+        let (main, tree) = scratch.linked();
         let mut store = crate::store::Store::open(&scratch.0.join("state.sqlite3")).unwrap();
         for (id, root) in [("main", &main), ("tree", &tree)] {
             fs::create_dir_all(root).unwrap();
@@ -355,7 +451,7 @@ mod tests {
             };
             let git = Command::ObserveWorkspaceGit {
                 workspace_id: id.into(),
-                repository_id: "repository".into(),
+                repository_id: repository(&main),
                 branch_ref: None,
             };
             let sess = Command::SessionRegister {
@@ -387,14 +483,10 @@ mod tests {
                 calls: calls.to_vec(),
                 renamed: renamed.iter().map(|name| (*name).to_owned()).collect(),
             };
-            checked_calls(
-                store,
-                Some(&index),
-                "r".into(),
-                &command,
-                &Default::default(),
-            )
-            .outcome
+            let request = crate::protocol::Request::new("r", command);
+            let inputs =
+                crate::daemon::workspace_reader::read_for_test(store.state(), &scratch.0, &request);
+            checked_calls(store, Some(&index), "r".into(), &request.command, inputs).outcome
         };
         let Outcome::CallBreaks {
             breaks,

@@ -1,0 +1,1 @@
+{"version":10,"request_id":"end-review","command":{"op":"swarm_end","swarm_id":"s1","by":"claude-code.swarm1","confirmed":false,"summary":"Ready for review."},"capabilities":["swarm_end","swarms"]}

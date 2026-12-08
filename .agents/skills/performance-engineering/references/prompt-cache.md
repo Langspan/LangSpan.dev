@@ -86,18 +86,16 @@ unchanged.
   part, first-request cache hits rose from 14 to 26% to 91 to 99.5% across
   five agents, and with other fixes a review fell from $2.43 to $0.77. These
   are Cloudflare's figures for its reviewer, not ours.
-- **Let tools stay deferred.** The existing
-  [MCP token cost](../../../../docs/evidence/mcp-token-cost/README.md) record
-  measures what the tool list adds with Tool Search on and off, and the
+- **Let tools stay deferred.** The
+  [MCP token cost](../../../../docs/evidence/mcp-token-cost/README.md) and
   [#624 overhead run](../../../../docs/evidence/token-overhead-624/README.md)
-  reports cache-read tokens per session. Neither measures whether LangSpan's
+  records don't measure whether LangSpan's
   injections change a session's cache hit rate.
 
 ## Reporting token evidence
 
 Report input, cache-read and cache-write tokens separately, with the model,
-the host version and the number of cache misses. The #624 record already
-splits them; a single total hides the price difference. Reading a hook's
+the host version and the number of cache misses. A single total hides the price difference. Reading a hook's
 output on its own establishes what was injected, not what it cost.
 
 Whether LangSpan's injections lower a session's cache hit rate is an open

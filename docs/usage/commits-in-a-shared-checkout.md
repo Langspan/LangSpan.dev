@@ -55,6 +55,9 @@ To commit only what this session wrote:
 langspan commit --mine -m "Fix the parser" [--session ID] [--root DIR] [--json]
 ```
 
+Repeat `-m` or `--message` to add paragraphs in order, with a blank line
+between them.
+
 ```mermaid
 flowchart LR
     Journal["Line journal"] -->|"whose lines"| Plan["Plan: own files whole,<br/>own hunks of mixed files"]

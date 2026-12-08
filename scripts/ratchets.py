@@ -19,8 +19,10 @@ and lib.rs's compatibility aliases name nodes, and an edge row may name a node
 or an alias. An edge in a cycle, pointing outward, between namespaces of one
 layer without an `allow` row, outside an `only` list or from a pipeline file to
 an adapter beside it fails without an edge row; so does a top-level file that
-isn't a namespace, a file deeper than src/<namespace>/<sub>/<file>.rs and an
-alias nothing uses. A crate's fn and closure return types `-> Result<T, String>`
+isn't a namespace, one docs/architecture.md's module map table doesn't place
+in its layer (as a namespace, or named in the Holds cell of a namespace of the
+same layer while it waits to move), a file deeper than
+src/<namespace>/<sub>/<file>.rs and an alias nothing uses. A crate's fn and closure return types `-> Result<T, String>`
 may not outnumber its row `CRATE N` in scripts/ratchets/string-errors.tsv
 (no row allows none), and a crate's fn signatures with a `workspace_id: &str`
 or `session_id: &str` parameter its row in scripts/ratchets/str-ids.tsv (no
@@ -50,6 +52,7 @@ BASELINE_DIR = os.path.join("scripts", "ratchets", "baseline")
 LAYERS = ("utility", "infrastructure", "application", "interface")
 LAYER_MARK = re.compile(r"^//\s*layer:\s*(\S*)\s*$", re.M)
 NAMESPACES = "scripts/ratchets/namespaces.tsv"
+ARCHITECTURE = "docs/architecture.md"
 STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
@@ -84,7 +87,7 @@ RESTRICTED_APIS = {
         "src/cli/setup/pace.rs": "Holds a terminal animation frame for a fixed duration.",
     }),
 }
-ROLES = ("adapter", "feature")
+ROLES = ("adapter", "feature", "module")
 ROLE_MARK = re.compile(r"^//\s*role:\s*(\S*)\s*$", re.M)
 MAX_DEPTH = 3  # src/<namespace>/<sub>/<file>.rs
 FIX = (
@@ -585,32 +588,37 @@ class Workspace:
 
     def _reason(self, a, b, component):
         """Why the edge a -> b is debt, or None."""
-        na, nb = a.split("::")[0], b.split("::")[0]
-        la, lb = self.layer(na), self.layer(nb)
+        pa, pb = a.split("::")[0], b.split("::")[0]
+        la, lb = self.layer(pa), self.layer(pb)
+        na = a if self.roles.get(a) == "module" else pa
+        nb = b if self.roles.get(b) == "module" else pb
         if component[a] == component[b]:
             return "cycle"
         if a == "graph::index_file" and lb == "infrastructure":
             return "index format boundary (keep storage and adapter calls in the caller)"
-        if a == "hook" and nb in {"adopt", "commit", "formatter", "journal", "lines", "ownership"} and b != "ownership::worktree":
+        if (a == "hook" and pb in {"adopt", "commit", "formatter", "journal", "lines", "ownership"}
+                and b != "ownership::worktree"):
             return "ownership boundary (use ownership::worktree)"
-        if a == "hook" and nb in {"briefing", "recent", "since", "trail"} and b != "briefing::context":
+        if a == "hook" and pb in {"briefing", "recent", "since", "trail"} and b != "briefing::context":
             return "briefing boundary (use briefing::context)"
-        if na == "ownership" and nb in {"formatter", "lines"} and a != "ownership::worktree":
+        if (pa == "ownership" and a != "ownership::worktree"
+                and (pb in {"formatter", "lines"} or nb in {"ownership::formatter", "ownership::lines"})):
             return "ownership boundary (use ownership::worktree)"
-        if a == "formatter" and nb == "ownership" and b != "ownership::rewrite_hold":
+        if a in {"formatter", "ownership::formatter"} and pb == "ownership" and b != "ownership::rewrite_hold":
             return "ownership boundary (request the hold through ownership::rewrite_hold)"
-        if na == "hook" and self.roles.get(a) == "adapter" and b not in {
+        if pa == "hook" and self.roles.get(a) == "adapter" and b not in {
             "hook", "hook_workspace", "hosts", "regions", "ids", "text", "fs",
         }:
             return "hook adapter (use the hook port or the host catalog)"
         if la and lb and LAYERS.index(la) < LAYERS.index(lb):
             return f"outward ({la} -> {lb})"
-        if na == nb and self.roles.get(b) == "adapter" and self.roles.get(a) != "adapter":
+        if pa == pb and self.roles.get(b) == "adapter" and self.roles.get(a) != "adapter":
             return f"adapter (a pipeline may not name {b})"
         if not self.ns or na == nb:
             return None
-        if nb in self.ns.only and na not in self.ns.only[nb]:
-            return f"only-list ({nb} is imported only from {', '.join(sorted(self.ns.only[nb]))})"
+        for target in (nb, pb):
+            if target in self.ns.only and na not in self.ns.only[target]:
+                return f"only-list ({target} is imported only from {', '.join(sorted(self.ns.only[target]))})"
         target = b if b in self.ns.allow else nb
         if la and la == lb and na not in self.ns.allow.get(target, ()):
             return f"same-layer ({la}, no `allow {na} {target}` row)"
@@ -653,6 +661,15 @@ class Workspace:
             for name in sorted(set(self.ns.layer) - set(tops)):
                 failures.append(f"{NAMESPACES}: namespace {name} has no src/{name}.rs or "
                                 f"src/{name}/mod.rs; delete its rows")
+            mapped = load_module_map(self.root)
+            for name in sorted(set(tops) & set(self.ns.layer)) if mapped else ():
+                listed, layer = mapped[0].get(name) or mapped[1].get(name), self.ns.layer[name]
+                if not listed or (layer and listed != layer):
+                    failures.append(
+                        f"{tops[name]}: {ARCHITECTURE}'s module map doesn't place {name}"
+                        f"{' in the ' + layer + ' layer' if layer else ''}; move it into a namespace "
+                        "the table lists, or add it to the table"
+                    )
             for role in sorted(r for r in self.ns.roles if not self.module_root(r)):
                 failures.append(f"{NAMESPACES}: role {role} has no src/{role.replace('::', '/')}.rs; "
                                 "delete its row")
@@ -880,7 +897,7 @@ class Namespaces:
 def parse_namespaces(text, where):
     """namespaces.tsv rows: `namespace NAME LAYER` (`-` for none yet), `allow FROM TO`
     (a same-layer edge), `only TARGET IMPORTER...` and `role NAMESPACE::FILE ROLE`."""
-    ns, named, role_targets = Namespaces(), [], []
+    ns, named, role_targets, module_names = Namespaces(), [], [], []
     for number, line in enumerate(text.split("\n"), 1):
         row, at = line.split(), f"{where}:{number}"
         if not row or row[0].startswith("#"):
@@ -891,12 +908,11 @@ def parse_namespaces(text, where):
             ns.layer[row[1]] = None if row[2] == "-" else row[2]
         elif row[0] == "allow" and len(row) == 3:
             ns.allow.setdefault(row[2], set()).add(row[1])
-            named.append((at, row[1]))
-            targets = role_targets if "::" in row[2] else named
-            targets.append((at, row[2]))
+            module_names.append((at, row[1]))
+            (role_targets if "::" in row[2] else named).append((at, row[2]))
         elif row[0] == "only" and len(row) >= 3:
             ns.only[row[1]] = set(row[2:])
-            named += [(at, n) for n in row[1:]]
+            module_names.extend((at, name) for name in row[1:])
         elif row[0] == "role" and len(row) == 3 and row[1].count("::") == 1:
             if row[2] not in ROLES:
                 raise RatchetError(f"{at}: unknown role {row[2]!r}; use one of {', '.join(ROLES)}")
@@ -907,6 +923,11 @@ def parse_namespaces(text, where):
                 f"{at}: expected `namespace NAME LAYER`, `allow FROM TO`, `only TARGET "
                 f"IMPORTER...` or `role NAMESPACE::FILE ROLE`; got {line!r}"
             )
+    for at, name in module_names:
+        if "::" not in name:
+            named.append((at, name))
+        elif ns.roles.get(name) != "module":
+            raise RatchetError(f"{at}: {name} must have role module here; name a module or its namespace")
     for at, name in named:
         if name not in ns.layer and name != "main":
             raise RatchetError(f"{at}: {name} is not a namespace; add a `namespace {name} LAYER` row")
@@ -914,6 +935,33 @@ def parse_namespaces(text, where):
         if name not in ns.roles:
             raise RatchetError(f"{at}: {name} has no role; name a declared role or namespace")
     return ns
+
+
+def load_module_map(root):
+    """({namespace: layer}, {held name: layer}) from the table under docs/architecture.md's
+    "### Module map": each row's Namespace cell, and the bare names in its Holds cell;
+    None in a workspace without the document."""
+    path = os.path.join(root, ARCHITECTURE)
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        section = f.read().partition("\n### Module map\n")[2]
+    names, holds, layer, rows = {}, {}, None, False
+    for line in section.split("\n"):
+        if not line.startswith("|"):
+            if rows:
+                break
+            continue
+        rows = True
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        m = re.fullmatch(r"`(\w+)`", cells[1]) if len(cells) == 3 else None
+        if not m:
+            continue
+        layer = cells[0] or layer
+        names[m.group(1)] = layer
+        for held in re.findall(r"`(\w+)`", cells[2]):
+            holds.setdefault(held, layer)
+    return names, holds
 
 
 def load_namespaces(root):

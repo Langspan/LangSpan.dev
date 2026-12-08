@@ -32,6 +32,14 @@ export interface SwarmStartCommand {
   members: SwarmReservation[];
 }
 
+export interface SwarmEndCommand {
+  op: "swarm_end";
+  swarm_id: string;
+  by?: string;
+  confirmed?: boolean;
+  summary?: string;
+}
+
 export interface SwarmAddCommand {
   op: "swarm_add";
   swarm_id: string;
@@ -52,10 +60,12 @@ export interface SwarmAttachCommand {
   swarm_id: string;
   member?: string;
   pane_id?: string;
+  join_event?: string;
 }
 
 export interface SwarmGetCommand {
   op: "swarm_get";
+  swarm_id?: string;
   workspace_id: string;
 }
 

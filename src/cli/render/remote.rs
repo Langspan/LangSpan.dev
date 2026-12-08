@@ -1,7 +1,7 @@
 //! Remote publication and retention.
 
 use crate::hook::grouped;
-use crate::today::utc;
+use crate::person::today::utc;
 use langspan_core::SentPublication;
 
 pub(super) fn print_remote_sent(sent: &[SentPublication], more: &bool, since_ms: &Option<u64>) {

@@ -7,7 +7,7 @@
 mod support;
 use support::git;
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Outcome, State};
 use serde_json::{Value, json};
 use std::{
@@ -17,11 +17,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::Command as Process,
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 const HEADER: &str = "LangSpan: a call in this write";
 
@@ -95,13 +93,7 @@ impl World {
     /// A repository with each indexed language's files, or with `git: false`
     /// a plain directory, which is never scanned or indexed.
     fn new(git_repo: bool) -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-breaks-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-breaks");
         let work = base.join("work");
         for (path, text) in FILES {
             let full = work.join(path);
@@ -122,7 +114,17 @@ impl World {
             retried: RefCell::default(),
             checkout: Cell::new(("app", "work")),
         };
-        world.daemon = Some(support::coordinator(&state));
+        let mut daemon = support::Owned::spawn(
+            Process::new(env!("CARGO_BIN_EXE_langspan"))
+                .env("LANGSPAN_AUTOSTART", "off")
+                .env("LANGSPAN_TEST_STANDING_BUDGET_MS", "4000")
+                .args(["daemon", "--state-dir"])
+                .arg(support::socket_fits(&state))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null()),
+        );
+        support::daemon_started(&state, &mut daemon);
+        world.daemon = Some(daemon);
         let root = world.work();
         let added = world.cli(&[
             "workspace",

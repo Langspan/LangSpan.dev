@@ -93,7 +93,7 @@ Tests (`tests/spool.rs`, real daemon, real hook executable, real Git):
 (daemon stopped with `SIGSTOP`, so connections are accepted and never
 answered), `a_spooled_report_superseded_by_a_live_one_is_dropped_and_not_sent_again`,
 `a_shell_commands_changes_found_while_the_coordinator_was_down_are_recorded_once`.
-Unit tests in `src/spool.rs`:
+Unit tests in `src/hook/spool.rs`:
 `the_spool_is_bounded_in_entries_and_bytes_and_owner_only`,
 `a_report_is_kept_once_and_a_newer_one_of_the_same_files_replaces_it`.
 

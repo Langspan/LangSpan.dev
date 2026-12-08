@@ -54,7 +54,7 @@ impl Session<'_> {
                 Some(None) => None,
                 None => continue,
             };
-            if let Some((after, _)) = self.written_text(key, edits, contents) {
+            if let Some((after, _)) = self.written_text(key, edits, contents, None) {
                 written.push((key, before, after));
             }
         }
@@ -114,7 +114,7 @@ impl Session<'_> {
         if let Err(why) = held_once::mark(&dir, &marks, &ids.operation_id) {
             return Some(Err(format!("decision not held: {why}")));
         }
-        Some(Ok(hold(&held, crate::clock::now_ms())))
+        Some(Ok(hold(&held, crate::time::clock::now_ms())))
     }
 }
 

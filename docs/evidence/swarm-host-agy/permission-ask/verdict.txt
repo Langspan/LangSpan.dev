@@ -1,0 +1,5 @@
+hooks before permission prompt: SessionStart, PreInvocation, PreToolUse
+prompt submitted to denied: SessionStart, PreInvocation, PreToolUse
+denied to idle: none
+after exit requested: none
+langspan-permission-probe: absent

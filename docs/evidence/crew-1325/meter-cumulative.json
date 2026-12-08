@@ -1,0 +1,16 @@
+{
+  "input": 107143,
+  "cached_input": 75776,
+  "output": 755,
+  "total": 107898,
+  "threads": {
+    "fixture-thread": {
+      "input": 107143,
+      "cached_input": 75776,
+      "output": 755,
+      "complete": false
+    }
+  },
+  "complete": false,
+  "usd": null
+}

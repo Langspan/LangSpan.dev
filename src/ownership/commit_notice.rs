@@ -110,7 +110,7 @@ fn queue_notice(
         remote: false,
         now: false,
     };
-    let reply = crate::client::call_until(state_dir, &Request::new(id, command), deadline)?;
+    let reply = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline)?;
     match reply.outcome {
         Outcome::MessageSent { .. } => Ok(()),
         Outcome::Error { message, .. } => Err(message.into()),

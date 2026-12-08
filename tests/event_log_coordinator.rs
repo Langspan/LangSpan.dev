@@ -7,7 +7,7 @@
 //! chain breaks.
 
 use langspan::cli::replay::Told;
-use langspan::client;
+use langspan::ipc::client;
 use langspan::protocol::Request;
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
@@ -16,21 +16,14 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 mod support;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct World(PathBuf);
 
 impl World {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-log-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let base = support::scratch_dir("ls-log");
         fs::create_dir_all(base.join("work")).unwrap();
         support::private_dir(&base.join("state"));
         Self(base)
@@ -345,7 +338,7 @@ fn the_coordinator_chains_waiting_events_in_the_background_and_logs_progress() {
         std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(world.state_dir())
+            .arg(support::socket_fits(world.state_dir()))
             .stdout(std::process::Stdio::null())
             .stderr(fs::File::create(&log).unwrap()),
     );

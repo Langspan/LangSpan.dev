@@ -1,9 +1,11 @@
 #![cfg(windows)]
 //! The coordinator and its clients over the named pipe on Windows (issue
 //! #759): a real `langspan daemon` process, reached through
-//! `langspan::client` on the operating system's pipe. A process and the OS
+//! `langspan::ipc::client` on the operating system's pipe. A process and the OS
 //! pipe are what this verifies, so it starts both for real. On Unix the same
 //! calls use the socket, which the rest of the suite covers.
+
+mod support;
 
 use langspan::{
     client::{self, ClientError},
@@ -25,12 +27,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(tag: &str) -> Self {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .subsec_nanos();
-        let path = std::env::temp_dir().join(format!("ls-{tag}-{}-{nanos}", std::process::id()));
-        std::fs::create_dir(&path).unwrap();
+        let path = support::scratch_dir(&format!("ls-{tag}"));
         Self(path)
     }
 }
@@ -46,7 +43,7 @@ fn start(state: &Path) -> Child {
     std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["daemon", "--state-dir"])
-        .arg(state)
+        .arg(support::socket_fits(state))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()

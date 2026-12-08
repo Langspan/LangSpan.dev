@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::*;
+pub(crate) mod delivery;
 
 /// A symbol definition found by structural indexing. `digest` is the content
 /// of the file it was read from; a match is by name and kind only.
@@ -849,16 +850,6 @@ pub fn was_outlined(state: &State, session_id: &str, path: &str, digest: &str) -
     })
 }
 
-fn validate_told(notice_ids: &[String]) -> Result<(), CoreError> {
-    if notice_ids.is_empty() || notice_ids.len() > BRIEF_INTERFACE_NOTICES {
-        return Err(error(
-            "invalid_told",
-            "A delivery tells 1 to 4 interface notices",
-        ));
-    }
-    notice_ids.iter().try_for_each(|id| validate_request_id(id))
-}
-
 pub(crate) fn validate_arity(arity: &Arity) -> Result<(), CoreError> {
     if arity.min > MAX_ARITY
         || arity
@@ -1225,7 +1216,7 @@ pub(crate) fn decide_interface_shown(
     notice_ids: &Vec<String>,
 ) -> Result<Decision, CoreError> {
     current_session(state, session_id)?;
-    validate_told(notice_ids)?;
+    delivery::validate_told(notice_ids)?;
     // A notice told before, either way, is not recorded twice.
     let newly_told: Vec<String> = notice_ids
         .iter()
@@ -1358,7 +1349,7 @@ pub(crate) fn decide_observe_interface(
         changes: changes.clone(),
         dependents: dependents.clone(),
         elsewhere: Vec::new(),
-        by_session: crate::shared::interface_change_author(
+        by_session: delivery::interface_change_author(
             state,
             &WorkspaceId::from(workspace_id.as_str()),
             path,
@@ -1552,7 +1543,8 @@ pub(crate) fn apply_interface_notices_told(
     via: &NoticeVia,
 ) -> Result<(), CoreError> {
     current_session(state, session_id)?;
-    validate_told(notice_ids).map_err(|failure| error("invalid_event", &failure.message))?;
+    delivery::validate_told(notice_ids)
+        .map_err(|failure| error("invalid_event", &failure.message))?;
     let told = &mut activity_mut(state, session_id).notices_told;
     told.retain(|held| !notice_ids.contains(&held.notice_id));
     for id in notice_ids.iter().rev() {

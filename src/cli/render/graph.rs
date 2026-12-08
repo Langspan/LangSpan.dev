@@ -177,7 +177,7 @@ pub(super) fn print_blind_spots(
         println!("No complete scan of this workspace yet: nothing is known.");
         return;
     }
-    let now = crate::clock::now_ms();
+    let now = crate::time::clock::now_ms();
     let since = |at: u64| match now.saturating_sub(at) / 1000 {
         s @ 0..=89 => format!("{s}s"),
         s @ 90..=5399 => format!("{}m", s / 60),

@@ -1,8 +1,6 @@
+use super::support;
 use super::*;
 use std::thread;
-
-#[path = "../support/mod.rs"]
-mod support;
 
 fn admit(session: &str) -> Command {
     Command::Admit {

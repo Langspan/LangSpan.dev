@@ -54,8 +54,6 @@ comparison itself.
   revision, split into production, verification and other groups. It needs
   the Python `tree_sitter` and `tree_sitter_rust` packages; state the groups
   you compare.
-- `python3 -I -B scripts/ratchets.py --check .`: size, coupling and public
-  surface.
 - `cargo machete`: unused dependencies.
 - `python3 -I -B scripts/test-integrity.py diff`: what the change did to the
   tests.

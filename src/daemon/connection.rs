@@ -210,17 +210,42 @@ fn invalid_request() -> String {
 fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
     let effect = langspan_core::owner_grant_effect(command)?;
     let path = directory.join("config.json");
-    let path = path.display();
+    let display = crate::text::clean(&path.to_string_lossy(), usize::MAX);
     match Config::read(directory) {
         Ok(Config {
             owner_grants: true, ..
         }) => None,
+        #[cfg(unix)]
+        Ok(_) if matches!(path.try_exists(), Ok(false)) => Some(format!(
+            "Owner: create the missing file with mode 0600.\n{display}\n\
+             From its directory, run:\n\
+             (umask 077; set -C; echo '{{\"owner_grants\": true}}' > config.json)\n\
+             This command {effect}.\n\
+             Then run the command again and set owner_grants back to false."
+        )),
         Ok(_) => Some(format!(
-            "this command {effect}, which needs the owner's own action: set \"owner_grants\": true in {path}, run the command again, then set it back to false"
+            "this command {effect}, which needs the owner's own action: set \"owner_grants\": true in {display}, run the command again, then set it back to false"
         )),
-        Err(error) => Some(format!(
-            "this command {effect}, which needs \"owner_grants\": true in {path}, and that file could not be read ({error}); fix it, then run the command again"
-        )),
+        #[cfg(unix)]
+        Err(error)
+            if let Some(mode) = error
+                .downcast_ref::<crate::local::StatePermissions>()
+                .and_then(|reason| reason.owned_file_mode) =>
+        {
+            Some(format!(
+                "Owner: change mode {mode:04o} to 0600.\n{display}\n\
+             From its directory, run:\nchmod 600 config.json\n\
+             Check that it contains \"owner_grants\": true.\n\
+             This command {effect}.\n\
+             Then run the command again and set owner_grants back to false."
+            ))
+        }
+        Err(error) => {
+            let error = crate::text::clean(&error.to_string(), usize::MAX);
+            Some(format!(
+                "this command {effect}, which needs \"owner_grants\": true in {display}, and that file could not be read ({error}); fix it, then run the command again"
+            ))
+        }
     }
 }
 

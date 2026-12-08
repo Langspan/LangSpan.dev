@@ -15,7 +15,7 @@ pub(super) fn print_decisions(decisions: &[RecordedDecision]) {
         println!("No standing decisions.");
     }
     // `recorded_ms` counts from boot: shown as an age, never as a time.
-    let now = crate::clock::now_ms();
+    let now = crate::time::clock::now_ms();
     for held in decisions {
         let decision = &held.decision;
         println!(

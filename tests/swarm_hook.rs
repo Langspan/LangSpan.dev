@@ -48,6 +48,7 @@ fn roster() -> Vec<SwarmReservation> {
 
 fn brief(is_lead: bool) -> SwarmBrief {
     SwarmBrief {
+        notices: Vec::new(),
         swarm_id: SWARM.into(),
         members: roster(),
         lead: LEAD.into(),
@@ -149,6 +150,7 @@ fn a_full_swarm_brief_fits_its_room() {
         .collect();
     let lead = members[0].session_id.clone();
     let full = SwarmBrief {
+        notices: Vec::new(),
         swarm_id: SWARM.into(),
         lead: lead.clone(),
         members,
@@ -167,8 +169,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(files: &[(&str, &str)]) -> Self {
-        let base = support::scratch_path("swarm-hook");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-swarm-hook");
         let mut fixture = Self { base, daemon: None };
         let root = fixture.root();
         fs::create_dir_all(&root).unwrap();
@@ -182,7 +183,7 @@ impl Fixture {
         support::in_home(&mut daemon, &fixture.base.join("home"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(fixture.state())
+            .arg(support::socket_fits(fixture.state()))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut daemon = support::Owned::spawn(&mut daemon);
@@ -197,7 +198,7 @@ impl Fixture {
         self.base.join("state")
     }
     fn call(&self, id: &str, command: Command) -> Outcome {
-        langspan::client::call(&self.state(), &Request::new(id, command))
+        langspan::ipc::client::call(&self.state(), &Request::new(id, command))
             .unwrap()
             .outcome
     }
@@ -405,6 +406,7 @@ fn a_swarm_pane_joins_at_its_start_and_reports_each_wait() {
     let f = Fixture::new(&FILES);
     f.start_swarm();
     let (_, start) = f.send("session-start", Some(SWARM));
+    assert!(f.events().iter().any(|event| matches!(event, Event::SwarmJoinObserved { session_id, host_event, .. } if session_id == LEAD && host_event == "SessionStart")));
     assert_eq!(f.joined(), 1, "the start joined the swarm");
     assert_brief_opens(context(&start));
     // A redelivered start is the same member: nothing new is recorded.
@@ -455,6 +457,7 @@ fn without_the_variable_no_hook_joins_or_reports_a_wait() {
     let attached = f.call(
         "attach",
         Command::SwarmAttach {
+            join_event: None,
             swarm_id: SWARM.into(),
             session_id: LEAD.into(),
             member: None,
@@ -612,6 +615,7 @@ fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
         f.call(
             "attach-member",
             Command::SwarmAttach {
+                join_event: None,
                 swarm_id: SWARM.into(),
                 session_id: MEMBER.into(),
                 member: None,

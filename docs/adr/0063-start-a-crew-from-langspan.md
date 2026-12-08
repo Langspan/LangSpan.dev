@@ -242,6 +242,47 @@ the only one: agents started by hand are coordinated exactly as before.**
     LangSpan coordinates) or a hive mind (each agent keeps its own harness
     and context).
 
+### First-hook binding for agy
+
+**Amended 6 December 2026.** For every host except agy, LangSpan mints the
+session ID at launch and keeps the existing rebind rule. A host qualifies
+for the supplied-ID contract only when a retained launch shows that it
+accepts the ID and its first hook reports that same ID. The reservation's
+`session_id` stays required for every host.
+
+agy 1.5.25 reported an unknown `--conversation` ID as “not found” and
+started a new conversation. With and without that flag, the first hook
+carried agy's own `conversationId`. Both verdicts read “SUPPLIED ID NOT SEEN”.
+[Capture and verdict](../evidence/swarm-host-agy/README.md)
+
+For agy only, LangSpan reserves the member before launch but cannot impose
+the reservation's ID on agy. The coordinator binds the first hook's
+`conversationId` only if exactly one unbound agy reservation matches all
+three values from the hook process's environment. `LANGSPAN_SWARM` must
+name the reserved swarm, `LANGSPAN_SWARM_MEMBER` its member, and `TMUX_PANE`
+the pane the launcher opened for that member. All four captured hook
+processes had these variable names. The working directory, workspace path
+and process tree cannot identify the member.
+[Hook environment names](../evidence/swarm-host-agy/hook-env-names.jsonl)
+
+With zero matches the hook binds nothing. Pane reuse can leave a stale
+reservation matching the same swarm, member and pane. If several
+reservations match, all stay unbound. In either case the owner still sees
+the not-joined flag on each affected member. After a unique match the
+session belongs to that member as for other hosts. Rebinding a later agy
+conversation in the same pane is outside this exception until a capture
+shows what agy reports. Land this amendment before any agy join code.
+
+agy registered at its first prompt in both runs. `SessionStart` and then
+`PreInvocation` fired after submission, with “0 before prompt entry”.
+That makes agy an `AtFirstPrompt` candidate under section 5(a) of the slice
+plan. Marking it `AtFirstPrompt` still requires the retained join capture
+specified by the guard in `src/swarm/hosts.rs`. Neither run showed a
+permission event. Section 5(c) labels inferred permission waits “may be
+asking you” for hosts without a permission hook. Neither run showed an
+idle or `Stop` event. Whether to offer agy without an idle signal remains
+open under section 5(d). [Slice 4 plan](../plans/0063-slice-4-more-harnesses.md)
+
 ### In slices
 
 1. `langspan` opens the terminal interface; the "Live" name goes;

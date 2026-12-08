@@ -12,11 +12,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 
 const API: &str = "pub fn parse_upload(body: &str) -> usize {\n    body.len()\n}\n\npub fn send_upload(body: &str) -> usize {\n    parse_upload(body)\n}\n";
@@ -35,13 +33,7 @@ impl World {
     }
     /// The three source files and `extra` (path, content), committed.
     fn with(extra: &[(&str, &str)]) -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-anchor-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-anchor");
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::create_dir_all(work.join("app")).unwrap();
@@ -65,7 +57,7 @@ impl World {
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
                 .args(["daemon", "--state-dir"])
-                .arg(&state)
+                .arg(support::socket_fits(&state))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

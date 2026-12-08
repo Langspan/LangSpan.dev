@@ -1,12 +1,16 @@
 //! Whose lines are whose in a shared checkout, and the commits that take only one session's.
+pub mod adopt;
 pub(crate) mod attribution;
 pub mod commit;
 pub(crate) mod commit_diff;
 pub(crate) mod commit_mine;
 mod commit_notice;
+pub(crate) mod formatter;
 mod git_hook;
+pub(crate) mod lines;
 mod liveness;
 mod overwrites;
+pub(crate) mod reformat;
 pub(crate) use overwrites::overwritten;
 pub(crate) mod reverts;
 pub(crate) mod rewrite_hold;

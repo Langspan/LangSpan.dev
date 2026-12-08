@@ -36,8 +36,7 @@ struct Http {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("dash");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-dash");
         let root = base.join("work");
         fs::create_dir_all(&root).unwrap();
         for file in ["a.txt", "b.txt"] {
@@ -63,7 +62,7 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -532,7 +531,7 @@ fn the_dashboard_install_advice_names_this_coordinator_state_directory() {
         Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(f.state_dir())
+            .arg(support::socket_fits(f.state_dir()))
             .env("PATH", support::path_without_agents())
             .env("HOME", &home)
             .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
@@ -835,6 +834,20 @@ fn start_dashboard_with(f: &mut Fixture, extra: &[&str]) -> (u16, String) {
 fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
     let mut f = Fixture::new();
     let receipt = f.base.join("opened");
+    let events = receipt.with_extension("events");
+    assert!(
+        Process::new("mkfifo")
+            .arg(&events)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let diagnostics = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&events)
+        .unwrap();
+    let events = BufReader::new(fs::File::open(events).unwrap());
     let opener = f.base.join(if cfg!(target_os = "macos") {
         "open"
     } else {
@@ -842,7 +855,7 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
     });
     fs::write(
         &opener,
-        "#!/bin/sh\nprintf '%s' \"$$\" > \"$OPENED.pid\"\nprintf '%s' \"$1\" > \"$OPENED\"\nexec /bin/sleep 30\n",
+        "#!/bin/sh\nprintf '%s' \"$1\" > \"$OPENED\"\nprintf '%s\\n' \"$$\" > \"$OPENED.events\"\nexec /bin/sleep 30\n",
     )
     .unwrap();
     fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
@@ -859,6 +872,7 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
         ])
         .arg(f.state_dir())
         .stdout(Stdio::piped())
+        .stderr(diagnostics)
         .spawn()
         .unwrap();
     let stdout = child.stdout.take().unwrap();
@@ -870,17 +884,26 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
         .split_once('/')
         .unwrap();
     let port = port.parse().unwrap();
-    let path = support::wait_for(
-        "opener to receive the redirect file",
-        Duration::from_secs(5),
-        || {
-            fs::read_to_string(&receipt)
-                .ok()
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from)
-                .ok_or("no path".into())
-        },
+    assert_eq!(get(port, &format!("/{ordinary}"), "").status, 200);
+    assert!(
+        f.state_dir()
+            .read_dir()
+            .is_ok_and(|mut files| files.next().is_some()),
+        "dashboard served a request without creating the redirect"
     );
+    let pid = events
+        .lines()
+        .map(Result::unwrap)
+        .find_map(|line| {
+            if let Ok(pid) = line.parse() {
+                return Some(pid);
+            }
+            let event: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(event["level"], "info", "dashboard opener: {line}");
+            None
+        })
+        .expect("dashboard exited before the opener received the redirect");
+    let path = PathBuf::from(fs::read_to_string(&receipt).unwrap());
     let html = fs::read_to_string(&path).unwrap();
     let url = html
         .split_once("href=\"")
@@ -893,7 +916,6 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
     let target = url
         .strip_prefix(&format!("http://127.0.0.1:{port}"))
         .unwrap();
-    assert_eq!(get(port, &format!("/{ordinary}"), "").status, 200);
     let wrong_token = target.replace(ordinary, "?t=invalid");
     assert_eq!(get(port, &wrong_token, "").status, 403);
     assert!(path.is_file());
@@ -903,8 +925,7 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
         Duration::from_secs(2),
         || !path.exists(),
     );
-    let pid = fs::read_to_string(receipt.with_extension("pid")).unwrap();
-    let browser = rustix::process::Pid::from_raw(pid.parse().unwrap()).unwrap();
+    let browser = rustix::process::Pid::from_raw(pid).unwrap();
     rustix::process::kill_process(browser, rustix::process::Signal::TERM)
         .expect("the dashboard served the launch request while the opener was still running");
 }

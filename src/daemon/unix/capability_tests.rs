@@ -9,13 +9,33 @@ use std::io::Write;
 /// were named, including to a request it could not read.
 #[test]
 fn the_daemon_names_what_it_granted_only_when_fewer_than_asked() {
+    const CHILD: &str = "LANGSPAN_TEST_CAPABILITY_DAEMON";
+    if let Some(state_dir) = std::env::var_os(CHILD) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _ = runtime.block_on(run(PathBuf::from(state_dir)));
+        return;
+    }
+    struct Daemon(std::process::Child);
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
     let directory = std::env::temp_dir().join(format!("ls-caps-{}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);
-    let state_dir = directory.clone();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let _ = runtime.block_on(run(state_dir));
-    });
+    let daemon = Daemon(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "daemon::unix::capability_tests::the_daemon_names_what_it_granted_only_when_fewer_than_asked",
+            ])
+            .env(CHILD, &directory)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
     let socket = directory.join("daemon.sock");
     let started = Instant::now();
     while !socket.exists() {
@@ -63,5 +83,6 @@ fn the_daemon_names_what_it_granted_only_when_fewer_than_asked() {
     // Without the request ID, as the client's fallback tests
     // answer (review comment 4715859499).
     assert_eq!(reply["request_id"], "", "{reply}");
+    drop(daemon);
     fs::remove_dir_all(&directory).unwrap();
 }

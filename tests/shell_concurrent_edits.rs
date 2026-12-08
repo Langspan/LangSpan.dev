@@ -69,8 +69,7 @@ impl Drop for Held {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("shell-edit");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-shell-edit");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "a line\n").unwrap();
@@ -83,7 +82,7 @@ impl Fixture {
         let daemon = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
+            .arg(support::socket_fits(base.join("state")))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -1017,7 +1016,7 @@ fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
         Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(f.state())
+            .arg(support::socket_fits(f.state()))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

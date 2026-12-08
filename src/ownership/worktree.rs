@@ -1,11 +1,11 @@
 pub(crate) use super::commit::{Guarded, guard_hook as guard_commit};
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{attribution::is_live, uncommitted};
-pub(crate) use crate::formatter::notice as formatter_notice;
 pub(crate) use crate::journal::{
     Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
     rewrites_others,
 };
+pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 use crate::{
     file_state::{file_content, version_of},
     hosts::port::Config,
@@ -85,7 +85,7 @@ fn replaced_lines(
         let Some(changes) = crate::regions::line_diff::compared(old, new) else {
             continue;
         };
-        let ranges = crate::lines::changed_ranges(&changes);
+        let ranges = crate::ownership::lines::changed_ranges(&changes);
         found.extend(
             crate::ownership::overwritten(&entries, session_id, path, &base, Some(&ranges), now_ms)
                 .into_iter()
@@ -176,8 +176,8 @@ pub(crate) fn located_files(
         }
         if let (Some(bytes), Some((entries, session_id)), true) = (&content, &journal, in_time) {
             let changed = edit
-                .and_then(|edit| crate::lines::changes(Some(bytes), edit))
-                .map(|changes| crate::lines::changed_ranges(&changes));
+                .and_then(|edit| crate::ownership::lines::changes(Some(bytes), edit))
+                .map(|changes| crate::ownership::lines::changed_ranges(&changes));
             overwrites.extend(crate::ownership::overwritten(
                 entries,
                 session_id,

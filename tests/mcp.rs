@@ -1,11 +1,11 @@
 #![cfg(unix)]
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use langspan::protocol::{MAX_FRAME_BYTES, Request, Response};
@@ -24,20 +24,12 @@ use tokio::time::{Instant, sleep, timeout};
 const START_HANG: Duration = Duration::from_secs(300);
 
 const DEADLINE: Duration = Duration::from_secs(10);
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "langspan-mcp-{}-{}",
-            std::process::id(),
-            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).expect("create isolated MCP test directory");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
-            .expect("restrict MCP test directory permissions");
+        let path = support::scratch_dir("langspan-mcp");
         Self(path)
     }
 
@@ -70,7 +62,7 @@ impl Daemon {
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("daemon")
             .arg("--state-dir")
-            .arg(state_dir)
+            .arg(support::socket_fits(state_dir))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -153,7 +145,7 @@ async fn disconnect(client: RunningService<RoleClient, ()>) {
 async fn call_ipc(state_dir: &Path, request_id: &str, command: Operation) -> Response {
     let state_dir = state_dir.to_path_buf();
     let request = Request::new(request_id, command);
-    tokio::task::spawn_blocking(move || langspan::client::call(&state_dir, &request))
+    tokio::task::spawn_blocking(move || langspan::ipc::client::call(&state_dir, &request))
         .await
         .expect("independent IPC task")
         .expect("independent IPC request")
@@ -176,9 +168,9 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
     // Every tool the LangSpan skill and the guidance block name is one this
     // server lists.
     for (what, named) in [
-        ("skill", langspan::skill::tools()),
+        ("skill", langspan::cli::skill::tools()),
         ("task skills", langspan::task_skills::tools()),
-        ("guidance block", langspan::guidance::tools()),
+        ("guidance block", langspan::install::guidance::tools()),
     ] {
         assert!(!named.is_empty(), "{what}");
         for tool in named {
@@ -616,7 +608,7 @@ async fn stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_res
 
     let independent_dir = state_dir.clone();
     let observed = tokio::task::spawn_blocking(move || {
-        langspan::client::call(
+        langspan::ipc::client::call(
             &independent_dir,
             &Request::new("independent-status", Operation::Status),
         )

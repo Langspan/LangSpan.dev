@@ -36,7 +36,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("refactor");
+        let base = support::scratch_dir("ls-refactor");
         let work = base.join("work");
         for (path, text) in FILES {
             let full = work.join(path);

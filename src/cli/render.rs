@@ -13,8 +13,8 @@ mod task;
 mod wake;
 mod workspaces;
 
+use crate::person::{collisions, git_trouble, report, today};
 use crate::protocol::Response;
-use crate::today::utc;
 use crate::usage;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
@@ -29,6 +29,7 @@ use messages::{print_message_sent, print_message_shown, print_message_status};
 use recaps::{print_history, print_recall, print_recap};
 use remote::{print_compaction, print_remote_sent};
 use state::print_status;
+use today::utc;
 pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
 
@@ -57,7 +58,7 @@ pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
         parts.push(format!(
             "{} file(s) not versioned because they are over {} MiB: {}",
             coverage.too_large,
-            crate::observer::Limits::default().max_file_bytes / (1024 * 1024),
+            crate::git::observer::Limits::default().max_file_bytes / (1024 * 1024),
             named(&coverage.too_large_paths, coverage.too_large)
         ));
     }
@@ -116,6 +117,15 @@ fn print_key_versions(session_id: &str, keys: &[langspan_core::KeyVersion]) {
     for key in keys {
         println!("  {} at version {}.", key.key, key.version);
     }
+}
+
+fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
+    if code == langspan_core::ErrorCode::OwnerGrantOff.as_str() && message.contains('\n') {
+        println!("{code}: {message}");
+    } else {
+        println!("{code}: {}", serde_json::to_string(message)?);
+    }
+    Ok(())
 }
 
 pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(), crate::Error> {
@@ -613,15 +623,12 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::Recall { recall } => print_recall(recall)?,
         Outcome::History { history } => print_history(history)?,
         Outcome::Today { today } => {
-            println!(
-                "{}",
-                crate::today::text(today, &crate::today::shown(&today.window), None)
-            );
+            println!("{}", today::text(today, &today::shown(&today.window), None));
         }
-        Outcome::GitTrouble { live } => println!("{}", crate::git_trouble::live_line(live)),
-        Outcome::Collisions { list, .. } => crate::collisions::print(list),
-        Outcome::CollisionResolved { collision } => crate::collisions::print_resolved(collision),
-        Outcome::Report { report } => println!("{}", crate::report::text(report)),
+        Outcome::GitTrouble { live } => println!("{}", git_trouble::live_line(live)),
+        Outcome::Collisions { list, .. } => collisions::print(list),
+        Outcome::CollisionResolved { collision } => collisions::print_resolved(collision),
+        Outcome::Report { report } => println!("{}", report::text(report)),
         Outcome::Count { count } => println!(
             "{} refusals from {} to {} (UTC).",
             count.refusals,
@@ -806,7 +813,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             if *open { "open" } else { "over" }
         ),
         // Errors
-        Outcome::Error { code, message } => println!("{code}: {}", serde_json::to_string(message)?),
+        Outcome::Error { code, message } => print_error(code, message)?,
     }
     Ok(())
 }

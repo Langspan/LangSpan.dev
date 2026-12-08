@@ -14,7 +14,7 @@ mod support;
 #[cfg(unix)]
 #[test]
 fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
-    let root = support::scratch_path("tier1-crate-model");
+    let root = support::scratch_dir("ls-tier1-model");
     let source = "crates/langspan-core/src/lib.rs";
     let model = root.join("docs/evidence/models/conflicting-edits");
     fs::create_dir_all(&model).unwrap();
@@ -105,7 +105,7 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
         .output()
         .unwrap();
     assert!(tier_one.status.success(), "{tier_one:?}");
-    let root = support::scratch_path("gate-start");
+    let root = support::scratch_dir("ls-gate-start");
     fs::create_dir_all(&root).unwrap();
     fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
     fs::write(

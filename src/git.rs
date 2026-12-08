@@ -1,5 +1,9 @@
 //! Read-only Git operations with bounded output and a caller-owned deadline.
+pub(crate) mod github;
 pub(crate) mod landing_policy;
+pub mod observer;
+pub(crate) mod ref_lock;
+pub(crate) mod sha1;
 use std::{
     fs,
     io::{self, Read},
@@ -278,11 +282,18 @@ fn network_run(
     deadline: Instant,
     limit: usize,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), GitError> {
-    let mut env: Vec<(&str, &std::ffi::OsStr)> = vec![("GIT_ASKPASS", NO_ASKPASS.as_ref())];
+    run(cwd, args, &network_env(cwd, deadline)?, deadline, limit)
+}
+
+fn network_env(
+    cwd: &Path,
+    deadline: Instant,
+) -> Result<Vec<(&'static str, &'static std::ffi::OsStr)>, GitError> {
+    let mut env = vec![("GIT_ASKPASS", NO_ASKPASS.as_ref())];
     if !owner_ssh(cwd, deadline)? {
         env.push(("GIT_SSH_COMMAND", BATCH_SSH.as_ref()));
     }
-    run(cwd, args, &env, deadline, limit)
+    Ok(env)
 }
 
 /// Git's refusal text in a form fit for a log line and an error message: its

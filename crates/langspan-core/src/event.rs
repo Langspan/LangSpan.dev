@@ -477,6 +477,12 @@ pub enum Event {
         member: String,
         pane: crate::SwarmPane,
     },
+    SwarmJoinObserved {
+        swarm_id: String,
+        session_id: String,
+        host_event: String,
+        at: crate::Stamp,
+    },
     SwarmMemberJoined {
         swarm_id: String,
         session_id: String,
@@ -489,8 +495,15 @@ pub enum Event {
         to: String,
     },
     SwarmMemberExited {
+        #[serde(default, skip_serializing_if = "is_false")]
+        notify_lead: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<crate::SwarmExitReason>,
+        swarm_id: String,
+        member: String,
+    },
+    /// A pane finally closed after its host had already reported SessionEnd.
+    SwarmPaneClosed {
         swarm_id: String,
         member: String,
     },

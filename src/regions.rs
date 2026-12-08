@@ -8,6 +8,7 @@
 //!
 //! [ADR 0012]: ../docs/adr/0012-region-admission.md
 
+pub(crate) mod breaks;
 pub(crate) mod line_diff;
 pub(crate) mod line_keys;
 pub(crate) mod patch;

@@ -29,7 +29,7 @@ pub(crate) struct Candidate {
 /// simply its own (another session's overlapping command could also have
 /// written them, or the command rewrote another session's uncommitted
 /// lines), who is credited with each part of the change
-/// (`crate::reformat::authors`). A line of the file before the command is a
+/// (`crate::ownership::reformat::authors`). A line of the file before the command is a
 /// session's when every copy of it the file holds was gained since `HEAD`
 /// and journaled writes of that session alone added it (a subagent's count
 /// as its parent's, the command's session); it is committed when no copy
@@ -59,7 +59,7 @@ pub(crate) fn reformat_authors(
         let Some(file) = files.get(path.as_str()).filter(|f| f.unknown.is_empty()) else {
             continue;
         };
-        let credited = || -> Option<crate::reformat::Credited> {
+        let credited = || -> Option<crate::ownership::reformat::Credited> {
             let before = shell_before(state_dir, root, snapshot, path, deadline)?;
             let now = read_file(root, path)??;
             let head = head_content(root, path, snapshot.head.as_deref(), deadline)?;
@@ -70,15 +70,15 @@ pub(crate) fn reformat_authors(
             for key in diff_lines(&head, &before)?.added {
                 counts.entry(key).or_default().1 += 1;
             }
-            let change = crate::reformat::Change {
+            let change = crate::ownership::reformat::Change {
                 before: &before,
                 after: &now,
                 language: crate::text::source_tokens::language(path),
                 command: session_id,
                 overlapped: candidate.overlapped,
             };
-            crate::reformat::authors(&change, |key| {
-                use crate::reformat::Author;
+            crate::ownership::reformat::authors(&change, |key| {
+                use crate::ownership::reformat::Author;
                 let (copies, uncommitted) = counts.get(key).copied().unwrap_or_default();
                 if uncommitted == 0 {
                     return Author::Committed;

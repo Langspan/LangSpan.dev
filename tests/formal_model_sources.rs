@@ -65,7 +65,7 @@ fn concurrent_landing_and_promotion_names_its_rust_transitions() {
 
 #[test]
 fn tier1_and_rust_agree_on_model_references() {
-    let root = support::scratch_path("model-refs");
+    let root = support::scratch_dir("ls-model-refs");
     let model = root.join("docs/evidence/models/fixture");
     fs::create_dir_all(&model).unwrap();
     fs::write(root.join("transitions.rs"), "  pub(super) fn grant() {}\n").unwrap();

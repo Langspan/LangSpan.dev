@@ -79,7 +79,7 @@ fn status_activity_reaches_only_clients_that_name_the_capability() {
         ] {
             let mut request = Request::new("read", command);
             request.capabilities = Some(names.clone());
-            let response = langspan::client::call(&w.state(), &request).unwrap();
+            let response = langspan::ipc::client::call(&w.state(), &request).unwrap();
             let value = serde_json::to_value(response.outcome).unwrap();
             let activity = if let Some(records) = value["records"].as_array() {
                 &records

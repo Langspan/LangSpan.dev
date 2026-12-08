@@ -63,6 +63,10 @@ impl Vendor {
         self == Self::ClaudeCode && start == Some("resume")
     }
 
+    pub(crate) fn watcher_event(self) -> Option<&'static str> {
+        (self == Self::ClaudeCode).then_some("UserPromptSubmit")
+    }
+
     pub(crate) fn project_hooks_at_cwd_only(self) -> bool {
         self == Self::Antigravity
     }
@@ -76,6 +80,10 @@ impl Vendor {
 
     pub(crate) fn supports_swarm(self) -> bool {
         langspan_core::SWARM_HOSTS.contains(&self.name())
+    }
+
+    pub(crate) fn joins_swarm_on_start(self) -> bool {
+        self.supports_swarm() || self == Self::Antigravity
     }
 
     /// Whether the host is no longer supported: only removal works for it.

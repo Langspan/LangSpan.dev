@@ -1,5 +1,5 @@
 use super::args::DoctorArgs;
-use crate::user_install::detect::UserHome;
+use crate::install::user_install::detect::UserHome;
 use rmcp::model::CallToolResult;
 use std::path::{Path, PathBuf};
 
@@ -17,5 +17,10 @@ pub(super) async fn reply(
         findings(&dir, args.root.as_deref().map(Path::new), &home)
     })
     .await;
-    super::frame::doctor_reply(found, offset, "read", crate::diagnostics::findings_json)
+    super::frame::doctor_reply(
+        found,
+        offset,
+        "read",
+        crate::person::diagnostics::findings_json,
+    )
 }

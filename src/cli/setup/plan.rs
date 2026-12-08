@@ -127,7 +127,7 @@ impl FileOutput<'_> {
 
     pub(super) fn skills(
         &self,
-        skills: &[crate::skill::FilePlan],
+        skills: &[crate::cli::skill::FilePlan],
         install: bool,
     ) -> Result<usize, crate::Error> {
         let mut changed = 0;
@@ -213,7 +213,7 @@ pub(super) fn guided_service(service: &ServicePlan, home: &UserHome, state: &Pat
     }
     println!("\n  State         {}", short_path(state, home));
     match service {
-        ServicePlan::None(_) if crate::autostart::disabled() => {
+        ServicePlan::None(_) if crate::ipc::autostart::disabled() => {
             println!("  Coordinator   Manual start (autostart is off)");
         }
         ServicePlan::None(_) => println!("  Coordinator   Start on demand (no login service)"),
@@ -281,8 +281,8 @@ pub(super) fn show_service(service: &ServicePlan, verbose: bool) {
     }
 }
 
-pub(super) fn show_start(outcome: crate::autostart::Outcome, state_dir: &Path, guided: bool) {
-    use crate::autostart::Outcome;
+pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Path, guided: bool) {
+    use crate::ipc::autostart::Outcome;
     if guided {
         match outcome {
             Outcome::Running | Outcome::Started { ready: true, .. } => {
@@ -302,21 +302,21 @@ pub(super) fn show_start(outcome: crate::autostart::Outcome, state_dir: &Path, g
         return;
     }
     match outcome {
-        crate::autostart::Outcome::Running => {
+        crate::ipc::autostart::Outcome::Running => {
             println!("A coordinator is already running.")
         }
-        crate::autostart::Outcome::Started { pid, ready: true } => println!(
+        crate::ipc::autostart::Outcome::Started { pid, ready: true } => println!(
             "Started a coordinator in the background (process {pid}); it logs to {}.",
-            crate::client::log_path(state_dir).display()
+            crate::ipc::client::log_path(state_dir).display()
         ),
-        crate::autostart::Outcome::Started { pid, ready: false } => println!(
+        crate::ipc::autostart::Outcome::Started { pid, ready: false } => println!(
             "Started a coordinator (process {pid}), but it did not accept connections within 5 seconds; read {} for why.",
-            crate::client::log_path(state_dir).display()
+            crate::ipc::client::log_path(state_dir).display()
         ),
-        crate::autostart::Outcome::Skipped(reason) => {
+        crate::ipc::autostart::Outcome::Skipped(reason) => {
             println!("No coordinator was started ({reason}).")
         }
-        crate::autostart::Outcome::Failed(error) => {
+        crate::ipc::autostart::Outcome::Failed(error) => {
             println!("No coordinator was started: {error}.")
         }
     }

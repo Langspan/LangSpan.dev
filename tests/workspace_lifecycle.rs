@@ -15,11 +15,9 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
 const ALICE_LATER: &str = "00000000-0000-4000-8000-0000000000a2";
 const BOB: &str = "00000000-0000-4000-8000-0000000000b1";
@@ -52,7 +50,7 @@ fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
     let active = || {
         let request =
             langspan::protocol::Request::new("dashboard-read", langspan_core::Command::Dashboard);
-        let response = langspan::client::call(&home.state_dir(), &request).unwrap();
+        let response = langspan::ipc::client::call(&home.state_dir(), &request).unwrap();
         let langspan_core::Outcome::Dashboard { dashboard } = response.outcome else {
             panic!("unexpected dashboard response")
         };
@@ -93,13 +91,7 @@ struct Home {
 
 impl Home {
     fn new() -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "ls-g6-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
-        let base = fs::canonicalize(base).unwrap();
+        let base = support::scratch_dir("ls-g6");
         fs::create_dir(base.join("home")).unwrap();
         Self { base, daemon: None }
     }
@@ -191,7 +183,7 @@ impl Home {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

@@ -6,6 +6,8 @@
 //! through the real MCP adapter over stdio, against a real daemon, and check
 //! that each reply fits, says it was cut and leads to the rest.
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -43,13 +45,7 @@ struct World {
 
 impl World {
     fn start() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-frame-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-frame");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::create_dir(base.join("state")).unwrap();
         fs::set_permissions(base.join("state"), fs::Permissions::from_mode(0o700)).unwrap();
@@ -58,7 +54,7 @@ impl World {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(world.state())
+                .arg(support::socket_fits(world.state()))
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit())
@@ -67,7 +63,10 @@ impl World {
         );
         let deadline = Instant::now() + START_HANG;
         // Ready means what a client checks: an owner-only socket that accepts.
-        while !langspan::client::accepts(&world.state(), Instant::now() + Duration::from_secs(1)) {
+        while !langspan::ipc::client::accepts(
+            &world.state(),
+            Instant::now() + Duration::from_secs(1),
+        ) {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -88,7 +87,7 @@ impl World {
             format!("r{}", NEXT.fetch_add(1, Ordering::Relaxed)),
             command,
         );
-        let outcome = langspan::client::call(&self.state(), &request)
+        let outcome = langspan::ipc::client::call(&self.state(), &request)
             .unwrap()
             .outcome;
         assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");

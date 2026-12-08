@@ -127,7 +127,7 @@ pub(crate) fn integrate(
                 }
                 if let Some(found) = &check.symbol_findings {
                     println!("Definition findings (found by name; advisory):");
-                    let lines = langspan::definitions::lines(found);
+                    let lines = langspan::checks::definition_lines(found);
                     if lines.is_empty() {
                         println!(
                             "- none in the {} changed files indexed",

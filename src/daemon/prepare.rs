@@ -120,7 +120,7 @@ pub(super) fn prepare_move(
     // The old root still resolves to NEW_ROOT, as when a link was left
     // where the checkout used to be: the same checkout, moved.
     // With or without --switch, there is nothing else to tell apart.
-    let same = old_exists && crate::observer::same_root(old, &canonical);
+    let same = old_exists && crate::git::observer::same_root(old, &canonical);
     match (switch, old_exists) {
         _ if same => {}
         (false, true) => {
@@ -207,7 +207,7 @@ fn same_repository(old: &Path, new: &Path, deadline: Instant) -> Result<(), (Err
             old.display()
         ))
     })?;
-    if crate::observer::holds_commit(new, &head, deadline)
+    if crate::git::observer::holds_commit(new, &head, deadline)
         .map_err(|error| refused(format!("cannot read NEW_ROOT's objects: {error}")))?
     {
         Ok(())
@@ -233,7 +233,7 @@ fn registered_binding(
     deadline: Instant,
 ) -> Option<Command> {
     let existing = state.workspaces().get(workspace_id)?;
-    if crate::observer::same_root(Path::new(&existing.root), canonical) {
+    if crate::git::observer::same_root(Path::new(&existing.root), canonical) {
         return Some(Command::WorkspaceRegisterVerified {
             workspace_id: workspace_id.into(),
             root: existing.root.clone(),
@@ -253,7 +253,7 @@ fn registered_binding(
     let same_repository = identity
         .common_dir
         .to_str()
-        .map(crate::observer::repository_id);
+        .map(crate::git::observer::repository_id);
     if identity.root != canonical || same_repository.as_ref() != Some(recorded) {
         return None;
     }
@@ -345,7 +345,7 @@ pub(super) fn prepare(
             return prepare_resume(state, session_id, process);
         }
         Command::StatusLine { root, from_ms } => {
-            return Ok(crate::status_line::resolved(root, *from_ms));
+            return Ok(crate::person::status_line::resolved(root, *from_ms));
         }
         _ => {}
     }

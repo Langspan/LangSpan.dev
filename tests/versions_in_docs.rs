@@ -1,6 +1,5 @@
-//! The threat model, `docs/architecture.md` and `docs/usage.md` state the
-//! wire protocol version, the oldest version still answered and the SQLite
-//! schema marker. Each statement is held to the constant it repeats:
+//! The threat model and `docs/usage.md` state the wire protocol version,
+//! the oldest version still answered and the SQLite schema marker. Each statement is held to the constant it repeats:
 //! `PROTOCOL_VERSION` and `OLDEST_PROTOCOL_VERSION` in `src/protocol.rs`, and
 //! `SCHEMA_VERSION` in `src/store.rs`. Changing a constant without these
 //! documents fails here. A document split into pages (`docs/usage.md` and the
@@ -14,11 +13,7 @@
 use std::fs;
 use std::path::Path;
 
-const DOCUMENTS: &[&str] = &[
-    "docs/security/threat-model.md",
-    "docs/architecture.md",
-    "docs/usage.md",
-];
+const DOCUMENTS: &[&str] = &["docs/security/threat-model.md", "docs/usage.md"];
 
 #[derive(Clone, Copy)]
 struct Versions {

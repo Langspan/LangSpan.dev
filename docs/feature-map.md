@@ -70,7 +70,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hosts`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
-- **Code:** `src/install.rs`, `src/install`, `src/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/cursor.rs`, `src/hook/antigravity.rs`, `src/hook/hermes.rs`
+- **Code:** `src/install.rs`, `src/install`, `src/install/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/cursor.rs`, `src/hook/antigravity.rs`, `src/hook/hermes.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
 - **Tests:** `tests/user_install.rs`, `tests/hook.rs`, `tests/codex.rs`, `tests/cursor.rs`, `tests/antigravity.rs`, `tests/hermes.rs`
 - **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run
@@ -81,7 +81,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan guidance`, `langspan guidance install --root DIR --file FILE`
-- **Code:** `src/guidance.rs`, `src/guidance.md`
+- **Code:** `src/install/guidance.rs`, `src/install/guidance.md`
 - **Docs:** [docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd](usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd)
 - **Tests:** `tests/guidance.rs`
 - **Verify:** langspan guidance prints the block between its langspan:begin and langspan:end markers
@@ -92,7 +92,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan statusline`, Claude Code's status line after `install --statusline on`
-- **Code:** `src/status_line.rs`, `crates/langspan-core/src/status_line.rs`
+- **Code:** `src/person/status_line.rs`, `crates/langspan-core/src/status_line.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code](usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 - **Tests:** `tests/status_line.rs`
 - **Verify:** langspan statusline --root . prints one line, or "coordinator not running" within 200 ms
@@ -114,7 +114,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan demo`
-- **Code:** `src/demo.rs`
+- **Code:** `src/cli/demo.rs`
 - **Docs:** [docs/quickstart.md](quickstart.md), [docs/usage/set-up-in-one-command.md#see-a-refusal-without-an-agent](usage/set-up-in-one-command.md#see-a-refusal-without-an-agent)
 - **Tests:** `tests/demo.rs`
 - **Verify:** langspan demo shows the second session's edit refused and exits 0
@@ -125,7 +125,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan daemon`, the login service `setup` installs, `daemon.log` in the state directory
-- **Code:** `src/daemon.rs`, `src/daemon`, `src/autostart.rs`, `src/service.rs`
+- **Code:** `src/daemon.rs`, `src/daemon`, `src/ipc/autostart.rs`, `src/install/service.rs`
 - **Docs:** [docs/usage/start-the-coordinator.md](usage/start-the-coordinator.md)
 - **Tests:** `tests/daemon.rs`, `tests/coordinator_lifetime.rs`
 - **Verify:** langspan status answers; langspan doctor reports the coordinator ok
@@ -162,7 +162,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 - **Status:** released
 - **Where you meet it:** `langspan collisions WORKSPACE`, `langspan collision resolve WORKSPACE ID`
-- **Code:** `src/collisions.rs`, `crates/langspan-core/src/collisions.rs`
+- **Code:** `src/person/collisions.rs`, `crates/langspan-core/src/collisions.rs`
 - **Docs:** [docs/usage/collisions.md](usage/collisions.md)
 - **Tests:** `tests/line_ownership.rs`, `tests/landing.rs`
 - **Verify:** after a refusal, langspan collisions WORKSPACE --open lists it with both sessions
@@ -173,7 +173,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 - **Status:** released
 - **Where you meet it:** the agent's tool result after a write, the next briefing
-- **Code:** `src/breaks.rs`, `crates/langspan-core/src/notices.rs`, `src/hook/rename_hold.rs`
+- **Code:** `src/regions/breaks.rs`, `crates/langspan-core/src/notices.rs`, `src/hook/rename_hold.rs`
 - **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md), [docs/adr/0029-break-alerts-at-write-time.md](adr/0029-break-alerts-at-write-time.md)
 - **Tests:** `tests/break_alerts.rs`, `tests/rename_holds.rs`
 - **Verify:** cargo nextest run --locked --test break_alerts
@@ -283,7 +283,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 - **Status:** released
 - **Where you meet it:** `langspan notify on|off|status`
-- **Code:** `src/notify.rs`
+- **Code:** `src/person/notify.rs`
 - **Docs:** [docs/usage/desktop-notices.md](usage/desktop-notices.md)
 - **Tests:** `tests/notify.rs`
 - **Verify:** langspan notify status says whether notices and sound are on
@@ -378,7 +378,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 - **Status:** released
 - **Where you meet it:** Live terminal: Lanes (`5`), the dashboard's Live view canvas
-- **Code:** `src/cli/live/lanes.rs`, `src/dashboard-live-view.js`
+- **Code:** `src/cli/live/lanes.rs`, `src/dashboard/dashboard-live-view.js`
 - **Docs:** [docs/usage/the-live-dashboard.md#live](usage/the-live-dashboard.md#live)
 - **Tests:** `src/cli/live/tests.rs`, `tests/live-view-render.test.mjs`
 - **Verify:** in langspan live press 5; each session has one row
@@ -411,7 +411,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 - **Status:** released
 - **Where you meet it:** `langspan dashboard --open`, dashboard: Live view, `W` in the Live terminal's key help, `GET /api/events`
-- **Code:** `src/dashboard.rs`, `src/dashboard`, `src/dashboard.html`, `src/dashboard-live.js`, `src/dashboard-live-view.js`
+- **Code:** `src/dashboard.rs`, `src/dashboard`, `src/dashboard/dashboard.html`, `src/dashboard/dashboard-live.js`, `src/dashboard/dashboard-live-view.js`
 - **Docs:** [docs/usage/the-live-dashboard.md](usage/the-live-dashboard.md)
 - **Tests:** `tests/dashboard.rs`, `tests/dashboard_page.rs`, `tests/live_view.rs`, `tests/live-view-model.test.mjs`
 - **Verify:** node scripts/dashboard-browser-check.mjs --browser PATH checks the page at five widths in both themes
@@ -433,7 +433,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 - **Status:** released
 - **Where you meet it:** `langspan today [WORKSPACE]`, MCP `langspan_today`
-- **Code:** `src/today.rs`, `crates/langspan-core/src/today.rs`
+- **Code:** `src/person/today.rs`, `crates/langspan-core/src/today.rs`
 - **Docs:** [docs/usage/the-day-so-far.md](usage/the-day-so-far.md)
 - **Tests:** `tests/today.rs`
 - **Verify:** langspan today
@@ -459,7 +459,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan commit --mine -m MESSAGE`, `langspan adopt SESSION`, `langspan git-hook install`, `langspan status --mine`
-- **Code:** `src/ownership.rs`, `src/ownership/commit_mine.rs`, `src/adopt.rs`, `src/cli/local.rs`
+- **Code:** `src/ownership.rs`, `src/ownership/commit_mine.rs`, `src/ownership/adopt.rs`, `src/cli/local.rs`
 - **Docs:** [docs/concepts/commit-mine.md](concepts/commit-mine.md), [docs/usage/commits-in-a-shared-checkout.md](usage/commits-in-a-shared-checkout.md)
 - **Tests:** `tests/commit_guard.rs`, `tests/adopt.rs`, `tests/git_hook.rs`, `tests/worker_commit.rs`
 - **Verify:** langspan status --mine shows what commit --mine would commit; it changes nothing
@@ -470,7 +470,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan check run|status|auto|flaky WORKSPACE`, a failed automatic check in the next briefing
-- **Code:** `src/cli/check.rs`, `src/auto_check.rs`, `src/auto_check`, `crates/langspan-core/src/checks.rs`, `crates/langspan-core/src/flaky.rs`
+- **Code:** `src/cli/check.rs`, `src/checks/auto_check.rs`, `src/checks/auto_check`, `crates/langspan-core/src/checks.rs`, `crates/langspan-core/src/flaky.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/auto_checks.rs`, `tests/wider_checks.rs`, `tests/build_errors_protocol.rs`
 - **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies
@@ -551,7 +551,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** dashboard: Value view, Live terminal: Value (`8`), `GET /api/value`
-- **Code:** `src/value/mod.rs`, `src/value`, `src/dashboard-value.js`, `src/dashboard-value-view.js`, `src/cli/live/value.rs`, `src/cli/live/value_detail.rs`
+- **Code:** `src/person/value/mod.rs`, `src/person/value`, `src/dashboard/dashboard-value.js`, `src/dashboard/dashboard-value-view.js`, `src/cli/live/value.rs`, `src/cli/live/value_detail.rs`
 - **Docs:** [docs/concepts/value-view.md](concepts/value-view.md), [docs/usage/the-live-dashboard.md#value](usage/the-live-dashboard.md#value), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
 - **Tests:** `tests/dashboard_value.rs`, `tests/value-view.test.mjs`, `src/cli/live/tests.rs`
 - **Verify:** curl -H "X-LangSpan-Token: TOKEN" http://127.0.0.1:7311/api/value returns version 1 figures
@@ -562,7 +562,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** dashboard: Moments view
-- **Code:** `src/dashboard-moments.js`, `src/dashboard-moments-view.js`
+- **Code:** `src/dashboard/dashboard-moments.js`, `src/dashboard/dashboard-moments-view.js`
 - **Docs:** [docs/usage/the-live-dashboard.md#moments](usage/the-live-dashboard.md#moments)
 - **Tests:** `tests/moments.test.mjs`, `tests/moments_landed.rs`
 - **Verify:** langspan dashboard --open, then the Moments button; Left and Right move between scenes
@@ -573,7 +573,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan dashboard --replay DIR`, dashboard: Replay view
-- **Code:** `src/dashboard/replay.rs`, `src/dashboard-replay.js`, `src/dashboard-replay-view.js`
+- **Code:** `src/dashboard/replay.rs`, `src/dashboard/dashboard-replay.js`, `src/dashboard/dashboard-replay-view.js`
 - **Docs:** [docs/usage/the-live-dashboard.md#replay](usage/the-live-dashboard.md#replay), [benchmarks/coordination/README.md](../benchmarks/coordination/README.md)
 - **Tests:** `tests/dashboard_replay.rs`, `tests/replay.test.mjs`, `tests/replay-view.test.mjs`
 - **Verify:** langspan dashboard --replay DIR --open shows the Replay button
@@ -584,7 +584,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan report WORKSPACE`, `langspan briefing stats WORKSPACE`
-- **Code:** `src/report.rs`, `crates/langspan-core/src/report.rs`, `src/briefing_stats.rs`, `crates/langspan-core/src/briefing_stats.rs`
+- **Code:** `src/person/report.rs`, `crates/langspan-core/src/report.rs`, `src/person/briefing_stats.rs`, `crates/langspan-core/src/briefing_stats.rs`
 - **Docs:** [docs/usage/the-coordination-report.md](usage/the-coordination-report.md)
 - **Tests:** `tests/report.rs`
 - **Verify:** langspan report WORKSPACE
@@ -595,7 +595,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan count [--month YYYY-MM]`
-- **Code:** `src/count.rs`, `crates/langspan-core/src/count.rs`
+- **Code:** `src/person/count.rs`, `crates/langspan-core/src/count.rs`
 - **Docs:** [docs/usage/refusals-this-month.md](usage/refusals-this-month.md)
 - **Tests:** `tests/count.rs`
 - **Verify:** langspan count
@@ -606,7 +606,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan usage [WORKSPACE]`, `langspan tokens --onto BRANCH`
-- **Code:** `src/usage.rs`, `src/usage`, `src/tokens.rs`, `crates/langspan-core/src/usage.rs`
+- **Code:** `src/usage.rs`, `src/usage`, `src/person/tokens.rs`, `crates/langspan-core/src/usage.rs`
 - **Docs:** [docs/usage/tokens-per-session.md](usage/tokens-per-session.md), [docs/usage/tokens-per-merged-change.md](usage/tokens-per-merged-change.md)
 - **Tests:** `tests/usage.rs`, `tests/usage_hook.rs`, `tests/tokens.rs`
 - **Verify:** langspan tokens --onto main --days 7
@@ -617,7 +617,7 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 - **Status:** released
 - **Where you meet it:** `langspan git-trouble WORKSPACE`
-- **Code:** `src/git_trouble.rs`, `crates/langspan-core/src/git_trouble.rs`, `src/hook/git_trouble.rs`
+- **Code:** `src/person/git_trouble.rs`, `crates/langspan-core/src/git_trouble.rs`, `src/hook/git_trouble.rs`
 - **Docs:** [docs/usage/git-trouble.md](usage/git-trouble.md)
 - **Tests:** `tests/git_trouble_cli.rs`, `tests/git_trouble_hook.rs`
 - **Verify:** langspan git-trouble WORKSPACE --weeks 4
@@ -667,7 +667,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 
 - **Status:** released
 - **Where you meet it:** `langspan events [verify]`, `langspan replay [--at SEQ]`, `langspan changes WORKSPACE`, `langspan compact`
-- **Code:** `src/store.rs`, `src/store`, `src/cli/replay.rs`, `crates/langspan-core/src/event.rs`, `src/observer.rs`
+- **Code:** `src/store.rs`, `src/store`, `src/cli/replay.rs`, `crates/langspan-core/src/event.rs`, `src/git/observer.rs`
 - **Docs:** [docs/usage/retries-and-recovery.md](usage/retries-and-recovery.md)
 - **Tests:** `tests/event_chain.rs`, `tests/event_replay.rs`, `tests/retention.rs`, `tests/git_observer.rs`
 - **Verify:** langspan events verify prints ok and the head digest

@@ -10,17 +10,10 @@
 //! in `src/landing/promote.rs`.
 
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::Command,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
 mod support;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const URL: &str = "https://github.com/acme/shop.git";
 
 /// Answers `pr list --state S` with `S.json` (default `[]`), `pr create`
@@ -58,13 +51,7 @@ impl World {
     /// as a different commit, main was merged back into trunk, and two
     /// commits landed after it.
     fn new() -> (Self, String, String) {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-promote-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-promote");
         fs::create_dir_all(base.join("bin")).unwrap();
         let hub = base.join("hub.git");
         let hub = hub.to_str().unwrap();

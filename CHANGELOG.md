@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.54.0](https://github.com/Langspan/LangSpan.dev/compare/v0.53.1...v0.54.0) (2026-12-08)
+
+
+### Features
+
+* land 250 change(s) from trunk ([ec87756](https://github.com/Langspan/LangSpan.dev/commit/ec87756d09656f3cc50dee9ab35232f2d228b002))
+
+
+### Bug fixes
+
+* **ci:** approve expected decisions stored on the base, never candidate files ([c3f1f50](https://github.com/Langspan/LangSpan.dev/commit/c3f1f502ed0a96883d53e0f6508fa2357f2810de))
+* **ci:** approve the owner's frozen decision changes from main ([e9e36dd](https://github.com/Langspan/LangSpan.dev/commit/e9e36dde119da875e5941e879fe4b678c985a649))
+* **ci:** keep the decision approvals within the comment caps ([6df8a21](https://github.com/Langspan/LangSpan.dev/commit/6df8a210085329aa597fff6cc82ecf5ef7f3be1a))
+* **ci:** let main approve a decision vector by its exact blob ([0db7a66](https://github.com/Langspan/LangSpan.dev/commit/0db7a66ffb7d7525257023904bdd2a0c35731405))
+* **commit-mine:** format real hook timeout and fix hook test timing ([801aac2](https://github.com/Langspan/LangSpan.dev/commit/801aac290596d492690ed93eb5d877a36964d866))
+* **content-check:** fail --committed when no base resolves ([a9cd5f6](https://github.com/Langspan/LangSpan.dev/commit/a9cd5f6caeccdabfd4520d88d3a0a41cd0647b2a))
+* **content-check:** refuse agent session links in pull request text ([11f962e](https://github.com/Langspan/LangSpan.dev/commit/11f962ed148f459325e0f816ab936a6d3f414ae6))
+* **knowledge-check:** keep required inputs strict and refuse a lone half ([55569b7](https://github.com/Langspan/LangSpan.dev/commit/55569b705a5dbf41b7c089803045229af27bebb4))
+* **knowledge-check:** name each missing catalog skill instead of crashing ([f6e5c36](https://github.com/Langspan/LangSpan.dev/commit/f6e5c36ea5e24df686079fef884e58bdf44ad3d4))
+* **knowledge-check:** protect every catalog ID, not a fixed subset ([4351f50](https://github.com/Langspan/LangSpan.dev/commit/4351f50fce8d4ce2a05ce97f3c001c8e2cf5a24c))
+* **process:** give swarm stop five seconds for a process listing ([9cd90df](https://github.com/Langspan/LangSpan.dev/commit/9cd90df70106ef27ad9ed7967939b6e1aef95ecc))
+* **scripts:** keep the hosted CI tool installer identical to main ([c1bfba9](https://github.com/Langspan/LangSpan.dev/commit/c1bfba9c66e0d550a61307776a7abe18cc20dfc1))
+* **swarm:** wait for a new tmux pane process to lead its process group ([62af039](https://github.com/Langspan/LangSpan.dev/commit/62af0392d647d1c9b8cf28603c6aeda0fd0818e1))
+* **test:** commit fixture sources before starting daemon in landing symbol tests ([bccf3de](https://github.com/Langspan/LangSpan.dev/commit/bccf3de177d3b93bad86bda39db62a5fbae024a0))
+* **test:** publish fake claude heartbeat and child files atomically ([1099d1a](https://github.com/Langspan/LangSpan.dev/commit/1099d1aa0ae62e78f791504a19316da7784e98ea))
+
+
+### Reverts
+
+* drop the candidate-blob approval of the swarm vectors ([a724946](https://github.com/Langspan/LangSpan.dev/commit/a72494613a8ab9a6e2ba2cc6617b8dc30f1a8c31))
+
+## [0.53.1](https://github.com/Langspan/LangSpan.dev/compare/v0.53.0...v0.53.1) (2026-12-07)
+
+
+### Bug fixes
+
+* **ci:** pin and verify the release generator checkout ([9be3875](https://github.com/Langspan/LangSpan.dev/commit/9be3875472dff57a3de8a957e66d26cdbbdc71ab))
+* **deps:** take serde_json 1.0.157 for RUSTSEC-2026-0649 ([e225007](https://github.com/Langspan/LangSpan.dev/commit/e225007a12ede314288d4fe39986ce67e9f316c8)), Fixes [#1346](https://github.com/Langspan/LangSpan.dev/issues/1346)
+* **release:** leave bare commit body references alone ([c7dc5f7](https://github.com/Langspan/LangSpan.dev/commit/c7dc5f723f468ba08504ce5d862171260fefbdb2))
+* **release:** preserve issue directives in release pull requests ([41b1f0e](https://github.com/Langspan/LangSpan.dev/commit/41b1f0e1ab059575493cebe02737159ff0c12e29)), Fixes [#1328](https://github.com/Langspan/LangSpan.dev/issues/1328)
+
 ## [0.53.0](https://github.com/Langspan/LangSpan.dev/compare/v0.52.0...v0.53.0) (2026-12-06)
 
 

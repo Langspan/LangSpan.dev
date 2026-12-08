@@ -193,6 +193,13 @@
         "session_id": "bob",
         "stops": 1
       },
+      "claude-code.restart": {
+        "edits_observed_unadmitted": 0,
+        "ended": true,
+        "generation": 2,
+        "last_ms": 0,
+        "session_id": "claude-code.restart"
+      },
       "codex.0198c0de-0000-7000-8000-000000000001": {
         "briefed": "2dfeca274ee17b00+0000000000000000000400000000080400200000000000",
         "edits_observed_unadmitted": 0,
@@ -759,6 +766,13 @@
     },
     "swarms": {
       "s1": {
+        "ended": {
+          "at": {
+            "at_ms": 60405,
+            "generation": 2
+          },
+          "reason": "all_left"
+        },
         "ledger": [
           {
             "evidence": null,
@@ -831,9 +845,24 @@
         "workspace_id": "work"
       },
       "s3": {
+        "ended": {
+          "at": {
+            "at_ms": 60418,
+            "generation": 2
+          },
+          "reason": "all_left"
+        },
         "members": [
           {
+            "exit_reason": "pane_closed",
             "host": "claude-code",
+            "joined": {
+              "at": {
+                "at_ms": 60415,
+                "generation": 2
+              },
+              "event": "SessionStart"
+            },
             "lead": true,
             "name": "claude-1",
             "pane": {
@@ -846,7 +875,7 @@
               "started_wall_ms": 1795000160413
             },
             "session_id": "claude-code.restart",
-            "state": "joined"
+            "state": "exited"
           },
           {
             "host": "claude-code",
@@ -861,6 +890,13 @@
             "state": "unstarted",
             "unstarted_reason": "split_failed"
           }
+        ],
+        "notice_sequence": 1,
+        "pending_notices": [
+          [
+            2914986054966715450,
+            "The agent you asked for did not open: the control pane could not start it."
+          ]
         ],
         "started": {
           "at_ms": 60412,

@@ -22,7 +22,7 @@ Trace one request through its decision, durable effect and reply. Name who owns 
 
 ## Tools
 
-Run `cargo test --locked -p langspan-core --test architecture` for the crate boundary and root API. Run `python3 -IB scripts/ratchets.py --check .` for root-module edges and surface growth. These measure specific structural properties. A reviewer must judge whether the interface hides the right decisions.
+The architecture test and the ratchets measure specific structural properties. A reviewer must judge whether the interface hides the right decisions.
 
 ## Examples
 

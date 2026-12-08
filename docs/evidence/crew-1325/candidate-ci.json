@@ -1,0 +1,82 @@
+{
+    "event": "push",
+    "headSha": "11b90284f5c04d35a8a1e4bd522c0439857e7f8c",
+    "jobs": [
+        {
+            "conclusion": "success",
+            "name": "Workflows",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146315084693"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux build",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146315084967"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux lint",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146315084987"
+        },
+        {
+            "conclusion": "success",
+            "name": "trunk-decisions / Frozen core decisions",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146315085017"
+        },
+        {
+            "conclusion": "success",
+            "name": "trunk-typescript / TypeScript client tests",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146315085122"
+        },
+        {
+            "conclusion": "skipped",
+            "name": "macOS build",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146315085958"
+        },
+        {
+            "conclusion": "skipped",
+            "name": "macOS tests ${{ matrix.shard }}",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146315086698"
+        },
+        {
+            "conclusion": "skipped",
+            "name": "macOS",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146315086726"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux tests 6",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146317084048"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux tests 5",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146317084050"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux tests 2",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146317084061"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux tests 1",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146317084114"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux tests 3",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146317084148"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux tests 4",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146317084156"
+        },
+        {
+            "conclusion": "success",
+            "name": "Linux",
+            "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381/job/146318979119"
+        }
+    ],
+    "url": "https://github.com/Langspan/LangSpan.dev/actions/runs/47723109381"
+}

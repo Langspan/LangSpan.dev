@@ -5,7 +5,7 @@
 //! captured from Claude Code 2.1.330 (`fixtures/claude-code-2.1.330`);
 //! Codex's Stop is in its documented shape only.
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{
     CheckRecord, CheckResult, Command, DiskObservation, Event, Outcome, RecordedEvent, ScanSummary,
     State,
@@ -68,15 +68,7 @@ impl Fixture {
         // Turning a check on is an owner grant: allowed as its owner would.
         config_json["owner_grants"] = json!(true);
         // A previous interrupted test can leave the same PID's first slot.
-        let base = loop {
-            let path = support::scratch_path("auto");
-            match fs::create_dir(&path) {
-                Ok(()) => break path,
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create test directory {}: {error}", path.display()),
-            }
-        };
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_dir("ls-auto");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "hello\n").unwrap();
@@ -95,7 +87,7 @@ impl Fixture {
             .env_remove("LANGSPAN_TEST_IDLE_EXIT_MS")
             .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
             .args(["daemon", "--state-dir"])
-            .arg(&state)
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         daemon.env_remove("LANGSPAN_TEST_AUTO_CHECK_CLOCK");

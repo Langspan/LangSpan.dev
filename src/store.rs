@@ -378,7 +378,7 @@ impl Store {
         // on one clock.
         let anchor = ClockAnchor {
             generation,
-            clock_ms: crate::clock::now_ms(),
+            clock_ms: crate::time::clock::now_ms(),
             wall_ms: (store.wall_ms)(),
         };
         store.commit(&boot_events(generation, anchor)?, None)?;
@@ -1018,7 +1018,7 @@ mod tests {
         // The report reads the newest 8 events, so a short log crosses it.
         store.today_events = 8;
         let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::clock::now_ms();
+            let now = crate::time::clock::now_ms();
             let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
             assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         };
@@ -1052,7 +1052,7 @@ mod tests {
         let filler: Vec<Event> = (0..store.today_events)
             .map(|_| Event::SessionSeen {
                 session_id: "claude-code.filler".into(),
-                at_ms: crate::clock::now_ms(),
+                at_ms: crate::time::clock::now_ms(),
                 generation,
             })
             .collect();
@@ -1146,7 +1146,7 @@ mod tests {
         std::fs::create_dir(&directory).unwrap();
         let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
         let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::clock::now_ms();
+            let now = crate::time::clock::now_ms();
             store.execute(id, &command, &command, now).unwrap();
         };
         run(
@@ -1214,7 +1214,7 @@ mod tests {
         let filler: Vec<Event> = (0..TODAY_EVENTS)
             .map(|_| Event::SessionSeen {
                 session_id: "claude-code.filler".into(),
-                at_ms: crate::clock::now_ms(),
+                at_ms: crate::time::clock::now_ms(),
                 generation,
             })
             .collect();
@@ -1277,7 +1277,7 @@ mod tests {
         store.today_events = 4;
         store.report_history_events = 4;
         let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::clock::now_ms();
+            let now = crate::time::clock::now_ms();
             store.execute(id, &command, &command, now).unwrap();
         };
         run(
@@ -1331,7 +1331,7 @@ mod tests {
         // daemon's clock through this generation's anchor, which a long test
         // may see drift from the wall clock.
         let anchor = store.state.clock_anchor().unwrap();
-        let from_ms = anchor.wall_ms + (crate::clock::now_ms() - anchor.clock_ms);
+        let from_ms = anchor.wall_ms + (crate::time::clock::now_ms() - anchor.clock_ms);
         run(
             &mut store,
             "p",

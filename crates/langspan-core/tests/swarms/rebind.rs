@@ -1,5 +1,123 @@
 use super::*;
 
+const AGY_SESSION: &str = "antigravity.577e1e33-1536-43d6-a61a-3c7659e5cf60.w000000000001";
+
+fn agy_roster() -> Run {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(start("s1", "w", 2), 1, 1);
+    r.ok(started(2), 2, 1);
+    let mut snapshot = serde_json::to_value(langspan_core::SnapshotRecord::of(&r.state)).unwrap();
+    let member = snapshot.pointer_mut("/state/swarms/s1/members/1").unwrap();
+    *member.get_mut("name").unwrap() = "agy-2".into();
+    *member.get_mut("host").unwrap() = "antigravity".into();
+    *member.get_mut("session_id").unwrap() = "antigravity.reservation".into();
+    r.state = serde_json::from_value::<langspan_core::SnapshotRecord>(snapshot)
+        .unwrap()
+        .into_state();
+    r.ok(
+        json!({"op":"session_register","workspace_id":"w","session_id":AGY_SESSION}),
+        2,
+        1,
+    );
+    r
+}
+
+#[test]
+fn agy_reservation_is_still_refused() {
+    let mut r = Run::default();
+    r.workspace("w");
+    let mut command = start("s1", "w", 1);
+    let member = command.pointer_mut("/members/0").unwrap();
+    *member.get_mut("host").unwrap() = "antigravity".into();
+    *member.get_mut("session_id").unwrap() = "antigravity.reservation".into();
+    let refusal = r.refuse(command);
+    assert_eq!(refusal.get("code").unwrap(), "host_not_offered");
+    assert_eq!(
+        refusal.get("message").unwrap(),
+        "Choose Claude Code or Codex for this swarm."
+    );
+}
+
+fn agy_attach() -> Value {
+    json!({"op":"swarm_attach","swarm_id":"s1","member":"agy-2","pane_id":"%2",
+        "session_id":AGY_SESSION,"join_event":"SessionStart"})
+}
+
+#[test]
+fn agy_unique_bind_records_the_conversation_and_replays() {
+    let mut r = agy_roster();
+    let mut replay = r.state.clone();
+    r.log.clear();
+    let out = r.ok(agy_attach(), 3, 2);
+    let member = out.pointer("/swarm/members/1").unwrap();
+    assert_eq!(member.get("session_id").unwrap(), AGY_SESSION);
+    assert_eq!(member.get("state").unwrap(), "joined");
+    r.ok(agy_attach(), 4, 0);
+    for event in &r.log {
+        apply(&mut replay, event).unwrap();
+    }
+    assert_eq!(replay, r.state);
+    r.ok(
+        json!({"op":"session_register","workspace_id":"w","session_id":"antigravity.later"}),
+        4,
+        1,
+    );
+    let mut later = agy_attach();
+    *later.get_mut("session_id").unwrap() = "antigravity.later".into();
+    r.refuse(later);
+}
+
+#[test]
+fn agy_zero_matches_and_pane_mismatch_preserve_the_roster() {
+    let mut r = agy_roster();
+    let before = r.state.clone();
+    for (key, value) in [
+        ("swarm_id", "other"),
+        ("member", "claude-1"),
+        ("pane_id", "%3"),
+    ] {
+        let mut command = agy_attach();
+        *command.get_mut(key).unwrap() = value.into();
+        r.refuse(command);
+        assert_eq!(before, r.state);
+    }
+    for key in ["member", "pane_id", "join_event"] {
+        let mut command = agy_attach();
+        command.as_object_mut().unwrap().remove(key);
+        r.refuse(command);
+    }
+    r.register(1, "w");
+    r.ok(attach(1), 4, 1);
+}
+
+#[test]
+fn agy_ambiguous_match_leaves_both_reservations_unbound() {
+    let mut r = agy_roster();
+    let mut snapshot = serde_json::to_value(langspan_core::SnapshotRecord::of(&r.state)).unwrap();
+    let members = snapshot
+        .pointer_mut("/state/swarms/s1/members")
+        .unwrap()
+        .as_array_mut()
+        .unwrap();
+    let mut stale = members.get(1).unwrap().clone();
+    *stale.get_mut("session_id").unwrap() = "antigravity.stale".into();
+    members.push(stale);
+    r.state = serde_json::from_value::<langspan_core::SnapshotRecord>(snapshot)
+        .unwrap()
+        .into_state();
+    let before = r.state.clone();
+    assert!(
+        r.refuse(agy_attach())
+            .get("message")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("ambiguous")
+    );
+    assert_eq!(before, r.state);
+}
+
 fn restart(n: usize, pane: &str) -> Value {
     json!({"op":"swarm_attach","swarm_id":"s1","session_id":id(n),"member":"claude-1","pane_id":pane})
 }
@@ -161,4 +279,37 @@ fn session_end_allows_replacement_but_a_reported_pane_exit_does_not() {
     );
     r.register(4, "w");
     r.refuse(restart(4, "%1"));
+}
+
+#[test]
+fn rebinding_a_worker_withdraws_its_pending_exit_and_transfers_its_claim() {
+    let mut r = joined();
+    r.register(2, "w");
+    r.ok(started(2), 3, 1);
+    r.ok(attach(2), 3, 1);
+    r.ok(
+        json!({"op":"task_add","session_id":id(1),"title":"Parser"}),
+        4,
+        1,
+    );
+    r.ok(
+        json!({"op":"task_update","session_id":id(2),"task_id":"t1","action":"claim"}),
+        4,
+        1,
+    );
+    r.send(json!({"op":"session_end","session_id":id(2)}), 5);
+    assert_eq!(
+        r.ok(brief(1), 5, 0)["briefing"]["swarm"]["notices"][0][1],
+        "claude-2 left the swarm: its session ended."
+    );
+    r.register(3, "w");
+    r.ok(json!({"op":"swarm_attach","swarm_id":"s1","member":"claude-2","pane_id":"%2","session_id":id(3)}), 6, 1);
+    assert!(
+        r.ok(brief(1), 6, 0)["briefing"]["swarm"]
+            .get("notices")
+            .is_none()
+    );
+    let tasks = r.ok(json!({"op":"task_list","session_id":id(3)}), 6, 0);
+    assert_eq!(tasks["tasks"][0]["owner"], id(3));
+    assert_eq!(tasks["tasks"][0]["state"], "claimed");
 }

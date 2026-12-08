@@ -4,13 +4,14 @@
 //! on `PATH` here is a stand-in for the real CLI's status command only: the
 //! real one needs an account, and the script stops before any other command.
 
+mod support;
+
 use std::{
     fs,
     io::Write as _,
     os::unix::{fs::PermissionsExt, net::UnixStream},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -18,8 +19,6 @@ use std::{
 /// against a hang, not a margin; on a busy machine a start can take far
 /// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(300);
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Scratch(PathBuf);
 
@@ -32,11 +31,7 @@ impl Drop for Scratch {
 /// A new directory holding a `codex` whose `login status` prints `output`
 /// and exits with `code`, and whose every other command fails.
 fn scratch(output: &str, code: i32) -> Scratch {
-    let base = std::env::temp_dir().join(format!(
-        "ls-capture-codex-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let base = support::scratch_dir("ls-capture-codex");
     fs::create_dir_all(base.join("bin")).unwrap();
     let codex = base.join("bin/codex");
     fs::write(
@@ -255,7 +250,7 @@ fn daemon(state: &Path) -> Daemon {
     state_dir(state);
     let child = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["daemon", "--state-dir"])
-        .arg(state)
+        .arg(support::socket_fits(state))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

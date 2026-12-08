@@ -14,18 +14,26 @@
 
 #[path = "swarm_launch/add.rs"]
 mod add;
+#[path = "swarm_launch/codex_sandbox.rs"]
+mod codex_sandbox;
+#[path = "swarm_launch/end.rs"]
+mod end;
 #[path = "swarm_launch/interruption.rs"]
 mod interruption;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
+#[path = "swarm_launch/stop.rs"]
+mod stop;
 mod support;
+#[path = "swarm_launch/watcher.rs"]
+mod watcher;
 #[path = "swarm_launch/workspace.rs"]
 mod workspace;
 
 use langspan::{
     protocol::Request,
     swarm::{self, Env, Launched, LaunchedMember, StartRequest},
-    tmux::{PaneSpec, Tmux, TmuxEnv, TmuxVersion, parse_version, private_socket_name},
+    tmux::{TmuxEnv, TmuxVersion, parse_version, private_socket_name},
 };
 use langspan_core::{
     Command, Outcome, Swarm, SwarmMemberState, SwarmReservation, SwarmStep, WaitKind,
@@ -67,18 +75,17 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         // macOS limits a socket path to 104 bytes; tmux's lives under TMUX_TMPDIR.
-        let tmp = if cfg!(target_os = "macos") {
-            PathBuf::from("/tmp")
-        } else {
-            std::env::temp_dir()
-        };
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let base = fs::canonicalize(tmp).unwrap().join(format!(
-            "lsl-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        support::private_dir(&base);
+        let mut base = support::scratch_dir("lsl");
+        if cfg!(target_os = "macos")
+            && base
+                .join("t/tmux-4294967295/langspan-00000000")
+                .as_os_str()
+                .len()
+                >= 104
+        {
+            fs::remove_dir(&base).unwrap();
+            base = support::scratch_dir_in(Path::new("/tmp"), "lsl");
+        }
         let fixture = Self { base, daemon: None };
         for dir in ["home", "bin", "tools", "t", "empty"] {
             fs::create_dir(fixture.base.join(dir)).unwrap();
@@ -103,7 +110,7 @@ impl Fixture {
         support::in_home(&mut daemon, &self.home())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(self.state())
+            .arg(support::socket_fits(self.state()))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut daemon = support::Owned::spawn(&mut daemon);
@@ -198,8 +205,15 @@ impl Fixture {
         .unwrap();
         let script = format!(
             r#"#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo probed >> "{base}/version-calls"
+  if [ -f "{base}/version.sh" ]; then exec /bin/sh "{base}/version.sh"; fi
+  echo '2.1.337 (Claude Code)'
+  exit 0
+fi
 log="{base}/claude-$$.log"
 {{
+  printf 'cwd=%s\n' "$(pwd -P)"
   for arg in "$@"; do printf 'arg=%s\n' "$arg"; done
   printf 'env=LANGSPAN_SWARM=%s\n' "$LANGSPAN_SWARM"
   printf 'env=LANGSPAN_SWARM_MEMBER=%s\n' "$LANGSPAN_SWARM_MEMBER"
@@ -221,7 +235,10 @@ send() {{
 send session-start "$(cat "{base}/session-start.cmd")"
 while read -r line; do
   case "$line" in
-    heartbeat) echo "$$" >> "{base}/heartbeat" ;;
+    orphan) sh -c 'trap "" TERM HUP; sleep 1000 & printf "%s\n" "$!" > "{base}/child.$$.tmp" && mv "{base}/child.$$.tmp" "{base}/child"';;
+    stubborn) trap '' TERM; sh -c 'sleep 1000 & printf "%s\n" "$!" > "{base}/child.$$.tmp" && mv "{base}/child.$$.tmp" "{base}/child"';;
+    heartbeat) printf '%s\n' "$$" > "{base}/heartbeat.$$.tmp" && mv "{base}/heartbeat.$$.tmp" "{base}/heartbeat" ;;
+    exit) exit 0 ;;
     permission) send permission "$(cat "{base}/permission.cmd")" ;;
   esac
 done
@@ -247,7 +264,7 @@ done
     }
 
     fn call(&self, id: &str, command: Command) -> Outcome {
-        langspan::client::call(&self.state(), &Request::new(id, command))
+        langspan::ipc::client::call(&self.state(), &Request::new(id, command))
             .unwrap()
             .outcome
     }
@@ -352,8 +369,12 @@ fn a_started_swarm_joins_and_stops() {
     let mut expected: Vec<Vec<String>> = launched
         .members
         .iter()
-        .map(|m| {
+        .enumerate()
+        .map(|(i, m)| {
+            assert_eq!(m.name, format!("claude-{}", i + 1));
+            assert_eq!(m.host, "claude-code");
             vec![
+                format!("cwd={}", fixture.root().canonicalize().unwrap().display()),
                 "arg=--session-id".to_owned(),
                 format!("arg={}", m.session_id.strip_prefix("claude-code.").unwrap()),
                 "arg=--settings".to_owned(),
@@ -472,62 +493,29 @@ fn stop_leaves_an_untagged_pane_even_when_a_member_names_it() {
         return;
     }
     let fixture = Fixture::new();
-    let (workspace, swarm_id) = (fixture.workspace(), "s0f0f0f0f");
-    let registered = fixture.call(
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: workspace.clone(),
-            root: fixture.root().to_str().unwrap().into(),
-        },
-    );
-    assert!(
-        !matches!(registered, Outcome::Error { .. }),
-        "{registered:?}"
-    );
-    let members = ["claude-1", "claude-2"]
-        .iter()
-        .enumerate()
-        .map(|(n, name)| SwarmReservation {
-            name: (*name).into(),
+    fixture.install_hooks();
+    let run = fixture.start(&[], &fixture.env()).unwrap();
+    add::joined(&fixture, 1);
+    let tagged = &run.members[0];
+    let swarm_id = &run.swarm_id;
+    let workspace = fixture.workspace();
+    fixture.tmux_text(&["kill-pane", "-t", &run.control_pane]);
+    let request = fixture.call(
+        "reserve-second",
+        Command::SwarmAdd {
+            swarm_id: swarm_id.clone(),
+            by: tagged.session_id.clone().into(),
             host: "claude-code".into(),
-            session_id: format!("claude-code.{n}0000000-0000-4000-8000-000000000000"),
-            lead: n == 0,
-        })
-        .collect();
-    let started = fixture.call(
-        "start",
-        Command::SwarmStart {
-            swarm_id: swarm_id.into(),
-            workspace_id: workspace.clone(),
-            members,
+            session_id: "claude-code.6f6c1d6e-2b1a-4c3e-8a5f-0d4b2e7c9a11".into(),
         },
     );
-    assert!(matches!(started, Outcome::Swarm { .. }), "{started:?}");
+    assert!(matches!(request, Outcome::Swarm { .. }), "{request:?}");
 
-    // The swarm's server, with one tagged pane and one the owner opened.
-    let tmux = Tmux::private_with_env(fixture.socket(), fixture.env().tmux);
-    let sleeper = |title: &str| PaneSpec {
-        cwd: fixture.root(),
-        title: title.into(),
-        argv: vec!["sleep".into(), "600".into()],
-        env: Vec::new(),
-    };
-    let control = tmux
-        .open_swarm_window(swarm_id, &fixture.state(), (120, 40), &sleeper("LangSpan"))
-        .unwrap();
-    let tagged = tmux
-        .split_pane(
-            &control.pane_id,
-            swarm_id,
-            &fixture.state(),
-            &sleeper("claude-2"),
-        )
-        .unwrap();
     let owners = fixture.tmux(&[
         "split-window",
         "-d",
         "-t",
-        &control.pane_id,
+        &tagged.pane_id,
         "-P",
         "-F",
         "#{pane_id} #{pane_pid}",
@@ -537,29 +525,24 @@ fn stop_leaves_an_untagged_pane_even_when_a_member_names_it() {
     let owners = String::from_utf8_lossy(&owners.stdout).trim().to_owned();
     let (untagged, untagged_pid) = owners.split_once(' ').unwrap();
 
-    // The forged report: claude-1's pane is the owner's.
-    for (member, pane, pid) in [
-        ("claude-1", untagged, untagged_pid.parse().unwrap()),
-        ("claude-2", tagged.pane_id.as_str(), tagged.pid),
-    ] {
-        let observed = fixture.call(
-            &format!("observe-{member}"),
-            Command::ObserveSwarm {
-                swarm_id: swarm_id.into(),
-                step: SwarmStep::Started {
-                    member: member.into(),
-                    pane_id: pane.into(),
-                    pid,
-                },
+    let pid = untagged_pid.parse().unwrap();
+    let observed = fixture.call(
+        "forged-member",
+        Command::ObserveSwarm {
+            swarm_id: swarm_id.clone(),
+            step: SwarmStep::Started {
+                member: "claude-2".into(),
+                pane_id: untagged.into(),
+                pid,
             },
-        );
-        assert!(matches!(observed, Outcome::Swarm { .. }), "{observed:?}");
-    }
-
+        },
+    );
+    assert!(matches!(observed, Outcome::Swarm { .. }), "{observed:?}");
     let stopped = swarm::stop_with(&fixture.state(), &workspace, &fixture.env()).unwrap();
     assert_eq!(stopped.killed, std::slice::from_ref(&tagged.pane_id));
     assert_eq!(stopped.left, [untagged.to_owned()]);
     assert!(fixture.pane_exists(untagged));
+    assert_eq!(stop::group(pid), Some(pid));
     assert!(!fixture.pane_exists(&tagged.pane_id));
     assert!(fixture.live().is_none());
 }
@@ -822,19 +805,20 @@ fn a_failed_member_kill_keeps_stop_retryable() {
     }
     let fixture = Fixture::new();
     fixture.install_hooks();
-    let launched = fixture.start(&[], &fixture.env()).unwrap();
+    let launched = add::start_with_paused_control(&fixture);
     let stub = fixture.base.join("bin/tmux");
     let real = langspan::install::quote(fixture.base.join("tools/tmux").to_str().unwrap());
     fs::write(&stub, format!("#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n")).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
     let stop = || swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env());
+    let refused = stop();
     assert!(
-        stop()
-            .unwrap_err()
-            .to_string()
-            .contains("test kill failure")
+        refused
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("test kill failure")),
+        "{refused:?}"
     );
-    assert!(fixture.live().is_some());
+    assert!(fixture.live().unwrap().ended.is_none());
     assert!(fixture.pane_exists(&launched.members[0].pane_id));
     fs::remove_file(stub).unwrap();
     assert_eq!(stop().unwrap().killed.len(), 2);
@@ -883,6 +867,47 @@ fn stop_finds_a_running_swarm_omitted_from_the_dashboard() {
     let fixture = Fixture::new();
     fixture.install_hooks();
     let launched = fixture.start(&[], &fixture.env()).unwrap();
+    omit_from_dashboard(&fixture, &launched.swarm_id);
+    let stopped = swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env()).unwrap();
+    assert_eq!(stopped.swarm_id, launched.swarm_id);
+    assert_eq!(stopped.killed.len(), 2);
+    assert!(!fixture.pane_exists(&launched.members[0].pane_id));
+}
+
+#[test]
+fn attach_finds_a_running_swarm_omitted_from_the_dashboard() {
+    if !require_tmux() {
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture.install_hooks();
+    let owner = fixture.tmux_text(&[
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-ds",
+        "owner",
+        "-P",
+        "-F",
+        "#{pane_id} #{socket_path},#{pid},0",
+        "sleep 90",
+    ]);
+    let (pane, socket) = owner.trim().split_once(' ').unwrap();
+    let mut env = fixture.env();
+    env.tmux.tmux = Some(socket.into());
+    env.tmux.tmux_pane = Some(pane.into());
+    let launched = fixture.start(&[], &env).unwrap();
+    omit_from_dashboard(&fixture, &launched.swarm_id);
+    let out = fixture.attach_cli().output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8(out.stdout).unwrap().contains("attach -t"));
+}
+
+fn omit_from_dashboard(fixture: &Fixture, swarm_id: &str) {
     for i in 0..5 {
         let id = format!("earlier-{i}");
         let root = fixture.base.join(&id);
@@ -921,12 +946,8 @@ fn stop_finds_a_running_swarm_omitted_from_the_dashboard() {
         dashboard
             .swarms
             .iter()
-            .all(|view| view.swarm.swarm_id != launched.swarm_id)
+            .all(|view| view.swarm.swarm_id != swarm_id)
     );
-    let stopped = swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env()).unwrap();
-    assert_eq!(stopped.swarm_id, launched.swarm_id);
-    assert_eq!(stopped.killed.len(), 2);
-    assert!(!fixture.pane_exists(&launched.members[0].pane_id));
 }
 
 impl Fixture {
@@ -975,6 +996,94 @@ impl Fixture {
     }
 }
 
+fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
+    let expected = format!("langspan-{}", launched.swarm_id);
+    let term = f.base.join("recorder");
+
+    let mut cmd = Process::new("tmux");
+    support::in_home(&mut cmd, &f.home())
+        .env("PATH", f.path())
+        .env("TERM", "xterm-256color")
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .env("LANGSPAN_STATE_DIR", f.state())
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .arg("-S")
+        .arg(&term)
+        .args([
+            "-f",
+            "/dev/null",
+            "new-session",
+            "-d",
+            "-s",
+            "screen",
+            "-x",
+            "100",
+            "-y",
+            "30",
+            "-c",
+        ])
+        .arg(f.root())
+        .args([
+            "env",
+            "-u",
+            "TMUX",
+            "-u",
+            "TMUX_PANE",
+            env!("CARGO_BIN_EXE_langspan"),
+        ]);
+    if !bare {
+        cmd.args(["swarm", "attach"]).arg(&launched.swarm_id);
+    }
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    if bare {
+        support::wait_until(
+            "return row on the front door",
+            Duration::from_secs(8),
+            || {
+                let screen = Process::new("tmux")
+                    .arg("-S")
+                    .arg(&term)
+                    .args(["capture-pane", "-p", "-t", "screen:"])
+                    .output()
+                    .unwrap();
+                String::from_utf8_lossy(&screen.stdout)
+                    .contains(&format!("Return to swarm {}", launched.swarm_id))
+            },
+        );
+        assert!(
+            Process::new("tmux")
+                .arg("-S")
+                .arg(&term)
+                .args(["send-keys", "-t", "screen:", "Enter"])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    support::wait_until(
+        "client attached to recorded session",
+        Duration::from_secs(8),
+        || {
+            f.tmux_text(&["list-clients", "-F", "#{client_session}"])
+                .trim()
+                == expected
+        },
+    );
+    f.tmux_text(&["detach-client", "-s", &expected]);
+    support::wait_until("recorder client exited", Duration::from_secs(8), || {
+        !Process::new("tmux")
+            .arg("-S")
+            .arg(&term)
+            .arg("list-sessions")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    });
+}
+
 #[test]
 fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim() {
     if !require_tmux() {
@@ -1005,93 +1114,7 @@ fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
         ])
     };
     let panes_before = processes(&f);
-    let expected = format!("langspan-{}", launched.swarm_id);
-    let term = f.base.join("recorder");
-    let run_client = |f: &Fixture, bare: bool| {
-        let mut cmd = Process::new("tmux");
-        support::in_home(&mut cmd, &f.home())
-            .env("PATH", f.path())
-            .env("TERM", "xterm-256color")
-            .env_remove("TMUX")
-            .env_remove("TMUX_PANE")
-            .env("LANGSPAN_STATE_DIR", f.state())
-            .env("LANGSPAN_NO_ANIMATION", "1")
-            .arg("-S")
-            .arg(&term)
-            .args([
-                "-f",
-                "/dev/null",
-                "new-session",
-                "-d",
-                "-s",
-                "screen",
-                "-x",
-                "100",
-                "-y",
-                "30",
-                "-c",
-            ])
-            .arg(f.root())
-            .args([
-                "env",
-                "-u",
-                "TMUX",
-                "-u",
-                "TMUX_PANE",
-                env!("CARGO_BIN_EXE_langspan"),
-            ]);
-        if !bare {
-            cmd.args(["swarm", "attach"]).arg(&launched.swarm_id);
-        }
-        let out = cmd.output().unwrap();
-        assert!(out.status.success(), "{out:?}");
-        if bare {
-            support::wait_until(
-                "return row on the front door",
-                Duration::from_secs(8),
-                || {
-                    let screen = Process::new("tmux")
-                        .arg("-S")
-                        .arg(&term)
-                        .args(["capture-pane", "-p", "-t", "screen:"])
-                        .output()
-                        .unwrap();
-                    String::from_utf8_lossy(&screen.stdout)
-                        .contains(&format!("Return to swarm {}", launched.swarm_id))
-                },
-            );
-            assert!(
-                Process::new("tmux")
-                    .arg("-S")
-                    .arg(&term)
-                    .args(["send-keys", "-t", "screen:", "Enter"])
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-        }
-        support::wait_until(
-            "client attached to recorded session",
-            Duration::from_secs(8),
-            || {
-                f.tmux_text(&["list-clients", "-F", "#{client_session}"])
-                    .trim()
-                    == expected
-            },
-        );
-        f.tmux_text(&["detach-client", "-s", &expected]);
-        support::wait_until("recorder client exited", Duration::from_secs(8), || {
-            !Process::new("tmux")
-                .arg("-S")
-                .arg(&term)
-                .arg("list-sessions")
-                .output()
-                .unwrap()
-                .status
-                .success()
-        });
-    };
-    run_client(&f, false);
+    attach_in_terminal(&f, &launched, false);
     f.tmux_text(&["send-keys", "-t", &lead.pane_id, "heartbeat", "Enter"]);
     support::wait_until("detached process heartbeat", Duration::from_secs(4), || {
         fs::read_to_string(f.base.join("heartbeat"))
@@ -1100,7 +1123,7 @@ fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
     drop(f.daemon.take());
     f.start_daemon();
     assert_eq!(f.live().unwrap(), before);
-    run_client(&f, true);
+    attach_in_terminal(&f, &launched, true);
     assert_eq!(f.live().unwrap(), before);
     let panes_after = processes(&f);
     assert_eq!(panes_before, panes_after);
@@ -1119,6 +1142,7 @@ fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
         "{registered:?}"
     );
     assert_eq!(f.claimed_task(lead), task);
+    let expected = format!("langspan-{}", launched.swarm_id);
     println!(
         "returned to {expected} after detach and daemon restart; panes {:?}, heartbeat {}, claim t1 retained",
         launched
@@ -1363,4 +1387,68 @@ fn return_without_a_recorded_location_explains_recovery() {
         "{out:?}"
     );
     assert!(f.live().is_some());
+}
+
+fn assert_version_launch(answer: &str, notice: Option<&str>) {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    fs::write(f.base.join("version.sh"), answer).unwrap();
+    let start = std::time::Instant::now();
+    let launched = f.start(&["claude-code".into()], &f.env()).unwrap();
+    assert!(
+        start.elapsed() < Duration::from_secs(19),
+        "launch took {:?}",
+        start.elapsed()
+    );
+    assert_eq!(launched.members.len(), 2);
+    assert_eq!(
+        fs::read_to_string(f.base.join("version-calls")).unwrap_or_default(),
+        "probed\n"
+    );
+    let json = serde_json::to_value(launched).unwrap();
+    let notices = json["notices"].as_array().cloned().unwrap_or_default();
+    assert_eq!(
+        notices,
+        notice.into_iter().map(Value::from).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn version_launch_verified() {
+    assert_version_launch("echo '2.1.337 (Claude Code)'", None);
+}
+
+#[test]
+fn version_launch_unverified() {
+    assert_version_launch(
+        "echo '9.9.9 (Claude Code)'",
+        Some("not verified with Claude Code 9.9.9"),
+    );
+}
+
+#[test]
+fn version_launch_timeout() {
+    assert_version_launch(
+        "exec /bin/sleep 60",
+        Some("could not read the Claude Code version"),
+    );
+}
+
+#[test]
+fn version_launch_nonzero() {
+    assert_version_launch(
+        "echo '2.1.337 (Claude Code)'; exit 1",
+        Some("could not read the Claude Code version"),
+    );
+}
+
+#[test]
+fn version_launch_garbage() {
+    assert_version_launch(
+        "echo nonsense",
+        Some("could not read the Claude Code version"),
+    );
 }

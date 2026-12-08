@@ -205,6 +205,16 @@ machine. After `remote disable`, `langspan doctor` reports the ref as not
 removed until it is gone; the coordinator checks again about every ten
 minutes.
 
+If a local Git lock blocks a participant tracking ref, the coordinator logs
+`remote_ref_locked` with the lock path and its age in seconds. It retries on
+each remote pass. On a recognized local filesystem, once the lock is more
+than ten minutes old, LangSpan removes it if it still belongs to the
+coordinator's user and the system's `lsof` finds neither an open handle on
+the file nor a running Git process. If ownership is uncertain, the lock
+stays in place. To clear it yourself, wait for all Git operations using the
+repository to finish, confirm the reported lock is abandoned, then remove
+that file. Publication resumes on the first successful fetch when it is due.
+
 ## Next steps
 
 - [Recap, notes and messages](recap-notes-and-messages.md)

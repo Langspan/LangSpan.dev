@@ -187,7 +187,7 @@ server in; see [the MCP section](mcp.md#mcp).
 | Writing | Like every install, it writes nothing until `--apply`. |
 | Back to the plain entry | `--mcp-tools all`, or installing again without the option; `uninstall --apply` removes the entry with its flags. |
 | Default | `all`; LangSpan never switches it by itself. |
-| Saving | About 2.6 KB of the 32 KB list ([benchmarks/mcp-tools](../../benchmarks/mcp-tools/README.md)). |
+| Measured size | On 25 November 2026, one macOS comparison of LangSpan 0.1.0 (debug) measured 32,334 bytes for the full tool list and server instructions. With `--tools hooked` and hooks reporting, the same server sent 29,731 bytes for the shorter list and its instructions, a difference of 2,603 bytes (8.1%). [MCP tool-list measurement](../../benchmarks/mcp-tools/README.md) |
 
 ### What has been verified
 
@@ -589,7 +589,7 @@ skill is advice: nothing is held or refused through it.
 An agent on a host without LangSpan's hooks, or one started before its hooks
 were trusted, is told nothing by LangSpan. A short block in the repository's own
 guidance file tells it that LangSpan coordinates the repository and which MCP
-tools to call. Its text is [`src/guidance.md`](../../src/guidance.md), at most
+tools to call. Its text is [`src/install/guidance.md`](../../src/install/guidance.md), at most
 1,500 bytes with its markers.
 
 | Situation | What the block says |

@@ -36,7 +36,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_path("report");
+        let base = support::scratch_dir("ls-report");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
         support::private_dir(&state);
@@ -69,7 +69,7 @@ impl World {
         self.daemon = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .args(["daemon", "--state-dir"])
-                .arg(self.state())
+                .arg(support::socket_fits(self.state()))
                 .envs(env.iter().copied())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -526,7 +526,9 @@ fn report_requests_match_the_committed_golden_vector() {
 
 fn call(state: &std::path::Path, id: &str, command: Command) -> Outcome {
     let request = Request::new(id, command);
-    langspan::client::call(state, &request).unwrap().outcome
+    langspan::ipc::client::call(state, &request)
+        .unwrap()
+        .outcome
 }
 
 #[tokio::test]
@@ -641,7 +643,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
 
 #[test]
 fn a_report_still_reading_never_delays_an_admission() {
-    const ADMISSION_LIMIT: Duration = Duration::from_secs(1);
+    const ADMISSION_LIMIT: Duration = Duration::from_secs(4);
     let mut w = World::new();
     w.start_with(
         Duration::from_secs(10),

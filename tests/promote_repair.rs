@@ -12,7 +12,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Command, Output},
-    sync::atomic::{AtomicUsize, Ordering},
 };
 
 #[path = "promote_repair/hosted.rs"]
@@ -119,12 +118,7 @@ impl Drop for World {
 
 impl World {
     fn new(with_repair_check: bool) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!("ls-promote-repair-{}-{id}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+        let base = support::scratch_dir("lspr");
         fs::create_dir_all(base.join("bin")).unwrap();
         let gh = base.join("bin/gh");
         fs::write(&gh, GH).unwrap();
@@ -240,7 +234,7 @@ impl World {
                 trail: None,
             },
         );
-        let resp = langspan::client::call(&self.base.join("state"), &req).unwrap();
+        let resp = langspan::ipc::client::call(&self.base.join("state"), &req).unwrap();
         assert!(
             matches!(resp.outcome, langspan_core::Outcome::SessionEnded { .. }),
             "{resp:?}"
@@ -328,7 +322,7 @@ impl World {
 
     fn messages(&self) -> Vec<Value> {
         let (state, _) =
-            langspan::client::status_from(&self.base.join("state"), &["messages"]).unwrap();
+            langspan::ipc::client::status_from(&self.base.join("state"), &["messages"]).unwrap();
         state
             .messages()
             .get("app")

@@ -5,12 +5,11 @@
 //! outside that block and a claim whose report command the record doesn't
 //! give must each fail it.
 
+mod support;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 const FILES: &[&str] = &[
     "README.md",
@@ -22,11 +21,7 @@ const FILES: &[&str] = &[
 /// Copies the files the script reads into a temporary root, lets `edit`
 /// change one of them, and returns the script's exit code and stderr.
 fn run(edit: impl Fn(&str, String) -> String) -> (i32, String) {
-    let dir = std::env::temp_dir().join(format!(
-        "ls-claims-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let dir = support::scratch_dir("ls-claims");
     for file in FILES {
         let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file))
             .expect("repository file");
@@ -65,6 +60,54 @@ fn fails_after(file: &str, from: &str, to: &str, named: &str) {
 fn the_real_readme_and_records_pass() {
     let (code, stderr) = run(|_, text| text);
     assert_eq!((code, stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn readme_comparisons_identify_the_study_that_produced_each_ratio() {
+    let readme = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md"))
+        .expect("repository README");
+    for (ratio, date, build) in [
+        ("1.25 to 1.54", "29 November 2026", "0c32b413"),
+        ("1.79 times", "30 November 2026", "7a7a57da"),
+    ] {
+        let paragraph = readme
+            .split("\n\n")
+            .find(|paragraph| paragraph.contains(ratio))
+            .expect("the historical token comparison remains visible");
+        assert!(
+            paragraph.contains(date) && paragraph.contains(build),
+            "attribute {ratio} to its study on {date} at {build}"
+        );
+    }
+}
+
+#[test]
+fn linked_public_measurements_have_dated_audit_rows() {
+    let audit = include_str!("../docs/plans/public-figures-audit.md");
+    for (location, figure, date) in [
+        (
+            "usage/connect-a-native-agent.md",
+            "2,603",
+            "25 November 2026",
+        ),
+        ("IMPLEMENTATION_STATUS.md", "13.51", "25 November 2026"),
+        ("IMPLEMENTATION_STATUS.md", "2.61", "24 November 2026"),
+        (
+            "0026-commit-guard-and-commit-mine.md",
+            "142",
+            "26 November 2026",
+        ),
+        ("0028-line-ownership.md", "60.3", "25 November 2026"),
+        ("0065-delivery-pipeline.md", "134.594", "4 December 2026"),
+    ] {
+        assert!(
+            audit.lines().any(|row| row.starts_with('|')
+                && row.contains(location)
+                && row.contains(figure)
+                && row.contains(date)),
+            "missing audit row for {figure} in {location} ({date})"
+        );
+    }
 }
 
 #[test]

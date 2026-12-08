@@ -3,11 +3,12 @@
 {"name":"swarm_get","now_ms":2,"command":{"op":"swarm_get","workspace_id":"app"}}
 {"name":"observe_swarm","now_ms":3,"command":{"op":"observe_swarm","swarm_id":"s1","step":{"step":"started","member":"claude-1","pane_id":"%1","pid":123}}}
 {"name":"session_register","now_ms":4,"command":{"op":"session_register","session_id":"claude-code.swarm1","workspace_id":"app"}}
-{"name":"swarm_attach","now_ms":5,"command":{"op":"swarm_attach","session_id":"claude-code.swarm1","swarm_id":"s1"}}
+{"name":"swarm_attach","now_ms":5,"command":{"op":"swarm_attach","join_event":"SessionStart","session_id":"claude-code.swarm1","swarm_id":"s1"}}
 {"name":"observe_session_waiting","now_ms":6,"command":{"op":"observe_session_waiting","session_id":"claude-code.swarm1","waiting":"permission"}}
 {"name":"task_add","now_ms":6,"command":{"op":"task_add","session_id":"claude-code.swarm1","title":"Check the parser"}}
 {"name":"task_update","now_ms":6,"command":{"op":"task_update","session_id":"claude-code.swarm1","task_id":"t1","action":"claim"}}
 {"name":"task_list","now_ms":6,"command":{"op":"task_list","session_id":"claude-code.swarm1"}}
+{"name":"swarm_end","now_ms":7,"command":{"op":"swarm_end","swarm_id":"s1","by":"claude-code.swarm1"}}
 {"name":"member-exits","now_ms":7,"command":{"op":"observe_swarm","swarm_id":"s1","step":{"step":"exited","member":"claude-1"}}}
 {"name":"swarm_stop","now_ms":8,"command":{"op":"swarm_stop","swarm_id":"s1"}}
 {"name":"swarm_add","now_ms":9,"command":{"op":"swarm_add","swarm_id":"s1","by":"claude-code.swarm1","host":"claude-code","session_id":"claude-code.poststart"}}

@@ -18,6 +18,14 @@ export interface SwarmMemberUnstarted {
   reason: string;
 }
 
+export interface SwarmJoinObserved {
+  type: "swarm_join_observed";
+  swarm_id: string;
+  session_id: string;
+  host_event: string;
+  at: Stamp;
+}
+
 export interface SwarmMemberRebound {
   type: "swarm_member_rebound";
   swarm_id: string;
@@ -29,7 +37,14 @@ export interface SwarmMemberRebound {
 
 export interface SwarmMemberExited {
   type: "swarm_member_exited";
+  notify_lead?: boolean;
   reason?: SwarmExitReason;
+  swarm_id: string;
+  member: string;
+}
+
+export interface SwarmPaneClosed {
+  type: "swarm_pane_closed";
   swarm_id: string;
   member: string;
 }
@@ -40,7 +55,7 @@ export interface SwarmEnded {
   end: SwarmEnd;
 }
 
-type SwarmEvent = SwarmMemberRequested | SwarmMemberUnstarted | SwarmMemberRebound | SwarmMemberExited | SwarmEnded;
+type SwarmEvent = SwarmJoinObserved | SwarmMemberRequested | SwarmMemberUnstarted | SwarmMemberRebound | SwarmMemberExited | SwarmPaneClosed | SwarmEnded;
 
 export function isSwarmEvent<T extends SwarmEvent["type"]>(
   event: Event,

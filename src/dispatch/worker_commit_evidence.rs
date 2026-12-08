@@ -236,7 +236,7 @@ impl NativeEvidence {
         Ok(Some(crate::journal::Entry {
             session_id: session.into(),
             path: path.into(),
-            at_ms: crate::clock::now_ms(),
+            at_ms: crate::time::clock::now_ms(),
             after: state,
             lines: crate::regions::line_keys::diff_lines(old, new),
             partial: before.is_some() && after.is_some(),

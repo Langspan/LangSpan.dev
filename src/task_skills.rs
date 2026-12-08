@@ -244,7 +244,7 @@ mod tests {
     fn the_messages_the_skills_quote_are_the_ones_the_code_writes() {
         for quote in quotes() {
             assert!(
-                crate::skill::MESSAGES
+                crate::cli::skill::MESSAGES
                     .iter()
                     .any(|message| quote.starts_with(message)),
                 "{quote:?} is not a message the code writes"

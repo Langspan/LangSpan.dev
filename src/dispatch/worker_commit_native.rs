@@ -352,7 +352,7 @@ mod tests {
             effort: "medium",
         };
         let log = crate::local::new_private_file(&state_dir.join("native-run.log")).unwrap();
-        let (mut child, channel) = start(&setup, &pick, "Apply the requested fixture edit, then save it using the confined worker-commit command.", log, crate::clock::now_ms()).unwrap();
+        let (mut child, channel) = start(&setup, &pick, "Apply the requested fixture edit, then save it using the confined worker-commit command.", log, crate::time::clock::now_ms()).unwrap();
         assert!(child.wait().unwrap().success());
         let commits = channel.finish();
         assert_eq!(

@@ -7,6 +7,6 @@
   "outcome": {
     "type": "error",
     "code": "owner_grant_off",
-    "message": "this command deletes events and receipts, which needs the owner's own action: set \"owner_grants\": true in $STATE/config.json, run the command again, then set it back to false"
+    "message": "Owner: create the missing file with mode 0600.\n$STATE/config.json\nFrom its directory, run:\n(umask 077; set -C; echo '{\"owner_grants\": true}' > config.json)\nThis command deletes events and receipts.\nThen run the command again and set owner_grants back to false."
   }
 }

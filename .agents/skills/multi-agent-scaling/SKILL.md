@@ -66,8 +66,6 @@ result.
 
 ## Tools
 
-- `langspan dispatch run --max N` and `langspan dispatch status` for agents
-  started from the issue queue.
 - `langspan status` and Live for who holds what and who waits.
 - `langspan message` and `langspan handoff` for the lead and workers.
 - In Claude Code, `claude --agent lead` starts a lead limited to starting

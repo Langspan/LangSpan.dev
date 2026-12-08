@@ -23,9 +23,7 @@ To decide whether a rule or skill itself still helps, see
 ## Protect first
 
 - Never weaken an assertion, delete a case, change an expected value, add
-  `#[ignore]` or add your own retries to get a green run. CI retries a failed
-  test twice in the merge queue and on main to name flaky tests; that records
-  a flake, it doesn't fix one.
+  `#[ignore]` or add your own retries to get a green run.
 - A deliberate contract change is its own commit, with its reason and an
   independent expected result.
 
@@ -63,10 +61,7 @@ To decide whether a rule or skill itself still helps, see
 - `python3 -I -B scripts/test-integrity.py counts FILE [--summaries N]`.
 - `python3 -I -B scripts/test-integrity.py diff [--base REV]`.
 - `cargo mutants`, if installed, or a hand-made mutation in a scratch copy.
-- `gh run view RUN --log` for a CI run's shard summaries.
-- The [feature map](../../../docs/feature-map.md): each feature's shared name,
-  where a user meets it, and the command or browser check that shows it
-  working.
+- The [feature map](../../../docs/feature-map.md).
 
 ## Examples
 

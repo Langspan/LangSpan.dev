@@ -1,0 +1,348 @@
+use super::{Env, codex_hooks, unix::hooked};
+use crate::tmux::{self, PaneSpec};
+use langspan_core::{CLAUDE_CODE_HOST, CODEX_HOST, SwarmReservation};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+const FIRST_PROMPT: &str = "You are in a LangSpan swarm. Wait for a message from the lead.";
+
+enum Joins {
+    AtLaunch,
+    AtFirstPrompt { flag: Option<&'static str> },
+}
+
+type Preflight = fn(&str, &Path, &Path, &str, &Env) -> Result<Option<PathBuf>, crate::Error>;
+
+pub(super) struct Host {
+    pub(super) id: &'static str,
+    pub(super) binary: &'static str,
+    pub(super) member_prefix: &'static str,
+    pub(super) session_prefix: &'static str,
+    verified_versions: &'static [&'static str],
+    joins: Joins,
+    preflight: Preflight,
+    argv: fn(&Path, &str, &Path) -> Vec<OsString>,
+}
+
+pub(super) const CLAUDE: Host = Host {
+    id: CLAUDE_CODE_HOST,
+    binary: "claude",
+    member_prefix: "claude-",
+    session_prefix: "claude-code.",
+    verified_versions: &["2.1.337"],
+    joins: Joins::AtLaunch,
+    preflight: |binary, state, root, _, env| {
+        hooked(state, root, env)?;
+        Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()))
+    },
+    argv: |program, uuid, settings| {
+        vec![
+            program.into(),
+            "--session-id".into(),
+            uuid.into(),
+            "--settings".into(),
+            settings.into(),
+        ]
+    },
+};
+
+const HOSTS: &[Host] = &[
+    CLAUDE,
+    Host {
+        id: CODEX_HOST,
+        binary: "codex",
+        member_prefix: "codex-",
+        session_prefix: "codex.",
+        verified_versions: &["0.174.0"],
+        joins: Joins::AtLaunch,
+        preflight: |binary, state, root, workspace, env| {
+            let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
+            if let Some(path) = &program {
+                codex_hooks::preflight(
+                    path,
+                    env.home.as_deref(),
+                    root,
+                    state,
+                    workspace,
+                    Instant::now() + tmux::CALL_TIMEOUT,
+                )?;
+            }
+            Ok(program)
+        },
+        argv: |program, _, _| vec![program.into(), "--no-daemon".into()],
+    },
+    Host {
+        id: langspan_core::ANTIGRAVITY_HOST,
+        binary: "agy",
+        member_prefix: "agy-",
+        session_prefix: "antigravity.",
+        verified_versions: &[],
+        joins: Joins::AtFirstPrompt { flag: Some("-i") },
+        preflight: |binary, _, _, _, env| {
+            Ok(tmux::resolve_program(binary, env.tmux.path.as_deref()))
+        },
+        argv: |program, _, _| vec![program.into()],
+    },
+];
+
+pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
+    HOSTS
+        .iter()
+        .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&id))
+        .ok_or_else(|| {
+            format!("{id} is not offered for swarms. Choose claude-code or codex.").into()
+        })
+}
+
+fn probe_version(program: &Path, cancel: Option<&std::sync::atomic::AtomicBool>) -> Option<String> {
+    use crate::process::{
+        bounded::{self, BoundedOutput},
+        group::GroupCommand,
+    };
+
+    const OUTPUT_LIMIT: usize = 512;
+    let command = GroupCommand::configured(program, |command| {
+        command.arg("--version");
+    });
+    let deadline = Instant::now() + std::time::Duration::from_secs(15);
+    let BoundedOutput::Exited {
+        status,
+        stdout,
+        stderr,
+    } = bounded::probe_cancellable(command, deadline, OUTPUT_LIMIT, OUTPUT_LIMIT, cancel).ok()?
+    else {
+        return None;
+    };
+    if !status.success() {
+        return None;
+    }
+    [stdout, stderr].iter().find_map(|bytes| {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let text = if bytes.len() == OUTPUT_LIMIT {
+            text.get(..text.rfind(|c: char| c.is_ascii_whitespace())?)?
+        } else {
+            text
+        };
+        first_version(text).map(str::to_owned)
+    })
+}
+
+fn first_version(text: &str) -> Option<&str> {
+    text.split_ascii_whitespace().find(|word| is_version(word))
+}
+
+fn is_version(word: &str) -> bool {
+    let valid_suffix = |suffix: &str| {
+        !suffix.is_empty()
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+    };
+    let (version, build) = word
+        .split_once('+')
+        .map_or((word, None), |(v, b)| (v, Some(b)));
+    let (core, pre) = version
+        .split_once('-')
+        .map_or((version, None), |(v, p)| (v, Some(p)));
+    let mut parts = core.split('.');
+    (0..3).all(|_| {
+        parts
+            .next()
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    }) && parts.next().is_none()
+        && pre.is_none_or(valid_suffix)
+        && build.is_none_or(valid_suffix)
+}
+
+impl Host {
+    pub(super) fn notices(
+        &self,
+        program: Option<&Path>,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+        home: Option<&Path>,
+    ) -> Vec<String> {
+        let mut notices: Vec<_> = self.version_notice(program, cancel).into_iter().collect();
+        if self.id == CODEX_HOST {
+            notices.extend(super::codex_sandbox::notice(home));
+        }
+        notices
+    }
+
+    fn version_notice(
+        &self,
+        program: Option<&Path>,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Option<String> {
+        let name = crate::hosts::display_name(self.id);
+        match program.and_then(|path| probe_version(path, cancel)) {
+            Some(version) if self.verified_versions.contains(&version.as_str()) => None,
+            Some(version) => Some(format!("not verified with {name} {version}")),
+            None => Some(format!("could not read the {name} version")),
+        }
+    }
+
+    pub(super) fn program(
+        &self,
+        state: &Path,
+        root: &Path,
+        workspace: &str,
+        env: &Env,
+    ) -> Result<Option<PathBuf>, crate::Error> {
+        (self.preflight)(self.binary, state, root, workspace, env)
+    }
+
+    pub(super) fn pane<'a>(
+        &self,
+        program: &Path,
+        member: &'a SwarmReservation,
+        root: &Path,
+        settings: &Path,
+    ) -> Result<(&'a str, PaneSpec), crate::Error> {
+        let uuid = member
+            .session_id
+            .strip_prefix(self.session_prefix)
+            .ok_or("A reserved session ID lost its host.")?;
+        let mut argv = (self.argv)(program, uuid, settings);
+        if let Joins::AtFirstPrompt { flag } = self.joins {
+            argv.extend(flag.map(OsString::from));
+            argv.push(FIRST_PROMPT.into());
+        }
+        Ok((
+            uuid,
+            PaneSpec {
+                cwd: root.to_owned(),
+                title: member.name.clone(),
+                argv,
+                env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
+            },
+        ))
+    }
+}
+
+#[test]
+fn host_table_covers_the_offered_hosts() {
+    assert_eq!(
+        HOSTS
+            .iter()
+            .filter(|host| get(host.id).is_ok())
+            .map(|host| host.id)
+            .collect::<Vec<_>>(),
+        langspan_core::SWARM_HOSTS
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_version_words() {
+        for word in [
+            "0.174.0",
+            "2.1.337",
+            "1.2.3-beta.1",
+            "1.2.3+abc",
+            "1.2.3-rc.1+build-2",
+            "01.2.3",
+        ] {
+            assert!(is_version(word), "{word:?}");
+        }
+        for word in [
+            "1.2",
+            "1.2.3.",
+            "v1.2.3",
+            "a.b.c",
+            "",
+            "1.2.3-",
+            "1.2.3+",
+            "1.2.3-+x",
+            "1.2.3+x+y",
+            "1.2.3-x_y",
+        ] {
+            assert!(!is_version(word), "{word:?}");
+        }
+        assert_eq!(first_version("codex-cli 0.174.0"), Some("0.174.0"));
+        assert_eq!(first_version("2.1.337 (Claude Code)"), Some("2.1.337"));
+    }
+
+    fn pane_argv(host: &Host) -> Vec<OsString> {
+        let member = SwarmReservation {
+            name: "member".into(),
+            host: host.id.into(),
+            session_id: format!("{}abc", host.session_prefix),
+            lead: false,
+        };
+        host.pane(
+            Path::new("program"),
+            &member,
+            Path::new("."),
+            Path::new("settings"),
+        )
+        .unwrap()
+        .1
+        .argv
+    }
+
+    #[test]
+    fn offered_hosts_require_evidence_to_join_at_first_prompt() {
+        let agy = HOSTS.iter().find(|host| host.binary == "agy").expect(
+            "docs/evidence/swarm-host-agy/ records first-prompt timing with the prompt typed into the TUI. The -i flag comes from the plan.",
+        );
+        assert_eq!(agy.id, langspan_core::ANTIGRAVITY_HOST);
+        assert_eq!(pane_argv(agy), ["program", "-i", FIRST_PROMPT]);
+        for host in HOSTS {
+            assert_eq!(
+                matches!(host.joins, Joins::AtFirstPrompt { .. }),
+                host.id == agy.id,
+                "{} needs a named first-prompt capture",
+                host.id
+            );
+        }
+    }
+
+    #[test]
+    fn picker_and_launcher_exclude_agy_until_acceptance() {
+        assert!(!langspan_core::SWARM_HOSTS.contains(&langspan_core::ANTIGRAVITY_HOST));
+        assert!(get(langspan_core::ANTIGRAVITY_HOST).is_err());
+    }
+
+    #[test]
+    fn offered_hosts_join_at_launch_with_the_original_argv() {
+        for (id, expected) in [
+            (
+                "claude-code",
+                &["program", "--session-id", "abc", "--settings", "settings"][..],
+            ),
+            ("codex", &["program", "--no-daemon"][..]),
+        ] {
+            let host = get(id).unwrap();
+            assert!(matches!(host.joins, Joins::AtLaunch));
+            assert_eq!(pane_argv(host), expected);
+        }
+    }
+
+    #[test]
+    fn first_prompt_uses_the_hosts_startup_form_once() {
+        for flag in [None, Some("-i")] {
+            let host = Host {
+                joins: Joins::AtFirstPrompt { flag },
+                ..CLAUDE
+            };
+            let mut expected = vec!["program", "--session-id", "abc", "--settings", "settings"];
+            expected.extend(flag);
+            expected.push(FIRST_PROMPT);
+            assert_eq!(pane_argv(&host), expected);
+        }
+    }
+
+    #[test]
+    fn first_prompt_matches_the_owner_decision() {
+        assert_eq!(
+            FIRST_PROMPT.as_bytes(),
+            b"You are in a LangSpan swarm. Wait for a message from the lead."
+        );
+    }
+}

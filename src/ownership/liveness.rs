@@ -15,7 +15,7 @@ pub(super) fn live_in(
             since: None,
         },
     );
-    let response = crate::client::call_until(state_dir, &request, deadline)
+    let response = crate::ipc::client::call_until(state_dir, &request, deadline)
         .map_err(|e| format!("coordinator: {e}"))?;
     match response.outcome {
         Outcome::Recap { recap } => Ok(recap

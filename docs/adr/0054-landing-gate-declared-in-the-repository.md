@@ -1,6 +1,11 @@
 # ADR 0054: The landing gate is declared in the repository
 
-**Status:** [ADR 0065](0065-delivery-pipeline.md) supersedes the gate, log retention, red hold, promotion and merge-back clauses here.
+**Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
+4 December 2026, in part: the strict gate with full pull request parity
+before the push, a gate script taken from the candidate, the single
+overwritten log, the promotion rule, the health read in "Stop the line" and
+the full gate under the turn on a merge-back. The repository still declares
+its own gate, and the merge choice recorded here stands.
 Implementation decision, 28 November 2026
 ([issue #725](https://github.com/Langspan/LangSpan.dev/issues/725), part of
 [issue #682](https://github.com/Langspan/LangSpan.dev/issues/682)). Builds on

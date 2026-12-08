@@ -1,6 +1,7 @@
 //! The host catalog: the hosts LangSpan supports, their session namespaces,
 //! the tools each can stand in for, and the host settings shared by install
 //! and the hook adapters.
+pub(crate) mod home;
 pub(crate) mod port;
 pub(crate) mod tool_names;
 pub(crate) mod vendor;
@@ -28,3 +29,15 @@ pub const WATCH_LIMIT: Duration = Duration::from_secs(20 * 60);
 /// The hook entry's `timeout`, in seconds: past `WATCH_LIMIT`, so the host
 /// never stops a watcher that is about to stop itself.
 pub const WATCHER_TIMEOUT_SECONDS: u64 = WATCH_LIMIT.as_secs() + 60;
+
+/// A host's name as people know it.
+pub(crate) fn display_name(host: &str) -> String {
+    match host {
+        "claude-code" => "Claude Code".into(),
+        "codex" => "Codex".into(),
+        "cursor" => "Cursor".into(),
+        "antigravity" => "Antigravity".into(),
+        "gemini-cli" => "Gemini CLI".into(),
+        other => other.into(),
+    }
+}

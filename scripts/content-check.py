@@ -20,11 +20,19 @@ Checks:
   is not a letter or digit, line breaks included;
 - home directories other than the placeholders tests use (/Users/owner,
   /home/user and similar);
-- links to agent sandboxes anywhere, and links to agent sessions in the tree
-  (pull request text may end with one as attribution);
+- links to agent sandboxes and agent sessions anywhere, and a
+  `Claude-Session:` trailer in pull request text (a `Co-Authored-By:`
+  trailer and a "Generated with Claude Code" line are fine);
 - names of the project's earlier repositories, and wording that says this
   repository is closed or needs access;
 - literal live-key-shaped strings (build test values at run time instead);
+- with --committed, the messages of the commits being landed (from
+  LANGSPAN_GATE_BASE, else the first of refs/langspan/land/origin/trunk and
+  origin/trunk, to LANGSPAN_GATE_TIP, else HEAD): an agent session link or a
+  `Claude-Session:` trailer fails, since a landed commit is public, and each
+  one that is not a merge needs a Conventional Commits subject of a type
+  CONTRIBUTING.md lists, or git's `Revert "`. Other text checks don't apply
+  to messages;
 - in the tree only: a file over 1 MiB, a relative Markdown link or a
   CLAUDE.md import that does not resolve, a missing Apache-2.0 licence, and
   a symbolic link to an absolute path (it names one machine's files and
@@ -52,9 +60,7 @@ PLACEHOLDERS = {
 HOME = re.compile(r"/(?:Users|home)/([A-Za-z0-9._-]+)")
 # Each pattern is written so that it does not match its own text here.
 PATTERNS = [
-    # A session link opens only for the account that owns it. It is the
-    # attribution an agent's pull request ends with, so pull request text may
-    # carry it; a file in the tree may not.
+    # A session link opens only for the account that owns it (PR #391).
     ("agent session link", re.compile(r"claude\.ai/code/session_", re.I)),
     ("agent sandbox link", re.compile(
         r"cursor\.com/agents|/workspace/(?:reports|scratch)", re.I)),
@@ -122,7 +128,7 @@ class Checker:
             self.seen[word] = found
         return self.seen[word]
 
-    def lines(self, located, allowed=()):
+    def lines(self, located):
         """Check (where, text) pairs, one per line of one file or text.
 
         Patterns are matched per line. Blocked terms are matched over the
@@ -136,7 +142,7 @@ class Checker:
                 if m.group(1) not in PLACEHOLDERS:
                     self.hits.append((where, "home directory"))
             for label, pattern in PATTERNS:
-                if label not in allowed and pattern.search(text):
+                if pattern.search(text):
                     self.hits.append((where, label))
         blocked = []
         for i, (w, where) in enumerate(words):
@@ -151,10 +157,11 @@ class Checker:
             self.hits.append((where, "blocked term"))
 
     def text(self, name, value):
-        self.lines(
-            ((f"{name}:{n}", t) for n, t in enumerate(value.splitlines(), 1)),
-            allowed=("agent session link",),
-        )
+        lines = [(f"{name}:{n}", t) for n, t in enumerate(value.splitlines(), 1)]
+        self.lines(lines)
+        for where, t in lines:
+            if SESSION_TRAILER.search(t):
+                self.hits.append((where, "agent session trailer"))
 
 
 def tree_files(root):
@@ -204,6 +211,48 @@ def committed_files(root):
         if header.split()[1] == b"blob":
             path = os.path.join(root, os.fsdecode(name))
             yield path, os.path.islink(path)
+
+
+SESSION_TRAILER = re.compile(r"^claude-session:", re.I)
+FIXES = {
+    "agent session link": "public text never links an agent session; delete the URL (a Co-Authored-By trailer may stay)",
+    "agent session trailer": "public text never links an agent session; delete the Claude-Session: line",
+    "subject not in Conventional Commits form": "reword the subject as type(scope): summary, such as fix(cli): name the missing flag, then amend",
+}
+SUBJECT = re.compile(
+    r'(?:(?:feat|fix|perf|build|revert|docs|test|refactor|ci|chore|style)'
+    r'(?:\([^()\s]+\))?!?: \S|Revert ")')
+
+
+def unlanded_messages(root):
+    base = os.environ.get("LANGSPAN_GATE_BASE")
+    refs = [base] if base else subprocess.check_output([
+        "git", "-C", root, "for-each-ref", "--sort=refname", "--format=%(refname)",
+        "refs/langspan/land/origin/trunk", "refs/remotes/origin/trunk",
+    ], text=True).split()
+    if not refs:
+        raise SystemExit("content-check: --committed found no base to compare against, so it would check no commit; "
+                         "fetch origin trunk or set LANGSPAN_GATE_BASE to the target commit")
+    log = subprocess.check_output(
+        ["git", "-C", root, "log", "--format=%H %P%x00%B%x01",
+         f"{refs[0]}..{os.environ.get('LANGSPAN_GATE_TIP') or 'HEAD'}"], text=True)
+    for record in log.split("\x01"):
+        ids, _, body = record.strip("\n").partition("\0")
+        if ids:
+            sha, *parents = ids.split()
+            yield sha[:12], len(parents) > 1, body
+
+
+def check_messages(checker, root):
+    session_link = dict(PATTERNS)["agent session link"]
+    for sha, merge, body in unlanded_messages(root):
+        if not merge and not SUBJECT.match(body):
+            checker.hits.append((f"commit {sha}:1", "subject not in Conventional Commits form"))
+        for n, t in enumerate(body.splitlines(), 1):
+            if session_link.search(t):
+                checker.hits.append((f"commit {sha}:{n}", "agent session link"))
+            if SESSION_TRAILER.search(t):
+                checker.hits.append((f"commit {sha}:{n}", "agent session trailer"))
 
 
 def check_tree(checker, root, files=tree_files):
@@ -262,13 +311,15 @@ def main(argv):
         print(f"content-check: cannot read the blocklist: {e}", file=sys.stderr)
         return 2
     check_tree(checker, args[0], committed_files if committed else tree_files)
+    if committed:
+        check_messages(checker, args[0])
     for name in envs:
         if name not in os.environ:
             print(f"content-check: environment variable {name} is not set", file=sys.stderr)
             return 2
         checker.text(name, os.environ[name])
     for where, label in checker.hits:
-        print(f"{where}: {label}")
+        print(f"{where}: {label}" + (f"; {FIXES[label]}" if label in FIXES else ""))
     if checker.hits:
         print(f"content-check: {len(checker.hits)} hit(s)", file=sys.stderr)
         return 1

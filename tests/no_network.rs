@@ -84,7 +84,7 @@ fn local_commands_work_with_networking_blocked() {
     daemon_command
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["daemon", "--state-dir"])
-        .arg(&state)
+        .arg(support::socket_fits(&state))
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     let _daemon = support::Owned::spawn(&mut daemon_command);

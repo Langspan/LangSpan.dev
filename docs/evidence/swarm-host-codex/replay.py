@@ -35,6 +35,9 @@ def hook_groups():
 
 def member():
     root = Path.cwd()
+    (root / "pane-command").write_text(json.dumps([
+        sys.argv[2:], str(root.resolve()), os.environ["LANGSPAN_SWARM"], os.environ["LANGSPAN_SWARM_MEMBER"]
+    ]))
     hooks = hook_groups()
     for event in ["SessionStart", "PermissionRequest"]:
         body = dict(session_id="replay" if root.name == "work" else root.name, cwd=str(root), hook_event_name=event,
@@ -79,12 +82,18 @@ class Wait(unittest.TestCase):
         root = base / "work"
         root.mkdir()
         (base / "bin").mkdir()
-        (base / "home").mkdir()
+        codex_home = base / "home/.codex"
+        codex_home.mkdir(parents=True)
+        # The capture used Full Access. See docs/evidence/swarm-host-codex-socket/.
+        (codex_home / "config.toml").write_text('sandbox_mode = "danger-full-access"\n')
         (base / "tmux").mkdir()
         fake = base / "bin/codex"
         fake.write_text("#!/bin/sh\nexec " + shlex.join(
             [sys.executable, str(Path(__file__).resolve()), "--host"]) + ' "$@"\n')
         fake.chmod(0o700)
+        claude = base / "bin/claude"
+        claude.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.337 (Claude Code)'\n")
+        claude.chmod(0o700)
         env = dict(PATH=str(fake.parent) + ":" + os.environ["PATH"], HOME=str(base / "home"),
                    TERM="xterm-256color", TMUX_TMPDIR=str(base / "tmux"),
                    LANGSPAN_STATE_DIR=str(base / "state"), LANGSPAN_AUTOSTART="off")
@@ -130,6 +139,30 @@ class Wait(unittest.TestCase):
         self.assertTrue(until(self.joined), "The installed Codex hook must join its reservation")
         context = json.loads((self.root / "start-reply").read_text())["hookSpecificOutput"]["additionalContext"]
         self.assertIn(f'LangSpan swarm {self.launch["swarm_id"]}. You are codex-1', context)
+
+    def test_version_warning_keeps_both_hosts_in_the_picker(self):
+        pane = self.tmux("new-window", "-dP", "-F", "#{pane_id}", "-c", str(self.root),
+                         BINARY, "live")
+        self.addCleanup(self.tmux, "kill-pane", "-t", pane)
+        screen = lambda: self.tmux("capture-pane", "-pt", pane)
+        self.assertTrue(until(lambda: "Overview" in screen()), screen())
+        self.tmux("send-keys", "-t", pane, "n")
+        self.assertTrue(until(lambda: "Lead: Codex" in screen()), screen())
+        self.assertTrue(until(lambda: "not verified with Codex 9.9.9" in screen()), screen())
+        self.tmux("send-keys", "-t", pane, "Space")
+        self.assertTrue(until(lambda: "Lead: Claude Code" in screen()), screen())
+        self.assertNotIn("not verified", screen())
+        self.tmux("send-keys", "-t", pane, "Space")
+        self.assertTrue(until(lambda: "Lead: Codex" in screen()), screen())
+        self.assertEqual(self.launch.get("notices"), ["not verified with Codex 9.9.9"])
+
+    def test_pane_command(self):
+        member, = self.launch["members"]
+        self.assertEqual(member["host"], "codex")
+        self.assertEqual(member["name"], "codex-1")
+        self.assertRegex(member["session_id"], r"^codex\.[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+        self.assertEqual(json.loads((self.root / "pane-command").read_text()),
+                         [["--no-daemon"], str(self.root.resolve()), self.launch["swarm_id"], member["name"]])
 
     def test_control_shows_codex_permission(self):
         self.assertTrue(until(self.joined))
@@ -190,6 +223,8 @@ class Wait(unittest.TestCase):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--host", "--no-daemon", "app-server", "--listen", "stdio://"]:
         inspect_hooks()
+    elif sys.argv[1:] == ["--host", "--version"]:
+        print("codex-cli 9.9.9")
     elif sys.argv[1:] == ["--host", "--no-daemon"]:
         member()
     elif sys.argv[1:2] == ["--host"]:

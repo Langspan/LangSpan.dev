@@ -4,7 +4,7 @@
 //! bounds, a merge stopped on a conflict, and a checkout that changes under
 //! the sessions working in it.
 
-use langspan::{client, protocol::Request};
+use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Event, Outcome, ScanSummary, State};
 use serde_json::{Value, json};
 use std::{
@@ -13,13 +13,11 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 mod support;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const WAIT: Duration = Duration::from_secs(60);
@@ -43,13 +41,7 @@ struct Run {
 impl World {
     /// A Git checkout at `work`, filled by `setup`, then a daemon.
     fn new(setup: impl FnOnce(&Path)) -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-shapes-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_dir("ls-shapes");
         let work = base.join("work");
         fs::create_dir_all(&work).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
@@ -60,7 +52,7 @@ impl World {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(world.state_dir())
+                .arg(support::socket_fits(world.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

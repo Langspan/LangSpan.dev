@@ -6,8 +6,8 @@ use crate::{
     cli::ask,
     fs::local::{private_directory, replace_file},
     git,
+    git::observer::same_root,
     journal::{self, Entry},
-    observer::same_root,
     ownership::{
         attribution::is_live,
         commit_diff::{FileDiff, body_lines, parse_diff},
@@ -588,7 +588,7 @@ pub(super) fn restore(
     };
     let deadline = Instant::now() + GIT_TIMEOUT;
     let top = git::identity(&start, deadline)?.root;
-    let status = match crate::client::status_from(
+    let status = match crate::ipc::client::status_from(
         state_dir,
         &["workspaces", "leases", "adoptions", "activity"],
     ) {

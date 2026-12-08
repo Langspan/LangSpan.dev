@@ -5,9 +5,14 @@
 //! an executable named `langspan`; other unmarked commands remain user-owned.
 //! Settings-file symlinks are refused rather than silently replaced.
 
+pub(crate) mod binary_version;
+pub mod guidance;
 pub(crate) mod hermes_profile;
 mod plan;
+pub(crate) mod service;
 mod settings;
+pub(crate) mod setup_connection;
+pub mod user_install;
 
 use serde_json::{Map, Value, json};
 use std::{

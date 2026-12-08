@@ -1,5 +1,5 @@
 //! Properties of `definitions::compare` (issue #265). Compiled into the
-//! library's tests from `src/definitions.rs`, as `compare`, `Branch`,
+//! library's tests from `src/checks/definitions.rs`, as `compare`, `Branch`,
 //! `Definition`, and `Use` are private to the crate.
 //!
 //! - With time remaining, `compare` returns a prefix of the full unbounded

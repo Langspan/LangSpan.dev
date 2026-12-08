@@ -1,0 +1,1 @@
+the `pane_closed` observation and exit reason, the `swarm_pane_closed` confirmation after a session end, and pending notices in the lead's briefing ([ADR 0063](0063-start-a-crew-from-langspan.md))

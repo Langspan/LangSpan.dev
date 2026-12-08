@@ -9,6 +9,12 @@ pub(crate) mod terminal;
 
 pub use bounded::wait_for_deadline_async;
 
+use std::time::Duration;
+
+/// A process listing that has not finished by then is stopped.
+pub(crate) const LISTING_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const STOP_LISTING_TIMEOUT: Duration = Duration::from_secs(5);
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
@@ -99,17 +105,14 @@ mod macos {
     }
     /// One `ps` run's output is at most this; a longer one is an error.
     const OUTPUT_LIMIT: usize = 1024 * 1024;
-    /// A `ps` run that has not finished by then is stopped.
-    const PS_TIMEOUT: Duration = Duration::from_secs(2);
-
-    fn ps(select: &[&str]) -> io::Result<String> {
+    fn ps(select: &[&str], timeout: Duration) -> io::Result<String> {
         let mut args = select.to_vec();
         args.extend(["-o", "pid=,ppid=,uid=,state=,lstart=,ucomm="]);
-        listing("/bin/ps", &args)
+        listing("/bin/ps", &args, timeout)
     }
 
-    /// Runs one listing program and returns its whole output.
-    pub(super) fn listing(program: &str, args: &[&str]) -> io::Result<String> {
+    /// Runs one listing program, stopped after `timeout`, and returns its whole output.
+    pub(super) fn listing(program: &str, args: &[&str], timeout: Duration) -> io::Result<String> {
         use super::bounded::{self, BoundedOutput, Capture, Environment, RunError};
         let output = bounded::run_program(
             program,
@@ -118,7 +121,7 @@ mod macos {
                 clear: true,
                 set: &[("LC_ALL", "C")],
             },
-            Instant::now() + PS_TIMEOUT,
+            Instant::now() + timeout,
             Capture::Complete(OUTPUT_LIMIT),
             Capture::Prefix(0),
         )
@@ -201,7 +204,7 @@ mod macos {
         if list.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let text = ps(&["-x", "-p", &list.join(",")])?;
+        let text = ps(&["-x", "-p", &list.join(",")], super::LISTING_TIMEOUT)?;
         Ok(text
             .lines()
             .filter_map(parse)
@@ -224,9 +227,9 @@ mod macos {
 
     /// This user's processes only: an ancestor owned by anyone else ends
     /// the walk.
-    pub(crate) fn own_processes() -> io::Result<BTreeMap<u32, Sample>> {
+    pub(crate) fn own_processes(timeout: Duration) -> io::Result<BTreeMap<u32, Sample>> {
         let uid = rustix::process::geteuid().as_raw().to_string();
-        let text = ps(&["-x", "-U", &uid])?;
+        let text = ps(&["-x", "-U", &uid], timeout)?;
         Ok(text
             .lines()
             .filter_map(parse)
@@ -440,7 +443,7 @@ pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
             return None;
         }
         #[cfg(target_os = "macos")]
-        let mut own = macos::own_processes().ok()?;
+        let mut own = macos::own_processes(LISTING_TIMEOUT).ok()?;
         let mut pid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
         for _ in 0..8 {
             #[cfg(target_os = "linux")]
@@ -496,7 +499,7 @@ pub(crate) fn caller_host() -> Option<ProcessIdentity> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         #[cfg(target_os = "macos")]
-        let mut own = macos::own_processes().ok()?;
+        let mut own = macos::own_processes(LISTING_TIMEOUT).ok()?;
         let ppid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
         #[cfg(target_os = "linux")]
         let parent = linux::sample(ppid).ok()?;
@@ -523,11 +526,13 @@ pub(crate) fn caller_host() -> Option<ProcessIdentity> {
 /// Up to `max_depth` live ancestors of the current process, nearest first.
 /// Returns `None` when the process table cannot be read (for example, a sandbox
 /// that blocks `/bin/ps` on macOS).
-pub(crate) fn ancestors(max_depth: usize) -> Option<Vec<ProcessIdentity>> {
+pub(crate) fn ancestors(max_depth: usize, timeout: Duration) -> Option<Vec<ProcessIdentity>> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = timeout;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         #[cfg(target_os = "macos")]
-        let mut own = macos::own_processes().ok()?;
+        let mut own = macos::own_processes(timeout).ok()?;
         let mut pid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
         let mut chain = Vec::new();
         for _ in 0..max_depth {
@@ -588,7 +593,8 @@ mod macos_tests {
 
     #[test]
     fn a_listing_is_complete_at_one_mib_and_refuses_one_more_byte() {
-        let listing = |size| macos::listing("/usr/bin/head", &["-c", size, "/dev/zero"]);
+        let listing =
+            |size| macos::listing("/usr/bin/head", &["-c", size, "/dev/zero"], LISTING_TIMEOUT);
         assert_eq!(listing("1048576").unwrap().as_bytes(), vec![0; 1 << 20]);
         let error = listing("1048577").unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
@@ -606,16 +612,24 @@ mod macos_tests {
             "kill -9 $$".to_string(),
             "exit 2".to_string(),
         ] {
-            let result = macos::listing("/bin/sh", &["-c", &script]);
+            let result = macos::listing("/bin/sh", &["-c", &script], LISTING_TIMEOUT);
             assert!(result.is_err(), "{script:?} gave {result:?}");
         }
         assert_eq!(
-            macos::listing("/bin/sh", &["-c", &format!("printf '{LINE}\\n'")]).unwrap(),
+            macos::listing(
+                "/bin/sh",
+                &["-c", &format!("printf '{LINE}\\n'")],
+                LISTING_TIMEOUT
+            )
+            .unwrap(),
             format!("{LINE}\n")
         );
         // `ps -p` exits 1 with nothing listed when none of the processes
         // exists: that is a complete, empty table.
-        assert_eq!(macos::listing("/bin/sh", &["-c", "exit 1"]).unwrap(), "");
+        assert_eq!(
+            macos::listing("/bin/sh", &["-c", "exit 1"], LISTING_TIMEOUT).unwrap(),
+            ""
+        );
     }
 
     /// The real `ps` really does exit 1 for a process that is not there,

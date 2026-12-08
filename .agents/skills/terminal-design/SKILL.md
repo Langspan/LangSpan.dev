@@ -60,9 +60,7 @@ in.
 - `LANGSPAN_NO_ANIMATION=1` for the still version.
 - `src/cli/live/tests.rs` and `tests/live_terminal.rs` for automated checks.
 - `ps -o %cpu` on the running process for idle CPU.
-- The [feature map](../../../docs/feature-map.md): each feature's shared name,
-  where a user meets it, and the command or browser check that shows it
-  working.
+- The [feature map](../../../docs/feature-map.md).
 
 For a live comparison, use the [worked interaction review](../web-design-engineering/references/comparing-interactions.md).
 

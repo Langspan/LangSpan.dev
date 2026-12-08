@@ -32,8 +32,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_path("gemini-removed");
-        support::private_dir(&base);
+        let base = support::scratch_dir("ls-gemini");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("notes.txt"), "alpha\nbeta\n").unwrap();
@@ -65,7 +64,7 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
-                .arg(self.state_dir())
+                .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -337,7 +336,7 @@ fn uninstall_removes_an_earlier_gemini_install_and_keeps_every_other_byte() {
     let installed = with_old_install(OWNER_SETTINGS, &f.state_dir(), None);
     fs::write(&settings, &installed).unwrap();
     // The skill section as `install --skill` wrote it, after the owner's text.
-    let section = langspan::skill::render(langspan::install::Vendor::Codex);
+    let section = langspan::cli::skill::render(langspan::install::Vendor::Codex);
     fs::write(&notes, format!("{OWNER_NOTES}\n{section}")).unwrap();
     // Antigravity's files under `~/.gemini/config` are not Gemini CLI's.
     let antigravity = f.home().join(".gemini/config/hooks.json");

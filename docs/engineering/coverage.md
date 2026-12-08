@@ -107,7 +107,7 @@ behavior case grades what the agent then did.
 | ORG-002 | [Codebase as the prompt](../engineering-standard.md#organic-engineering) | architectural-simplification, regression-elimination, software-architecture | test: `tests/ratchets.rs` | none | none |
 | ORG-003 | [Restricted APIs](../engineering-standard.md#organic-engineering) | rust-engineering, software-architecture | test: `tests/ratchets.rs` | none | none |
 | ORG-004 | [Structural boundaries](../engineering-standard.md#organic-engineering) | software-architecture | test: `crates/langspan-core/tests/architecture.rs` | none | none |
-| ORG-005 | [Timers as a symptom](../engineering-standard.md#organic-engineering) | invariants-and-concurrency | test: `tests/support/mod.rs` | none | none |
+| ORG-005 | [Timers as a symptom](../engineering-standard.md#organic-engineering) | invariants-and-concurrency | review | none | none |
 | ORG-006 | [Code over comments](../engineering-standard.md#organic-engineering) | engineering-review, regression-elimination, rust-engineering, software-architecture | test: `tests/ratchets.rs` | none | none |
 | ORG-007 | [Actionable diagnostics](../engineering-standard.md#organic-engineering) | engineering-review, regression-elimination | review | none | none |
 | ORG-008 | [Review by evidence](../engineering-standard.md#organic-engineering) | engineering-review | review | none | none |
@@ -120,4 +120,4 @@ behavior case grades what the agent then did.
 | ORG-015 | [Foundation before automation](../engineering-standard.md#organic-engineering) | delivery-engineering, multi-agent-scaling | review | none | none |
 | ORG-016 | [Post-release outer ring](../engineering-standard.md#organic-engineering) | delivery-engineering, regression-elimination | review | none | none |
 
-Of 105 principles, 105 are defined with examples, 105 are carried by a skill, 27 have an acceptance criterion that runs in a test suite, 40 are named by a routing case and 15 by a behavior case.
+Of 105 principles, 105 are defined with examples, 105 are carried by a skill, 26 have an acceptance criterion that runs in a test suite, 40 are named by a routing case and 15 by a behavior case.

@@ -7,10 +7,26 @@ Take the next free number for a new record (`langspan reserve SESSION adr`,
 is listed below. A file whose title starts `# Moved:` only points to a
 record's new number and isn't listed.
 
-**Amended 4 December 2026.** Entries 0060 and 0061 name the current landing
-decisions. Keep earlier links and moved records when a decision changes. A
-dated amendment records what changed and when to revisit it. Update the index
-when a later decision supersedes an entry or a moved link breaks.
+Keep earlier links and moved records when a decision changes. A dated
+amendment records what changed and when to revisit it. Update the index when
+a later decision supersedes an entry or a moved link breaks.
+
+## Current delivery decision
+
+[ADR 0065](0065-delivery-pipeline.md) decides how this repository lands,
+verifies, promotes and releases a change. The
+[development process](../development-process.md#integration) applies it.
+
+Amended 7 December 2026. ADR 0065
+[supersedes named clauses](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository)
+of ADRs 0007, 0024, 0046, 0054, 0058, 0060 and 0061. Those records are
+history for delivery. Each one's status starts `Superseded for delivery by:`
+and names the clauses ADR 0065 replaced and those that still stand.
+`tests/adr_numbers.rs` checks that this section's first paragraph links one
+record, that no other line of the index calls a different record the current
+delivery decision, and that the record linked isn't superseded for delivery.
+
+## Records
 
 - [ADR 0001](0001-local-coordination.md): First local coordination implementation
 - [ADR 0002](0002-claude-code-adapter.md): Claude Code hook adapter
@@ -18,7 +34,7 @@ when a later decision supersedes an entry or a moved link breaks.
 - [ADR 0004](0004-automatic-peer-briefing.md): Automatic peer briefing
 - [ADR 0005](0005-source-versions-and-stale-writes.md): Source versions and stale writes
 - [ADR 0006](0006-remote-awareness-through-git-refs.md): Cross-machine awareness through the repository's Git remote
-- [ADR 0007](0007-check-evidence-integration-and-landing.md): Check evidence, combined checks and landing
+- [ADR 0007](0007-check-evidence-integration-and-landing.md): Check evidence, combined checks and landing (delivery clauses superseded by ADR 0065)
 - [ADR 0008](0008-derived-source-index.md): A derived source index and interface-change notices
 - [ADR 0009](0009-agent-messages-and-handoff.md): Messages between sessions, and handoff
 - [ADR 0010](0010-user-level-install.md): User-level install and MCP registration
@@ -35,7 +51,7 @@ when a later decision supersedes an entry or a moved link breaks.
 - [ADR 0021](0021-no-badge-in-pull-requests.md): No badge in pull requests
 - [ADR 0022](0022-a-conflicted-file-is-refused-once.md): A file in conflict is refused at most once
 - [ADR 0023](0023-messages-presence-and-session-continuity-after-launch.md): Richer messages, presence, wake and session continuity wait
-- [ADR 0024](0024-write-check-and-landing-depth-beyond-the-launch-bar.md): Write, check and branch workflow beyond the launch bar
+- [ADR 0024](0024-write-check-and-landing-depth-beyond-the-launch-bar.md): Write, check and branch workflow beyond the launch bar (delivery clauses superseded by ADR 0065)
 - [ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md): Distribution, lifecycle and store features beyond the first release
 - [ADR 0026](0026-commit-guard-and-commit-mine.md): Commit guard and `commit --mine`
 - [ADR 0027](0027-turn-and-batch-events.md): The end of a reply, the end of a tool batch, and Codex's first edit
@@ -57,19 +73,19 @@ when a later decision supersedes an entry or a moved link breaks.
 - [ADR 0043](0043-coordination-protocol.md): The LangSpan coordination protocol, version 1
 - [ADR 0044](0044-reserved-numbers.md): Reserved numbers
 - [ADR 0045](0045-dashboard-value-view.md): The dashboard's Value view and its data sources
-- [ADR 0046](0046-shared-checkout-by-default.md): The shared checkout is the default mode
+- [ADR 0046](0046-shared-checkout-by-default.md): The shared checkout is the default mode (delivery clauses superseded by ADR 0065)
 - [ADR 0047](0047-coordinating-planned-work.md): Coordinating planned work, not only edits in progress
 - [ADR 0048](0048-push-a-message-into-an-open-session.md): Push a message into an open session
 - [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md): Start an agent for a message nobody has taken
 - [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host
-- [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository
+- [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository (delivery clauses superseded by ADR 0065)
 - [ADR 0055](0055-windows.md): Native Windows: a named-pipe transport and Win32 calls in one crate
 - [ADR 0057](0057-open-core-and-an-optional-team-layer.md): The open core, and room for an optional team layer
-- [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md): A release pull request carries its own fixtures
+- [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md): A release pull request carries its own fixtures (delivery clauses superseded by ADR 0065)
 - [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md): Dispatch agents from an issue queue
-- [ADR 0060](0060-land-throughput-under-a-fat-gate.md): Queue ready landings and batch current waiters
-- [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Verification before and after a trunk push
+- [ADR 0060](0060-land-throughput-under-a-fat-gate.md): Queue ready landings and batch current waiters (delivery clauses superseded by ADR 0065)
+- [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Verification before and after a trunk push (delivery clauses superseded by ADR 0065)
 - [ADR 0062](0062-codex-worker-commit-permission.md): Workspace permission for unattended Codex worker commits
 - [ADR 0063](0063-start-a-crew-from-langspan.md): Start a swarm of agents from LangSpan
 - [ADR 0064](0064-block-code-comments-in-favor-of-checks.md): Block code comments in favor of checks
-- [ADR 0065](0065-delivery-pipeline.md) governs trunk verification, promotion and release.
+- [ADR 0065](0065-delivery-pipeline.md): Deliver each change through a bounded trunk gate and verified promotion

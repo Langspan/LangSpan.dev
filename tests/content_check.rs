@@ -88,9 +88,18 @@ fn the_landing_checks_committed_files_while_cargo_builds_beside_them() {
         Command::new("python3")
             .args(["-I", "-B", "scripts/content-check.py", "--committed"])
             .arg(&t.0)
+            .env("LANGSPAN_GATE_BASE", "HEAD")
             .output()
             .unwrap()
     };
+    let baseless = Command::new("python3")
+        .args(["-I", "-B", "scripts/content-check.py", "--committed"])
+        .arg(&t.0)
+        .env_remove("LANGSPAN_GATE_BASE")
+        .output()
+        .unwrap();
+    assert!(!baseless.status.success());
+    assert!(String::from_utf8_lossy(&baseless.stderr).contains("found no base"));
     assert!(!check(&t.0).status.success());
     assert!(committed().status.success());
     support::git(&t.0, &["add", "build-output"]);
@@ -98,4 +107,115 @@ fn the_landing_checks_committed_files_while_cargo_builds_beside_them() {
     let output = committed();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stdout).contains("build-output: symbolic link"));
+}
+
+#[test]
+fn a_commit_being_landed_may_not_carry_an_agent_session_link() {
+    let t = tree("messages");
+    support::git(&t.0, &["init", "-q"]);
+    support::git(&t.0, &["add", "LICENSE", "docs", "relative"]);
+    support::git(&t.0, &["commit", "-qm", "base"]);
+    let base = support::git(&t.0, &["rev-parse", "HEAD"]);
+    let committed = || {
+        Command::new("python3")
+            .args(["-I", "-B", "scripts/content-check.py", "--committed"])
+            .arg(&t.0)
+            .env("LANGSPAN_GATE_BASE", base.trim())
+            .output()
+            .unwrap()
+    };
+    fs::write(t.0.join("docs/b.txt"), "b\n").unwrap();
+    support::git(&t.0, &["add", "docs/b.txt"]);
+    let link = format!("{}/code/session_{}", "claude.ai", "0123");
+    let message = format!("feat: b\n\nClaude-Session: https://{link}");
+    support::git(&t.0, &["commit", "-qm", &message]);
+    let output = committed();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains(":3: agent session link"), "{stdout}");
+    assert!(stdout.contains(":3: agent session trailer"), "{stdout}");
+    support::git(&t.0, &["commit", "-q", "--amend", "-m", "feat: b"]);
+    assert!(committed().status.success());
+}
+
+#[test]
+fn a_commit_being_landed_needs_a_conventional_subject() {
+    let t = tree("subjects");
+    support::git(&t.0, &["init", "-q", "-b", "trunk"]);
+    support::git(&t.0, &["add", "LICENSE", "docs", "relative"]);
+    support::git(&t.0, &["commit", "-qm", "base"]);
+    let base = support::git(&t.0, &["rev-parse", "HEAD"]);
+    let committed = |tip: &str| {
+        Command::new("python3")
+            .args(["-I", "-B", "scripts/content-check.py", "--committed"])
+            .arg(&t.0)
+            .env("LANGSPAN_GATE_BASE", base.trim())
+            .env("LANGSPAN_GATE_TIP", tip)
+            .output()
+            .unwrap()
+    };
+    // Only session links and subjects are checked in messages: an author's
+    // home directory in a trailer is not refused there.
+    let home = format!("feat(cli)!: b\n\nSeen in /{}/carol/b", "Users");
+    for message in [home.as_str(), "Revert \"feat: b\""] {
+        support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", message]);
+    }
+    support::git(&t.0, &["checkout", "-q", "-b", "side", base.trim()]);
+    support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", "test: side"]);
+    support::git(&t.0, &["checkout", "-q", "trunk"]);
+    support::git(
+        &t.0,
+        &["merge", "-q", "--no-ff", "-m", "Merge side", "side"],
+    );
+    let out = committed("HEAD");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    support::git(&t.0, &["checkout", "-q", "-b", "tip"]);
+    support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", "Add b"]);
+    support::git(&t.0, &["checkout", "-q", "trunk"]);
+    let out = committed("tip");
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(":1: subject not in Conventional Commits form"),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+}
+
+#[test]
+fn pull_request_text_may_credit_an_agent_but_not_link_its_session() {
+    let t = tree("pr-text");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/content-check.py");
+    let run = |body: &str| {
+        Command::new("python3")
+            .args(["-I", "-B"])
+            .arg(&script)
+            .args(["--text-env", "PR_BODY"])
+            .arg(&t.0)
+            .env("PR_BODY", body)
+            .output()
+            .unwrap()
+    };
+    let credit = "Summary.\n\nGenerated with [Claude Code](https://claude.com/claude-code)\n\n\
+                  Co-Authored-By: Claude <noreply@anthropic.com>";
+    let out = run(credit);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let link = format!("https://{}/code/session_{}", "claude.ai", "0123");
+    let out = run(&format!("{credit}\n{link}\nClaude-Session: {link}"));
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("PR_BODY:6: agent session link"), "{stdout}");
+    assert!(stdout.contains("PR_BODY:7: agent session link"), "{stdout}");
+    assert!(
+        stdout.contains("PR_BODY:7: agent session trailer"),
+        "{stdout}"
+    );
 }

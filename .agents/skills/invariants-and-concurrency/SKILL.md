@@ -16,14 +16,11 @@ Graceful degradation, EXE-009 Invariant discovery, EXE-010 Constructive research
 EXE-004 Research persistence, VER-001 Vacuous truth,
 VER-005 to VER-008, REV-007 Independent verification, ORG-005 Timers as a
 symptom and ORG-012 Formal models for key flows. Read the
-distinctions under [the engineering and product principles](../../../docs/engineering-standard.md#engineering-and-product-principles),
-and the constraints in `AGENTS.md`: liveness never extends a lease, and
-admission is cooperative.
+distinctions under [the engineering and product principles](../../../docs/engineering-standard.md#engineering-and-product-principles)
+and the constraints in `AGENTS.md`.
 
 ## Protect first
 
-- Never extend authority through timing grace or liveness. An expired lease
-  stays expired.
 - Keep `decide` and `apply` as the only entry points and the store's single
   write path.
 
@@ -64,8 +61,7 @@ For an executable proof boundary and counterexample method, use the [worked boun
 
 - `proptest`, already a dependency, as in
   `crates/langspan-core/tests/properties.rs`.
-- Real processes, sockets and SQLite in tests, as `tests/landing.rs`,
-  `tests/spool.rs` and `tests/messages/output.rs` use them.
+- Real processes, sockets and SQLite in tests, as `tests/landing.rs` uses them.
 - A bounded model checker such as Loom or TLA+ only after checking its fit
   and adding it through [dependencies and supply chain](../../../docs/engineering.md#dependencies-and-supply-chain).
 
