@@ -1031,22 +1031,20 @@ pub fn land(
         wait_s,
         1,
         None,
-        |root, turn, ttl_ms, attempts| {
-            match read_state(state_dir).map(|state| replayed(&state)) {
-                Ok(Some(landed)) => Ok(landed),
-                Ok(None) => attempt(
-                    state_dir,
-                    root,
-                    request_id,
-                    target,
-                    check_again,
-                    turn,
-                    ttl_ms,
-                    attempts,
-                    &submission::BatchRun::default(),
-                ),
-                Err(error) => Err(error),
-            }
+        |root, turn, ttl_ms, attempts| match read_state(state_dir).map(|state| replayed(&state)) {
+            Ok(Some(landed)) => Ok(landed),
+            Ok(None) => attempt(
+                state_dir,
+                root,
+                request_id,
+                target,
+                check_again,
+                turn,
+                ttl_ms,
+                attempts,
+                &submission::BatchRun::default(),
+            ),
+            Err(error) => Err(error),
         },
     )?;
     promote::repair::finish_turned(state_dir, target, session_id, turned)
