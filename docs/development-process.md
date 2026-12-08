@@ -41,7 +41,7 @@ Before you request review or land, run `git fetch origin trunk` and then `python
 
 ### Which tests run when
 
-[`check.yml`](../.github/workflows/check.yml), `scripts/check.sh`, [`.config/nextest.toml`](../.config/nextest.toml) and `scripts/ci-changes.sh` define the lanes, filters, shards, timeouts and retries. Their headers explain each one. The CI time targets are 3 minutes for the fast lane and 8 minutes in the merge queue. They are targets, not gates; `bash scripts/measure-ci.sh` reports them ([evidence](evidence/ci/README.md)). A test seen flaky gets an issue and a deterministic fix the same day. Never rerun the job and move on, and never weaken an assertion. If a macOS documentation test needs another file, update its declaration in [the read sets](../scripts/doc-read-set.py).
+[`check.yml`](../.github/workflows/check.yml), `scripts/check.sh`, [`.config/nextest.toml`](../.config/nextest.toml) and `scripts/ci-changes.sh` define the lanes, filters, shards, timeouts and retries. Their headers explain each one. The CI time targets are 3 minutes for the fast lane and 8 minutes in the merge queue. They are targets, not gates; `bash scripts/measure-ci.sh` reports them ([evidence](evidence/ci/README.md)). A test seen flaky gets an issue and a deterministic fix the same day. Never rerun the job and move on, and never weaken an assertion. After a full local run, `python3 -I -B scripts/stray-followers.py "$TMPDIR"` fails if a test left a `langspan promote --follow` running. If a macOS documentation test needs another file, update its declaration in [the read sets](../scripts/doc-read-set.py).
 
 ### Slow tests
 

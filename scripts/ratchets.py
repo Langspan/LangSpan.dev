@@ -1286,6 +1286,11 @@ def load_scripts_owners(root):
                     raise RatchetError(f"{at}: duplicate ceiling row")
                 ceiling = int(fields[1])
                 continue
+            if len(fields) == 3 and fields[2].strip() == "manual":
+                raise RatchetError(
+                    f"{at}: {fields[0]} is run by hand; name the doc that tells a person to run it: "
+                    f"`scripts/NAME\\tOWNER\\tmanual\\tDOC`"
+                )
             if len(fields) == 3:
                 path, owner, consumer = fields
                 doc = None

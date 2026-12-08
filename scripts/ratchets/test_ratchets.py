@@ -2435,6 +2435,18 @@ class ScriptsOwnersRatchet(unittest.TestCase):
             ],
         )
 
+    def test_manual_row_without_a_doc_is_refused(self):
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/manual_only.sh\thook\tmanual\n",
+        )
+        with self.assertRaisesRegex(
+            ratchets.RatchetError,
+            r"scripts/manual_only\.sh is run by hand; name the doc that tells a person to run it",
+        ):
+            ratchets.load_scripts_owners(self.ws.root)
+
     def test_self_consumer_and_manual_doc_validation(self):
         self.ws.write(
             ratchets.SCRIPTS_OWNERS,
@@ -2460,7 +2472,7 @@ class ScriptsOwnersRatchet(unittest.TestCase):
             ratchets.SCRIPTS_OWNERS,
             "ceiling\t4\n"
             "scripts/a.py\tchecks\t.github/workflows/ci.yml\n"
-            "scripts/manual_only.sh\thook\tmanual\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
             "scripts/ratchets\tchecks\ttests/tools.rs\n"
             "scripts/tools\tcli\ttests/tools.rs\n",
         )
