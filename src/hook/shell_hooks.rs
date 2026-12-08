@@ -10,6 +10,19 @@ use langspan_core::{Command, Outcome, ToolResult};
 use serde_json::json;
 use std::{path::Path, time::Instant};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ShellContext {
+    pub(super) mid_turn_context: bool,
+    pub(super) pre_tool_context: bool,
+}
+
+impl ShellContext {
+    pub(super) const NONE: Self = Self {
+        mid_turn_context: false,
+        pre_tool_context: false,
+    };
+}
+
 /// The operation for a shell tool call (`Bash` on both hosts). Before it
 /// runs, the files it will write are named only when the whole command
 /// parsed and every target is a file inside this workspace; otherwise there
@@ -29,6 +42,36 @@ pub fn shell_operation(
     root: &Path,
     mid_turn_context: bool,
     pre_tool_context: bool,
+) -> Operation {
+    shell_operation_with_context(
+        source,
+        host_session,
+        parent,
+        tool_use_id,
+        command,
+        cwd,
+        pre,
+        background,
+        root,
+        ShellContext {
+            mid_turn_context,
+            pre_tool_context,
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn shell_operation_with_context(
+    source: &str,
+    host_session: &str,
+    parent: Option<String>,
+    tool_use_id: &str,
+    command: &str,
+    cwd: Option<&str>,
+    pre: bool,
+    background: bool,
+    root: &Path,
+    context: ShellContext,
 ) -> Operation {
     let (paths, phase) = if pre {
         match shell_keys(root, cwd, command) {
@@ -59,7 +102,7 @@ pub fn shell_operation(
         edits: Vec::new(),
         input_fingerprint: input_fingerprint(SHELL_TOOL, &json!({ "command": command })),
         phase,
-        mid_turn_context,
+        mid_turn_context: context.mid_turn_context,
         parent,
         snapshot_unknown: false,
         shell: Some(ShellCall {
@@ -67,7 +110,7 @@ pub fn shell_operation(
             cwd: cwd.map(str::to_owned),
         }),
         contents: Vec::new(),
-        pre_tool_context,
+        pre_tool_context: context.pre_tool_context,
     }
 }
 
@@ -570,7 +613,15 @@ impl Session<'_> {
         operation: &langspan_core::ToolIdentity,
         run: &crate::shell::Record,
     ) -> Result<Reply, Failure> {
-        // First, so that this hook's own briefing already leaves it out.
+        let checkout = self.publish_checkout_run(ids, run)?;
+        self.publish_shell_changes(ids, operation, run, checkout)
+    }
+
+    fn publish_checkout_run(
+        &self,
+        ids: &Identities,
+        run: &crate::shell::Record,
+    ) -> Result<CheckoutPublished, Failure> {
         if let Some(left) = &run.checkout {
             self.attach(ids)?;
             let now = crate::time::clock::now_ms();
@@ -599,6 +650,16 @@ impl Session<'_> {
                 Err(failure) => return Err(failure),
             }
         }
+        Ok(CheckoutPublished)
+    }
+
+    fn publish_shell_changes(
+        &self,
+        ids: &Identities,
+        operation: &langspan_core::ToolIdentity,
+        run: &crate::shell::Record,
+        _checkout: CheckoutPublished,
+    ) -> Result<Reply, Failure> {
         let changed = match (&run.changed, &run.unobserved) {
             (Some(changed), _) => changed,
             (None, reason) => {
@@ -725,3 +786,5 @@ impl Session<'_> {
         Ok(())
     }
 }
+
+struct CheckoutPublished;

@@ -401,7 +401,7 @@ fn tool_call(
         // The workspace is the folder's, as for a file tool: Antigravity
         // reads `.agents/hooks.json` there, not in the command's directory.
         let config = resolve(folder)?;
-        let operation = hook::shell_operation(
+        let operation = hook::shell_hooks::shell_operation_with_context(
             SOURCE,
             &scoped_session(conversation, &config.workspace_id),
             // A subagent is a conversation of its own; its events do not
@@ -413,10 +413,7 @@ fn tool_call(
             pre,
             args.get("RunPersistent").and_then(Value::as_bool) == Some(true),
             &config.root,
-            // `PostToolUse` takes no context (ADR 0035).
-            false,
-            // Nor does `PreToolUse`: its answer is a decision or `{}`.
-            false,
+            hook::shell_hooks::ShellContext::NONE,
         );
         return Ok((operation, config));
     }
