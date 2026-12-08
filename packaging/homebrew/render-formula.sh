@@ -1,9 +1,24 @@
 #!/bin/sh
-# Writes the Homebrew formula for one release to stdout.
-# Usage: render-formula.sh VERSION SHA256SUMS
-# VERSION has no leading v (0.1.0). SHA256SUMS is the release's checksum file.
-# Check the archives first: gh attestation verify FILE -R Langspan/LangSpan.dev
 set -eu
+
+usage() {
+  cat <<'EOF'
+Writes the Homebrew formula for one release to stdout.
+
+Usage: render-formula.sh VERSION SHA256SUMS
+  VERSION     release version without a leading v (e.g. 0.1.0)
+  SHA256SUMS  the release's checksum file (check archives first with:
+              gh attestation verify FILE -R Langspan/LangSpan.dev)
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
+if [ "$#" -ne 2 ]; then
+  usage >&2
+  exit 2
+fi
 version=$1
 sums=$2
 template="$(dirname "$0")/langspan.rb.template"

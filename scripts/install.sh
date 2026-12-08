@@ -1,20 +1,26 @@
 #!/bin/sh
-# Installs the langspan binary from a LangSpan release into ~/.local/bin.
-#
-#   curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.4.0
-#
-# With no argument it installs the latest release; with a version such as
-# v0.4.0 it installs that one. It downloads SHA256SUMS and your platform's
-# archive over HTTPS, checks the archive's SHA-256 before extracting it, and
-# copies langspan to ~/.local/bin. It needs no root, changes no shell startup
-# file. In a foreground terminal the installed binary opens its setup guide.
-# Set LANGSPAN_NO_SETUP=1 in the installer's environment for an install only.
-#
-# On macOS, a file a browser downloads is marked for Gatekeeper, which rejects
-# the release binary because it isn't signed with an Apple Developer ID. curl
-# doesn't set that mark, so the binary this script installs runs as is.
 set -eu
+
+usage() {
+	cat <<'EOF'
+Installs the langspan binary from a LangSpan release into ~/.local/bin.
+
+Usage:
+  curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
+  curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.4.0
+
+With no argument it installs the latest release; with a version such as v0.4.0
+it installs that release after verifying SHA256SUMS over HTTPS. Needs no root
+and edits no shell startup file. Set LANGSPAN_NO_SETUP=1 for an install only.
+EOF
+}
+
+case "${1:-}" in
+-h | --help)
+	usage
+	exit 0
+	;;
+esac
 
 repo_url=https://github.com/Langspan/LangSpan.dev
 bin_dir=${HOME:?HOME is not set; set it to your home folder and run the installer again}/.local/bin
@@ -212,8 +218,7 @@ esac
 step=1
 next=langspan
 if [ "$there" != "$here" ]; then
-	# The literal command stays usable even before PATH changes.
-	# shellcheck disable=SC2016
+	# shellcheck disable=SC2016 # literal command stays usable before PATH changes
 	next='"$HOME/.local/bin/langspan"'
 	if [ -n "$there" ]; then
 		printf '  %s. %s runs first, not this install. Put %s first on PATH\n' "$step" "$first" "$bin_dir"

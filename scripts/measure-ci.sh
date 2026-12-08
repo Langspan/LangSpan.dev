@@ -1,37 +1,31 @@
 #!/usr/bin/env bash
-# Measure the Rust checks (check.yml) from GitHub's run data: workflow
-# completion per event, the merge-queue gate, the Linux and macOS build and
-# test-shard job times, whether each build job
-# found its build cache (cold, a fallback entry, or its exact key), and how
-# many dependency crates it compiled. Read-only: it calls `gh api` and
-# changes nothing on GitHub.
-#
-#   bash scripts/measure-ci.sh [--since ISO] [--until ISO] [--logs N] [--rows DIR]
-#
-# --since/--until  bound the runs by creation time (UTC, e.g. 2026-11-27T04:06:11Z).
-# --logs N         read the logs of the newest N pull-request and N merge-queue
-#                  runs (default 10; 0 skips logs). Logs give cache and compile facts.
-# --rows DIR       also write one row per run (runs.tsv) and per job (jobs.tsv).
-#
-# Only completed first attempts that succeeded or failed count; cancelled and
-# rerun attempts are left out, and counted. A run that built nothing (a
-# Markdown-only change) is counted apart from the lane medians. "Workflow
-# completion" is the run's creation to its last update, so it includes
-# queueing and the macOS job. The merge queue doesn't wait for macOS, so the
-# "merge-queue gate" ends instead when the last required check (Linux,
-# Workflows, and Content from its own workflow on the same commit) ends.
-# Needs gh (signed in), jq and cargo (for the workspace's crate names).
 set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Measure the Rust checks (check.yml) from GitHub's run data: workflow completion,
+merge-queue gate, Linux/macOS build and shard times, build cache hit rate, and
+compiled dependency crate counts. Read-only (calls `gh api`).
+
+Usage: bash scripts/measure-ci.sh [--since ISO] [--until ISO] [--logs N] [--rows DIR]
+  --since/--until  bound runs by creation time (UTC, e.g. 2026-11-27T04:06:11Z)
+  --logs N         read logs of newest N PR and N merge-queue runs (default 10; 0 skips)
+  --rows DIR       write one row per run (runs.tsv) and per job (jobs.tsv)
+
+Needs gh (signed in), jq, and cargo.
+EOF
+}
 
 REPO=${MEASURE_CI_REPO:-Langspan/LangSpan.dev}
 SINCE="" UNTIL="" LOGS=10 ROWS=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    -h|--help) usage; exit 0 ;;
     --since) SINCE=${2:?--since needs a time}; shift 2 ;;
     --until) UNTIL=${2:?--until needs a time}; shift 2 ;;
     --logs) LOGS=${2:?--logs needs a number}; shift 2 ;;
     --rows) ROWS=${2:?--rows needs a directory}; shift 2 ;;
-    *) echo "measure-ci: unknown argument $1; see the usage at the top of $0" >&2; exit 2 ;;
+    *) echo "measure-ci: unknown argument $1; run $0 --help" >&2; exit 2 ;;
   esac
 done
 case "$LOGS" in ''|*[!0-9]*) echo "measure-ci: --logs takes a whole number, not $LOGS" >&2; exit 2 ;; esac

@@ -1,36 +1,27 @@
 #!/usr/bin/env bash
-# Capture the hook events a real Codex sends to LangSpan at the end of a reply
-# and on a first patch, for ADR 0027's evidence section
-# (docs/adr/0027-turn-and-batch-events.md, issue A3).
-#
-# Usage: CODEX_HOME=DIR bash scripts/capture-codex.sh DIR
-#
-# The owner runs this. It never signs in, never reads a file under
-# CODEX_HOME, and never passes a trust, approval or bypass option: it asks
-# `codex login status` and stops, writing nothing, unless that reports a
-# signed-in account. It then creates a throwaway repository under DIR,
-# installs LangSpan's project-level Codex hooks there with
-# LANGSPAN_CAPTURE_DIR set, and waits while the owner trusts the project and
-# reviews the hooks in Codex's own `/hooks` screen. Then it runs:
-#
-#   turn 1  read notes.txt with a shell command, then an apply_patch whose
-#           context does not apply (the first patch: a `snapshot`), and end
-#           the reply;
-#   peer    a Claude Code Write of notes.txt through `langspan hook
-#           claude-code`, as session `capture-peer`;
-#   turn 2  the same Codex session, resumed: patch one line of notes.txt
-#           (refused once, naming the peer), reread and patch again;
-#   turn 3  a new Codex session patches notes.txt while a CLI session holds it.
-#
-# Every Codex run uses `-s workspace-write` and the `exec` default approval
-# policy, under which Codex never asks and a refused command fails. Raw events
-# go to DIR/capture (0600), `codex --version` to DIR/codex-version.txt,
-# `langspan status` after each turn to DIR/*.json,
-# and every coordinator event this run recorded, from its first, to
-# DIR/events.txt. They contain local paths and model text: clean them before
-# committing them under fixtures/codex-<version>/.
 set -euo pipefail
 umask 077
+
+usage() {
+  cat <<'EOF'
+Capture the hook events a real Codex sends to LangSpan at the end of a reply
+and on a first patch, for ADR 0027's evidence section.
+
+Usage: CODEX_HOME=DIR bash scripts/capture-codex.sh DIR
+
+The owner runs this. It checks `codex login status` and stops without writing
+unless signed in, creates a throwaway repository under DIR, installs LangSpan's
+project-level Codex hooks with LANGSPAN_CAPTURE_DIR set, waits for the owner to
+trust the project in Codex's `/hooks` screen, then runs three turns (snapshot
+patch, peer write, resumed refused-and-reread patch, CLI-held patch). Raw events
+go to DIR/capture (0600), version to DIR/codex-version.txt, status to DIR/*.json,
+and events to DIR/events.txt. Clean local paths and model text before committing.
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 DIR=${1:?usage: CODEX_HOME=DIR bash scripts/capture-codex.sh DIR}
 LANGSPAN=${LANGSPAN:-target/release/langspan}

@@ -1,31 +1,28 @@
 #!/usr/bin/env sh
-# Run the test suite against a home that is not the machine's own (issue
-# #108). The home holds LangSpan's hooks and skill for every host, installed
-# for another state directory, and is read-only. A test that reads the real
-# user home or host configuration instead of a home of its own sees that
-# foreign install and fails, and one that writes there fails too. The host
-# location variables are unset, so they cannot point past it.
-#
-# The tests run under cargo-nextest (.config/nextest.toml; NEXTEST_PROFILE
-# and NEXTEST_RETRIES choose the profile and retries), then the doc tests
-# under `cargo test --doc`, which nextest does not run. Arguments are passed
-# to `cargo nextest run`. The toolchain and the cargo cache keep their own
-# locations, resolved before HOME moves. nextest's per-user configuration
-# is not read, so the run is the same on every machine.
-#
-# CI's full lane builds once and tests in shards (check.yml), through
-# LANGSPAN_TEST_STAGE: `archive` builds the suite into the nextest archive
-# LANGSPAN_TEST_ARCHIVE and runs only the doc tests; `shard` extracts that
-# archive into the checkout, at the paths the build used, and runs shard
-# LANGSPAN_TEST_SHARD (`K/N`) of its tests, without the doc tests. The
-# shard's tests come from scripts/ci-shards.py, which splits the measured
-# test time evenly; nextest must select exactly the count it expects, or
-# the shard fails. Unset, it builds and runs everything. A directory as
-# LANGSPAN_TEST_ARCHIVE keeps the build where it is instead, for shards on
-# the machine that built it (the landing gate): `archive` writes the build's
-# nextest metadata there, and `shard` runs from it, with nothing packed or
-# extracted.
 set -eu
+
+usage() {
+  cat <<'EOF'
+Run the test suite under cargo-nextest (and cargo test --doc) against a
+read-only foreign HOME populated with LangSpan hooks for another state dir.
+
+Usage: sh scripts/test-foreign-home.sh [NEXTEST_ARGS...]
+
+Environment:
+  NEXTEST_PROFILE       nextest profile name
+  NEXTEST_RETRIES       nextest retry count
+  LANGSPAN_TEST_STAGE   all (default), archive, or shard
+  LANGSPAN_TEST_ARCHIVE archive file or directory for archive/shard stages
+  LANGSPAN_TEST_SHARD   K/N shard selector when LANGSPAN_TEST_STAGE=shard
+EOF
+}
+
+if [ "$#" -eq 1 ]; then
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+  esac
+fi
+
 policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
 : "${CARGO_HOME:=${HOME}/.cargo}"
 : "${RUSTUP_HOME:=${HOME}/.rustup}"

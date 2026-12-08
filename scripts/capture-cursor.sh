@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Capture the hook events a real Cursor CLI sends to LangSpan, so they can
-# replace the constructed fixtures in fixtures/cursor-constructed
-# (docs/adr/0032-cursor-adapter.md, "Taking a real capture").
-#
-# Usage: bash scripts/capture-cursor.sh DIR [--trust]
-#
-# The owner runs this. It never signs in and never reads Cursor's account
-# files: it asks `cursor-agent status` and stops unless that reports a
-# signed-in account. It runs two short model turns in a new throwaway
-# repository under DIR, through LangSpan's project-level Cursor hooks with
-# LANGSPAN_CAPTURE_DIR set, and leaves the raw events in DIR/capture (0600).
-# They contain local paths and may contain the account email: clean them
-# before committing anything.
-#
-# Cursor runs project hooks only in a trusted workspace. Either trust the
-# repository this script prints by running `cursor-agent` in it once, or pass
-# --trust to have this script pass `--trust` for that one directory.
 set -euo pipefail
 umask 077
+
+usage() {
+  cat <<'EOF'
+Capture the hook events a real Cursor CLI sends to LangSpan (ADR 0032).
+
+Usage: bash scripts/capture-cursor.sh DIR [--trust]
+
+Checks `cursor-agent status` and stops unless signed in, runs two short turns in
+a throwaway repository under DIR with LANGSPAN_CAPTURE_DIR set, and writes raw
+events to DIR/capture (0600). Clean local paths and email before committing.
+Pass --trust to pass `--trust` to cursor-agent for that directory.
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 DIR=${1:?usage: bash scripts/capture-cursor.sh DIR [--trust]}
 TRUST=${2:-}

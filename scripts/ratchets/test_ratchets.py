@@ -2583,5 +2583,36 @@ class Interface(unittest.TestCase):
         self.assertIn("src/nope.rs: not a measured source file", err)
 
 
+class ShellScriptUsageTests(unittest.TestCase):
+    REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+    SCRIPTS = (
+        ("sh", "packaging/homebrew/render-formula.sh", "VERSION SHA256SUMS"),
+        ("bash", "scripts/capture-codex.sh", "CODEX_HOME"),
+        ("bash", "scripts/capture-cursor.sh", "--trust"),
+        ("bash", "scripts/coverage.sh", "coverage.sh"),
+        ("bash", "scripts/golden-stores.sh", "RELEASE_REF"),
+        ("sh", "scripts/homebrew-formula.sh", "SHA256SUMS"),
+        ("sh", "scripts/install.sh", "LANGSPAN_NO_SETUP"),
+        ("bash", "scripts/measure-ci.sh", "--since"),
+        ("bash", "scripts/release-fixtures.sh", "--check"),
+        ("sh", "scripts/test-foreign-home.sh", "LANGSPAN_TEST_STAGE"),
+    )
+
+    def test_shell_scripts_print_usage_on_help(self):
+        for shell, rel, needle in self.SCRIPTS:
+            script = os.path.join(self.REPO, rel)
+            for flag in ("-h", "--help"):
+                with self.subTest(script=rel, flag=flag):
+                    done = subprocess.run([shell, script, flag], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn(needle, done.stdout)
+
+    def test_render_formula_validates_argument_count(self):
+        script = os.path.join(self.REPO, "packaging/homebrew/render-formula.sh")
+        done = subprocess.run(["sh", script], capture_output=True, text=True, timeout=10)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("VERSION SHA256SUMS", done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
