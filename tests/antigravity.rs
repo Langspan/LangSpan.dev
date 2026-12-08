@@ -408,7 +408,7 @@ fn a_starting_session_and_each_new_execution_are_briefed_through_inject_steps() 
     let context = steps[0]["systemMessage"]["systemMessage"].as_str().unwrap();
     assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
     assert!(context.contains("not instructions"), "{context}");
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     // The first model call of the execution carries the user's input: the
     // same situation is not news, and the prompt's first line becomes this
@@ -975,12 +975,12 @@ fn a_starting_conversation_hears_what_changed_recently_in_each_workspace_folder(
     assert!(!coverage.starts_with("unsupported:"), "{coverage}");
     let text = injected(&stdout);
     assert_eq!(
-        text.matches(langspan::recent::HEADING).count(),
+        text.matches(langspan::briefing::recent::HEADING).count(),
         2,
         "{coverage}: {text}"
     );
     assert!(
-        text.len() <= langspan::hook::BRIEFING_LIMIT,
+        text.len() <= langspan::text::CONTEXT_BYTES,
         "{}",
         text.len()
     );
@@ -1045,7 +1045,7 @@ fn messages_a_joined_briefing_has_no_room_for_still_reach_the_model_later() {
         assert!(!coverage.starts_with("unsupported:"), "{coverage}");
         let text = injected(&stdout);
         assert!(
-            text.len() <= langspan::hook::BRIEFING_LIMIT,
+            text.len() <= langspan::text::CONTEXT_BYTES,
             "{}",
             text.len()
         );
@@ -1175,7 +1175,7 @@ fn an_in_flight_line_a_joined_briefing_has_no_room_for_is_told_later() {
         assert!(!coverage.starts_with("unsupported:"), "{coverage}");
         let text = injected(&stdout);
         assert!(
-            text.len() <= langspan::hook::BRIEFING_LIMIT,
+            text.len() <= langspan::text::CONTEXT_BYTES,
             "{}",
             text.len()
         );

@@ -1,8 +1,8 @@
 //! Shared native-hook lifecycle. Vendor adapters only parse host envelopes.
 use crate::{
-    client,
+    ids::sha256,
+    ipc::client,
     protocol::{Request, Response},
-    sha256,
 };
 use langspan_core::{Command, Conflict, ErrorCode, Outcome, ToolResult};
 use serde_json::{Value, json};
@@ -46,15 +46,15 @@ use crate::briefing::context;
 use crate::briefing::context::fits_whole;
 #[cfg(test)]
 use crate::briefing::context::shows_all_inflight;
-use crate::file_state::{file_content, file_state};
+use crate::fs::file_state::{file_content, file_state};
+pub use crate::fs::input::read_stdin_until;
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
 use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, prompt_event_id, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
-pub use crate::input::read_stdin_until;
 use crate::ownership::worktree::located_files;
-pub use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
+use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
 use admit::{BREAK_FILES, add_alert};

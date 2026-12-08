@@ -12,7 +12,7 @@
 //! changing it, and `chain_gaps` itself is outside it.
 
 use super::StoreResult;
-use crate::{protocol::Link, sha256};
+use crate::{ids::sha256, protocol::Link};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use std::{

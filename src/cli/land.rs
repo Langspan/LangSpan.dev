@@ -487,7 +487,8 @@ pub(crate) fn land_commits(
         .remove("--request-id")
         .unwrap_or_else(|| unique("land", commits));
     no_unused_options(options)?;
-    let session = session.or_else(|| langspan::commit::running_session(state_dir, &root).ok());
+    let session =
+        session.or_else(|| langspan::ownership::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
     if submit {
         let session = session

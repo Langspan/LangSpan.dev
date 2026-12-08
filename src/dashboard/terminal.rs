@@ -407,7 +407,7 @@ fn attention(snapshot: &langspan_core::Dashboard, state_dir: &Path) -> Vec<Row> 
                 format!("host {host}"),
                 format!(
                     "{} has no LangSpan hooks · its sessions aren't coordinated · preview the install: {command}",
-                    steps::agent(host)
+                    crate::hosts::display_name(host)
                 ),
             )
             .copy(&format!("{command} --apply"))

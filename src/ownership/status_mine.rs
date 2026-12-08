@@ -279,7 +279,7 @@ pub fn status_mine(
             file,
             &claims,
             &entries,
-            &crate::file_state::file_state,
+            &crate::fs::file_state::file_state,
             reading,
         );
         let (listed, theirs) = mine_file(file, &owners, staged.contains(&file.path));

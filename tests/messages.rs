@@ -519,7 +519,7 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
         context.contains(r#"- From the owner: "Leave a.txt to me until noon" (about "a.txt")"#),
         "{context}"
     );
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     let again = f.prompt("claude-code", ALICE);
     assert_eq!(

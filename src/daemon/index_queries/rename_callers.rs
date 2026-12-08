@@ -190,7 +190,7 @@ mod tests {
             let file = root.join(path);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(&file, text).unwrap();
-            let digest = crate::sha256::hex(&crate::sha256::digest(text.as_bytes()));
+            let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
             scan.files.insert((*path).to_owned(), digest);
         }
         for path in dirty {

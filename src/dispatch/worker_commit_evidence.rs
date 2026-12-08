@@ -229,7 +229,7 @@ impl NativeEvidence {
         let state = match &after {
             None => langspan_core::FileState::Missing,
             Some(_) => langspan_core::FileState::Present {
-                digest: crate::sha256::hex(&crate::sha256::digest(new)),
+                digest: crate::ids::sha256::hex(&crate::ids::sha256::digest(new)),
                 kind: langspan_core::FileKind::Regular,
             },
         };

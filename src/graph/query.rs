@@ -45,7 +45,7 @@ impl Index {
 
     pub(crate) fn has_inflight_callers(
         &self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         names: &[String],
     ) -> Result<bool, Failure> {
         self.query_one(
@@ -59,7 +59,7 @@ impl Index {
 
     pub(crate) fn inflight_mentioning(
         &self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         name: &str,
         dirty: &BTreeSet<String>,
         deadline: Instant,
@@ -151,7 +151,7 @@ impl Index {
     /// Returns default values when the index has not started `of` yet.
     pub(crate) fn with_coverage<T: Default>(
         &self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         reads: impl FnOnce(&Self) -> Result<T, Failure>,
     ) -> Result<(T, GraphCoverage), Failure> {
         let snapshot = self.connection.unchecked_transaction()?;

@@ -297,7 +297,7 @@ fn plan(
             &mut file,
             &claims,
             entries,
-            &crate::file_state::file_state,
+            &crate::fs::file_state::file_state,
             reading,
         );
         let mut owners = attributed.owners;
@@ -757,7 +757,7 @@ impl Hooks {
             Self::GitHookRun => crate::git::run_hook(root, name, args, &env, timeout),
             Self::Directory(dir) => {
                 let path = dir.join(name);
-                if !fs::metadata(&path).is_ok_and(|m| crate::local::is_executable(&m)) {
+                if !fs::metadata(&path).is_ok_and(|m| crate::fs::local::is_executable(&m)) {
                     return Ok(true);
                 }
                 crate::process::bounded::run_hook_executable(&path, root, args, &env, timeout)
@@ -1028,7 +1028,7 @@ pub fn running_session(state_dir: &Path, root: &Path) -> Result<String, crate::E
 /// LangSpan project hook in this checkout names one, it is suggested. Only
 /// suggested, never used: it is text read from the repository.
 fn no_running_session(state_dir: &Path, root: &Path) -> String {
-    let looked = crate::vendor::quote(&state_dir.to_string_lossy());
+    let looked = crate::hosts::vendor::quote(&state_dir.to_string_lossy());
     let session = "or pass --session ID (a briefing says \"Your session ID is ...\")";
     let canonical = |dir: &Path| fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let same = |other: &Path| canonical(other) == canonical(state_dir);
@@ -1042,7 +1042,7 @@ fn no_running_session(state_dir: &Path, root: &Path) -> String {
             })
         })
         .flat_map(|dir| {
-            crate::vendor::Vendor::ALL
+            crate::hosts::vendor::Vendor::ALL
                 .into_iter()
                 .flat_map(move |vendor| {
                     crate::install::project_registrations(vendor, dir).unwrap_or_default()
@@ -1053,8 +1053,8 @@ fn no_running_session(state_dir: &Path, root: &Path) -> String {
     match installed {
         Some(other) => format!(
             "no session is running this command through its shell tool in the state directory {looked}; the LangSpan hook installed in this checkout uses the state directory {}: run `langspan --state-dir {} commit --mine ...` instead, {session}",
-            crate::vendor::quote(&other.to_string_lossy()),
-            crate::vendor::quote(&other.to_string_lossy()),
+            crate::hosts::vendor::quote(&other.to_string_lossy()),
+            crate::hosts::vendor::quote(&other.to_string_lossy()),
         ),
         None => format!(
             "no session is running this command through its shell tool in the state directory {looked}; if LangSpan's hooks were installed with --state-dir, pass the same --state-dir, {session}"

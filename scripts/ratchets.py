@@ -57,6 +57,7 @@ STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
+LIB_ALIASES = "scripts/ratchets/lib-aliases.tsv"
 HARD_BANS = {"sql", "git"}
 RESTRICTED_APIS = {
     "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
@@ -729,6 +730,7 @@ def _module_path(path):
 
 
 _ALIAS = re.compile(r"^[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+(\w+(?:::\w+)+)(?:\s+as\s+(\w+))?\s*;", re.M)
+_LIB_USE = re.compile(r"^[ \t]*(?:#\[[^\]]*\]\s*)*((?:pub(?:\([^)]*\))?\s+)?use\s+[^;]+;)", re.M)
 _CHILD = re.compile(r"^[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;", re.M)
 _INLINE_MOD = re.compile(r"\bmod\s+(\w+)\s*\{")
 _PATH_HEAD = re.compile(r"(?<![\w:])\$?(\w+)\s*::\s*")
@@ -1099,6 +1101,52 @@ def restricted_failures(ws):
         elif len(lines) < allowed:
             action = f"lower the count to {len(lines)}" if lines else "remove the row (0 uses)"
             failures.append(f"{at}: {path} has fewer direct {api} uses. {action}")
+    return failures
+
+
+def load_lib_aliases(root):
+    """{statement: reason} from LIB_ALIASES, or None when the workspace has no allowlist."""
+    path = os.path.join(root, LIB_ALIASES)
+    if not os.path.isfile(path):
+        return None
+    rows = {}
+    with open(path, encoding="utf-8") as f:
+        for number, line in enumerate(f, 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            fields = line.rstrip("\n").split("\t")
+            at = f"{LIB_ALIASES}:{number}"
+            if len(fields) != 2 or not fields[0].startswith("use ") or not fields[0].endswith(";") or not fields[1].strip():
+                raise RatchetError(f"{at}: expected `use OWNER::MODULE;\\tREASON`, tab-separated; got {line.rstrip()!r}")
+            stmt = " ".join(fields[0].split())
+            if stmt in rows:
+                raise RatchetError(f"{at}: duplicate allowlist entry {stmt!r}")
+            rows[stmt] = fields[1].strip()
+    return rows
+
+
+def lib_alias_failures(ws):
+    """Enforce the shrink-only allowlist of compatibility aliases in src/lib.rs."""
+    allowed = load_lib_aliases(ws.root)
+    lib = ws.sources.get("src/lib.rs")
+    if allowed is None or lib is None:
+        return []
+    failures, found = [], set()
+    for m in _LIB_USE.finditer(lib.text):
+        stmt = " ".join(m.group(1).split())
+        line = lib.text.count("\n", 0, m.start(1)) + 1
+        found.add(stmt)
+        if stmt not in allowed:
+            failures.append(
+                f"src/lib.rs:{line}: compatibility alias `{stmt}` is disallowed; "
+                "import the real path crate::<owner>::<module>; lib.rs re-exports no compatibility aliases"
+            )
+    for stmt in sorted(set(allowed) - found):
+        failures.append(
+            f"{LIB_ALIASES}: allowlisted alias `{stmt}` is no longer in src/lib.rs; "
+            "remove its row from the shrink-only allowlist"
+        )
     return failures
 
 
@@ -1480,6 +1528,7 @@ def check(root):
             improvements.append(f"{path}: edge {module} -> {row} is no longer debt; "
                                 + TIGHTEN.format(path=path))
     failures += ws.layout()
+    failures += lib_alias_failures(ws)
     failures += restricted_failures(ws)
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)

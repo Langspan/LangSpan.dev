@@ -1,4 +1,4 @@
-use crate::{Error, ids::wire_id, local, process::bounded::poll_until};
+use crate::{Error, fs::local, ids::wire_id, process::bounded::poll_until};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, TryLockError},

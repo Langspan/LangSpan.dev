@@ -86,7 +86,7 @@ impl Session<'_> {
                 binding_base = binding_base.filter(|files| {
                     files.iter().any(|file| {
                         file.path == *key
-                            && file.state == crate::file_state::version_of(Some(&before))
+                            && file.state == crate::fs::file_state::version_of(Some(&before))
                     })
                 });
                 renamed.extend(changes);
@@ -484,7 +484,7 @@ mod tests {
                 state.clone(),
                 "app",
                 root.clone(),
-                crate::vendor::Vendor::ClaudeCode,
+                crate::hosts::vendor::Vendor::ClaudeCode,
             )
         };
         let deadline = Instant::now() + config.budget;
@@ -521,7 +521,7 @@ mod tests {
     fn a_name_is_held_once_per_session_file_and_name_and_again_for_the_same_call() {
         let state = std::env::temp_dir().join(format!("ls-rename-held-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&state);
-        crate::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
         let parse = renamed("parse_config", Some("load_config"));
         let other = renamed("keep", None);
         assert!(unheld(&state, "s1", "op-1", &parse));

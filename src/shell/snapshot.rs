@@ -155,7 +155,7 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
         if bytes > MAX_SNAPSHOT_BYTES {
             return Err("the changed files are larger than the snapshot bound".into());
         }
-        let state = crate::file_state::file_state(root, path).ok_or(UNVERSIONED)?;
+        let state = crate::fs::file_state::file_state(root, path).ok_or(UNVERSIONED)?;
         snapshot.files.insert(
             path.to_owned(),
             Entry {

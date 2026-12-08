@@ -14,7 +14,7 @@ pub(crate) mod line_keys;
 pub(crate) mod patch;
 pub use patch::{patch_edits, patch_paths};
 
-use crate::sha256;
+use crate::ids::sha256;
 use langspan_core::{MAX_KEY_DEPTH, MAX_REGIONS, PathRegions, Region};
 use langspan_graph::{Language, Symbol};
 

@@ -72,14 +72,13 @@ pub mod rewrite;
 pub mod test_output;
 
 // briefing
-mod briefing;
+pub mod briefing;
 
 // person
 pub mod dashboard;
 pub mod dispatch;
 pub mod person;
 pub mod usage;
-use person::value;
 mod work_mix;
 
 // hook
@@ -105,17 +104,14 @@ pub mod mcp;
 pub mod cli;
 pub mod task_skills;
 
-// Compatibility aliases: old paths kept until importers are repointed.
-// The frozen delivery (landing, integrate), host hook and #1152 swarm and Live callers
-// keep `client` until each is released for its move to `ipc::client` (#1297).
-pub use briefing::recent;
-pub use briefing::since;
+// Kept for src/journal.rs; remove when #1297 unfreezes it.
 use fs::file_state;
-use fs::input;
+// Kept for src/integrate.rs, src/journal.rs, src/landing/, src/remote.rs, src/rewrite.rs; remove when #1297 unfreezes them.
 use fs::local;
-use hosts::tool_names;
-use hosts::vendor;
-use ids::registration;
+// Kept for src/journal.rs, src/landing/, src/remote.rs, src/rewrite.rs; remove when #1297 unfreezes them.
 use ids::sha256;
-pub use ipc::client;
-pub use ownership::commit;
+// Kept for src/integrate/ and src/landing/; remove when #1297 unfreezes them.
+use ipc::client;
+// Kept for src/landing/; remove when #1297 unfreezes it.
+use ownership::commit;
+use person::value;

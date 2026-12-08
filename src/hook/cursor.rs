@@ -13,18 +13,18 @@
 //! empty reply from a hook without `failClosed` as a failed hook and lets the
 //! action proceed under its own permission flow.
 
+use crate::fs::input::read_event;
 use crate::hook::{self, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
 #[cfg(test)]
 use crate::ids::valid_host_id;
 use crate::ids::{file_key, host_id};
-use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{io::Read, time::Instant};
 
-pub use crate::hosts::CURSOR_SOURCE as SOURCE;
+use crate::hosts::CURSOR_SOURCE as SOURCE;
 /// Tools whose calls are admitted before they run. `Write` creates or
 /// replaces a file, `Delete` removes one, `Shell` runs a command.
 pub const ADMITTED_TOOLS: [&str; 3] = ["Write", "Delete", "Shell"];

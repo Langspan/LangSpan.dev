@@ -1,6 +1,6 @@
 //! Prompt analysis: what a hook takes from the owner's prompt (its summary,
 //! line digests, candidate identifiers and qualifiers). Pure text handling.
-use crate::sha256;
+use crate::ids::sha256;
 use crate::text::redact::redact;
 use crate::text::{SUMMARY_LIMIT, clean};
 

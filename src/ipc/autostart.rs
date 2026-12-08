@@ -12,7 +12,7 @@
 //! coordinator that cannot start (a damaged store, a full disk) costs each
 //! hook a lock and a file read, not a process and a wait.
 
-use crate::{local, process::bounded::wait_for_deadline};
+use crate::{fs::local, process::bounded::wait_for_deadline};
 use std::{
     ffi::OsString,
     fs,

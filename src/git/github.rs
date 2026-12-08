@@ -11,7 +11,7 @@ const OUTPUT_LIMIT: usize = 8 << 20;
 /// `gh` on `path`: the first executable file of that name.
 pub(crate) fn find(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let runnable =
-        |gh: &PathBuf| std::fs::metadata(gh).is_ok_and(|m| crate::local::is_executable(&m));
+        |gh: &PathBuf| std::fs::metadata(gh).is_ok_and(|m| crate::fs::local::is_executable(&m));
     (std::env::split_paths(path?))
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join("gh"))

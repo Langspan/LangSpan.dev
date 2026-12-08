@@ -1,5 +1,5 @@
 //! The version of a workspace file as it is on disk, read within bounds.
-use crate::sha256;
+use crate::ids::sha256;
 use std::{fs, io, path::Path};
 
 pub(crate) const MAX_VERSION_BYTES: u64 = 4 * 1024 * 1024;

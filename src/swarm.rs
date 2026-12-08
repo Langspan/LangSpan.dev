@@ -134,7 +134,7 @@ pub fn prepare_added_session(
 ) -> Result<String, crate::Error> {
     check_add_control(state, workspace, swarm_id)?;
     let key = crate::ids::wire_id("swarm-add-session", &[host, swarm_id, request_id]);
-    let digest = crate::sha256::digest(key.as_bytes());
+    let digest = crate::ids::sha256::digest(key.as_bytes());
     Ok(format!("{host}.{}", session_uuid(&digest, 0x80)))
 }
 
@@ -812,7 +812,7 @@ mod unix {
         }
         let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
             .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
-        let bindings = crate::client::full_state(state_dir)?;
+        let bindings = crate::ipc::client::full_state(state_dir)?;
         if let Some(binding) = bindings
             .session_liveness()
             .values()
@@ -1165,7 +1165,7 @@ mod unix {
             _ => "swarm-read",
         };
         let request = Request::new(crate::ids::wire_id(kind, key), command);
-        match crate::client::call(state_dir, &request)?.outcome {
+        match crate::ipc::client::call(state_dir, &request)?.outcome {
             Outcome::Error { message, .. } => Err(message.into()),
             outcome => Ok(outcome),
         }

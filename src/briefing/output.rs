@@ -8,8 +8,8 @@ use std::{
 /// the active hook or its retry. The next session uses a different file.
 pub(crate) fn try_lock(dir: &Path, session: &str) -> Result<Option<File>, crate::Error> {
     let locks = dir.join("message-output");
-    crate::local::private_directory(&locks)?;
-    let file = crate::local::private_file(
+    crate::fs::local::private_directory(&locks)?;
+    let file = crate::fs::local::private_file(
         &locks.join(crate::ids::wire_id("session", &[session])),
         true,
     )?;

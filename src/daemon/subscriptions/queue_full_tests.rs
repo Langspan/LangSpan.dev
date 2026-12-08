@@ -19,7 +19,7 @@ const WAIT: Duration = Duration::from_secs(10);
 #[tokio::test(flavor = "current_thread")]
 async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
     let directory = std::env::temp_dir().join(format!("ls-sub-queue-{}", std::process::id()));
-    crate::local::new_private_directory(&directory).unwrap();
+    crate::fs::local::new_private_directory(&directory).unwrap();
     let path = directory.join("state.sqlite3");
     let mut store = Store::open(&path).unwrap();
     let reader = EventReader::open(&path).unwrap();

@@ -114,7 +114,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let (state, root) = (base.join("state"), base.join("root"));
         std::fs::create_dir_all(&root).unwrap();
-        crate::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
         for index in 0..200 {
             let path = format!("src/m{index}.rs");
             journal::write_for_test(&state, &root, &format!("op-{index}"), "a", &path);

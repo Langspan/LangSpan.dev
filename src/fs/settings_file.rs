@@ -74,7 +74,7 @@ pub(crate) fn write_bytes(
     let mode = settings_metadata(path)?
         .map(|metadata| metadata.permissions().mode() & 0o777)
         .unwrap_or(0o600);
-    crate::local::private_directories(parent)?;
+    crate::fs::local::private_directories(parent)?;
     let temporary = parent.join(format!(
         ".{}.langspan-{}",
         path.file_name()
@@ -83,7 +83,7 @@ pub(crate) fn write_bytes(
         std::process::id()
     ));
     // Creation errors must not enter cleanup: the preexisting entry is not ours.
-    let mut file = crate::local::new_private_file(&temporary)?;
+    let mut file = crate::fs::local::new_private_file(&temporary)?;
     let result = (|| -> Result<Written, crate::Error> {
         file.write_all(bytes)?;
         #[cfg(unix)]

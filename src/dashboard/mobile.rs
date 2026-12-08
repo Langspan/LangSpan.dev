@@ -230,14 +230,14 @@ pub(super) fn load_or_create_token(path: &Path) -> Result<String, crate::Error> 
             return Err(format!("cannot inspect --token-file {}: {error}", path.display()).into());
         }
     }
-    match crate::local::read_private(path, MAX_TOKEN_FILE_BYTES)? {
+    match crate::fs::local::read_private(path, MAX_TOKEN_FILE_BYTES)? {
         Some(bytes) => parse_token_bytes(&bytes, path),
         None => {
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
                 && !parent.exists()
             {
-                crate::local::private_directories(parent).map_err(|error| {
+                crate::fs::local::private_directories(parent).map_err(|error| {
                     format!(
                         "cannot create parent directory {} for --token-file: {error}",
                         parent.display()
@@ -245,7 +245,7 @@ pub(super) fn load_or_create_token(path: &Path) -> Result<String, crate::Error> 
                 })?;
             }
             let token = super::random_token()?;
-            crate::local::replace_file(path, format!("{token}\n").as_bytes(), true).map_err(
+            crate::fs::local::replace_file(path, format!("{token}\n").as_bytes(), true).map_err(
                 |error| format!("cannot write --token-file {}: {error}", path.display()),
             )?;
             Ok(token)

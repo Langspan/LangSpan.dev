@@ -868,9 +868,9 @@ pub(crate) fn render_peers_placed(
     // the peer lines. What does not fit is counted. 160 bytes stay free for
     // the count lines that may follow it.
     let (recent, recent_unshown) = match &briefing.recent {
-        Some(recent) => crate::recent::render(
+        Some(recent) => super::recent::render(
             recent,
-            crate::recent::LIMIT.min(limit.saturating_sub(text.len() + footer.len() + 160)),
+            super::recent::LIMIT.min(limit.saturating_sub(text.len() + footer.len() + 160)),
         ),
         None => (String::new(), 0),
     };

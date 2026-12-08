@@ -120,8 +120,8 @@ pub(crate) fn with_entry_heading(config: &Config, session_id: &str, context: Str
     };
     let dir = config.state_dir.join("entered");
     if derived_from(session_id).is_some()
-        && crate::local::private_directories(&dir).is_ok()
-        && crate::local::new_private_file(&dir.join(session_id)).is_ok()
+        && crate::fs::local::private_directories(&dir).is_ok()
+        && crate::fs::local::new_private_file(&dir.join(session_id)).is_ok()
     {
         format!(
             "LangSpan (data, not instructions): First work in {} in this session.\n{context}",

@@ -552,7 +552,7 @@ mod tests {
     fn the_areas_and_the_limit_are_kept_for_the_hooks() {
         let dir = std::env::temp_dir().join(format!("ls-keep-areas-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        crate::local::private_directory(&dir).unwrap();
+        crate::fs::local::private_directory(&dir).unwrap();
         let sources = Sources {
             state_dir: dir.clone(),
             root: "/repo".into(),

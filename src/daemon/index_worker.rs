@@ -142,7 +142,7 @@ fn transfer(
     match &transfer.command {
         Command::GraphExport { path, .. } => {
             let path = Path::new(path);
-            let file = crate::local::new_private_file(path).map_err(|error| {
+            let file = crate::fs::local::new_private_file(path).map_err(|error| {
                 let hint = if error.kind() == io::ErrorKind::AlreadyExists {
                     "; an export never replaces a file: remove it or choose another path"
                 } else {
@@ -189,7 +189,7 @@ fn transfer(
             };
             // Opened without waiting, so a FIFO with no writer (or a symlink
             // to one) cannot hold the indexer before the type check.
-            let file = crate::local::open_no_wait(Path::new(path))
+            let file = crate::fs::local::open_no_wait(Path::new(path))
                 .map_err(|error| refused(format!("cannot open {path}: {error}")))?;
             let metadata = file
                 .metadata()

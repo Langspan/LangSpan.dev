@@ -5,7 +5,7 @@
 //! replaced through `crate::fs::local::replace_private`). Every check re-reads
 //! the file from disk without caching so revoking a grant takes effect at once.
 
-use crate::{Error, local};
+use crate::{Error, fs::local};
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,

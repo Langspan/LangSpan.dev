@@ -1,6 +1,6 @@
 //! Bounded local transport; one dedicated owner applies and persists all state.
 
-pub use crate::registration::Registration;
+pub use crate::ids::registration::Registration;
 
 mod connection;
 mod endpoint;
@@ -42,7 +42,7 @@ mod unix {
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
-    use crate::{checks::auto_check, local, person::notify};
+    use crate::{checks::auto_check, fs::local, person::notify};
     use crate::{
         protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
         store::{Execution, Store},

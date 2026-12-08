@@ -2,8 +2,8 @@
 //! owner-only `websocket-clients.json` and re-read on each handshake.
 
 use crate::dashboard::{random_token, same};
+use crate::fs::local;
 use crate::ids::sha256;
-use crate::local;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;

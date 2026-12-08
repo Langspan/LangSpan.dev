@@ -1,5 +1,5 @@
 use super::{PeerCallers, Renamed, Reply, Session, wire_id};
-use crate::{local, sha256};
+use crate::{fs::local, ids::sha256};
 use langspan_core::ObservedFile;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path, time::Instant};
@@ -31,7 +31,7 @@ impl Binding {
         if !keys.iter().eq(base.iter().map(|file| &file.path))
             || !base.iter().all(|file| {
                 Instant::now() < deadline
-                    && crate::file_state::file_state(session.root, &file.path).as_ref()
+                    && crate::fs::file_state::file_state(session.root, &file.path).as_ref()
                         == Some(&file.state)
             })
         {

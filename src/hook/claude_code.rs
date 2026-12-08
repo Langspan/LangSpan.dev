@@ -6,13 +6,13 @@
 //! so the host's own permission flow governs. Admission is cooperative and does not
 //! fence the write that the host performs afterward.
 
+pub use crate::fs::input::MAX_EVENT_BYTES;
 use crate::hook::{LifecycleEvent, TurnKind};
-pub use crate::hosts::CLAUDE_CODE_SOURCE as SOURCE;
+use crate::hosts::CLAUDE_CODE_SOURCE as SOURCE;
 pub use crate::hosts::port::Config;
 use crate::hosts::port::{Identities, Phase, Reply};
 use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, valid_host_id};
-pub use crate::input::MAX_EVENT_BYTES;
 use langspan_core::ToolResult;
 use serde::Deserialize;
 use serde_json::Value;
@@ -183,7 +183,7 @@ fn dispatch(
     deadline: Instant,
     started: Instant,
 ) -> Result<Reply, Reply> {
-    let bytes = crate::input::read_event(input, "host")?;
+    let bytes = crate::fs::input::read_event(input, "host")?;
     // Cursor also runs Claude Code's hooks, always sending `cursor_version` in its payload.
     #[derive(Deserialize)]
     struct CursorProbe {

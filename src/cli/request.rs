@@ -280,7 +280,7 @@ pub(crate) fn request(
             ["recap", workspace] => Command::Recap {
                 workspace_id: (*workspace).into(),
                 tag: tags.first().cloned(),
-                since: langspan::since::asked(
+                since: langspan::briefing::since::asked(
                     options
                         .remove("--since-seq")
                         .map(|seq| {
@@ -530,7 +530,7 @@ pub(crate) fn request(
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         if let Some(found) = recent.as_mut()
             && let Err(reason) =
-                langspan::recent::confirm_left(&state_dir, session_id, found, deadline)
+                langspan::briefing::recent::confirm_left(&state_dir, session_id, found, deadline)
         {
             eprintln!("langspan: what changed recently is left out: {reason}");
             *recent = None;

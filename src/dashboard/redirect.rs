@@ -38,8 +38,8 @@ pub(super) fn open(
 ) -> Result<Launch, crate::Error> {
     let id = random_token()?;
     let path =
-        crate::local::prepare_directory(state_dir)?.join(format!("dashboard-open-{id}.html"));
-    let mut file = crate::local::private_file(&path, true)?;
+        crate::fs::local::prepare_directory(state_dir)?.join(format!("dashboard-open-{id}.html"));
+    let mut file = crate::fs::local::private_file(&path, true)?;
     let redirect = RedirectFile(path);
     let parameter = format!("launch={id}");
     let target = format!("{url}&amp;{parameter}");

@@ -968,7 +968,7 @@ fn content_security_policy(page: &str) -> Result<String, crate::Error> {
         }
         Ok(format!(
             "'sha256-{}'",
-            base64(&crate::sha256::digest(body.as_bytes()))
+            base64(&crate::ids::sha256::digest(body.as_bytes()))
         ))
     };
     Ok(format!(
@@ -1091,7 +1091,7 @@ mod tests {
         let end = live.find("</script>").unwrap();
         let expected = format!(
             "'sha256-{}'",
-            base64(&crate::sha256::digest(&live.as_bytes()[start..end]))
+            base64(&crate::ids::sha256::digest(&live.as_bytes()[start..end]))
         );
         assert_eq!(directive(&live_csp, "script-src "), expected);
     }

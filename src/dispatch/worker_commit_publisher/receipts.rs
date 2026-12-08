@@ -1,6 +1,6 @@
 //! Private, synchronized write-ahead and final worker-commit receipts.
 use super::ReceiptRecord;
-use crate::{Error, local};
+use crate::{Error, fs::local};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
 

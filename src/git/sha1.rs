@@ -71,7 +71,7 @@ pub(crate) fn digest(parts: &[&[u8]]) -> [u8; 20] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sha256::hex;
+    use crate::ids::sha256::hex;
 
     // FIPS 180-4 / NIST CAVP example vectors, including the two-block
     // boundary, and a Git blob ID checked against `git hash-object`.

@@ -342,7 +342,7 @@ pub(super) fn live_lines(
             made: None,
             named: None,
         };
-        let state = &crate::file_state::file_state;
+        let state = &crate::fs::file_state::file_state;
         let owners = file_owners(me, root, file, &claims, entries, state, reading);
         for (index, sessions) in owners.foreign.iter().enumerate() {
             let where_ = match file.hunks.get(index) {
@@ -1127,7 +1127,7 @@ mod tests {
             presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
             outline_reads: false,
             usage: false,
-            vendor: crate::vendor::Vendor::ClaudeCode,
+            vendor: crate::hosts::vendor::Vendor::ClaudeCode,
             user_level: false,
         };
         let call = |command: &str| ShellCall {
@@ -1205,7 +1205,7 @@ mod tests {
             presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
             outline_reads: false,
             usage: false,
-            vendor: crate::vendor::Vendor::ClaudeCode,
+            vendor: crate::hosts::vendor::Vendor::ClaudeCode,
             user_level: false,
         };
         let call = ShellCall {

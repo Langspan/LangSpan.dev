@@ -6,7 +6,7 @@ use super::{
     worker_commit_policy,
 };
 use crate::hosts::home::{check_config_dir, cursor_home};
-use crate::{Error, local};
+use crate::{Error, fs::local};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,

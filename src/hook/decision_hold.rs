@@ -306,7 +306,7 @@ mod tests {
         assert!(!held_once::unheld(&dir, &key, "op-2"), "a retry");
         assert!(held_once::unheld(&dir, &mark_key("s1", &keep), "op-2"));
         assert!(held_once::unheld(&dir, &mark_key("s2", &avoid), "op-2"));
-        crate::local::private_file(&held_once::mark_path(&dir, &key), false)
+        crate::fs::local::private_file(&held_once::mark_path(&dir, &key), false)
             .expect("the mark is owner-only");
         std::fs::remove_dir_all(&dir).unwrap();
     }

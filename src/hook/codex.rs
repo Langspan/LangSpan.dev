@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::BTreeSet, io::Read, path::Path, time::Instant};
 
-pub use crate::hosts::CODEX_SOURCE as SOURCE;
+use crate::hosts::CODEX_SOURCE as SOURCE;
 
 const PATCH_SUCCESS: &str = "Success. Updated the following files:\n";
 
@@ -305,7 +305,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     if Instant::now() >= deadline {
         return Reply::none("timeout", "Codex hook deadline elapsed before parsing");
     }
-    let body = match crate::input::read_event(input, "Codex") {
+    let body = match crate::fs::input::read_event(input, "Codex") {
         Ok(body) => body,
         Err(reply) => return reply,
     };
@@ -325,7 +325,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::MAX_EVENT_BYTES;
+    use crate::fs::input::MAX_EVENT_BYTES;
     use std::{
         fs,
         path::PathBuf,

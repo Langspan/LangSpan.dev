@@ -18,7 +18,10 @@ use super::{
     },
 };
 use crate::{
-    Error, journal, local,
+    Error,
+    fs::local,
+    ids::sha256,
+    journal,
     ownership::{
         commit::{diff_safe, untracked_safe},
         commit_mine::{
@@ -28,7 +31,6 @@ use crate::{
         reverts,
         status_mine::private_name,
     },
-    sha256,
 };
 use serde::{Deserialize, Serialize};
 use std::{

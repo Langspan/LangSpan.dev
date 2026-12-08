@@ -209,7 +209,7 @@ fn a_starting_or_prompted_session_is_briefed_through_additional_context() {
     let context = reply["additional_context"].as_str().unwrap();
     assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
     assert!(context.contains("not instructions"), "{context}");
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     // The same situation at the next prompt is not news; the prompt's first
     // line is recorded as this session's task, which a peer is then told.

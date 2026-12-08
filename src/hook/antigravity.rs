@@ -19,10 +19,10 @@
 //! goes out as a system message in `injectSteps`, on the two events that
 //! take it. Every other outcome is `{}`.
 
+use crate::fs::input::read_event;
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply, context, joined};
 use crate::ids::{file_key, valid_host_id};
-use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ use std::{
     time::Instant,
 };
 
-pub use crate::hosts::ANTIGRAVITY_SOURCE as SOURCE;
+use crate::hosts::ANTIGRAVITY_SOURCE as SOURCE;
 /// What `install`, `hooks install` and `doctor` say was verified, and its
 /// limits: the real-host run on issue #110 (ADR 0035, "Evidence").
 pub const VERIFIED: &str = "verified on a real host, Antigravity CLI (agy) 1.5.14 (ADR 0035): admission, conflict and stale-source refusals, and an allowed harmless command. A resumed conversation sends no SessionStart; its first prompt registers it.";
@@ -263,7 +263,7 @@ const LIFECYCLE_FOLDERS: usize = 8;
 /// digest of that workspace's ID. The same pair always gives the same ID; a
 /// conversation ID too long to take the suffix is replaced by its digest.
 fn scoped_session(conversation: &str, workspace_id: &str) -> String {
-    let digest = |text: &str| crate::sha256::hex(&crate::sha256::digest(text.as_bytes()));
+    let digest = |text: &str| crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
     let scope = &digest(workspace_id)[..12];
     let head = if conversation.len() + scope.len() + 2 <= 100 {
         conversation.to_owned()

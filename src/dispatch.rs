@@ -35,7 +35,7 @@ use std::{
 use langspan_core::{LivenessStatus, ProcessIdentity};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, local};
+use crate::{Error, fs::local};
 
 /// The directory in the state directory that holds the records.
 const DIR: &str = "dispatch";

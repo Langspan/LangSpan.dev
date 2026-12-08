@@ -12,7 +12,7 @@
 
 pub mod detect;
 
-use crate::vendor::Vendor;
+use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -151,7 +151,7 @@ impl McpServer {
                     && tools == "--tools"
                     && hooked == "hooked"
                     && host_option == "--host"
-                    && crate::tool_names::HOOKED_HOSTS.contains(&host.as_str()) =>
+                    && crate::hosts::tool_names::HOOKED_HOSTS.contains(&host.as_str()) =>
             {
                 (state_dir, Some(host.clone()))
             }
@@ -247,7 +247,7 @@ pub fn plan_claude(existing: Value, server: Option<&McpServer>) -> Result<Value,
 /// the same exact shape as Claude Code's.
 pub fn plan_gemini(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
     if server.is_some() {
-        return Err(crate::vendor::GEMINI_REMOVED.into());
+        return Err(crate::hosts::vendor::GEMINI_REMOVED.into());
     }
     plan_json(Vendor::Gemini, existing, None)
 }
@@ -567,7 +567,7 @@ impl Leftover {
         executable: &Path,
         apply: bool,
     ) -> Result<(usize, Vec<String>), crate::Error> {
-        use crate::vendor::quote;
+        use crate::hosts::vendor::quote;
         let mut left = self.state_dir.as_deref();
         let removing = usize::from(self.purge && left.is_some());
         let mut lines = Vec::new();
@@ -617,8 +617,8 @@ pub enum StatusLineChoice {
 pub fn status_line_command(executable: &Path, state_dir: &Path) -> String {
     format!(
         "{} --state-dir {} statusline{STATUS_LINE_MARKER}",
-        crate::vendor::quote(&executable.to_string_lossy()),
-        crate::vendor::quote(&state_dir.to_string_lossy())
+        crate::hosts::vendor::quote(&executable.to_string_lossy()),
+        crate::hosts::vendor::quote(&state_dir.to_string_lossy())
     )
 }
 

@@ -229,7 +229,7 @@ fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
         #[cfg(unix)]
         Err(error)
             if let Some(mode) = error
-                .downcast_ref::<crate::local::StatePermissions>()
+                .downcast_ref::<crate::fs::local::StatePermissions>()
                 .and_then(|reason| reason.owned_file_mode) =>
         {
             Some(format!(

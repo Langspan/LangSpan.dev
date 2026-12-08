@@ -23,7 +23,7 @@ fn resolve_session(
 ) -> Result<String, langspan::Error> {
     match session {
         Some(session) => Ok(session),
-        None => langspan::commit::running_session(state_dir, root),
+        None => langspan::ownership::commit::running_session(state_dir, root),
     }
 }
 
@@ -87,7 +87,7 @@ fn commit_mine(
             state_dir, &root, &session, deadline,
         )?);
     }
-    let report = langspan::commit::commit_mine(
+    let report = langspan::ownership::commit::commit_mine(
         state_dir,
         &root,
         (&session, sender_source),
@@ -135,7 +135,7 @@ fn git_hook(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::commit::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
+    use langspan::ownership::commit::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
     let root = root_dir(options)?;
     no_unused_options(options)?;
     let (change, installed) = match words {
@@ -496,7 +496,7 @@ pub(crate) fn status_mine(
     let session = options.remove("--session");
     no_unused_options(options)?;
     let session = resolve_session(state_dir, &root, session)?;
-    let status = langspan::commit::status_mine(state_dir, &root, &session)?;
+    let status = langspan::ownership::commit::status_mine(state_dir, &root, &session)?;
     print_output(&status, json, |s| s.text())?;
     Ok(0)
 }

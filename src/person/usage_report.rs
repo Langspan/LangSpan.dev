@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use langspan_core::{Outcome, TokenCounts, UsageTotals};
 
-use crate::{Error, local};
+use crate::{Error, fs::local};
 
 /// The price file's name in the state directory.
 const PRICES: &str = "prices.json";

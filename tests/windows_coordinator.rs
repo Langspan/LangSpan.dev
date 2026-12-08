@@ -8,7 +8,7 @@
 mod support;
 
 use langspan::{
-    client::{self, ClientError},
+    ipc::client::{self, ClientError},
     protocol::Request,
 };
 use langspan_core::{Command, Outcome};

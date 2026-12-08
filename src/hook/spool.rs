@@ -167,7 +167,7 @@ struct Kept {
 }
 
 fn read_entry(path: &Path) -> Option<(Entry, u64)> {
-    let bytes = crate::local::read_private(path, MAX_ENTRY_BYTES).ok()??;
+    let bytes = crate::fs::local::read_private(path, MAX_ENTRY_BYTES).ok()??;
     let entry: Entry = serde_json::from_slice(&bytes).ok()?;
     (path.file_stem().and_then(|s| s.to_str()) == Some(entry.request_id.as_str()))
         .then_some((entry, bytes.len() as u64))
@@ -187,7 +187,8 @@ fn encode_entry(entry: &Entry) -> Result<Vec<u8>, crate::Error> {
 
 fn write_entry(path: &Path, entry: &Entry) -> Result<(), crate::Error> {
     let bytes = encode_entry(entry)?;
-    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("spool entry: {e}").into())
+    crate::fs::local::replace_file(path, &bytes, true)
+        .map_err(|e| format!("spool entry: {e}").into())
 }
 
 /// Every entry that reads back, oldest first. A file that does not (another
@@ -239,7 +240,7 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> 
         return Err("spool entry request ID is outside the file-name grammar".into());
     }
     let dir = directory(state_dir);
-    crate::local::private_directory(&dir).map_err(|e| format!("spool: {e}"))?;
+    crate::fs::local::private_directory(&dir).map_err(|e| format!("spool: {e}"))?;
     let path = dir.join(format!("{}.json", entry.request_id));
     let now = clocks();
     let session = entry.session_id();
@@ -275,7 +276,8 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> 
         count -= 1;
         total -= kept.bytes;
     }
-    crate::local::replace_file(&path, &bytes, true).map_err(|e| format!("spool entry: {e}").into())
+    crate::fs::local::replace_file(&path, &bytes, true)
+        .map_err(|e| format!("spool entry: {e}").into())
 }
 
 /// How one resend went.
@@ -405,7 +407,7 @@ mod tests {
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-spool-unit-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        crate::local::private_directory(&dir).unwrap();
+        crate::fs::local::private_directory(&dir).unwrap();
         dir
     }
 
@@ -456,8 +458,8 @@ mod tests {
         let kept = entries(&state);
         assert_eq!(kept.len(), MAX_ENTRIES);
         assert_eq!(kept[0].entry.request_id, "e0010", "the oldest went first");
-        crate::local::check_private_directory(&directory(&state)).unwrap();
-        crate::local::private_file(&kept[0].path, false).unwrap();
+        crate::fs::local::check_private_directory(&directory(&state)).unwrap();
+        crate::fs::local::private_file(&kept[0].path, false).unwrap();
 
         // Large entries: the byte bound holds before the count does.
         let state = scratch("bytes");

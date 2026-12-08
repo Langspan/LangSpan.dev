@@ -311,7 +311,7 @@ fn parse_invocation(args: &[String]) -> Option<SenderCall> {
 fn valid_request_digest(value: &str) -> Option<String> {
     langspan_core::validate_request_id(value)
         .is_ok()
-        .then(|| crate::sha256::hex(&crate::sha256::digest(value.as_bytes())))
+        .then(|| crate::ids::sha256::hex(&crate::ids::sha256::digest(value.as_bytes())))
 }
 
 fn takes_value(flag: &str) -> bool {

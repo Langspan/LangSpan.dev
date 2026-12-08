@@ -885,7 +885,7 @@ fn run(
                 let id =
                     crate::ids::wire_id("swarm-message", &[&workspace_id, session, &text, &now]);
                 let request = crate::protocol::Request::new(id, command);
-                match crate::client::call(state, &request).map(|r| r.outcome) {
+                match crate::ipc::client::call(state, &request).map(|r| r.outcome) {
                     Ok(langspan_core::Outcome::Error { message, .. }) => {
                         return failed(&format!("Not sent to {name}"), message.into());
                     }
@@ -913,7 +913,7 @@ fn run(
                     summary: None,
                 },
             );
-            match crate::client::call(state, &request).map(|r| r.outcome) {
+            match crate::ipc::client::call(state, &request).map(|r| r.outcome) {
                 Ok(langspan_core::Outcome::Error { message, .. }) => {
                     failed("Could not end the swarm", message.into())
                 }

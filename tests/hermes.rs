@@ -315,7 +315,7 @@ fn each_turn_is_briefed_through_context_within_the_limit() {
     let context = reply["context"].as_str().unwrap();
     assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
     assert!(context.contains("not instructions"), "{context}");
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     // The first turn's prompt is the session's task, which a peer is told.
     let peer = f.run(
@@ -382,7 +382,7 @@ fn a_real_hermes_runs_events_are_briefed_admitted_and_refused() {
         context.contains(r#"editing now: "src/parser.rs""#),
         "{context}"
     );
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     assert_eq!(replay("post-read.json").coverage, "read_recorded");
     assert_eq!(replay("pre-patch.json").coverage, "admitted");

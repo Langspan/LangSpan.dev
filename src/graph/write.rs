@@ -612,7 +612,7 @@ impl Index {
     /// `deadline`.
     pub(crate) fn export(
         &self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         out: &mut impl std::io::Write,
         now_ms: u64,
         deadline: Instant,
@@ -724,7 +724,7 @@ impl Index {
     /// does not already hold. All or nothing on error or `deadline`.
     pub(crate) fn import(
         &mut self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         scan: &ScanView,
         input: &mut impl std::io::BufRead,
         apply: bool,
@@ -954,7 +954,7 @@ pub(super) fn read_exact_version(
         .take(max as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() <= max && crate::sha256::hex(&crate::sha256::digest(&bytes)) == digest)
+    (bytes.len() <= max && crate::ids::sha256::hex(&crate::ids::sha256::digest(&bytes)) == digest)
         .then_some(bytes)
 }
 

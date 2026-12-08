@@ -576,7 +576,7 @@ pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
 #[cfg(windows)]
 pub(crate) fn pipe_name(state_dir: &Path) -> Result<String, crate::Error> {
     let canonical = fs::canonicalize(state_dir)?;
-    let hex = crate::sha256::hex(&crate::sha256::digest(
+    let hex = crate::ids::sha256::hex(&crate::ids::sha256::digest(
         canonical.as_os_str().as_encoded_bytes(),
     ));
     Ok(langspan_windows::pipe_name(

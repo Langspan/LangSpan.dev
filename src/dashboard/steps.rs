@@ -98,8 +98,6 @@ fn kind(e: &DashboardEvent, edits: fn(&str) -> bool) -> Option<Step> {
     }
 }
 
-pub(crate) use crate::hosts::display_name as agent;
-
 /// The lanes of the sessions with timed work in `events`, in order of their
 /// first step. `wall` turns an event's daemon time into wall-clock time, or
 /// gives `None` when no clock anchor of its run is known. `names` gives each
@@ -125,12 +123,15 @@ pub(crate) fn lanes(
         let l = *index.entry(session.clone()).or_insert_with(|| {
             let (name, host) = names.get(session).cloned().unwrap_or_else(|| {
                 let host = session.split('.').next().unwrap_or_default().to_owned();
-                (format!("{} session", agent(&host)), host)
+                (
+                    format!("{} session", crate::hosts::display_name(&host)),
+                    host,
+                )
             });
             lanes.push(Lane {
                 session: session.clone(),
                 name,
-                agent: agent(&host),
+                agent: crate::hosts::display_name(&host),
                 cards: Vec::new(),
             });
             open.push(HashMap::new());

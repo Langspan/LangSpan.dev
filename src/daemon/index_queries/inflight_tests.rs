@@ -9,7 +9,7 @@ fn scan(index: &mut crate::graph::Index, workspace_id: &str, root: &std::path::P
     let scan = crate::graph::ScanView {
         files: [(
             "src/a.rs".to_owned(),
-            crate::sha256::hex(&crate::sha256::digest(text.as_bytes())),
+            crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes())),
         )]
         .into(),
         ..Default::default()
@@ -166,14 +166,14 @@ fn a_common_name_in_more_than_three_files_gives_no_inflight_notice() {
         for (rel, body) in &base_files {
             files.insert(
                 (*rel).to_owned(),
-                crate::sha256::hex(&crate::sha256::digest(body.as_bytes())),
+                crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes())),
             );
         }
         let mut dirty = std::collections::BTreeMap::new();
         if let Some((rel, body)) = extra {
             files.insert(
                 rel.to_owned(),
-                crate::sha256::hex(&crate::sha256::digest(body.as_bytes())),
+                crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes())),
             );
             dirty.insert(rel.to_owned(), None);
         }

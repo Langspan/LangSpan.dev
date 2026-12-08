@@ -290,7 +290,7 @@ fn index(
     let graph = |source: &[u8]| -> Result<FileGraph, String> {
         let mut graph = langspan_graph::extract(language, source)?;
         langspan_graph::digest_blocks(&mut graph, source, |block| {
-            crate::sha256::hex(&crate::sha256::digest(block))
+            crate::ids::sha256::hex(&crate::ids::sha256::digest(block))
         });
         Ok(graph)
     };

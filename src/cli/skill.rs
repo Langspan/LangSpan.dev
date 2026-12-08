@@ -40,7 +40,7 @@ pub const MESSAGES: [&str; 12] = [
     crate::briefing::render::CONFLICT,
     crate::regions::breaks::ALERT,
     crate::briefing::render::CHECK_RESULT,
-    crate::commit::HELD,
+    crate::ownership::commit::HELD,
     crate::ownership::formatter::NOTICE,
 ];
 

@@ -23,7 +23,7 @@ pub fn hooks(
 ) -> Result<u8, crate::Error> {
     use crate::install;
     if install && vendor.removed() {
-        return Err(crate::vendor::GEMINI_REMOVED.into());
+        return Err(crate::hosts::vendor::GEMINI_REMOVED.into());
     }
     if vendor == install::Vendor::Hermes {
         return Err(install::HERMES_PROFILE_ONLY.into());
@@ -525,7 +525,7 @@ pub fn user_install(
     };
     // Gemini CLI is named only to remove an earlier install.
     if install && vendors.iter().any(|vendor| vendor.removed()) {
-        return Err(crate::vendor::GEMINI_REMOVED.into());
+        return Err(crate::hosts::vendor::GEMINI_REMOVED.into());
     }
     if vendors.is_empty() && install {
         return Err(no_host(&home));
@@ -569,7 +569,7 @@ pub fn user_install(
             .iter()
             .map(|&vendor| {
                 let hooked_host = (hooked_tools
-                    && crate::tool_names::HOOKED_HOSTS.contains(&vendor.name()))
+                    && crate::hosts::tool_names::HOOKED_HOSTS.contains(&vendor.name()))
                 .then(|| vendor.name().to_owned());
                 (
                     vendor,
@@ -593,7 +593,7 @@ pub fn user_install(
         let others: Vec<&str> = vendors
             .iter()
             .map(|vendor| vendor.name())
-            .filter(|name| !crate::tool_names::HOOKED_HOSTS.contains(name))
+            .filter(|name| !crate::hosts::tool_names::HOOKED_HOSTS.contains(name))
             .collect();
         if !others.is_empty() {
             notes.push(format!(

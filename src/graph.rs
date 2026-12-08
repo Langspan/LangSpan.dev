@@ -248,7 +248,7 @@ impl Index {
             };
             retries.clear(&self.connection, path)?;
             langspan_graph::digest_blocks(&mut graph, &bytes, |block| {
-                crate::sha256::hex(&crate::sha256::digest(block))
+                crate::ids::sha256::hex(&crate::ids::sha256::digest(block))
             });
             // Same bound and parser as `extract`, so it fails only where that
             // did; a file without calls stores none.
@@ -274,7 +274,7 @@ impl Index {
                         symbol.end_line,
                         symbol.signature,
                         symbol.exported,
-                        crate::sha256::hex(&crate::sha256::digest(body))
+                        crate::ids::sha256::hex(&crate::ids::sha256::digest(body))
                     ],
                 )?;
             }
@@ -403,7 +403,7 @@ mod review_regressions {
             fs::write(file, text).unwrap();
             digests.insert(
                 (*path).to_owned(),
-                crate::sha256::hex(&crate::sha256::digest(text.as_bytes())),
+                crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes())),
             );
         }
         let scan = ScanView {
@@ -416,8 +416,8 @@ mod review_regressions {
     }
 
     /// Workspace `w` at `root`, never moved or removed: what `pass` indexes.
-    fn of(root: &Path) -> crate::registration::Registration {
-        crate::registration::Registration {
+    fn of(root: &Path) -> crate::ids::registration::Registration {
+        crate::ids::registration::Registration {
             workspace_id: "w".into(),
             root: root.to_path_buf(),
             revision: 0,
@@ -441,12 +441,12 @@ mod review_regressions {
             .with_coverage(&of(&dir.0), |index| index.symbol("w", "upload", 10))
             .unwrap();
         assert_eq!((symbols.len(), coverage.scanned), (1, true));
-        let moved = crate::registration::Registration {
+        let moved = crate::ids::registration::Registration {
             root: dir.0.join("elsewhere"),
             ..of(&dir.0)
         };
         // Removed and registered again, or switched away and back.
-        let removed = crate::registration::Registration {
+        let removed = crate::ids::registration::Registration {
             revision: 1,
             ..of(&dir.0)
         };
@@ -611,7 +611,7 @@ mod review_regressions {
     fn a_small_scanned_version_is_not_marked_too_large_by_a_later_large_file() {
         let (dir, mut index) = setup("oversize-race");
         let small = "pub fn small() {}\n";
-        let digest = crate::sha256::hex(&crate::sha256::digest(small.as_bytes()));
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(small.as_bytes()));
         // Scanned small, then grew past the bound before the index ran.
         let big = format!("// {}\n", "x".repeat(MAX_SOURCE_BYTES));
         fs::write(dir.0.join("src/api.rs"), &big).unwrap();
@@ -1523,7 +1523,7 @@ mod review_regressions {
         let mut scan = ScanView::default();
         for path in paths {
             let bytes = fs::read(dir.0.join(path)).unwrap();
-            let digest = crate::sha256::hex(&crate::sha256::digest(&bytes));
+            let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(&bytes));
             scan.files.insert(path.clone(), digest);
             let head = at_head
                 .get(path.as_str())
@@ -1882,7 +1882,7 @@ mod review_regressions {
                 .map(|(path, text)| {
                     (
                         (*path).to_owned(),
-                        crate::sha256::hex(&crate::sha256::digest(text.as_bytes())),
+                        crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes())),
                     )
                 })
                 .collect(),

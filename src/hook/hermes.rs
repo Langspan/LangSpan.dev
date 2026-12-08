@@ -14,10 +14,10 @@
 //! other outcome prints nothing, which the host reads as no directive. It
 //! never answers `approve` or `modify` and never exits 2.
 
+use crate::fs::input::read_event;
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply, context, joined};
 use crate::ids::{file_key, host_id};
-use crate::input::read_event;
 use crate::regions::{Edit, Replacement, patch_edits, patch_paths};
 use langspan_core::ToolResult;
 use serde::Deserialize;

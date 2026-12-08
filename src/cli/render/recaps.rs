@@ -192,7 +192,7 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
         );
     }
     let collisions = crate::person::collisions::recap_lines(&recap.collisions);
-    for line in (recap.since.iter().flat_map(crate::since::lines)).chain(collisions) {
+    for line in (recap.since.iter().flat_map(crate::briefing::since::lines)).chain(collisions) {
         println!("{line}");
     }
     Ok(())

@@ -16,7 +16,7 @@ const DIR: &str = "waited";
 const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 fn path(state_dir: &Path, operation_id: &str) -> PathBuf {
-    let name = crate::sha256::hex(&crate::sha256::digest(operation_id.as_bytes()));
+    let name = crate::ids::sha256::hex(&crate::ids::sha256::digest(operation_id.as_bytes()));
     state_dir.join(DIR).join(&name[..32])
 }
 
@@ -33,9 +33,9 @@ pub(crate) fn admission_of(state_dir: &Path, operation_id: &str, first: &str) ->
 /// Mark `operation_id` as admitted after a wait.
 pub(crate) fn mark(state_dir: &Path, operation_id: &str) -> Result<(), String> {
     let dir = state_dir.join(DIR);
-    crate::local::private_directory(&dir).map_err(|e| e.to_string())?;
+    crate::fs::local::private_directory(&dir).map_err(|e| e.to_string())?;
     prune(&dir);
-    crate::local::private_file(&path(state_dir, operation_id), true)
+    crate::fs::local::private_file(&path(state_dir, operation_id), true)
         .map(drop)
         .map_err(|e| e.to_string())
 }
@@ -44,7 +44,7 @@ const REFUSED_DIR: &str = "waited-refused";
 const MAX_REFUSAL_BYTES: u64 = 64 * 1024;
 
 fn refusal_path(state_dir: &Path, operation_id: &str) -> PathBuf {
-    let name = crate::sha256::hex(&crate::sha256::digest(operation_id.as_bytes()));
+    let name = crate::ids::sha256::hex(&crate::ids::sha256::digest(operation_id.as_bytes()));
     state_dir
         .join(REFUSED_DIR)
         .join(name.chars().take(32).collect::<String>())
@@ -72,9 +72,9 @@ pub(crate) fn keep_refusal(
     let path = refusal_path(state_dir, operation_id);
     let kept = (|| -> Result<(), crate::Error> {
         let dir = path.parent().ok_or("no directory")?;
-        crate::local::private_directory(dir)?;
+        crate::fs::local::private_directory(dir)?;
         prune(dir);
-        let mut file = crate::local::private_file(&path, true)?;
+        let mut file = crate::fs::local::private_file(&path, true)?;
         file.set_len(0)?;
         file.write_all(body.as_bytes())?;
         Ok(())
@@ -93,7 +93,7 @@ pub(crate) fn kept_refusal(
     operation_id: &str,
 ) -> Option<crate::hosts::port::Reply> {
     let bytes =
-        crate::local::read_private(&refusal_path(state_dir, operation_id), MAX_REFUSAL_BYTES)
+        crate::fs::local::read_private(&refusal_path(state_dir, operation_id), MAX_REFUSAL_BYTES)
             .ok()??;
     let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     let coverage = match value.get("coverage")?.as_str()? {
@@ -134,11 +134,11 @@ mod tests {
     fn a_marked_call_observes_the_admission_asked_for_after_its_wait() {
         let state = std::env::temp_dir().join(format!("ls-waited-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&state);
-        crate::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
         assert_eq!(admission_of(&state, "op-1", "first"), "first");
         mark(&state, "op-1").unwrap();
         // Owner-only: mode 0600 on Unix, this user's ACL on Windows.
-        crate::local::private_file(&path(&state, "op-1"), false).unwrap();
+        crate::fs::local::private_file(&path(&state, "op-1"), false).unwrap();
         assert_eq!(admission_of(&state, "op-1", "first"), admission_id("first"));
         assert_eq!(
             admission_of(&state, "op-1", "first"),

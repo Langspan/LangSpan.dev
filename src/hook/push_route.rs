@@ -678,7 +678,7 @@ mod tests {
             repo.base.join("state"),
             "app",
             repo.work.clone(),
-            crate::vendor::Vendor::ClaudeCode,
+            crate::hosts::vendor::Vendor::ClaudeCode,
         )
     }
 
@@ -687,7 +687,7 @@ mod tests {
     fn hook_in(repo: &Repo, cwd: Option<&Path>, command: &str) -> (Reply, bool) {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let config = config(repo);
-        crate::local::private_directory(&config.state_dir).unwrap();
+        crate::fs::local::private_directory(&config.state_dir).unwrap();
         let id = format!("p{}", NEXT.fetch_add(1, Ordering::Relaxed));
         let ids = super::super::identities_for("claude-code", "alice", &id);
         let operation = langspan_core::ToolIdentity {

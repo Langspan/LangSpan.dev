@@ -129,7 +129,7 @@ pub fn outline_read(
     }
     // The index reads files up to this bound; a larger one has no outline.
     let limit = langspan_graph::MAX_SOURCE_BYTES as u64;
-    let Some(Some(bytes)) = crate::file_state::read_within(&config.root, key, limit) else {
+    let Some(Some(bytes)) = crate::fs::file_state::read_within(&config.root, key, limit) else {
         return Reply::none(
             "not_outlined",
             "the file is missing, not a regular file, or larger than the index reads",

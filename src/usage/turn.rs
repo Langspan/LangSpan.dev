@@ -12,7 +12,7 @@ use std::{
 };
 
 use super::{Delta, READ_LIMIT, open, read_from};
-use crate::{Error, local};
+use crate::{Error, fs::local};
 
 /// The directory under the state directory holding one offset per session.
 const DIRECTORY: &str = "usage";

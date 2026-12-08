@@ -116,7 +116,7 @@ impl Default for Limits {
 /// What groups the worktrees of one repository: a digest of their shared Git
 /// common directory, never the path itself.
 pub(crate) fn repository_id(common_dir: &str) -> String {
-    let digest = crate::sha256::hex(&crate::sha256::digest(common_dir.as_bytes()));
+    let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(common_dir.as_bytes()));
     format!("local-{}", &digest[..32])
 }
 
@@ -544,7 +544,7 @@ fn check_deadline(deadline: Instant) -> Result<(), String> {
 
 fn content_digest(bytes: &[u8], deadline: Instant) -> Result<String, String> {
     check_deadline(deadline)?;
-    let digest = crate::sha256::hex(&crate::sha256::digest(bytes));
+    let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(bytes));
     check_deadline(deadline)?;
     Ok(digest)
 }
@@ -836,14 +836,16 @@ enum Reading {
 pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
     let header = format!("blob {}\0", bytes.len());
     match object_length {
-        40 => Some(crate::sha256::hex(&crate::git::sha1::digest(&[
+        40 => Some(crate::ids::sha256::hex(&crate::git::sha1::digest(&[
             header.as_bytes(),
             bytes,
         ]))),
         64 => {
             let mut object = header.into_bytes();
             object.extend_from_slice(bytes);
-            Some(crate::sha256::hex(&crate::sha256::digest(&object)))
+            Some(crate::ids::sha256::hex(&crate::ids::sha256::digest(
+                &object,
+            )))
         }
         _ => None,
     }

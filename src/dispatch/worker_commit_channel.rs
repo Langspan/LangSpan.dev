@@ -11,7 +11,7 @@ use super::{
     host,
     worker_commit_publisher::{self, PublishInput, PublishResponse, WorkerCommitJob},
 };
-use crate::{Error, local, sha256};
+use crate::{Error, fs::local, ids::sha256};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,

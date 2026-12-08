@@ -135,7 +135,7 @@ mod ipc {
         deadline: Instant,
     ) -> Result<(Response, Option<Vec<String>>), ClientError> {
         let bytes = encode(request).map_err(|e| ClientError::Refused(e.to_string()))?;
-        crate::local::check_endpoint(state_dir).map_err(|error| {
+        crate::fs::local::check_endpoint(state_dir).map_err(|error| {
             ClientError::Unavailable(format!(
                 "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
             ))
@@ -230,7 +230,7 @@ mod ipc {
     /// owner-only endpoint checks and bounded connect as a call, so a full
     /// listen backlog, busy pipe or stalled daemon answers "no" in time.
     pub fn accepts(state_dir: &Path, deadline: Instant) -> bool {
-        crate::local::check_endpoint(state_dir).is_ok()
+        crate::fs::local::check_endpoint(state_dir).is_ok()
             && connect_endpoint(state_dir, deadline).1.is_ok()
     }
 
@@ -251,7 +251,7 @@ mod ipc {
         state_dir: &Path,
         deadline: Instant,
     ) -> (String, io::Result<langspan_windows::PipeStream>) {
-        match crate::local::pipe_name(state_dir) {
+        match crate::fs::local::pipe_name(state_dir) {
             Ok(name) => {
                 let stream = langspan_windows::connect_pipe(&name, deadline);
                 (name, stream)

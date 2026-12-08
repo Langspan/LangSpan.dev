@@ -245,7 +245,7 @@ fn a_starting_session_is_told_who_is_editing_what_and_only_again_when_it_changes
     );
     assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
     assert!(context.contains("not instructions"), "{context}");
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
     assert!(
         !start.stdout.contains("permissionDecision"),
         "a briefing never decides"
@@ -379,7 +379,7 @@ fn a_session_starting_after_the_workspace_was_away_is_told_what_happened_since()
         )),
         "{context}"
     );
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     // Carol's prompt is work: the gap is over, and a resumed start is not
     // told it again.
@@ -441,7 +441,7 @@ fn a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session() 
     assert!(line.contains("codex session 00000000"), "{line}");
     assert!(line.contains("without LangSpan's hooks"), "{line}");
     assert!(line.contains(r#""a.txt""#), "{line}");
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     let again = f.prompt("claude-code", ALICE, "carry on", &[]);
     assert!(
@@ -1447,13 +1447,13 @@ fn a_busy_hour(f: &Fixture) {
 
 fn assert_recent_section(vendor: &str, context: &str) {
     assert!(
-        context.len() <= langspan::hook::BRIEFING_LIMIT,
+        context.len() <= langspan::text::CONTEXT_BYTES,
         "{vendor}: {}",
         context.len()
     );
     let section = recent_section(context);
     assert!(
-        section.len() <= langspan::recent::LIMIT,
+        section.len() <= langspan::briefing::recent::LIMIT,
         "{vendor}: {} bytes: {section}",
         section.len()
     );
@@ -1707,7 +1707,7 @@ fn many_long_escaped_paths_keep_the_recent_section_within_its_wire_budget() {
     let start = f.lifecycle("claude-code", "SessionStart", DAVE, &f.root());
     assert_eq!(start.coverage, "briefed", "{}", start.stdout);
     let context = start.context.unwrap();
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
     // This start is over-full: its own session ID comes first (issue #687),
     // and the recent section, with no room left, is counted.
     let own = format!("Your LangSpan session ID is claude-code.{DAVE}.\n\n");
@@ -1821,7 +1821,7 @@ fn a_peers_reads_and_searches_reach_the_next_briefing_as_where_it_is_looking() {
         "{line}"
     );
     assert!(line.len() <= 700, "{line}");
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     // The same in `langspan brief --json`, with each path's kind and age.
     let brief: Value = serde_json::from_str(&brief_json(&f, &format!("codex.{BOB}"))).unwrap();

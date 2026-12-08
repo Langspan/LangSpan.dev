@@ -340,7 +340,7 @@ fn resend_owed(
     let now = Instant::now();
     let until = now + deadline.saturating_duration_since(now) / 2;
     if !super::spool::directory(&config.state_dir).is_dir()
-        || !crate::client::accepts(&config.state_dir, until)
+        || !crate::ipc::client::accepts(&config.state_dir, until)
     {
         return None;
     }

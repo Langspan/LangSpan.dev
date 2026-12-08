@@ -155,7 +155,7 @@ fn first_time(state_dir: &Path, session_id: &str, name: &str, state: &str) -> bo
 }
 
 fn write_owner_only(dir: &Path, file: &Path, text: &str) -> io::Result<()> {
-    crate::local::private_directories(dir)?;
+    crate::fs::local::private_directories(dir)?;
     open_to_replace(file)?.write_all(text.as_bytes())
 }
 

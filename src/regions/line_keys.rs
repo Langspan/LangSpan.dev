@@ -1,4 +1,4 @@
-use crate::sha256;
+use crate::ids::sha256;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

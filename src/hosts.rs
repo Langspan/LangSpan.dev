@@ -9,12 +9,12 @@ pub(crate) mod wake;
 
 use std::time::Duration;
 
-pub const CLAUDE_CODE_SOURCE: &str = langspan_core::CLAUDE_CODE_HOST;
+pub(crate) const CLAUDE_CODE_SOURCE: &str = langspan_core::CLAUDE_CODE_HOST;
 /// The core names a Codex session by this prefix of its ID (issue #129).
-pub const CODEX_SOURCE: &str = langspan_core::CODEX_HOST;
-pub const CURSOR_SOURCE: &str = langspan_core::CURSOR_HOST;
+pub(crate) const CODEX_SOURCE: &str = langspan_core::CODEX_HOST;
+pub(crate) const CURSOR_SOURCE: &str = langspan_core::CURSOR_HOST;
 /// The session namespace: a conversation is `antigravity.<conversationId>`.
-pub const ANTIGRAVITY_SOURCE: &str = langspan_core::ANTIGRAVITY_HOST;
+pub(crate) const ANTIGRAVITY_SOURCE: &str = langspan_core::ANTIGRAVITY_HOST;
 /// A Hermes agent session is `hermes.<session_id>` (ADR 0053).
 pub(crate) const HERMES_SOURCE: &str = langspan_core::HERMES_HOST;
 

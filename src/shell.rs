@@ -314,13 +314,13 @@ fn record_path(state_dir: &Path, operation_id: &str, done: bool) -> PathBuf {
 
 fn write_record(path: &Path, record: &Record) -> Result<(), String> {
     let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
-    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("run record: {e}"))
+    crate::fs::local::replace_file(path, &bytes, true).map_err(|e| format!("run record: {e}"))
 }
 
 /// A run record or edit mark, when it is readable, within the bound and
 /// well-formed.
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let bytes = crate::local::read_private(path, RECORD_LIMIT_BYTES).ok()??;
+    let bytes = crate::fs::local::read_private(path, RECORD_LIMIT_BYTES).ok()??;
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -356,7 +356,7 @@ fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
 /// Record the start of a run. Old records go first: a finished run no
 /// running one overlaps, and anything older than a day.
 pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
-    crate::local::private_directory(&records(state_dir))
+    crate::fs::local::private_directory(&records(state_dir))
         .map_err(|e| format!("run records: {e}"))?;
     let now = now_ms();
     let entries = listing(state_dir);
@@ -528,8 +528,8 @@ pub fn note_changes(
         return Ok(());
     }
     let directory = notes_dir(state_dir, root);
-    crate::local::private_directory(&state_dir.join("shell-changes"))
-        .and_then(|()| crate::local::private_directory(&directory))
+    crate::fs::local::private_directory(&state_dir.join("shell-changes"))
+        .and_then(|()| crate::fs::local::private_directory(&directory))
         .map_err(|e| format!("change notes: {e}"))?;
     let now = now_ms();
     for (path, after) in files.iter().take(MAX_NOTED_PER_RUN) {
@@ -540,7 +540,7 @@ pub fn note_changes(
             at_ms: now,
         };
         let bytes = serde_json::to_vec(&note).map_err(|e| e.to_string())?;
-        crate::local::replace_file(&note_path(&directory, path), &bytes, true)
+        crate::fs::local::replace_file(&note_path(&directory, path), &bytes, true)
             .map_err(|e| format!("change note: {e}"))?;
     }
     prune_notes(&directory, now);
@@ -575,7 +575,7 @@ pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNo
     let file = note_path(&notes_dir(state_dir, root), path);
     let bytes = {
         use std::io::Read;
-        let file = crate::local::private_file(&file, false).ok()?;
+        let file = crate::fs::local::private_file(&file, false).ok()?;
         let mut bytes = Vec::new();
         file.take(NOTE_LIMIT_BYTES + 1)
             .read_to_end(&mut bytes)
@@ -622,7 +622,7 @@ fn mark_path(state_dir: &Path, operation_id: &str) -> PathBuf {
 
 fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
     let bytes = serde_json::to_vec(mark).map_err(|e| e.to_string())?;
-    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("edit mark: {e}"))
+    crate::fs::local::replace_file(path, &bytes, true).map_err(|e| format!("edit mark: {e}"))
 }
 
 /// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
@@ -664,8 +664,8 @@ pub fn edit_started(
 }
 
 pub(crate) enum PreparedEdit {
-    Start(crate::local::PreparedFile),
-    Overflow(crate::local::PreparedFile),
+    Start(crate::fs::local::PreparedFile),
+    Overflow(crate::fs::local::PreparedFile),
 }
 
 impl PreparedEdit {
@@ -691,7 +691,8 @@ pub(crate) fn prepare_edit(
     root: &Path,
     before: BTreeMap<String, Option<FileState>>,
 ) -> Result<PreparedEdit, crate::Error> {
-    crate::local::private_directory(&marks(state_dir)).map_err(|e| format!("edit marks: {e}"))?;
+    crate::fs::local::private_directory(&marks(state_dir))
+        .map_err(|e| format!("edit marks: {e}"))?;
     let now = now_ms();
     // The earliest start of a shell run that may still be going.
     let earliest_running = listing(state_dir)
@@ -714,7 +715,7 @@ pub(crate) fn prepare_edit(
         }
     }
     if kept >= MAX_RECORDS {
-        let note = crate::local::prepare_file(
+        let note = crate::fs::local::prepare_file(
             &marks(state_dir).join(OVERFLOW),
             now.to_string().as_bytes(),
         )
@@ -743,7 +744,7 @@ pub(crate) fn prepare_edit(
     };
     let bytes = serde_json::to_vec(&mark)?;
     Ok(PreparedEdit::Start(
-        crate::local::prepare_file(&mark_path(state_dir, operation_id), &bytes)
+        crate::fs::local::prepare_file(&mark_path(state_dir, operation_id), &bytes)
             .map_err(|e| format!("edit mark: {e}"))?,
     ))
 }
@@ -765,7 +766,8 @@ fn mark_overflowed(state_dir: &Path, now: u64) -> String {
 const OVERFLOW: &str = "overflow";
 
 fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
-    crate::local::replace_file(path, now.to_string().as_bytes(), true).map_err(|e| e.to_string())
+    crate::fs::local::replace_file(path, now.to_string().as_bytes(), true)
+        .map_err(|e| e.to_string())
 }
 
 /// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
@@ -776,7 +778,7 @@ fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
     if fs::symlink_metadata(&path).is_err() {
         return Ok(None);
     }
-    let file = crate::local::private_file(&path, false).map_err(|_| ())?;
+    let file = crate::fs::local::private_file(&path, false).map_err(|_| ())?;
     let mut text = String::new();
     file.take(32).read_to_string(&mut text).map_err(|_| ())?;
     text.trim().parse().map(Some).map_err(|_| ())
@@ -798,7 +800,7 @@ pub fn edit_finished(
     let mut mark = match read_json::<EditMark>(&path).filter(|mark| mark.session_id == session_id) {
         Some(mark) => mark,
         None => {
-            crate::local::private_directory(&marks(state_dir))
+            crate::fs::local::private_directory(&marks(state_dir))
                 .map_err(|e| format!("edit marks: {e}"))?;
             // A new mark file: bounded like `edit_started`, so that the
             // directory never holds more marks than a listing reads.
@@ -827,7 +829,8 @@ pub fn edit_finished(
             })
             .after = state;
     }
-    crate::local::private_directory(&marks(state_dir)).map_err(|e| format!("edit marks: {e}"))?;
+    crate::fs::local::private_directory(&marks(state_dir))
+        .map_err(|e| format!("edit marks: {e}"))?;
     write_mark(&path, &mark)
 }
 
@@ -1659,8 +1662,8 @@ mod diff {
             std::process::id(),
             now_ms()
         ));
-        crate::local::private_directory(&state).unwrap();
-        crate::local::private_directory(&marks(&state)).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&marks(&state)).unwrap();
         let now = now_ms();
         let run = Record {
             session_id: "shell".into(),
@@ -1706,7 +1709,7 @@ mod diff {
         // More marks than a listing reads, as an older build could leave.
         let bytes = serde_json::to_vec(&edit(now, None, &[])).unwrap();
         for n in 0..=MAX_RECORDS {
-            crate::local::replace_file(&mark_path(&state, &format!("m{n}")), &bytes, false)
+            crate::fs::local::replace_file(&mark_path(&state, &format!("m{n}")), &bytes, false)
                 .unwrap();
         }
         assert!(overlapping_edits(&state, &run).incomplete);

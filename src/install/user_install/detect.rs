@@ -122,7 +122,7 @@ fn proposed(vendor: Vendor) -> bool {
 pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, crate::Error> {
     let mut error = None;
     let mut matches = |path: &Path, executable: bool| match std::fs::metadata(path) {
-        Ok(metadata) if executable => crate::local::is_executable(&metadata),
+        Ok(metadata) if executable => crate::fs::local::is_executable(&metadata),
         Ok(metadata) => metadata.is_dir(),
         Err(e) => {
             if e.kind() != io::ErrorKind::NotFound && error.is_none() {

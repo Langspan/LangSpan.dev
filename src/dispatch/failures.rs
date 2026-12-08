@@ -1,5 +1,5 @@
 use super::{DIR, Error, Issue, RECORDS_LIMIT, Started};
-use crate::local;
+use crate::fs::local;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

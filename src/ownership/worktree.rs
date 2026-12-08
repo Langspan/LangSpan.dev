@@ -7,7 +7,7 @@ pub(crate) use crate::journal::{
 };
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 use crate::{
-    file_state::{file_content, version_of},
+    fs::file_state::{file_content, version_of},
     hosts::port::Config,
     ids::is_own,
     shell::Snapshot,
@@ -95,7 +95,8 @@ fn replaced_lines(
     if found.is_empty() {
         return Ok(found);
     }
-    let live = crate::commit::live_sessions(config, deadline).map_err(crate::Error::from)?;
+    let live =
+        crate::ownership::commit::live_sessions(config, deadline).map_err(crate::Error::from)?;
     found.retain(|written| is_live(&live, &written.session_id));
     found.sort_by_key(|written| written.age_ms);
     found.truncate(MAX_WRITTEN);
@@ -203,7 +204,7 @@ mod journal_lookup {
         let _ = fs::remove_dir_all(&base);
         let (state, root) = (base.join("state"), base.join("root"));
         fs::create_dir_all(&root).unwrap();
-        crate::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
         let others: Vec<String> = (0..20).map(|i| format!("m{i}.rs")).collect();
         for path in &others {
             fs::write(root.join(path), "x\n").unwrap();
@@ -244,7 +245,7 @@ mod journal_lookup {
         let _ = fs::remove_dir_all(&base);
         let (state, root) = (base.join("state"), base.join("root"));
         fs::create_dir_all(&root).unwrap();
-        crate::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
         let keys = ["a.txt".to_owned()];
         fs::write(root.join("a.txt"), "old line\n").unwrap();
         crate::journal::before_edit(&state, "op-1", &root, &keys);

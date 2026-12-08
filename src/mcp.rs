@@ -15,8 +15,8 @@ use rmcp::transport::{async_rw::AsyncRwTransport, stdio};
 use rmcp::{ErrorData, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde_json::json;
 
+pub use crate::hosts::tool_names::TOOL_NAMES;
 use crate::protocol::{MAX_FRAME_BYTES, Request, Response};
-pub use crate::tool_names::TOOL_NAMES;
 use crate::{ipc::client, process::bounded::wait_for_deadline_async};
 
 mod activity;
@@ -611,7 +611,7 @@ impl McpAdapter {
             "",
             move |state_dir| {
                 let root = crate::landing::workspace_root(&state_dir, &args.workspace_id)?;
-                let report = crate::commit::commit_mine(
+                let report = crate::ownership::commit::commit_mine(
                     &state_dir,
                     &root,
                     (&args.session_id, "mcp"),
@@ -681,7 +681,8 @@ impl McpAdapter {
             "",
             move |state_dir| {
                 let root = crate::landing::workspace_root(&state_dir, &args.workspace_id)?;
-                let status = crate::commit::status_mine(&state_dir, &root, &args.session_id)?;
+                let status =
+                    crate::ownership::commit::status_mine(&state_dir, &root, &args.session_id)?;
                 Ok((status, 0))
             },
         )
@@ -1099,16 +1100,17 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<RecapArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let since = match crate::since::asked(args.since_seq, args.since_away.unwrap_or(false)) {
-            Ok(since) => since,
-            Err(message) => {
-                return Ok(CallToolResult::structured_error(json!({
-                    "type": "adapter_error",
-                    "code": "invalid_since",
-                    "message": message,
-                })));
-            }
-        };
+        let since =
+            match crate::briefing::since::asked(args.since_seq, args.since_away.unwrap_or(false)) {
+                Ok(since) => since,
+                Err(message) => {
+                    return Ok(CallToolResult::structured_error(json!({
+                        "type": "adapter_error",
+                        "code": "invalid_since",
+                        "message": message,
+                    })));
+                }
+            };
         self.forward(
             "mcp-recap".into(),
             Command::Recap {
@@ -1954,7 +1956,7 @@ mod tests {
         use super::ToolList;
         assert_eq!(ToolList::parse(None, None), Ok(ToolList::All));
         assert_eq!(ToolList::parse(Some("all"), None), Ok(ToolList::All));
-        for host in crate::tool_names::HOOKED_HOSTS {
+        for host in crate::hosts::tool_names::HOOKED_HOSTS {
             assert_eq!(
                 ToolList::parse(Some("hooked"), Some(host)),
                 Ok(ToolList::Hooked {

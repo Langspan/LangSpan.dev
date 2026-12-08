@@ -967,7 +967,8 @@ pub fn wait_for_start(mut args: impl Iterator<Item = OsString>) -> crate::Error 
 /// `"langspan-"` followed by the first 8 hex digits of SHA-256 of the path.
 pub fn private_socket_name(state_dir: &Path) -> String {
     let resolved = fs::canonicalize(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
-    let digest = crate::sha256::hex(&crate::sha256::digest(resolved.as_os_str().as_bytes()));
+    let digest =
+        crate::ids::sha256::hex(&crate::ids::sha256::digest(resolved.as_os_str().as_bytes()));
     let prefix = digest.get(..8).unwrap_or(&digest);
     format!("langspan-{prefix}")
 }

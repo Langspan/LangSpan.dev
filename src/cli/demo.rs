@@ -48,7 +48,7 @@ impl Scratch {
         // The system's temporary directory, unless the coordinator's socket
         // would not fit under it (macOS's is long); then `/tmp`.
         let fits = |parent: &PathBuf| {
-            crate::local::check_socket_fits(&parent.join(&name).join("state")).is_ok()
+            crate::fs::local::check_socket_fits(&parent.join(&name).join("state")).is_ok()
         };
         let parent = [std::env::temp_dir(), PathBuf::from("/tmp")]
             .into_iter()
@@ -58,13 +58,13 @@ impl Scratch {
                  set TMPDIR to a shorter directory",
             )?;
         let dir = parent.join(name);
-        crate::local::new_private_directory(&dir)
+        crate::fs::local::new_private_directory(&dir)
             .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
         let scratch = Self {
             dir: fs::canonicalize(&dir)?,
             coordinator: None,
         };
-        crate::local::new_private_directory(&scratch.home())?;
+        crate::fs::local::new_private_directory(&scratch.home())?;
         fs::create_dir_all(scratch.root().join("src"))?;
         fs::write(
             scratch.root().join(HELD),

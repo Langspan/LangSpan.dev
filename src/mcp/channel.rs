@@ -68,7 +68,7 @@ impl McpAdapter {
         host: &ProcessIdentity,
         peer: &rmcp::Peer<rmcp::RoleServer>,
     ) -> Result<(), crate::Error> {
-        crate::local::check_endpoint(&self.state_dir)?;
+        crate::fs::local::check_endpoint(&self.state_dir)?;
         let (reader, mut writer) = tokio::io::split(connect(&self.state_dir).await?);
         let mut reader = BufReader::new(reader);
         handshake(&mut reader, &mut writer, host).await?;
@@ -155,7 +155,7 @@ async fn connect(state_dir: &std::path::Path) -> Result<tokio::net::UnixStream, 
 async fn connect(
     state_dir: &std::path::Path,
 ) -> Result<tokio::net::windows::named_pipe::NamedPipeClient, crate::Error> {
-    let name = crate::local::pipe_name(state_dir)?;
+    let name = crate::fs::local::pipe_name(state_dir)?;
     let deadline = std::time::Instant::now() + CONNECT_TIMEOUT;
     langspan_windows::connect_pipe_async(&name, deadline)
         .await

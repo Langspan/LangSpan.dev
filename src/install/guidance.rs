@@ -360,7 +360,7 @@ mod tests {
         }
         for tool in named {
             assert!(
-                crate::tool_names::TOOL_NAMES.contains(&tool),
+                crate::hosts::tool_names::TOOL_NAMES.contains(&tool),
                 "{tool} is not a LangSpan tool"
             );
         }
