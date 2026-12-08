@@ -2,21 +2,20 @@
 //! form. Code outside the core reads it; only `apply` and the constructors
 //! here change it.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
 use crate::WakeWorkspace;
 use crate::remote::{RemoteDelivered, RemoteSent};
-
-// `BTreeMap` is the crate root's import, which the core's import boundary
-// already allows.
 use crate::{
-    Adoption, AutoCheck, BTreeMap, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun,
-    ClockAnchor, Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note,
-    PathRefusal, PresenceSetting, RecentRefusal, RemoteLink, RemotePeer, Rename, RetractedMessage,
-    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning,
-    Trail, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal,
-    Workspace, WorkspaceGit, WorkspaceId, WriteRun,
+    Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
+    Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
+    PresenceSetting, RecentRefusal, RemoteLink, RemotePeer, Rename, RetractedMessage, ScanCoverage,
+    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning, Trail, Turn,
+    TurnWaiter, UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal, Workspace,
+    WorkspaceGit, WorkspaceId, WriteRun,
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
