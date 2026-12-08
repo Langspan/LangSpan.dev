@@ -42,6 +42,14 @@ impl Vendor {
         }
     }
 
+    /// The host a command-line name stands for, refusing Gemini CLI's.
+    pub fn named(name: &str) -> Result<Option<Self>, &'static str> {
+        if is_gemini(name) {
+            return Err(GEMINI_REMOVED);
+        }
+        Ok(Self::from_name(name))
+    }
+
     /// The host a command-line name stands for.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL

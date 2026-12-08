@@ -237,13 +237,8 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
     if home_option.is_some() {
         return Err("--home is valid only for `install`, `uninstall`, `doctor` and `hosts`".into());
     }
-    if let ["hooks", "install" | "remove", vendor] = words.as_slice()
-        && langspan::install::is_gemini(vendor)
-    {
-        return Err(langspan::install::GEMINI_REMOVED.into());
-    }
     if let ["hooks", action @ ("install" | "remove"), vendor] = words.as_slice()
-        && let Some(vendor) = langspan::install::Vendor::from_name(vendor)
+        && let Some(vendor) = langspan::install::Vendor::named(vendor)?
     {
         return hooks(vendor, *action == "install", state_dir, &mut options, apply);
     }

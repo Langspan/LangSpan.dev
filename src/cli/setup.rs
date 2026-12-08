@@ -519,10 +519,7 @@ pub fn user_install(
         Some(list) => list
             .split(',')
             .map(|name| {
-                if crate::install::is_gemini(name.trim()) {
-                    return Err(crate::install::GEMINI_REMOVED.to_owned());
-                }
-                Vendor::from_name(name.trim()).ok_or_else(|| {
+                Vendor::named(name.trim())?.ok_or_else(|| {
                     format!(
                         "unknown host {:?}; choose from claude-code, codex, cursor, antigravity and hermes",
                         name.trim()

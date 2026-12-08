@@ -1395,9 +1395,11 @@ mod tests {
     fn gemini_cli_is_not_a_host() {
         for name in ["gemini-cli", "gemini"] {
             assert_eq!(Vendor::from_name(name), None);
+            assert_eq!(Vendor::named(name), Err(GEMINI_REMOVED));
             assert!(is_gemini(name));
         }
         assert!(!is_gemini("antigravity"));
+        assert_eq!(Vendor::named("antigravity"), Ok(Some(Vendor::Antigravity)));
         assert_eq!(GEMINI_REMOVED.lines().count(), 1);
         assert!(GEMINI_REMOVED.contains("~/.gemini/settings.json"));
     }
