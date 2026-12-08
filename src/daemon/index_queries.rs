@@ -5,7 +5,7 @@
 use super::Registration;
 use super::unix::{OUTLINE_MIN, OUTLINE_MIN_BYTES, OUTLINE_MIN_LINES, error, now_ms, relayed};
 use crate::{
-    ownership::overwritten,
+    ownership::{journal, overwritten},
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
 };
@@ -1647,9 +1647,9 @@ pub(super) fn check_write(
     type Read = Option<(langspan_core::FileState, Option<Vec<u8>>)>;
     let read: std::collections::BTreeMap<&str, Read> = files
         .iter()
-        .map(|path| (path.as_str(), crate::journal::current_file(&of.root, path)))
+        .map(|path| (path.as_str(), journal::current_file(&of.root, path)))
         .collect();
-    let entries = crate::journal::entries_for(state_dir, &of.root, &files);
+    let entries = journal::entries_for(state_dir, &of.root, &files);
     let wall = crate::shell::now_ms();
     let path_facts: Vec<PathFacts> = request
         .paths

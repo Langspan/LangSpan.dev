@@ -7,7 +7,7 @@ use super::commit_notice::notify_writers;
 use super::reverts::{self, Revert};
 use super::status_mine::{current_head, private_name};
 use crate::ids::is_own;
-use crate::journal::{self, Entry};
+use crate::ownership::journal::{self, Entry};
 use crate::regions::line_keys::Lines;
 use serde::Serialize;
 use std::{

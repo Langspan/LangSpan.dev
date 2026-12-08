@@ -8,7 +8,7 @@ use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, body_lines};
 use super::commit_mine::{Choice, git_bounded};
 use crate::ids::is_own;
-use crate::journal::Entry;
+use crate::ownership::journal::Entry;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -248,7 +248,7 @@ pub(super) fn held(
         return Ok(Vec::new());
     };
     let paths: Vec<String> = staged.iter().map(|(file, _)| file.path.clone()).collect();
-    let entries = crate::journal::entries_for(state_dir, root, &paths);
+    let entries = crate::ownership::journal::entries_for(state_dir, root, &paths);
     let peers = PeerLines::read(me, root, &paths, &entries, &live, deadline)?;
     let found: Vec<Revert> = staged
         .iter()
@@ -268,7 +268,7 @@ pub(super) fn held(
         .map(|r| format!("{}\0{}\0{}", r.path, r.lines, r.session_id))
         .collect();
     let refs: Vec<&str> = fields.iter().map(String::as_str).collect();
-    if crate::journal::told(
+    if crate::ownership::journal::told(
         state_dir,
         me,
         &crate::ids::wire_id("commit-revert-held", &refs),
@@ -305,7 +305,7 @@ pub(crate) fn detect_strict_with_live(
     deadline: Instant,
 ) -> Result<Vec<Revert>, crate::Error> {
     let paths: Vec<String> = staged.iter().map(|(file, _)| file.path.clone()).collect();
-    let entries = crate::journal::entries_for(state_dir, root, &paths);
+    let entries = crate::ownership::journal::entries_for(state_dir, root, &paths);
     let peers = PeerLines::read_strict(me, root, &paths, &entries, live, prefix, deadline)?;
     let found: Vec<Revert> = staged
         .iter()

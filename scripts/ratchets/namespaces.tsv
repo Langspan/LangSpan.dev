@@ -77,7 +77,7 @@ allow	install::service	install
 allow	install::service	process
 
 # application
-namespace	journal	application
+role	ownership::journal	module
 role	ownership::lines	module
 role	ownership::reformat	module
 role	ownership::formatter	module
@@ -130,7 +130,7 @@ role	hook::wait	module
 namespace	refactor	application
 namespace	dispatch	application
 namespace	swarm	application
-allow	ownership	journal
+allow	ownership	ownership::journal
 allow	ownership	ownership::lines
 allow	ownership	ownership::formatter
 allow	ownership::adopt	ownership
@@ -141,7 +141,7 @@ allow	checks::auto_check	integrate
 allow	checks::auto_check	landing
 allow	checks::auto_check	checks::test_output
 allow	integrate	checks::test_output
-allow	integrate	journal
+allow	integrate	ownership::journal
 allow	landing	checks::definitions
 allow	landing	integrate
 allow	landing	ownership
@@ -175,7 +175,7 @@ allow	refactor	hook
 allow	refactor	landing
 allow	refactor	checks::rewrite
 allow	dispatch	work_mix::issue_areas
-allow	dispatch	journal
+allow	dispatch	ownership::journal
 allow	dispatch	landing
 allow	dispatch	ownership
 allow	dispatch	work_mix::policy

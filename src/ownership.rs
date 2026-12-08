@@ -7,6 +7,7 @@ pub(crate) mod commit_mine;
 mod commit_notice;
 pub(crate) mod formatter;
 mod git_hook;
+pub mod journal;
 pub(crate) mod lines;
 mod liveness;
 mod overwrites;

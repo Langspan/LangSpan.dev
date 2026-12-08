@@ -211,7 +211,7 @@ impl NativeEvidence {
         path: &str,
         prefix: &[String],
         deadline: Instant,
-    ) -> Result<Option<crate::journal::Entry>, Error> {
+    ) -> Result<Option<crate::ownership::journal::Entry>, Error> {
         if self.invalid || session != format!("codex.{}", self.thread) {
             return Err("native session binding is unavailable".into());
         }
@@ -233,7 +233,7 @@ impl NativeEvidence {
                 kind: langspan_core::FileKind::Regular,
             },
         };
-        Ok(Some(crate::journal::Entry {
+        Ok(Some(crate::ownership::journal::Entry {
             session_id: session.into(),
             path: path.into(),
             at_ms: crate::time::clock::now_ms(),

@@ -1,4 +1,4 @@
-use crate::journal::{
+use crate::ownership::journal::{
     MAX_PATHS_PER_WRITE, by_file, entries_for, head_content, read_file, shell_before,
 };
 use crate::regions::line_keys::{Lines, diff_lines, line_key};

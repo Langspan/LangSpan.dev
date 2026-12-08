@@ -1,5 +1,5 @@
 use super::{attribution::is_live, liveness::live_in, uncommitted::still_changed};
-use crate::{hosts::port::Config, ids::is_own, journal, shell::Snapshot};
+use crate::{hosts::port::Config, ids::is_own, ownership::journal, shell::Snapshot};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::Instant,

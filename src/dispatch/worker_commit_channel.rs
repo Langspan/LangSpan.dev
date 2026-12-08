@@ -757,7 +757,7 @@ pub(crate) fn send_request(
 mod tests {
     use super::*;
     use crate::dispatch::{Host, worker_commit_policy};
-    use crate::journal;
+    use crate::ownership::journal;
     use std::{
         collections::BTreeSet,
         io::{BufRead as _, BufReader, Write as _},

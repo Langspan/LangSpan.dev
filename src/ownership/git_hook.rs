@@ -4,7 +4,7 @@
 
 use super::commit::{Held, diff, live_at, live_lines};
 use super::commit_mine::{checkout_paths, git_in};
-use crate::journal;
+use crate::ownership::journal;
 use std::{
     fs,
     path::{Path, PathBuf},

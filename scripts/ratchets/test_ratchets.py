@@ -790,20 +790,20 @@ class Namespaces(unittest.TestCase):
         self.ws.remove("src/b.rs")
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
-        self.ws.write("src/lib.rs", "mod ownership;\nmod journal;\n")
-        self.ws.write("src/ownership.rs", "use crate::{journal::entries_for, ownership::reformat::authors};\n")
+        self.ws.write("src/lib.rs", "mod ownership;\n")
+        self.ws.write("src/ownership.rs", "pub mod journal;\nuse crate::{ownership::journal::entries_for, ownership::reformat::authors};\n")
         self.assertEqual(ratchets.Workspace(self.ws.root).debt(), {})
-        baseline = "baseline/src/journal.rs.tsv"
+        baseline = "baseline/src/ownership/journal.rs.tsv"
         path = os.path.join(HERE, baseline)
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as source:
                 self.ws.write("scripts/ratchets/" + baseline, source.read())
         self.assertEqual(self.failures(), [])
         self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
-        self.ws.write("src/journal.rs", "use crate::commit::live_sessions;\n")
+        self.ws.write("src/ownership/journal.rs", "use crate::commit::live_sessions;\n")
         debt = ratchets.Workspace(self.ws.root).debt()
-        self.assertEqual(debt["journal"], {"ownership": "cycle"})
-        self.assertIn("module journal now depends on ownership, a new cycle edge",
+        self.assertEqual(debt["ownership::journal"], {"ownership": "cycle"})
+        self.assertIn("module ownership::journal now depends on ownership, a new cycle edge",
                       "\n".join(self.failures()))
 
     def test_ownership_readers_reject_retired_imports_with_the_repository_baselines(self):
@@ -815,12 +815,12 @@ class Namespaces(unittest.TestCase):
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
         cases = {
-            "ownership/adopt": ("ownership::formatter", "journal"),
-            "briefing": ("ownership::formatter", "journal"),
-            "briefing/recent": ("ownership::formatter", "journal"),
-            "briefing/trail": ("journal",),
-            "ownership/formatter": ("commit", "ownership::commit", "journal", "hook"),
-            "hook": ("ownership::adopt", "commit", "ownership::formatter", "journal", "ownership::lines", "recent", "since",
+            "ownership/adopt": ("ownership::formatter", "ownership::journal"),
+            "briefing": ("ownership::formatter", "ownership::journal"),
+            "briefing/recent": ("ownership::formatter", "ownership::journal"),
+            "briefing/trail": ("ownership::journal",),
+            "ownership/formatter": ("commit", "ownership::commit", "ownership::journal", "hook"),
+            "hook": ("ownership::adopt", "commit", "ownership::formatter", "ownership::journal", "ownership::lines", "recent", "since",
                      "trail", "ownership::commit", "briefing::recent", "briefing::since", "briefing::trail"),
         }
         for reader in cases:
@@ -912,7 +912,7 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("ownership", "ownership::formatter", "ownership::lines")
 
     def test_moved_ownership_modules_reject_unrelated_dependencies(self):
-        for name in ("adopt", "formatter", "lines", "reformat"):
+        for name in ("adopt", "formatter", "journal", "lines", "reformat"):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"ownership::{name}", "daemon")
 

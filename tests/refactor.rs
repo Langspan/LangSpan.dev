@@ -213,7 +213,7 @@ fn an_apply_while_a_peer_holds_one_file_changes_nothing() {
         assert_eq!(w.file(path), *text, "{path}");
     }
     assert!(
-        langspan::journal::entries(&w.state(), &w.work())
+        langspan::ownership::journal::entries(&w.state(), &w.work())
             .iter()
             .all(|entry| entry.session_id != "claude-code.alice")
     );
@@ -249,7 +249,7 @@ fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_ren
         "the comment and the string keep the old name"
     );
     assert_eq!(w.file("docs/usage.md"), USAGE);
-    let journaled: Vec<String> = langspan::journal::entries(&w.state(), &w.work())
+    let journaled: Vec<String> = langspan::ownership::journal::entries(&w.state(), &w.work())
         .into_iter()
         .filter(|entry| entry.session_id == "claude-code.alice")
         .map(|entry| entry.path)
@@ -326,7 +326,7 @@ fn add_parameter_passes_the_default_in_every_call_and_a_peer_is_told_the_new_sig
     assert_eq!(w.file("src/net.rs"), new_net);
     assert_eq!(w.file("src/cli.rs"), new_cli);
     assert_eq!(w.file("docs/usage.md"), USAGE);
-    let journaled: Vec<String> = langspan::journal::entries(&w.state(), &w.work())
+    let journaled: Vec<String> = langspan::ownership::journal::entries(&w.state(), &w.work())
         .into_iter()
         .filter(|entry| entry.session_id == "claude-code.alice")
         .map(|entry| entry.path)
@@ -411,7 +411,7 @@ fn a_move_rewrites_the_caller_s_path_and_a_peer_holding_the_destination_refuses_
         w.file("src/cli.rs"),
         cli.replace("net::upload", "transfer::upload")
     );
-    let journaled: Vec<String> = langspan::journal::entries(&w.state(), &w.work())
+    let journaled: Vec<String> = langspan::ownership::journal::entries(&w.state(), &w.work())
         .into_iter()
         .filter(|entry| entry.session_id == "claude-code.alice")
         .map(|entry| entry.path)
@@ -484,7 +484,7 @@ fn a_recipe_renames_then_adds_a_parameter_under_the_new_name_in_two_admitted_ste
         w.file("src/cli.rs"),
         CLI.replace("net::upload(\"upload\")", "net::put_file(\"upload\", 3)")
     );
-    let journaled = langspan::journal::entries(&w.state(), &w.work())
+    let journaled = langspan::ownership::journal::entries(&w.state(), &w.work())
         .into_iter()
         .filter(|entry| entry.session_id == "claude-code.alice" && entry.path == "src/net.rs")
         .count();
@@ -611,7 +611,7 @@ async fn the_mcp_tool_plans_a_rename_and_applies_it_as_the_session_s_change() {
     );
     assert_eq!(w.file("docs/usage.md"), USAGE);
     assert!(
-        langspan::journal::entries(&w.state(), &w.work())
+        langspan::ownership::journal::entries(&w.state(), &w.work())
             .iter()
             .any(|entry| entry.session_id == "claude-code.alice" && entry.path == "src/net.rs")
     );

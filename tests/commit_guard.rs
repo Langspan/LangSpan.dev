@@ -3060,7 +3060,7 @@ fn fill_noise_entries(state: &Path, paths: &[String], count: usize) {
             .unwrap()
             .unwrap()
             .path();
-        let entry: langspan::journal::Entry =
+        let entry: langspan::ownership::journal::Entry =
             serde_json::from_slice(&fs::read(&seed).unwrap()).unwrap();
         if let Some(index) = paths.iter().position(|path| *path == entry.path) {
             for n in (index + paths.len()..count).step_by(paths.len()) {
@@ -3093,13 +3093,13 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
     for (n, file) in files[2..].iter().enumerate() {
         let path = std::slice::from_ref(file);
         let operation = format!("bob-noise-{n}");
-        langspan::journal::before_edit(&f.state(), &operation, &f.work(), path);
-        langspan::journal::record(
+        langspan::ownership::journal::before_edit(&f.state(), &operation, &f.work(), path);
+        langspan::ownership::journal::record(
             &f.state(),
             &f.work(),
             &bob,
             path,
-            langspan::journal::Origin::Edit {
+            langspan::ownership::journal::Origin::Edit {
                 operation_id: &operation,
             },
         )
@@ -3107,7 +3107,7 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
     }
     fill_noise_entries(&f.state(), &files[2..], 3998);
     assert_eq!(
-        langspan::journal::entries(&f.state(), &f.work()).len(),
+        langspan::ownership::journal::entries(&f.state(), &f.work()).len(),
         4000
     );
 

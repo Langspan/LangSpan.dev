@@ -1,11 +1,11 @@
 pub(crate) use super::commit::{Guarded, guard_hook as guard_commit};
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{attribution::is_live, uncommitted};
-pub(crate) use crate::journal::{
+pub(crate) use crate::ownership::formatter::notice as formatter_notice;
+pub(crate) use crate::ownership::journal::{
     Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
     rewrites_others,
 };
-pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 use crate::{
     fs::file_state::{file_content, version_of},
     hosts::port::Config,
@@ -21,7 +21,7 @@ pub(crate) fn session_paths(
     me: &str,
     deadline: Instant,
 ) -> Vec<String> {
-    crate::journal::entries_until(state_dir, root, deadline)
+    crate::ownership::journal::entries_until(state_dir, root, deadline)
         .0
         .into_iter()
         .filter(|entry| is_own(me, &entry.session_id))
@@ -57,7 +57,7 @@ fn replaced_lines(
     paths: &[String],
     deadline: Instant,
 ) -> Result<Vec<WrittenLines>, crate::Error> {
-    let entries = crate::journal::entries_for(&config.state_dir, &config.root, paths);
+    let entries = crate::ownership::journal::entries_for(&config.state_dir, &config.root, paths);
     let now_ms = crate::shell::now_ms();
     let mut found = Vec::new();
     for path in paths {
@@ -70,12 +70,16 @@ fn replaced_lines(
         {
             continue;
         }
-        let Some(base) =
-            crate::journal::shell_before(&config.state_dir, &config.root, before, path, deadline)
-        else {
+        let Some(base) = crate::ownership::journal::shell_before(
+            &config.state_dir,
+            &config.root,
+            before,
+            path,
+            deadline,
+        ) else {
             continue;
         };
-        let Some(now) = crate::journal::read_file(&config.root, path) else {
+        let Some(now) = crate::ownership::journal::read_file(&config.root, path) else {
             continue;
         };
         let now = now.unwrap_or_default();
@@ -148,7 +152,7 @@ pub(crate) fn located_files(
     let journal = journal.filter(|_| Instant::now() < locate_until);
     let journal = journal.map(|(state_dir, session_id)| {
         (
-            crate::journal::entries_for(state_dir, root, keys),
+            crate::ownership::journal::entries_for(state_dir, root, keys),
             session_id,
         )
     });
@@ -210,30 +214,30 @@ mod journal_lookup {
             fs::write(root.join(path), "x\n").unwrap();
         }
         for op in 0..10 {
-            crate::journal::record(
+            crate::ownership::journal::record(
                 &state,
                 &root,
                 "peer",
                 &others,
-                crate::journal::Origin::Edit {
+                crate::ownership::journal::Origin::Edit {
                     operation_id: &format!("op-{op}"),
                 },
             )
             .unwrap();
         }
-        assert_eq!(crate::journal::entries(&state, &root).len(), 200);
-        crate::journal::entry_reads();
+        assert_eq!(crate::ownership::journal::entries(&state, &root).len(), 200);
+        crate::ownership::journal::entry_reads();
         fs::write(root.join("fresh.rs"), "y\n").unwrap();
         let keys = ["fresh.rs".to_owned()];
         let (base_files, _, overwrites) =
             located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
         assert_eq!(base_files.len(), 1);
         assert!(overwrites.is_empty());
-        assert_eq!(crate::journal::entry_reads(), 0);
+        assert_eq!(crate::ownership::journal::entry_reads(), 0);
         // A peer's file: its ten entries, no more.
         let later = Instant::now() + Duration::from_secs(60);
         located_files(&root, &others[..1], &[], later, Some((&state, "me")));
-        assert_eq!(crate::journal::entry_reads(), 10);
+        assert_eq!(crate::ownership::journal::entry_reads(), 10);
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -248,14 +252,14 @@ mod journal_lookup {
         crate::fs::local::private_directory(&state).unwrap();
         let keys = ["a.txt".to_owned()];
         fs::write(root.join("a.txt"), "old line\n").unwrap();
-        crate::journal::before_edit(&state, "op-1", &root, &keys);
+        crate::ownership::journal::before_edit(&state, "op-1", &root, &keys);
         fs::write(root.join("a.txt"), "peer's fresh line\n").unwrap();
-        crate::journal::record(
+        crate::ownership::journal::record(
             &state,
             &root,
             "peer",
             &keys,
-            crate::journal::Origin::Edit {
+            crate::ownership::journal::Origin::Edit {
                 operation_id: "op-1",
             },
         )

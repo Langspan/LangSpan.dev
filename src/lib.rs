@@ -60,7 +60,6 @@ pub mod install;
 // Application layer.
 
 // ownership
-pub mod journal;
 pub mod ownership;
 
 // checks
@@ -99,11 +98,9 @@ pub mod mcp;
 // cli
 pub mod cli;
 
-// Kept for src/journal.rs; remove when #1297 unfreezes it.
-use fs::file_state;
-// Kept for src/integrate.rs, src/journal.rs, src/landing/; remove when #1297 unfreezes them.
+// Kept for src/integrate.rs, src/landing/; remove when #1297 unfreezes them.
 use fs::local;
-// Kept for src/journal.rs, src/landing/; remove when #1297 unfreezes them.
+// Kept for src/landing/; remove when #1297 unfreezes them.
 use ids::sha256;
 // Kept for src/integrate/ and src/landing/; remove when #1297 unfreezes them.
 use ipc::client;

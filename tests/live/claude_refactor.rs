@@ -187,7 +187,7 @@ fn the_agent_renames_through_langspan_refactor_and_a_peer_is_told() {
         CLI.replace("net::upload", "net::put_file"),
         "the comment and the string keep the old name"
     );
-    let journaled: Vec<String> = langspan::journal::entries(&state, &root)
+    let journaled: Vec<String> = langspan::ownership::journal::entries(&state, &root)
         .into_iter()
         .filter(|entry| entry.session_id == session)
         .map(|entry| entry.path)

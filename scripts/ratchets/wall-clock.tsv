@@ -11,7 +11,6 @@ src/hook/spool.rs	1
 src/hook/swarm.rs	1
 src/hook/workspace.rs	1
 src/install/setup_connection.rs	1
-src/journal.rs	1
 src/landing.rs	1
 src/landing/batch.rs	1
 src/landing/deferred.rs	1
@@ -19,6 +18,7 @@ src/landing/gate_log.rs	1
 src/landing/promote/queue.rs	1
 src/landing/quarantine.rs	1
 src/mcp.rs	2
+src/ownership/journal.rs	1
 src/refactor.rs	1
 src/shell.rs	1
 src/swarm/inferred.rs	1

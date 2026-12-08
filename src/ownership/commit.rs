@@ -51,7 +51,7 @@ pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status
 use super::{attribution::*, commit_diff::*, commit_mine::*, status_mine::*};
 use crate::{
     hosts::port::{Config, Reply, ShellCall},
-    journal::{self, Entry},
+    ownership::journal::{self, Entry},
     shell::GitStep,
 };
 #[cfg(test)]

@@ -98,7 +98,7 @@ fn replaced_size(len: usize, count: usize, old: usize, new: usize) -> Option<usi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::Entry;
+    use crate::ownership::journal::Entry;
     use crate::ownership::overwritten;
     use crate::regions::Hunk;
     use langspan_core::{LINE_HORIZON_MS, MAX_WRITTEN, WrittenLines};

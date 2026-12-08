@@ -4,7 +4,7 @@ use super::attribution::{FileOwners, Owner, Reading, file_owners, span};
 use super::commit::{diff, untracked};
 use super::commit_diff::FileDiff;
 use super::commit_mine::{ONLY_WHOLE, checkout_paths, git_in, splits_only_whole};
-use crate::journal;
+use crate::ownership::journal;
 use serde::Serialize;
 use std::{
     collections::BTreeSet,

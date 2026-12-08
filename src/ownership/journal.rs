@@ -26,11 +26,11 @@
 //! `<legacy workspace>/<entry>`, are moved into them on the first access,
 //! keeping their names and modification times.
 
-use crate::file_state::version_of;
+use crate::fs::file_state::version_of;
+use crate::ids::sha256;
 #[cfg(test)]
 use crate::regions::line_keys::line_keys;
 use crate::regions::line_keys::{Lines, diff_lines, line_key};
-use crate::sha256;
 use crate::shell::now_ms;
 use langspan_core::FileState;
 use serde::{Deserialize, Serialize};
@@ -209,7 +209,7 @@ fn migrate(legacy: &Path, directory: &Path) {
         match entry {
             Some(entry) => {
                 let to = path_dir(directory, &entry.path);
-                if crate::local::private_directory(&to).is_ok() {
+                if crate::fs::local::private_directory(&to).is_ok() {
                     let _ = fs::rename(&from, to.join(&name));
                 }
             }
@@ -280,12 +280,12 @@ fn err(error: impl std::fmt::Display) -> String {
 
 /// Write one entry file whole, in an owner-only directory.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
-    crate::local::private_directory(directory).map_err(err)?;
-    crate::local::replace_file(&directory.join(name), bytes, true).map_err(err)
+    crate::fs::local::private_directory(directory).map_err(err)?;
+    crate::fs::local::replace_file(&directory.join(name), bytes, true).map_err(err)
 }
 
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
-    crate::local::read_private(path, limit).ok().flatten()
+    crate::fs::local::read_private(path, limit).ok().flatten()
 }
 
 /// Keep a file version, by its SHA-256, unless it is kept already.
@@ -295,7 +295,7 @@ fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_file() => {
             // Still wanted: a later write may start from it.
-            let file = crate::local::private_file(&path, true).map_err(err)?;
+            let file = crate::fs::local::private_file(&path, true).map_err(err)?;
             let _ = file.set_modified(SystemTime::now());
         }
         Ok(_) => {
@@ -337,7 +337,7 @@ pub(crate) fn current_file(root: &Path, path: &str) -> Option<(FileState, Option
 /// A workspace file's content, `Some(None)` when it does not exist, `None`
 /// when it is not a regular file within the bound.
 pub(crate) fn read_file(root: &Path, path: &str) -> Option<Option<Vec<u8>>> {
-    crate::file_state::read_within(root, path, MAX_FILE_BYTES)
+    crate::fs::file_state::read_within(root, path, MAX_FILE_BYTES)
 }
 
 /// The versions an edit tool call starts from, kept by its pre-tool hook.
@@ -456,7 +456,7 @@ pub fn record(
             None => {
                 // Over the bound: attributed whole, by its version. A file
                 // that cannot be versioned at all is not recorded.
-                let Some(after) = crate::file_state::file_state(root, path) else {
+                let Some(after) = crate::fs::file_state::file_state(root, path) else {
                     continue;
                 };
                 (after, None)
@@ -618,7 +618,7 @@ pub(crate) fn record_partial(
     let kept = since(entries_for(state_dir, root, &paths), started_ms);
     let mut recorded = 0;
     for (path, session_id, lines) in parts {
-        let Some(after) = crate::file_state::file_state(root, path) else {
+        let Some(after) = crate::fs::file_state::file_state(root, path) else {
             continue;
         };
         let entry = Entry {
@@ -1022,7 +1022,7 @@ pub(crate) fn reassign(
 /// Replace one entry file, keeping its modification time.
 fn rewrite_entry(file: &Path, entry: &Entry, modified_ms: u64) -> Result<(), String> {
     let bytes = serde_json::to_vec(entry).map_err(err)?;
-    crate::local::replace_file_with_modified(
+    crate::fs::local::replace_file_with_modified(
         file,
         &bytes,
         UNIX_EPOCH + Duration::from_millis(modified_ms),
@@ -1110,7 +1110,7 @@ mod tests {
             let _ = fs::remove_dir_all(&base);
             let (state, root) = (base.join("state"), base.join("root"));
             fs::create_dir_all(&root).unwrap();
-            crate::local::private_directory(&state).unwrap();
+            crate::fs::local::private_directory(&state).unwrap();
             Self { base, state, root }
         }
     }
@@ -1357,7 +1357,7 @@ mod tests {
         let content = b"blob content for s15\n";
         let digest = sha256::hex(&sha256::digest(content));
         let blobs_dir = blobs(&dirs.state);
-        crate::local::private_directory(&blobs_dir).unwrap();
+        crate::fs::local::private_directory(&blobs_dir).unwrap();
 
         let outside = dirs.root.join("outside.txt");
         fs::write(&outside, b"untouched").unwrap();

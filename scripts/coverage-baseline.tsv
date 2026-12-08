@@ -107,7 +107,6 @@ src/install/user_install/detect.rs	97.8
 src/integrate.rs	92.0
 src/ipc/autostart.rs	88.0
 src/ipc/client.rs	85.1
-src/journal.rs	95.1
 src/landing.rs	91.6
 src/main.rs	84.8
 src/mcp.rs	84.5
@@ -118,6 +117,7 @@ src/ownership/commit.rs	91.5
 src/ownership/commit_diff.rs	98.0
 src/ownership/commit_mine.rs	89.2
 src/ownership/formatter.rs	96.2
+src/ownership/journal.rs	95.1
 src/ownership/lines.rs	95.9
 src/ownership/reformat.rs	96.3
 src/ownership/status_mine.rs	96.4

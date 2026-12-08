@@ -1,6 +1,6 @@
 use crate::{
     ids::is_own,
-    journal::{self, Entry},
+    ownership::journal::{self, Entry},
     regions::line_keys::Lines,
 };
 use std::{

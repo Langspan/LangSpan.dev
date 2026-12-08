@@ -7,10 +7,10 @@ use crate::{
     fs::local::{private_directory, replace_file},
     git,
     git::observer::same_root,
-    journal::{self, Entry},
     ownership::{
         attribution::is_live,
         commit_diff::{FileDiff, body_lines, parse_diff},
+        journal::{self, Entry},
     },
 };
 use langspan_core::{Command, LeaseStatus, LivenessStatus, Outcome, State};

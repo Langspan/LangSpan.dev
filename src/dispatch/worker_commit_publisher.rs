@@ -21,14 +21,13 @@ use crate::{
     Error,
     fs::local,
     ids::sha256,
-    journal,
     ownership::{
         commit::{diff_safe, untracked_safe},
         commit_mine::{
             Choice, Committed, clean_message, git_safe, mine_reflog, no_operation_under_way,
             plan_strict, stage_safe, taken_lines, update_shared_index_strict,
         },
-        reverts,
+        journal, reverts,
         status_mine::private_name,
     },
 };

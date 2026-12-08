@@ -4,7 +4,7 @@ use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, Piece, body_lines, old_first};
 use super::commit_mine::{git_bounded, splits_only_whole};
 use crate::ids::is_own;
-use crate::journal::{self, Entry};
+use crate::ownership::journal::{self, Entry};
 use crate::regions::line_keys::diff_lines;
 use langspan_core::FileState;
 use std::{

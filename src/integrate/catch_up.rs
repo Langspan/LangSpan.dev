@@ -663,8 +663,8 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
         return Ok(Vec::new());
     }
     let root = fs::canonicalize(text(root, &["rev-parse", "--show-toplevel"], deadline)?)?;
-    let entries = crate::journal::entries_for(state_dir, &root, &paths);
-    let writers = crate::journal::writers(&entries);
+    let entries = crate::ownership::journal::entries_for(state_dir, &root, &paths);
+    let writers = crate::ownership::journal::writers(&entries);
     if writers.is_empty() {
         return Ok(Vec::new());
     }
