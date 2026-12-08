@@ -210,8 +210,8 @@ fn own_sessions<'a>(state: &'a State, session_id: &'a str) -> Vec<&'a str> {
 }
 
 /// Distinct items, newest first, at most `limit`, and how many more.
-fn newest<T: Clone + PartialEq>(mut items: Vec<(u64, T)>, limit: usize) -> (Vec<T>, u32) {
-    items.sort_by_key(|(at, _)| core::cmp::Reverse(*at));
+fn newest<K: Ord, T: Clone + PartialEq>(mut items: Vec<(K, T)>, limit: usize) -> (Vec<T>, u32) {
+    items.sort_by(|(a, _), (b, _)| b.cmp(a));
     let mut kept: Vec<T> = Vec::new();
     for (_, item) in items {
         if !kept.contains(&item) {
@@ -236,8 +236,6 @@ pub(crate) fn build(
         return None;
     }
     let own = own_sessions(state, &session.session_id);
-    // Times compare only within one generation: a newer one sorts first.
-    let order = |generation: u64, at_ms: u64| (generation << 48) | (at_ms & ((1 << 48) - 1));
     let activities: Vec<_> = own
         .iter()
         .filter_map(|id| state.activity.get(*id))
@@ -250,12 +248,7 @@ pub(crate) fn build(
                     .looking
                     .iter()
                     .filter(|looked| looked.kind == PresenceKind::Read)
-                    .map(|looked| {
-                        (
-                            order(activity.generation, looked.at_ms),
-                            looked.path.clone(),
-                        )
-                    })
+                    .map(|looked| ((activity.generation, looked.at_ms), looked.path.clone()))
             })
             .collect(),
         TRAIL_FILES,
@@ -268,7 +261,7 @@ pub(crate) fn build(
                 activity
                     .touched
                     .iter()
-                    .map(|touch| (order(activity.generation, touch.at_ms), touch.path.clone()))
+                    .map(|touch| ((activity.generation, touch.at_ms), touch.path.clone()))
             })
             .collect(),
         usize::MAX,
@@ -649,5 +642,64 @@ mod tests {
         let before = trail.clone();
         fit(&mut trail);
         assert_eq!(trail, before);
+    }
+
+    #[test]
+    fn build_orders_large_generations_and_timestamps_without_bit_packing_overflow() {
+        use crate::{LookedPath, TouchedPath, activity_mut};
+        let mut state = State::default();
+        let parent = Session {
+            session_id: "p".into(),
+            workspace_id: "w".into(),
+            generation: 1 << 16,
+            parent: None,
+            headless: false,
+        };
+        let child = Session {
+            session_id: "c".into(),
+            workspace_id: "w".into(),
+            generation: 1 << 16,
+            parent: Some("p".into()),
+            headless: false,
+        };
+        state.sessions.insert("p".into(), parent.clone());
+        state.sessions.insert("c".into(), child);
+
+        let older = activity_mut(&mut state, "p");
+        older.generation = 1;
+        older.last_ms = 500;
+        older.looking.push(LookedPath {
+            path: "old_gen.rs".into(),
+            kind: PresenceKind::Read,
+            at_ms: 500,
+        });
+        older.touched.push(TouchedPath {
+            path: "old_edit.rs".into(),
+            at_ms: 500,
+        });
+
+        let newer = activity_mut(&mut state, "c");
+        newer.generation = 1 << 16;
+        newer.last_ms = 100;
+        newer.looking.push(LookedPath {
+            path: "high_gen.rs".into(),
+            kind: PresenceKind::Read,
+            at_ms: 100,
+        });
+        newer.touched.push(TouchedPath {
+            path: "high_gen_edit.rs".into(),
+            at_ms: 100,
+        });
+
+        let trail = build(&state, &parent, None, 1_000).expect("trail");
+        assert_eq!(trail.read, vec!["high_gen.rs", "old_gen.rs"]);
+        assert_eq!(
+            trail
+                .edited
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["high_gen_edit.rs", "old_edit.rs"]
+        );
     }
 }
