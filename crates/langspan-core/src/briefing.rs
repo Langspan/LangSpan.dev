@@ -16,6 +16,7 @@ mod typed;
 pub(crate) use delivery::apply_briefing_delivered;
 pub use typed::{PredictedConflict, TypedMentions};
 
+use std::borrow::Borrow;
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -937,8 +938,12 @@ fn place_key(peer: &PeerWork) -> u64 {
     item_key(&["place", &peer.session_id, &peer.workspace_root, branch])
 }
 
+fn peer_item_key(session: &(impl Borrow<str> + ?Sized), kind: &str, path: &str) -> u64 {
+    item_key(&["peer", session.borrow(), kind, path])
+}
+
 fn peer_path_key(peer: &PeerWork, kind: &str, path: &str) -> u64 {
-    item_key(&["peer", &peer.session_id, kind, path])
+    peer_item_key(&peer.session_id, kind, path)
 }
 
 fn same_task_key(peer: &PeerWork) -> u64 {

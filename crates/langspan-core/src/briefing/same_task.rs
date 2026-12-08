@@ -2,6 +2,7 @@
 //! task. Decided from prompt targets and held files alone, never from model
 //! judgment, so both sessions reach the same answer.
 
+use std::borrow::Borrow;
 use std::collections::BTreeSet;
 
 use crate::{LivenessStatus, PeerWork, State};
@@ -21,11 +22,15 @@ fn task<'a>(intent: Option<&'a str>, summary: Option<&'a str>) -> Option<&'a str
         .filter(|task| !task.is_empty())
 }
 
+fn peer_task_key(session: &(impl Borrow<str> + ?Sized), line: &str) -> u64 {
+    super::peer_item_key(session, "task", line)
+}
+
 /// The key of `peer`'s task line, apart from the peer's own line (issue
 /// #880), so a change in whether the peer runs is told without its task.
 pub(super) fn task_key(peer: &PeerWork) -> Option<u64> {
     let line = task(peer.intent.as_deref(), peer.summary.as_deref());
-    line.map(|line| super::peer_path_key(peer, "task", line))
+    line.map(|line| peer_task_key(&peer.session_id, line))
 }
 
 /// `keys`, with each same-task and task-line key in `told` of a peer still
@@ -53,8 +58,7 @@ pub(super) fn keep_told(
             state.intents.get(id).map(|intent| intent.summary.as_str()),
             activity.and_then(|activity| activity.summary.as_deref()),
         );
-        // `peer_path_key`'s key for the line.
-        let line = line.map(|line| super::item_key(&["peer", id, "task", line]));
+        let line = line.map(|line| peer_task_key(&peer.session_id, line));
         for key in [key(id)].into_iter().chain(line) {
             if told.contains(&key) && !keys.contains(&key) {
                 keys.push(key);
@@ -79,11 +83,45 @@ pub(super) fn same_task((a_targets, a_claims): Work, (b_targets, b_claims): Work
 
 #[cfg(test)]
 mod tests {
-    use crate::briefing::same_task::same_task;
+    use crate::briefing::same_task::{peer_task_key, same_task, task_key};
+    use crate::briefing::{PeerWork, peer_path_key};
     use std::collections::BTreeSet;
 
     fn set(paths: &[&str]) -> BTreeSet<String> {
         paths.iter().map(|path| (*path).to_owned()).collect()
+    }
+
+    #[test]
+    fn peer_task_key_matches_peer_path_key_and_task_key() {
+        let peer = PeerWork {
+            session_id: "bob".into(),
+            workspace_id: "w1".into(),
+            workspace_root: "/repo".into(),
+            same_workspace: true,
+            branch_ref: None,
+            liveness: None,
+            ended: false,
+            summary: Some("Fix parser".into()),
+            intent: None,
+            editing: Vec::new(),
+            recent: Vec::new(),
+            overlap: Vec::new(),
+            target_overlap: Vec::new(),
+            same_task: false,
+            contract_changes: Vec::new(),
+            contract_reads: Vec::new(),
+            predicted: Vec::new(),
+            prediction_unavailable: false,
+            relation: None,
+            looking: Vec::new(),
+            place_told: false,
+            limited: None,
+        };
+        assert_eq!(task_key(&peer), Some(peer_task_key("bob", "Fix parser")));
+        assert_eq!(
+            peer_task_key("bob", "Fix parser"),
+            peer_path_key(&peer, "task", "Fix parser"),
+        );
     }
 
     #[test]
