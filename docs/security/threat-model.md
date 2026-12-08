@@ -293,7 +293,7 @@ long-running process started from a host's hook.
 | **Tampering**: the service runs something other than the installed binary | The file names the absolute binary `install` resolves (the Homebrew `opt` link under Homebrew) and the absolute state directory; the unit refuses paths that systemd would split or expand (whitespace, quotes, `\`, `%`, `$`); the plist escapes XML markup. The file is written owner-only (`0600`) with an atomic rename, and shown in full before it is written. | Anyone who can write the user's `~/.config/systemd/user` or `~/Library/LaunchAgents`, or the binary, can already run code as the user. |
 | **Tampering**: two hooks start two coordinators for one state directory | The daemon's own `daemon.lock` stops a second one before it touches the socket. A caller starts a process only under `autostart.lock`, after checking again, and not within 30 seconds of a recorded start. Tested with two concurrent real hooks (`tests/setup.rs`). | None known. |
 | **Repudiation**: a coordinator runs and nobody knows who started it | The caller logs `coordinator_started` with the process ID to its stderr, and a line naming itself to `daemon.log`; the service manager's own logs record a service start. | `daemon.log` is plain text in the owner-only state directory, not tamper-evident. |
-| **Information disclosure**: the coordinator inherits a host's secrets | The on-demand start clears the environment and keeps an allow-list (`HOME`, `PATH`, locale, `XDG_*`, `SSH_AUTH_SOCK`, `GIT_SSH*`, desktop session variables, `LANGSPAN_STATE_DIR`, and the host configuration directories `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, which name directories, not secrets; `GEMINI_CLI_HOME` serves removing an earlier Gemini CLI install); API keys and tokens in the host's environment are dropped. The login service file names only `PATH` and those three host directories from setup's environment. Setup reads no host credential or sign-in file: it reads only the files `install` reads, with the same key-level rules. `daemon.log` is created `0600` inside the `0700` state directory. | `SSH_AUTH_SOCK` lets the coordinator use the user's SSH agent, which remote publication already needs. |
+| **Information disclosure**: the coordinator inherits a host's secrets | The on-demand start clears the environment and keeps an allow-list (`HOME`, `PATH`, locale, `XDG_*`, `SSH_AUTH_SOCK`, `GIT_SSH*`, desktop session variables, `LANGSPAN_STATE_DIR`, and the host configuration directories `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, which name directories, not secrets); API keys and tokens in the host's environment are dropped. The login service file names only `PATH` and those three host directories from setup's environment. Setup reads no host credential or sign-in file: it reads only the files `install` reads, with the same key-level rules. `daemon.log` is created `0600` inside the `0700` state directory. | `SSH_AUTH_SOCK` lets the coordinator use the user's SSH agent, which remote publication already needs. |
 | **Denial of service**: starting the coordinator holds a hook past its budget, or a failing coordinator is restarted from every hook | A hook spends at most half of its remaining budget, including the lock wait, then answers as before; `langspan mcp` waits at most 2 seconds. A start within the last 30 seconds is not repeated. The started process has standard input and output on `/dev/null`, so the host never waits on it. Every `launchctl` and `systemctl` call is bounded to 10 seconds. | A coordinator that crashes at start is tried again every 30 seconds by hooks, or every 5 seconds (systemd) or 10 (launchd) by the service, each adding to `daemon.log`. The on-demand start moves a log over 8 MiB aside; the service's log is not rotated. |
 | **Elevation of privilege** | The service is per user (`gui/UID`, `systemd --user`), never system-wide, and no `sudo` is run. `--home` installs no service, so a spare home cannot change the login user's manager. `LANGSPAN_AUTOSTART=off` turns the on-demand start off. | A user-level hook already runs code on every session; the on-demand start makes that code also leave a process running. |
 
@@ -382,9 +382,8 @@ recorded events. It is off by default.
 every session ([ADR 0034](../adr/0034-langspan-skill.md)):
 `~/.claude/skills/langspan/SKILL.md`, a section of `~/.codex/AGENTS.md`,
 Antigravity's rule file, and, with `hooks install cursor --skill`, the project
-rule `.cursor/rules/langspan.mdc`. `uninstall --hosts gemini-cli` still
-removes the section an earlier Gemini CLI install wrote to
-`~/.gemini/GEMINI.md`. This text reaches the model directly, so it
+rule `.cursor/rules/langspan.mdc`. A section an earlier Gemini CLI install
+wrote to `~/.gemini/GEMINI.md` is left for the owner to remove by hand. This text reaches the model directly, so it
 is an installed configuration that shapes what agents do.
 
 | Threat | Control | Residual risk |
@@ -609,21 +608,20 @@ fail closed.
 
 Gemini CLI support was removed (issue #246,
 [ADR 0033](../adr/0033-gemini-cli-adapter.md)). LangSpan no longer installs
-Gemini CLI hooks or coordinates Gemini CLI sessions. For one release, two
-boundaries remain so that an earlier install keeps working and can be removed:
-the compatibility hook `langspan hook gemini-cli`, and the reads and removals
-of LangSpan's entries in `.gemini/settings.json`, `~/.gemini/settings.json`
-(under `GEMINI_CLI_HOME` when set) and `~/.gemini/GEMINI.md` by `uninstall`,
-`hooks remove` and `doctor`.
+Gemini CLI hooks, coordinates Gemini CLI sessions, or reads or removes what an
+earlier install wrote. One boundary remains: `langspan hook gemini-cli`, which
+an earlier install's hooks still run, and `--hosts gemini-cli` are refused with
+one line on stderr that names `~/.gemini/settings.json`, each project's
+`.gemini/settings.json` and `~/.gemini/GEMINI.md` for the owner to clean by hand.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | The compatibility hook trusts nothing in the event: it records nothing, so a forged event can at most print the one removal line on stderr. |
-| Tampering | The hook reads its event from stdin within a size bound and parses it only to tell a `SessionStart`. It starts no coordinator, writes no file and sends nothing to the socket. `uninstall --hosts gemini-cli` and `hooks remove gemini-cli` remove only entries in LangSpan's exact generated shape, through the installer's guarded writer (dry run without `--apply`, symlinks refused, 1 MiB bound, a change made meanwhile planned against again), and keep every other byte. |
-| Repudiation | The hook keeps no record. The dry run of a removal prints what it would change. |
-| Information disclosure | `~/.gemini/settings.json` may hold the owner's MCP server credentials in an `env` block. LangSpan reads it only to find its own entries, and the dry run shows only those. |
+| Spoofing | The hook reads nothing from the event, so a forged event changes nothing. |
+| Tampering | The hook does not read stdin, starts no coordinator, writes no file and sends nothing to the socket. No Gemini CLI file is read or written. |
+| Repudiation | The hook keeps no record. |
+| Information disclosure | `~/.gemini/settings.json` may hold the owner's MCP server credentials in an `env` block; LangSpan no longer reads it. |
 | Denial of service | The hook does no coordination work and exits at once. |
-| Elevation of privilege | The hook prints `{}`, which gives no decision, so Gemini CLI's own approval decides, and exits 0. It never answers `allow`. |
+| Elevation of privilege | The hook exits 1 with nothing on stdout: Gemini CLI reports a warning and its own approval decides. It never answers `allow` and never exits 2, which Gemini CLI reads as a block. |
 
 ## Hermes session directory
 

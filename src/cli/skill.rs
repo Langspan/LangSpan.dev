@@ -6,9 +6,7 @@
 //! Cursor as a project rule (`.cursor/rules/langspan.mdc`): each a whole file
 //! that LangSpan writes and marks. Codex reads it from its user `AGENTS.md`:
 //! there it is one section between marker lines, and every other line is the
-//! owner's, kept byte for byte. An earlier release put the same section in
-//! Gemini CLI's `GEMINI.md`; `uninstall --hosts gemini-cli` removes it.
-//! The same body is in every form, so no host's copy can drift from it.
+//! owner's, kept byte for byte. The same body is in every form, so no host's copy can drift from it.
 
 use crate::install::{self, Vendor};
 use std::{
@@ -54,15 +52,13 @@ pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, V
 pub(crate) const PROJECT_HOSTS: [Vendor; 2] = [Vendor::Cursor, Vendor::Antigravity];
 
 /// Where `vendor` reads the skill. `dir` is the host's user configuration
-/// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, `~/.gemini` for
-/// a removed Gemini CLI section, or where the host's own variable moves
-/// it), or for Cursor the project root.
+/// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, or where the
+/// host's own variable moves it), or for Cursor the project root.
 /// For a project's Antigravity rule, see `project_path`.
 pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     match vendor {
         Vendor::ClaudeCode | Vendor::Hermes => dir.join("skills").join(NAME).join("SKILL.md"),
         Vendor::Codex => dir.join("AGENTS.md"),
-        Vendor::Gemini => dir.join("GEMINI.md"),
         Vendor::Cursor => dir
             .join(".cursor")
             .join("rules")
@@ -88,8 +84,7 @@ fn whole(vendor: Vendor) -> bool {
 }
 
 /// The skill in `vendor`'s format: the whole file for Claude Code, Cursor
-/// and Antigravity, the marked section for Codex (and for the Gemini CLI
-/// section that `uninstall` removes).
+/// and Antigravity, the marked section for Codex.
 pub fn render(vendor: Vendor) -> String {
     let (front, note) = match vendor {
         Vendor::ClaudeCode | Vendor::Hermes => (
@@ -106,7 +101,7 @@ pub fn render(vendor: Vendor) -> String {
             format!("trigger: always_on\ndescription: \"{DESCRIPTION}\""),
             "<!-- Written by `langspan install --skill` or `langspan hooks install antigravity --skill`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->",
         ),
-        Vendor::Codex | Vendor::Gemini => {
+        Vendor::Codex => {
             return format!(
                 "{BEGIN}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this section. -->\n\n{SOURCE}{END}\n"
             );
@@ -602,7 +597,8 @@ mod tests {
 
     #[test]
     fn a_section_keeps_every_other_line_and_is_removed_byte_for_byte() {
-        for vendor in [Vendor::Codex, Vendor::Gemini] {
+        {
+            let vendor = Vendor::Codex;
             assert_eq!(state(vendor, Some(OWNER)), Ok(State::Absent));
             let installed = plan(vendor, Some(OWNER), true).unwrap().unwrap();
             assert!(installed.starts_with(OWNER));
@@ -648,7 +644,6 @@ mod tests {
             Path::new("/c/skills/langspan/SKILL.md")
         );
         assert_eq!(path(Vendor::Codex, dir), Path::new("/c/AGENTS.md"));
-        assert_eq!(path(Vendor::Gemini, dir), Path::new("/c/GEMINI.md"));
         assert_eq!(
             path(Vendor::Cursor, dir),
             Path::new("/c/.cursor/rules/langspan.mdc")

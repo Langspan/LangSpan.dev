@@ -259,7 +259,7 @@ Known limits:
   [Antigravity 1.5.14](#antigravity-1514) explains.
 - **`~/.gemini/GEMINI.md`.** An earlier Gemini CLI install may have written
   LangSpan's skill section there, and Antigravity also reads that file.
-  `langspan uninstall --hosts gemini-cli --apply` removes the section.
+  Remove the section by hand ([ADR 0033](0033-gemini-cli-adapter.md#removal)).
 
 ## Evidence
 

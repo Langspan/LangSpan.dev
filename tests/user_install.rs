@@ -967,36 +967,27 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
 
 #[test]
 fn an_uninstall_dry_run_shows_each_section_file_with_its_own_remaining_text() {
-    use langspan::{cli::skill, install::Vendor};
+    use langspan::cli::skill;
     let home = Home::new();
     home.claude_and_codex();
-    home.write(".gemini/settings.json", "{}\n");
-    let gemini_notes = "# My Gemini notes\n\nRun the tests first.\n";
     let agents = home.write(".codex/AGENTS.md", OWNER_AGENTS);
     home.ok(&["install", "--skill", "--hosts", "codex", "--apply"]);
-    let gemini = home.write(
-        ".gemini/GEMINI.md",
-        &format!("{gemini_notes}\n{}", skill::render(Vendor::Gemini)),
-    );
-    let hosts = ["--hosts", "codex,gemini-cli"];
+    let hosts = ["--hosts", "codex"];
 
     let dry = home.ok(&[&["uninstall"][..], &hosts].concat());
     assert!(!dry.contains("would get the same skill text"), "{dry}");
-    for (path, notes) in [(&agents, OWNER_AGENTS), (&gemini, gemini_notes)] {
-        let shown = format!(
-            "{} would become ({} bytes):\n{}",
-            path.display(),
-            notes.len(),
-            notes.trim_end()
-        );
-        assert!(dry.contains(&shown), "{dry}");
-    }
+    let shown = format!(
+        "{} would become ({} bytes):\n{}",
+        agents.display(),
+        OWNER_AGENTS.len(),
+        OWNER_AGENTS.trim_end()
+    );
+    assert!(dry.contains(&shown), "{dry}");
     let skill_line = skill::SOURCE.lines().next().unwrap();
     assert!(!dry.contains(skill_line), "{dry}");
 
     home.ok(&[&["uninstall", "--apply"][..], &hosts].concat());
     assert_eq!(fs::read_to_string(&agents).unwrap(), OWNER_AGENTS);
-    assert_eq!(fs::read_to_string(&gemini).unwrap(), gemini_notes);
 }
 
 #[test]

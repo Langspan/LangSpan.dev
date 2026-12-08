@@ -150,7 +150,8 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| {
             matches!(words, ["hooks", "install" | "remove", host]
-                if langspan::install::Vendor::from_name(host).is_some())
+                if langspan::install::Vendor::from_name(host).is_some()
+                    || langspan::install::is_gemini(host))
         },
         switches: &["--skill"],
         values: &[

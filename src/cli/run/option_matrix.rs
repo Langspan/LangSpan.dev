@@ -98,7 +98,6 @@ fn row(command: usize, dir: &Path) -> Vec<table::Line> {
         .env("HOME", &home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("CODEX_HOME", home.join(".codex"))
-        .env("GEMINI_CLI_HOME", &home)
         .env_remove("XDG_STATE_HOME")
         .env_remove("CLAUDE_PROJECT_DIR")
         .env("LANGSPAN_AUTOSTART", "off")

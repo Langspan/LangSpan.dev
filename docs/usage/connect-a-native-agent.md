@@ -492,30 +492,21 @@ real run showed and what is still unverified.
 ## Removing an earlier Gemini CLI install
 
 LangSpan no longer supports Gemini CLI: Google deprecated it in favor of the
-Antigravity CLI. To remove LangSpan's entries from an earlier install, run these
-commands. Without `--apply`, each one previews its change:
+Antigravity CLI. LangSpan no longer removes what an earlier install wrote:
+`langspan hook gemini-cli` (which an earlier install's hooks run),
+`install --hosts gemini-cli`, `uninstall --hosts gemini-cli` and
+`hooks install|remove gemini-cli` are refused with one line that names the
+files to clean. Clean them by hand:
 
-```sh
-./target/release/langspan uninstall --hosts gemini-cli --apply
-./target/release/langspan hooks remove gemini-cli --root /path/to/checkout --apply
-```
-
-| Command | Removes |
+| File | Remove |
 | --- | --- |
-| `uninstall --hosts gemini-cli` | LangSpan's user-level hooks and its `langspan` MCP server entry from `~/.gemini/settings.json` (`$GEMINI_CLI_HOME/.gemini/settings.json` when `GEMINI_CLI_HOME` is set), and LangSpan's marked skill section from `~/.gemini/GEMINI.md`. |
-| `hooks remove gemini-cli` | LangSpan's project hooks from `.gemini/settings.json`. |
+| `~/.gemini/settings.json` | The hook entries whose command runs `langspan hook gemini-cli`, and the `langspan` entry under `mcpServers`. |
+| `.gemini/settings.json` in each project | The hook entries whose command runs `langspan hook gemini-cli`. |
+| `~/.gemini/GEMINI.md` | The section between LangSpan's marker lines, which Antigravity also reads. |
 
-Every other byte of these files stays. `langspan doctor` reports leftover
-LangSpan Gemini CLI hooks or MCP entries as FIX, with the command that removes
-them.
-
-Until you remove them, LangSpan's leftover Gemini CLI hooks do nothing: the
-hook prints `{}`, so Gemini CLI's own approval decides, and it records nothing
-and starts no coordinator.
-
-At session start it prints one line on stderr that
-says how to remove the hook. This compatibility path is kept for one release.
-`hooks install gemini-cli` and `install --hosts gemini-cli` are refused.
+Until you remove them, each leftover hook prints that line on stderr and exits
+1, which Gemini CLI reports as a warning without blocking the tool. It records
+nothing and starts no coordinator.
 [ADR 0033](../adr/0033-gemini-cli-adapter.md) records the removal.
 
 ## The LangSpan skill
@@ -561,8 +552,8 @@ install before any write, and `uninstall --apply` removes only LangSpan's. Every
 command and tool they name is checked against the help and the MCP tool list.
 
 An earlier Gemini CLI install may have written a LangSpan section to
-`~/.gemini/GEMINI.md`, which Antigravity also reads. `langspan uninstall --hosts
-gemini-cli --apply` removes that section.
+`~/.gemini/GEMINI.md`, which Antigravity also reads. Remove it by hand
+([removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install)).
 
 ### What the skill install leaves alone
 

@@ -4,7 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    CURSOR_CONFIG_VERSION, GEMINI_REMOVED, Registration, UserRegistration, Vendor, is_managed_for,
+    CURSOR_CONFIG_VERSION, Registration, UserRegistration, Vendor, is_managed_for,
     is_user_managed_for,
 };
 
@@ -171,9 +171,6 @@ fn plan_hooks(
         return Err(format!(
             "settings `{table}` must be a JSON object; nothing was changed"
         ));
-    }
-    if vendor.removed() && command.is_some() {
-        return Err(GEMINI_REMOVED.into());
     }
     remove_managed(vendor, table, &mut settings, command.is_none(), ours);
     if let Some(command) = command {

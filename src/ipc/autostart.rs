@@ -31,11 +31,10 @@ pub const RETRY_AFTER_MS: u64 = 30_000;
 const LOG_LIMIT: u64 = 8 << 20;
 /// The variables the started coordinator keeps from its caller's
 /// environment. Everything else, such as a host's API keys, is dropped.
-const KEPT_ENV: [&str; 20] = [
+const KEPT_ENV: [&str; 19] = [
     "HOME",
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
-    "GEMINI_CLI_HOME",
     "PATH",
     "USER",
     "LOGNAME",
@@ -55,10 +54,9 @@ const KEPT_ENV: [&str; 20] = [
 ];
 /// The variables `UserHome` reads to find directories in a home. An
 /// explicit home ignores them, so a coordinator started for one gets none.
-const HOME_OVERRIDES: [&str; 6] = [
+const HOME_OVERRIDES: [&str; 5] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
-    "GEMINI_CLI_HOME",
     "LANGSPAN_STATE_DIR",
     "XDG_STATE_HOME",
     "XDG_CONFIG_HOME",
@@ -414,7 +412,6 @@ mod tests {
             ("PATH", "/home/u/.cargo/bin:/usr/bin"),
             ("CLAUDE_CONFIG_DIR", "/cfg/claude"),
             ("CODEX_HOME", "/cfg/codex"),
-            ("GEMINI_CLI_HOME", "/cfg/gemini"),
             ("XDG_STATE_HOME", "/home/u/state"),
             ("XDG_RUNTIME_DIR", "/run/user/1"),
             ("ANTHROPIC_API_KEY", "secret"),
@@ -473,7 +470,6 @@ mod tests {
         for (name, dir) in [
             ("CLAUDE_CONFIG_DIR", "/cfg/claude"),
             ("CODEX_HOME", "/cfg/codex"),
-            ("GEMINI_CLI_HOME", "/cfg/gemini"),
         ] {
             assert_eq!(value(&env, name), Some(resolved(dir).as_str()), "{name}");
         }
@@ -485,18 +481,14 @@ mod tests {
     #[test]
     fn a_relative_host_directory_resolves_against_the_callers_directory() {
         let mut vars = caller();
-        vars.retain(|(name, _)| name != "CODEX_HOME" && name != "GEMINI_CLI_HOME");
+        vars.retain(|(name, _)| name != "CODEX_HOME" && name != "CLAUDE_CONFIG_DIR");
         vars.push(("CODEX_HOME".into(), "./config/codex".into()));
-        vars.push(("GEMINI_CLI_HOME".into(), "".into()));
+        vars.push(("CLAUDE_CONFIG_DIR".into(), "".into()));
         let env = child_environment(vars, None);
         let expected = std::path::absolute("./config/codex").unwrap();
         assert!(expected.is_absolute());
         assert_eq!(value(&env, "CODEX_HOME"), expected.to_str());
-        assert_eq!(
-            value(&env, "CLAUDE_CONFIG_DIR"),
-            Some(resolved("/cfg/claude").as_str())
-        );
-        assert_eq!(value(&env, "GEMINI_CLI_HOME"), Some(""));
+        assert_eq!(value(&env, "CLAUDE_CONFIG_DIR"), Some(""));
     }
 
     #[test]

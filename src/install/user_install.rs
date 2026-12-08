@@ -3,9 +3,8 @@
 //!
 //! Hooks reuse the planning in `install`. The MCP entry is recognized by its
 //! exact generated shape in JSON (Claude Code's `~/.claude.json`, whose
-//! tolerance of unknown keys is not documented, Cursor's and Antigravity's
-//! MCP files, and the `~/.gemini/settings.json` of an earlier Gemini CLI
-//! install, which `uninstall` cleans) and by marker comments
+//! tolerance of unknown keys is not documented, and Cursor's and
+//! Antigravity's MCP files) and by marker comments
 //! around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
 //! entry named `langspan` belongs to the user: install refuses rather than
 //! replace it, and uninstall leaves it alone.
@@ -31,10 +30,8 @@ pub struct HostFiles {
 }
 
 /// Locate a host's user files under `home`. `override_dir` is the host's own
-/// relocation variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`)
-/// when the caller honors it; each host documents that it moves every user
-/// file. `GEMINI_CLI_HOME` names a home: the files are in its `.gemini`. It
-/// is read only to remove an earlier Gemini CLI install.
+/// relocation variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) when the caller
+/// honors it; each host documents that it moves every user file.
 pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) -> HostFiles {
     match vendor {
         Vendor::ClaudeCode => {
@@ -67,18 +64,9 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
-        Vendor::Gemini => {
-            let config_dir = override_dir.as_deref().unwrap_or(home).join(".gemini");
-            HostFiles {
-                hooks: config_dir.join("settings.json"),
-                mcp: config_dir.join("settings.json"),
-                config_dir,
-            }
-        }
         // <https://antigravity.google/docs/hooks/> and
         // <https://antigravity.google/docs/mcp/> ("Global"). Antigravity
-        // documents no variable that relocates them; `GEMINI_CLI_HOME` is
-        // Gemini CLI's.
+        // documents no variable that relocates them.
         Vendor::Antigravity => {
             let config_dir = home.join(".gemini").join("config");
             HostFiles {
@@ -237,17 +225,6 @@ pub fn parse_claude_entry(entry: &Value) -> Option<McpServer> {
 /// key keep their place.
 pub fn plan_claude(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
     plan_json(Vendor::ClaudeCode, existing, server)
-}
-
-/// Gemini CLI's user settings with the MCP entry an earlier release wrote
-/// removed. Gemini CLI support is removed (issue #246), so nothing writes
-/// one; `server` must be `None`. The entry is recognized as LangSpan's by
-/// the same exact shape as Claude Code's.
-pub fn plan_gemini(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
-    if server.is_some() {
-        return Err(crate::hosts::vendor::GEMINI_REMOVED.into());
-    }
-    plan_json(Vendor::Gemini, existing, None)
 }
 
 /// The same for Antigravity's `mcp_config.json`, which holds only MCP

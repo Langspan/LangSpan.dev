@@ -36,7 +36,6 @@ pub(super) fn display_name(host: Vendor) -> &'static str {
         Vendor::Codex => "Codex",
         Vendor::Cursor => "Cursor",
         Vendor::Antigravity => "Antigravity",
-        Vendor::Gemini => "Gemini CLI",
         Vendor::Hermes => "Hermes",
     }
 }

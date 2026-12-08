@@ -24,7 +24,7 @@ use std::{
 #[cfg(test)]
 use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
-pub use crate::hosts::vendor::{Vendor, quote};
+pub use crate::hosts::vendor::{GEMINI_REMOVED, Vendor, is_gemini, quote};
 pub use plan::{plan, plan_for, plan_user_for};
 pub use settings::{
     Applied, LeftEmpty, Planner, install_at, json_bytes, json_left_empty, parse_json,
@@ -48,10 +48,6 @@ pub const OUTLINE_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read";
 pub const CURSOR_OUTLINE_MATCHER: &str = "^(Write|Delete|Shell|Read)$";
 pub const CODEX_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
 pub const CODEX_MATCHER: &str = "^(apply_patch|Bash)$";
-/// The tool events an earlier release registered for Gemini CLI, whose
-/// support is removed (issue #246, ADR 0033). Kept only so `uninstall` and
-/// `hooks remove` can find and take out what that release wrote.
-const GEMINI_EVENTS: [&str; 2] = ["BeforeTool", "AfterTool"];
 /// Antigravity's tool hooks (<https://antigravity.google/docs/hooks/>), matched
 /// by regular expression on the tool name ([ADR 0035](../docs/adr/0035-antigravity-adapter.md)).
 pub const ANTIGRAVITY_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
@@ -88,11 +84,9 @@ pub const CODEX_SESSION_END_TIMEOUT_SECONDS: u64 = 3;
 /// What `hooks install|remove hermes` says (ADR 0053).
 pub const HERMES_PROFILE_ONLY: &str = "the Hermes agent reads hooks from its profile, not from a project: `langspan install --hosts hermes --apply` writes them and `langspan uninstall --hosts hermes --apply` removes them. Nothing was changed";
 
-use crate::hosts::vendor::GEMINI_REMOVED;
-
 impl Vendor {
     /// Cursor lists hook entries directly under each event. Claude Code and
-    /// Codex nest them in groups that carry the matcher, as Gemini CLI did.
+    /// Codex nest them in groups that carry the matcher.
     /// Antigravity nests them for its tool events and lists them directly
     /// under its other events.
     fn flat(self, event: &str) -> bool {
@@ -141,7 +135,6 @@ impl Vendor {
             Self::ClaudeCode => &EVENTS,
             Self::Codex => &CODEX_EVENTS,
             Self::Cursor => &CURSOR_EVENTS,
-            Self::Gemini => &GEMINI_EVENTS,
             Self::Antigravity => &ANTIGRAVITY_EVENTS,
             Self::Hermes => &HERMES_EVENTS,
         }
@@ -174,8 +167,6 @@ impl Vendor {
                 "PermissionRequest",
             ],
             Self::Cursor => &["sessionStart", "beforeSubmitPrompt", "sessionEnd"],
-            // What an earlier release registered; never installed now.
-            Self::Gemini => &["SessionStart", "BeforeAgent", "SessionEnd"],
             Self::Antigravity => &["SessionStart", "PreInvocation"],
             Self::Hermes => &HERMES_LIFECYCLE_EVENTS,
         }
@@ -216,8 +207,6 @@ impl Vendor {
             Self::Codex => Some(CODEX_MATCHER),
             Self::Cursor if event == "postToolUse" => Some(CURSOR_POST_MATCHER),
             Self::Cursor => Some(CURSOR_MATCHER),
-            // Never installed, so no matcher is written or compared.
-            Self::Gemini => None,
             Self::Antigravity if event == "PostToolUse" => Some(ANTIGRAVITY_POST_MATCHER),
             Self::Antigravity => Some(ANTIGRAVITY_MATCHER),
             Self::Hermes => None,
@@ -232,7 +221,6 @@ impl Vendor {
             Self::ClaudeCode => " # langspan-managed:claude-code:v1",
             Self::Codex => " # langspan-managed:codex:v1",
             Self::Cursor => " # langspan-managed:cursor:v1",
-            Self::Gemini => " # langspan-managed:gemini-cli:v1",
             Self::Antigravity => " # langspan-managed:antigravity:v1",
             Self::Hermes => " # langspan-managed:hermes:v1",
         }
@@ -245,7 +233,6 @@ impl Vendor {
             Self::ClaudeCode => " # langspan-managed:claude-code:user:v1",
             Self::Codex => " # langspan-managed:codex:user:v1",
             Self::Cursor => " # langspan-managed:cursor:user:v1",
-            Self::Gemini => " # langspan-managed:gemini-cli:user:v1",
             Self::Antigravity => " # langspan-managed:antigravity:user:v2",
             Self::Hermes => " # langspan-managed:hermes:user:v1",
         }
@@ -284,7 +271,6 @@ impl Vendor {
             Self::ClaudeCode => &[".claude/settings.local.json", ".claude/settings.json"],
             Self::Codex => &[".codex/hooks.json"],
             Self::Cursor => &[".cursor/hooks.json"],
-            Self::Gemini => &[".gemini/settings.json"],
             Self::Antigravity => &[".agents/hooks.json"],
             Self::Hermes => &[],
         }
@@ -313,9 +299,7 @@ impl Vendor {
             // Codex 0.171.0 on macOS (issue #2): only the main checkout's
             // project hooks run; the worktree's own never do.
             Self::Codex => WorktreeHooks::MainOnly,
-            Self::Cursor | Self::Gemini | Self::Antigravity | Self::Hermes => {
-                WorktreeHooks::Unconfirmed
-            }
+            Self::Cursor | Self::Antigravity | Self::Hermes => WorktreeHooks::Unconfirmed,
         }
     }
 
@@ -324,7 +308,7 @@ impl Vendor {
         match self {
             Self::ClaudeCode => Some("Claude Code 2.1.330"),
             Self::Codex => Some("Codex 0.171.0"),
-            Self::Cursor | Self::Gemini | Self::Antigravity | Self::Hermes => None,
+            Self::Cursor | Self::Antigravity | Self::Hermes => None,
         }
     }
 
@@ -1055,7 +1039,6 @@ mod tests {
             Vendor::Cursor,
             b"{\"version\":1,\"hooks\":{}}"
         ));
-        assert!(!json_left_empty(Vendor::Gemini, b"{\"hooks\":{}}"));
         assert!(!json_left_empty(Vendor::Codex, b"[]"));
         assert!(!json_left_empty(Vendor::Codex, b""));
     }
@@ -1409,52 +1392,14 @@ mod tests {
     }
 
     #[test]
-    fn gemini_cli_is_never_installed_but_an_earlier_install_is_removed() {
-        let vendor = Vendor::Gemini;
-        assert!(!Vendor::ALL.contains(&vendor));
-        assert_eq!(Vendor::from_name("gemini-cli"), Some(vendor));
-        assert_eq!(Vendor::from_name("gemini"), Some(vendor));
-        assert_eq!(
-            plan_for(vendor, Some(json!({})), Some(&registration("/r"))),
-            Err(GEMINI_REMOVED.into())
-        );
-        let user = UserRegistration {
-            executable: "/bin/langspan".into(),
-            state_dir: "/state".into(),
-            share_prompt: true,
-            presence: Presence::default(),
-            outline_reads: false,
-            usage: false,
-        };
-        assert_eq!(
-            plan_user_for(vendor, Some(json!({})), Some(&user)),
-            Err(GEMINI_REMOVED.into())
-        );
-        let owner = json!({"matcher": "write_file", "hooks": [{"type": "command", "command": "/x/guard.sh"}]});
-        let mut settings = json!({"hooks": {"BeforeTool": [owner.clone()]}});
-        for (event, command) in vendor.hook_events().into_iter().map(|event| {
-            (
-                event,
-                format!(
-                    "'/bin/langspan' hook gemini-cli --state-dir '/state'{}",
-                    vendor.user_marker()
-                ),
-            )
-        }) {
-            let entry = json!({"hooks": [{"name": "langspan", "type": "command", "command": command, "timeout": 5000}]});
-            match settings["hooks"][event].as_array_mut() {
-                Some(groups) => groups.push(entry),
-                None => settings["hooks"][event] = json!([entry]),
-            }
+    fn gemini_cli_is_not_a_host() {
+        for name in ["gemini-cli", "gemini"] {
+            assert_eq!(Vendor::from_name(name), None);
+            assert!(is_gemini(name));
         }
-        assert_eq!(
-            managed_hooks(&settings, |hook| is_user_managed_for(vendor, hook)).len(),
-            5
-        );
-        assert_eq!(
-            plan_user_for(vendor, Some(settings), None).unwrap(),
-            json!({"hooks": {"BeforeTool": [owner]}})
-        );
+        assert!(!is_gemini("antigravity"));
+        assert_eq!(GEMINI_REMOVED.lines().count(), 1);
+        assert!(GEMINI_REMOVED.contains("~/.gemini/settings.json"));
     }
 
     #[test]
@@ -1712,7 +1657,6 @@ mod tests {
                 "{command}"
             );
             assert!(is_managed_for(vendor, entry), "{event}");
-            assert!(!is_managed_for(Vendor::Gemini, entry), "{event}");
         }
         for event in ["Stop", "PostInvocation", "SessionEnd"] {
             assert!(ours.get(event).is_none(), "{event} is not registered");
@@ -1915,10 +1859,9 @@ mod tests {
     }
 
     #[test]
-    fn yaml_and_removed_vendors_have_no_json_table_matcher() {
+    fn yaml_vendors_have_no_json_table_matcher() {
         assert_eq!(Vendor::Hermes.matcher("PreToolUse"), None);
         assert_eq!(Vendor::Hermes.matcher_for("PreToolUse", true), None);
-        assert_eq!(Vendor::Gemini.matcher("PreToolUse"), None);
         assert_eq!(Vendor::ClaudeCode.matcher("PreToolUse"), Some(MATCHER));
         assert_eq!(
             Vendor::ClaudeCode.matcher_for("PreToolUse", true),

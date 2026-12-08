@@ -281,7 +281,7 @@ pub fn findings(
                             ". Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified; Cursor runs project hooks only in a trusted workspace.",
                         Vendor::Antigravity =>
                             ". Antigravity: hooks verified on a real host, agy 1.5.14 (ADR 0035); `/hooks` in its CLI lists the hooks it loaded.",
-                        Vendor::ClaudeCode | Vendor::Gemini | Vendor::Hermes => ".",
+                        Vendor::ClaudeCode | Vendor::Hermes => ".",
                     }
                 ),
             );
@@ -379,9 +379,6 @@ pub fn findings(
         &binaries,
     ) {
         note(ok, text);
-    }
-    for text in gemini_leftovers(home, root) {
-        note(false, text);
     }
     stale_copy::append_findings(state_dir, coordinator_state.as_ref(), root, &mut findings);
     Ok(findings)
@@ -878,76 +875,6 @@ fn version_findings(
     findings
 }
 
-/// What `doctor` says about the user-level install of each host present
-/// under the home: hooks, MCP registration, the executable both run, and the
-/// state directory both point at.
-/// What an install made before Gemini CLI support was removed left behind:
-/// LangSpan's project hooks in `root`'s `.gemini/settings.json`, and its
-/// user-level hooks, MCP server entry and skill section under the home.
-/// Each is a problem, with the command that removes it. A file LangSpan
-/// cannot read (Gemini CLI accepts comments in its settings) holds nothing
-/// LangSpan wrote, so it says nothing.
-fn gemini_leftovers(home: &UserHome, root: Option<&std::path::Path>) -> Vec<String> {
-    use crate::{install, install::Vendor, install::user_install};
-    let vendor = Vendor::Gemini;
-    let name = vendor.name();
-    let mut found = Vec::new();
-    if let Some(root) = root {
-        let path = root.join(vendor.project_hook_files()[0]);
-        let hooks = match install::read(&path) {
-            Ok(Some(settings)) => {
-                install::managed_hooks(&settings, |hook| install::is_managed_for(vendor, hook))
-                    .len()
-            }
-            _ => 0,
-        };
-        if hooks > 0 {
-            found.push(format!(
-                "{name}: {} holds {hooks} LangSpan hook(s) from an earlier install. Gemini CLI support was removed, so they do nothing; run `langspan hooks remove {name} --root {} --apply`.",
-                path.display(),
-                root.display()
-            ));
-        }
-    }
-    let files = home.files(vendor);
-    let mut parts = Vec::new();
-    if let Ok(Some(settings)) = install::read(&files.hooks) {
-        let hooks =
-            install::managed_hooks(&settings, |hook| install::is_user_managed_for(vendor, hook))
-                .len();
-        if hooks > 0 {
-            parts.push(format!("{hooks} LangSpan hook(s)"));
-        }
-        if settings["mcpServers"]
-            .get(user_install::SERVER_NAME)
-            .and_then(user_install::parse_claude_entry)
-            .is_some()
-        {
-            parts.push("the MCP server `langspan`".to_owned());
-        }
-    }
-    let skill = crate::cli::skill::path(vendor, &files.config_dir);
-    if install::read_text(&skill)
-        .ok()
-        .flatten()
-        .is_some_and(|text| {
-            crate::cli::skill::state(vendor, Some(&text))
-                .is_ok_and(|state| state != crate::cli::skill::State::Absent)
-        })
-    {
-        parts.push(format!("the LangSpan skill section in {}", skill.display()));
-    }
-    if !parts.is_empty() {
-        found.push(format!(
-            "{name}: {} from an earlier install {} under {}. Gemini CLI support was removed, so they do nothing; run `langspan uninstall --hosts {name} --apply`.",
-            parts.join(", "),
-            if parts.len() == 1 { "is" } else { "are" },
-            files.config_dir.display()
-        ));
-    }
-    found
-}
-
 /// The Hermes agent's install, when its profile holds LangSpan's block
 /// (ADR 0053). It is not in `Vendor::ALL`, so only this reports it.
 fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool, String)> {
@@ -1053,7 +980,7 @@ fn user_level_findings(
                 }
             };
         let server: Result<Option<user_install::McpServer>, String> = match vendor {
-            Vendor::ClaudeCode | Vendor::Cursor | Vendor::Gemini | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
+            Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
                 Err(error) => Err(error.to_string()),
                 Ok(config) => match config
                     .as_ref()

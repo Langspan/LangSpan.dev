@@ -22,9 +22,6 @@ pub fn hooks(
     apply: bool,
 ) -> Result<u8, crate::Error> {
     use crate::install;
-    if install && vendor.removed() {
-        return Err(crate::hosts::vendor::GEMINI_REMOVED.into());
-    }
     if vendor == install::Vendor::Hermes {
         return Err(install::HERMES_PROFILE_ONLY.into());
     }
@@ -128,13 +125,7 @@ pub fn hooks(
                 "Dry run; nothing was written. {} would become:",
                 path.display()
             );
-            if vendor.removed() {
-                // Gemini CLI's project settings can hold MCP server
-                // credentials too.
-                println!("{}", gemini_shown(&planned, false)?);
-            } else {
-                println!("{}", serde_json::to_string_pretty(&planned)?);
-            }
+            println!("{}", serde_json::to_string_pretty(&planned)?);
         }
     }
     if let Some(rule) = rule.filter(|rule| install || !rule.unchanged()) {
@@ -528,6 +519,9 @@ pub fn user_install(
         Some(list) => list
             .split(',')
             .map(|name| {
+                if crate::install::is_gemini(name.trim()) {
+                    return Err(crate::install::GEMINI_REMOVED.to_owned());
+                }
                 Vendor::from_name(name.trim()).ok_or_else(|| {
                     format!(
                         "unknown host {:?}; choose from claude-code, codex, cursor, antigravity and hermes",
@@ -538,9 +532,6 @@ pub fn user_install(
             .collect::<Result<_, _>>()?,
         None => found_hosts(&home, &state_dir)?,
     };
-    if install && vendors.iter().any(|vendor| vendor.removed()) {
-        return Err(crate::hosts::vendor::GEMINI_REMOVED.into());
-    }
     if vendors.is_empty() && install {
         return Err(no_host(&home));
     }
@@ -630,40 +621,6 @@ pub fn user_install(
         }
         let original = crate::fs::settings_file::read_bytes(&files.hooks)?;
         let existing = hooks::parse_json(&files.hooks, original.as_deref())?;
-        if vendor.removed() {
-            // Only `uninstall` gets here (install refused it above). Gemini
-            // CLI kept hooks and MCP servers in one settings file: one plan,
-            // one guarded write.
-            let plan_both = move |existing: Option<serde_json::Value>| {
-                let hooked = hooks::plan_user_for(vendor, existing, registration)?;
-                user_install::plan_gemini(hooked, server)
-            };
-            let planned = plan_both(existing.clone())
-                .map_err(|e| format!("{}: {e}", files.hooks.display()))?;
-            let shown = gemini_shown(&planned, true)?;
-            let path = files.hooks.clone();
-            let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-                let existing = hooks::parse_json(&path, now)?;
-                if existing.is_none() && registration.is_none() {
-                    return Err(format!(
-                        "{} was removed meanwhile; nothing to remove",
-                        path.display()
-                    )
-                    .into());
-                }
-                let planned =
-                    plan_both(existing).map_err(|e| format!("{}: {e}", path.display()))?;
-                hooks::json_bytes(&planned)
-            };
-            plans.push(FilePlan {
-                path: files.hooks.clone(),
-                planned: Planned::Json(existing, planned, Some(shown)),
-                original,
-                replan: Box::new(replan),
-                remove: hooks_remove(vendor),
-            });
-            continue;
-        }
         let plan_file = move |existing: Option<serde_json::Value>| {
             let planned = hooks::plan_user_for(vendor, existing, registration)?;
             if vendor == Vendor::ClaudeCode {
@@ -813,22 +770,12 @@ pub fn user_install(
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 }
             }
-            // Planned with its hooks, above.
-            Vendor::Gemini => {}
             Vendor::Hermes => return Err("the Hermes agent has no installer yet (ADR 0053)".into()),
         }
     }
     let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
-        // `uninstall --hosts gemini-cli` takes out the section an earlier
-        // `install --skill` put in ~/.gemini/GEMINI.md, which Antigravity
-        // reads too.
-        if vendor.removed() {
-            let path = crate::cli::skill::path(vendor, &home.files(vendor).config_dir);
-            skills.push(crate::cli::skill::plan_file(vendor, &path, false)?);
-            continue;
-        }
         if !crate::cli::skill::USER_HOSTS.contains(&vendor) {
             if with_skill && mode == Mode::GuidePreview {
                 println!("  Add the Cursor project skill per checkout with:");
@@ -1293,52 +1240,6 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
         println!("Stopped the coordinator.");
     }
     Ok(usize::from(stopped))
-}
-
-/// What a dry run shows of Gemini CLI's settings file: LangSpan's entries
-/// only. The rest of the file can hold the owner's MCP server credentials
-/// and is neither shown nor changed.
-fn gemini_shown(planned: &serde_json::Value, user: bool) -> Result<String, crate::Error> {
-    use crate::{install, install::user_install};
-    let ours = install::managed_hooks(planned, |hook| {
-        if user {
-            install::is_user_managed_for(install::Vendor::Gemini, hook)
-        } else {
-            install::is_managed_for(install::Vendor::Gemini, hook)
-        }
-    });
-    let hooks = match ours.first() {
-        Some(hook) => format!(
-            "  LangSpan's hook on {} event(s): {}",
-            ours.len(),
-            serde_json::to_string(hook)?
-        ),
-        None => "  without LangSpan's hooks".into(),
-    };
-    let server = match planned
-        .get("mcpServers")
-        .and_then(|servers| servers.get(user_install::SERVER_NAME))
-    {
-        Some(entry) if user_install::parse_claude_entry(entry).is_some() => format!(
-            "  \"mcpServers\": {{ \"{}\": {} }}",
-            user_install::SERVER_NAME,
-            serde_json::to_string(entry)?
-        ),
-        Some(_) => format!(
-            "  \"mcpServers\".\"{}\" kept as it is: LangSpan did not write it",
-            user_install::SERVER_NAME
-        ),
-        None => format!("  without \"mcpServers\".\"{}\"", user_install::SERVER_NAME),
-    };
-    Ok(if user {
-        format!(
-            "{hooks}\n{server}\n(only these entries change; the rest of the file is kept as it is and not shown)"
-        )
-    } else {
-        format!(
-            "{hooks}\n(only these entries change; the rest of the file is kept as it is and not shown)"
-        )
-    })
 }
 
 #[cfg(test)]

@@ -653,9 +653,9 @@ Usage: langspan --help
                                  documentation and not yet verified on a real host);
                                  reads one
                                  event on stdin. Shell commands are covered partly
-                                 (ADR 0011). `hook gemini-cli`, from an install made
-                                 before Gemini CLI support was removed, does nothing
-                                 and says how to remove it.
+                                 (ADR 0011). `hook gemini-cli` is refused: Gemini CLI
+                                 support was removed, and the refusal names the files
+                                 to clean by hand.
                                  Without --workspace and --root (the user-level form),
                                  the repository is the Git toplevel of the event's cwd;
                                  outside a repository, or where a project-level LangSpan
@@ -687,15 +687,13 @@ Usage: langspan --help
                                  [--code-briefing off] [--presence off]
                                  [--presence-minutes N] [--outline-reads on]
                                  [--usage on] [--skill] [--apply]
-  hooks remove claude-code|codex|cursor|antigravity|gemini-cli --root DIR
+  hooks remove claude-code|codex|cursor|antigravity --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
                                  settings, Codex hooks, Cursor's .cursor/hooks.json and
                                  .cursor/mcp.json, or Antigravity's
                                  .agents/hooks.json and .agents/mcp_config.json,
-                                 preserving other settings. gemini-cli removes an
-                                 earlier install's hooks from .gemini/settings.json;
-                                 Gemini CLI support was removed. Cursor and Antigravity
+                                 preserving other settings. Cursor and Antigravity
                                  only: --skill also writes the LangSpan skill as the
                                  project rule .cursor/rules/langspan.mdc or
                                  .agents/rules/langspan.md, which hooks remove removes
@@ -708,7 +706,7 @@ Usage: langspan --help
                                  as the MCP server `langspan`. Hosts default to agents
                                  detected for this coordinator. Dry run unless --apply.
                                  --home DIR ignores PATH, HOME, CLAUDE_CONFIG_DIR,
-                                 CODEX_HOME, GEMINI_CLI_HOME, LANGSPAN_STATE_DIR and
+                                 CODEX_HOME, LANGSPAN_STATE_DIR and
                                  XDG_STATE_HOME. --skill (off by default) also writes
                                  the LangSpan skill, which teaches an agent how to work
                                  with LangSpan: Claude Code skills/langspan/SKILL.md, a
@@ -726,9 +724,8 @@ Usage: langspan --help
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and
                                  stop the coordinator. The state directory stays
-                                 unless --purge. --hosts gemini-cli removes an
-                                 earlier Gemini CLI install from ~/.gemini/settings.json
-                                 and ~/.gemini/GEMINI.md
+                                 unless --purge. --hosts gemini-cli is refused and
+                                 names the Gemini CLI files to clean by hand
 
 A hook or `mcp` that finds no coordinator, where no login service is installed for
 its state directory, starts `langspan daemon` in the background and logs it to

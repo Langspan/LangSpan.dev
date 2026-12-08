@@ -20,7 +20,6 @@ pub mod cursor;
 mod decision_hold;
 mod deny;
 mod example_offer;
-pub mod gemini_removed;
 mod git_trouble;
 mod held_once;
 pub mod hermes;

@@ -67,7 +67,8 @@ directory from the profile's `state.db` and gives no decision without it
 against a real host's `state.db`). Gemini CLI support was
 removed in PR #264 (issue #246,
 [ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
-and `uninstall --hosts gemini-cli` still removes an earlier install.
+and `hook gemini-cli` and `--hosts gemini-cli` are refused with one line
+that names the Gemini CLI files to clean by hand.
 
 **Token accounting (J10, issue #92).** With `--usage on`, off by default, the
 Claude Code hook reads each turn's new transcript lines at its stop and

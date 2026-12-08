@@ -3,27 +3,19 @@
 use crate::flags::{ParsedOptions, number, parse_options, state_dir};
 use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
 use langspan::cli::setup::start_coordinator;
-use langspan::hook::{antigravity, claude_code, codex, cursor, gemini_removed, hermes};
+use langspan::hook::{antigravity, claude_code, codex, cursor, hermes};
 use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
-    // An earlier release's Gemini CLI hook: allowed, nothing coordinated or
-    // recorded, whatever its options say (issue #246).
-    let host = input.get(1).and_then(|name| Vendor::from_name(name));
-    if host.is_some_and(Vendor::removed) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
-        let event = langspan::hook::read_stdin_until(deadline).unwrap_or_default();
-        let root = input
-            .windows(2)
-            .find(|pair| pair[0] == "--root")
-            .map(|pair| pair[1].as_str());
-        print!("{}", gemini_removed::ANSWER);
-        if let Some(notice) = gemini_removed::notice_for(&event, root) {
-            eprintln!("{notice}");
-        }
-        return ExitCode::SUCCESS;
+    if input
+        .get(1)
+        .is_some_and(|name| langspan::install::is_gemini(name))
+    {
+        eprintln!("{}", langspan::install::GEMINI_REMOVED);
+        return ExitCode::FAILURE;
     }
+    let host = input.get(1).and_then(|name| Vendor::from_name(name));
     // Antigravity documents a JSON answer for every event, and 1.5.14 reads
     // `{}` on `PreToolUse` as a refusal, so it gets its event's fallback:
     // the explicit allow there, else `{}`.
@@ -169,11 +161,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             Ok(bytes) => match vendor {
                 Vendor::Codex => codex::run_until(bytes.as_slice(), &config, deadline),
                 Vendor::Cursor => cursor::run_until(bytes.as_slice(), &config, deadline),
-                // Answered before any of this, above.
-                Vendor::Gemini => langspan::hook::Reply {
-                    stdout: gemini_removed::ANSWER.into(),
-                    ..langspan::hook::Reply::none("unsupported", "Gemini CLI support was removed")
-                },
                 Vendor::Antigravity => antigravity::run_until(
                     bytes.as_slice(),
                     &config,

@@ -38,6 +38,17 @@ script are removed. For one release, LangSpan keeps this compatibility path:
 longer lists Gemini CLI, and `langspan report` counts earlier Gemini CLI
 sessions as `other`.
 
+**Amended 8 December 2026.** The compatibility path above is removed: its
+release has passed (refactor 6, floor 0.53.0). `langspan hook gemini-cli`
+(also `hook gemini`), `install` and `uninstall --hosts gemini-cli`, and
+`hooks install|remove gemini-cli` are refused with one line on stderr that
+names the files to clean by hand: LangSpan's hooks and `langspan` MCP server in
+`~/.gemini/settings.json`, its hooks in each project's `.gemini/settings.json`,
+and its section of `~/.gemini/GEMINI.md`. The hook exits 1 with nothing on
+stdout, which Gemini CLI reports as a warning without blocking the tool.
+LangSpan no longer reads `GEMINI_CLI_HOME` or any Gemini CLI file, and
+`doctor` no longer reports leftovers.
+
 ## Context
 
 Gemini CLI has command hooks configured in `settings.json`, much like Claude

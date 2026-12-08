@@ -695,7 +695,6 @@ mod tests {
             "PATH" => Some("/usr/bin".to_owned()),
             "CLAUDE_CONFIG_DIR" => Some("/cfg/claude & co".to_owned()),
             "CODEX_HOME" => Some("/cfg/codex".to_owned()),
-            "GEMINI_CLI_HOME" => Some(String::new()),
             "ANTHROPIC_API_KEY" => Some("secret".to_owned()),
             _ => None,
         };
@@ -723,7 +722,6 @@ mod tests {
             "{systemd}"
         );
         for text in [&launchd, &systemd] {
-            assert!(!text.contains("GEMINI_CLI_HOME"), "{text}");
             assert!(!text.contains("secret"), "{text}");
         }
         let error = Manager::Systemd

@@ -9,8 +9,8 @@ been observed using the skill on a real host yet.
 
 **Update, 26 November 2026:** Gemini CLI support was removed (issue #246,
 [ADR 0033](0033-gemini-cli-adapter.md)), so the skill has no Gemini CLI form.
-`langspan uninstall --hosts gemini-cli` still removes LangSpan's section from
-`~/.gemini/GEMINI.md`. The Gemini CLI parts below record the decision as it
+Since 8 December 2026 LangSpan's section of `~/.gemini/GEMINI.md` is removed by
+hand ([ADR 0033](0033-gemini-cli-adapter.md#removal)). The Gemini CLI parts below record the decision as it
 was made.
 
 **Amended 4 December 2026.** Real hosts have now loaded the skill. The
