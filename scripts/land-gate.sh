@@ -204,7 +204,7 @@ ci_full_lane() {
 }
 
 # Content check before any npm install (TypeScript's node_modules).
-step "content check" python3 -I -B "$policy_scripts/content-check.py" .
+step "content check" python3 -I -B "$policy_scripts/content-check.py" --committed .
 
 # The lander fetches the target to its private ref while it holds the push turn.
 # A developer running the gate directly can use the remote-tracking branch.

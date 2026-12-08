@@ -30,6 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       # The title and body reach the script only through the environment,
       # never through the command line or the script's text. On a push to
       # main or a merge-queue commit the event has no pull request, so both
@@ -38,4 +39,5 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 -I -B scripts/content-check.py --text-env PR_TITLE --text-env PR_BODY .
+          LANGSPAN_GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: python3 -I -B scripts/content-check.py --committed --text-env PR_TITLE --text-env PR_BODY .
