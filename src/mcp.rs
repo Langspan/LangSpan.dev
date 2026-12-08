@@ -305,20 +305,18 @@ impl McpAdapter {
 }
 
 impl McpAdapter {
-    /// The activity view of `workspace_id`: events after `after_seq` (at
+    /// The activity view of `workspace_id`: events after `cursor` (at
     /// most `limit`), the state and the last scan, from three daemon reads.
     /// Nothing is recorded, delivered or acknowledged.
     async fn activity_view(
         &self,
         workspace_id: &str,
-        after_seq: u64,
+        cursor: activity::EventCursor,
         limit: u32,
     ) -> Result<serde_json::Value, serde_json::Value> {
-        // 0 reads the newest events, not the oldest.
-        let after_seq = if after_seq == 0 {
-            self.head_seq().await?.saturating_sub(u64::from(limit))
-        } else {
-            after_seq
+        let after_seq = match cursor {
+            activity::EventCursor::Latest => cursor.resolve(self.head_seq().await?, limit),
+            activity::EventCursor::After(seq) => seq,
         };
         let state = match self
             .ask("mcp-activity".into(), Command::Status)
@@ -1442,7 +1440,11 @@ impl McpAdapter {
             ));
         }
         match self
-            .activity_view(&args.workspace_id, args.after_seq, args.limit)
+            .activity_view(
+                &args.workspace_id,
+                activity::EventCursor::from_wire(args.after_seq),
+                args.limit,
+            )
             .await
         {
             Ok(view) => Ok(within_one_frame(
@@ -1533,7 +1535,11 @@ impl ServerHandler for McpAdapter {
             ));
         };
         let view = self
-            .activity_view(workspace_id, 0, activity::MAX_EVENTS)
+            .activity_view(
+                workspace_id,
+                activity::EventCursor::Latest,
+                activity::MAX_EVENTS,
+            )
             .await
             .map_err(|failed| {
                 let message = failed.get("message").and_then(serde_json::Value::as_str);
