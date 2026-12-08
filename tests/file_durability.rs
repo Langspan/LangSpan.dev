@@ -70,6 +70,7 @@ fn sample_record(session_id: &str, workspace: &Path, started_ms: u64, command: &
         "session_id": session_id,
         "workspace": shell::workspace_identity(workspace),
         "started_ms": started_ms,
+        "started_clock_ms": started_ms,
         "admitted": true,
         "before": { "Err": "synthetic" },
         "finished_ms": null,

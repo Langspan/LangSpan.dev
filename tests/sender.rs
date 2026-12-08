@@ -690,6 +690,7 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
         "session_id": "antigravity.legacy-session",
         "workspace": fs::canonicalize(&work).unwrap(),
         "started_ms": 1,
+        "started_clock_ms": 1,
         "admitted": false,
         "before": { "Err": "legacy" },
         "finished_ms": null,
