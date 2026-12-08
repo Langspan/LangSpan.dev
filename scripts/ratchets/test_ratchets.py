@@ -1431,6 +1431,94 @@ class StrIds(unittest.TestCase):
             self.ws.check()
 
 
+class Suppressions(unittest.TestCase):
+    SOURCE = (
+        "#![allow(clippy::ptr_arg)]\n"
+        "#![expect(clippy::too_many_arguments)]\n"
+        "#[allow(dead_code)]\n"
+        "fn one() {}\n"
+        "#[expect(unused_variables)]\n"
+        "fn two(x: u8) {}\n"
+        "#[allow(clippy::too_many_arguments, clippy::ptr_arg)]\n"
+        "fn three() {\n"
+        '    let s = "#[allow(dead_code)]";\n'
+        '    let r = r#"#![expect(unused)]"#;\n'
+        "    // #[allow(dead_code)]\n"
+        "    /* #[expect(unused)] */\n"
+        "}\n"
+        "#[cfg(test)]\nmod tests {\n    #[allow(dead_code)]\n    fn helper() {}\n}\n"
+    )
+
+    def setUp(self):
+        self.ws = Workspace(self)
+        self.ws.write("src/a.rs", self.SOURCE)
+        self.ws.write("src/b.rs", "")
+        self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n")
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\ncore\t0\n")
+
+    def test_the_fixture_counts_production_allow_and_expect_attributes_only(self):
+        self.assertEqual(ratchets.Source(self.SOURCE).suppressions(), 5)
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_comments_and_strings_do_not_count_and_inner_expect_counts(self):
+        ignored = (
+            "// #[allow(dead_code)]\n"
+            "/* #![expect(unused)] */\n"
+            'fn f() { let _ = ("#[allow(unused)]", r#"#![expect(dead_code)]"#); }\n'
+        )
+        self.assertEqual(ratchets.Source(ignored).suppressions(), 0)
+        self.assertEqual(ratchets.Source("#![expect(clippy::type_complexity)]\n").suppressions(), 1)
+
+    def test_planted_suppression_fails_and_removing_it_passes(self):
+        self.ws.write("src/b.rs", "#[allow(dead_code)]\nfn extra() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("crate langspan: 6 lint suppressions, cap 5, 1 more", failures[0])
+        self.assertIn("src/b.rs:1", failures[0])
+        self.ws.write("src/b.rs", "")
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_planted_suppression_in_git_repo_names_new_site(self):
+        git(self.ws.root, "init", "-q")
+        git(self.ws.root, "add", "-A")
+        git(self.ws.root, "commit", "-q", "-m", "base")
+        self.ws.write("src/b.rs", "fn keep() {}\n#[allow(dead_code)]\nfn extra() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("new: src/b.rs:2", failures[0])
+        self.assertNotIn("src/a.rs", failures[0])
+
+    def test_a_crate_without_a_row_allows_none(self):
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\n")
+        self.ws.write("crates/core/src/lib.rs", "#![expect(dead_code)]\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("crate core: 1 lint suppressions, cap 0, 1 more", failures[0])
+        self.assertIn("crates/core/src/lib.rs:1", failures[0])
+
+    def test_removing_suppressions_can_be_tightened_and_never_raises(self):
+        self.ws.write("src/a.rs", "#![allow(clippy::ptr_arg)]\n#[expect(dead_code)]\nfn one() {}\n")
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1)
+        self.assertIn("crate langspan: 2 lint suppressions, cap 5", improvements[0])
+        self.assertIn(f"--tighten {ratchets.SUPPRESSIONS}", improvements[0])
+        self.ws.tighten(ratchets.SUPPRESSIONS)
+        with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "langspan\t2\ncore\t0\n")
+        self.assertEqual(self.ws.check(), ([], []))
+        self.ws.write("src/b.rs", "#[allow(dead_code)]\nfn extra() {}\n")
+        self.ws.tighten(ratchets.SUPPRESSIONS)
+        with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "langspan\t2\ncore\t0\n")
+        self.assertEqual(len(self.ws.check()[0]), 1)
+
+    def test_a_malformed_row_names_the_line(self):
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan 5\n")
+        with self.assertRaisesRegex(ratchets.RatchetError, "suppressions.tsv:1: expected"):
+            self.ws.check()
+
+
 def git(root, *args):
     subprocess.run(
         ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",

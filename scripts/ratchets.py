@@ -26,10 +26,17 @@ src/<namespace>/<sub>/<file>.rs and an alias nothing uses. A crate's fn and clos
 may not outnumber its row `CRATE N` in scripts/ratchets/string-errors.tsv
 (no row allows none), and a crate's fn signatures with a `workspace_id: &str`
 or `session_id: &str` parameter its row in scripts/ratchets/str-ids.tsv (no
-row: not measured); lower a row by hand when the count shrinks. Only
-production code is
-measured: `#[cfg(test)]` items and files outside `src/` are skipped. The
-scanner is lexical, not a Rust parser; it is exact for rustfmt-formatted code.
+row: not measured); lower a row by hand when the count shrinks. A crate's
+production lint suppression attributes (`#[allow(...)]`, `#![allow(...)]`,
+`#[expect(...)]`, `#![expect(...)]`, counted once per attribute even when
+listing multiple lints) may not outnumber its row `CRATE N` in
+scripts/ratchets/suppressions.tsv (no row allows none); run `--tighten
+scripts/ratchets/suppressions.tsv` to lower a row after removing suppressions.
+Only production code in `src/` and `crates/*/src/` is measured: `#[cfg(test)]`
+items, `tests/` and `benches/` are skipped because test helpers legitimately
+suppress lints like `dead_code` or `unused`, while production crates should
+fix warnings rather than silence them. The scanner is lexical, not a Rust
+parser; it is exact for rustfmt-formatted code.
 
 Comment lines are the exception: scripts/ratchets/comments.tsv caps them per
 kind (`rs`, `rs-doc`, `js`, `mjs`, `ts`, `py`, `sh`) over every file
@@ -55,6 +62,7 @@ NAMESPACES = "scripts/ratchets/namespaces.tsv"
 ARCHITECTURE = "docs/architecture.md"
 STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
+SUPPRESSIONS = "scripts/ratchets/suppressions.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
 LIB_ALIASES = "scripts/ratchets/lib-aliases.tsv"
@@ -256,6 +264,7 @@ _PUB = re.compile(
 # between an operand and its `[`, so the operand is matched across one.
 _RESULT = re.compile(r"->\s*(?:\w+::)*Result\s*<")
 _STR_ID = re.compile(r"(?<!\w)(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b")
+_SUPPRESSION = re.compile(r"#\s*!?\s*\[\s*(?:allow|expect)\s*\(")
 # One run of spacing and comment, so a long comment is read once, not backtracked over;
 # `indexing` drops a run with no comment in it.
 _INDEX = re.compile(r"(\w+|[)\]?\"])([\s\x01]*)\[")
@@ -441,6 +450,15 @@ class Source:
             if _STR_ID.search(s, start, j):
                 count += 1
         return count
+
+    def suppression_lines(self):
+        """1-based line numbers of production `allow` and `expect` attributes (once per attribute)."""
+        s = self.text
+        return [s.count("\n", 0, m.start()) + 1 for m in _SUPPRESSION.finditer(s)]
+
+    def suppressions(self):
+        """Production `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]` and `#![expect(...)]` attributes."""
+        return len(self.suppression_lines())
 
     def count(self, metric):
         """The production number a crate-wide ratchet sums: pub, index or slice."""
@@ -1033,6 +1051,73 @@ def _ceiling(ws, allowed, name, method, what, how, all_crates):
         elif actual < base:
             improvements.append(f"crate {crate}: {actual} {what}, baseline {base}; set its row in {name} to {actual}")
     return failures, improvements
+
+
+def _new_sites(root, files):
+    """PATH:LINE of sites added in the work tree, untracked files, or since upstream's merge base."""
+    out = _new_comments(root, files)
+    untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    if untracked:
+        new_files = {p for p in untracked.split("\0") if p}
+        out += [
+            f"{p}:{n}"
+            for p, lines in sorted(files.items())
+            if p in new_files
+            for n in lines
+            if f"{p}:{n}" not in out
+        ]
+    return out
+
+
+def _suppression_ceiling(ws):
+    """(failures, improvements) of each crate's lint suppressions against SUPPRESSIONS."""
+    allowed = load_crate_rows(ws.root, SUPPRESSIONS)
+    by_crate = {}
+    for path, source in sorted(ws.sources.items()):
+        by_crate.setdefault(ws.crate_of[path], {})[path] = source.suppression_lines()
+    failures, improvements = [], []
+    for crate, files in sorted(by_crate.items()):
+        actual, cap = sum(map(len, files.values())), allowed.get(crate, 0)
+        if actual > cap:
+            non_empty = {p: ls for p, ls in files.items() if ls}
+            new = _new_sites(ws.root, non_empty)
+            if new:
+                where = f"new: {', '.join(new[:10])}"
+            elif actual <= 10:
+                where = "in: " + ", ".join(
+                    f"{p}:{n}" for p, ls in sorted(non_empty.items()) for n in ls
+                )
+            else:
+                top = sorted(non_empty.items(), key=lambda f: (-len(f[1]), f[0]))[:5]
+                where = "in: " + ", ".join(f"{p} ({len(ls)})" for p, ls in top)
+            failures.append(
+                f"crate {crate}: {actual} lint suppressions, cap {cap}, {actual - cap} more; "
+                f"{where}. Fix the warning instead of adding #[allow]/#[expect]"
+            )
+        elif actual < cap:
+            improvements.append(
+                f"crate {crate}: {actual} lint suppressions, cap {cap}; "
+                f"run `python3 -I -B scripts/ratchets.py --tighten {SUPPRESSIONS}`"
+            )
+    return failures, improvements
+
+
+def tighten_suppressions(root):
+    """Lower each row of SUPPRESSIONS to its crate's current count, never raising one."""
+    ws, full = Workspace(root), os.path.join(root, SUPPRESSIONS)
+    caps = load_crate_rows(root, SUPPRESSIONS)
+    counts = {}
+    for path, source in ws.sources.items():
+        crate = ws.crate_of[path]
+        counts[crate] = counts.get(crate, 0) + source.suppressions()
+    with open(full, encoding="utf-8") as f:
+        rows = f.read().split("\n")
+    for at, row in enumerate(rows):
+        crate = row.split("\t")[0]
+        if row.strip() and not row.startswith("#"):
+            rows[at] = f"{crate}\t{min(caps[crate], counts.get(crate, 0))}"
+    with open(full, "w", encoding="utf-8") as f:
+        f.write("\n".join(rows))
 
 
 _GIT_ARGUMENT = re.compile(r"\s*" + _GIT_MARK + r"\s*[,)]")
@@ -1906,6 +1991,8 @@ def check(root):
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)
         failures, improvements = failures + grown, improvements + shrunk
+    grown, shrunk = _suppression_ceiling(ws)
+    failures, improvements = failures + grown, improvements + shrunk
     grown, shrunk = _comment_ceiling(root)
     failures, improvements = failures + grown, improvements + shrunk
     for path in sorted(set(baselines) - set(ws.sources)):
@@ -1917,6 +2004,9 @@ def tighten(root, path):
     """Lower PATH's baseline to its current numbers, never raising one."""
     if path == COMMENTS:
         tighten_comments(root)
+        return
+    if path == SUPPRESSIONS:
+        tighten_suppressions(root)
         return
     ws, baselines = Workspace(root), load_baselines(root)
     b = baselines.get(path)
