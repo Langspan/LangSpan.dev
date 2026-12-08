@@ -5,7 +5,6 @@ use langspan_core::{
 };
 use std::{ops::Bound, sync::mpsc};
 
-/// Prepared liveness command returned from the background probe worker.
 pub(super) struct Probed {
     session_id: String,
     prior: Option<SessionLiveness>,
@@ -22,7 +21,6 @@ enum Work {
     },
 }
 
-/// Runs process liveness probes off the state owner thread.
 pub(super) struct Worker {
     sender: mpsc::SyncSender<Work>,
     periodic: mpsc::Receiver<Vec<(SessionLiveness, LivenessStatus)>>,
@@ -30,7 +28,6 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    /// Starts the dedicated liveness probe thread.
     pub(super) fn start(owner: mpsc::SyncSender<unix::Job>) -> std::io::Result<Self> {
         let (sender, jobs) = mpsc::sync_channel::<Work>(16);
         let (periodic_tx, periodic) =
@@ -45,7 +42,6 @@ impl Worker {
         })
     }
 
-    /// Dispatches a liveness or resume request that requires a process probe.
     pub(super) fn dispatch(
         &self,
         store: &Store,
@@ -126,7 +122,6 @@ impl Worker {
         None
     }
 
-    /// Starts one periodic liveness batch when none is already in flight.
     pub(super) fn poll_periodic(&mut self, state: &State, after: &mut Option<String>) {
         if self.periodic_pending {
             return;
@@ -140,7 +135,6 @@ impl Worker {
         }
     }
 
-    /// Records the latest completed periodic batch, if one has arrived.
     pub(super) fn drain_periodic(&mut self, store: &mut Store, now: u64) {
         if let Ok(batch) = self.periodic.try_recv() {
             self.periodic_pending = false;
@@ -262,7 +256,6 @@ fn refuse(job: unix::Job, message: &str) {
     ));
 }
 
-/// Selects the next page of up to 64 tracked session processes to probe.
 pub(super) fn select_batch(state: &State, after: &mut Option<String>) -> Vec<SessionLiveness> {
     let mut observations: Vec<_> = if let Some(cursor) = after.as_ref() {
         state
@@ -288,7 +281,6 @@ pub(super) fn select_batch(state: &State, after: &mut Option<String>) -> Vec<Ses
     observations
 }
 
-/// Records probed session liveness statuses that still match current bindings.
 pub(super) fn record_batch(
     store: &mut Store,
     batch: Vec<(SessionLiveness, LivenessStatus)>,
