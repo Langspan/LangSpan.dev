@@ -40,6 +40,7 @@ fn cli(fixture: &Fixture) -> Process {
     support::in_home(&mut cmd, &fixture.home())
         .current_dir(fixture.root())
         .env("PATH", fixture.path())
+        .env("LANGSPAN_AUTOSTART", "off")
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env_remove("LANGSPAN_SWARM")
@@ -168,6 +169,7 @@ fn global_preflight(mode: &str) {
     };
     let install_user = || {
         Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
             .args(["install", "--hosts", "antigravity", "--apply", "--home"])
             .arg(f.home())
             .arg("--state-dir")
@@ -303,6 +305,7 @@ fn replay_separate_coordinators(f: &Fixture, launch: &Value, user: &Path, other:
         support::in_home(&mut shell, &f.home())
             .args(["-c", command])
             .current_dir(f.root().join(".agents"))
+            .env("LANGSPAN_AUTOSTART", "off")
             .env("LANGSPAN_STATE_DIR", f.state())
             .env("LANGSPAN_SWARM", launch["swarm_id"].as_str().unwrap())
             .env("LANGSPAN_SWARM_MEMBER", "agy-1")
@@ -371,6 +374,7 @@ fn shadowed_agy_project_group_refuses_before_opening_a_pane() {
     let group = settings.as_object().unwrap().values().next().unwrap();
     fs::write(file, serde_json::json!({"langspan": group}).to_string()).unwrap();
     let out = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
         .args(["install", "--hosts", "antigravity", "--home"])
         .arg(f.home())
         .args(["--apply", "--state-dir"])

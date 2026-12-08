@@ -5,6 +5,7 @@ fn stop(f: &Fixture, id: &str) -> std::process::Output {
     support::in_home(&mut cmd, &f.home())
         .current_dir(f.root())
         .env("PATH", f.path())
+        .env("LANGSPAN_AUTOSTART", "off")
         .env("TMUX_TMPDIR", f.base.join("t"))
         .args(["--state-dir"])
         .arg(f.state())

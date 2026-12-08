@@ -164,7 +164,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 send() {{
-  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= sh -c "$2" >> "{base}/hooks.log" 2>&1
+  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= LANGSPAN_AUTOSTART=off sh -c "$2" >> "{base}/hooks.log" 2>&1
 }}
 send session-start "$(cat "{base}/session-start.cmd")"
 while read -r line; do
@@ -181,6 +181,7 @@ done
     fn tmux(&self, args: &[&str]) -> String {
         let out = Process::new("tmux")
             .env("PATH", self.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .args(["-L", &private_socket_name(&self.state())])
             .args(args)
             .env_remove("TMUX")
@@ -384,6 +385,7 @@ fn member_and_outside_session_cannot_stop_the_owners_panes() {
         let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let result = support::in_home(&mut cli, &f.home())
             .env("PATH", f.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .current_dir(f.root())
             .env_remove("LANGSPAN_SWARM_MEMBER")
             .arg("--state-dir")
@@ -411,4 +413,34 @@ fn member_and_outside_session_cannot_stop_the_owners_panes() {
             );
         }
     }
+}
+
+#[test]
+fn fake_host_hooks_never_autostart_a_daemon_after_fixture_stops_its_own() {
+    if !require_tmux() {
+        return;
+    }
+    let mut f = Fixture::new();
+    f.install();
+    drop(f.daemon.take());
+    let output = Process::new(f.base.join("bin/claude"))
+        .current_dir(f.root())
+        .env("HOME", f.home())
+        .env("PATH", f.path())
+        .env("LANGSPAN_STATE_DIR", f.state())
+        .env_remove("LANGSPAN_AUTOSTART")
+        .args(["--session-id", "11111111-1111-1111-1111-111111111111"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        !langspan::ipc::autostart::running(&f.state()).unwrap(),
+        "fake claude hook autostarted an unowned daemon for {}",
+        f.state().display()
+    );
+    assert!(
+        !f.state().join("daemon.log").exists(),
+        "fake claude hook wrote daemon.log (autostart was not disabled)"
+    );
 }

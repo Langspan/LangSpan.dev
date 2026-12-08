@@ -55,7 +55,7 @@ exec "{real_tmux}" "$@"
             r#"#!/bin/sh
 [ "$1" = --version ] && {{ echo '2.1.337 (Claude Code)'; exit; }}
 {await_pane}
-sed 's/@SESSION@/{host_id}/' "{base}/session-start.json" | LANGSPAN_TEST_HOST_PID= sh -c "$(cat "{base}/session-start.cmd")" > "{base}/reply" 2> "{base}/hook-stderr"
+sed 's/@SESSION@/{host_id}/' "{base}/session-start.json" | LANGSPAN_TEST_HOST_PID= LANGSPAN_AUTOSTART=off sh -c "$(cat "{base}/session-start.cmd")" > "{base}/reply" 2> "{base}/hook-stderr"
 "{real_tmux}" wait-for -S hook-finished
 "{real_tmux}" wait-for -S host-ready
 read -r line

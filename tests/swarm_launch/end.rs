@@ -23,6 +23,7 @@ fn ending_keeps_the_panes_and_records_exits_while_the_next_swarm_runs() {
         let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut cmd, &f.home())
             .env("PATH", f.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .current_dir(f.root())
             .env("LANGSPAN_SWARM", &run.swarm_id)
             .arg("--state-dir")

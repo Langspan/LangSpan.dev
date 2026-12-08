@@ -112,6 +112,7 @@ fn add(
     support::in_home(&mut cli, &f.home())
         .current_dir(f.root())
         .env("PATH", f.path())
+        .env("LANGSPAN_AUTOSTART", "off")
         .env("TMUX_TMPDIR", f.base.join("t"))
         .env("TMUX", server.trim())
         .env("TMUX_PANE", pane)

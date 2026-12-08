@@ -251,7 +251,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 send() {{
-  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= sh -c "$2" >> "{base}/hooks.log" 2>&1
+  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= LANGSPAN_AUTOSTART=off sh -c "$2" >> "{base}/hooks.log" 2>&1
 }}
 send session-start "$(cat "{base}/session-start.cmd")"
 while read -r line; do
@@ -305,6 +305,7 @@ done
     fn tmux(&self, args: &[&str]) -> std::process::Output {
         Process::new(self.base.join("tools/tmux"))
             .env("PATH", self.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .args(["-L", &self.socket()])
             .args(args)
             .env_remove("TMUX")
@@ -688,6 +689,7 @@ fn start_json_prints_the_launch_and_does_not_attach() {
     let out = support::in_home(&mut cli, &fixture.home())
         .current_dir(fixture.root())
         .env("PATH", fixture.path())
+        .env("LANGSPAN_AUTOSTART", "off")
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env_remove("LANGSPAN_SWARM")
@@ -730,6 +732,7 @@ fn a_linked_worktree_joins_through_the_main_checkouts_local_hooks() {
     let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
     let out = support::in_home(&mut install, &fixture.home())
         .env("PATH", fixture.path())
+        .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
         .arg(fixture.state())
         .args([
@@ -759,6 +762,7 @@ fn a_linked_worktree_joins_through_the_main_checkouts_local_hooks() {
         support::in_home(&mut cmd, &fixture.home())
             .current_dir(fixture.root())
             .env("PATH", fixture.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
             .env_remove("LANGSPAN_SWARM")
@@ -981,6 +985,7 @@ impl Fixture {
         support::in_home(&mut command, &self.home())
             .current_dir(self.root())
             .env("PATH", self.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .env("TMUX_TMPDIR", self.base.join("t"))
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
@@ -1028,6 +1033,7 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
     let mut cmd = Process::new("tmux");
     support::in_home(&mut cmd, &f.home())
         .env("PATH", f.path())
+        .env("LANGSPAN_AUTOSTART", "off")
         .env("TERM", "xterm-256color")
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
@@ -1482,5 +1488,35 @@ fn version_launch_garbage() {
     assert_version_launch(
         "echo nonsense",
         Some("could not read the Claude Code version"),
+    );
+}
+
+#[test]
+fn fake_host_hooks_never_autostart_a_daemon_after_fixture_stops_its_own() {
+    if !require_tmux() {
+        return;
+    }
+    let mut f = Fixture::new();
+    f.install_hooks();
+    drop(f.daemon.take());
+    let output = Process::new(f.base.join("bin/claude"))
+        .current_dir(f.root())
+        .env("HOME", f.home())
+        .env("PATH", f.path())
+        .env("LANGSPAN_STATE_DIR", f.state())
+        .env_remove("LANGSPAN_AUTOSTART")
+        .args(["--session-id", "11111111-1111-1111-1111-111111111111"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        !langspan::ipc::autostart::running(&f.state()).unwrap(),
+        "fake claude hook autostarted an unowned daemon for {}",
+        f.state().display()
+    );
+    assert!(
+        !f.state().join("daemon.log").exists(),
+        "fake claude hook wrote daemon.log (autostart was not disabled)"
     );
 }

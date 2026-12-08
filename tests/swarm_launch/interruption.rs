@@ -26,6 +26,7 @@ exec "{tmux}" "$@"
     let out = support::in_home(&mut cli, &f.home())
         .current_dir(f.root())
         .env("PATH", f.path())
+        .env("LANGSPAN_AUTOSTART", "off")
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env_remove("LANGSPAN_SWARM")

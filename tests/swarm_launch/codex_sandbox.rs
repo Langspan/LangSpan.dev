@@ -20,6 +20,7 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
         let mut hooks = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let out = support::in_home(&mut hooks, &f.home())
             .env("PATH", f.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(f.state())
             .args(["hooks", "install", "codex", "--workspace"])
@@ -36,7 +37,7 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
         support::write_executable(
             &fake,
             format!(
-                "#!/bin/sh\nexec python3 -I -B {} --host \"$@\"\n",
+                "#!/bin/sh\nLANGSPAN_AUTOSTART=off exec python3 -I -B {} --host \"$@\"\n",
                 langspan::install::quote(script.to_str().unwrap())
             ),
         );
@@ -72,6 +73,7 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
             &format!("CODEX_HOME={}", codex.display()),
             "env",
             &format!("PATH={}", f.path().to_str().unwrap()),
+            "LANGSPAN_AUTOSTART=off",
             env!("CARGO_BIN_EXE_langspan"),
             "--state-dir",
             f.state().to_str().unwrap(),
