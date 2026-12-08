@@ -9,7 +9,6 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -104,28 +103,17 @@ impl Fixture {
     /// A hook call for the repository `BASE/name`, registered as workspace
     /// `name`, with the same state directory and daemon as every other.
     fn run_in(&self, name: &str, vendor: &str, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", name, "--root"])
-            .arg(self.base.join(name))
-            // The snapshot runs Git; give it the time a cold start can need.
-            .args(["--budget-ms", "4000"])
+        let mut command = support::hook_command(
+            &self.base.join("state"),
+            vendor,
+            name,
+            &self.base.join(name),
+            &[],
+        );
+        command
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();

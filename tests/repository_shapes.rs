@@ -9,7 +9,6 @@ use langspan_core::{Command, Event, Outcome, ScanSummary, State};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
@@ -141,28 +140,14 @@ impl World {
         )
     }
     fn hook(&self, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state_dir())
-            // The default hook budget (1.5 s) makes a hook fail open on a busy
-            // runner; pass the maximum budget the hook allows (4 s).
-            .args(["--budget-ms", "4000"])
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.state_dir(),
+            "claude-code",
+            "work",
+            &self.work(),
+            &[],
+            &event,
+        );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();

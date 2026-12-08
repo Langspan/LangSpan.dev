@@ -8,7 +8,6 @@
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -116,28 +115,11 @@ impl World {
     /// One hook event: its reply on stdout (if any) and its diagnostic.
     fn hook(&self, adapter: &str, mut event: Value) -> (Value, Value) {
         event["cwd"] = json!(self.work());
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["hook", adapter, "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "demo", "--root"])
-            .arg(self.work())
-            // A shell snapshot runs Git. A busy machine must not turn a slow
-            // hook into a fail-open "timeout"; this is a ceiling, not a wait.
-            .args(["--budget-ms", "4000"])
+        let mut command = support::hook_command(&self.state(), adapter, "demo", &self.work(), &[]);
+        command
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic = stderr

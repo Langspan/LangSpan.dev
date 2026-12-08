@@ -690,6 +690,8 @@ pub fn hook_call(
     )
 }
 
+const CLEAR_TEST_HOST_ANCESTOR: &str = "";
+
 /// The command [`hook_call`] runs, for a test that changes its environment
 /// before [`hook_output`] runs it.
 #[allow(dead_code)]
@@ -700,24 +702,20 @@ pub fn hook_command(
     root: &std::path::Path,
     extra: &[&str],
 ) -> std::process::Command {
+    let max_budget_ms = langspan::hook::MAX_BUDGET.as_millis().to_string();
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command
         .env("LANGSPAN_AUTOSTART", "off")
-        .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
+        .env("LANGSPAN_TEST_HOST_PID", CLEAR_TEST_HOST_ANCESTOR)
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
         .args(["hook", vendor, "--state-dir"])
         .arg(state_dir)
         .args(["--workspace", workspace, "--root"])
         .arg(root)
-        .args(extra)
-        // The largest budget the hook allows, unless `extra` sets one: the
-        // default 1.5 s runs out on a loaded machine before the hook
-        // reaches the daemon.
-        .args(if extra.contains(&"--budget-ms") {
-            &[][..]
-        } else {
-            &["--budget-ms", "4000"][..]
-        });
+        .args(extra);
+    if !extra.contains(&"--budget-ms") {
+        command.args(["--budget-ms", &max_budget_ms]);
+    }
     command
 }
 

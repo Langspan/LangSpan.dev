@@ -17,7 +17,6 @@ use langspan_core::{Command, Event, LeaseStatus, Outcome, State};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
@@ -117,29 +116,10 @@ impl Fixture {
             .collect()
     }
     fn run(&self, vendor: &str, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.state_dir())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .env_remove("LANGSPAN_CAPTURE_DIR")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let mut command =
+            support::hook_command(&self.state_dir(), vendor, "work", &self.root(), &[]);
+        command.env_remove("LANGSPAN_CAPTURE_DIR");
+        let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();

@@ -191,35 +191,10 @@ impl LinkedWorld {
             "tool_input": {"file_path": full.to_str().unwrap(), "content": new_content}
         });
         let run_hook = |payload: &Value| {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-                .current_dir(&self.linked)
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args([
-                    "hook",
-                    "claude-code",
-                    "--state-dir",
-                    self.state.to_str().unwrap(),
-                    "--workspace",
-                    "ws-linked",
-                    "--root",
-                    self.linked.to_str().unwrap(),
-                    // The largest budget the hook allows: the default 1.5 s
-                    // runs out on a loaded machine before the daemon.
-                    "--budget-ms",
-                    "4000",
-                ])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(payload.to_string().as_bytes())
-                .unwrap();
-            let out = child.wait_with_output().unwrap();
+            let mut command =
+                support::hook_command(&self.state, "claude-code", "ws-linked", &self.linked, &[]);
+            command.current_dir(&self.linked);
+            let out = support::hook_output(&mut command, payload);
             assert!(out.status.success(), "{out:?}");
         };
         run_hook(&pre);
