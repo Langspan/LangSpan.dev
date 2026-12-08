@@ -56,10 +56,7 @@ pub(crate) struct Entry {
     pub parent: Option<String>,
     /// The presence setting of the hook run that kept it, so that the run
     /// that sends it again, whatever its own options, attaches the session
-    /// as that run would have. An entry kept before this was recorded has
-    /// none and is sent with presence off: what it read is still recorded as
-    /// a version, but never shown as where its session looked.
-    #[serde(default = "Presence::unrecorded")]
+    /// as that run would have.
     pub presence: Presence,
     pub report: Report,
 }
@@ -70,15 +67,6 @@ pub(crate) struct Entry {
 pub(crate) struct Presence {
     pub shown: bool,
     pub window_ms: u64,
-}
-
-impl Presence {
-    fn unrecorded() -> Self {
-        Self {
-            shown: false,
-            window_ms: langspan_core::PRESENCE_WINDOW_MS,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -437,12 +425,16 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_kept_before_presence_was_recorded_is_sent_with_presence_off() {
-        let mut value = serde_json::to_value(entry("old", "s", "a.txt")).unwrap();
+    fn an_entry_kept_before_presence_was_recorded_is_removed_unsent() {
+        let state = scratch("presence");
+        keep(&state, &entry("old", "s", "a.txt")).unwrap();
+        let path = entries(&state).remove(0).path;
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         value.as_object_mut().unwrap().remove("presence").unwrap();
-        let old: Entry = serde_json::from_value(value).unwrap();
-        assert_eq!(old.presence, Presence::unrecorded());
-        assert!(!old.presence.shown);
+        crate::fs::local::replace_file(&path, &serde_json::to_vec(&value).unwrap(), true).unwrap();
+        assert!(entries(&state).is_empty());
+        assert!(!path.exists());
     }
 
     #[test]
