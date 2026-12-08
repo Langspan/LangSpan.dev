@@ -21,8 +21,6 @@ fn overlapping_prompts_place_a_pending_message_in_one_reply() {
         "overlap",
     ]);
 
-    // A full socket holds the hook at its actual output write. Waiting for the
-    // saved briefing below establishes the order without sleeping for luck.
     let (mut reader, mut writer) = UnixStream::pair().unwrap();
     writer.set_nonblocking(true).unwrap();
     let mut padding = 0;

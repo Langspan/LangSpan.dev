@@ -30,7 +30,6 @@ fn an_unknown_type_and_an_unreadable_known_one_read_as_opaque_in_order() {
             name: "from_a_later_build".into()
         }
     );
-    // A known type carrying a field this build lacks is opaque too, by name.
     assert_eq!(
         read[1].1,
         &Event::Opaque {
@@ -71,7 +70,6 @@ fn an_unreadable_wait_is_sent_only_to_a_client_that_reads_its_result() {
         "generation": 1, "lease_valid": null, "outcome": {"type": "events",
         "events": [waited(1, "refused_stale"), waited(2, "refused_unreadable")]}});
     let response: Response = serde_json::from_value(wire).unwrap();
-    // A version 10 client, naming what that version has and `extra`.
     let results = |extra: &[&str]| -> Vec<Value> {
         let mut named = Capabilities::negotiate(10, None).names();
         named.extend(extra.iter().map(|name| name.to_string()));
@@ -146,7 +144,6 @@ fn a_held_landing_is_sent_only_to_a_client_that_reads_its_kind() {
     };
     assert_eq!(kinds(&[]), ["commit_held"]);
     assert_eq!(kinds(&["landing_held"]), ["commit_held", "landing_held"]);
-    // Issue #810: a held rename likewise, only to a client naming its kind.
     assert_eq!(kinds(&["rename_held"]), ["commit_held", "rename_held"]);
 }
 
@@ -162,7 +159,6 @@ fn a_notice_told_by_a_hold_is_sent_only_to_a_client_that_reads_it() {
         "generation": 1, "lease_valid": null, "outcome": {"type": "events",
         "events": [told(1, "between_steps"), told(2, "admission")]}});
     let response: Response = serde_json::from_value(wire).unwrap();
-    // Version 10's capabilities, which read `between_steps`, and `extra`.
     let vias = |extra: &[&str]| -> Vec<Value> {
         let mut named = Capabilities::negotiate(10, None).names();
         named.extend(extra.iter().map(|name| name.to_string()));

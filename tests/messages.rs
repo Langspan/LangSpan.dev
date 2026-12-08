@@ -530,7 +530,6 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
     let (_, recap) = f.cli(&["recap", "work"]);
     assert!(!recap.contains("Message m1"), "acknowledged: {recap}");
 
-    // A recipient that is not a session of the workspace is refused.
     let (code, text) = f.cli(&[
         "message",
         "work",
@@ -549,7 +548,6 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
     let mut f = Fixture::new();
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    // 400 bytes that quoting doubles, about the most files a message names.
     let text = format!("{}é\"", "\"".repeat(397));
     assert_eq!(text.len(), 400);
     let paths: Vec<String> = (0..8).map(|n| format!("src/\"{n}\".rs")).collect();
@@ -589,7 +587,6 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
     let (_, recap) = f.cli(&["recap", "work"]);
     assert!(!recap.contains("Message m-9"), "acknowledged: {recap}");
 
-    // After acknowledgement, the whole text and every path, as data.
     let (code, shown) = f.cli(&["messages", "show", "work", "m-9", "--json"]);
     assert_eq!(code, 0, "{shown}");
     let shown: Value = serde_json::from_str(&shown).unwrap();
@@ -611,7 +608,6 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
         "{plain}"
     );
 
-    // An unknown ID, or one from another workspace, is a domain error.
     let (code, unknown) = f.cli(&["messages", "show", "work", "m-404"]);
     assert_eq!(code, 1);
     assert!(unknown.contains("unknown_message"), "{unknown}");
@@ -619,7 +615,6 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
     assert_eq!(code, 1);
     assert!(elsewhere.contains("unknown_workspace"), "{elsewhere}");
 
-    // With the daemon down the reader is told it is unavailable.
     if let Some(mut child) = f.child.take() {
         child.kill().unwrap();
         child.wait().unwrap();
@@ -635,7 +630,6 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("coordination unavailable"), "{stderr}");
 
-    // The record outlives a restart: it is read from the event log.
     f.start();
     let (code, shown) = f.cli(&["messages", "show", "work", "m-9", "--json"]);
     assert_eq!(code, 0, "{shown}");
@@ -723,7 +717,6 @@ fn a_shown_message_says_when_it_was_withdrawn() {
     assert_eq!(code, 0, "{human}");
     assert!(!human.contains("withdrawn"), "{human}");
 
-    // The answer outlives a restart: it is read from the event log.
     if let Some(mut child) = f.child.take() {
         child.kill().unwrap();
         child.wait().unwrap();
@@ -755,7 +748,6 @@ fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
             id,
         ]);
     }
-    // Before anything is removed, an ID that was never sent is unknown.
     let (code, unknown) = f.cli(&["messages", "show", "work", "m-404"]);
     assert_eq!(code, 1);
     assert!(unknown.contains("unknown_message"), "{unknown}");
@@ -786,7 +778,6 @@ fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
     assert_eq!(code, 1, "{pruned}");
     let pruned: Value = serde_json::from_str(&pruned).unwrap();
     assert_eq!(pruned["outcome"]["code"], "message_not_kept", "{pruned}");
-    // A message whose event is still kept is shown as before.
     let (code, kept) = f.cli(&["messages", "show", "work", "m-new", "--json"]);
     assert_eq!(code, 0, "{kept}");
     let kept: Value = serde_json::from_str(&kept).unwrap();
@@ -812,7 +803,6 @@ fn a_message_for_everyone_reaches_a_codex_session_as_it_starts_and_not_its_sende
     assert!(
         mentions(
             &bob,
-            // Sent from a terminal with --from, so the sender is labeled.
             &format!(
                 r#"- From session {alice} (sender given by hand) to every session: "Rebasing main at noon""#
             )
@@ -835,7 +825,6 @@ fn a_message_sent_mid_turn_arrives_after_the_next_completed_tool_call() {
     let f = Fixture::new();
     f.prompt("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    // Alice is mid-turn when the owner writes to her.
     f.send(&[
         "message",
         "work",
@@ -886,7 +875,6 @@ fn a_tripwire_note_is_in_the_tool_result_of_each_other_sessions_first_write_only
         "note-7",
     ]);
     assert_eq!(code, 0, "{out}");
-    // Neither a prompt nor a read says it before a write.
     assert!(!mentions(&f.prompt("claude-code", BOB), "constant-time"));
     f.write(BOB, "w1", "PreToolUse");
     let first = f.write(BOB, "w1", "PostToolUse");
@@ -949,7 +937,6 @@ fn a_headless_session_does_not_take_a_handoff_meant_for_the_next_interactive_one
         "--request-id",
         "h1",
     ]);
-    // A scripted `claude -p` run starts in the same checkout.
     let script = f.run_as(
         "claude-code",
         &lifecycle("SessionStart", BOB, &f.root()),
@@ -970,7 +957,6 @@ fn a_headless_session_does_not_take_a_handoff_meant_for_the_next_interactive_one
         "{:?}",
         script.context
     );
-    // The next session a person works in takes it.
     let carol = f.start_session("codex", CAROL);
     assert!(
         mentions(&carol, "Pick up the login form"),
@@ -982,7 +968,6 @@ fn a_headless_session_does_not_take_a_handoff_meant_for_the_next_interactive_one
 #[test]
 fn a_headless_session_takes_a_handoff_written_by_a_headless_session() {
     let f = Fixture::new();
-    // One step of a scripted pipeline hands off to the next.
     f.run_as(
         "claude-code",
         &lifecycle("SessionStart", ALICE, &f.root()),
@@ -1085,7 +1070,6 @@ fn a_withdrawn_message_stops_spreading_and_its_claude_code_reader_is_told_to_dis
     let (_, recap) = f.cli(&["recap", "work"]);
     assert!(recap.contains("Withdrawn message m-9"), "{recap}");
 
-    // Only its sender, or the owner, may withdraw a message.
     f.send(&[
         "message",
         "work",
@@ -1231,7 +1215,6 @@ fn a_message_to_one_session_is_pending_until_its_prompt_and_a_terminal_brief_doe
         "{pending}"
     );
 
-    // A look from the terminal is not a delivery.
     let (code, peek) = f.cli(&["brief", &alice, "--request-id", "peek-1"]);
     assert_eq!(code, 0);
     assert!(peek.contains("stop editing a.txt"), "{peek}");
@@ -1266,8 +1249,6 @@ fn a_message_to_one_session_is_pending_until_its_prompt_and_a_terminal_brief_doe
         "{human}"
     );
 
-    // After a restart the daemon's clock is not compared with the earlier
-    // one: the delivery and its path stay, the ages are unknown.
     if let Some(mut child) = f.child.take() {
         child.kill().unwrap();
         child.wait().unwrap();
@@ -1287,7 +1268,6 @@ fn a_message_to_one_session_is_pending_until_its_prompt_and_a_terminal_brief_doe
         "{human}"
     );
 
-    // Unknown IDs and workspaces are explicit errors.
     let (code, unknown) = f.cli(&["messages", "status", "work", "m-404"]);
     assert_eq!(code, 1);
     assert!(unknown.contains("unknown_message"), "{unknown}");
@@ -1348,7 +1328,6 @@ fn a_message_to_everyone_lists_each_session_and_an_ended_one_as_ended() {
     assert_eq!(status["recipients"][0]["via"], "briefing");
     assert_eq!(status["recipients"][1]["via"], Value::Null);
 
-    // A session acknowledging a message from the CLI is delivered `via: "ack"`.
     f.send(&[
         "message",
         "work",
@@ -1419,13 +1398,10 @@ fn a_message_pushed_out_by_newer_ones_is_dropped_and_a_withdrawn_one_retracted()
     f.start_session("claude-code", ALICE);
     f.start_session("codex", BOB);
     let alice = format!("claude-code.{ALICE}");
-    // Given to both sessions, so done before the rest are sent.
     f.send(&["message", "work", "noon rebase", "--request-id", "e-done"]);
     assert!(mentions(&f.prompt("claude-code", ALICE), "noon rebase"));
     assert!(mentions(&f.prompt("codex", BOB), "noon rebase"));
     assert_eq!(f.status("e-done")["state"], "done");
-    // Then one for everyone that no session takes before 64 newer ones push
-    // it out of the held list.
     f.send(&["message", "work", "freeze", "--request-id", "e-drop"]);
     for n in 0..64 {
         let id = format!("m{n}");
@@ -1449,12 +1425,10 @@ fn a_message_pushed_out_by_newer_ones_is_dropped_and_a_withdrawn_one_retracted()
         ],
         "never given it: {dropped}"
     );
-    // Older than every message the state keeps, and still told apart.
     let done = f.status("e-done");
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(done.get("partial"), None, "{done}");
     assert_eq!(recipient_statuses(&done).len(), 2, "{done}");
-    // A message to one session pushed out unread is dropped too.
     f.send(&[
         "message",
         "work",
@@ -1500,21 +1474,15 @@ fn a_held_message_whose_sent_event_was_removed_is_answered_in_part() {
         .execute("DELETE FROM events WHERE seq <= ?1", [cut])
         .unwrap();
     drop(database);
-    // The daemon's state still holds the message; its sent time is gone.
     let status = f.status("m-old");
     assert_eq!(status["state"], "pending", "{status}");
     assert_eq!(status["partial"], true, "{status}");
     assert_eq!(status["sent_age_ms"], Value::Null);
     assert_eq!(status["recipients"][0]["status"], "pending");
-    // An ID neither held nor in the log is no longer kept.
     let (code, gone) = f.cli(&["messages", "status", "work", "m-never"]);
     assert_eq!(code, 1);
     assert!(gone.contains("message_not_kept"), "{gone}");
 }
-
-// Trails (roadmap C9, issue #46): what an ended session read, edited and
-// left uncommitted, built from recorded events at its end and told once to
-// the next session of the checkout.
 
 const SUBAGENT: &str = "a8830b110c1d1bfdf";
 const LAST_REPLY: &str = "FINAL-REPLY-WORDS-7d1e: all done, the uploader retries now";
@@ -1675,7 +1643,6 @@ fn an_ended_claude_code_session_leaves_a_trail_the_next_codex_session_starts_wit
     let bob = f.start_codex(BOB);
     let context = bob.context.expect("a briefing");
     let mut lines = context.lines();
-    // A starting context is told its own session ID first (issue #687).
     let own = format!("Your LangSpan session ID is codex.{BOB}.");
     assert_eq!(lines.next(), Some(own.as_str()), "{context}");
     assert_eq!(lines.next(), Some(""), "{context}");
@@ -1704,14 +1671,12 @@ fn an_ended_claude_code_session_leaves_a_trail_the_next_codex_session_starts_wit
             || trail.contains(r#"left uncommitted: "b.txt", "a.txt""#),
         "{trail}"
     );
-    // Told once: Bob's next prompt and a later session do not hear it again.
     assert!(!mentions(&f.prompt("codex", BOB), "Trail of ended"));
     assert!(!mentions(
         &f.start_session("codex", CAROL),
         "Trail of ended"
     ));
 
-    // `trail WORKSPACE --json` lists it with its session, time and paths.
     let trails = f.trails();
     assert_eq!(trails.len(), 1, "{trails:?}");
     let listed = &trails[0];
@@ -1739,7 +1704,6 @@ fn an_ended_claude_code_session_leaves_a_trail_the_next_codex_session_starts_wit
         json!([{"start_line": 10, "end_line": 11}]),
         "{listed}"
     );
-    // The text form names it too.
     let (code, text) = f.cli(&["trail", "work"]);
     assert_eq!(code, 0, "{text}");
     assert!(
@@ -1753,7 +1717,6 @@ fn a_trail_holds_no_words_of_the_final_reply_or_the_transcript() {
     let f = Fixture::new();
     f.repository();
     f.alice_works();
-    // A subagent's stop carries its last reply too.
     f.read_as(ALICE, Some(SUBAGENT), "s1", "c.txt");
     let mut stop = recorded("claude-code-2.1.330/subagent-stop", ALICE, &f.root());
     stop["last_assistant_message"] = json!(LAST_REPLY);
@@ -1839,7 +1802,6 @@ fn a_trail_survives_a_daemon_restart_and_is_still_told_once() {
     f.start();
     let trails = f.trails();
     assert_eq!(trails.len(), 1, "{trails:?}");
-    // Its age is on the earlier run's clock, so none is given.
     assert_eq!(trails[0].get("age_ms"), None, "{}", trails[0]);
     let bob = f.start_codex(BOB);
     let trail = trail_block(bob.context.as_deref().unwrap()).unwrap();
@@ -1875,7 +1837,6 @@ fn a_subagents_reads_and_edits_join_its_parents_trail() {
     let stop = recorded("claude-code-2.1.330/subagent-stop", ALICE, &f.root());
     let stop = f.run("claude-code", &stop);
     assert_eq!(stop.coverage, "subagent_ended", "{}", stop.stdout);
-    // The subagent's own end leaves no trail of its own.
     assert!(f.trails().is_empty(), "{:?}", f.trails());
     f.end_claude(ALICE, &[]);
     let trails = f.trails();
@@ -1889,8 +1850,6 @@ fn a_subagents_reads_and_edits_join_its_parents_trail() {
     assert_eq!(trails[0]["trail"]["uncommitted"], json!(["c.txt"]));
 }
 
-// A real daemon and the real hooks: who is concerned with a file is what the
-// hooks recorded, so only a process-level test shows the whole path.
 #[test]
 fn a_message_to_a_file_reaches_the_session_that_wrote_it_and_not_one_on_another_file() {
     let f = Fixture::new();

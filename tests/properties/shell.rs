@@ -56,7 +56,6 @@ fn word(ambiguous: bool) -> impl Strategy<Value = String> {
     let plain = "[a-z]{1,3}";
     let substitution =
         prop::sample::select(&["$(true)", "`true`", "$x"][..]).prop_map(str::to_owned);
-    // Inside double quotes.
     let quoted_part = prop_oneof![
         3 => "[a-z ;'#%/{}]{1,3}",
         1 => prop::sample::select(&["\\\"", "\\$", "\\\\", "\\`", "${x}"][..]).prop_map(str::to_owned),
@@ -69,8 +68,6 @@ fn word(ambiguous: bool) -> impl Strategy<Value = String> {
     ];
     let double_quoted = prop::collection::vec(quoted_part, 0..4)
         .prop_map(|parts| format!("\"{}\"", parts.concat()));
-    // `${x:-…}` inside double quotes, its default holding double quotes too:
-    // a `}` there is quoted, while a bare one would end the expansion.
     let default = prop::collection::vec(prop_oneof!["[a-z]{1,2}", double_quoted.clone()], 0..3)
         .prop_map(|parts| format!("\"${{x:-{}}}\"", parts.concat()));
     let atom = prop_oneof![
@@ -122,7 +119,6 @@ proptest! {
 
     #[test]
     fn no_quoted_word_hides_the_command_after_it(word in word(true)) {
-        // Read, or refused as unreadable: never read as no commit.
         let commit = format!("echo {word}; git commit -m m");
         let steps = git_steps(&commit);
         prop_assert!(
@@ -151,8 +147,6 @@ proptest! {
     fn a_commit_where_the_shell_runs_code_is_a_step(
         contexts in prop::collection::vec(prop::sample::select(&[0_usize, 1, 6, 7][..]), 1..4),
     ) {
-        // The substitutions this reader follows: not `eval`, `sh -c` or
-        // `xargs`, whose text it does not read as commands.
         let command = contexts
             .iter()
             .fold("git commit -m m".to_owned(), |inner, context| wrapped(&inner, *context));

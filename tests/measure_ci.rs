@@ -6,7 +6,6 @@
 //! through, and one that has the flag and, without it, rewrites each escape
 //! character as `^[`. Real `bash`, `jq`, `awk` and `cargo metadata`: what is
 //! verified is the script's own handling of the CLI, so it runs as a process.
-// Unix only: the script and its `gh` stand-in are executable shell scripts.
 #![cfg(unix)]
 
 use std::fs;
@@ -195,7 +194,6 @@ const WORKFLOW_ROW: &str = "| merge_group | 1 | 20.5 | 20.5 | 20.5 | 0 |";
 fn the_queue_gate_ends_with_the_last_required_check_not_macos() {
     if let Some(report) = report("linux-last", false, &content_first()) {
         assert!(report.contains(WORKFLOW_ROW), "{report}");
-        // Linux, the last required check, ends 9 minutes after creation.
         assert!(
             report.contains("| merge_group | 1 | 9 | 9 | 9 | 0 |"),
             "{report}"
@@ -295,7 +293,6 @@ fn the_fixtures_name_the_jobs_and_steps_check_yml_has() {
         assert!(check.contains(&format!("    {name}")), "no job {name}");
     }
     let step = |prefix: &str| check.matches(&format!("- name: {prefix}")).count();
-    // One build step in each build job, one shard step in each shard job.
     assert_eq!(step("Check formatting, "), 2);
     assert_eq!(step("Run this shard of the tests\n"), 2);
 }
@@ -332,8 +329,6 @@ fn a_sharded_run_reports_build_jobs_with_cache_facts_and_shards_together() {
         ] {
             assert!(report.contains(row), "no row {row}: {report}");
         }
-        // The result jobs only report, and a skipped shard or a build job
-        // that passed at once ran nothing.
         for absent in [
             "| Linux | ",
             "| macOS | ",

@@ -153,7 +153,6 @@ fn promote_merges_the_default_branch_back_with_the_integration_branchs_side_winn
         w.hub(&["rev-parse", "main"]),
     );
 
-    // Trunk lacks main's release: merged back before the pull request opens.
     let (code, said) = w.promote(&[]);
     assert_eq!((code, &said["result"]), (0, &json!("opened")), "{said}");
     let merged = &said["merged_back"];
@@ -170,21 +169,16 @@ fn promote_merges_the_default_branch_back_with_the_integration_branchs_side_winn
         w.hub(&["log", "-1", "--format=%s", "trunk"]),
         "Merge main into trunk"
     );
-    // Trunk's side of the modify/delete and of the content conflict; main's
-    // new file.
     assert_eq!(w.hub(&["ls-tree", "--name-only", "trunk", "gone.txt"]), "");
     assert_eq!(w.hub(&["show", "trunk:shared.txt"]), "trunk");
     assert_eq!(w.hub(&["show", "trunk:CHANGELOG.md"]), "## 1.0.0");
     assert_eq!(w.hub(&["rev-parse", "main"]), main, "main is not pushed to");
 
-    // Trunk has main now: nothing more is merged.
     let (code, said) = w.promote(&[]);
     assert_eq!(code, 0, "{said}");
     assert!(said.get("merged_back").is_none(), "{said}");
     assert_eq!(w.hub(&["rev-parse", "trunk"]), tip);
 
-    // Every check passed: GitHub squash-merges the promotion into main, and
-    // promote merges that squash back into trunk in the same run.
     let open = json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
         "title": "t", "body": "b", "headRefOid": tip,
         "statusCheckRollup": [{"name": "Linux", "status": "COMPLETED", "conclusion": "SUCCESS"}]}]);
@@ -205,7 +199,6 @@ fn promote_merges_the_default_branch_back_with_the_integration_branchs_side_winn
     assert_eq!(w.hub(&["show", "-s", "--format=%P", "main"]), main);
     assert_eq!(said["merged_back"]["result"], "merged", "{said}");
     assert_eq!(said["merged_back"]["main"], squash.as_str());
-    // Fails unless trunk has main's squash.
     w.hub(&["merge-base", "--is-ancestor", "main", "trunk"]);
 }
 
@@ -343,8 +336,6 @@ fn a_merge_back_that_keeps_trunks_tree_skips_the_gate() {
         "snapshot",
     ]);
     w.hub(&["update-ref", "refs/heads/main", &snapshot, &main]);
-    // Trunk already has main's release changes on its side: the merge's tree
-    // is trunk's.
     let (code, said) = w.promote(&[]);
     assert_eq!(code, 0, "{said}");
     assert_eq!(said["merged_back"]["result"], "merged", "{said}");

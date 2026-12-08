@@ -233,11 +233,9 @@ proptest! {
             let path = format!("src/u{i}.rs");
             let state = file_state((i as u8) + 1);
             match kind {
-                // 0: unexplained change
                 0 => {
                     expected_unexplained.insert(path.clone());
                 }
-                // 1: covered by an active admission
                 1 => {
                     h.ok(
                         Command::Admit {
@@ -248,7 +246,6 @@ proptest! {
                         400,
                     );
                 }
-                // 2: exact version explained by ObserveSource before the scan
                 2 => {
                     h.ok(
                         Command::ObserveSource {
@@ -262,7 +259,6 @@ proptest! {
                         300,
                     );
                 }
-                // 3: reported after the scan began reading (stale scan view)
                 _ => {
                     h.ok(
                         Command::ObserveSource {
@@ -340,7 +336,6 @@ proptest! {
         h.register("foreign", "other-ws", None);
         h.end("foreign", 10);
 
-        // Build chain: c0 -> c1 -> ... -> target
         let mut chain_ids: Vec<String> = (0..chain_len).map(|i| format!("c{i}")).collect();
         chain_ids.push("target".into());
         for id in &chain_ids {
@@ -361,8 +356,6 @@ proptest! {
             t += 10;
         }
 
-        // Optionally resume one earlier session in the chain (making it live
-        // again, so neither it nor its own predecessors may pass on).
         let resumed_pos = resumed_idx.filter(|&idx| idx < chain_len);
         if let Some(pos) = resumed_pos {
             h.ok(
@@ -376,9 +369,6 @@ proptest! {
             t += 10;
         }
 
-        // Attach subagents to `target`:
-        // 0 = ended (adopted with target), 1 = live (must be in `live`),
-        // 2 = ended and adopted by `other-adopter` (must be in `kept`).
         let mut expected_live = BTreeSet::new();
         let mut expected_kept = BTreeSet::new();
         for (i, state_kind) in sub_states.into_iter().enumerate() {
@@ -411,7 +401,6 @@ proptest! {
             t += 10;
         }
 
-        // Refusals: self-adoption and cross-workspace adoption always fail.
         let (_, self_out) = h.run(
             Command::Adopt {
                 session_id: "adopter".into(),
@@ -471,7 +460,6 @@ proptest! {
             prop_assert_eq!(live.into_iter().collect::<BTreeSet<_>>(), expected_live);
             prop_assert_eq!(kept.into_iter().collect::<BTreeSet<_>>(), expected_kept);
 
-            // Idempotent retry by the same adopter records nothing new.
             let (retry_events, retry_out) = h.run(
                 Command::Adopt {
                     session_id: "adopter".into(),
@@ -484,7 +472,6 @@ proptest! {
             let retry_ok = matches!(retry_out, Outcome::Adopted { recorded: false, .. });
             prop_assert!(retry_ok, "expected recorded=false, got {retry_out:?}");
 
-            // A different live session cannot adopt `target` once adopted.
             let (_, stolen_out) = h.run(
                 Command::Adopt {
                     session_id: "other-adopter".into(),
@@ -570,7 +557,6 @@ proptest! {
         prop_assert!(!b_false.inflight_partial);
         prop_assert!(b_true.inflight_partial);
         prop_assert_eq!(b_false.changed, b_true.changed);
-        // Clearing only the flag must make the two briefings identical.
         b_true.inflight_partial = false;
         b_false.inflight_partial = false;
         prop_assert_eq!(b_false, b_true);
@@ -600,7 +586,6 @@ proptest! {
         prop_assert!(first.changed);
         prop_assert!(!keys.is_empty());
 
-        // Before confirmation, none of the newly shown keys are recorded as told.
         let told_before: BTreeSet<u64> = h
             .state
             .activity()
@@ -609,7 +594,6 @@ proptest! {
             .unwrap_or_default();
         prop_assert!(told_before.is_empty(), "unconfirmed items recorded as told: {told_before:?}");
 
-        // A second briefing before confirmation still delivers the same keys.
         let Outcome::Briefing { briefing: repeat } =
             h.ok(brief_cmd("me", true, true, true), 510)
         else {
@@ -618,7 +602,6 @@ proptest! {
         prop_assert!(repeat.changed);
         prop_assert_eq!(briefing_keys(&repeat), keys.clone());
 
-        // Confirm a generated subset of keys; exactly those become told.
         let subset: Vec<u64> = keys
             .iter()
             .enumerate()
@@ -641,7 +624,6 @@ proptest! {
             .unwrap_or_default();
         prop_assert_eq!(told_after_subset, subset_set);
 
-        // Confirming the same subset again is a no-op.
         let (dup_events, dup_out) = h.run(
             Command::ConfirmTold {
                 session_id: "me".into(),
@@ -653,7 +635,6 @@ proptest! {
         let dup_zero = matches!(dup_out, Outcome::ToldConfirmed { confirmed: 0, .. });
         prop_assert!(dup_zero, "expected confirmed=0, got {dup_out:?}");
 
-        // Confirming all keys suppresses the next briefing.
         h.ok(
             Command::ConfirmTold {
                 session_id: "me".into(),
@@ -704,7 +685,6 @@ proptest! {
             );
         }
 
-        // Peers still see only activity within `BRIEF_HORIZON_MS`.
         let Outcome::Briefing { briefing } =
             h.ok(brief_cmd("peer", false, false, false), now)
         else {
@@ -741,7 +721,6 @@ proptest! {
                 h.touch(&sid, &path, 100 + (i as u64) * 10);
                 editors_by_path.entry(path).or_default().insert(sid.clone());
             }
-            // Keep `s-0` running as the check's triggering session.
             if i == 0 || !ended {
                 running_sessions.insert(sid);
             } else {

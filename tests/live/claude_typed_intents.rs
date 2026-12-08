@@ -143,7 +143,6 @@ fn a_declared_rename_reaches_a_real_session_that_has_read_a_caller() {
         let output = support::hook_call(&state, "claude-code", "live", &root, &[], &event);
         assert!(output.status.success(), "{output:?}");
     };
-    // A session that starts the workspace's index and does no work.
     hook(
         json!({"session_id": "starter-0033", "cwd": root, "hook_event_name": "SessionStart",
                 "source": "startup", "transcript_path": "/dev/null"}),
@@ -156,12 +155,9 @@ fn a_declared_rename_reaches_a_real_session_that_has_read_a_caller() {
         found.then_some(()).ok_or(text)
     });
 
-    // Before any plan: the control.
     let (session, before_tools, before) = claude(&root, &state, READ, &[]);
     println!("before: session {session}, tools {before_tools:?}\n  answer: {before}");
 
-    // Alice is a second real session, started with a known ID: she declares
-    // the rename with the one command her allowed-tools list names.
     let alice = "00000033-0000-4000-8000-000000000033";
     let command = format!(
         "{} --state-dir {} intent set claude-code.{alice} src/net.rs --summary \"Rename the upload function\" \
@@ -207,7 +203,6 @@ fn a_declared_rename_reaches_a_real_session_that_has_read_a_caller() {
             .ok_or(page.to_string())
     });
 
-    // The first session, resumed: its prompt is briefed with the plan.
     let (resumed, tools, after) = claude(&root, &state, ASK, &["--resume", &session]);
     println!("after: session {resumed}, tools {tools:?}\n  answer: {after}");
     let _ = alice_run.kill();
@@ -220,7 +215,6 @@ fn a_declared_rename_reaches_a_real_session_that_has_read_a_caller() {
     );
 
     let page: Value = serde_json::from_str(&run(langspan().args(["events", "--json"]))).unwrap();
-    // The owner retains these under `docs/evidence/` (issue #33).
     if let Some(dir) = std::env::var_os("LANGSPAN_LIVE_EVIDENCE_DIR") {
         let dir = Path::new(&dir);
         let text = |label: &str, tools: &[String], answer: &str| {

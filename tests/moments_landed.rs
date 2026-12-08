@@ -218,8 +218,6 @@ fn the_event_feed_serves_a_landing_with_its_branch_and_commits() {
         "{row}"
     );
     assert_eq!(row["workspace_id"], "app", "{row}");
-    // Rows of other types carry no landing, and a version 2 reader's own
-    // fields are all still there.
     assert_eq!(feed["version"], 2);
     assert!(
         feed["events"]

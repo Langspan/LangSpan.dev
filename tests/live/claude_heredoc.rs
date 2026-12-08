@@ -126,10 +126,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted_after_a_rere
         .spawn()
         .expect("run claude; is Claude Code installed and on PATH?");
     let stdout = child.stdout.take().unwrap();
-    // Once the agent's first read of notes.md has returned and its post-tool
-    // hook has recorded that version and finished, the peer adds its line
-    // while the model writes its next call: the version the agent knows is
-    // now old, and no briefing reaches it before that call.
     let mut events: Vec<Value> = Vec::new();
     let mut read_id: Option<String> = None;
     let mut peer_done = false;
@@ -186,7 +182,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted_after_a_rere
     let _ = child.wait();
 
     let kept = format!("state kept in {}", base.display());
-    // Each tool call in order, with the text of its result.
     let mut calls: Vec<(String, Value, String)> = Vec::new();
     for event in &events {
         for block in event["message"]["content"].as_array().into_iter().flatten() {
@@ -227,7 +222,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted_after_a_rere
                     .is_some_and(|c| c.starts_with("cat > notes.md <<"))
         })
         .collect();
-    // The first rewrite was refused as stale, naming the peer.
     let first = heredocs
         .first()
         .unwrap_or_else(|| panic!("the agent ran no heredoc rewrite\n{kept}"));
@@ -237,7 +231,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted_after_a_rere
         first.2
     );
     assert!(first.2.contains(PEER), "{}\n{kept}", first.2);
-    // The agent read the file again, and its next rewrite ran.
     let refused_at = calls
         .iter()
         .position(|call| std::ptr::eq(call, *first))

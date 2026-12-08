@@ -125,7 +125,6 @@ fn a_message_from_the_agents_bash_tool_names_that_session_without_from() {
         base.display()
     );
 
-    // Naming another session is refused, and nothing is sent.
     let refused = claude(
         &root,
         &state,

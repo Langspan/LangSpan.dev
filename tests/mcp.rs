@@ -84,7 +84,6 @@ impl Daemon {
 
 impl Drop for Daemon {
     fn drop(&mut self) {
-        // A process that already exited needs only to be reaped.
         if matches!(self.0.try_wait(), Ok(None))
             && let Err(error) = self.0.kill()
         {
@@ -104,8 +103,6 @@ fn child_transport(state_dir: &Path) -> TokioChildProcess {
 }
 
 async fn connect(state_dir: &Path) -> RunningService<RoleClient, ()> {
-    // ServiceExt::serve performs initialize and notifications/initialized;
-    // tools are never called on an uninitialized hand-written connection.
     timeout(DEADLINE, ().serve(child_transport(state_dir)))
         .await
         .expect("MCP initialization timed out")
@@ -161,12 +158,9 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
         .expect("tools/list timed out")
         .expect("tools/list failed");
     let names: BTreeSet<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
-    // The server lists exactly the tools in the one list, `TOOL_NAMES`.
     if let Err(problem) = langspan::mcp::compare_tool_names(names.iter().copied()) {
         panic!("{problem}");
     }
-    // Every tool the LangSpan skill and the guidance block name is one this
-    // server lists.
     for (what, named) in [
         ("skill", langspan::cli::skill::tools()),
         ("task skills", langspan::cli::task_skills::tools()),
@@ -350,7 +344,6 @@ async fn stdio_blind_spots_names_a_partial_file_through_the_daemon() {
         else {
             panic!("unexpected outcome: {:?}", answer.outcome);
         };
-        // Both files indexed: until then the other one is waiting.
         if !blind_spots.partial.is_empty() && coverage.current_files == 2 {
             break (blind_spots, coverage);
         }
@@ -673,7 +666,6 @@ async fn stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_res
         .await,
     );
     assert!(matches!(ended.outcome, Outcome::IntentEnded { .. }));
-    // The bounded view lists what is open and counts what closed.
     let status = response(call_tool(&client, "langspan_status", json!({})).await);
     assert!(
         matches!(status.outcome, Outcome::Status { ref state, ref summary }
@@ -682,7 +674,6 @@ async fn stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_res
         && state.leases()["admit-b-fresh"].status == LeaseStatus::Active
         && summary.as_ref().is_some_and(|summary| summary.closed_admissions["agent-a"] == 1))
     );
-    // `all` pages through every record, the closed admission included.
     let page = response(call_tool(&client, "langspan_status", json!({"all": true})).await);
     let Outcome::StatusRecords { records, next } = page.outcome else {
         panic!("expected a status page, got {:?}", page.outcome)
@@ -721,8 +712,6 @@ async fn stdio_rejects_oversized_frames_and_recovers_for_the_next_request() {
     let mut input = child.stdin.take().expect("child stdin");
     let mut output = BufReader::new(child.stdout.take().expect("child stdout")).lines();
 
-    // Raw frames are used only to probe the transport boundary. They still
-    // complete the supported initialize lifecycle before application traffic.
     let mut oversized = json!({
         "jsonrpc":"2.0", "id":1, "method":"initialize",
         "params":{"protocolVersion":"2025-11-25", "capabilities":{},
@@ -982,7 +971,6 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
         unknown.structured_content.unwrap()["outcome"]["code"],
         "unknown_message"
     );
-    // A message is found only in the workspace it was sent in.
     let elsewhere = directory.0.join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
     let registered = call_ipc(
@@ -1103,7 +1091,6 @@ async fn stdio_message_status_reports_pending_then_delivered_through_the_brief_t
     );
     assert!(recipient.age_ms.is_some());
 
-    // Only the sender's own newest message is `last`.
     let none = call_tool(
         &client,
         "langspan_message_status",
@@ -1169,8 +1156,6 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
         .await,
     );
     assert!(matches!(sent.outcome, Outcome::MessageSent { .. }));
-    // `to_paths` addresses the sessions concerned with files (roadmap E4);
-    // naming one session as well is refused.
     let by_path = response(
         call_tool(
             &client,
@@ -1233,7 +1218,6 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
     .await;
     assert_eq!(tool.is_error, Some(false));
     let tool_view = tool.structured_content.expect("structured activity");
-    // `age_ms` moves with the clock; everything else must be equal.
     let strip = |mut view: Value| {
         view["scan"] = Value::Null;
         for session in view["sessions"].as_array_mut().unwrap() {
@@ -1265,7 +1249,6 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
     assert_eq!(resource["next_seq"], seqs[0]);
     assert_eq!(resource["truncated"], false);
 
-    // The reads above acknowledged nothing: alice's briefing still delivers it.
     let briefed = response(
         call_tool(
             &client,
@@ -1279,7 +1262,6 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
         "{briefed:?}"
     );
 
-    // A URI that is not an activity resource is refused, naming the template.
     let refused = client
         .read_resource(rmcp::model::ReadResourceRequestParams::new(
             "file:///etc/passwd",
@@ -1351,8 +1333,6 @@ async fn stdio_activity_subscription_updates_at_most_every_five_seconds() {
         .await
         .expect("subscribe");
 
-    // One event every 100 ms until two updates have arrived. Without the
-    // interval every one of those events would be an update.
     let register = |n: u32| {
         let state_dir = state_dir.clone();
         async move {
@@ -1461,7 +1441,6 @@ async fn stdio_impact_with_depth_returns_levels_by_name() {
         )
         .await;
         let outcome = answer.structured_content.unwrap_or_default()["outcome"].clone();
-        // The test workspace holds a source file of its own besides these.
         let coverage = &outcome["coverage"];
         if coverage["scanned"] == true
             && coverage["indexable_files"].as_u64() >= Some(3)
@@ -1484,7 +1463,6 @@ async fn stdio_impact_with_depth_returns_levels_by_name() {
     );
     assert_eq!(outcome["resolution"], "name");
 
-    // Without `depth`, the answer earlier builds give: no levels.
     let plain = response(
         call_tool(
             &client,
@@ -1839,7 +1817,6 @@ async fn stdio_recap_lists_an_ended_sessions_trail_without_taking_it() {
     let trail = &recap.trails[0].trail;
     assert_eq!(trail.session_id, "claude-code.alice");
     assert_eq!(trail.edited[0].path, "src/shared.rs");
-    // Without the end hook's journal facts, the trail says so.
     assert!(trail.partial);
     assert_eq!(trail.taken_by, None);
     disconnect(client).await;
@@ -1881,8 +1858,6 @@ fn claude_write_hook(
 ) {
     use std::io::Write as _;
     let path = root.join(file);
-    // A present file is read first so PreToolUse is the write itself, not
-    // the one-time refusal of a file the session has never seen.
     if phase == "PreToolUse" && path.is_file() {
         let read = json!({
             "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
@@ -2048,8 +2023,6 @@ async fn stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_rec
         sleep(Duration::from_millis(100)).await;
     }
 
-    // Alice changes upload's signature and download's body; Carol starts a
-    // write of src/held.rs that has not finished.
     claude_write_hook(
         &state_dir,
         &root,
@@ -2103,7 +2076,6 @@ async fn stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_rec
         assert!(Instant::now() < deadline, "no notice: {history:#}");
         sleep(Duration::from_millis(100)).await;
     }
-    // Bob has no hooks: he registers and asks before he writes.
     response(
         call_tool(
             &client,
@@ -2194,7 +2166,6 @@ async fn stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_rec
         "nobody changed hold: {check:#}"
     );
 
-    // Without names, the definitions in the paths asked about are checked.
     let by_path = call_tool(
         &client,
         "langspan_check_write",
@@ -2212,8 +2183,6 @@ async fn stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_rec
         .collect();
     assert_eq!(names, BTreeSet::from(["download", "upload"]), "{by_path:#}");
 
-    // Alice wrote the current version herself: nothing is unread or stale
-    // for her, and her own change is not news to her.
     let own = call_tool(
         &client,
         "langspan_check_write",
@@ -2227,7 +2196,6 @@ async fn stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_rec
     assert_eq!(own["paths"][0]["unread_lines"], json!([]), "{own:#}");
     assert_eq!(own["symbols"], json!([]), "{own:#}");
 
-    // The same answer through the CLI.
     let (code, cli_json) = cli(
         &state_dir,
         &[
@@ -2261,8 +2229,6 @@ async fn stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_rec
     assert!(human.contains("\"upload\""), "{human}");
     assert!(human.contains("signature"), "{human}");
 
-    // The checks recorded nothing: no event names Bob after he registered,
-    // and no receipt holds a check.
     let after_seq = last_seq.to_string();
     let (_, after) = cli(
         &state_dir,
@@ -2279,7 +2245,6 @@ async fn stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_rec
         .expect("read receipts");
     assert!(!receipts.contains("check_write"), "{receipts}");
 
-    // Without a daemon the check is a tool error, not an empty answer.
     drop(daemon.take());
     let down = call_tool(
         &client,
@@ -2462,7 +2427,6 @@ async fn stdio_check_write_past_the_definition_bound_checks_removals_against_the
     };
     wait_for(Some(1)).await;
 
-    // Alice removes f69, the 70th definition; Dave puts it back.
     for (session, content) in [("alice", many(Some(69))), ("dave", many(None))] {
         claude_write_hook(
             &state_dir,
@@ -2607,8 +2571,6 @@ fn present(digest: &str) -> FileState {
     }
 }
 
-// Real daemon, real files and a real stdio MCP client: the check reads the
-// file on disk, which only a process boundary and the filesystem show.
 #[tokio::test]
 async fn admit_expected_reports_a_changed_file_once_and_written_versions_pass() {
     let directory = TestDirectory::new();
@@ -2638,7 +2600,6 @@ async fn admit_expected_reports_a_changed_file_once_and_written_versions_pass() 
                "ttl_ms":60000, "expected":expected})
     };
 
-    // The digest it read is still current: admitted.
     let fresh = response(
         call_tool(
             &client,
@@ -2661,7 +2622,6 @@ async fn admit_expected_reports_a_changed_file_once_and_written_versions_pass() 
         .await,
     );
 
-    // The file changes under it: stale with the current digest, once.
     fs::write(workspace.join("src/a.rs"), "two\n").expect("change file");
     let old = json!([{"path":"src/a.rs","sha256":ONE}]);
     let stale = response(call_tool(&client, "langspan_admit", admit("a2", old.clone())).await);
@@ -2676,7 +2636,6 @@ async fn admit_expected_reports_a_changed_file_once_and_written_versions_pass() 
         retry.outcome
     );
 
-    // `written` records the version, so a later `expected` with it passes.
     fs::write(workspace.join("src/a.rs"), "three\n").expect("write file");
     let done = response(
         call_tool(
@@ -2706,8 +2665,6 @@ async fn admit_expected_reports_a_changed_file_once_and_written_versions_pass() 
         known.outcome
     );
 
-    // A file expected to exist that is gone is reported missing; a bad digest
-    // is a tool error that names the fix.
     fs::remove_file(workspace.join("src/a.rs")).expect("remove file");
     response(
         call_tool(

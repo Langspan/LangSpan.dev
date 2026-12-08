@@ -159,7 +159,6 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
         std::env::var("PATH").unwrap_or_default()
     );
 
-    // B reads both files and ends its turn.
     let (b, _, read) = claude(
         &root,
         &state,
@@ -168,8 +167,6 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
         &[],
     );
     println!("B read: session {b}, answer: {read}");
-    // A changes session.rs, sends a message about login.rs and then waits on
-    // a pipe, so it is still a live session while B commits.
     let pipe = root.join("release");
     run(Command::new("mkfifo").arg(&pipe));
     let mut child = Command::new("claude")
@@ -224,8 +221,6 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
     );
     shot(&state, "two-sessions-working", "live");
 
-    // B, resumed, is given A's message with its prompt: a Got card and a
-    // message wire from A's Sent card.
     let (_, _, told) = claude(
         &root,
         &state,
@@ -237,7 +232,6 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
     println!("B told: {told}");
     shot(&state, "message-delivered", "live");
 
-    // B, resumed again, commits the whole working tree, which holds A's change.
     let (_, results, answer) = claude(
         &root,
         &state,
@@ -248,7 +242,6 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
     );
     println!("B results: {results:?}\nB answer: {answer}");
     shot(&state, "held-write", "live");
-    // Release A and let it finish.
     drop(fs::OpenOptions::new().write(true).open(&pipe).unwrap());
     let _ = lines.count();
     let _ = child.wait();
@@ -277,8 +270,6 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
         told.contains("refresh token"),
         "B was not shown A's message: {told}\n{kept}"
     );
-    // What the Live view drew its message wire from: A's sent row and B's
-    // acknowledgement of it, paired by the message ID.
     let page: Value = serde_json::from_str(&events).unwrap();
     let rows: Vec<&Value> = (page.pointer("/events").or(page.pointer("/outcome/events")))
         .and_then(Value::as_array)

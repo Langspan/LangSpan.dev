@@ -85,9 +85,6 @@ fn the_agent_calls_langspan_doctor_and_reports_the_missing_hook() {
     let servers = json!({"mcpServers": {"langspan": {
         "command": langspan,
         "args": ["mcp", "--state-dir", state],
-        // The doctor reads the host folder CLAUDE_CONFIG_DIR names, which is
-        // the agent's own sign-in folder in this run; point it at the
-        // temporary install instead.
         "env": {"HOME": home, "CLAUDE_CONFIG_DIR": home.join(".claude"),
                 "LANGSPAN_AUTOSTART": "off"},
     }}});

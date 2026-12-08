@@ -83,8 +83,6 @@ fn an_edit_that_brings_back_an_avoided_line_is_held_once_quoting_the_decision() 
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "base"]);
 
-    // The peer reads the file, which makes its session known, and records
-    // the decision as `langspan decide` does.
     let read = json!({
         "session_id": PEER, "cwd": work, "hook_event_name": "PostToolUse",
         "tool_name": "Read", "tool_use_id": "peer-1",
@@ -149,7 +147,6 @@ fn an_edit_that_brings_back_an_avoided_line_is_held_once_quoting_the_decision() 
         .collect();
     let _ = child.wait();
 
-    // The agent's tool calls and the results it saw, in order.
     let mut steps: Vec<(&str, String)> = Vec::new();
     for event in &events {
         for block in event["message"]["content"].as_array().into_iter().flatten() {

@@ -29,13 +29,9 @@ struct Home(PathBuf);
 
 impl Home {
     fn new() -> Self {
-        // A short name: under macOS's long temporary folder the state
-        // directory's `daemon.sock` must still fit in a socket address.
         let path = support::scratch_dir("ls-mcpd");
         fs::create_dir_all(path.join(".claude")).expect("create home");
         let home = Self(path);
-        // The owner's own command installs the hooks; then the Stop hook is
-        // taken out, as an install from an earlier version would lack it.
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
         isolate(&mut command, &home);
         let installed = command
@@ -172,7 +168,6 @@ async fn doctor_matches_the_cli_and_writes_nothing() {
     .expect("initialize timed out")
     .expect("initialize failed");
 
-    // No tool that writes host configuration, hooks or remote settings.
     let tools = client.list_all_tools().await.expect("list tools");
     for tool in &tools {
         let name = tool.name.as_ref();
@@ -223,7 +218,6 @@ async fn doctor_matches_the_cli_and_writes_nothing() {
         value["exit_code"],
         json!(u8::from(expected["problems"] != json!(0)))
     );
-    // The missing hook is reported, with the command the person runs.
     assert!(
         value["findings"].to_string().contains("not for Stop"),
         "the missing Stop hook is not reported: {value}"

@@ -44,7 +44,6 @@ def wait_for_frame(master, child, marker):
 
 
 master, slave = pty.openpty()
-# The compact view has a distinct "Resize" message in its first frame.
 mode = sys.argv[1]
 picker = mode == "picker-quit"
 still = mode == "no-animation"

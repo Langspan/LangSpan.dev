@@ -177,7 +177,6 @@ fn text(output: &Output) -> String {
 #[test]
 fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     let w = World::new();
-    // Another session's commit sits between trunk and this session's.
     w.commit("Other", "other.txt", "theirs\n");
     let mine = w.commit("Alice", "mine.txt", "mine\n");
     let before = w.checkout();
@@ -208,7 +207,6 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     assert_eq!(w.checkout(), format!("{before}{kept}"));
     let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
     assert_eq!(log, "gate ran on base\n");
-    // Landing the same commit again finds its change already there.
     let again = w.land_cli(&["land", &mine], &[]);
     assert_eq!(again.status.code(), Some(0), "{}", text(&again));
     assert!(text(&again).contains("Nothing to land"), "{}", text(&again));
@@ -217,8 +215,6 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
 #[test]
 fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commits() {
     let w = World::new();
-    // Real `commit --mine` commits by two sessions, interleaved; each takes
-    // a file named on the command line that no session wrote.
     let commit_mine = |session: &str, file: &str| {
         fs::write(w.work().join(file), format!("{file}\n")).unwrap();
         let args = ["commit", "--mine", "-m", file, "--session", session, file];
@@ -238,7 +234,6 @@ fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commit
         "two.txt\none.txt\nbase\n",
         "this session's two, oldest first, and not the other session's"
     );
-    // Its copies are on trunk now: nothing of this session's is unlanded.
     let again = w.land_cli(&["land"], &[]);
     let said = text(&again);
     assert_eq!(again.status.code(), Some(0), "{said}");
@@ -247,7 +242,6 @@ fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commit
         "{said}"
     );
     assert_eq!(git(&hub, &["rev-list", "--count", "trunk"]).trim(), "3");
-    // The other session's still is.
     let theirs = w
         .command(&["land", "--session", "s2"], &[])
         .output()
@@ -293,7 +287,6 @@ fn a_landing_runs_close_issue_for_each_issue_its_commits_fix() {
         "{said}"
     );
     assert!(said.contains("Not closed: #99."), "{said}");
-    // A landing the gate refuses closes nothing.
     fs::remove_file(&closed).unwrap();
     let broken = commit("fail.txt", "fix: broken\n\nFixes #5");
     let refused = w.land_cli(&["land", &broken], &[("CLOSED", &closed)]);
@@ -469,7 +462,6 @@ fn a_landing_is_refused_only_for_a_failure_the_base_does_not_have() {
     let runs = || fs::read_to_string(&count).unwrap_or_default();
     let env = [("LAND_COUNT", count.as_path())];
 
-    // Fails only what trunk fails: lands, after one run of a_red on trunk.
     let clean = w.commit("Alice", "x.txt", "x\n");
     let landed = w.land_cli(&["land", &clean], &env);
     assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
@@ -481,7 +473,6 @@ fn a_landing_is_refused_only_for_a_failure_the_base_does_not_have() {
     assert!(log.contains("fails each of these too"), "{log}");
     assert!(log.contains("  graph a_red"), "{log}");
 
-    // Adds b_new, which the new base passes: refused, nothing pushed.
     let tip = w.hub_trunk();
     let breaking = w.commit("Bob", "failing.txt", "graph a_red\ngraph b_new\n");
     let refused = w.land_cli(&["land", &breaking], &env);
@@ -494,7 +485,6 @@ fn a_landing_is_refused_only_for_a_failure_the_base_does_not_have() {
     assert_eq!(w.hub_trunk(), tip);
     assert_eq!(runs().lines().count(), 4, "{}", runs());
 
-    // The same base again: what it fails is known, so only the landing runs.
     let another = w.commit("Carol", "y.txt", "y\n");
     let landed = w.land_cli(&["land", &another], &env);
     assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
@@ -824,8 +814,6 @@ fn this_repositorys_gate_names_nextests_failures_and_selects_only_those() {
         String::from_utf8_lossy(&filter.stdout),
         "(binary_id(=demo) & test(=tests::bad)) | (binary_id(=langspan::graph) & test(=tests::also_bad))\n"
     );
-    // nextest right-aligns the position to the width of the suite total.
-    // The first failure below came from the 3,227-test landing in #1001.
     let mut padded = String::from(
         "     Summary [1948.522s]\n  TRY 3 FAIL [  21.480s] (  43/3227) langspan::benchmark_harness dry_run_with_stagger_tells_dependents_before_their_first_write\n",
     );
@@ -1089,7 +1077,6 @@ fn two_concurrent_landings_queue_for_the_push_turn_and_both_land() {
     assert_eq!(w.hub_file("one.txt").as_deref(), Some("1\n"));
     assert_eq!(w.hub_file("two.txt").as_deref(), Some("2\n"));
     let log = git(&w.hub(), &["log", "--format=%an", "trunk"]);
-    // `t` wrote the base commit (support::git).
     assert_eq!(log, "Bob\nAlice\nt\n", "linear, in turn order");
 }
 
@@ -1195,8 +1182,6 @@ fn a_batch_that_fails_the_gate_is_bisected_and_only_the_breaking_change_is_refus
         None,
         "the breaking change did not land"
     );
-    // The first landing; all three; then halves: two alone, the other two,
-    // fail alone, four alone.
     assert_eq!(runs.len(), 6, "{runs:?}");
     assert!(
         runs.last().unwrap().contains("four.txt") && !runs.last().unwrap().contains("fail.txt")

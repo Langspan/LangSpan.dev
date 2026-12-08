@@ -159,7 +159,6 @@ fn a_stale_whole_file_write_is_refused_and_the_peers_committed_line_survives() {
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "base"]);
 
-    // Peer commits a new line to notes.txt before the Antigravity session starts.
     fs::write(work.join("notes.txt"), PEER_NOTES).unwrap();
     support::git(&work, &["add", "notes.txt"]);
     support::git(

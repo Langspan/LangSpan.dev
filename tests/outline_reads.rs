@@ -280,17 +280,14 @@ fn a_whole_read_of_a_large_indexed_file_is_outlined_once_then_admitted() {
         "{reason}"
     );
     assert!(reason.ends_with(ENDING), "{reason}");
-    // Nothing of the file beyond the index's names is in the outline.
     assert!(!reason.contains("let x"), "{reason}");
 
-    // The identical next read goes through, and its version is recorded.
     let again = world.pre_read(ALICE, world.whole(), true);
     assert!(again.stdout.is_empty(), "{}", again.stdout);
     assert_eq!(again.coverage, "outline_shown", "{}", again.detail);
     let recorded = world.post_read(ALICE);
     assert_eq!(recorded.coverage, "read_recorded", "{}", recorded.detail);
 
-    // Another session's first whole read is outlined once for it.
     let other = world.pre_read(BOB, world.whole(), true);
     assert!(other.reason.is_some(), "{}", other.detail);
     let other_again = world.pre_read(BOB, world.whole(), true);
@@ -358,7 +355,6 @@ fn a_version_7_client_reads_status_and_events_after_an_outline() {
     let world = World::new();
     assert!(world.pre_read(ALICE, world.whole(), true).reason.is_some());
     let socket = world.base.join("state/daemon.sock");
-    // The daemon's own bytes, as a client of `version` receives them.
     let ask = |version: u16, id: &str, command: Command| -> String {
         let request = Request::new(format!("{id}-{version}"), command).with_version(version);
         let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
@@ -415,7 +411,6 @@ fn a_read_with_a_line_range_is_never_refused() {
         assert!(run.stdout.is_empty(), "{}", run.stdout);
         assert_eq!(run.coverage, "read_range", "{}", run.detail);
     }
-    // The ranged reads did not use up the session's outline.
     assert!(world.pre_read(ALICE, world.whole(), true).reason.is_some());
 }
 
@@ -429,10 +424,8 @@ fn a_small_file_and_the_option_off_are_never_refused() {
     );
     assert!(small.stdout.is_empty(), "{}", small.stdout);
     assert_eq!(small.coverage, "not_outlined", "{}", small.detail);
-    // Off is the default: no option on the command.
     let off = world.pre_read(ALICE, world.whole(), false);
     assert!(off.stdout.is_empty(), "{}", off.stdout);
-    // And the session's first read with the option on is still outlined.
     assert!(world.pre_read(ALICE, world.whole(), true).reason.is_some());
 }
 

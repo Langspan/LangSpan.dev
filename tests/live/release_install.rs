@@ -183,8 +183,6 @@ fn the_release_carries_every_asset_and_each_archive_attestation_verifies() {
         .collect();
     assert_eq!(have, want, "the release assets of {tag}");
 
-    // Every listed digest matches its file, and every asset but the bundle
-    // and the list itself is listed.
     let check = run(scratch
         .command("shasum")
         .args(["-a", "256", "-c", "SHA256SUMS"]));
@@ -234,8 +232,6 @@ fn the_release_install_script_installs_the_release_and_writes_nothing_else() {
         "{stdout}"
     );
 
-    // The binary is the only file the script left in the home: no host
-    // configuration, no shell startup file, no LangSpan state.
     assert_eq!(
         scratch.home_files(),
         BTreeSet::from([".local/bin/langspan".to_owned()])
@@ -272,8 +268,6 @@ fn the_npm_launcher_runs_the_verified_binary_and_passes_arguments_and_exit_codes
         .arg(&staged));
     let tarball = scratch.work().join(text(&pack.stdout).trim());
 
-    // A real install: the install step downloads the release archive and
-    // checks it against the digest the staged package pins.
     let app = scratch.work().join("app");
     fs::create_dir_all(&app).unwrap();
     run(scratch
@@ -287,8 +281,6 @@ fn the_npm_launcher_runs_the_verified_binary_and_passes_arguments_and_exit_codes
         "the install step put no binary in vendor/"
     );
 
-    // One success and two usage errors, so a failing status is passed
-    // through as well as a zero one.
     for (args, succeeds) in [
         (vec!["--version"], true),
         (vec!["no-such-command", "--with", "two words"], false),

@@ -52,10 +52,6 @@ fn assembled(fragments: &'static [&'static str]) -> impl Strategy<Value = String
     prop::collection::vec(piece, 0..24).prop_map(|pieces| pieces.concat())
 }
 
-// ---------------------------------------------------------------------------
-// Redactor
-// ---------------------------------------------------------------------------
-
 const REDACT_FRAGMENTS: &[&str] = &[
     "://",
     "@",
@@ -99,7 +95,6 @@ const REDACT_FRAGMENTS: &[&str] = &[
 /// A secret in one of the shapes the redactor documents, and the text it is
 /// written in. The secret's value is what must not survive.
 fn seeded_secret() -> impl Strategy<Value = (String, String)> {
-    // Long enough for every prefix's least length (`AIza` takes 30).
     let alnum = "[A-Za-z0-9]{35,40}";
     prop_oneof![
         (
@@ -175,7 +170,6 @@ proptest! {
     #[test]
     fn redaction_never_panics(text in assembled(REDACT_FRAGMENTS)) {
         let once = redact::redact(&text);
-        // Redaction is documented as idempotent.
         prop_assert_eq!(redact::redact(&once), once.clone());
         redact::contains_secret(&text);
     }
@@ -208,7 +202,6 @@ proptest! {
     ) {
         let bounded = redact::bounded(&text, limit, Some("/Users/owner"));
         prop_assert!(bounded.len() <= limit, "{} bytes for a limit of {limit}: {bounded:?}", bounded.len());
-        // A fixed point, so a retry redacted twice equals its record.
         prop_assert_eq!(redact::bounded(&bounded, limit, Some("/Users/owner")), bounded.clone());
     }
 }
@@ -224,10 +217,6 @@ fn bounded_redaction_fits_a_limit_shorter_than_the_mark() {
         prop_assert_eq!(redact::bounded(&bounded, limit, None), bounded.clone());
     });
 }
-
-// ---------------------------------------------------------------------------
-// Codex apply_patch parser
-// ---------------------------------------------------------------------------
 
 const PATCH_FRAGMENTS: &[&str] = &[
     "*** Begin Patch\n",
@@ -390,10 +379,6 @@ proptest! {
         prop_assert_eq!(patch_edits(&text), edits);
     }
 }
-
-// ---------------------------------------------------------------------------
-// Shell tokenizer
-// ---------------------------------------------------------------------------
 
 const SHELL_FRAGMENTS: &[&str] = &[
     "'",

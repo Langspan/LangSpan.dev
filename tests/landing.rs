@@ -75,7 +75,6 @@ impl World {
         git(&work, &["add", "."]);
         git(&work, &["commit", "--quiet", "-m", "base"]);
         git(&work, &["push", "--quiet", "origin", "main"]);
-        // Three branches: A and B touch different files, C conflicts with A.
         for (branch, file, text) in [
             ("feature-a", "a.txt", "A\n"),
             ("feature-b", "b.txt", "B\n"),
@@ -190,7 +189,6 @@ fn a_check_result_stops_applying_the_moment_the_working_tree_differs() {
     );
     assert_eq!(w.checkout(), before, "snapshotting moved nothing");
 
-    // One byte changes, in a file Git does not even track yet.
     fs::write(w.work().join("new-untracked.txt"), "x").unwrap();
     let (_, status) = w.cli(&["check", "status", "app"]);
     assert!(status.contains("Does NOT apply"), "{status}");
@@ -205,10 +203,8 @@ fn a_check_result_stops_applying_the_moment_the_working_tree_differs() {
         "the same tree again: {status}"
     );
 
-    // A failing command is recorded as a failure on that tree.
     let (code, text) = w.cli(&["check", "run", "app", "--name", "lint", "--", "false"]);
     assert_eq!(code, 1, "{text}");
-    // A command that changes its own inputs proves nothing about any tree.
     let (code, text) = w.cli(&[
         "check",
         "run",
@@ -222,7 +218,6 @@ fn a_check_result_stops_applying_the_moment_the_working_tree_differs() {
     ]);
     assert_eq!(code, 5, "{text}");
     assert!(text.contains("inconclusive"), "{text}");
-    // So does one that does not finish.
     let (code, text) = w.cli(&[
         "check",
         "run",
@@ -247,7 +242,6 @@ fn independent_branches_are_checked_together_and_landed_only_on_current_evidence
     let both = ["feature-a", "feature-b"];
     let verify = ["--", "sh", "-c", "grep -q A a.txt && grep -q B b.txt"];
 
-    // A conflicting pair is reported before anything runs.
     let (code, text) = w.cli(
         &[
             &[
@@ -271,7 +265,6 @@ fn independent_branches_are_checked_together_and_landed_only_on_current_evidence
         "{text}"
     );
 
-    // Landing without evidence is refused, and says how to get it.
     let land = |extra: &[&str]| {
         w.cli(
             &[
@@ -285,8 +278,6 @@ fn independent_branches_are_checked_together_and_landed_only_on_current_evidence
     assert_eq!(code, 6, "{text}");
     assert!(text.contains("no check of that name"), "{text}");
 
-    // The two independent branches are combined and checked as one tree,
-    // which exists in no checkout.
     let (code, text) = w.cli(
         &[
             &[
@@ -306,18 +297,15 @@ fn independent_branches_are_checked_together_and_landed_only_on_current_evidence
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("unit passed on the combined tree"), "{text}");
 
-    // Evidence for A and B together says nothing about A alone.
     let (code, text) = land(&["feature-a"]);
     assert_eq!(code, 6, "{text}");
     assert!(text.contains("other trees"), "{text}");
 
-    // A dry run pushes nothing.
     let (code, text) = land(&both);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("Ready") && text.contains("Dry run"), "{text}");
     assert_eq!(hub_main(), original);
 
-    // Someone else lands first. The evidence was for a different result.
     let other = w.base.join("other");
     git(
         &w.base,
@@ -337,7 +325,6 @@ fn independent_branches_are_checked_together_and_landed_only_on_current_evidence
     assert_eq!(code, 6, "{text}");
     assert_eq!(hub_main(), moved, "nothing was pushed on stale evidence");
 
-    // Checked again against the new target, it lands.
     let (code, text) = w.cli(
         &[
             &[
@@ -366,21 +353,17 @@ fn independent_branches_are_checked_together_and_landed_only_on_current_evidence
             content
         );
     }
-    // History is preserved: both branches and the concurrent commit are ancestors.
     for commit in ["feature-a", "feature-b"] {
         let tip = git(&w.work(), &["rev-parse", commit]);
         git(&w.hub(), &["merge-base", "--is-ancestor", &tip, &landed]);
     }
     git(&w.hub(), &["merge-base", "--is-ancestor", &moved, &landed]);
 
-    // The owner's checkout, HEAD and branches are where they were. Git itself
-    // moved the remote-tracking ref to what the push put on the remote.
     assert_eq!(w.checkout(), before);
     assert_eq!(
         git(&w.work(), &["rev-parse", "refs/remotes/origin/main"]),
         landed
     );
-    // Landing the same thing again finds nothing to do.
     let (code, text) = land(&[&both[..], &["--apply"]].concat());
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("Nothing to land"), "{text}");
@@ -453,8 +436,6 @@ fn a_failed_combined_check_blocks_landing_and_bad_names_are_refused() {
 
 #[test]
 fn a_combined_check_that_changes_its_own_tree_is_not_evidence_for_it() {
-    // Review finding: a command that fixes a file and then passes must not
-    // authorize landing the original, unfixed tree.
     let w = World::new();
     let (code, text) = w.cli(&[
         "integrate",
@@ -475,7 +456,6 @@ fn a_combined_check_that_changes_its_own_tree_is_not_evidence_for_it() {
         text.contains("did not hold exactly the combined tree"),
         "{text}"
     );
-    // It names the file that changed, and what to do about it.
     assert!(text.contains("a.txt (modified)"), "{text}");
     assert!(text.contains("run the check again"), "{text}");
     let (code, text) = w.cli(&[
@@ -494,7 +474,6 @@ fn a_combined_check_that_changes_its_own_tree_is_not_evidence_for_it() {
 
 #[test]
 fn a_timed_out_check_leaves_nothing_running() {
-    // Review finding: a descendant of the check outlived its time limit.
     let w = World::new();
     let marker = w.base.join("late-write");
     let script = format!("(sleep 2; touch {}) & sleep 30", marker.display());
@@ -592,8 +571,6 @@ fn check_run_with_a_required_filter_that_is_not_installed_records_the_raw_tree()
         git(&work, &["rev-parse", "HEAD^{tree}"])
     );
 
-    // A local change: the expected tree, built independently from HEAD and
-    // the file's raw bytes.
     fs::write(work.join("asset.bin"), "local change\n").unwrap();
     let blob = git(&work, &["hash-object", "-w", "--no-filters", "asset.bin"]);
     let index = w.base.join("expected-index");
@@ -879,7 +856,6 @@ fn a_second_landing_waits_its_turn_and_lands_on_the_new_target_with_its_check_ru
         ]
         .concat(),
     );
-    // While it waits, the line is visible with who holds the turn.
     let queue = w.queue_until(|queue| queue["waiting"][0]["ticket"] == "land-2");
     assert!(holds(&queue, "land-1"), "{queue}");
     assert_eq!(queue["waiting"][0]["position"], 1, "{queue}");
@@ -895,8 +871,6 @@ fn a_second_landing_waits_its_turn_and_lands_on_the_new_target_with_its_check_ru
     assert_eq!(second["result"], "landed", "{second}");
     assert!(second["waited_ms"].as_u64().unwrap() > 0, "{second}");
 
-    // It combined onto what the first landed, not onto the target it saw
-    // when it started, and checked that new tree before pushing it.
     let after_first = first["landing"]["commit_oid"].as_str().unwrap().to_owned();
     assert_ne!(after_first, original);
     assert_eq!(
@@ -926,8 +900,6 @@ fn a_second_landing_waits_its_turn_and_lands_on_the_new_target_with_its_check_ru
     assert_eq!(check["check"]["result"]["type"], "passed");
     assert_eq!(w.checkout(), before, "the owner's checkout never moved");
 
-    // The log: the second joined the line while the first held the turn,
-    // took it only after the first released it, and one held it at a time.
     let mut holder: Option<String> = None;
     let mut order = Vec::new();
     for event in &events {
@@ -977,7 +949,6 @@ fn a_waiting_landing_stops_at_its_wait_limit_or_when_cancelled_and_pushes_nothin
     );
     w.queue_until(|queue| holds(queue, "land-1"));
 
-    // Asked not to wait, it is told at once, as before the queue.
     let (code, text) = w.cli(&[&land_args("feature-b", &["--wait-s", "0"])[..], &again].concat());
     assert_eq!(code, 7, "{text}");
     assert!(
@@ -985,7 +956,6 @@ fn a_waiting_landing_stops_at_its_wait_limit_or_when_cancelled_and_pushes_nothin
         "{text}"
     );
 
-    // A short wait runs out: exit 7, nothing fetched or pushed, out of line.
     let started = Instant::now();
     let (code, text) = w.cli(
         &[
@@ -1003,7 +973,6 @@ fn a_waiting_landing_stops_at_its_wait_limit_or_when_cancelled_and_pushes_nothin
     );
     assert_eq!(w.queue()["waiting"], serde_json::json!([]));
 
-    // A waiting landing is cancelled from elsewhere, by its request ID.
     let third = w.spawn(
         &[
             &land_args("feature-b", &["--request-id", "land-3", "--wait-s", "60"])[..],
@@ -1025,7 +994,6 @@ fn a_waiting_landing_stops_at_its_wait_limit_or_when_cancelled_and_pushes_nothin
     let (code, _, text) = finish(third);
     assert_eq!(code, 7, "{text}");
     assert!(text.contains("canceled"), "{text}");
-    // Cancelling again changes nothing and says so.
     let (code, text) = w.cli(&[
         "land-cancel",
         "app",
@@ -1085,8 +1053,6 @@ fn a_conflict_reports_its_hunks_per_file_bounded_and_as_data() {
         &[("many.txt", base_many.clone()), ("long.txt", base_long)],
     );
     git(&w.work(), &["push", "--quiet", "origin", "main"]);
-    // Ten separate one-line conflicts in one file, one twenty-line conflict
-    // in another, and a branch line carrying a terminal escape.
     let changed = |side: &str| {
         numbered(60, |n| {
             if n % 6 == 1 {
@@ -1183,7 +1149,6 @@ fn a_conflict_reports_its_hunks_per_file_bounded_and_as_data() {
         );
     }
 
-    // The same detail, for a person, labelled as the repository's text.
     let (code, text) = w.cli(&[
         "integrate",
         "check",
@@ -1201,7 +1166,6 @@ fn a_conflict_reports_its_hunks_per_file_bounded_and_as_data() {
     assert!(text.contains("many.txt line 7"), "{text}");
     assert!(text.contains("| branch 7"), "{text}");
     assert!(text.contains("and 6 more conflicts in this file"), "{text}");
-    // A dry-run landing reports the same.
     let (code, report) = w.json(&[
         "land", "app", "--onto", "main", "--name", "unit", "clash", "--json",
     ]);
@@ -1221,8 +1185,6 @@ fn conflict_line_numbers_are_each_sides_own_after_clean_changes_elsewhere() {
         &[("f.txt", numbered(30, |n| format!("line {n}")))],
     );
     git(&w.work(), &["push", "--quiet", "origin", "main"]);
-    // The target adds two lines at the top and conflicts at line 20; the
-    // branch deletes line 5 and conflicts at the same line.
     let edit = |side: &str, keep: &dyn Fn(usize) -> bool, top: &str| {
         top.to_owned()
             + &numbered(30, |n| {
@@ -1286,12 +1248,9 @@ fn conflict_line_numbers_are_each_sides_own_after_clean_changes_elsewhere() {
 fn a_rename_that_already_landed_is_followed_and_said() {
     let w = World::new();
     let work = w.work();
-    // The target renames a.txt; feature-a, made before that, edits a.txt.
     git(&work, &["mv", "a.txt", "renamed.txt"]);
     git(&work, &["commit", "--quiet", "-m", "rename a"]);
     git(&work, &["push", "--quiet", "origin", "main"]);
-    // The owner turned rename detection off for their own merges; a
-    // landing's combination does not depend on that setting.
     git(&work, &["config", "merge.renames", "false"]);
     let rename = serde_json::json!([{"branch": "feature-a", "from": "a.txt", "to": "renamed.txt"}]);
     let check = ["sh", "-c", "test ! -e a.txt && grep -q A renamed.txt"];
@@ -1342,7 +1301,6 @@ fn a_rename_that_already_landed_is_followed_and_said() {
         git(&w.hub(), &["ls-tree", "--name-only", &landed]),
         "b.txt\nrenamed.txt"
     );
-    // A branch that touches no renamed file reports none.
     let (code, report) = w.json(&[
         "integrate",
         "check",
@@ -1368,7 +1326,6 @@ fn a_rename_that_already_landed_is_followed_and_said() {
 fn a_target_that_moves_during_the_push_is_landed_only_on_a_new_passing_check() {
     let w = World::new();
     let hub_main = || git(&w.hub(), &["rev-parse", "refs/heads/main"]);
-    // A teammate pushes while the owner's push is under way, once per marker.
     let moves = |file: &str| {
         let other = w.teammate(file);
         let marker = w.base.join(format!("moved-{file}"));
@@ -1395,7 +1352,6 @@ fn a_target_that_moves_during_the_push_is_landed_only_on_a_new_passing_check() {
     ]);
     assert_eq!(code, 0, "{text}");
 
-    // Without --check-again the new combination has no evidence: refused.
     let other = moves("c.txt");
     let (code, text) = w.cli(&land_args("feature-a", &[]));
     assert_eq!(code, 6, "{text}");
@@ -1409,7 +1365,6 @@ fn a_target_that_moves_during_the_push_is_landed_only_on_a_new_passing_check() {
         "only the teammate's commit is there; nothing unchecked was pushed"
     );
 
-    // With it, each new combined tree is checked before it is pushed.
     moves("d.txt");
     let (code, report) = w.json(
         &[
@@ -1435,7 +1390,6 @@ fn a_target_that_moves_during_the_push_is_landed_only_on_a_new_passing_check() {
             content
         );
     }
-    // The landing relied on a passing check of exactly the tree it pushed.
     let tree = git(&w.hub(), &["rev-parse", &format!("{landed}^{{tree}}")]);
     assert_eq!(report["landing"]["tree_oid"], tree.as_str());
     let events = w.events();
@@ -1443,7 +1397,6 @@ fn a_target_that_moves_during_the_push_is_landed_only_on_a_new_passing_check() {
         && event["check"]["check_id"] == report["landing"]["check_id"]
         && event["check"]["tree_oid"] == tree.as_str()
         && event["check"]["result"]["type"] == "passed"));
-    // Each attempt is recorded with the release of its turn.
     let released: Vec<_> = events
         .iter()
         .filter(|event| event["type"] == "turn_released")
@@ -1589,7 +1542,6 @@ async fn an_mcp_check_whose_command_creates_an_untracked_file_says_so_and_what_t
             result.structured_content.unwrap()
         }
     };
-    // As a build tool that writes a lock file the branch does not track.
     let check = serde_json::json!({
         "request_id": "agent-check-gen", "workspace_id": "app", "onto": "main",
         "name": "unit", "branches": ["feature-a"],
@@ -1626,7 +1578,6 @@ async fn an_mcp_check_whose_command_creates_an_untracked_file_says_so_and_what_t
         reason["data"].as_str().unwrap().contains("data"),
         "the paths are labelled as data: {first}"
     );
-    // A retry replays the record, and says why there is no fresh reason.
     let retry = call(check).await;
     assert_eq!(retry["replayed"], true, "{retry}");
     assert_eq!(retry["inconclusive"]["cause"], "replayed", "{retry}");
@@ -1637,7 +1588,6 @@ async fn an_mcp_check_whose_command_creates_an_untracked_file_says_so_and_what_t
             .contains("new request_id"),
         "{retry}"
     );
-    // A path is repository text: redacted like other check output.
     let token = format!("ghp_{}", "aB3".repeat(12));
     let secret = call(serde_json::json!({
         "request_id": "agent-check-secret", "workspace_id": "app", "onto": "main",
@@ -1671,7 +1621,6 @@ async fn a_secret_on_a_check_command_line_never_reaches_the_store_cli_or_mcp() {
     let token = format!("ghp_{}", "aB3".repeat(12));
     let password = "hunter2-plain";
 
-    // The CLI: a token after `--token` and a key-shaped argument.
     let (code, text) = w.cli(&[
         "check", "run", "app", "--name", "deploy", "--json", "--", "true", "--token", password,
         &token,
@@ -1686,14 +1635,12 @@ async fn a_secret_on_a_check_command_line_never_reaches_the_store_cli_or_mcp() {
     );
     let status: serde_json::Value = serde_json::from_str(status.trim()).unwrap();
     let record = &status["checks"][0]["record"];
-    // Still identifiable: its name and the program it ran.
     assert_eq!(record["name"], "deploy", "{status}");
     assert_eq!(
         record["command"], "true --token [redacted] [redacted]",
         "{status}"
     );
 
-    // MCP: a combined check's record and the event history.
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command.env("LANGSPAN_AUTOSTART", "off");
     command
@@ -1799,7 +1746,6 @@ async fn agents_check_and_land_through_the_mcp_adapter() {
         "{first}"
     );
     assert_eq!(first["check"]["check_id"], "agent-check-1");
-    // A retry is the same record, not a second run.
     let retry = call("langspan_integrate_check", check).await;
     assert_eq!(retry["replayed"], true, "{retry}");
     assert_eq!(retry["check"], first["check"]);
@@ -1942,7 +1888,6 @@ fn a_push_that_timed_out_while_the_target_moved_stays_unknown_with_how_to_check(
 fn uncommitted_work_in_the_checkout_never_blocks_a_landing_and_is_never_pushed() {
     let w = World::new();
     let hub_main = || git(&w.hub(), &["rev-parse", "refs/heads/main"]);
-    // Half-done work: a tracked file changed and a new file, neither committed.
     fs::write(w.work().join("b.txt"), "half done\n").unwrap();
     fs::write(w.work().join("notes.txt"), "draft\n").unwrap();
     let before = w.checkout();
@@ -1992,7 +1937,6 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
         }
     };
 
-    // Conflicting branches: the hunks, not only the paths.
     let conflict = call(
         "langspan_integrate_check",
         serde_json::json!({
@@ -2048,7 +1992,6 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
     assert_eq!(queue["waiting"][0]["ticket"], "land-2", "{queue}");
     assert_eq!(queue["waiting"][0]["position"], 1, "{queue}");
 
-    // An agent that does not wait is told who holds the turn and who waits.
     let busy = call(
         "langspan_land",
         serde_json::json!({
@@ -2078,10 +2021,6 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
     assert_eq!(code, 0, "{text}");
     client.cancel().await.unwrap();
 }
-
-// Roadmap F5: identifier renames on the target, adapting a branch to them,
-// and rebase landings. Each runs on real Git with a local file remote and a
-// real daemon.
 
 const USERS: &str = "pub fn fetch_user(id: u32) -> u32 {\n    id + 1\n}\n";
 const RENAMED: &str = "pub fn load_user(id: u32) -> u32 {\n    id + 1\n}\n";
@@ -2140,7 +2079,6 @@ fn a_target_rename_is_reported_with_each_use_the_branch_adds() {
     ]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["identifier_renames"], expected, "{report}");
-    // The dry run says what to do about it.
     let (code, report) = w.json(&[
         "land", "app", "--onto", "main", "--name", "other", "calls", "--json",
     ]);
@@ -2153,7 +2091,6 @@ fn a_target_rename_is_reported_with_each_use_the_branch_adds() {
             && reason.contains("--adapt-renames"),
         "{report}"
     );
-    // A branch that does not mention the old name reports none.
     let (code, report) = w.json(&[
         "integrate",
         "check",
@@ -2177,7 +2114,6 @@ fn without_adapt_renames_the_branch_is_pushed_unchanged_or_not_at_all() {
     w.renamed_target();
     let original = w.hub_main();
     let branch = git(&w.work(), &["rev-parse", "calls"]);
-    // A check that needs the new name fails, and nothing is pushed.
     let (code, report) = w.json(&land_args(
         "calls",
         &[
@@ -2196,7 +2132,6 @@ fn without_adapt_renames_the_branch_is_pushed_unchanged_or_not_at_all() {
         "{report}"
     );
     assert_eq!(w.hub_main(), original, "nothing was pushed");
-    // A check that passes lands the branch's own commit, unchanged, by merge.
     let (code, report) = w.json(&land_args(
         "calls",
         &["--json", "--check-again", "--", "true"],
@@ -2222,7 +2157,6 @@ fn adapt_renames_pushes_the_new_name_at_each_use_only_on_its_own_passing_check()
     let branch = git(&w.work(), &["rev-parse", "calls"]);
     let verify =
         "test $(grep -o load_user src/api.rs | wc -l) -eq 3 && ! grep -qw fetch_user src/api.rs";
-    // Without a check of the adapted tree it is not landed.
     let (code, report) = w.json(
         &land_args("calls", &["--json", "--adapt-renames"])
             .into_iter()
@@ -2232,7 +2166,6 @@ fn adapt_renames_pushes_the_new_name_at_each_use_only_on_its_own_passing_check()
     assert_eq!(code, 6, "{report}");
     assert_eq!(report["result"], "not_ready", "{report}");
     assert_eq!(w.hub_main(), original, "nothing was pushed");
-    // A failing check of the adapted tree lands nothing either.
     let (code, report) = w.json(&land_args(
         "calls",
         &["--json", "--adapt-renames", "--check-again", "--", "false"],
@@ -2257,7 +2190,6 @@ fn adapt_renames_pushes_the_new_name_at_each_use_only_on_its_own_passing_check()
     let landed = w.hub_main();
     let api = git(&w.hub(), &["show", &format!("{landed}:src/api.rs")]);
     assert_eq!(api, API_CALLS.replace("fetch_user", "load_user").trim_end());
-    // The adapted commit sits on top of the branch, and is named.
     let adapted = report["adapted"][0]["commit"].as_str().unwrap().to_owned();
     assert_eq!(report["adapted"][0]["branch"], "calls", "{report}");
     assert_eq!(
@@ -2268,7 +2200,6 @@ fn adapt_renames_pushes_the_new_name_at_each_use_only_on_its_own_passing_check()
         &w.hub(),
         &["merge-base", "--is-ancestor", &adapted, &landed],
     );
-    // The pushed tree is the checked tree.
     let tree = git(&w.hub(), &["rev-parse", &format!("{landed}^{{tree}}")]);
     assert_eq!(report["landing"]["tree_oid"], tree.as_str(), "{report}");
     let events = w.events();
@@ -2290,7 +2221,6 @@ fn adapt_renames_pushes_the_new_name_at_each_use_only_on_its_own_passing_check()
         adapted.as_str(),
         "{recorded}"
     );
-    // The owner's branch and checkout did not move.
     assert_eq!(w.checkout(), before);
     assert_eq!(git(&w.work(), &["rev-parse", "calls"]), branch);
 }
@@ -2333,8 +2263,6 @@ fn a_rebased_adapted_landing_names_the_adapted_commit_that_landed() {
 fn a_rename_that_cannot_be_applied_with_certainty_stops_the_landing() {
     let w = World::new();
     w.renamed_target();
-    // The branch already mentions the new name as well: which `load_user`
-    // a rewritten call would reach is not certain.
     git(&w.work(), &["checkout", "--quiet", "calls"]);
     fs::write(
         w.work().join("src/api.rs"),
@@ -2371,7 +2299,6 @@ fn renames_past_the_bound_across_branches_stop_an_adapting_landing() {
     };
     w.commit_on("main", "main", &[("src/many.rs", defs("old_"))]);
     git(&work, &["push", "--quiet", "origin", "main"]);
-    // `first` uses the first 16 old names, `second` the seventeenth.
     let calls = |range: std::ops::RangeInclusive<usize>| {
         range
             .map(|n| format!("pub fn use{n}() -> u32 {{ old_{n}(0) }}\n"))
@@ -2399,8 +2326,6 @@ fn renames_past_the_bound_across_branches_stop_an_adapting_landing() {
             .concat(),
         )
     };
-    // The bound is on the whole landing: the second branch's rename does not
-    // fit, so nothing is adapted for it, and nothing is pushed.
     let (code, report) = land(&["first", "second"]);
     assert_eq!(code, 2, "{report}");
     assert_eq!(report["result"], "not_adapted", "{report}");
@@ -2410,7 +2335,6 @@ fn renames_past_the_bound_across_branches_stop_an_adapting_landing() {
         "{report}"
     );
     assert_eq!(w.hub_main(), original, "nothing was pushed");
-    // Each branch alone is within the bound and is adapted.
     let (code, report) = land(&["first"]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["result"], "landed", "{report}");
@@ -2426,8 +2350,6 @@ fn renames_past_the_bound_across_branches_stop_an_adapting_landing() {
 fn adapt_renames_rewrites_uses_in_files_whose_names_git_quotes() {
     let w = World::new();
     w.renamed_target();
-    // A space (Git ends the header with a tab), a tab and a quote (Git
-    // quotes the name, with escapes), and a non-ASCII name.
     let names = [
         "src/my file.rs",
         "src/tab\tname.rs",
@@ -2524,7 +2446,6 @@ fn a_rebase_landing_pushes_linear_history_whose_tree_is_the_checked_tree() {
         git(&w.hub(), &["rev-parse", &format!("{landed}~1")]),
         rebased[0]["to"].as_str().unwrap()
     );
-    // The author and message are the branch's own.
     assert_eq!(
         git(&w.hub(), &["log", "-1", "--format=%an %s", &landed]),
         "Dev add d.txt"
@@ -2542,7 +2463,6 @@ fn a_rebase_landing_pushes_linear_history_whose_tree_is_the_checked_tree() {
     );
     assert_eq!(w.checkout(), before, "the owner's branch was not rewritten");
 
-    // Landing the same branch again finds its patches on the target.
     for extra in [&["--rebase"][..], &[][..]] {
         let (code, report) = w.json(&land_args(
             "linear",
@@ -2605,7 +2525,6 @@ fn a_landing_that_does_not_combine_is_a_collision_until_the_same_session_lands()
         "{open}"
     );
 
-    // The branch takes the target's change, and lands.
     git(&work, &["checkout", "--quiet", "clash"]);
     git(
         &work,
@@ -2633,8 +2552,6 @@ fn a_landing_that_does_not_combine_is_a_collision_until_the_same_session_lands()
 fn a_rebase_that_conflicts_in_an_intermediate_commit_names_it_and_pushes_nothing() {
     let w = World::new();
     let work = w.work();
-    // The branch changes a.txt and then changes it back: as a merge it is
-    // clean, but its first commit conflicts with the target's a.txt.
     git(&work, &["checkout", "--quiet", "-b", "wobble", "main"]);
     fs::write(work.join("a.txt"), "X\n").unwrap();
     git(&work, &["commit", "--quiet", "-am", "x"]);
@@ -2647,7 +2564,6 @@ fn a_rebase_that_conflicts_in_an_intermediate_commit_names_it_and_pushes_nothing
     let other = w.teammate("a.txt");
     git(&other, &["push", "--quiet", "origin", "main"]);
     let original = w.hub_main();
-    // As a merge it combines cleanly.
     let (code, report) = w.json(&[
         "integrate",
         "check",
@@ -2717,8 +2633,6 @@ fn a_rebase_landing_refuses_merge_commits_even_when_it_would_fast_forward() {
         &["merge", "--quiet", "--no-ff", "-m", "merge b", "feature-b"],
     );
     git(&work, &["checkout", "--quiet", "main"]);
-    // The target has not moved: `merged` contains it, so it would
-    // fast-forward.
     let original = w.hub_main();
     for branches in [&["merged"][..], &["feature-a", "merged"][..]] {
         let (code, report) = w.json(
@@ -2745,7 +2659,6 @@ fn a_rebase_landing_refuses_merge_commits_even_when_it_would_fast_forward() {
         );
         assert_eq!(w.hub_main(), original, "nothing was pushed");
     }
-    // Without --rebase the same branch lands as a fast-forward.
     let (code, report) = w.json(&land_args(
         "merged",
         &["--json", "--check-again", "--", "true"],
@@ -2776,7 +2689,6 @@ fn slow_a_rebase_landing_bounds_the_rewritten_commits_of_all_its_branches_togeth
     use langspan_core::MAX_REWRITTEN;
     let w = World::new();
     let half = MAX_REWRITTEN / 2;
-    // Each branch is within the bound; together they are one over it.
     w.many_commits("first", half);
     w.many_commits("second", half + 1);
     let other = w.teammate("b.txt");
@@ -2816,7 +2728,6 @@ fn slow_a_rebase_landing_bounds_the_rewritten_commits_of_all_its_branches_togeth
         "nothing was recorded"
     );
 
-    // Exactly the bound lands, and the landing is recorded.
     w.many_commits("third", half - 1);
     let (code, report) = land(&["first", "third", "second"]);
     assert_eq!(code, 2, "{report}");
@@ -2944,8 +2855,6 @@ fn a_rebased_or_adapted_landing_is_not_pushed_through_a_daemon_that_cannot_recor
             !w.events().iter().any(|event| event["type"] == "landed"),
             "{flag}: nothing was recorded"
         );
-        // The turn was released: the same landing through the current
-        // daemon lands at once.
         let (code, text) = w.cli(&land_args(
             branch,
             &[flag, "--wait-s", "0", "--check-again", "--", "true"],
@@ -2953,8 +2862,6 @@ fn a_rebased_or_adapted_landing_is_not_pushed_through_a_daemon_that_cannot_recor
         assert_eq!(code, 0, "{flag}: {text}");
         assert_ne!(w.hub_main(), original, "{flag}");
 
-        // A version 5 client is told about that landing without the fields
-        // version 6 added, in events and in status alike.
         for view in [
             &["events", "--limit", "1000", "--json"][..],
             &["status", "--json"],
@@ -3066,7 +2973,6 @@ fn a_no_op_merge_is_left_out_when_nothing_after_it_changes_the_result() {
     assert_eq!(report["result"], "nothing_to_land", "{report}");
     assert_eq!(w.hub_main(), original);
 
-    // Before an unrelated branch, its history is kept, under that merge.
     let a = git(&w.work(), &["rev-parse", "stacked-a"]);
     let (code, report) = w.land_branches(&["stacked-a", "unrelated"], "test -f other.txt");
     assert_eq!(code, 0, "{report}");
@@ -3074,7 +2980,6 @@ fn a_no_op_merge_is_left_out_when_nothing_after_it_changes_the_result() {
     let landed = w.hub_main();
     assert!(w.is_ancestor(&a, &landed), "{report}");
 
-    // After one, it is left out: the landing is that branch's merge alone.
     let w = World::new();
     w.stacked_no_op();
     let original = w.hub_main();
@@ -3111,7 +3016,6 @@ fn a_merge_landing_still_lands_through_a_daemon_of_the_build_before() {
 fn a_changed_file_that_does_not_parse_makes_rename_detection_say_so() {
     let w = World::new();
     w.renamed_target();
-    // The target also changes a source file into one that does not parse.
     w.commit_on("main", "main", &[("src/broken.rs", "pub fn a( {\n".into())]);
     git(&w.work(), &["push", "--quiet", "origin", "main"]);
     let (code, report) = w.json(&[
@@ -3131,8 +3035,6 @@ fn a_changed_file_that_does_not_parse_makes_rename_detection_say_so() {
     assert!(report.get("identifier_renames").is_none(), "{report}");
     let why = report["identifier_renames_incomplete"].as_str().unwrap();
     assert!(why.contains("src/broken.rs"), "{report}");
-    // Adapting stops only when there is something it would rewrite; here
-    // there is nothing it found, so the branch lands as it is.
     let (code, report) = w.json(&land_args(
         "calls",
         &["--json", "--adapt-renames", "--check-again", "--", "true"],
@@ -3173,7 +3075,6 @@ async fn two_agent_sessions_landing_through_mcp_land_in_arrival_order() {
             .unwrap()
     };
     let (one, two) = (connect().await, connect().await);
-    // Evidence for each tree either landing can push: A alone, then A and B.
     for (id, branches) in [
         ("c-a", vec!["feature-a"]),
         ("c-ab", vec!["feature-a", "feature-b"]),
@@ -3556,7 +3457,6 @@ fn symbols_name_a_call_that_a_clean_combination_breaks_and_never_change_the_resu
     assert_eq!(finding["args"], 3, "{report}");
     assert_eq!(w.graph_rows(), graph, "the source index is not written");
 
-    // A finding never fails a passing check, and is told to a person.
     let (code, text) = w.integrate(&pair, &["--symbols", "--request-id", "s2"], &["true"]);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("unit passed on the combined tree"), "{text}");
@@ -3567,11 +3467,9 @@ fn symbols_name_a_call_that_a_clean_combination_breaks_and_never_change_the_resu
             ),
         "{text}"
     );
-    // Nor passes a failing one.
     let (code, text) = w.integrate(&pair, &["--symbols", "--request-id", "s3"], &["false"]);
     assert_eq!(code, 1, "{text}");
 
-    // Without --symbols the output is as before.
     let plain = w.check_json(&pair, &["--request-id", "p1"], &["true"]);
     assert!(!plain.to_string().contains("symbol_findings"), "{plain}");
     let (code, text) = w.integrate(&pair, &["--request-id", "p2"], &["true"]);
@@ -3579,7 +3477,6 @@ fn symbols_name_a_call_that_a_clean_combination_breaks_and_never_change_the_resu
     assert!(!text.contains("Definition findings"), "{text}");
     assert_eq!(w.graph_rows(), graph, "the source index is not written");
 
-    // A landing compares nothing.
     let (code, text) = w.cli(&[
         "land",
         "app",
@@ -3635,7 +3532,6 @@ fn symbols_name_two_signature_changes_and_a_removal_that_git_combines_cleanly() 
     assert_eq!(findings[0]["other_path"], "src/report.rs", "{removed}");
     assert_eq!(findings[0]["other_line"], 2, "{removed}");
 
-    // Unrelated branches give no finding, and say what was indexed.
     let none = w.check_json(&["feature-retry", "feature-use"], &["--symbols"], &["true"]);
     let found = &none["check"]["symbol_findings"];
     assert_eq!(found["findings"], serde_json::json!([]), "{none}");
@@ -3713,11 +3609,9 @@ async fn agents_ask_for_definition_findings_through_mcp() {
     let findings = &first["check"]["symbol_findings"]["findings"];
     assert_eq!(findings[0]["finding"], "changed_and_called", "{first}");
     assert_eq!(findings[0]["other_path"], "src/import.rs", "{first}");
-    // A retry answers from the record, findings included.
     let retry = call(arguments).await;
     assert_eq!(retry["replayed"], true, "{retry}");
     assert_eq!(retry["check"], first["check"]);
-    // Without symbols, nothing about definitions.
     let plain = call(serde_json::json!({
         "request_id": "agent-plain", "workspace_id": "app", "onto": "main",
         "name": "unit", "branches": ["feature-sync", "feature-import"],

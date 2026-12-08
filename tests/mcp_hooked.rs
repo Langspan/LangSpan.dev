@@ -263,13 +263,11 @@ const HOOKED_CODEX: &[&str] = &["--tools", "hooked", "--host", "codex"];
 #[tokio::test]
 async fn every_tool_is_listed_with_tools_all_in_every_state() {
     let mut fixture = Fixture::new();
-    // Daemon down.
     let default = fixture.connect(&[], Some(1_000)).await;
     assert_eq!(default.names().await, every_tool());
     fixture.start_daemon().await;
     fixture.claude_edit();
     let all = fixture.connect(&["--tools", "all"], Some(1_000)).await;
-    // Long enough for a hooked server to have asked many times.
     holds_for(
         "no list-changed notification with --tools all",
         Duration::from_millis(500),
@@ -340,7 +338,6 @@ async fn with_the_daemon_down_a_hooked_server_lists_every_tool() {
     .await;
     assert_eq!(client.names().await, every_tool());
     assert_eq!(client.seen(), 0);
-    // A call is answered, with the daemon's unavailability.
     let status = client.call("langspan_status", json!({})).await;
     assert_eq!(status.is_error, Some(true));
 }
@@ -405,7 +402,6 @@ async fn a_codex_hook_event_shortens_only_the_codex_list_for_its_workspace() {
     fixture.codex_patch();
     codex.changed(1).await;
     assert_eq!(codex.names().await, shorter_list());
-    // Several of their polls later, the others still list every tool.
     holds_for(
         "no list-changed notification to the other servers",
         Duration::from_millis(1_500),
@@ -429,7 +425,6 @@ async fn the_list_returns_to_every_tool_when_hooks_go_quiet() {
     client.changed(1).await;
     client.changed(2).await;
     assert_eq!(client.names().await, every_tool());
-    // A new hook event shortens it again.
     fixture.claude_edit_again();
     client.changed(3).await;
 }

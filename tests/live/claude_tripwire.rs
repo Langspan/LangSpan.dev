@@ -90,7 +90,6 @@ fn a_tripwire_note_is_in_the_tool_result_of_another_sessions_first_write() {
         .arg(&root)
         .arg("--apply"));
 
-    // Session A registers, then records the tripwire as itself.
     let first = claude(&root, &state, "Reply with the single word: ready", &[]);
     let a = first
         .iter()
@@ -109,8 +108,6 @@ fn a_tripwire_note_is_in_the_tool_result_of_another_sessions_first_write() {
         .arg(format!("claude-code.{a}"))
         .args(["--request-id", "tripwire-1"]));
 
-    // Session B edits the file; the host runs the edit only because the tool
-    // is named for this one run in this throwaway repository.
     let events = claude(
         &root,
         &state,

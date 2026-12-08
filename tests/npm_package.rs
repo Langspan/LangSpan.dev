@@ -104,7 +104,6 @@ fn the_npm_package_passes_its_node_tests() {
         "node --test in packaging/npm failed:\n{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    // A skipped node test would leave a contract unchecked while this passes.
     assert!(
         stdout.contains("skipped 0"),
         "a test in packaging/npm was skipped:\n{stdout}"

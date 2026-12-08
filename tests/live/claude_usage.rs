@@ -175,8 +175,6 @@ fn each_stop_records_only_the_tokens_its_turn_added() {
         },
         "the two stops do not add up to the whole transcript"
     );
-    // Issue #62: `recap` shows the same tokens the host reports for the two
-    // turns, and the model.
     let recap: Value = serde_json::from_str(&run(Command::new(env!("CARGO_BIN_EXE_langspan"))
         .arg("--state-dir")
         .arg(&state)

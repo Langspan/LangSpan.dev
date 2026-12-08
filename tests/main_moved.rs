@@ -279,9 +279,7 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
         )),
         "{told}"
     );
-    // Once per change: the next prompt does not repeat it.
     assert!(!f.prompt().contains("moved under your work"));
-    // A later change to the moved code is a new change.
     f.on_main(
         &[(
             "src/state.rs",
@@ -294,8 +292,6 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
         told.contains("\n- `State` moved from `src/lib.rs` to `src/state.rs` (commit "),
         "{told}"
     );
-    // After the merge (the session's edit set aside, as a merge that took
-    // main's side would leave it), main has nothing the branch lacks.
     git(&f.work(), &["checkout", "--quiet", "--", "src/lib.rs"]);
     git(&f.work(), &["merge", "--quiet", "main"]);
     f.on_main(

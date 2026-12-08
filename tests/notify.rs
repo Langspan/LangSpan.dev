@@ -20,7 +20,6 @@ use std::{
 
 mod support;
 
-// Distinct from their first character, as host session IDs are.
 const ALICE: &str = "a11ce000-0000-4000-8000-000000000001";
 const BOB: &str = "b0b00000-0000-4000-8000-000000000002";
 const CAROL: &str = "ca201000-0000-4000-8000-000000000003";
@@ -76,9 +75,6 @@ impl Fixture {
             support::private_dir(&base.join(dir));
         }
         fs::write(base.join("work/a.txt"), "line 1\nline 2\nline 3\n").unwrap();
-        // Each call writes its arguments, NUL-separated, to its own file,
-        // renamed into place so that a `call.` file is always whole; with
-        // `hang` present it then sleeps in place of itself.
         let calls = base.join("calls");
         let script = format!(
             "#!/bin/sh\nprintf '%s\\0' \"$@\" > '{calls}/partial.'$$\nmv '{calls}/partial.'$$ '{calls}/call.'$$\nif [ -e '{calls}/hang' ]; then echo $$ > '{calls}/hung.pid'; exec sleep 30; fi\n",
@@ -296,7 +292,6 @@ fn with_notices_off_no_notifier_is_started() {
 #[test]
 fn a_refusal_starts_one_notifier_and_a_second_within_five_minutes_none() {
     let fixture = Fixture::patient(None);
-    // Switched on while the daemon runs: no restart is needed.
     let status = fixture.notify(&["on"]);
     assert!(status.contains("notices: on"), "{status}");
     assert!(status.contains("sound: off"), "{status}");
@@ -312,7 +307,6 @@ fn a_refusal_starts_one_notifier_and_a_second_within_five_minutes_none() {
     assert!(body.len() <= 200);
     assert_silent(call);
     assert!(!call.iter().any(|arg| arg.contains(PROMPT)), "{call:?}");
-    // The daemon logs the notice once the notifier has exited.
     support::wait_until(
         "the notice to be logged as sent",
         Duration::from_secs(10),
@@ -320,7 +314,6 @@ fn a_refusal_starts_one_notifier_and_a_second_within_five_minutes_none() {
     );
     assert_eq!(fixture.logged("notice_sent").len(), 1);
 
-    // Carol is refused too: counted and dropped.
     fixture.prompt(CAROL);
     assert_eq!(fixture.edit(CAROL), "denied");
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -339,7 +332,6 @@ fn a_refusal_starts_one_notifier_and_a_second_within_five_minutes_none() {
         || fixture.calls().len() == 1,
     );
 
-    // Off again: nothing more, not even a drop.
     assert!(fixture.notify(&["off"]).contains("notices: off"));
     let config: Value =
         serde_json::from_slice(&fs::read(fixture.state().join("config.json")).unwrap()).unwrap();
@@ -406,7 +398,6 @@ fn a_hung_notifier_is_killed_at_the_deadline_and_the_daemon_keeps_answering() {
         .parse()
         .unwrap();
     assert!(support::running(pid));
-    // While it hangs, requests are answered promptly.
     let asked = Instant::now();
     client::call(&fixture.state(), &status()).unwrap();
     assert!(asked.elapsed() < Duration::from_secs(1));
@@ -465,14 +456,12 @@ fn a_failed_automatic_check_and_a_waiting_handoff_each_get_a_notice() {
         !calls[0].iter().any(|arg| arg.contains(HANDOFF_TEXT)),
         "{calls:?}"
     );
-    // Told once, however long it then waits.
     support::holds_for(
         "the waiting handoff is told once",
         Duration::from_millis(2500),
         || fixture.calls().len() == 1,
     );
 
-    // An automatic check's failure, recorded as the check worker records it.
     let record = |id: &str, result: CheckResult| {
         client::call(
             &fixture.state(),
@@ -518,7 +507,6 @@ fn a_failed_automatic_check_and_a_waiting_handoff_each_get_a_notice() {
         "{bodies:?}"
     );
     assert!(!calls.iter().flatten().any(|arg| arg.contains("assertion")));
-    // A retry of the same record is answered from its receipt: no notice.
     record("check-fail", CheckResult::Failed { exit_code: 101 });
     support::holds_for(
         "a retried check record sends no notice",
@@ -548,7 +536,6 @@ fn status_names_the_notifier_found_or_says_none_was() {
     let output = fixture.cli(&["notify", "status"], empty.as_os_str());
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("notifier: none found"), "{text}");
-    // Unknown words and misplaced options are refused.
     for args in [
         &["notify", "maybe"][..],
         &["notify", "status", "--sound", "on"],
@@ -557,13 +544,11 @@ fn status_names_the_notifier_found_or_says_none_was() {
         let output = fixture.cli(args, empty.as_os_str());
         assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
     }
-    // Other settings are kept.
     fs::write(
         fixture.state().join("config.json"),
         json!({"max_clients": 8}).to_string(),
     )
     .unwrap();
-    // A configuration others can read is refused, not rewritten.
     let output = fixture.cli(&["notify", "on"], empty.as_os_str());
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     fs::set_permissions(

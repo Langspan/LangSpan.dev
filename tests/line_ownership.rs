@@ -147,7 +147,6 @@ impl Fixture {
         Run {
             coverage: diagnostic["coverage"].as_str().unwrap().into(),
             detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            // Each host's own denial field: Claude Code and Codex, Cursor.
             reason: reply.and_then(|reply| {
                 [
                     &reply["hookSpecificOutput"]["permissionDecisionReason"],
@@ -206,8 +205,6 @@ impl Fixture {
             }
         }
         let post = self.run(vendor, &event);
-        // `contested`: the command rewrote another session's uncommitted
-        // lines, so its changes are attributed to no session.
         assert!(
             post.coverage.starts_with("shell_") || post.coverage == "contested",
             "{post:?}"
@@ -386,8 +383,6 @@ fn a_codex_patch_over_a_line_another_session_just_wrote_is_refused_once_naming_t
     assert!(reason.contains("Read the file"), "{reason}");
     assert!(f.content().contains("alice 3"), "Alice's line is kept");
 
-    // The agent has been told and, Codex reporting no reads, its retry is
-    // what shows it went to look: it is admitted.
     let retried = f.patch(BOB, hunk, "alice 3", "bob 3");
     assert_eq!(retried.coverage, "admitted", "{retried:?}");
     assert!(f.content().contains("bob 3"));
@@ -421,11 +416,8 @@ fn a_session_that_read_the_current_version_is_not_refused_for_unread_lines() {
 fn a_write_to_other_lines_of_the_same_file_is_admitted() {
     let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
-    // A patch of line 5, with line 4 as context: Alice's line is untouched.
     let other = f.patch(BOB, " line 4\n-line 5\n+bob 5", "line 5", "bob 5");
     assert_eq!(other.coverage, "admitted", "{other:?}");
-    // Another session that has not read it either adds a line right below
-    // hers: that replaces none of her lines.
     let below = f.patch(
         ERIN,
         " alice 3\n+erin 3.5\n line 4",
@@ -439,7 +431,6 @@ fn a_write_to_other_lines_of_the_same_file_is_admitted() {
 fn written_lines_move_down_with_an_insertion_above_them() {
     let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
-    // Dave read the file and adds two lines at the top: Alice's line is now 5.
     assert_eq!(f.read(DAVE).coverage, "read_recorded");
     assert_eq!(
         f.edit(DAVE, "line 1\n", "new a\nnew b\nline 1\n").coverage,
@@ -449,10 +440,8 @@ fn written_lines_move_down_with_an_insertion_above_them() {
         f.content(),
         "new a\nnew b\nline 1\nline 2\nalice 3\nline 4\nline 5\nline 6\n"
     );
-    // Dave's lines are 1 and 2; line 3 is nobody's, so Bob may replace it.
     let moved_away = f.patch(BOB, " new b\n-line 1\n+bob 1", "line 1", "bob 1");
     assert_eq!(moved_away.coverage, "admitted", "{moved_away:?}");
-    // Line 5 is Alice's, numbered in the file as it is now.
     let carol = f.edit(CAROL, "alice 3", "carol 3");
     assert_eq!(carol.coverage, "denied_unread", "{carol:?}");
     let reason = carol.reason.unwrap();
@@ -469,12 +458,8 @@ fn a_whole_file_write_over_fresh_lines_is_refused_once_and_one_keeping_them_is_n
     let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
     assert_eq!(f.read(DAVE).coverage, "read_recorded");
-    // Keeps Alice's line as she wrote it and changes another: admitted.
     let keeping = f.write(DAVE, &f.content().replace("line 6", "dave 6"));
     assert_eq!(keeping.coverage, "admitted", "{keeping:?}");
-    // Replaces it without having read the file: refused once as stale, then
-    // admitted on a new attempt (line refusals apply on earlier reads, not
-    // after this one-time stale refusal for the whole file).
     let stale = f.write(CAROL, "carol's file\n");
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
     assert!(f.content().contains("alice 3"));
@@ -529,7 +514,6 @@ fn a_redelivered_pre_tool_event_after_a_refusal_for_unread_lines_is_refused_agai
     assert_eq!(again.reason, first.reason);
     assert!(f.content().contains("alice 3"), "Alice's line is kept");
 
-    // The same for a stale source: Dave read the file, Alice changed it.
     assert_eq!(f.read(DAVE).coverage, "read_recorded");
     assert_eq!(f.edit(ALICE, "line 5", "alice 5").coverage, "admitted");
     let mut stale = event.clone();
@@ -597,7 +581,6 @@ fn tee_and_sed_on_every_host_shell_are_refused_once_over_a_peers_fresh_lines() {
 #[test]
 fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decision() {
     let f = Fixture::new();
-    // One shared parser for every host's shell tool.
     for vendor in ["claude-code", "codex", "cursor"] {
         fs::write(f.path(), FILE).unwrap();
         assert_eq!(f.read(ALICE).coverage, "read_recorded");
@@ -635,8 +618,6 @@ fn a_cursor_write_that_keeps_a_peers_lines_and_appends_is_admitted() {
     let run = f.cursor_write(CAROL, &appended);
     assert_eq!(run.coverage, "admitted", "{run:?}");
     assert_eq!(f.content(), appended);
-    // One that replaces her line, from another Cursor session, is refused
-    // once as stale; the next attempt is admitted and replaces the file.
     let stale = f.cursor_write(DAVE, "dave's file\n");
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
     assert!(f.content().contains("alice 3"));
@@ -722,12 +703,10 @@ fn an_unread_lines_refusal_is_an_open_collision_until_the_retry_is_admitted() {
         json!([claude_session(CAROL), claude_session(ALICE)])
     );
     assert!(items[0]["id"].as_str().unwrap().starts_with("c-"));
-    // The recap and the dashboard carry the same open item (roadmap B19).
     let (recap, dashboard) = f.open_items();
     assert_eq!(recap.len(), 1, "{recap:?}");
     assert_eq!(recap[0].id, items[0]["id"].as_str().unwrap());
     assert_eq!(dashboard, recap);
-    // The refused session reads the file and retries: the item resolves.
     assert_eq!(f.read(CAROL).coverage, "read_recorded");
     assert_eq!(f.edit(CAROL, "alice 3", "carol 3").coverage, "admitted");
     assert_eq!(collisions(true)["items"], json!([]));
@@ -790,7 +769,6 @@ fn collision_resolve_marks_an_open_item_resolved_once_and_refuses_an_unknown_id(
     let (_, all) = cli(&["collisions", "work"]);
     assert_eq!(all["list"]["items"][0]["state"], "resolved", "{all}");
     assert_eq!(all["list"]["items"][0]["resolved_by"], json!(resolver));
-    // The retry answers the same and records nothing more.
     let (code, again) = resolve();
     assert_eq!(code, Some(0), "{again}");
     assert_eq!(again, resolved);
@@ -802,7 +780,6 @@ fn collision_resolve_marks_an_open_item_resolved_once_and_refuses_an_unknown_id(
         .filter(|recorded| recorded["event"]["type"] == "collision_resolved")
         .count();
     assert_eq!(recorded, 1, "{events}");
-    // An ID the list does not hold is refused, naming the command to run.
     let (code, unknown) = cli(&[
         "collision",
         "resolve",

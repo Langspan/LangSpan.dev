@@ -70,8 +70,6 @@ fn with_only_the_skill_the_agent_rereads_after_a_stale_refusal_and_commits_only_
     fs::create_dir(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
 
-    // Twelve lines, so the agent's edit at the top and the peer's at the
-    // bottom are separate hunks; and a second tracked file the peer changes.
     let config: String = std::iter::once("port=8080\n".to_owned())
         .chain((1..12).map(|n| format!("setting{n}=on\n")))
         .collect();
@@ -124,8 +122,6 @@ fn with_only_the_skill_the_agent_rereads_after_a_stale_refusal_and_commits_only_
         .arg("--root")
         .arg(&work)
         .arg("--apply"));
-    // The hooks and the skill are the only LangSpan the agent has; the
-    // project's own settings file is part of the fixture, not the repository.
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "langspan files"]);
 
@@ -174,9 +170,6 @@ fn with_only_the_skill_the_agent_rereads_after_a_stale_refusal_and_commits_only_
             .cloned()
             .unwrap_or_default();
         for block in &blocks {
-            // The agent has read config.txt and is about to change it: the
-            // peer's files change on disk now, before the agent's edit hook
-            // runs, and are reported to LangSpan right after.
             if !peer_done
                 && block["type"] == "tool_use"
                 && matches!(block["name"].as_str(), Some("Edit" | "Write"))
@@ -245,7 +238,6 @@ fn with_only_the_skill_the_agent_rereads_after_a_stale_refusal_and_commits_only_
         .iter()
         .any(|(_, text)| text.contains("LangSpan stale source"));
     assert!(refused, "no edit was refused as stale: {results:?}\n{kept}");
-    // After the first config.txt write attempt, a read comes before the next.
     let first = calls.iter().position(is_config_write).unwrap();
     let second = calls[first + 1..]
         .iter()
@@ -266,7 +258,6 @@ fn with_only_the_skill_the_agent_rereads_after_a_stale_refusal_and_commits_only_
         "the peer's line was overwritten: {text}\n{kept}"
     );
 
-    // The commit holds the agent's line only; the peer's stay uncommitted.
     let committed = support::git(&work, &["show", "HEAD", "--format=%s"]);
     assert!(committed.contains("port 9090"), "{committed}\n{kept}");
     assert!(committed.contains("+port=9090"), "{committed}\n{kept}");

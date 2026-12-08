@@ -85,8 +85,6 @@ fn a_message_sent_now_reaches_an_idle_claude_code_session_through_its_channel() 
         ])
         .arg(&root)
         .arg("--apply"));
-    // The server as `install --accept-push on` writes it, given to this
-    // session only.
     let server = serde_json::json!({"mcpServers": {"langspan": {
         "type": "stdio", "command": env!("CARGO_BIN_EXE_langspan"),
         "args": ["mcp", "--state-dir", state, "--accept-push", "on"],
@@ -164,7 +162,6 @@ fn a_message_sent_now_reaches_an_idle_claude_code_session_through_its_channel() 
         .filter(|e| e["event"]["type"] == "message_acknowledged" && e["event"]["via"] == "push")
         .count();
     assert_eq!(pushed, 1, "{events:#}\nstate kept in {}", base.display());
-    // The owner retains these under `docs/evidence/` (issue #21).
     if let Some(dir) = std::env::var_os("LANGSPAN_LIVE_EVIDENCE_DIR") {
         let dir = Path::new(&dir);
         fs::write(dir.join("session-output.txt"), &answer).unwrap();

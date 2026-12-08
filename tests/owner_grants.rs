@@ -133,11 +133,9 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
     let c = Coordinator::start("each");
     let config = c.state().join("config.json");
 
-    // No config.json at all: refused.
     for (op, frame) in &vectors {
         assert_refused(&c.send(frame), op, &config);
     }
-    // Each refusal is logged with its request ID, for the owner to see.
     let log = fs::read_to_string(c.base.join("daemon.log")).unwrap();
     let refused: Vec<Value> = log
         .lines()
@@ -149,13 +147,10 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
         refused.iter().any(|line| line["request_id"] == "compact-1"),
         "{log}"
     );
-    // A coordination command is unaffected.
     let status =
         c.send(b"{\"version\":10,\"request_id\":\"read\",\"command\":{\"op\":\"status\"}}\n");
     assert_eq!(status["outcome"]["type"], "status", "{status}");
 
-    // The owner allows owner grants: each one reaches the coordinator, with
-    // the same request ID, because the refusal recorded nothing.
     support::owner_grants(&c.state(), true);
     for (op, frame) in &vectors {
         let reply = c.send(frame);
@@ -163,8 +158,6 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
         assert_eq!(reply["replayed"], false, "{op}: {reply}");
     }
 
-    // Turned off again, without a restart: refused again, even a request
-    // ID the coordinator has already answered.
     support::owner_grants(&c.state(), false);
     for (op, frame) in &vectors {
         assert_refused(&c.send(frame), op, &config);
@@ -175,8 +168,6 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
 fn a_config_json_that_cannot_be_read_refuses_and_says_why() {
     let c = Coordinator::start("bad");
     let config = c.state().join("config.json");
-    // Not a setting the coordinator accepts: a safety control denies when
-    // it fails, so this is not taken as on.
     fs::write(&config, r#"{"owner_grants":"yes"}"#).unwrap();
     fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
     for (op, frame) in owner_grant_vectors() {
@@ -189,7 +180,6 @@ fn a_config_json_that_cannot_be_read_refuses_and_says_why() {
             "{op}: {message}"
         );
     }
-    // A file others can read is refused too, though it says `true`.
     support::owner_grants(&c.state(), true);
     fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
     let (op, frame) = &owner_grant_vectors()[0];

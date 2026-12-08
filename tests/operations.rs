@@ -155,15 +155,12 @@ impl Drop for World {
 #[test]
 fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     let mut w = World::new();
-    // No coordinator: said plainly, with what to do.
     let (code, text) = w.doctor(true);
     assert_eq!(code, 1);
     assert!(
         text.contains("FIX Coordinator not reachable") && text.contains("langspan daemon"),
         "{text}"
     );
-    // The indexed languages are a fact of this build, known without a
-    // coordinator.
     assert!(
         text.contains(
             "ok Source index languages: rust, python, typescript, tsx, go, java, csharp, c, c_header, ruby, php, cpp, cpp_header, kotlin, swift."
@@ -176,7 +173,6 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     );
 
     w.start();
-    // A fresh install with no workspace yet is a normal state, not a fault.
     let (code, text) = w.doctor(false);
     assert_eq!(code, 0, "{text}");
     assert!(
@@ -184,7 +180,6 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
         "{text}"
     );
 
-    // The directory is not a Git repository: the observer cannot scan it.
     w.edits("alice", "a1", "src/api.rs");
     let text = w.wait_doctor("the failed scan", |_, text| {
         text.contains("the last scan failed")
@@ -193,7 +188,6 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     let (_, recap) = w.cli(&["recap", "app"]);
     assert!(recap.contains("The last scan failed"), "{recap}");
 
-    // It becomes one. The failure clears without anyone telling LangSpan.
     support::git(&w.work(), &["init", "--quiet", "--initial-branch=main"]);
     support::git(&w.work(), &["add", "."]);
     support::git(&w.work(), &["commit", "--quiet", "-m", "init"]);
@@ -201,14 +195,11 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
         code == 0 && text.contains("index holds 1 of 1")
     });
     assert!(text.contains("Nothing needs attention"), "{text}");
-    // Its home is the world's own and empty: no user-level install, the
-    // machine's included, is reported.
     assert!(
         !text.contains("user-level") && !text.contains("LangSpan skill"),
         "{text}"
     );
 
-    // Hooks: installed, then pointing at an executable that is gone.
     let work = w.work();
     let (code, _) = w.cli(&[
         "hooks",
@@ -269,7 +260,6 @@ fn doctor_names_the_events_an_earlier_install_left_out_and_a_reinstall_adds_them
         assert_eq!(code, 0, "{text}");
     };
     install();
-    // An install made before Stop and PostToolBatch were registered.
     let settings = work.join(".claude/settings.local.json");
     let mut value: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     for event in ["Stop", "StopFailure", "SubagentStop", "PostToolBatch"] {
@@ -375,7 +365,6 @@ fn a_remembered_note_reaches_the_next_session_on_that_file_and_a_recap_catches_u
         "note-2",
     ]);
 
-    // Bob has not touched api.rs: he hears the workspace note only.
     let bob = w
         .hook(json!({"session_id": "bob", "cwd": w.work(), "hook_event_name": "SessionStart"}))
         .unwrap();
@@ -384,7 +373,6 @@ fn a_remembered_note_reaches_the_next_session_on_that_file_and_a_recap_catches_u
         "{bob}"
     );
     assert!(!bob.contains("api.tmpl"), "{bob}");
-    // Alice works on api.rs: she hears both, at her next prompt.
     let alice = w
         .hook(json!({"session_id": "alice", "cwd": w.work(),
                      "hook_event_name": "UserPromptSubmit", "prompt": "continue"}))
@@ -412,7 +400,6 @@ fn a_remembered_note_reaches_the_next_session_on_that_file_and_a_recap_catches_u
     assert_eq!(code, 0, "{text}");
     let (_, recap) = w.cli(&["recap", "app"]);
     assert!(!recap.contains("note-2"), "{recap}");
-    // A note with hostile text cannot break out of its line.
     let (code, _) = w.cli(&[
         "remember",
         "app",
