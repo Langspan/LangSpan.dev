@@ -10,7 +10,6 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
     process::{Child, Command as Process, Output, Stdio},
     time::Duration,
@@ -86,29 +85,13 @@ impl Fixture {
     }
 
     fn hook(&self, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
+        let mut command =
+            support::hook_command(&self.state(), "claude-code", "work", &self.work(), &[]);
+        command
             .env("LANGSPAN_TEST_HOOK_BUDGET_MS", "20000")
-            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();

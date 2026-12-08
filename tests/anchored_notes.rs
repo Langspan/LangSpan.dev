@@ -159,15 +159,12 @@ impl World {
         }
     }
     fn hook(&self, event: &Value) -> Option<String> {
-        // The default hook budget (1.5 s) makes a hook fail open on a busy
-        // runner. These tests check what the hook delivers, so pass the
-        // longest budget the hook allows (4 s).
         let output = support::hook_call(
             &self.base.join("state"),
             "claude-code",
             "app",
             &self.work(),
-            &["--budget-ms", "4000"],
+            &[],
             event,
         );
         assert_eq!(

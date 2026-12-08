@@ -10,7 +10,6 @@ use langspan_core::{Command, Outcome, State};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
@@ -114,35 +113,15 @@ impl Fixture {
         run
     }
     fn run_once(&self, vendor: &str, anchor: &Path, extra: &[&str], event: &Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("LANGSPAN_AWAY_AFTER_MS", self.away_after_ms)
-            // A test run from inside `claude -p` would make every session
-            // headless (`hook::headless_host`).
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.state_dir())
-            // The default budget (1.5 s) makes a hook fail open on a busy
-            // machine, which reads as "timeout" instead of the reply under
-            // test. This is a ceiling, not a wait.
-            .args(["--budget-ms", "4000"])
-            .args(["--workspace"])
-            .arg(anchor.file_name().unwrap())
-            .arg("--root")
-            .arg(anchor)
-            .args(extra)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let mut command = support::hook_command(
+            &self.state_dir(),
+            vendor,
+            anchor.file_name().unwrap().to_str().unwrap(),
+            anchor,
+            extra,
+        );
+        command.env("LANGSPAN_AWAY_AFTER_MS", self.away_after_ms);
+        let output = support::hook_output(&mut command, event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();

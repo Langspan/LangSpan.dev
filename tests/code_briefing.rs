@@ -128,20 +128,12 @@ impl World {
         }
     }
     fn hook(&self, vendor: &str, extra: &[&str], event: &Value) -> Run {
-        // The default hook budget (1.5 s) makes a hook fail open on a busy
-        // runner. These tests check what the hook delivers, so pass the
-        // longest budget the hook allows (4 s) unless the caller sets one.
-        let mut args = Vec::with_capacity(extra.len() + 2);
-        if !extra.contains(&"--budget-ms") {
-            args.extend_from_slice(&["--budget-ms", "4000"]);
-        }
-        args.extend_from_slice(extra);
         let output = support::hook_call(
             &self.base.join("state"),
             vendor,
             "app",
             &self.work(),
-            &args,
+            extra,
             event,
         );
         let stderr = String::from_utf8(output.stderr).unwrap();

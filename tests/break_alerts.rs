@@ -231,14 +231,12 @@ impl World {
     }
     fn hook_once(&self, vendor: &str, event: &Value) -> Run {
         let started = Instant::now();
-        // The default hook budget (1.5 s) makes a hook fail open on a busy
-        // runner; pass the maximum budget the hook allows (4 s).
         let output = support::hook_call(
             &self.base.join("state"),
             vendor,
             self.checkout.get().0,
             &self.work(),
-            &["--budget-ms", "4000"],
+            &[],
             event,
         );
         let elapsed = started.elapsed();

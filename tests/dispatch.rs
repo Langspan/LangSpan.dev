@@ -754,28 +754,8 @@ esac
     );
 
     let run_hook = |host: &str, event: Value| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
-            .args(["hook", host, "--state-dir"])
-            .arg(&state)
-            .args(["--workspace", "shared", "--root"])
-            .arg(&linked)
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        assert!(child.wait().unwrap().success());
+        let output = support::hook_call(&state, host, "shared", &linked, &[], &event);
+        assert!(output.status.success(), "{output:?}");
     };
     run_hook(
         "claude-code",
@@ -1162,25 +1142,11 @@ fn a_headless_session_started_elsewhere_holds_its_slot_and_its_issue() {
     world.grant(true);
     world.issues(&[(7, &[]), (8, &[]), (9, &[])]);
     let hook = |event: Value| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("CLAUDE_CODE_SESSION_ATTENDED", "0")
-            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(world.state())
-            .args(["--workspace", "demo", "--root"])
-            .arg(world.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(event.to_string().as_bytes()).unwrap();
-        drop(stdin);
-        assert!(child.wait().unwrap().success());
+        let mut command =
+            support::hook_command(&world.state(), "claude-code", "demo", &world.root(), &[]);
+        command.env("CLAUDE_CODE_SESSION_ATTENDED", "0");
+        let output = support::hook_output(&mut command, &event);
+        assert!(output.status.success(), "{output:?}");
     };
     let root = world.root();
     hook(

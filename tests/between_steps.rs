@@ -112,15 +112,15 @@ impl World {
     /// The hook as an interactive Claude Code session runs it (issue #534),
     /// whatever session runs these tests.
     fn hook_command(&self, options: &[&str]) -> Process {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let mut command = support::hook_command(
+            &self.base.join("state"),
+            "claude-code",
+            "app",
+            &self.work(),
+            options,
+        );
         command
-            .env("LANGSPAN_AUTOSTART", "off")
             .env("CLAUDE_CODE_ENTRYPOINT", "cli")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", "app", "--root"])
-            .arg(self.work())
-            .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -128,9 +128,7 @@ impl World {
     }
     /// The hook's coverage and additional context.
     fn hook(&self, event: Value) -> (String, Option<String>) {
-        // These tests read what a hook delivers, not how fast it is; a loaded
-        // runner with a between-steps watcher open must not decide the outcome.
-        let mut child = self.hook_process(&["--budget-ms", "4000"]);
+        let mut child = self.hook_process(&[]);
         child
             .stdin
             .take()
