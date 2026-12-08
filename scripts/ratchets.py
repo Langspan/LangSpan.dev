@@ -62,6 +62,9 @@ TEST_BIN_WRITES = "scripts/ratchets/test-bin-writes.tsv"
 WALL_CLOCK = "scripts/ratchets/wall-clock.tsv"
 WALL_CLOCK_OWNERS = ("src/store.rs",)
 _WALL_CLOCK = re.compile(r"\bSystemTime\s*::\s*now\s*\(")
+STDOUT_ALLOWLIST = "scripts/ratchets/stdout.tsv"
+STDOUT_OWNERS = ("src/cli/",)
+_STDOUT_WRITE = re.compile(r"\b(?:print|println)\s*!|\bstdout\s*\(\s*\)")
 HARD_BANS = {"sql", "git"}
 RESTRICTED_APIS = {
     "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
@@ -1147,6 +1150,17 @@ def wall_clock_failures(ws):
     )
 
 
+def stdout_failures(ws):
+    return _pattern_ratchet_failures(
+        ws,
+        _STDOUT_WRITE,
+        STDOUT_OWNERS,
+        STDOUT_ALLOWLIST,
+        "stdout output",
+        "Write logs to stderr with eprintln! and keep stdout for CLI and protocol output under src/cli/",
+    )
+
+
 def load_lib_aliases(root):
     """{statement: reason} from LIB_ALIASES, or None when the workspace has no allowlist."""
     path = os.path.join(root, LIB_ALIASES)
@@ -1671,6 +1685,7 @@ def check(root):
     failures += restricted_failures(ws)
     failures += test_executable_write_failures(root)
     failures += wall_clock_failures(ws)
+    failures += stdout_failures(ws)
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)
         failures, improvements = failures + grown, improvements + shrunk

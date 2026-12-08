@@ -1674,6 +1674,24 @@ class WallClockRatchet(unittest.TestCase):
         self.assertIn("remove the row", failures[0])
 
 
+class StdoutRatchet(unittest.TestCase):
+    def test_stdout_banned_outside_cli_while_eprintln_allowed(self):
+        ws = Workspace(self)
+        ws.write("src/cli.rs", "mod render;\n")
+        ws.write("src/cli/render.rs", 'fn ok() { println!("json"); }\n')
+        ws.write("src/a.rs", 'fn log() {\n    eprintln!("stderr");\n    println!("oops");\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:3", failures[0])
+        self.assertIn("eprintln!", failures[0])
+        ws.write(ratchets.STDOUT_ALLOWLIST, "src/a.rs\t1\n")
+        self.assertEqual(ws.check(), ([], []))
+        ws.write("src/a.rs", 'fn log() { eprintln!("stderr"); }\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("remove the row", failures[0])
+
+
 class Interface(unittest.TestCase):
     def setUp(self):
         self.ws = Workspace(self)
