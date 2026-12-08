@@ -201,7 +201,7 @@ fn history(
         |_| true,
     );
     if let Some((landing, landed)) = landing {
-        // Every onto commit is a change, so the two line up.
+        assert_eq!(line.len(), changes.len());
         let mut by_tree = BTreeMap::<&str, (Option<u64>, Option<u64>)>::new();
         for ((_, commit), change) in line.iter().zip(&changes) {
             if let Some(tree) = commit.tree.as_deref() {
