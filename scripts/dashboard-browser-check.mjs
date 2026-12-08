@@ -1,34 +1,59 @@
 #!/usr/bin/env node
-// Browser checks for `langspan dashboard`: the real binary, a real daemon,
-// real hooks and a real headless browser that speaks the DevTools protocol,
-// driven with Node's own WebSocket. No npm dependencies.
-//
-//   node scripts/dashboard-browser-check.mjs --binary target/debug/langspan \
-//     --browser /path/to/browser [--out DIR] [--axe path/to/axe.min.js] [--docs DIR]
-//   node scripts/dashboard-browser-check.mjs ... --state-dir DIR --screens-only
-//
-// Without --state-dir it builds its own coordinator in a temporary
-// directory, with hostile task, path and message text, and checks the live
-// page (polling, token, 401, 403, a restarted dashboard, 503, stale view,
-// selection, focus and scroll
-// across refreshes) and the --demo page at 390, 820, 1024, 1280 and 1680 px
-// in the light and dark themes: no page errors, no request beyond the page's
-// own origin, no page-level horizontal overflow, and accessibility rules
-// (names, labels, headings, unique IDs, text contrast). With --axe it also
-// runs axe-core's rules. With --state-dir it only reads that coordinator,
-// through `langspan dashboard`, and saves screenshots; it never writes there.
-// Screenshots never show the URL, so they never show the token.
-// Requires Node 22 or later (global WebSocket).
 
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, i, all) => {
-  if (arg.startsWith('--')) pairs.push([arg.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : true]);
-  return pairs;
-}, []));
+const USAGE = `Browser checks for \`langspan dashboard\`: the real binary, a real daemon,
+real hooks and a real headless browser speaking the DevTools protocol
+over Node's WebSocket (Node 22 or later; no npm dependencies).
+
+Usage:
+  node scripts/dashboard-browser-check.mjs --binary target/debug/langspan \\
+    --browser /path/to/browser [--out DIR] [--axe path/to/axe.min.js] [--docs DIR]
+  node scripts/dashboard-browser-check.mjs ... --state-dir DIR [--root DIR] [--onto BRANCH] \\
+    [--screens-only | --live-shot NAME [--view VIEW]]
+
+Without --state-dir it builds a temporary coordinator with hostile data and checks
+the live and --demo pages at 390, 820, 1024, 1280 and 1680 px in light and dark
+themes (no page errors, no foreign requests, no horizontal overflow, accessibility
+rules, and axe-core with --axe). With --state-dir it only reads that coordinator
+and saves screenshots without showing the URL or token.
+`;
+
+const VALUE_FLAGS = new Set([
+  'binary', 'browser', 'out', 'axe', 'docs', 'state-dir', 'root', 'onto', 'live-shot', 'view',
+]);
+const BOOL_FLAGS = new Set(['screens-only']);
+
+function usage(code = 0) {
+  (code === 0 ? process.stdout : process.stderr).write(USAGE);
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const parsed = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '-h' || arg === '--help') usage(0);
+    if (!arg.startsWith('--')) fail('unexpected argument: ' + arg);
+    const name = arg.slice(2);
+    if (BOOL_FLAGS.has(name)) {
+      parsed[name] = true;
+    } else if (VALUE_FLAGS.has(name)) {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--')) fail('missing value for --' + name);
+      parsed[name] = value;
+      i++;
+    } else {
+      fail('unknown option: ' + arg);
+    }
+  }
+  return parsed;
+}
+
+const args = parseArgs(process.argv.slice(2));
 const binary = path.resolve(args.binary || 'target/debug/langspan');
 const browserPath = args.browser || process.env.LANGSPAN_BROWSER;
 const out = path.resolve(args.out || 'target/dashboard-browser');

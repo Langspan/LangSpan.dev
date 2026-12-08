@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 for (const file of ["../src/dashboard/dashboard-live.js", "../src/dashboard/dashboard-live-view.js"]) {
@@ -249,4 +251,19 @@ test("the route of a hero wire is the hero's own path", () => {
   const hero = "M " + f(sx) + " " + f(sy) + " L " + f(sx) + " " + f(gapY - r) + " Q " + f(sx) + " " + f(gapY) + " " + f(sx + r * h) + " " + f(gapY)
     + " L " + f(tx - r * h) + " " + f(gapY) + " Q " + f(tx) + " " + f(gapY) + " " + f(tx) + " " + f(gapY + r) + " L " + f(tx) + " " + f(ty);
   assert.equal(V.pathD(rt), hero);
+});
+
+test("dashboard-browser-check prints usage on --help and rejects unknown flags", () => {
+  const script = fileURLToPath(new URL("../scripts/dashboard-browser-check.mjs", import.meta.url));
+  for (const flag of ["--help", "-h"]) {
+    const help = spawnSync(process.execPath, [script, flag], { encoding: "utf8" });
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /--binary/);
+    assert.match(help.stdout, /--browser/);
+    assert.match(help.stdout, /--state-dir/);
+    assert.match(help.stdout, /--screens-only/);
+  }
+  const bad = spawnSync(process.execPath, [script, "--not-a-flag"], { encoding: "utf8" });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /unknown option: --not-a-flag/);
 });
