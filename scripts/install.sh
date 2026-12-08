@@ -5,9 +5,7 @@ usage() {
 	cat <<'EOF'
 Installs the langspan binary from a LangSpan release into ~/.local/bin.
 
-Usage:
-  curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
-  curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.4.0
+Usage: sh install.sh [VERSION]
 
 With no argument it installs the latest release; with a version such as v0.4.0
 it installs that release after verifying SHA256SUMS over HTTPS. Needs no root
