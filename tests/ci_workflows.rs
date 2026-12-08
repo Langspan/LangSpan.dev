@@ -3675,61 +3675,71 @@ fn writing_the_coverage_baseline_records_one_row_per_file() {
 
 #[test]
 fn coverage_drops_test_only_items_that_integration_tests_compile() {
-    let source = [
-        "pub fn a() {}",                           // P
-        "#[cfg(test)]",                            // T: a module
-        "mod tests {",                             // T
-        "    fn t() { let _ = \"}\"; }",           // T: a brace in a string
-        "}",                                       // T
-        "#[cfg(test)]",                            // T: stacked attributes
-        "#[path = \"../tests/support/shape.rs\"]", // T
-        "mod shape;",                              // T
-        "pub fn b() {",                            // P
-        "    #[cfg(test)]",                        // T: a statement
-        "    COUNT.with(|c| c.set(1));",           // T
-        "    let x = 1;",                          // P
-        "    #[cfg(all(test, unix))]",             // T: an indented module
-        "    mod inner {",                         // T
-        "        fn u() {}",                       // T
-        "    }",                                   // T
-        "    #[cfg(test)]",                        // T: a multi-line call
-        "    record(",                             // T
-        "        x,",                              // T
-        "    );",                                  // T
-        "}",                                       // P
-        "#[cfg(test)]",                            // T: a multi-line signature
-        "pub(crate) fn helper(",                   // T
-        "    a: u8,",                              // T
-        ") -> u8 {",                               // T
-        "    a",                                   // T
-        "}",                                       // T
-        "#[cfg(any(test, feature = \"x\"))]",      // P: also built without tests
-        "pub fn c() {}",                           // P
-        "#[cfg(not(test))]",                       // P
-        "pub fn d() {}",                           // P
-        "#[cfg(test)]",                            // T: literals at column 0
-        "mod literals {",                          // T
-        "    const RAW: &str = r#\"",              // T
-        "}",                                       // T: in a raw string
-        "#[cfg(test)]",                            // T: not an attribute
-        "\"#;",                                    // T
-        "    const TEXT: &str = \"",               // T
-        "} \\\" {",                                // T: in a string
-        "\";",                                     // T
-        "    const OPEN: char = '{';",             // T: a char
-        "    fn f<'a>(x: &'a str) -> &'a str {",   // T: lifetimes
-        "        x // }",                          // T: in a comment
-        "    }",                                   // T
-        "    /* } */",                             // T
-        "}",                                       // T
-        "pub const S: &str = \"#[cfg(test)]\";",   // P: in a string
-        "pub fn e() -> u8 {",                      // P
-        "    #[cfg(test)]",                        // T: a final expression
-        "    { 1 }",                               // T
-        "}",                                       // P
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum LineKind {
+        Production,
+        TestOnly,
+    }
+    use LineKind::{Production as P, TestOnly as T};
+    let annotated = [
+        (P, "pub fn a() {}"),
+        (T, "#[cfg(test)]"),
+        (T, "mod tests {"),
+        (T, "    fn t() { let _ = \"}\"; }"),
+        (T, "}"),
+        (T, "#[cfg(test)]"),
+        (T, "#[path = \"../tests/support/shape.rs\"]"),
+        (T, "mod shape;"),
+        (P, "pub fn b() {"),
+        (T, "    #[cfg(test)]"),
+        (T, "    COUNT.with(|c| c.set(1));"),
+        (P, "    let x = 1;"),
+        (T, "    #[cfg(all(test, unix))]"),
+        (T, "    mod inner {"),
+        (T, "        fn u() {}"),
+        (T, "    }"),
+        (T, "    #[cfg(test)]"),
+        (T, "    record("),
+        (T, "        x,"),
+        (T, "    );"),
+        (P, "}"),
+        (T, "#[cfg(test)]"),
+        (T, "pub(crate) fn helper("),
+        (T, "    a: u8,"),
+        (T, ") -> u8 {"),
+        (T, "    a"),
+        (T, "}"),
+        (P, "#[cfg(any(test, feature = \"x\"))]"),
+        (P, "pub fn c() {}"),
+        (P, "#[cfg(not(test))]"),
+        (P, "pub fn d() {}"),
+        (T, "#[cfg(test)]"),
+        (T, "mod literals {"),
+        (T, "    const RAW: &str = r#\""),
+        (T, "}"),
+        (T, "#[cfg(test)]"),
+        (T, "\"#;"),
+        (T, "    const TEXT: &str = \""),
+        (T, "} \\\" {"),
+        (T, "\";"),
+        (T, "    const OPEN: char = '{';"),
+        (T, "    fn f<'a>(x: &'a str) -> &'a str {"),
+        (T, "        x // }"),
+        (T, "    }"),
+        (T, "    /* } */"),
+        (T, "}"),
+        (P, "pub const S: &str = \"#[cfg(test)]\";"),
+        (P, "pub fn e() -> u8 {"),
+        (T, "    #[cfg(test)]"),
+        (T, "    { 1 }"),
+        (P, "}"),
     ];
-    let test_only = |n| matches!(n, 2..=8 | 10..=11 | 13..=20 | 22..=27 | 32..=46 | 49..=50);
-    let production: Vec<usize> = (1..=source.len()).filter(|&n| !test_only(n)).collect();
+    let source: Vec<&str> = annotated.iter().map(|(_, line)| *line).collect();
+    let production: Vec<usize> = annotated
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (kind, _))| (*kind == P).then_some(index + 1))
+        .collect();
     let dir = temp_dir("coverage-test-only");
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("src/m.rs"), source.join("\n") + "\n").unwrap();
