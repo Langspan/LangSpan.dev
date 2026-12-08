@@ -556,7 +556,7 @@ fn the_land_gate_and_release_proof_never_retry_a_test() {
 
 #[test]
 #[cfg(unix)]
-fn after_its_tests_the_gate_fails_on_a_follower_left_in_tmp_or_the_callers_tmpdir() {
+fn the_gate_records_followers_before_its_tests_and_fails_on_one_orphaned_during_them() {
     for (stray_exit, caller_tmpdir, gate_exit, last) in [
         (1, true, 1, "land-gate: stray followers failed (exit 1)"),
         (0, true, 0, "land-gate: passed"),
@@ -571,7 +571,7 @@ fn after_its_tests_the_gate_fails_on_a_follower_left_in_tmp_or_the_callers_tmpdi
         fs::write(
             root.join("stray-followers.py"),
             format!(
-                "import os, sys\nassert os.path.isdir(sys.argv[1])\nopen(os.path.join(os.path.dirname(__file__), 'checked'), 'a').write(sys.argv[1] + '\\n')\nsys.exit({stray_exit})\n"
+                "import os, sys\nmode, recorded, *dirs = sys.argv[1:]\nassert all(os.path.isdir(d) for d in dirs)\nassert mode == '--record' or os.path.isfile(recorded)\nopen(os.path.join(os.path.dirname(__file__), 'calls'), 'a').write(' '.join(sys.argv[1:]) + '\\n')\nsys.exit(0 if mode == '--record' else {stray_exit})\n"
             ),
         )
         .unwrap();
@@ -586,15 +586,27 @@ fn after_its_tests_the_gate_fails_on_a_follower_left_in_tmp_or_the_callers_tmpdi
             gate.env_remove("TMPDIR");
         }
         let gate = gate.output().unwrap();
-        let checked = fs::read_to_string(root.join("checked")).unwrap_or_default();
+        let calls = fs::read_to_string(root.join("calls")).unwrap_or_default();
+        let recorded = calls
+            .split_whitespace()
+            .nth(1)
+            .unwrap_or_default()
+            .to_string();
+        let recorded_left = std::path::Path::new(&recorded).exists();
         fs::remove_dir_all(&root).unwrap();
         assert_eq!(gate.status.code(), Some(gate_exit), "{gate:?}");
         let log = String::from_utf8(gate.stdout).unwrap();
         assert_eq!(log.lines().last(), Some(last), "{log}");
-        let expected = match (stray_exit, caller_tmpdir) {
-            (0, true) => format!("/tmp\n{}\n", caller_tmp.display()),
-            _ => "/tmp\n".to_string(),
+        let dirs = if caller_tmpdir {
+            format!("/tmp {}", caller_tmp.display())
+        } else {
+            "/tmp".to_string()
         };
-        assert_eq!(checked, expected, "{log}");
+        assert_eq!(
+            calls,
+            format!("--record {recorded} {dirs}\n--baseline {recorded} {dirs}\n"),
+            "{log}"
+        );
+        assert!(!recorded.is_empty() && !recorded_left, "{recorded}");
     }
 }
