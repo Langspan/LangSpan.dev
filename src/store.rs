@@ -75,6 +75,11 @@ use sql::{
 /// The SQLite schema marker this build writes.
 const SCHEMA_VERSION: i64 = 4;
 
+const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 53, 0];
+const MIN_COMPATIBLE_STORE_TEXT: &str = "0.53.0";
+
+pub(crate) const OLDEST_WRITER_UNKNOWN: &str = "unknown, before 0.55";
+
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
 /// the store names the build that can. A table, not a schema change: builds
@@ -83,6 +88,138 @@ const NEWEST_WRITER: &str = "CREATE TABLE IF NOT EXISTS newest_writer (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     version TEXT NOT NULL
 )";
+
+const OLDEST_WRITER: &str = "CREATE TABLE IF NOT EXISTS oldest_writer (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    version TEXT NOT NULL
+)";
+
+pub(crate) fn writer_versions(path: &Path) -> StoreResult<(Option<String>, Option<String>)> {
+    let connection = chain::read_only(path)?;
+    let read_table = |table: &str| -> StoreResult<Option<String>> {
+        let exists = connection
+            .query_row(
+                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+                [table],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Ok(None);
+        }
+        Ok(connection
+            .query_row(&format!("SELECT version FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    };
+    Ok((read_table("oldest_writer")?, read_table("newest_writer")?))
+}
+
+fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error + Send + Sync> {
+    let dir = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(path);
+    format!(
+        "this store was last written by {written}; LangSpan >= {MIN_COMPATIBLE_STORE_TEXT} can no longer upgrade stores written before {MIN_COMPATIBLE_STORE_TEXT}; stop the daemon, move the store directory {} aside, and restart to start with an empty store",
+        dir.display()
+    )
+    .into()
+}
+
+fn check_upgrade_floor(connection: &Connection, version: i64, path: &Path) -> StoreResult<()> {
+    if version < SCHEMA_VERSION {
+        return Err(refuse_older_store(
+            &format!("LangSpan < 0.2.0 (schema version {version})"),
+            path,
+        ));
+    }
+    let has_table = connection
+        .query_row(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'newest_writer'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .is_some();
+    if !has_table {
+        return Err(refuse_older_store(
+            "LangSpan < 0.6.0 (no newest_writer recorded)",
+            path,
+        ));
+    }
+    let recorded: Option<String> = connection
+        .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+        .optional()?;
+    let Some(recorded) = recorded else {
+        return Err(refuse_older_store(
+            "LangSpan < 0.6.0 (no newest_writer recorded)",
+            path,
+        ));
+    };
+    match release(&recorded) {
+        Some(written) if written >= MIN_COMPATIBLE_STORE => Ok(()),
+        Some(_) => Err(refuse_older_store(&format!("LangSpan {recorded}"), path)),
+        None => Err(refuse_older_store(
+            &format!("an unrecognized LangSpan version ({recorded:?})"),
+            path,
+        )),
+    }
+}
+
+fn create_fresh_schema(connection: &mut Connection) -> StoreResult<()> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transaction.execute_batch(
+        "CREATE TABLE events (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_json TEXT NOT NULL,
+            recorded_at_ms INTEGER,
+            digest TEXT
+         );
+         CREATE TABLE receipts (
+            request_id TEXT PRIMARY KEY NOT NULL,
+            command_json TEXT NOT NULL,
+            outcome_json TEXT NOT NULL,
+            recorded_at_ms INTEGER
+         );
+         CREATE TABLE git_snapshots (
+            workspace_id TEXT PRIMARY KEY NOT NULL,
+            snapshot_json TEXT NOT NULL,
+            summary_json TEXT NOT NULL
+         );
+         CREATE TABLE snapshots (
+            seq INTEGER PRIMARY KEY NOT NULL,
+            state_json TEXT NOT NULL,
+            cutoff_ms INTEGER NOT NULL,
+            created_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE chain_gaps (
+            seq INTEGER PRIMARY KEY NOT NULL,
+            from_digest TEXT NOT NULL,
+            digest TEXT NOT NULL
+         );
+         CREATE INDEX observation_workspace_sequence ON events(
+            CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.observation.workspace_id') END, seq
+         );",
+    )?;
+    transaction.execute_batch(NEWEST_WRITER)?;
+    transaction.execute_batch(OLDEST_WRITER)?;
+    transaction.execute_batch(GENERATION_MARKER_INDEX)?;
+    transaction.execute_batch(INTENT_EVENT_INDEX)?;
+    transaction.execute_batch(COUNT_INDEXES)?;
+    transaction.execute_batch(git_trouble::GIT_TROUBLE_INDEX)?;
+    transaction.execute_batch(collisions::COLLISION_INDEX)?;
+    transaction.execute_batch(HISTORY_INDEX)?;
+    transaction.execute_batch(FORGOTTEN_INDEX)?;
+    transaction.execute_batch(RETRACTED_INDEX)?;
+    transaction.execute_batch(MOVES_INDEX)?;
+    transaction.execute_batch(usage::USAGE_INDEX)?;
+    transaction.execute_batch("PRAGMA user_version = 4;")?;
+    transaction.commit()?;
+    Ok(())
+}
 
 /// A release version's three numbers; `None` for anything else. A
 /// pre-release or build suffix is ignored.
@@ -261,6 +398,8 @@ impl Store {
                     "unversioned database contains tables; refusing to reset history".into(),
                 );
             }
+        } else {
+            check_upgrade_floor(&connection, version, path)?;
         }
 
         let journal: String =
@@ -272,90 +411,13 @@ impl Store {
         }
         connection.pragma_update(None, "synchronous", "FULL")?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
-        if version == 0 {
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(
-                "CREATE TABLE events (
-                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                    event_json TEXT NOT NULL
-                 );
-                 CREATE TABLE receipts (
-                    request_id TEXT PRIMARY KEY NOT NULL,
-                    command_json TEXT NOT NULL,
-                    outcome_json TEXT NOT NULL
-                 );
-                 PRAGMA user_version = 1;",
-            )?;
-            transaction.commit()?;
+        let is_new = version == 0;
+        if is_new {
+            create_fresh_schema(&mut connection)?;
         }
 
-        if version < 2 {
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(
-                "CREATE TABLE git_snapshots (
-                    workspace_id TEXT PRIMARY KEY NOT NULL,
-                    snapshot_json TEXT NOT NULL,
-                    summary_json TEXT NOT NULL
-                 );
-                 CREATE INDEX observation_workspace_sequence ON events(
-                    CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.observation.workspace_id') END, seq
-                 );
-                 PRAGMA user_version = 2;"
-            )?;
-            transaction.commit()?;
-        }
-
-        if version < 3 {
-            // Version 3 adds event kinds, not tables. The marker makes an older
-            // binary refuse this history instead of failing partway through it.
-            connection.pragma_update(None, "user_version", 3)?;
-        }
-        // An index, not a format change: a store of any version 3 gains it
-        // when opened (one pass over the log), and a build without it
-        // reads and writes the same rows.
-        connection.execute_batch(GENERATION_MARKER_INDEX)?;
-        connection.execute_batch(INTENT_EVENT_INDEX)?;
-        // The same for the monthly count (H5): two partial indexes.
-        connection.execute_batch(COUNT_INDEXES)?;
-        connection.execute_batch(git_trouble::GIT_TROUBLE_INDEX)?;
-        connection.execute_batch(collisions::COLLISION_INDEX)?;
-        connection.execute_batch(HISTORY_INDEX)?;
-        connection.execute_batch(FORGOTTEN_INDEX)?;
-        connection.execute_batch(RETRACTED_INDEX)?;
-        connection.execute_batch(MOVES_INDEX)?;
-        connection.execute_batch(usage::USAGE_INDEX)?;
-
-        if version < 4 {
-            // Version 4 adds retention: each record's wall-clock time and the
-            // snapshots compaction writes. Records from before it have no
-            // time of their own, so they count from this upgrade.
-            let now = i64::try_from(wall_ms()).unwrap_or(i64::MAX);
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(
-                "ALTER TABLE events ADD COLUMN recorded_at_ms INTEGER;
-                 ALTER TABLE receipts ADD COLUMN recorded_at_ms INTEGER;
-                 CREATE TABLE snapshots (
-                    seq INTEGER PRIMARY KEY NOT NULL,
-                    state_json TEXT NOT NULL,
-                    cutoff_ms INTEGER NOT NULL,
-                    created_at_ms INTEGER NOT NULL
-                 );",
-            )?;
-            transaction.execute("UPDATE events SET recorded_at_ms = ?1", [now])?;
-            transaction.execute("UPDATE receipts SET recorded_at_ms = ?1", [now])?;
-            transaction.execute_batch("PRAGMA user_version = 4;")?;
-            transaction.commit()?;
-        }
-
-        let (state, snapshot_seq) = Self::recover_as_newest_writer(&connection)?;
-        // After the store proved readable, so a store this build refuses
-        // is left as it was (ADR 0038).
-        // No row is chained here: the coordinator listens first (#700).
-        let added = chain::migrate(&connection)?;
-        let head = chain::start(&connection, added)?;
+        let (state, snapshot_seq) = Self::recover_as_newest_writer(&connection, is_new)?;
+        let head = chain::start(&connection)?;
         let generation = state
             .generation()
             .checked_add(1)
@@ -746,7 +808,10 @@ impl Store {
     /// `recover`, then record this build as the newest writer if it is. When
     /// a newer build wrote the store and this one cannot read it, the error
     /// is one line naming that build (ADR 0038).
-    fn recover_as_newest_writer(connection: &Connection) -> StoreResult<(State, u64)> {
+    fn recover_as_newest_writer(
+        connection: &Connection,
+        is_new: bool,
+    ) -> StoreResult<(State, u64)> {
         connection.execute_batch(NEWEST_WRITER)?;
         let newest = connection
             .query_row("SELECT version FROM newest_writer", [], |row| {
@@ -773,6 +838,33 @@ impl Store {
                  ON CONFLICT (id) DO UPDATE SET version = excluded.version",
                 [env!("CARGO_PKG_VERSION")],
             )?;
+        }
+        connection.execute_batch(OLDEST_WRITER)?;
+        let oldest: Option<String> = connection
+            .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
+            .optional()?;
+        match oldest {
+            None => {
+                let marker = if is_new {
+                    env!("CARGO_PKG_VERSION")
+                } else {
+                    OLDEST_WRITER_UNKNOWN
+                };
+                connection.execute(
+                    "INSERT INTO oldest_writer (id, version) VALUES (1, ?1)",
+                    [marker],
+                )?;
+            }
+            Some(existing) => {
+                if let (Some(recorded), Some(this_ver)) = (release(&existing), this)
+                    && this_ver < recorded
+                {
+                    connection.execute(
+                        "UPDATE oldest_writer SET version = ?1 WHERE id = 1",
+                        [env!("CARGO_PKG_VERSION")],
+                    )?;
+                }
+            }
         }
         Ok(recovered)
     }

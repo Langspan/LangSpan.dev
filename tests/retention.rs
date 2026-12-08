@@ -783,38 +783,6 @@ fn a_window_outside_its_bounds_is_refused() {
     ));
 }
 
-#[test]
-fn records_from_before_the_upgrade_count_from_the_upgrade() {
-    let directory = Directory::new();
-    let path = directory.file("state.sqlite3");
-    let connection = Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_json TEXT NOT NULL);
-             CREATE TABLE receipts (request_id TEXT PRIMARY KEY NOT NULL, command_json TEXT NOT NULL, outcome_json TEXT NOT NULL);
-             CREATE TABLE git_snapshots (workspace_id TEXT PRIMARY KEY NOT NULL, snapshot_json TEXT NOT NULL, summary_json TEXT NOT NULL);
-             INSERT INTO events(event_json) VALUES ('{\"type\":\"booted\",\"generation\":1}');
-             PRAGMA user_version = 3;",
-        )
-        .unwrap();
-    drop(connection);
-    let wall = Wall::at(START_MS);
-    let mut store = wall.open(&path);
-    let marker: i64 = Connection::open(&path)
-        .unwrap()
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(marker, 4);
-    wall.set(START_MS + 10 * DAY_MS);
-    assert_eq!(report(store.compact(30, true).unwrap()).events, 0);
-    wall.set(START_MS + 31 * DAY_MS);
-    let compaction = report(store.compact(30, true).unwrap());
-    assert_eq!(compaction.events, 2, "the old boot and the table's load");
-    drop(store);
-    assert_eq!(wall.open(&path).state().generation(), 3);
-}
-
 #[cfg(unix)]
 mod daemon {
     use super::*;

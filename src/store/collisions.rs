@@ -17,9 +17,7 @@ macro_rules! collision_kinds {
 }
 
 pub(super) const COLLISION_INDEX: &str = concat!(
-    "DROP INDEX IF EXISTS events_collisions;
-     DROP INDEX IF EXISTS events_collision_items;
-     CREATE INDEX IF NOT EXISTS events_collision_log ON events(seq) WHERE ",
+    "CREATE INDEX IF NOT EXISTS events_collision_log ON events(seq) WHERE ",
     collision_kinds!()
 );
 

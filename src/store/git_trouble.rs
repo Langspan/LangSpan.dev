@@ -13,8 +13,7 @@ macro_rules! trouble_kinds {
     };
 }
 
-/// A partial index of those events: an index, not a format change, so a
-/// store of any version gains it when opened.
+/// Partial index of `git_trouble_observed` events and generation markers.
 pub(super) const GIT_TROUBLE_INDEX: &str = concat!(
     "CREATE INDEX IF NOT EXISTS events_git_trouble ON events(seq) WHERE ",
     trouble_kinds!()

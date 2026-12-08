@@ -172,6 +172,9 @@ pub fn findings(
     if let Some((ok, text)) = event_log_finding(state_dir) {
         note(ok, text);
     }
+    if let Some((ok, text)) = store_writers_finding(state_dir) {
+        note(ok, text);
+    }
     if let Some((ok, text)) = source_index_finding(state_dir) {
         note(ok, text);
     }
@@ -566,6 +569,26 @@ fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
 /// head digest, for a person to write down elsewhere, or the first event
 /// that no longer checks. Read from the store file, beside the coordinator
 /// or without it. Nothing when no coordinator has made a store here yet.
+fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+    let path = state_dir.join("state.sqlite3");
+    if !path.is_file() {
+        return None;
+    }
+    let (oldest, newest) = crate::store::writer_versions(&path).ok()?;
+    match (oldest, newest) {
+        (Some(oldest), Some(newest)) => Some((
+            true,
+            format!("Store writers: oldest {oldest}, newest {newest}."),
+        )),
+        (None, Some(newest)) => Some((
+            true,
+            format!("Store writers: oldest not recorded, newest {newest}."),
+        )),
+        (Some(oldest), None) => Some((true, format!("Store writers: oldest {oldest}."))),
+        (None, None) => None,
+    }
+}
+
 fn event_log_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     let path = state_dir.join("state.sqlite3");
     if !path.is_file() {

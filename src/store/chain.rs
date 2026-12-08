@@ -75,27 +75,6 @@ fn verdict(events: u64, head: Option<String>, broken_at: Option<u64>, unchained:
     }
 }
 
-/// Add the chain's column and table if this store lacks them, and say
-/// whether the column is new, so no row is chained yet. A column and a
-/// table, not a schema change (ADR 0038; the marker stays 4): an earlier
-/// build writes rows without a digest, which [`step`] chains after this
-/// build next opens the store.
-pub(super) fn migrate(connection: &Connection) -> StoreResult<bool> {
-    let added = !has_digests(connection)?;
-    if added {
-        // Constant time in SQLite: no row is rewritten.
-        connection.execute_batch("ALTER TABLE events ADD COLUMN digest TEXT")?;
-    }
-    connection.execute_batch(
-        "CREATE TABLE IF NOT EXISTS chain_gaps (
-            seq INTEGER PRIMARY KEY NOT NULL,
-            from_digest TEXT NOT NULL,
-            digest TEXT NOT NULL
-         )",
-    )?;
-    Ok(added)
-}
-
 fn has_digests(connection: &Connection) -> StoreResult<bool> {
     Ok(connection
         .query_row(
@@ -201,9 +180,8 @@ enum Position {
 }
 
 /// Where the chain stands, from the newest row alone, so opening a store of
-/// any size reads and writes no other row. `added` says the digest column
-/// is new, so no row is chained yet.
-pub(super) fn start(connection: &Connection, added: bool) -> StoreResult<Head> {
+/// any size reads and writes no other row.
+pub(super) fn start(connection: &Connection) -> StoreResult<Head> {
     let newest: Option<(i64, Option<String>)> = connection
         .query_row(
             "SELECT seq, digest FROM events ORDER BY seq DESC LIMIT 1",
@@ -218,16 +196,8 @@ pub(super) fn start(connection: &Connection, added: bool) -> StoreResult<Head> {
     if let Some(digest) = digest {
         return Ok(Head::Chained(tail(&gaps(connection)?, seq, digest)));
     }
-    let at = if added {
-        Position::Chaining {
-            after: 0,
-            head: GENESIS.to_string(),
-        }
-    } else {
-        Position::Seeking { before: seq }
-    };
     Ok(Head::Pending(Backfill {
-        at,
+        at: Position::Seeking { before: seq },
         chained: 0,
         newest: seq,
         reported: None,
@@ -479,7 +449,7 @@ pub(super) fn read_only(path: &Path) -> StoreResult<Connection> {
 
 fn check(connection: &Connection) -> StoreResult<Verdict> {
     if !has_digests(connection)? {
-        return Err("this store's events carry no digests yet: start the coordinator with this build once, then verify again".into());
+        return Err("this store's events carry no digests; it was written before LangSpan 0.12.0 and LangSpan >= 0.53.0 can no longer upgrade it".into());
     }
     let read = connection.unchecked_transaction()?;
     let gaps = gaps(&read)?;
@@ -539,10 +509,10 @@ mod tests {
         let connection = Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
-                "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_json TEXT NOT NULL)",
+                "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_json TEXT NOT NULL, digest TEXT);
+                 CREATE TABLE chain_gaps (seq INTEGER PRIMARY KEY NOT NULL, from_digest TEXT NOT NULL, digest TEXT NOT NULL);",
             )
             .unwrap();
-        migrate(&connection).unwrap();
         for n in 1..=5 {
             connection
                 .execute(
@@ -557,7 +527,7 @@ mod tests {
 
     /// Chain every row that waits, as the coordinator does a step at a time.
     fn extend(connection: &Connection) {
-        if let Head::Pending(mut backfill) = start(connection, false).unwrap() {
+        if let Head::Pending(mut backfill) = start(connection).unwrap() {
             while step(connection, &mut backfill).unwrap().is_none() {}
         }
     }

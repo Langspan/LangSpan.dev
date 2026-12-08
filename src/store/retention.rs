@@ -46,6 +46,7 @@ pub(super) fn replay_after(
     to: Option<u64>,
     mut before: impl FnMut(u64, &mut State) -> StoreResult<()>,
 ) -> StoreResult<()> {
+    // INVARIANT: Pre-0.53.0 event/snapshot replay tolerances must stay until every supported store has oldest_writer >= 0.53.0 (or older stores are past retention or refused).
     let mut statement = connection
         .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 AND seq <= ?2 ORDER BY seq")?;
     let to = to.map_or(Ok(i64::MAX), i64::try_from)?;
