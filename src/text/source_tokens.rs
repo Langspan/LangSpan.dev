@@ -108,39 +108,42 @@ fn python_string_end(text: &[u8], at: usize) -> usize {
 /// substitutions (and the literals inside them) included. Iterative, so
 /// nesting is bounded by the text, not the stack.
 fn template_end(text: &[u8], at: usize) -> usize {
-    // 0 = inside template literal; n > 0 = inside `${...}` with n open braces.
-    let mut stack = vec![0usize];
+    enum TemplateFrame {
+        Literal,
+        Expr { open_braces: usize },
+    }
+    let mut stack = vec![TemplateFrame::Literal];
     let mut i = at + 1;
     while i < text.len() {
-        let Some(open) = stack.last_mut() else {
+        let Some(frame) = stack.last_mut() else {
             return i;
         };
-        match (*open, text[i]) {
-            (0, b'\\') => i += 2,
-            (0, b'`') => {
+        match (frame, text[i]) {
+            (TemplateFrame::Literal, b'\\') => i += 2,
+            (TemplateFrame::Literal, b'`') => {
                 stack.pop();
                 i += 1;
             }
-            (0, b'$') if text.get(i + 1) == Some(&b'{') => {
-                stack.push(1);
+            (TemplateFrame::Literal, b'$') if text.get(i + 1) == Some(&b'{') => {
+                stack.push(TemplateFrame::Expr { open_braces: 1 });
                 i += 2;
             }
-            (1.., b'{') => {
-                *open += 1;
+            (TemplateFrame::Expr { open_braces }, b'{') => {
+                *open_braces += 1;
                 i += 1;
             }
-            (1.., b'}') => {
-                *open -= 1;
-                if *open == 0 {
+            (TemplateFrame::Expr { open_braces }, b'}') => {
+                *open_braces -= 1;
+                if *open_braces == 0 {
                     stack.pop();
                 }
                 i += 1;
             }
-            (1.., b'`') => {
-                stack.push(0);
+            (TemplateFrame::Expr { .. }, b'`') => {
+                stack.push(TemplateFrame::Literal);
                 i += 1;
             }
-            (1.., b'\'' | b'"') => i = quoted_end(text, i, false),
+            (TemplateFrame::Expr { .. }, b'\'' | b'"') => i = quoted_end(text, i, false),
             _ => i += 1,
         }
     }
@@ -667,5 +670,12 @@ mod tests {
                 assert_eq!(lines.len(), 1, "{text:?} {language:?}");
             }
         }
+    }
+
+    #[test]
+    fn template_end_tracks_nested_expressions_and_literals() {
+        let text = br#"`outer ${ { a: `inner ${1}` } } tail` + 1"#;
+        let end = template_end(text, 0);
+        assert_eq!(&text[..end], br#"`outer ${ { a: `inner ${1}` } } tail`"#);
     }
 }
