@@ -109,16 +109,32 @@ fn create(path: &Path, bytes: &[u8]) -> Result<bool, crate::Error> {
 /// The record at `path`, or `None`. A record LangSpan before 0.52.0 wrote,
 /// without `submitted` or `retryable`, is skipped with a warning.
 fn read_small<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    read_record(path)
-        .map_err(|earlier| {
-            if let Some(message) = earlier {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level": "warn", "message": message})
-                );
+    read_record(path).map_err(|earlier| earlier.map(warn)).ok()
+}
+
+/// The waiting landing at `path`, or `None`. One LangSpan before 0.52.0
+/// recorded, without `submitted`, is removed with a warning.
+fn read_entry(path: &Path) -> Option<Entry> {
+    match read_record(path) {
+        Ok(entry) => Some(entry),
+        Err(Some(_)) => {
+            if fs::remove_file(path).is_ok() {
+                warn(format!(
+                    "removed {}: a waiting landing recorded by LangSpan before 0.52.0; land its commits again",
+                    path.display()
+                ));
             }
-        })
-        .ok()
+            None
+        }
+        Err(None) => None,
+    }
+}
+
+fn warn(message: String) {
+    eprintln!(
+        "{}",
+        serde_json::json!({"level": "warn", "message": message})
+    );
 }
 
 /// The record at `path`; when there is none to read, the line that names
@@ -160,7 +176,7 @@ pub(super) fn enqueue(
     private_dir(&directory)?;
     let key = super::submission::current_key(state_dir, workspace_id, &key(session, commits))?;
     let path = directory.join(format!("{key}.json"));
-    let previous = read_small::<Entry>(&path);
+    let previous = read_entry(&path);
     let queued_ms = previous.as_ref().map_or_else(now_ms, |e| e.queued_ms);
     let receipt = super::submission::directory(state_dir, workspace_id, &key);
     let entry = Entry {
@@ -207,7 +223,7 @@ pub(super) fn done(state_dir: &Path, workspace_id: &str, key: &str) -> Option<Do
 /// When the landing `key`, still waiting, was recorded.
 pub(super) fn queued_ms(state_dir: &Path, workspace_id: &str, key: &str) -> Option<u64> {
     let path = directory(state_dir, workspace_id).join(format!("{key}.json"));
-    read_small::<Entry>(&path).map(|entry| entry.queued_ms)
+    read_entry(&path).map(|entry| entry.queued_ms)
 }
 
 /// Up to `MAX_BATCH` waiting landings that `keep` lets land now, oldest
@@ -224,7 +240,7 @@ fn waiting(state_dir: &Path, workspace_id: &str, keep: &dyn Fn(&Entry) -> bool) 
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
         .filter_map(|path| {
             let key = path.file_stem()?.to_str()?.to_owned();
-            let entry: Entry = read_small(&path)?;
+            let entry = read_entry(&path)?;
             if !waits(&entry) {
                 if !entry.submitted {
                     let _ = fs::remove_file(&path);
@@ -673,5 +689,28 @@ mod tests {
         fs::write(&done, b"not json").unwrap();
         assert_eq!(read_record::<Done>(&done).unwrap_err(), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_waiting_landing_from_before_0_52_is_removed_and_can_be_enqueued_again() {
+        let state = std::env::temp_dir().join(format!("ls-batch-stale-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state);
+        private_dir(&state).unwrap();
+        let commits = ["c1".to_owned()];
+        let earlier = br#"{"session":"s1","commits":["c1"],"queued_ms":1,"process":null}"#;
+        let key = enqueue(&state, "ws", Some("s1"), &commits).unwrap();
+        let path = directory(&state, "ws").join(format!("{key}.json"));
+        fs::write(&path, earlier).unwrap();
+        assert!(waiting(&state, "ws", &|_| true).is_empty());
+        assert!(!path.exists());
+        fs::write(&path, earlier).unwrap();
+        assert_eq!(enqueue(&state, "ws", Some("s1"), &commits).unwrap(), key);
+        let again: Entry = read_record(&path).unwrap();
+        assert_eq!(
+            (again.session.as_deref(), again.commits.as_slice()),
+            (Some("s1"), &commits[..])
+        );
+        assert_ne!(again.queued_ms, 1);
+        fs::remove_dir_all(state).unwrap();
     }
 }
