@@ -389,7 +389,16 @@ fn a_hung_notifier_is_killed_at_the_deadline_and_the_daemon_keeps_answering() {
     let pid_file = fixture.calls_dir().join("hung.pid");
     let deadline = Instant::now() + Duration::from_secs(10);
     while !pid_file.exists() || fs::read_to_string(&pid_file).unwrap().trim().is_empty() {
-        assert!(Instant::now() < deadline, "{:?}", fixture.log());
+        assert!(
+            fixture.logged("notifier_timed_out").is_empty(),
+            "the notifier was killed at its deadline before it wrote hung.pid: it did not start within the 5000 ms test deadline; raise LANGSPAN_TEST_NOTIFY_DEADLINE_MS in this test. Log: {:?}",
+            fixture.log()
+        );
+        assert!(
+            Instant::now() < deadline,
+            "hung.pid never appeared within 10 s and the daemon logged no timeout: the notifier was never started. Log: {:?}",
+            fixture.log()
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     let pid: i32 = fs::read_to_string(&pid_file)
