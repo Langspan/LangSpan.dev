@@ -77,13 +77,7 @@ struct TmuxSandbox {
 
 impl TmuxSandbox {
     fn new(prefix: &str) -> Self {
-        // Keep TMUX_TMPDIR short so macOS's 104-byte Unix socket path limit is
-        // never exceeded (std::env::temp_dir() on macOS is already ~57 bytes).
-        let root = if cfg!(target_os = "macos") {
-            support::scratch_dir_in(Path::new("/tmp"), prefix)
-        } else {
-            support::scratch_dir(prefix)
-        };
+        let root = support::scratch_dir(prefix);
         let tmux_tmpdir = root.join("t");
         let home = root.join("h");
         let state_dir = root.join("s");

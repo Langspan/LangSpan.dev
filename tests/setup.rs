@@ -31,9 +31,6 @@ struct Base(PathBuf);
 
 impl Base {
     fn new() -> Self {
-        // Not `temp_dir()`: on macOS it is a long path under `/var/folders`,
-        // and the home's `.local/state/langspan/daemon.sock` would not fit
-        // in a Unix socket address.
         let base = Base(support::scratch_dir("ls-setup"));
         fs::create_dir_all(base.home().join(".claude")).unwrap();
         fs::write(base.home().join(".claude.json"), "{}\n").unwrap();

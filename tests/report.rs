@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
@@ -30,7 +30,7 @@ fn recorded(text: &str) -> Value {
 
 struct World {
     base: PathBuf,
-    daemon: Option<Child>,
+    daemon: Option<support::Owned>,
 }
 
 impl World {
@@ -55,36 +55,24 @@ impl World {
         self.base.join("state")
     }
     fn start(&mut self) {
-        // A ceiling for a loaded machine, not a wait: it returns on the
-        // first answer.
-        self.start_within(Duration::from_secs(60));
+        self.start_with(&[]);
     }
-    /// Start the daemon and wait up to `ready` for it to answer.
-    fn start_within(&mut self, ready: Duration) {
-        self.start_with(ready, &[]);
-    }
-    /// Start the daemon with `env` set, and wait up to `ready` for it.
-    fn start_with(&mut self, ready: Duration, env: &[(&str, &str)]) {
-        self.daemon = Some(
+    /// Start the daemon with `env` set and wait for it to answer.
+    fn start_with(&mut self, env: &[(&str, &str)]) {
+        let mut daemon = support::Owned::spawn(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state()))
                 .envs(env.iter().copied())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
+                .stderr(Stdio::null()),
         );
-        let deadline = Instant::now() + ready;
-        while self.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        support::daemon_started(&self.state(), &mut daemon);
+        self.daemon = Some(daemon);
     }
     fn stop(&mut self) {
         if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            child.stop();
         }
     }
     fn cli_full(&self, args: &[&str]) -> (i32, String, String) {
@@ -613,10 +601,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
 fn a_report_still_reading_never_delays_an_admission() {
     const ADMISSION_LIMIT: Duration = Duration::from_secs(4);
     let mut w = World::new();
-    w.start_with(
-        Duration::from_secs(10),
-        &[("LANGSPAN_TEST_REPORT_GATE", "1")],
-    );
+    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
     let state = w.state();
     call(
         &state,
@@ -677,10 +662,7 @@ fn a_report_still_reading_never_delays_an_admission() {
 #[test]
 fn a_session_gets_its_briefing_while_a_report_is_reading() {
     let mut w = World::new();
-    w.start_with(
-        Duration::from_secs(10),
-        &[("LANGSPAN_TEST_REPORT_GATE", "1")],
-    );
+    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
     let mut start = recorded(include_str!("../fixtures/codex-0.171.0/session-start.json"));
     start["session_id"] = json!(CODEX);
     w.hook("codex", start);
@@ -733,10 +715,7 @@ fn a_session_gets_its_briefing_while_a_report_is_reading() {
 fn a_report_past_the_readers_queue_is_refused_not_held() {
     const SENT: usize = 6;
     let mut w = World::new();
-    w.start_with(
-        Duration::from_secs(10),
-        &[("LANGSPAN_TEST_REPORT_GATE", "1")],
-    );
+    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
     let state = w.state();
     call(
         &state,
@@ -861,12 +840,8 @@ fn slow_an_admission_completes_promptly_while_reports_read_a_long_history() {
             )
             .unwrap();
     }
-    // With no snapshot the daemon replays all 800,000 events before it
-    // answers: 2.7 s here (Apple silicon, debug build), while the usual 10 s
-    // wait ran out on a CI macOS runner. That replay is not what this test
-    // bounds; the admission behind a report is, below.
     let booted = Instant::now();
-    w.start_within(Duration::from_secs(60));
+    w.start();
     eprintln!("restart over the long history {:?}", booted.elapsed());
     call(
         &state,

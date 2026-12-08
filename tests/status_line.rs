@@ -13,7 +13,7 @@ use std::{
     io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Child, Command as Process, Output, Stdio},
+    process::{Command as Process, Output, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
@@ -82,7 +82,7 @@ fn listing(dir: &Path) -> BTreeMap<PathBuf, (u64, std::time::SystemTime)> {
 
 struct Fixture {
     base: PathBuf,
-    daemon: Option<Child>,
+    daemon: Option<support::Owned>,
     calls: AtomicU64,
 }
 
@@ -91,26 +91,12 @@ impl Fixture {
         let base = base("statusline");
         fs::create_dir(base.join("work")).unwrap();
         fs::write(base.join("work/a.txt"), "line 1\nline 2\nline 3\n").unwrap();
-        let daemon = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        // Owned before anything can panic, so `Drop` stops it (issue #239).
-        let fixture = Self {
+        let daemon = support::coordinator(&base.join("state"));
+        Self {
             base,
             daemon: Some(daemon),
             calls: AtomicU64::new(0),
-        };
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while !fixture.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
         }
-        fixture
     }
     fn state(&self) -> PathBuf {
         self.base.join("state")
@@ -188,10 +174,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut daemon) = self.daemon.take() {
-            let _ = daemon.kill();
-            let _ = daemon.wait();
-        }
+        self.daemon = None;
         let _ = fs::remove_dir_all(&self.base);
     }
 }

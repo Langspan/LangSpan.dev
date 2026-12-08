@@ -76,18 +76,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        // macOS limits a socket path to 104 bytes; tmux's lives under TMUX_TMPDIR.
-        let mut base = support::scratch_dir("lsl");
-        if cfg!(target_os = "macos")
-            && base
-                .join("t/tmux-4294967295/langspan-00000000")
-                .as_os_str()
-                .len()
-                >= 104
-        {
-            fs::remove_dir(&base).unwrap();
-            base = support::scratch_dir_in(Path::new("/tmp"), "lsl");
-        }
+        let base = support::scratch_dir("lsl");
         let fixture = Self { base, daemon: None };
         for dir in ["home", "bin", "tools", "t", "empty"] {
             fs::create_dir(fixture.base.join(dir)).unwrap();

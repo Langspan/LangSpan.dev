@@ -47,6 +47,29 @@ fn test_sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+fn defines_fn(source: &str, name: &str) -> bool {
+    let needle = format!("fn {name}(");
+    source.lines().any(|line| {
+        let mut rest = line.trim_start();
+        for prefix in ["pub(crate) ", "pub(super) ", "pub ", "async ", "unsafe "] {
+            if let Some(after) = rest.strip_prefix(prefix) {
+                rest = after.trim_start();
+            }
+        }
+        rest.starts_with(&needle)
+    })
+}
+
+#[test]
+fn defines_fn_ignores_messages_and_doc_comments() {
+    assert!(!defines_fn(
+        "/// names `fn git(` and `fn hook(`\nlet msg = \"fn git(\";\n",
+        "git",
+    ));
+    assert!(defines_fn("    pub async fn hook(a: i32) {}", "hook"));
+    assert!(defines_fn("fn git(root: &Path) {}", "git"));
+}
+
 #[test]
 fn no_ratchet_grows_past_its_baseline() {
     let (passed, report) = python(&["scripts/ratchets.py", "--check", "."]);
@@ -58,11 +81,9 @@ fn no_ratchet_grows_past_its_baseline() {
     test_sources(&root.join("tests"), &mut sources);
     let mut own: Vec<String> = sources
         .iter()
-        // This file names the two in its messages.
-        .filter(|path| !path.ends_with("tests/ratchets.rs"))
         .filter(|path| {
             let text = fs::read_to_string(path).expect("read a test file");
-            text.contains("fn git(") || text.contains("fn hook(")
+            defines_fn(&text, "git") || defines_fn(&text, "hook")
         })
         .map(|path| path.strip_prefix(root).unwrap().display().to_string())
         .collect();
@@ -75,7 +96,7 @@ fn no_ratchet_grows_past_its_baseline() {
     );
     let own_git: Vec<&String> = own
         .iter()
-        .filter(|path| fs::read_to_string(root.join(path)).is_ok_and(|t| t.contains("fn git(")))
+        .filter(|path| fs::read_to_string(root.join(path)).is_ok_and(|t| defines_fn(&t, "git")))
         .collect();
     assert!(
         own_git.len() <= OWN_GIT_FILES,

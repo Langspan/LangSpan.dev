@@ -8,22 +8,15 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
 };
-
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
-const START_HANG: Duration = Duration::from_secs(300);
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    daemon: Option<support::Owned>,
     calls: AtomicU64,
 }
 
@@ -42,37 +35,18 @@ impl Fixture {
         fs::write(base.join("work/b.txt"), "hello\n").unwrap();
         let mut fixture = Self {
             base,
-            child: None,
+            daemon: None,
             calls: AtomicU64::new(0),
         };
         fixture.start();
         fixture
     }
     fn start(&mut self) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.base.join("state")))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + START_HANG;
-        while !self.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        self.daemon = Some(support::coordinator(&self.base.join("state")));
     }
     /// Stop the daemon as a crash or a closed laptop lid would: no shutdown.
     fn stop(&mut self) {
-        let mut child = self.child.take().unwrap();
-        child.kill().unwrap();
-        child.wait().unwrap();
-        // The next daemon replaces a stale socket itself; removing it here
-        // only lets `start` wait for the new one.
-        fs::remove_file(self.base.join("state/daemon.sock")).unwrap();
+        self.daemon.take().unwrap().stop();
     }
     fn file(&self) -> PathBuf {
         self.base.join("work/a.txt")
@@ -176,10 +150,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.daemon = None;
         let _ = fs::remove_dir_all(&self.base);
     }
 }

@@ -63,12 +63,7 @@ impl Developer {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        // A killed daemon leaves its socket file behind; ask, do not look.
-        while self.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        support::daemon_ready(&self.state);
     }
     /// The daemon's own log, kept across restarts.
     fn log_path(&self) -> PathBuf {
@@ -672,16 +667,18 @@ fn a_secret_on_the_first_line_of_a_shared_prompt_never_reaches_the_log_a_briefin
         events.contains("[redacted]") && !events.contains(key),
         "{events}"
     );
-    // Each coordinator publishes on its own pass, so Bob's ref can arrive
-    // after Alice's line has already reached him.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let names = loop {
-        let names = hub_refs(&w.hub(), "refs/langspan/peers/");
-        if names.lines().count() >= 2 || Instant::now() >= deadline {
-            break names;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let names = support::wait_for(
+        "both peers' published refs",
+        Duration::from_secs(30),
+        || {
+            let names = hub_refs(&w.hub(), "refs/langspan/peers/");
+            if names.lines().count() >= 2 {
+                Ok(names)
+            } else {
+                Err(names)
+            }
+        },
+    );
     assert_eq!(names.lines().count(), 2, "{names}");
     for name in names.lines() {
         let output = Process::new("git")
@@ -821,20 +818,20 @@ fn remote_sent_lists_exactly_the_bytes_that_the_remote_holds() {
         assert_eq!(code, 0, "{text}");
         serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
     };
-    // The push comes before its record, so wait until both have settled on
-    // the same publication.
-    let deadline = Instant::now() + WAIT;
-    let (listed, remote) = loop {
-        let listed = sent();
-        let newest = listed["sent"][0]["payload"].as_str().map(str::to_owned);
-        if let (Some(newest), Some(remote)) = (newest, on_remote())
-            && newest.as_bytes() == remote.as_slice()
-        {
-            break (listed, remote);
-        }
-        assert!(Instant::now() < deadline, "never settled: {listed:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let (listed, remote) = support::wait_for(
+        "sent record matching published blob on remote",
+        WAIT,
+        || {
+            let listed = sent();
+            let newest = listed["sent"][0]["payload"].as_str().map(str::to_owned);
+            if let (Some(newest), Some(remote)) = (newest, on_remote())
+                && newest.as_bytes() == remote.as_slice()
+            {
+                return Ok((listed, remote));
+            }
+            Err(format!("{listed:#}"))
+        },
+    );
     let payload: Value = serde_json::from_slice(&remote).unwrap();
     assert_eq!(
         payload["publication"]["sequence"], listed["sent"][0]["sequence"],
@@ -1019,18 +1016,12 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
             .filter(|line| line.ends_with(&bob))
             .count()
     };
-    // Bob's publication changes once more when the Git observer learns his
-    // branch; a changed publication is tried again, once.
-    let deadline = Instant::now() + WAIT;
-    while !w
-        .bob
-        .cli(&["remote", "outbox", "app"])
-        .1
-        .contains("refs/heads/bob/feature")
-    {
-        assert!(Instant::now() < deadline, "Bob's branch was never observed");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    support::wait_until("Bob's branch in remote outbox", WAIT, || {
+        w.bob
+            .cli(&["remote", "outbox", "app"])
+            .1
+            .contains("refs/heads/bob/feature")
+    });
     let before = support::settles(
         "Bob's push attempts",
         Duration::from_millis(800),
