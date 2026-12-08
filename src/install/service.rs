@@ -393,8 +393,15 @@ pub(crate) fn launchd_domain() -> String {
     format!("gui/{uid}")
 }
 
-/// The steps that start an installed service file, as `(program, args)`.
-pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<String>)> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StartStep {
+    pub(crate) program: String,
+    pub(crate) args: Vec<String>,
+    pub(crate) ignore_failure: bool,
+}
+
+/// The steps that start an installed service file.
+pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<StartStep> {
     match manager {
         Manager::Launchd => {
             let domain = launchd_domain();
@@ -402,29 +409,34 @@ pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<
                 // Loaded already (an earlier version of the file): unload it
                 // first, or bootstrap fails. Its failure when nothing is
                 // loaded is expected.
-                (
-                    "launchctl".into(),
-                    vec!["bootout".into(), format!("{domain}/{LABEL}")],
-                ),
-                (
-                    "launchctl".into(),
-                    vec!["bootstrap".into(), domain, path.display().to_string()],
-                ),
+                StartStep {
+                    program: "launchctl".into(),
+                    args: vec!["bootout".into(), format!("{domain}/{LABEL}")],
+                    ignore_failure: true,
+                },
+                StartStep {
+                    program: "launchctl".into(),
+                    args: vec!["bootstrap".into(), domain, path.display().to_string()],
+                    ignore_failure: false,
+                },
             ]
         }
         Manager::Systemd => vec![
-            (
-                "systemctl".into(),
-                vec!["--user".into(), "daemon-reload".into()],
-            ),
-            (
-                "systemctl".into(),
-                vec!["--user".into(), "enable".into(), UNIT.into()],
-            ),
-            (
-                "systemctl".into(),
-                vec!["--user".into(), "restart".into(), UNIT.into()],
-            ),
+            StartStep {
+                program: "systemctl".into(),
+                args: vec!["--user".into(), "daemon-reload".into()],
+                ignore_failure: false,
+            },
+            StartStep {
+                program: "systemctl".into(),
+                args: vec!["--user".into(), "enable".into(), UNIT.into()],
+                ignore_failure: false,
+            },
+            StartStep {
+                program: "systemctl".into(),
+                args: vec!["--user".into(), "restart".into(), UNIT.into()],
+                ignore_failure: false,
+            },
         ],
     }
 }
@@ -742,5 +754,19 @@ mod tests {
         let text = "[Service]\nExecStart=\"/x\" daemon --state-dir \"/s\"\n";
         assert_eq!(Manager::Systemd.state_dir_of(text), None);
         assert_eq!(Manager::Launchd.state_dir_of("<plist/>"), None);
+    }
+
+    #[test]
+    fn start_commands_mark_only_launchd_bootout_as_ignore_failure() {
+        let launchd = start_commands(Manager::Launchd, Path::new("/tmp/test.plist"));
+        assert_eq!(launchd.len(), 2);
+        assert!(launchd[0].ignore_failure);
+        assert_eq!(launchd[0].args[0], "bootout");
+        assert!(!launchd[1].ignore_failure);
+        assert_eq!(launchd[1].args[0], "bootstrap");
+
+        let systemd = start_commands(Manager::Systemd, Path::new("/tmp/test.service"));
+        assert_eq!(systemd.len(), 3);
+        assert!(systemd.iter().all(|step| !step.ignore_failure));
     }
 }

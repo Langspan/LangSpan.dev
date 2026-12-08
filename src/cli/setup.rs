@@ -261,16 +261,40 @@ enum Planned {
     Text(Option<String>, String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RemovePolicy {
+    Never,
+    EmptyJsonObject,
+    VendorHooks(crate::install::Vendor),
+    EmptyBytes,
+}
+
+impl RemovePolicy {
+    fn removes(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Never => false,
+            Self::EmptyJsonObject => {
+                matches!(
+                    serde_json::from_slice::<serde_json::Value>(bytes),
+                    Ok(serde_json::Value::Object(map)) if map.is_empty()
+                )
+            }
+            Self::VendorHooks(vendor) => crate::install::json_left_empty(vendor, bytes),
+            Self::EmptyBytes => bytes.is_empty(),
+        }
+    }
+}
+
 /// A file's path, its plan, the bytes the plan was made from, how to make
 /// it again from other bytes, and, on uninstall of a file LangSpan may have
 /// created, which planned bytes mean nothing is left so the file is removed.
-type FilePlan<'a> = (
-    PathBuf,
-    Planned,
-    Option<Vec<u8>>,
-    Box<crate::install::Planner<'a>>,
-    Option<Box<crate::install::LeftEmpty<'a>>>,
-);
+struct FilePlan<'a> {
+    path: PathBuf,
+    planned: Planned,
+    original: Option<Vec<u8>>,
+    replan: Box<crate::install::Planner<'a>>,
+    remove: RemovePolicy,
+}
 
 /// The Hermes agent's profile `config.yaml`, with LangSpan's block of
 /// hooks added (`registration`) or taken out (ADR 0053). It holds its MCP
@@ -296,15 +320,17 @@ fn hermes_plan<'a>(
     };
     let original = crate::fs::settings_file::read_bytes(&files.hooks)?;
     let (existing, planned) = plan(original.as_deref())?;
-    Ok((
-        files.hooks.clone(),
-        Planned::Text(existing, planned),
+    Ok(FilePlan {
+        path: files.hooks.clone(),
+        planned: Planned::Text(existing, planned),
         original,
-        Box::new(move |now| Ok(plan(now)?.1.into_bytes())),
-        registration
-            .is_none()
-            .then(|| -> Box<hooks::LeftEmpty> { Box::new(|bytes: &[u8]| bytes.is_empty()) }),
-    ))
+        replan: Box::new(move |now| Ok(plan(now)?.1.into_bytes())),
+        remove: if registration.is_none() {
+            RemovePolicy::EmptyBytes
+        } else {
+            RemovePolicy::Never
+        },
+    })
 }
 
 /// `guidance`: print LangSpan's block for AGENTS.md and similar files, or
@@ -585,10 +611,12 @@ pub fn user_install(
         }
     }
     let registration = registration.as_ref();
-    let emptied = |vendor: Vendor| {
-        (!install).then(|| -> Box<hooks::LeftEmpty> {
-            Box::new(move |bytes: &[u8]| hooks::json_left_empty(vendor, bytes))
-        })
+    let hooks_remove = |vendor: Vendor| {
+        if install {
+            RemovePolicy::Never
+        } else {
+            RemovePolicy::VendorHooks(vendor)
+        }
     };
     for &vendor in &vendors {
         let server = servers
@@ -627,13 +655,13 @@ pub fn user_install(
                     plan_both(existing).map_err(|e| format!("{}: {e}", path.display()))?;
                 hooks::json_bytes(&planned)
             };
-            plans.push((
-                files.hooks.clone(),
-                Planned::Json(existing, planned, Some(shown)),
+            plans.push(FilePlan {
+                path: files.hooks.clone(),
+                planned: Planned::Json(existing, planned, Some(shown)),
                 original,
-                Box::new(replan),
-                emptied(vendor),
-            ));
+                replan: Box::new(replan),
+                remove: hooks_remove(vendor),
+            });
             continue;
         }
         let plan_file = move |existing: Option<serde_json::Value>| {
@@ -661,13 +689,13 @@ pub fn user_install(
                 plan_file(existing).map_err(|e| format!("{}: {e}", path.display()))?;
             hooks::json_bytes(&planned)
         };
-        plans.push((
-            files.hooks.clone(),
-            Planned::Json(existing, planned, None),
+        plans.push(FilePlan {
+            path: files.hooks.clone(),
+            planned: Planned::Json(existing, planned, None),
             original,
-            Box::new(replan),
-            emptied(vendor),
-        ));
+            replan: Box::new(replan),
+            remove: hooks_remove(vendor),
+        });
         let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
@@ -708,14 +736,13 @@ pub fn user_install(
                             .map_err(|e| format!("{}: {e}", path.display()))?;
                         hooks::json_bytes(&planned)
                     };
-                    plans.push((
-                        files.mcp.clone(),
-                        Planned::Json(Some(existing), planned, Some(shown)),
+                    plans.push(FilePlan {
+                        path: files.mcp.clone(),
+                        planned: Planned::Json(Some(existing), planned, Some(shown)),
                         original,
-                        Box::new(replan),
-                        // Claude Code's own file: never removed.
-                        None,
-                    ));
+                        replan: Box::new(replan),
+                        remove: RemovePolicy::Never,
+                    });
                 }
             },
             Vendor::Cursor | Vendor::Antigravity => {
@@ -739,14 +766,17 @@ pub fn user_install(
                         plan_mcp(existing).map_err(|e| format!("{}: {e}", path.display()))?;
                     hooks::json_bytes(&planned)
                 };
-                plans.push((
-                    files.mcp.clone(),
-                    Planned::Json(existing, planned, None),
+                plans.push(FilePlan {
+                    path: files.mcp.clone(),
+                    planned: Planned::Json(existing, planned, None),
                     original,
-                    Box::new(replan),
-                    // `{"version": 1}` is not Cursor's MCP shape: only `{}`.
-                    emptied(Vendor::ClaudeCode),
-                ));
+                    replan: Box::new(replan),
+                    remove: if install {
+                        RemovePolicy::Never
+                    } else {
+                        RemovePolicy::EmptyJsonObject
+                    },
+                });
                 if install && vendor == Vendor::Cursor {
                     notes.push("Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Cursor asks before it first uses an MCP server; approve `langspan` there.".into());
                 }
@@ -768,15 +798,17 @@ pub fn user_install(
                         .map_err(|e| format!("{}: {e}", path.display()))?
                         .into_bytes())
                 };
-                plans.push((
-                    files.mcp.clone(),
-                    Planned::Text(existing, planned),
+                plans.push(FilePlan {
+                    path: files.mcp.clone(),
+                    planned: Planned::Text(existing, planned),
                     original,
-                    Box::new(replan),
-                    (!install).then(|| -> Box<hooks::LeftEmpty> {
-                        Box::new(|bytes: &[u8]| bytes.is_empty())
-                    }),
-                ));
+                    replan: Box::new(replan),
+                    remove: if install {
+                        RemovePolicy::Never
+                    } else {
+                        RemovePolicy::EmptyBytes
+                    },
+                });
                 if install {
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 }
@@ -1161,17 +1193,13 @@ fn install_service(
     if !guided {
         println!("Wrote {}.", path.display());
     }
-    let commands = service::start_commands(manager, path);
-    let last = commands.len() - 1;
-    for (index, (program, args)) in commands.iter().enumerate() {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let ran = service::run(program, &args)?;
-        // launchd's first step unloads an earlier load, and fails when there
-        // was none.
-        let optional = manager == service::Manager::Launchd && index < last;
-        if !ran.success && !optional {
+    for step in service::start_commands(manager, path) {
+        let args: Vec<&str> = step.args.iter().map(String::as_str).collect();
+        let ran = service::run(&step.program, &args)?;
+        if !ran.success && !step.ignore_failure {
             return Err(format!(
-                "`{program} {}` failed: {}. {} is written; run that command again, or `langspan daemon` to start the coordinator by hand",
+                "`{} {}` failed: {}. {} is written; run that command again, or `langspan daemon` to start the coordinator by hand",
+                step.program,
                 args.join(" "),
                 ran.said,
                 path.display()
@@ -1311,4 +1339,25 @@ fn gemini_shown(planned: &serde_json::Value, user: bool) -> Result<String, crate
             "{hooks}\n(only these entries change; the rest of the file is kept as it is and not shown)"
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::install::Vendor;
+
+    #[test]
+    fn remove_policy_never_keeps_empty_files() {
+        assert!(!RemovePolicy::Never.removes(b""));
+        assert!(!RemovePolicy::Never.removes(b"{}"));
+    }
+
+    #[test]
+    fn remove_policy_empty_json_object_rejects_cursor_version_object() {
+        assert!(RemovePolicy::EmptyJsonObject.removes(b"{}"));
+        assert!(!RemovePolicy::EmptyJsonObject.removes(br#"{"version": 1}"#));
+        assert!(RemovePolicy::VendorHooks(Vendor::Cursor).removes(br#"{"version": 1}"#));
+        assert!(RemovePolicy::EmptyBytes.removes(b""));
+        assert!(!RemovePolicy::EmptyBytes.removes(b"{}"));
+    }
 }

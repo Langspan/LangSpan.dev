@@ -15,7 +15,7 @@ pub(super) fn run(home: &UserHome, state: &Path) -> Result<bool, crate::Error> {
     let mut registration = user_hook_options(&mut Default::default(), state)?;
     registration.executable = install::installed_executable(&std::env::current_exe()?)?;
     let plan = hermes_plan(&files, Some(&registration))?;
-    let Planned::Text(Some(existing), _) = &plan.1 else {
+    let Planned::Text(Some(existing), _) = &plan.planned else {
         return Err(format!("Hermes profile settings are missing at {}. Start Hermes once, then run langspan again.", files.hooks.display()).into());
     };
     brand::heading("Hermes profile hooks");

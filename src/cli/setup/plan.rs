@@ -74,13 +74,19 @@ impl FileOutput<'_> {
         install: bool,
     ) -> Result<usize, crate::Error> {
         let mut changed = 0;
-        for (path, plan, original, replan, empty) in plans {
+        for entry in plans {
+            let FilePlan {
+                path,
+                planned: plan,
+                original,
+                replan,
+                remove,
+            } = entry;
             let planned_bytes = match plan {
                 Planned::Json(_, planned, _) => hooks::json_bytes(planned)?,
                 Planned::Text(_, planned) => planned.clone().into_bytes(),
             };
-            let removed =
-                original.is_some() && empty.as_ref().is_some_and(|empty| empty(&planned_bytes));
+            let removed = original.is_some() && remove.removes(&planned_bytes);
             let (unchanged, text) = match plan {
                 Planned::Json(existing, planned, shown) => (
                     existing.as_ref() == Some(planned) || (existing.is_none() && !install),
@@ -101,10 +107,9 @@ impl FileOutput<'_> {
             }
             changed += 1;
             if self.mode.applies() {
-                let never = |_: &[u8]| false;
-                let empty = empty.as_deref().unwrap_or(&never);
+                let empty = |bytes: &[u8]| remove.removes(bytes);
                 let result =
-                    hooks::write_or_remove_planned(path, original.as_deref(), &**replan, empty)?;
+                    hooks::write_or_remove_planned(path, original.as_deref(), &**replan, &empty)?;
                 match result {
                     hooks::Applied::Written => self.applied(path, false),
                     hooks::Applied::Removed => self.applied(path, true),
