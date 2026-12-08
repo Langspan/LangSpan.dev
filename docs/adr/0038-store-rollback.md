@@ -88,28 +88,39 @@ for a reason the notes omitted.
 [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
 
 **Amended 8 December 2026 (store compatibility floor at 0.53.0 and `oldest_writer`).**
-Opening a store now checks a minimum compatibility floor of `0.53.0` before any
-SQLite write or WAL mode change:
+Opening an existing store now checks a minimum compatibility floor of `0.53.0`
+on a plain `SQLITE_OPEN_READ_ONLY` connection (which still reads any
+uncheckpointed `-wal` without checkpointing or modifying it) before any
+read-write open:
 - A store with `user_version < 4` (written by LangSpan `< 0.2.0`), no
   `newest_writer` table or row (written by LangSpan `< 0.6.0`), an unrecognized
-  `newest_writer` string, or `newest_writer < 0.53.0` is refused with one
-  actionable line naming the writer, stating LangSpan `>= 0.53.0` can no longer
-  upgrade stores written before `0.53.0`, and instructing the owner to stop the
-  daemon, move the store directory aside (with its path), and restart. The
-  refused store file is left byte-for-byte untouched.
-- A fresh store is created directly at schema version 4 with all tables
-  (including `chain_gaps`, `newest_writer`, and `oldest_writer`) and all indexes
-  in one transaction; the v1→v2→v3→v4 migration steps, per-open index creation,
-  and in-place `digest` column migration are removed. Background chaining of
+  or non-text `newest_writer` value, `newest_writer < 0.53.0`, or a missing
+  `events.digest` column or `chain_gaps` table (`upgrade to 0.53 did not
+  finish`) is refused with one actionable line naming the writer, stating
+  LangSpan `>= 0.53.0` can no longer upgrade stores written before `0.53.0`,
+  and instructing the owner to stop the daemon, move `state.sqlite3` (and
+  `state.sqlite3-wal`, `state.sqlite3-shm` if present) in the state directory
+  aside (keeping `config.json`, `graph.sqlite3`, and landing state intact), and
+  restart. The refused `state.sqlite3` and `state.sqlite3-wal` files are left
+  byte-for-byte untouched.
+- A fresh store (including an empty 0-byte `state.sqlite3`) is created directly
+  at schema version 4 with all tables (including `chain_gaps`, `newest_writer`,
+  and `oldest_writer`), both initial writer rows, and all indexes inside one
+  transaction; the v1→v2→v3→v4 migration steps, per-open index creation, and
+  in-place `digest` column migration are removed. Background chaining of
   unchained rows (`digest IS NULL`) stays because a `0.53.0`/`0.54.0` store can
   still hold unchained rows if stopped before background chaining finished.
-- A one-row `oldest_writer` table records the oldest LangSpan version that has
-  written to the store. Fresh stores record the current release version; an
-  existing `>= 0.53.0` store opened without an `oldest_writer` row records
-  `unknown, before 0.55` (never parseable as a release `>= 0.53.0`), and
-  `langspan doctor` reports both `oldest` and `newest` writer versions. Event
-  and snapshot replay tolerances for pre-0.53.0 shapes stay until every
-  supported store has `oldest_writer >= 0.53.0`.
+- A one-row `oldest_writer` table is a best-effort marker recording the oldest
+  `oldest_writer`-aware LangSpan version that has written to the store. Fresh
+  stores record the current release version; an existing `>= 0.53.0` store
+  opened without an `oldest_writer` row records `unknown, before 0.55` (never
+  parseable as a release `>= 0.53.0`). Because pre-0.55 builds do not know
+  about `oldest_writer`, rolling back to a pre-0.55 build can write events
+  without lowering it; `oldest_writer` therefore cannot detect rollbacks on its
+  own. `langspan doctor` reports both `oldest` and `newest` writer versions (or
+  a not-ok finding with the same refusal reason when a store is below the
+  floor). Event and snapshot replay tolerances for pre-0.53.0 shapes stay until
+  older stores are past retention or refused.
 
 ## Consequences
 

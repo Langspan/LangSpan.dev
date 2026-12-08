@@ -227,17 +227,22 @@ is the compatibility policy.
 ### Upgrading from before 0.53.0
 
 Stores last written by LangSpan before `0.53.0` (including stores with no
-`newest_writer` record from before `0.6.0` or schema version below 4 from
-before `0.2.0`) are no longer upgraded in place. On startup the coordinator
-refuses the store with one line naming the version that last wrote it and the
-state directory path, leaving the store file untouched. To proceed, stop the
-daemon, move the state directory aside, and restart to start with an empty
-store.
+`newest_writer` record from before `0.6.0`, schema version below 4 from before
+`0.2.0`, or an unfinished `0.53` upgrade missing `events.digest` or
+`chain_gaps`) are no longer upgraded in place. On startup the coordinator
+checks the store read-only and refuses it with one line naming the version that
+last wrote it and the store file path, leaving `state.sqlite3` and
+`state.sqlite3-wal` untouched. To proceed, stop the daemon, move only
+`state.sqlite3` (and `state.sqlite3-wal`, `state.sqlite3-shm` if present) in
+the state directory aside — keeping `config.json`, `graph.sqlite3`, and landing
+state intact — and restart to start with an empty store.
 
-Stores last written by `0.53.0` or later open normally. Each store records both
-its `newest_writer` and `oldest_writer` versions (`langspan doctor` reports
-them as `Store writers: oldest …, newest ….`); an existing `0.53.0` or `0.54.0`
-store opened without an `oldest_writer` marker records `unknown, before 0.55`.
+Stores last written by `0.53.0` or later open normally. Each store records its
+`newest_writer` and a best-effort `oldest_writer` marker (`langspan doctor`
+reports them as `Store writers: oldest …, newest ….`, or reports a problem with
+the refusal reason for stores below the floor); an existing `0.53.0` or
+`0.54.0` store opened without an `oldest_writer` marker records `unknown,
+before 0.55`. Pre-0.55 builds do not lower `oldest_writer` on rollback.
 
 ### Find a coordinator that runs the old binary
 

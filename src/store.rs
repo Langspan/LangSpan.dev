@@ -8,7 +8,9 @@ use langspan_core::{
     ClockAnchor, Command, Event, LeaseStatus, Outcome, Route, State, TODAY_EVENTS, apply, decide,
     expiry_events, shrink_status,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, TransactionBehavior, params, types::Value,
+};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -94,42 +96,65 @@ const OLDEST_WRITER: &str = "CREATE TABLE IF NOT EXISTS oldest_writer (
     version TEXT NOT NULL
 )";
 
-pub(crate) fn writer_versions(path: &Path) -> StoreResult<(Option<String>, Option<String>)> {
+pub(crate) enum StoreWriters {
+    Compatible {
+        oldest: Option<String>,
+        newest: String,
+    },
+    Unsupported(String),
+}
+
+fn value_label(value: Value) -> String {
+    match value {
+        Value::Text(text) => text,
+        Value::Null => "NULL".into(),
+        Value::Integer(n) => n.to_string(),
+        Value::Real(f) => f.to_string(),
+        Value::Blob(bytes) => format!("blob({} bytes)", bytes.len()),
+    }
+}
+
+pub(crate) fn inspect_store_writers(path: &Path) -> StoreResult<Option<StoreWriters>> {
     let connection = chain::read_only(path)?;
-    let read_table = |table: &str| -> StoreResult<Option<String>> {
-        let exists = connection
-            .query_row(
-                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
-                [table],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()?
-            .is_some();
-        if !exists {
-            return Ok(None);
-        }
-        Ok(connection
-            .query_row(&format!("SELECT version FROM {table}"), [], |row| {
-                row.get(0)
-            })
-            .optional()?)
+    let newest = match check_existing_store(&connection, path) {
+        Ok(Some(newest)) => newest,
+        Ok(None) => return Ok(None),
+        Err(reason) => return Ok(Some(StoreWriters::Unsupported(reason.to_string()))),
     };
-    Ok((read_table("oldest_writer")?, read_table("newest_writer")?))
+    let has_oldest = connection
+        .query_row(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'oldest_writer'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .is_some();
+    let oldest = if has_oldest {
+        connection
+            .query_row("SELECT version FROM oldest_writer", [], |row| {
+                row.get::<_, Value>(0)
+            })
+            .optional()?
+            .map(value_label)
+    } else {
+        None
+    };
+    Ok(Some(StoreWriters::Compatible { oldest, newest }))
 }
 
 fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error + Send + Sync> {
-    let dir = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(path);
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("state.sqlite3");
     format!(
-        "this store was last written by {written}; LangSpan >= {MIN_COMPATIBLE_STORE_TEXT} can no longer upgrade stores written before {MIN_COMPATIBLE_STORE_TEXT}; stop the daemon, move the store directory {} aside, and restart to start with an empty store",
-        dir.display()
+        "this store was last written by {written}; LangSpan >= {MIN_COMPATIBLE_STORE_TEXT} can no longer upgrade stores written before {MIN_COMPATIBLE_STORE_TEXT}; stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart to start with an empty store",
+        path.display()
     )
     .into()
 }
 
-fn check_upgrade_floor(connection: &Connection, version: i64, path: &Path) -> StoreResult<()> {
+fn check_upgrade_floor(connection: &Connection, version: i64, path: &Path) -> StoreResult<String> {
     if version < SCHEMA_VERSION {
         return Err(refuse_older_store(
             &format!("LangSpan < 0.2.0 (schema version {version})"),
@@ -150,7 +175,7 @@ fn check_upgrade_floor(connection: &Connection, version: i64, path: &Path) -> St
             path,
         ));
     }
-    let recorded: Option<String> = connection
+    let recorded: Option<Value> = connection
         .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
         .optional()?;
     let Some(recorded) = recorded else {
@@ -159,14 +184,71 @@ fn check_upgrade_floor(connection: &Connection, version: i64, path: &Path) -> St
             path,
         ));
     };
+    let recorded = match recorded {
+        Value::Text(text) => text,
+        other => {
+            return Err(refuse_older_store(
+                &format!("an unrecognized LangSpan version ({})", value_label(other)),
+                path,
+            ));
+        }
+    };
     match release(&recorded) {
-        Some(written) if written >= MIN_COMPATIBLE_STORE => Ok(()),
-        Some(_) => Err(refuse_older_store(&format!("LangSpan {recorded}"), path)),
-        None => Err(refuse_older_store(
-            &format!("an unrecognized LangSpan version ({recorded:?})"),
-            path,
-        )),
+        Some(written) if written >= MIN_COMPATIBLE_STORE => {}
+        Some(_) => return Err(refuse_older_store(&format!("LangSpan {recorded}"), path)),
+        None => {
+            return Err(refuse_older_store(
+                &format!("an unrecognized LangSpan version ({recorded:?})"),
+                path,
+            ));
+        }
     }
+    let has_digest = connection
+        .query_row(
+            "SELECT 1 FROM pragma_table_info('events') WHERE name = 'digest'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .is_some();
+    let has_chain_gaps = connection
+        .query_row(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'chain_gaps'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .is_some();
+    if !has_digest || !has_chain_gaps {
+        return Err(refuse_older_store(
+            &format!("LangSpan {recorded} (upgrade to 0.53 did not finish)"),
+            path,
+        ));
+    }
+    Ok(recorded)
+}
+
+fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Option<String>> {
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if !(0..=SCHEMA_VERSION).contains(&version) {
+        return Err(format!(
+            "unsupported SQLite schema version {version}; expected at most {SCHEMA_VERSION}"
+        )
+        .into());
+    }
+    if version == 0 {
+        let tables: i64 = connection.query_row(
+            "SELECT count(*) FROM sqlite_schema
+             WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )?;
+        if tables != 0 {
+            return Err("unversioned database contains tables; refusing to reset history".into());
+        }
+        return Ok(None);
+    }
+    check_upgrade_floor(connection, version, path).map(Some)
 }
 
 fn create_fresh_schema(connection: &mut Connection) -> StoreResult<()> {
@@ -206,6 +288,14 @@ fn create_fresh_schema(connection: &mut Connection) -> StoreResult<()> {
     )?;
     transaction.execute_batch(NEWEST_WRITER)?;
     transaction.execute_batch(OLDEST_WRITER)?;
+    transaction.execute(
+        "INSERT INTO newest_writer (id, version) VALUES (1, ?1)",
+        [env!("CARGO_PKG_VERSION")],
+    )?;
+    transaction.execute(
+        "INSERT INTO oldest_writer (id, version) VALUES (1, ?1)",
+        [env!("CARGO_PKG_VERSION")],
+    )?;
     transaction.execute_batch(GENERATION_MARKER_INDEX)?;
     transaction.execute_batch(INTENT_EVENT_INDEX)?;
     transaction.execute_batch(COUNT_INDEXES)?;
@@ -377,31 +467,14 @@ impl Store {
         path: &Path,
         wall_ms: Box<dyn Fn() -> u64 + Send>,
     ) -> StoreResult<Self> {
-        let mut connection = Connection::open(path)?;
-        connection.busy_timeout(Duration::from_millis(250))?;
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if !(0..=SCHEMA_VERSION).contains(&version) {
-            return Err(format!(
-                "unsupported SQLite schema version {version}; expected at most {SCHEMA_VERSION}"
-            )
-            .into());
-        }
-        if version == 0 {
-            let tables: i64 = connection.query_row(
-                "SELECT count(*) FROM sqlite_schema
-                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-                [],
-                |row| row.get(0),
-            )?;
-            if tables != 0 {
-                return Err(
-                    "unversioned database contains tables; refusing to reset history".into(),
-                );
-            }
-        } else {
-            check_upgrade_floor(&connection, version, path)?;
+        if path.exists() {
+            let ro = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            ro.busy_timeout(Duration::from_millis(250))?;
+            check_existing_store(&ro, path)?;
         }
 
+        let mut connection = Connection::open(path)?;
+        connection.busy_timeout(Duration::from_millis(250))?;
         let journal: String =
             connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
         if !journal.eq_ignore_ascii_case("wal") {
@@ -411,12 +484,12 @@ impl Store {
         }
         connection.pragma_update(None, "synchronous", "FULL")?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
-        let is_new = version == 0;
-        if is_new {
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version == 0 {
             create_fresh_schema(&mut connection)?;
         }
 
-        let (state, snapshot_seq) = Self::recover_as_newest_writer(&connection, is_new)?;
+        let (state, snapshot_seq) = Self::recover_as_newest_writer(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state
             .generation()
@@ -808,10 +881,7 @@ impl Store {
     /// `recover`, then record this build as the newest writer if it is. When
     /// a newer build wrote the store and this one cannot read it, the error
     /// is one line naming that build (ADR 0038).
-    fn recover_as_newest_writer(
-        connection: &Connection,
-        is_new: bool,
-    ) -> StoreResult<(State, u64)> {
+    fn recover_as_newest_writer(connection: &Connection) -> StoreResult<(State, u64)> {
         connection.execute_batch(NEWEST_WRITER)?;
         let newest = connection
             .query_row("SELECT version FROM newest_writer", [], |row| {
@@ -845,14 +915,9 @@ impl Store {
             .optional()?;
         match oldest {
             None => {
-                let marker = if is_new {
-                    env!("CARGO_PKG_VERSION")
-                } else {
-                    OLDEST_WRITER_UNKNOWN
-                };
                 connection.execute(
                     "INSERT INTO oldest_writer (id, version) VALUES (1, ?1)",
-                    [marker],
+                    [OLDEST_WRITER_UNKNOWN],
                 )?;
             }
             Some(existing) => {
@@ -1839,5 +1904,93 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fresh_schema_creation_records_both_writers_in_the_same_transaction() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-b2-fresh-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("state.sqlite3");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            let _: String = conn
+                .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+                .unwrap();
+            create_fresh_schema(&mut conn).unwrap();
+            let newest: Option<String> = conn
+                .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+                .optional()
+                .unwrap();
+            let oldest: Option<String> = conn
+                .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
+                .optional()
+                .unwrap();
+            assert_eq!(newest.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+            assert_eq!(oldest.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        }
+        let store = Store::open(&path).expect("store created by create_fresh_schema must reopen");
+        assert_eq!(store.state().generation(), 1);
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn fresh_schema_creation_is_atomic_when_interrupted_partway() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-b2-atomic-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("state.sqlite3");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            let _: String = conn
+                .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+                .unwrap();
+            conn.execute_batch(
+                "CREATE TABLE oldest_writer (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    version TEXT NOT NULL
+                 );
+                 CREATE TRIGGER fail_oldest BEFORE INSERT ON oldest_writer
+                 BEGIN
+                     SELECT RAISE(ABORT, 'simulated crash');
+                 END;",
+            )
+            .unwrap();
+            let err = create_fresh_schema(&mut conn)
+                .expect_err("create_fresh_schema must fail when oldest_writer insert aborts");
+            assert!(err.to_string().contains("simulated crash"), "{err}");
+            let version: i64 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 0, "user_version must roll back to 0");
+            let events_exists = conn
+                .query_row(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'events'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()
+                .unwrap()
+                .is_some();
+            assert!(!events_exists, "events table must roll back");
+            let newest_exists = conn
+                .query_row(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'newest_writer'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()
+                .unwrap()
+                .is_some();
+            assert!(!newest_exists, "newest_writer table must roll back");
+        }
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

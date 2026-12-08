@@ -88,16 +88,19 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 ### The store was written before 0.53.0
 
 ```text
-open coordination store: this store was last written by LangSpan 0.52.0; LangSpan >= 0.53.0 can no longer upgrade stores written before 0.53.0; stop the daemon, move the store directory ~/.local/state/langspan aside, and restart to start with an empty store
+open coordination store: this store was last written by LangSpan 0.52.0; LangSpan >= 0.53.0 can no longer upgrade stores written before 0.53.0; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store
 ```
 
 **Cause:** the store was last written by a release before `0.53.0` (or has no
-`newest_writer` record from before `0.6.0`, or a schema version below 4 from
-before `0.2.0`). The coordinator leaves the store file untouched.
+`newest_writer` record from before `0.6.0`, a schema version below 4 from
+before `0.2.0`, or an unfinished `0.53` upgrade missing `events.digest` or
+`chain_gaps`). The coordinator checks the store read-only and leaves
+`state.sqlite3` and `state.sqlite3-wal` untouched.
 
-**Fix:** stop the coordinator, move the state directory named in the message
-aside (which keeps the old file for reference), and restart the coordinator to
-start with an empty store. See
+**Fix:** stop the coordinator, move only `state.sqlite3` (and
+`state.sqlite3-wal`, `state.sqlite3-shm` if present) out of the state directory
+so `config.json`, `graph.sqlite3`, and landing state stay intact, and restart
+the coordinator to start with an empty store. See
 [Upgrading from before 0.53.0](usage/retries-and-recovery.md#upgrading-from-before-0530).
 
 ## Setup and install errors

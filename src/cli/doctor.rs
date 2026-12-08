@@ -565,30 +565,37 @@ fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     })
 }
 
-/// What `doctor` says about the event log's hash chain (roadmap J9): its
-/// head digest, for a person to write down elsewhere, or the first event
-/// that no longer checks. Read from the store file, beside the coordinator
-/// or without it. Nothing when no coordinator has made a store here yet.
+/// What `doctor` says about the store's writer versions and compatibility floor, read-only.
 fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     let path = state_dir.join("state.sqlite3");
     if !path.is_file() {
         return None;
     }
-    let (oldest, newest) = crate::store::writer_versions(&path).ok()?;
-    match (oldest, newest) {
-        (Some(oldest), Some(newest)) => Some((
+    match crate::store::inspect_store_writers(&path).ok()?? {
+        crate::store::StoreWriters::Compatible {
+            oldest: Some(oldest),
+            newest,
+        } => Some((
             true,
             format!("Store writers: oldest {oldest}, newest {newest}."),
         )),
-        (None, Some(newest)) => Some((
+        crate::store::StoreWriters::Compatible {
+            oldest: None,
+            newest,
+        } => Some((
             true,
             format!("Store writers: oldest not recorded, newest {newest}."),
         )),
-        (Some(oldest), None) => Some((true, format!("Store writers: oldest {oldest}."))),
-        (None, None) => None,
+        crate::store::StoreWriters::Unsupported(reason) => {
+            Some((false, format!("Store writers: {reason}")))
+        }
     }
 }
 
+/// What `doctor` says about the event log's hash chain (roadmap J9): its
+/// head digest, for a person to write down elsewhere, or the first event
+/// that no longer checks. Read from the store file, beside the coordinator
+/// or without it. Nothing when no coordinator has made a store here yet.
 fn event_log_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     let path = state_dir.join("state.sqlite3");
     if !path.is_file() {
