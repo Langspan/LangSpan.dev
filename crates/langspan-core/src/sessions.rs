@@ -1457,10 +1457,10 @@ pub(crate) fn apply_presence_set(
 ) -> Result<(), CoreError> {
     known_session(state, session_id)?;
     validate_presence_setting(setting)?;
-    if !setting.shown {
-        if let Some(activity) = state.activity.get_mut(session_id) {
-            activity.looking.clear();
-        }
+    if !setting.shown
+        && let Some(activity) = state.activity.get_mut(session_id)
+    {
+        activity.looking.clear();
     }
     if *setting == PresenceSetting::default() {
         state.presence.remove(session_id);
