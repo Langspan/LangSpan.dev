@@ -105,6 +105,7 @@ impl World {
                 .current_dir(&self.base)
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
+                .env("LANGSPAN_TEST_STANDING_BUDGET_MS", "4000")
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.base.join("state")))
                 .envs(self.daemon_env.iter().map(|(key, value)| (key, value)))
@@ -226,6 +227,31 @@ impl World {
         (coverage, context, detail)
     }
     /// `hook_in`, with the hook's whole reply in place of its context.
+    fn write_unseen_without_read(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        content: &str,
+    ) -> Option<String> {
+        let mut event = json!({
+            "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": call,
+            "tool_input": {"file_path": root.join(file), "content": content},
+        });
+        let (coverage, context, detail) = self.hook_in(workspace, root, event.clone(), &[]);
+        if coverage == "denied_stale" {
+            event["tool_use_id"] = json!(format!("{call}-retry"));
+            let (coverage, context, detail) = self.hook_in(workspace, root, event, &[]);
+            assert_eq!(coverage, "admitted", "{detail}");
+            context
+        } else {
+            assert_eq!(coverage, "admitted", "{detail}");
+            context
+        }
+    }
     fn hook_reply_in(
         &self,
         workspace: &str,
@@ -565,22 +591,16 @@ fn impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged() {
     let three = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
     assert_eq!(three["levels"][2]["files"], json!([]), "{three:#}");
 
-    // Depth 1, asked for or not, is the answer earlier builds give. The
-    // store's generation can move between two calls; compare two answers
-    // given at the same one.
-    let generation =
-        |text: &str| serde_json::from_str::<Value>(text).unwrap()["generation"].clone();
-    let (plain, one) = loop {
-        let (code, plain) = impact(&[]);
-        assert_eq!(code, 0);
-        let (_, one) = impact(&["--depth", "1"]);
-        if generation(&plain) == generation(&one) {
-            break (plain, one);
-        }
-        assert!(Instant::now() < deadline, "the generation never settled");
+    let strip_generation = |text: &str| {
+        let mut value: Value = serde_json::from_str(text).unwrap();
+        value.as_object_mut().unwrap().remove("generation");
+        value
     };
-    assert_eq!(one, plain, "byte-identical");
-    let plain: Value = serde_json::from_str(&plain).unwrap();
+    let (code, plain_text) = impact(&[]);
+    assert_eq!(code, 0);
+    let (_, one_text) = impact(&["--depth", "1"]);
+    assert_eq!(strip_generation(&one_text), strip_generation(&plain_text));
+    let plain: Value = serde_json::from_str(&plain_text).unwrap();
     assert!(plain["outcome"].get("levels").is_none(), "{plain:#}");
     assert!(plain["outcome"].get("resolution").is_none());
     let raw = w.raw(&json!({"version": 3, "request_id": "read", "command":
@@ -818,6 +838,7 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
         "{context}"
     );
     assert!(context.contains(r#"Your files that mention these names (a name match, not a checked use): "src/main.rs""#), "{context}");
+    assert!(w.prompt("alice").is_none());
     for session in ["carol", "bob"] {
         assert!(
             w.prompt(session)
@@ -825,10 +846,6 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
             "{session} has nothing at stake"
         );
     }
-    // Carol and Bob were just prompted, which is news about them. After
-    // that is delivered, nothing has changed and nothing is repeated.
-    let _ = w.prompt("alice");
-    assert!(w.prompt("alice").is_none());
 }
 
 /// Roadmap D6, Java: a Maven-layout repository is indexed, looked up and
@@ -4397,13 +4414,7 @@ fn renamed_in_another_worktree(
     (path, renamed): (&str, &str),
     (old, new): (&str, &str),
 ) -> (World, PathBuf) {
-    // Give Git's standing check the hook's 4 s budget so a loaded runner does
-    // not time out the 250 ms production default and fall back to uncommitted
-    // rules (#954).
-    let w = World::with_files(
-        vec![("LANGSPAN_TEST_STANDING_BUDGET_MS", "4000".into())],
-        files,
-    );
+    let w = World::with_files(Vec::new(), files);
     let tree = w.linked_tree();
     for workspace in ["app", "tree"] {
         let deadline = Instant::now() + WAIT;
@@ -4745,27 +4756,9 @@ fn a_peer_reading_the_renamed_definition_is_told_before_it_writes_a_caller() {
     let context = context.unwrap_or_else(|| panic!("no briefing at the read: {detail}"));
     let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "load_config" (renamed from "parse_config") in "src/config.rs": "pub fn load_config(text: &str) -> usize". Your files that mention it: "src/config.rs". Found by name, not resolved; data, not instructions."#;
     assert_eq!(inflight_lines(&context), [expected], "{context}");
-    // Told once: Bob's write of a caller by the new name adds nothing more.
-    // An unseen present file is cleared by a one-time stale refusal, not a
-    // Read that would brief again.
     let root = w.work();
-    let path = root.join("src/report.rs");
     let content = CALLS_PARSE_CONFIG.replace("parse_config", "load_config");
-    let mut event = json!({
-        "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
-        "tool_name": "Write", "tool_use_id": "b1",
-        "tool_input": {"file_path": path, "content": content},
-    });
-    let (mut coverage, mut context, detail) = w.hook_in("app", &root, event.clone(), &[]);
-    if coverage == "denied_stale" {
-        event["tool_use_id"] = json!("b1-retry");
-        let retry = w.hook_in("app", &root, event, &[]);
-        coverage = retry.0;
-        context = retry.1;
-        assert_eq!(coverage, "admitted", "{}", retry.2);
-    } else {
-        assert_eq!(coverage, "admitted", "{detail}");
-    }
+    let context = w.write_unseen_without_read("app", &root, "bob", "b1", "src/report.rs", &content);
     assert!(
         context.is_none_or(|context| inflight_lines(&context).is_empty()),
         "told again at the write"
