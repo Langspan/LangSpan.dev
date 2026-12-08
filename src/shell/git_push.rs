@@ -11,14 +11,80 @@
 use super::git_commands::{Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words};
 use std::path::PathBuf;
 
+/// The only options a hooked `git push` may have. None takes a value, so no
+/// word of the push can consume one of the dry run's own; anything else is
+/// refused, an abbreviation of these too. `-q` is dropped from the dry run,
+/// where it would hide the ref list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SafePushFlag {
+    SetUpstreamShort,
+    SetUpstream,
+    VerboseShort,
+    Verbose,
+    Tags,
+    FollowTags,
+    NoFollowTags,
+    Atomic,
+    Progress,
+    NoProgress,
+}
+
+impl SafePushFlag {
+    fn parse(arg: &str) -> Option<Self> {
+        Some(match arg {
+            "-u" => Self::SetUpstreamShort,
+            "--set-upstream" => Self::SetUpstream,
+            "-v" => Self::VerboseShort,
+            "--verbose" => Self::Verbose,
+            "--tags" => Self::Tags,
+            "--follow-tags" => Self::FollowTags,
+            "--no-follow-tags" => Self::NoFollowTags,
+            "--atomic" => Self::Atomic,
+            "--progress" => Self::Progress,
+            "--no-progress" => Self::NoProgress,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::SetUpstreamShort => "-u",
+            Self::SetUpstream => "--set-upstream",
+            Self::VerboseShort => "-v",
+            Self::Verbose => "--verbose",
+            Self::Tags => "--tags",
+            Self::FollowTags => "--follow-tags",
+            Self::NoFollowTags => "--no-follow-tags",
+            Self::Atomic => "--atomic",
+            Self::Progress => "--progress",
+            Self::NoProgress => "--no-progress",
+        }
+    }
+}
+
 /// One `git push`, as the dry run repeats it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct GitPush {
     /// Each `git -C DIR`, joined in order; relative to the call's directory.
     pub(crate) cwd: Option<PathBuf>,
-    /// The words after `push`, as Git receives them, without `-q`: remote
-    /// names, refspecs and only the options in `ALLOWED`.
+    /// Standalone flags accepted for the dry run (never `-q` or value-taking options).
+    pub(crate) flags: Vec<SafePushFlag>,
+    /// Remote name or URL, when the push names one.
+    pub(crate) repository: Option<String>,
+    pub(crate) refspecs: Vec<String>,
+    #[cfg(test)]
     pub(crate) args: Vec<String>,
+}
+
+impl GitPush {
+    pub(crate) fn dry_run_args(&self) -> Vec<&str> {
+        let mut args: Vec<&str> = self.flags.iter().map(|flag| flag.as_str()).collect();
+        if let Some(repository) = self.repository.as_deref() {
+            args.push(repository);
+        }
+        args.extend(self.refspecs.iter().map(String::as_str));
+        args
+    }
 }
 
 /// Why LangSpan refuses a command with a `git push`, and what to run instead.
@@ -198,25 +264,6 @@ fn push_at(words: &[Word]) -> Option<usize> {
     None
 }
 
-/// The only options a hooked `git push` may have. None takes a value, so no
-/// word of the push can consume one of the dry run's own; anything else is
-/// refused, an abbreviation of these too. `-q` is dropped from the dry run,
-/// where it would hide the ref list.
-const ALLOWED: &[&str] = &[
-    "-u",
-    "--set-upstream",
-    "-q",
-    "--quiet",
-    "-v",
-    "--verbose",
-    "--tags",
-    "--follow-tags",
-    "--no-follow-tags",
-    "--atomic",
-    "--progress",
-    "--no-progress",
-];
-
 const NAMES: &str = "-u, -q, -v, --tags, --[no-]follow-tags, --atomic, --[no-]progress";
 
 fn lone(words: &[Word]) -> Result<Option<GitPush>, Refused> {
@@ -254,16 +301,24 @@ fn lone(words: &[Word]) -> Result<Option<GitPush>, Refused> {
     }
     for &arg in texts.iter().skip(at + 1) {
         if arg.starts_with('-') {
-            if !ALLOWED.contains(&arg) {
-                return Err(Refused(format!(
-                    "this push has `{arg}`, and LangSpan runs a dry run of every push before it runs, which accepts only remote names, refspecs and the options {NAMES}; run the push without it, name a ref that starts with `-` as `refs/heads/NAME`, and force or delete with a refspec (`+SRC:DST`, `:DST`)"
-                )));
-            }
             if matches!(arg, "-q" | "--quiet") {
                 continue;
             }
+            let Some(flag) = SafePushFlag::parse(arg) else {
+                return Err(Refused(format!(
+                    "this push has `{arg}`, and LangSpan runs a dry run of every push before it runs, which accepts only remote names, refspecs and the options {NAMES}; run the push without it, name a ref that starts with `-` as `refs/heads/NAME`, and force or delete with a refspec (`+SRC:DST`, `:DST`)"
+                )));
+            };
+            push.flags.push(flag);
+        } else if push.repository.is_none() {
+            push.repository = Some(arg.to_owned());
+        } else {
+            push.refspecs.push(arg.to_owned());
         }
-        push.args.push(arg.to_owned());
+    }
+    #[cfg(test)]
+    {
+        push.args = push.dry_run_args().into_iter().map(str::to_owned).collect();
     }
     Ok(Some(push))
 }
@@ -277,7 +332,30 @@ mod tests {
     use super::*;
 
     fn args(command: &str) -> Vec<String> {
-        git_push(command).unwrap().unwrap().args
+        git_push(command)
+            .unwrap()
+            .unwrap()
+            .dry_run_args()
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn parsed_git_push_separates_flags_repository_and_refspecs() {
+        let push = git_push("git push -u origin +feat:main --tags :old")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            push.flags,
+            vec![SafePushFlag::SetUpstreamShort, SafePushFlag::Tags]
+        );
+        assert_eq!(push.repository.as_deref(), Some("origin"));
+        assert_eq!(push.refspecs, vec!["+feat:main", ":old"]);
+        assert_eq!(
+            push.dry_run_args(),
+            vec!["-u", "--tags", "origin", "+feat:main", ":old"]
+        );
     }
 
     #[test]

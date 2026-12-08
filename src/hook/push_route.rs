@@ -265,9 +265,6 @@ fn to_default(
     until: Instant,
 ) -> Result<Option<ToDefault>, Unread> {
     in_workspace(config, dir, until)?;
-    // Git runs `pre-push` even for a dry run; only the push itself may. The
-    // probe's options come first, and `git_push` lets through only options
-    // that take no value and cannot undo them (its `ALLOWED`).
     let mut args = vec![
         "-c",
         "core.hooksPath=/dev/null",
@@ -275,7 +272,7 @@ fn to_default(
         "--dry-run",
         "--porcelain",
     ];
-    args.extend(push.args.iter().map(String::as_str));
+    args.extend(push.dry_run_args());
     let (status, out, said) =
         crate::git::network_output(dir, &args, until, DRY_RUN_LIMIT).map_err(Unread::Git)?;
     match porcelain(&String::from_utf8_lossy(&out)) {
@@ -309,11 +306,9 @@ fn onto_default(
         .filter(|name| plain(name))
         .take(MAX_REMOTES)
         .collect();
-    // Every allowed option stands alone, so the first other word is the
-    // repository: a remote's name or a URL.
-    let named = push.args.iter().find(|arg| !arg.starts_with('-'));
+    let named = push.repository.as_deref();
     let repository = match named {
-        Some(repository) => repository.clone(),
+        Some(repository) => repository.to_owned(),
         None => push_remote(dir, until)?,
     };
     let remote = match names.iter().find(|name| **name == repository) {
