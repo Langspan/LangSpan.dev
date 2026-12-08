@@ -176,14 +176,23 @@ fn only_a_change_that_selects_the_wire_contracts_gets_the_longer_tier1_budget() 
     let outer = config["timeout_s"].as_u64().unwrap();
 
     let (discovery, budget, lanes) = gate_budget(&["src/lib.rs", "tests/store.rs"]);
-    assert_eq!(budget, 59, "a change without wire inputs keeps the 59 s tier1 budget");
+    assert_eq!(
+        budget, 59,
+        "a change without wire inputs keeps the 59 s tier1 budget"
+    );
     for lane in lanes.as_array().unwrap() {
         assert!(discovery + lane_seconds(lane) <= budget, "{lane}");
     }
 
     let (discovery, budget, lanes) = gate_budget(&["src/protocol.rs"]);
-    assert_eq!(budget, 124, "the wire contracts get room to rebuild langspan for tests");
-    assert!(budget < outer, "land.json must outlast the longest tier1 budget");
+    assert_eq!(
+        budget, 124,
+        "the wire contracts get room to rebuild langspan for tests"
+    );
+    assert!(
+        budget < outer,
+        "land.json must outlast the longest tier1 budget"
+    );
     let mut wire = 0;
     for lane in lanes.as_array().unwrap() {
         let steps = lane.as_array().unwrap();
