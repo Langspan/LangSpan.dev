@@ -219,12 +219,20 @@ impl Failure {
 }
 
 #[cfg(debug_assertions)]
-fn deadline() -> Duration {
-    std::env::var("LANGSPAN_TEST_NOTIFY_DEADLINE_MS")
-        .ok()
+fn deadline_from(override_ms: Option<&str>) -> Duration {
+    override_ms
         .and_then(|text| text.trim().parse::<u64>().ok())
         .filter(|ms| (1000..=60_000).contains(ms))
         .map_or(DEADLINE, Duration::from_millis)
+}
+
+#[cfg(debug_assertions)]
+fn deadline() -> Duration {
+    deadline_from(
+        std::env::var("LANGSPAN_TEST_NOTIFY_DEADLINE_MS")
+            .ok()
+            .as_deref(),
+    )
 }
 #[cfg(not(debug_assertions))]
 fn deadline() -> Duration {
@@ -792,6 +800,27 @@ mod tests {
             "codex.7c2e9a1b…"
         );
         assert_eq!(session("claude-code.me"), "claude-code.me");
+    }
+
+    #[test]
+    fn the_production_deadline_is_two_seconds_without_an_override() {
+        assert_eq!(DEADLINE, Duration::from_millis(2000));
+        #[cfg(debug_assertions)]
+        {
+            assert_eq!(deadline_from(None), Duration::from_millis(2000));
+            assert_eq!(deadline_from(Some("")), Duration::from_millis(2000));
+            assert_eq!(deadline_from(Some("999")), Duration::from_millis(2000));
+            assert_eq!(deadline_from(Some("60001")), Duration::from_millis(2000));
+            assert_eq!(deadline_from(Some("invalid")), Duration::from_millis(2000));
+            assert_eq!(deadline_from(Some("1000")), Duration::from_millis(1000));
+            assert_eq!(deadline_from(Some("5000")), Duration::from_millis(5000));
+            assert_eq!(deadline_from(Some("60000")), Duration::from_millis(60_000));
+            if std::env::var_os("LANGSPAN_TEST_NOTIFY_DEADLINE_MS").is_none() {
+                assert_eq!(deadline(), Duration::from_millis(2000));
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        assert_eq!(deadline(), Duration::from_millis(2000));
     }
 
     #[test]

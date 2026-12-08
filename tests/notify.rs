@@ -382,8 +382,8 @@ fn with_sound_off_a_linux_notice_asks_the_desktop_for_silence() {
 }
 
 #[test]
-fn a_hung_notifier_is_killed_after_two_seconds_and_the_daemon_keeps_answering() {
-    let fixture = Fixture::new(Some(json!({"notify": true})));
+fn a_hung_notifier_is_killed_at_the_deadline_and_the_daemon_keeps_answering() {
+    let fixture = Fixture::start(Some(json!({"notify": true})), Some("5000"));
     fs::write(fixture.calls_dir().join("hang"), "").unwrap();
     fixture.refuse(&[ALICE]);
     let pid_file = fixture.calls_dir().join("hung.pid");
@@ -418,7 +418,7 @@ fn a_hung_notifier_is_killed_after_two_seconds_and_the_daemon_keeps_answering() 
     );
     assert_eq!(
         fixture.logged("notifier_timed_out")[0]["detail"],
-        "killed after 2000 ms"
+        "killed after 5000 ms"
     );
     client::call(&fixture.state(), &status()).unwrap();
 }
