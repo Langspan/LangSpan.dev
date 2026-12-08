@@ -395,9 +395,14 @@ fn the_daemon_records_an_expired_hold_after_the_follower_exits() {
     support::private_dir(&parent);
     let checkout = parent.join("checkout");
     support::private_dir(&checkout);
-    let prior = json!({"state":"holding","deadline_ms":1,"reason":"red issue 7","decisions":[]});
-    for name in ["state.json", "last-hold"] {
-        let path = checkout.join(name);
+    let prior = json!({"run_id":"1","state":"holding","deadline_ms":1,"hold_attempts":0,
+        "terminal":false,"reason":"red issue 7","decisions":[]});
+    support::private_dir(&checkout.join("runs"));
+    for path in [
+        checkout.join("state.json"),
+        checkout.join("last-hold"),
+        checkout.join("runs/1.json"),
+    ] {
         fs::write(&path, prior.to_string()).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
