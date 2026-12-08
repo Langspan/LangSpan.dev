@@ -2738,3 +2738,311 @@ async fn admit_expected_reports_a_changed_file_once_and_written_versions_pass() 
     assert_eq!(bad.is_error, Some(true));
     disconnect(client).await;
 }
+
+fn spawn_raw_mcp(state_dir: &Path) -> tokio::process::Child {
+    tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("mcp")
+        .arg("--state-dir")
+        .arg(state_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("start raw MCP stdio subprocess")
+}
+
+async fn send_rpc_line(
+    input: &mut tokio::process::ChildStdin,
+    output: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    request: Value,
+) -> String {
+    timeout(DEADLINE, input.write_all(format!("{request}\n").as_bytes()))
+        .await
+        .expect("RPC write timed out")
+        .expect("RPC write");
+    timeout(DEADLINE, output.next_line())
+        .await
+        .expect("RPC read timed out")
+        .expect("RPC read")
+        .expect("RPC response line")
+}
+
+fn raw_initialize_request(id: u64) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": { "name": "langspan-stability-test", "version": "0.1.0" },
+        },
+    })
+}
+
+fn strip_rpc_id(line: &str, id: u64) -> String {
+    let parsed: Value = serde_json::from_str(line).expect("valid JSON-RPC response");
+    assert_eq!(parsed["id"], id, "unexpected JSON-RPC response id: {line}");
+    assert!(
+        parsed.get("result").is_some(),
+        "expected JSON-RPC result: {line}"
+    );
+    line.replacen(&format!("\"id\":{id}"), "\"id\":0", 1)
+}
+
+fn contains_iso_date(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    for i in 0..bytes.len().saturating_sub(9) {
+        let s = &bytes[i..i + 10];
+        if s[0..4].iter().all(u8::is_ascii_digit)
+            && s[4] == b'-'
+            && s[5..7].iter().all(u8::is_ascii_digit)
+            && s[7] == b'-'
+            && s[8..10].iter().all(u8::is_ascii_digit)
+        {
+            return text.get(i..i + 10);
+        }
+    }
+    None
+}
+
+fn utc_today() -> (String, String) {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("wall clock after unix epoch")
+        .as_secs();
+    let days = (secs / 86_400) as i64;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (format!("{y:04}-{m:02}-{d:02}"), format!("{}", secs / 1000))
+}
+
+#[tokio::test]
+async fn stdio_initialize_and_tools_list_are_byte_stable_across_calls() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let workspace = directory.workspace();
+    let _daemon = Daemon::start(&state_dir).await;
+
+    let mut first = spawn_raw_mcp(&state_dir);
+    let mut in1 = first.stdin.take().expect("stdin");
+    let mut out1 = BufReader::new(first.stdout.take().expect("stdout")).lines();
+    let init1 = send_rpc_line(&mut in1, &mut out1, raw_initialize_request(1)).await;
+    timeout(
+        DEADLINE,
+        in1.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"),
+    )
+    .await
+    .expect("initialized notification timed out")
+    .expect("initialized notification");
+    let tools1 = send_rpc_line(
+        &mut in1,
+        &mut out1,
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+    )
+    .await;
+
+    call_ipc(
+        &state_dir,
+        "stable-ws",
+        Operation::WorkspaceRegister {
+            workspace_id: "ws-stable".into(),
+            root: workspace.to_string_lossy().into_owned(),
+        },
+    )
+    .await;
+    call_ipc(
+        &state_dir,
+        "stable-sess",
+        Operation::SessionRegister {
+            session_id: "sess-stable".into(),
+            workspace_id: "ws-stable".into(),
+            parent: None,
+            headless: false,
+        },
+    )
+    .await;
+    call_ipc(
+        &state_dir,
+        "stable-admit",
+        Operation::Admit {
+            session_id: "sess-stable".into(),
+            paths: vec!["src/shared.rs".into()],
+            ttl_ms: 60_000,
+        },
+    )
+    .await;
+
+    let tools2 = send_rpc_line(
+        &mut in1,
+        &mut out1,
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}}),
+    )
+    .await;
+    assert!(
+        strip_rpc_id(&tools1, 2) == strip_rpc_id(&tools2, 3),
+        "MCP tools/list bytes must stay identical within a session; move state-dependent changes into injected messages instead"
+    );
+
+    drop(in1);
+    assert!(
+        timeout(DEADLINE, first.wait())
+            .await
+            .expect("first MCP exit timed out")
+            .expect("first MCP exit")
+            .success()
+    );
+
+    let mut second = spawn_raw_mcp(&state_dir);
+    let mut in2 = second.stdin.take().expect("stdin");
+    let mut out2 = BufReader::new(second.stdout.take().expect("stdout")).lines();
+    let init2 = send_rpc_line(&mut in2, &mut out2, raw_initialize_request(1)).await;
+    assert!(
+        strip_rpc_id(&init1, 1) == strip_rpc_id(&init2, 1),
+        "MCP initialize and server instructions bytes must stay identical across calls; remove volatile or state-dependent fields from initialize"
+    );
+    timeout(
+        DEADLINE,
+        in2.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"),
+    )
+    .await
+    .expect("second initialized notification timed out")
+    .expect("second initialized notification");
+    let tools3 = send_rpc_line(
+        &mut in2,
+        &mut out2,
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+    )
+    .await;
+    assert!(
+        strip_rpc_id(&tools1, 2) == strip_rpc_id(&tools3, 2),
+        "MCP tools/list bytes must stay identical across sessions with different daemon state; keep tool definitions static"
+    );
+    drop(in2);
+    assert!(
+        timeout(DEADLINE, second.wait())
+            .await
+            .expect("second MCP exit timed out")
+            .expect("second MCP exit")
+            .success()
+    );
+}
+
+#[tokio::test]
+async fn stdio_initialize_and_tools_list_exclude_volatile_values() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let workspace = directory.workspace();
+    let _daemon = Daemon::start(&state_dir).await;
+
+    let capture = |state_dir: PathBuf| async move {
+        let mut child = spawn_raw_mcp(&state_dir);
+        let mut input = child.stdin.take().expect("stdin");
+        let mut output = BufReader::new(child.stdout.take().expect("stdout")).lines();
+        let init_line = send_rpc_line(&mut input, &mut output, raw_initialize_request(1)).await;
+        timeout(
+            DEADLINE,
+            input.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"),
+        )
+        .await
+        .expect("initialized notification timed out")
+        .expect("initialized notification");
+        let tools_line = send_rpc_line(
+            &mut input,
+            &mut output,
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+        )
+        .await;
+        drop(input);
+        assert!(
+            timeout(DEADLINE, child.wait())
+                .await
+                .expect("MCP exit timed out")
+                .expect("MCP exit")
+                .success()
+        );
+        let init: Value = serde_json::from_str(&init_line).expect("init json");
+        let instructions = init["result"]["instructions"]
+            .as_str()
+            .expect("server instructions")
+            .to_owned();
+        let tools_val: Value = serde_json::from_str(&tools_line).expect("tools json");
+        let tools_text = tools_val["result"]["tools"].to_string();
+        (instructions, tools_text)
+    };
+
+    let (empty_instructions, empty_tools) = capture(state_dir.clone()).await;
+
+    let ws_id = "volatile-ws-77";
+    let sess_a = "volatile-session-99";
+    let sess_b = "volatile-session-100";
+    call_ipc(
+        &state_dir,
+        "vol-ws",
+        Operation::WorkspaceRegister {
+            workspace_id: ws_id.into(),
+            root: workspace.to_string_lossy().into_owned(),
+        },
+    )
+    .await;
+    for (req_id, sess) in [("vol-s1", sess_a), ("vol-s2", sess_b)] {
+        call_ipc(
+            &state_dir,
+            req_id,
+            Operation::SessionRegister {
+                session_id: sess.into(),
+                workspace_id: ws_id.into(),
+                parent: None,
+                headless: false,
+            },
+        )
+        .await;
+    }
+    call_ipc(
+        &state_dir,
+        "vol-admit",
+        Operation::Admit {
+            session_id: sess_a.into(),
+            paths: vec!["src/shared.rs".into()],
+            ttl_ms: 60_000,
+        },
+    )
+    .await;
+
+    let (busy_instructions, busy_tools) = capture(state_dir).await;
+    let (today, epoch_prefix) = utc_today();
+
+    assert!(
+        contains_iso_date(&busy_instructions).is_none(),
+        "MCP server instructions must not contain dates or timestamps ({:?}); move volatile values after shared prefixes",
+        contains_iso_date(&busy_instructions)
+    );
+    for (surface, text) in [
+        ("initialize.instructions", &busy_instructions),
+        ("tools/list", &busy_tools),
+    ] {
+        for forbidden in [ws_id, sess_a, sess_b, &today, &epoch_prefix] {
+            assert!(
+                !text.contains(forbidden),
+                "MCP {surface} must keep volatile values (dates, timestamps, session IDs, counts) out of stable prefixes; found {forbidden:?}"
+            );
+        }
+    }
+    assert!(
+        empty_instructions == busy_instructions,
+        "MCP initialize.instructions changed when active session/lease counts changed; remove live counts or state from instructions"
+    );
+    assert!(
+        empty_tools == busy_tools,
+        "MCP tools/list changed when active session/lease counts changed; remove live counts or state from tool definitions"
+    );
+}
