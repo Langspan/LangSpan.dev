@@ -272,6 +272,36 @@ pub(crate) fn smallest_id_first(id: &str) -> core::cmp::Reverse<&str> {
     core::cmp::Reverse(id)
 }
 
+struct BriefInputs<'a> {
+    inflight: &'a [InflightSymbol],
+    inflight_partial: bool,
+    mentioned: &'a BTreeSet<String>,
+    typed: &'a TypedMentions,
+    defer_messages: bool,
+    include_remote_messages: bool,
+    left: &'a [String],
+}
+
+struct FullBriefing(Briefing);
+
+impl FullBriefing {
+    fn into_full(self) -> Briefing {
+        self.0
+    }
+
+    fn into_delta(
+        mut self,
+        told: &BTreeSet<u64>,
+        acted: &dyn Fn(&str) -> bool,
+        stale_again: &dyn Fn(&StaleRead) -> bool,
+        mid_turn: bool,
+        once: bool,
+    ) -> (Briefing, BTreeSet<u64>) {
+        let shown = keep_changes(&mut self.0, told, acted, stale_again, mid_turn, once);
+        (self.0, shown)
+    }
+}
+
 /// Select the other sessions whose current work is relevant to `session_id`:
 /// same physical workspace or a worktree of the same repository, registered in
 /// this generation, not known to have exited, and active within the horizon.
@@ -286,8 +316,17 @@ fn brief(
     max_peers: u32,
     handoffs: bool,
     now_ms: u64,
-    (inflight, mentioned, typed): (&[InflightSymbol], &BTreeSet<String>, &TypedMentions),
-) -> Result<(Briefing, String, Vec<String>), CoreError> {
+    inputs: BriefInputs<'_>,
+) -> Result<(FullBriefing, String, Vec<String>), CoreError> {
+    let BriefInputs {
+        inflight,
+        inflight_partial,
+        mentioned,
+        typed,
+        defer_messages,
+        include_remote_messages,
+        left,
+    } = inputs;
     let me = current_session(state, session_id)?;
     let repository = state
         .workspace_git
@@ -830,13 +869,33 @@ fn brief(
         }
         signature.push_str(if peer.ended { "|ended\n" } else { "\n" });
     }
+    let mut messages = messages;
+    if defer_messages {
+        messages.clear();
+    }
+    let left_work = left_work(state, session_id, left)?;
+    let remote_messages = if include_remote_messages {
+        crate::remote::brief_remote(
+            state,
+            me,
+            crate::remote::BriefRoom {
+                has_uncoordinated: !uncoordinated.is_empty(),
+                retracted: &retracted,
+                messages: &messages,
+                has_trail: trail.is_some(),
+            },
+            now_ms,
+        )
+    } else {
+        Vec::new()
+    };
     Ok((
-        Briefing {
+        FullBriefing(Briefing {
             swarm: crate::swarm::brief(state, me),
             session_id: session_id.into(),
             changed: false,
             omitted_peers: u32::try_from(total - peers.len()).unwrap_or(u32::MAX),
-            unchanged: 0, // Both set by `keep_changes`.
+            unchanged: 0,
             delta: false,
             peers,
             stale_reads,
@@ -846,17 +905,14 @@ fn brief(
             omitted_inflight: u32::try_from(owed.len() - inflight_notices.len())
                 .unwrap_or(u32::MAX),
             inflight: inflight_notices,
-            // Set by the request that carries the index's answer.
-            inflight_partial: false,
+            inflight_partial,
             notes,
             messages,
             retracted,
-            // Filled in by a request that asks for them.
-            remote_messages: Vec::new(),
+            remote_messages,
             checkout_changes,
             uncoordinated,
-            // Filled in by the request that names the sessions (`Brief::left`).
-            left_work: Vec::new(),
+            left_work,
             trail,
             checks: state
                 .check_notices
@@ -869,7 +925,7 @@ fn brief(
             reserved,
             tasks,
             omitted_tasks,
-        },
+        }),
         signature,
         inflight_keys,
     ))
@@ -1384,30 +1440,43 @@ pub(crate) fn decide_brief(
         }
         _ => (&[][..], false, &none, &no_typed),
     };
-    let (mut briefing, signature, mut inflight_keys) = brief(
-        state,
-        session_id,
-        *max_peers,
-        !*mid_turn,
-        now_ms,
-        (inflight, mentioned, typed),
-    )?;
-    if matches!(
+    let include_remote_messages = matches!(
+        command,
+        Command::Brief {
+            remote_messages: true,
+            ..
+        } | Command::BriefPrepared {
+            remote_messages: true,
+            ..
+        }
+    );
+    let defer_messages = matches!(
         command,
         Command::BriefPrepared {
             defer_messages: true,
             ..
         }
-    ) {
-        briefing.messages.clear();
-    }
-    briefing.left_work = left_work(state, session_id, left)?;
-    briefing.inflight_partial = inflight_partial;
-    briefing.remote_messages = crate::remote::brief_remote(state, command, &briefing, now_ms)?;
-    let signature = crate::remote::defer_inflight(&mut briefing, signature, &mut inflight_keys);
-    let signature = seal(&signature, &briefing.peers);
+    );
+    let (mut full, signature, mut inflight_keys) = brief(
+        state,
+        session_id,
+        *max_peers,
+        !*mid_turn,
+        now_ms,
+        BriefInputs {
+            inflight,
+            inflight_partial,
+            mentioned,
+            typed,
+            defer_messages,
+            include_remote_messages,
+            left,
+        },
+    )?;
+    let signature = crate::remote::defer_inflight(&mut full.0, signature, &mut inflight_keys);
+    let signature = seal(&signature, &full.0.peers);
     if *recent {
-        delivery::fill_start(state, &mut briefing, window, now_ms)?;
+        delivery::fill_start(state, &mut full.0, window, now_ms)?;
     }
     let previous = state
         .activity
@@ -1416,7 +1485,7 @@ pub(crate) fn decide_brief(
         .unwrap_or(EMPTY_SIGNATURE);
     let differs = without_presence(&signature) != without_presence(previous)
         || (!*mid_turn && new_presence(&signature, previous));
-    let once = delivery::has_pending_items(&briefing);
+    let once = delivery::has_pending_items(&full.0);
     let activity = state
         .activity
         .get(session_id)
@@ -1424,8 +1493,8 @@ pub(crate) fn decide_brief(
     let told: BTreeSet<u64> = activity
         .map(|activity| activity.told.iter().copied().collect())
         .unwrap_or_default();
-    let keys = same_task::keep_told(state, session_id, &told, briefing_keys(&briefing));
-    let (told_next, shown) = if *changes_only {
+    let keys = same_task::keep_told(state, session_id, &told, briefing_keys(&full.0));
+    let (mut briefing, told_next, shown) = if *changes_only {
         let since = activity.map_or(0, |activity| activity.told_at_ms);
         // The session read or edited `path` after it was last told:
         // a safety item about the file is news again. A read in the
@@ -1456,7 +1525,8 @@ pub(crate) fn decide_brief(
                         .any(|known| known.path == stale.path && known.at_ms >= since)
                 })
         };
-        let shown_keys = keep_changes(&mut briefing, &told, &acted, &stale_again, *mid_turn, once);
+        let (mut briefing, shown_keys) =
+            full.into_delta(&told, &acted, &stale_again, *mid_turn, once);
         briefing.changed = once || shown_anything(&briefing);
         let next: Vec<u64> = keys
             .iter()
@@ -1464,10 +1534,12 @@ pub(crate) fn decide_brief(
             .filter(|key| told.contains(key) || shown_keys.contains(key))
             .take(MAX_TOLD)
             .collect();
-        (next, briefing.changed)
+        let changed = briefing.changed;
+        (briefing, next, changed)
     } else {
+        let mut briefing = full.into_full();
         briefing.changed = differs || once || (*recent && !briefing.tasks.is_empty());
-        (keys.into_iter().take(MAX_TOLD).collect(), true)
+        (briefing, keys.into_iter().take(MAX_TOLD).collect(), true)
     };
     let told_next = match command {
         Command::Brief { confirm: true, .. } | Command::BriefPrepared { confirm: true, .. } => {

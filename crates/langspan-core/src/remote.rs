@@ -678,6 +678,13 @@ fn remote_cost(view: &RemoteMessageView) -> usize {
     (448 + 4 * raw).min(MESSAGE_LINE_LIMIT + 4)
 }
 
+pub(crate) struct BriefRoom<'a> {
+    pub(crate) has_uncoordinated: bool,
+    pub(crate) retracted: &'a [RetractedMessage],
+    pub(crate) messages: &'a [Message],
+    pub(crate) has_trail: bool,
+}
+
 /// The remote messages a briefing carries beside its local ones: at most
 /// `BRIEF_REMOTE_MESSAGES`, never more than `BRIEF_MESSAGES` in all, in the
 /// room the local messages, withdrawals, trail and uncoordinated line left
@@ -687,42 +694,33 @@ fn remote_cost(view: &RemoteMessageView) -> usize {
 /// given any.
 pub(crate) fn brief_remote(
     state: &State,
-    command: &Command,
-    briefing: &Briefing,
+    me: &Session,
+    used_room: BriefRoom<'_>,
     now_ms: u64,
-) -> Result<Vec<RemoteMessageView>, CoreError> {
-    if !matches!(
-        command,
-        Command::Brief {
-            remote_messages: true,
-            ..
-        } | Command::BriefPrepared {
-            remote_messages: true,
-            ..
-        }
-    ) {
-        return Ok(Vec::new());
-    }
-    let me = current_session(state, &briefing.session_id)?;
-    let reserved = if briefing.uncoordinated.is_empty() {
-        0
-    } else {
+) -> Vec<RemoteMessageView> {
+    let reserved = if used_room.has_uncoordinated {
         UNCOORDINATED_LINE_LIMIT + 4
+    } else {
+        0
     };
     let used = reserved
-        + briefing.retracted.iter().map(retracted_cost).sum::<usize>()
-        + briefing.messages.iter().map(message_cost).sum::<usize>()
-        + briefing.trail.as_ref().map_or(0, |_| TRAIL_BYTES);
+        + used_room
+            .retracted
+            .iter()
+            .map(retracted_cost)
+            .sum::<usize>()
+        + used_room.messages.iter().map(message_cost).sum::<usize>()
+        + if used_room.has_trail { TRAIL_BYTES } else { 0 };
     let mut room = MESSAGE_BRIEF_BYTES.saturating_sub(used);
-    Ok(remote_owed(state, me, now_ms)
-        .take(BRIEF_REMOTE_MESSAGES.min(BRIEF_MESSAGES.saturating_sub(briefing.messages.len())))
+    remote_owed(state, me, now_ms)
+        .take(BRIEF_REMOTE_MESSAGES.min(BRIEF_MESSAGES.saturating_sub(used_room.messages.len())))
         .take_while(|view| {
             let cost = remote_cost(view);
             let fits = cost <= room;
             room = room.saturating_sub(cost);
             fits
         })
-        .collect())
+        .collect()
 }
 
 /// Like a local message (`quiet` in `brief`), a remote one takes the room:
