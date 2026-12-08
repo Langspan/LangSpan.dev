@@ -4159,3 +4159,23 @@ fn the_frozen_oracle_refuses_an_approval_of_scenario_inputs() {
     );
     assert!(!out.contains("test result"), "{out}");
 }
+
+#[test]
+fn the_nightly_load_run_tests_trunk_once_and_reports_one_flake_issue() {
+    let text = workflow("load.yml");
+    assert!(text.contains("  schedule:\n"));
+    assert!(text.contains("\npermissions: {}\n"));
+    let load = job(&text, "load");
+    assert!(load.contains("          ref: trunk\n"));
+    assert!(load.contains("--retries 0"));
+    assert!(load.contains("--test-threads \"$(nproc)\""));
+    assert!(load.contains("      contents: read\n"));
+    assert!(!load.contains("write"));
+    let report = job(&text, "flake-report");
+    assert!(report.contains("      issues: write # "));
+    assert!(report.contains("--label flake"));
+    assert!(!report.contains("actions/checkout"));
+    for forbidden in ["trunk-red", "trunk-hold", "hold"] {
+        assert!(!text.contains(forbidden), "load.yml names {forbidden}");
+    }
+}
