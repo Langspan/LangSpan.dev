@@ -257,8 +257,10 @@ Homebrew (`brew upgrade langspan` from `Langspan/homebrew-tap`) or a release arc
 same way or by keeping the previous archive. The earlier build reads the
 store only until the later one records an event kind or field it doesn't
 know; then it refuses with one line naming the build to start, or the owner
-moves the state directory aside ([ADR 0038](0038-store-rollback.md), which
-holds the compatibility policy).
+stops the coordinator and moves only `state.sqlite3` (and `state.sqlite3-wal`,
+`state.sqlite3-shm` if present) aside, discarding coordination history while
+keeping the rest of the state directory intact ([ADR 0038](0038-store-rollback.md),
+which holds the compatibility policy).
 
 - **The coordinator says its version.** A new read-only request, `version`,
   answers with the version the running daemon was built as and its process

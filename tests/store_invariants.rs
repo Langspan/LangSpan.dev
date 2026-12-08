@@ -1272,10 +1272,36 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
             .err()
             .expect("store from newer build must be refused");
         let message = err.to_string();
+        let primary = format!("start LangSpan {future_version} or later");
+        let primary_pos = message
+            .find(&primary)
+            .unwrap_or_else(|| panic!("expected error naming {future_version}, got: {message}"));
+        let aside_pos = message
+            .find("aside")
+            .unwrap_or_else(|| panic!("expected fallback move-aside guidance, got: {message}"));
         assert!(
-            message.contains(&format!("start LangSpan {future_version} or later")),
-            "expected error naming {future_version}, got: {message}"
+            primary_pos < aside_pos,
+            "upgrade guidance must precede fallback move-aside: {message}"
         );
+        assert!(
+            !message.contains("state directory") && !message.contains("state dir"),
+            "refusal must not tell users to move the state directory: {message}"
+        );
+        let name = future_db
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("state.sqlite3");
+        for needle in [
+            future_db.display().to_string(),
+            format!("{name}-wal"),
+            format!("{name}-shm"),
+            "discards coordination history".to_string(),
+        ] {
+            assert!(
+                message.contains(&needle),
+                "expected {needle:?} in refusal, got: {message}"
+            );
+        }
         assert_eq!(
             event_count(&future_db),
             future_events,

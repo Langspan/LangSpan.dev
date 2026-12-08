@@ -36,7 +36,7 @@ events or the snapshot don't read or apply and the store names a newer build, th
 store doesn't open and the coordinator reports:
 
 ```text
-open coordination store: this store was last written by LangSpan 0.6.0 and holds records this build (0.5.2) cannot read; start LangSpan 0.6.0 or later on this state directory, or move the state directory aside to start with an empty store
+open coordination store: this store was last written by LangSpan 0.6.0 and holds records this build (0.5.2) cannot read; start LangSpan 0.6.0 or later, or stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
 ```
 
 Without a newer build named, the error is the existing one naming the
@@ -64,9 +64,11 @@ What a build promises to builds before and after it.
   from then on, a build with this ADR refuses with the line above. Releases up
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
   `invalid persisted event at sequence N` and a list of known kinds. In both
-  cases, roll back by starting the later build again, or by stopping the
-  coordinator and moving the state directory aside, which starts an empty
-  store and keeps the old history in the moved directory.
+  cases, recover by starting the later build again, or by stopping the
+  coordinator and moving only `state.sqlite3` (and `state.sqlite3-wal`,
+  `state.sqlite3-shm` if present) in the state directory aside, which discards
+  coordination history and starts an empty store while keeping `config.json`,
+  `graph.sqlite3`, and landing state intact.
 - **CLI output.** `--json` output, exit codes and the hook replies are the
   stable interface; a change to them is a breaking change in the release
   notes. Human-readable text is pinned in `tests/golden/` so every change is
@@ -121,6 +123,12 @@ read-write open:
   a not-ok finding with the same refusal reason when a store is below the
   floor). Event and snapshot replay tolerances for pre-0.53.0 shapes stay until
   older stores are past retention or refused.
+- Both store refusals (below-floor and newer-build) use the same file-level
+  recovery instruction: never tell the owner to move or delete the whole state
+  directory. For a newer-build store, the primary guidance stays running
+  LangSpan `{newer}` or later; the fallback is to stop the daemon, move only
+  `state.sqlite3` (and `state.sqlite3-wal`, `state.sqlite3-shm` if present)
+  aside, and restart, noting that this discards coordination history.
 
 ## Consequences
 

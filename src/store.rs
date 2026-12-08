@@ -142,11 +142,14 @@ pub(crate) fn inspect_store_writers(path: &Path) -> StoreResult<Option<StoreWrit
     Ok(Some(StoreWriters::Compatible { oldest, newest }))
 }
 
-fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error + Send + Sync> {
-    let name = path
-        .file_name()
+fn store_file_name(path: &Path) -> &str {
+    path.file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("state.sqlite3");
+        .unwrap_or("state.sqlite3")
+}
+
+fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error + Send + Sync> {
+    let name = store_file_name(path);
     format!(
         "this store was last written by {written}; LangSpan >= {MIN_COMPATIBLE_STORE_TEXT} can no longer upgrade stores written before {MIN_COMPATIBLE_STORE_TEXT}; stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart to start with an empty store",
         path.display()
@@ -489,7 +492,7 @@ impl Store {
             create_fresh_schema(&mut connection)?;
         }
 
-        let (state, snapshot_seq) = Self::recover_as_newest_writer(&connection)?;
+        let (state, snapshot_seq) = Self::recover_as_newest_writer(&connection, path)?;
         let head = chain::start(&connection)?;
         let generation = state
             .generation()
@@ -881,7 +884,7 @@ impl Store {
     /// `recover`, then record this build as the newest writer if it is. When
     /// a newer build wrote the store and this one cannot read it, the error
     /// is one line naming that build (ADR 0038).
-    fn recover_as_newest_writer(connection: &Connection) -> StoreResult<(State, u64)> {
+    fn recover_as_newest_writer(connection: &Connection, path: &Path) -> StoreResult<(State, u64)> {
         connection.execute_batch(NEWEST_WRITER)?;
         let newest = connection
             .query_row("SELECT version FROM newest_writer", [], |row| {
@@ -894,9 +897,11 @@ impl Store {
             (Some(newer), Some(this)) if newer > this => {
                 let [major, minor, patch] = newer;
                 let newer = format!("{major}.{minor}.{patch}");
+                let name = store_file_name(path);
                 format!(
-                    "this store was last written by LangSpan {newer} and holds records this build ({}) cannot read; start LangSpan {newer} or later on this state directory, or move the state directory aside to start with an empty store",
-                    env!("CARGO_PKG_VERSION")
+                    "this store was last written by LangSpan {newer} and holds records this build ({}) cannot read; start LangSpan {newer} or later, or stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart to start with an empty store (this discards coordination history)",
+                    env!("CARGO_PKG_VERSION"),
+                    path.display()
                 )
                 .into()
             }

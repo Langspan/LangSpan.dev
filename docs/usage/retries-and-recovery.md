@@ -218,11 +218,13 @@ an earlier build that has [ADR 0038](../adr/0038-store-rollback.md) refuses
 with one line naming the build to start instead; releases up to 0.5.1 stop
 with `invalid persisted event at sequence N`.
 
-To recover, either start the later build again, or stop the coordinator and
-move the state directory aside. That starts an empty store and keeps the old
-history in the moved directory. A `config.json` key the earlier build doesn't
-know also stops it; remove the key. [ADR 0038](../adr/0038-store-rollback.md)
-is the compatibility policy.
+To recover, start the later build again. If you must stay on the earlier build,
+stop the coordinator, move only `state.sqlite3` (and `state.sqlite3-wal`,
+`state.sqlite3-shm` if present) in the state directory aside (keeping
+`config.json`, `graph.sqlite3`, and landing state intact), and restart; this
+discards coordination history and starts with an empty store. A `config.json`
+key the earlier build doesn't know also stops it; remove the key.
+[ADR 0038](../adr/0038-store-rollback.md) is the compatibility policy.
 
 ### Upgrading from before 0.53.0
 

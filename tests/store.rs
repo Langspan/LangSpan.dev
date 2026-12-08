@@ -998,6 +998,54 @@ fn newest_writer(database: &Database) -> String {
         .unwrap()
 }
 
+fn assert_newer_store_refusal(error: &str, expected_newer: &str, path: &Path) {
+    assert!(!error.contains('\n'), "expected single-line error: {error}");
+    assert!(!error.contains("unknown variant"), "{error}");
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("state.sqlite3");
+    let wal = format!("{name}-wal");
+    let shm = format!("{name}-shm");
+    for forbidden in ["state directory", "state dir", "store directory"] {
+        assert!(
+            !error.contains(forbidden),
+            "refusal must not tell users to move {forbidden}: {error}"
+        );
+    }
+    let primary = format!("start LangSpan {expected_newer} or later");
+    let primary_pos = error
+        .find(&primary)
+        .unwrap_or_else(|| panic!("{primary:?} missing from: {error}"));
+    let stop_pos = error
+        .find("stop the daemon")
+        .unwrap_or_else(|| panic!("\"stop the daemon\" missing from: {error}"));
+    let aside_pos = error
+        .find("aside")
+        .unwrap_or_else(|| panic!("\"aside\" missing from: {error}"));
+    assert!(
+        primary_pos < stop_pos && stop_pos < aside_pos,
+        "upgrade guidance must precede fallback move-aside instruction: {error}"
+    );
+    if let Some(parent) = path.parent() {
+        let dir = parent.display().to_string();
+        assert!(
+            error.contains(&dir),
+            "expected state directory path {dir:?} in refusal: {error}"
+        );
+    }
+    for part in [
+        format!("LangSpan {expected_newer}"),
+        format!("this build ({})", env!("CARGO_PKG_VERSION")),
+        path.display().to_string(),
+        wal,
+        shm,
+        "discards coordination history".to_string(),
+    ] {
+        assert!(error.contains(&part), "{part:?} missing from: {error}");
+    }
+}
+
 /// Rollback (ADR 0038): a later build records itself and an event kind this
 /// build has no variant for. This build, playing the earlier one, refuses
 /// with one line naming the build that can read the store.
@@ -1023,16 +1071,32 @@ fn an_earlier_build_refuses_a_newer_store_with_one_line_naming_the_build_needed(
         .expect("an earlier build refuses the store")
         .to_string();
     assert_eq!(event_count(&connection), before, "the refusal appended");
-    assert!(!error.contains('\n'), "{error}");
-    assert!(!error.contains("unknown variant"), "{error}");
-    for part in [
-        "LangSpan 99.1.0".to_string(),
-        format!("this build ({})", env!("CARGO_PKG_VERSION")),
-        "move the state directory aside".to_string(),
-    ] {
-        assert!(error.contains(&part), "{part:?} missing from: {error}");
-    }
+    assert_newer_store_refusal(&error, "99.1.0", &database.path());
     assert_eq!(newest_writer(&database), "99.1.0");
+
+    let state_dir = support::scratch_dir("langspan-newer-store-state");
+    let store_path = state_dir.join("state.sqlite3");
+    {
+        let mut store = Store::open(&store_path).unwrap();
+        register(&mut store);
+    }
+    Connection::open(&store_path)
+        .unwrap()
+        .execute_batch(
+            r#"UPDATE newest_writer SET version = '99.1.0';
+               INSERT INTO events (event_json, recorded_at_ms)
+               VALUES ('{"type":"a_kind_from_a_newer_build"}', 0);"#,
+        )
+        .unwrap();
+    let error = Store::open(&store_path)
+        .err()
+        .expect("an earlier build refuses state.sqlite3 from a newer build")
+        .to_string();
+    assert_newer_store_refusal(&error, "99.1.0", &store_path);
+    for literal in ["state.sqlite3", "state.sqlite3-wal", "state.sqlite3-shm"] {
+        assert!(error.contains(literal), "{literal:?} missing from: {error}");
+    }
+    let _ = fs::remove_dir_all(&state_dir);
 }
 
 /// An earlier build that can read every event opens the store, and the
@@ -1760,10 +1824,19 @@ fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path)
         .unwrap_or("state.sqlite3");
     let wal = format!("{name}-wal");
     let shm = format!("{name}-shm");
-    assert!(
-        !error.contains("store directory"),
-        "refusal must not tell users to move the whole store directory: {error}"
-    );
+    for forbidden in ["store directory", "state directory", "state dir"] {
+        assert!(
+            !error.contains(forbidden),
+            "refusal must not tell users to move the whole {forbidden}: {error}"
+        );
+    }
+    if let Some(parent) = path.parent() {
+        let dir = parent.display().to_string();
+        assert!(
+            error.contains(&dir),
+            "expected state directory path {dir:?} in refusal: {error}"
+        );
+    }
     for needle in [
         expected_writer,
         "LangSpan >= 0.53.0",
