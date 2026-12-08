@@ -83,9 +83,7 @@ fn tokens_per_merged_change_from_a_claude_folder_and_a_branch() {
     fs::create_dir_all(session.join("s1/subagents")).unwrap();
     let slice = SLICE.replace("2026-11-25", &today);
     fs::write(session.join("s1.jsonl"), &slice).unwrap();
-    // A resumed session's copy of the same messages counts once.
     fs::write(session.join("s1/subagents/agent-1.jsonl"), &slice).unwrap();
-    // A link is not followed: its target would add a fifth message.
     let outside = base.0.join("outside.jsonl");
     fs::write(
         &outside,
@@ -151,7 +149,6 @@ fn history_with_older_dates_renames_and_quoted_paths_is_read_whole() {
     let older = format!("{year:04}-{month:02}-{day:02}");
     support::git(&work, &["init", "-q", "-b", "main"]);
     commit(&work, "é/CLAUDE.md", &today);
-    // Older than the window, between two commits inside it.
     commit(&work, "AGENTS.md", &older);
     support::git(&work, &["mv", "AGENTS.md", "old-instructions.md"]);
     commit(&work, "src/a.rs", &today);

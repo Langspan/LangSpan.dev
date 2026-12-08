@@ -262,8 +262,6 @@ fn a_coordinator_over_its_file_size_limit_answers_the_hook_and_reopens_intact() 
         "no write succeeded under the limit"
     );
 
-    // A hook for a write still answers within its budget, without a decision,
-    // and its diagnostic says why.
     let (output, took) = world.hook("over-limit");
     let diagnostic = hook_answered(&output, took);
     assert!(output.stdout.is_empty(), "{output:?}");
@@ -286,8 +284,6 @@ fn a_state_directory_made_read_only_while_running_answers_the_hook_and_reopens_i
     acknowledged.insert(note_id(&world.remember("before").unwrap()));
 
     chmod_all(&world.state(), 0o500, 0o400).unwrap();
-    // The coordinator keeps the files it has open; whatever it can no longer
-    // write is refused with a reason and a remedy.
     for index in 0..20 {
         match world.remember(&format!("read-only-{index:02}")).unwrap() {
             Outcome::Error { code, message } => {
@@ -302,8 +298,6 @@ fn a_state_directory_made_read_only_while_running_answers_the_hook_and_reopens_i
     let (output, took) = world.hook("read-only");
     hook_answered(&output, took);
 
-    // A coordinator started in the read-only directory refuses to start and
-    // says which directory and what to do.
     world.kill();
     let started = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["daemon", "--state-dir"])
@@ -335,8 +329,6 @@ fn sigkill_during_a_burst_of_writes_loses_no_acknowledged_event() {
     world.register();
     let state = world.state();
     let acknowledged = Arc::new(Mutex::new(BTreeSet::new()));
-    // Writers in parallel, each with its own request IDs, until the
-    // coordinator is gone.
     let writers: Vec<_> = (0..4)
         .map(|writer| {
             let acknowledged = Arc::clone(&acknowledged);

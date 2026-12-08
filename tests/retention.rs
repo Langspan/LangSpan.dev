@@ -83,8 +83,6 @@ fn copy(from: &Path, to: &Path) {
 
 /// Compare two states field by field, naming the first field that differs.
 fn assert_same_state(left: &State, right: &State) {
-    // Fields left out of every reply too. Each start anchors its own
-    // generation on the real clocks, so two starts agree on its generation.
     let generation = |state: &State| state.clock_anchor().map(|anchor| anchor.generation);
     assert_eq!(
         generation(left),
@@ -366,7 +364,6 @@ fn a_dry_run_deletes_nothing_and_an_applied_one_deletes_what_it_reported() {
     assert_eq!(count(&path, "events"), events - dry.events as i64);
     assert_eq!(count(&path, "receipts"), receipts - dry.receipts as i64);
     assert_eq!(count(&path, "snapshots"), 1);
-    // What is left is all within the window.
     let oldest: i64 = Connection::open(&path)
         .unwrap()
         .query_row("SELECT min(recorded_at_ms) FROM receipts", [], |row| {
@@ -375,7 +372,6 @@ fn a_dry_run_deletes_nothing_and_an_applied_one_deletes_what_it_reported() {
         .unwrap();
     assert!(oldest as u64 >= dry.cutoff_ms);
 
-    // Nothing more is older than the window, so a second run removes nothing.
     let again = report(store.compact(90, true).unwrap());
     assert_eq!((again.events, again.receipts), (0, 0), "{again:?}");
 }
@@ -399,9 +395,6 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
     assert!(applied.events > 0, "{applied:?}");
     drop(store);
 
-    // Both restart: one from the snapshot and the events after it, the other
-    // from every event. Each start records one more generation, and the
-    // compacted file was opened once more, to compact it.
     drop(wall.open(&untouched));
     let compacted = wall.open(&path);
     let full = wall.open(&untouched);
@@ -410,7 +403,6 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
     assert_eq!(compacted.state().notes(), before.notes());
     assert_eq!(compacted.state().messages(), before.messages());
 
-    // And they stay equal as more history arrives and is compacted again.
     let (mut compacted, mut full) = (compacted, full);
     let (mut twin, mut other) = (History::new(13), History::new(13));
     twin.step = history.step;
@@ -454,7 +446,6 @@ fn snapshot_plus_tail_replay_equals_full_replay_for_random_histories() {
                 matches!(outcome, Outcome::Compaction { .. }),
                 "seed {seed} round {round}: {outcome:?}"
             );
-            // A start from the compacted file equals one from every event.
             drop(compacted);
             drop(uncompacted);
             compacted = wall.open(&path);
@@ -473,8 +464,6 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
     History::setup(&mut store);
     let mut history = History::new(3);
     history.days(&mut store, &wall, 20, 5);
-    // Granted on a wall clock 100 days before the compaction. Expiry is on
-    // the daemon's monotonic clock, where it is still well within its TTL.
     let now = history.step * 1000 + 1000;
     let lease = match run(
         &mut store,
@@ -499,8 +488,6 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
             |row| row.get(0),
         )
         .unwrap();
-    // The wall clock moves on 120 days; the monotonic one only 20 seconds,
-    // so the admission is still open when the compaction runs.
     wall.set(wall.now() + 120 * DAY_MS);
     for _ in 0..20 {
         history.step(&mut store, &wall);
@@ -522,8 +509,6 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
         "the admission's grant was deleted"
     );
 
-    // Still valid within its TTL: it is active in this generation and has
-    // not expired, a peer is refused the file, and the holder completes it.
     let at = history.step * 1000 + 500;
     let held = &store.state().leases()[&lease.lease_id];
     assert_eq!(held.status, langspan_core::LeaseStatus::Active);
@@ -565,7 +550,6 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
     );
     assert_eq!(completed.lease_valid, Some(false), "completed, so released");
 
-    // Once it is closed, the next compaction is no longer held by it.
     let next = report(store.compact(30, true).unwrap());
     assert!(next.held_by.is_none() || !next.held_by.unwrap().contains(&lease.lease_id));
     assert_eq!(count_where(&path, "seq = ?1", granted_at), 0);
@@ -607,7 +591,6 @@ fn an_open_admission_is_valid_after_compaction_within_its_ttl() {
         panic!("admission refused");
     };
     assert!(report(store.compact(7, true).unwrap()).events > 0);
-    // Another session is still refused the file, and the holder completes it.
     let refused = run(
         &mut store,
         "conflicting",
@@ -667,7 +650,6 @@ fn a_retry_within_the_window_is_answered_and_one_after_it_is_a_new_request() {
     assert!(again.replayed, "a retry within the window was not answered");
     assert_eq!(again.outcome, recent.outcome);
 
-    // Within the window the ID still belongs to its command.
     let reused = run(&mut store, "recent-note", note("something else"), 3500);
     assert!(
         matches!(reused.outcome, Outcome::Error { ref code, .. } if code == "request_id_conflict"),
@@ -678,7 +660,6 @@ fn a_retry_within_the_window_is_answered_and_one_after_it_is_a_new_request() {
     let after = run(&mut store, "old-note", note("old"), 4000);
     assert!(!after.replayed, "a retry after the window was answered");
     let _ = old;
-    // After it, the ID is free: another command under it is a new request.
     let free = run(&mut store, "older-note", note("first"), 4500);
     wall.set(wall.now() + 40 * DAY_MS);
     report(store.compact(30, true).unwrap());
@@ -759,8 +740,6 @@ fn a_snapshot_that_differs_from_full_replay_aborts_with_nothing_deleted() {
     let mut store = wall.open(&path);
     History::setup(&mut store);
     History::new(9).days(&mut store, &wall, 60, 5);
-    // Another writer appends an event the daemon's state never saw: the
-    // events on disk no longer give the state it holds.
     Connection::open(&path)
         .unwrap()
         .execute(
@@ -808,7 +787,6 @@ fn a_window_outside_its_bounds_is_refused() {
 fn records_from_before_the_upgrade_count_from_the_upgrade() {
     let directory = Directory::new();
     let path = directory.file("state.sqlite3");
-    // A version 3 store, as the previous build left it.
     let connection = Connection::open(&path).unwrap();
     connection
         .execute_batch(
@@ -832,9 +810,6 @@ fn records_from_before_the_upgrade_count_from_the_upgrade() {
     assert_eq!(report(store.compact(30, true).unwrap()).events, 0);
     wall.set(START_MS + 31 * DAY_MS);
     let compaction = report(store.compact(30, true).unwrap());
-    // The upgrade's start (`booted`, `clock_anchored`) dates this
-    // generation's events, so it stays. The old boot and the upgrade's
-    // `conflict_table_loaded`, which changes no state, go.
     assert_eq!(compaction.events, 2, "the old boot and the table's load");
     drop(store);
     assert_eq!(wall.open(&path).state().generation(), 3);
@@ -931,10 +906,8 @@ mod daemon {
 
     #[test]
     fn the_cli_dry_run_reports_and_apply_compacts_months_of_history_in_a_real_daemon() {
-        // The least history that still crosses `--keep-days 90`.
         let mut daemon = Daemon::with_history(100, 10);
         daemon.start(&[]);
-        // Compaction is an owner grant; the owner allows it.
         daemon.configure(r#"{"owner_grants":true}"#);
         let before = daemon.events();
         let before_dry = daemon.directory.file("before-dry.sqlite3");
@@ -946,14 +919,11 @@ mod daemon {
         assert!(text.contains("would delete"), "{text}");
         assert!(text.contains("dry run: add --apply to compact"), "{text}");
         assert!(text.contains("snapshot at seq"), "{text}");
-        // The daemon keeps recording while it runs; none of what was there
-        // before the dry run is gone.
         let database = daemon.database();
         assert_eq!(missing(&before_dry, &database, "events", "seq"), 0);
         assert_eq!(missing(&before_dry, &database, "receipts", "request_id"), 0);
         assert_eq!(count(&database, "snapshots"), 0);
 
-        // Stop to copy the file as it is, then compact through the daemon.
         daemon.stop();
         let untouched = daemon.directory.file("untouched.sqlite3");
         copy(&daemon.database(), &untouched);
@@ -971,15 +941,12 @@ mod daemon {
         assert!(report.applied && report.events > 0, "{report:?}");
         assert!(daemon.events() < before);
 
-        // The restarted daemon answers from the snapshot and the events after it.
         daemon.stop();
         daemon.start(&[]);
         let status = daemon.cli(&["status", "--all", "--json"]);
         assert!(status.status.success());
         daemon.stop();
 
-        // Full history again: the compacted file without its snapshot, with
-        // the deleted events put back from the copy taken before.
         let full = daemon.directory.file("full.sqlite3");
         copy(&daemon.database(), &full);
         let connection = Connection::open(&full).unwrap();
@@ -1024,7 +991,6 @@ mod daemon {
         let mut daemon = Daemon::with_history(60, 10);
         let before = daemon.events();
         daemon.start(&[]);
-        // Several maintenance passes, with no retention configured.
         support::holds_for(
             "no event deleted and no snapshot taken without retention",
             Duration::from_millis(1500),
@@ -1084,19 +1050,15 @@ mod daemon {
             Some(rusqlite::ErrorCode::DatabaseBusy)
         );
         drop(probe);
-        daemon.stop(); // SIGKILL, inside the open transaction.
+        daemon.stop();
         let _ = compaction.wait();
 
-        // The deletes never committed: every event and receipt from before
-        // is still there, and no snapshot was written.
         let database = daemon.database();
         assert_eq!(count(&database, "snapshots"), 0);
         assert_eq!(missing(&untouched, &database, "events", "seq"), 0);
         assert_eq!(missing(&untouched, &database, "receipts", "request_id"), 0);
-        // And the store opens from it as from full history.
         drop(Wall::at(langspan::store::wall_now_ms()).open(&database));
 
-        // A daemon started again compacts it completely.
         daemon.start(&[]);
         let applied = daemon.cli(&["compact", "--keep-days", "30", "--apply"]);
         assert!(applied.status.success());
@@ -1135,8 +1097,6 @@ fn a_compaction_keeps_the_clock_anchor_of_the_events_it_leaves() {
         0,
         "the compaction removed the anchor of the events it left"
     );
-    // The anchor stays across a restart, and an old start's markers go once
-    // a newer start anchors everything that is left.
     drop(store);
     let mut store = wall.open(&path);
     assert_eq!(undated_today(&store), 0);
@@ -1144,7 +1104,6 @@ fn a_compaction_keeps_the_clock_anchor_of_the_events_it_leaves() {
     let again = report(store.compact(7, true).unwrap());
     assert!(again.events > 0, "{again:?}");
     assert_eq!(undated_today(&store), 0);
-    // No start older than the one dating the oldest event left is kept.
     let older_starts: i64 = Connection::open(&path)
         .unwrap()
         .query_row(
@@ -1229,7 +1188,6 @@ fn a_daily_summary_reaching_before_removed_history_says_it_is_truncated() {
     drop(store);
     let store = wall.open(&path);
     assert!(today_truncated(&store, 0), "after a restart");
-    // A window that starts after the oldest event left is complete.
     assert!(!today_truncated(&store, u64::MAX / 4));
 }
 

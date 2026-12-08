@@ -102,7 +102,6 @@ impl Home {
         self.base.join("state")
     }
     fn run(&self, args: &[&str]) -> Output {
-        // Before the arguments: a check's command follows a literal `--`.
         Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
@@ -326,7 +325,6 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
     let old = home.repo("src/app");
     let id = user_workspace_id(&old);
 
-    // Alice (Claude Code) and Bob (Codex) start in the checkout.
     let (_, coverage) = home.session_start(".claude/settings.json", ALICE, &old);
     assert_ne!(coverage, "unsupported");
     let (_, coverage) = home.session_start(".codex/hooks.json", BOB, &old);
@@ -341,7 +339,6 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
     assert_eq!(listed[0]["notes"], 1);
     assert_eq!(listed[0]["checks"], 1);
 
-    // The owner moves the checkout on disk.
     fs::create_dir_all(home.base.join("work")).unwrap();
     let new = home.base.join("work/app");
     fs::rename(&old, &new).unwrap();
@@ -361,9 +358,7 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
     );
     assert!(moved.contains("Kept: 1 notes"), "{moved}");
     assert!(moved.contains("1 check records"), "{moved}");
-    // User-level hooks need nothing rerun.
     assert!(!moved.contains("hooks install"), "{moved}");
-    // The identical retry is answered from its receipt.
     let (code, again) = home.cli(&[
         "workspace",
         "move",
@@ -383,8 +378,6 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
     assert_eq!(listed[0]["root"], text(&new));
     assert_eq!(listed[0]["root_exists"], true);
 
-    // Alice's next session from the new directory joins the same ID and is
-    // told the same note; Bob's Codex session does too.
     let (briefing, _) = home.session_start(".claude/settings.json", ALICE_LATER, &new);
     assert!(briefing.contains(NOTE), "{briefing}");
     let (_, coverage) = home.session_start(".codex/hooks.json", BOB_LATER, &new);
@@ -463,7 +456,6 @@ fn a_move_that_fails_a_check_says_which_and_changes_nothing() {
         assert_eq!(exit, 1);
     };
 
-    // The old root still exists: a move is for a checkout that was moved.
     let clone = home.base.join("clone");
     git(&home.base, &["clone", "--quiet", text(&old), text(&clone)]);
     refused(
@@ -477,7 +469,6 @@ fn a_move_that_fails_a_check_says_which_and_changes_nothing() {
         ],
         "old_root_exists",
     );
-    // Not a checkout, and not the top of one.
     let plain = home.base.join("plain");
     fs::create_dir(&plain).unwrap();
     refused(
@@ -504,7 +495,6 @@ fn a_move_that_fails_a_check_says_which_and_changes_nothing() {
         ],
         "not_checkout_top",
     );
-    // --switch to a clone of another repository.
     let stranger = home.repo("stranger");
     refused(
         &[
@@ -518,7 +508,6 @@ fn a_move_that_fails_a_check_says_which_and_changes_nothing() {
         ],
         "different_repository",
     );
-    // Onto another registered checkout of the same repository.
     let registered = home.base.join("registered");
     git(
         &home.base,
@@ -551,7 +540,6 @@ fn a_move_that_fails_a_check_says_which_and_changes_nothing() {
         .collect();
     assert_eq!(after, before, "nothing changed");
 
-    // A real clone of the same repository switches.
     let switched = home.ok(&[
         "workspace",
         "move",
@@ -568,7 +556,6 @@ fn a_move_that_fails_a_check_says_which_and_changes_nothing() {
         .find(|w| w["workspace_id"] == "app")
         .unwrap();
     assert_eq!(app["root"], text(&fs::canonicalize(&clone).unwrap()));
-    // The old checkout is no longer this ID's: it registers as a stranger.
     let (code, _) = home.cli(&[
         "workspace",
         "add",
@@ -606,7 +593,6 @@ fn a_switch_away_from_the_checkout_its_id_was_derived_from_is_refused() {
     assert!(message.contains(text(&old)), "{message}");
     assert!(message.contains("without --switch"), "{message}");
     assert_eq!(home.workspaces()[0]["root"], text(&old), "nothing changed");
-    // A fresh session in the old checkout still joins it.
     let (_, coverage) = home.session_start(".claude/settings.json", ALICE_LATER, &old);
     assert_ne!(coverage, "unsupported");
     assert_eq!(
@@ -616,7 +602,6 @@ fn a_switch_away_from_the_checkout_its_id_was_derived_from_is_refused() {
         Some(&json!(id))
     );
 
-    // Once the old checkout is gone, the clone takes the ID over by a move.
     fs::remove_dir_all(&old).unwrap();
     home.ok(&[
         "workspace",
@@ -638,7 +623,6 @@ fn a_switch_away_from_the_checkout_its_id_was_derived_from_is_refused() {
 fn workspace_list_pages_with_a_cursor_however_many_workspaces_there_are() {
     let mut home = Home::new();
     home.start();
-    // Long roots, so that all of them in one answer would exceed a frame.
     let long = "d".repeat(200);
     let parent = home.base.join([long.as_str(); 4].join("/"));
     let ids: Vec<String> = (0..80).map(|n| format!("w{n:03}")).collect();
@@ -685,13 +669,11 @@ fn workspace_list_pages_with_a_cursor_however_many_workspaces_there_are() {
     }
     assert!(pages > 1, "all {} in one page", seen.len());
     assert_eq!(seen, ids);
-    // The text form names the command for the next page.
     let first = home.ok(&["workspace", "list"]);
     assert!(
         first.contains("More: langspan workspace list --after "),
         "{first}"
     );
-    // A cursor is a workspace ID; anything else is refused, not guessed at.
     let (code, refused) = home.cli(&["workspace", "list", "--after", "not an id"]);
     assert_eq!(code, 1, "{refused}");
 }
@@ -745,9 +727,7 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
         .unwrap_or_else(|| panic!("{admitted}"))
         .to_owned();
 
-    // Removal is an owner grant; the owner allows it.
     support::owner_grants(&home.state_dir(), true);
-    // Held: refused, with or without --apply.
     for args in [
         &[
             "workspace",
@@ -770,7 +750,6 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     }
     home.ok(&["complete", "s1", &lease, "--request-id", "c1"]);
 
-    // A dry run lists what would end and changes nothing.
     let status_before = home.status();
     let dry = home.ok(&["workspace", "remove", "gone"]);
     assert!(dry.contains("Dry run, nothing changed"), "{dry}");
@@ -778,7 +757,6 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     assert_eq!(home.status()["workspaces"], status_before["workspaces"]);
     assert_eq!(home.status()["sessions"], status_before["sessions"]);
 
-    // Remote sharing on: refused, naming the command to run first.
     home.ok(&[
         "remote",
         "enable",
@@ -826,7 +804,6 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     assert_eq!(briefed["outcome"]["code"], "session_not_found");
     let recap = home.json(&["recap", "gone"]);
     assert_eq!(recap["outcome"]["type"], "error", "{recap}");
-    // The history stays.
     let events = home.json(&["events", "--limit", "1000"]);
     let types: Vec<&str> = events["outcome"]["events"]
         .as_array()
@@ -842,10 +819,8 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     for kind in ["workspace_registered", "remembered", "workspace_removed"] {
         assert!(types.contains(&kind), "{kind} in {types:?}");
     }
-    // The day's account reads that history without the removed records.
     let today = home.json(&["today"]);
     assert_eq!(today["outcome"]["type"], "today", "{today}");
-    // The daemon recovers the removal from its log.
     home.daemon.take().map(|mut child| {
         child.kill().unwrap();
         child.wait().unwrap()
@@ -871,7 +846,6 @@ fn a_checkout_replaced_by_a_link_to_its_new_place_is_still_the_same_checkout() {
     let new = home.base.join("disk2/app");
     fs::rename(&old, &new).unwrap();
     std::os::unix::fs::symlink(&new, &old).unwrap();
-    // The next coordinator start, as after the move that found this.
     home.restart();
     commit(&new, "src/b.rs");
     let second = head(&new);
@@ -885,8 +859,6 @@ fn a_checkout_replaced_by_a_link_to_its_new_place_is_still_the_same_checkout() {
     );
     assert_eq!(home.workspaces()[0]["root"], text(&old), "kept as given");
 
-    // A session reached through the link joins the registered workspace,
-    // and registering the link path again is the same registration.
     let (_, coverage) = home.session_start(".claude/settings.json", ALICE, &old);
     assert_ne!(coverage, "unsupported");
     assert_eq!(
@@ -905,7 +877,6 @@ fn a_checkout_replaced_by_a_link_to_its_new_place_is_still_the_same_checkout() {
     ]);
     assert_eq!(home.workspaces().len(), 1, "no second workspace");
     home.ok(&["remember", "app", NOTE, "--request-id", "note"]);
-    // A session there is admitted through the link.
     home.ok(&["session", "start", "s1", "app", "--request-id", "s1"]);
     let admitted = home.json(&[
         "admit",
@@ -921,12 +892,8 @@ fn a_checkout_replaced_by_a_link_to_its_new_place_is_still_the_same_checkout() {
         .as_str()
         .unwrap_or_else(|| panic!("{admitted}"))
         .to_owned();
-    // Finish it before the move: a move waits for held admissions. A
-    // completion, not a lapse, so that no step depends on how fast the
-    // machine is.
     home.ok(&["complete", "s1", &lease, "--request-id", "complete"]);
 
-    // Moving to the link's target needs no --switch and records it.
     home.ok(&[
         "workspace",
         "move",
@@ -1047,7 +1014,6 @@ fn a_link_to_another_repository_at_the_registered_root_is_an_identity_change() {
         assert!(Instant::now() < deadline, "no identity change: {failure}");
         std::thread::sleep(Duration::from_millis(50));
     }
-    // Nor is a session there admitted through the link.
     home.ok(&["session", "start", "s1", "app", "--request-id", "s1"]);
     let refused = home.json(&["admit", "s1", "src/a.rs", "--request-id", "admit"]);
     assert_eq!(refused["outcome"]["type"], "error", "{refused}");
@@ -1090,7 +1056,6 @@ fn a_second_id_for_the_checkout_a_registered_link_leads_to_is_refused() {
             .contains("overlaps an existing physical workspace"),
         "{refused}"
     );
-    // Nor inside it.
     let refused = home.json(&[
         "workspace",
         "add",
@@ -1101,7 +1066,6 @@ fn a_second_id_for_the_checkout_a_registered_link_leads_to_is_refused() {
     ]);
     assert_eq!(refused["outcome"]["type"], "error", "{refused}");
 
-    // Nor by moving another workspace onto the link's target.
     let other = home.repo("other");
     home.ok(&[
         "workspace",
@@ -1131,7 +1095,6 @@ fn a_second_id_for_the_checkout_a_registered_link_leads_to_is_refused() {
         .map(|w| w["workspace_id"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(ids, ["a", "c"]);
-    // Through the link, the registration of `a` is unchanged.
     home.ok(&[
         "workspace",
         "add",
@@ -1170,7 +1133,6 @@ fn a_linked_worktree_of_a_checkout_moved_behind_a_link_registers() {
     git(&new, &["worktree", "add", "--quiet", ".worktrees/second"]);
     let second = new.join(".worktrees/second");
 
-    // A held parent admission makes the registration wait.
     home.ok(&["session", "start", "s1", "a", "--request-id", "s1"]);
     let admitted = home.json(&[
         "admit",
@@ -1222,7 +1184,6 @@ fn a_linked_worktree_of_a_checkout_moved_behind_a_link_registers() {
         roots.contains(&text(&new.join(".worktrees/third")).to_owned()),
         "{roots:?}"
     );
-    // The recorded links replay: a restart reads the same registrations.
     home.restart();
     assert_eq!(home.workspaces().len(), 3);
 }
@@ -1252,8 +1213,6 @@ fn a_parent_behind_a_link_refuses_its_registered_worktree_files() {
         "add-child",
     ]);
     fs::write(child.join("file"), "x\n").unwrap();
-    // Without its `.git` file, only the registration marks the worktree,
-    // so the nested-checkout check cannot refuse its files instead.
     fs::remove_file(child.join(".git")).unwrap();
     home.ok(&["session", "start", "s1", "a", "--request-id", "s1"]);
     let refused = home.json(&[

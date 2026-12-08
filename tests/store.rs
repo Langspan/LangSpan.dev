@@ -825,8 +825,6 @@ fn denied_and_completed_requests_replay_without_taking_fresh_authority() {
     ));
 }
 
-// A real store: the refusal's receipt is what the usage guide's `New ID`
-// retry rests on.
 #[test]
 fn a_workspace_busy_refusal_replays_for_its_request_id_after_the_cause_clears() {
     let database = Database::new();
@@ -1096,7 +1094,6 @@ fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_not_repla
             }
             other => panic!("{corrupt}: {other:?}"),
         }
-        // Every other request is answered as before.
         let workspace = Command::WorkspaceRegister {
             workspace_id: "workspace".into(),
             root: "/test-workspace".into(),
@@ -1138,7 +1135,6 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
 
 #[test]
 fn a_recap_of_the_largest_valid_notes_still_fits_one_frame() {
-    // Review finding: 16 notes of eight 511-byte paths exceeded the frame.
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
     register(&mut store);
@@ -1196,8 +1192,6 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
         let outcome = execute(&mut store, "enable", enable, 1);
         assert!(matches!(outcome, Outcome::RemoteLink { ref link } if link.publish_as_branch));
     }
-    // What the previous version wrote: no field at all, in the event, the
-    // stored command or the stored outcome.
     database
         .connection()
         .execute_batch(
@@ -1221,7 +1215,6 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
         "an old link publishes where it did"
     );
     assert!(link.enabled);
-    // Its receipt still answers a retry of the old command.
     let old = Command::RemoteEnable {
         workspace_id: "workspace".into(),
         remote: "origin".into(),
@@ -1233,8 +1226,6 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
     };
     let outcome = execute(&mut store, "enable", old, 2);
     assert!(matches!(outcome, Outcome::RemoteLink { ref link } if !link.publish_as_branch));
-    // Defaults are not written, so a link without the choice stays in the
-    // old format.
     let fresh = Database::new();
     let mut store = Store::open(&fresh.path()).unwrap();
     register(&mut store);
@@ -1262,9 +1253,6 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
 
 #[test]
 fn a_store_written_before_publication_payloads_were_kept_still_opens() {
-    // Found by restarting a real coordinator on the new build: a receipt for
-    // `remote_published` written by the previous build has no `payload`, and
-    // the store refused to open at all.
     let database = Database::new();
     drop(Store::open(&database.path()).unwrap());
     let connection = rusqlite::Connection::open(database.path()).unwrap();
@@ -1316,7 +1304,6 @@ fn stores_written_by_earlier_releases_still_open() {
             );
             assert!(before > 0);
             drop(store);
-            // A release before the marker left none; this build records itself.
             assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
             opened += 1;
         }
@@ -1345,7 +1332,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
         command_id: None,
     };
     {
-        // As an earlier build stored it: the store itself does not redact.
         let mut store = Store::open(&database.path()).unwrap();
         register(&mut store);
         execute(&mut store, "old-check", record.clone(), 1);
@@ -1375,7 +1361,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
         serde_json::to_string(&execute(&mut store, "read", status, 2)).unwrap(),
         serde_json::to_string(&execute(&mut store, "read", events, 2)).unwrap(),
         serde_json::to_string(&execute(&mut store, "read", Command::Dashboard, 2)).unwrap(),
-        // A retry of the old request answers from its stored receipt.
         serde_json::to_string(&replayed.outcome).unwrap(),
     ];
     for shown in &shown {
@@ -1419,7 +1404,6 @@ fn near_the_limit() -> String {
 fn a_check_command_near_the_limit_recorded_before_redaction_still_opens() {
     let database = Database::new();
     {
-        // As an earlier build stored it: the store itself does not redact.
         let mut store = Store::open(&database.path()).unwrap();
         register(&mut store);
         execute(&mut store, "old-check", old_check(near_the_limit()), 1);
@@ -1450,8 +1434,6 @@ fn a_check_recorded_before_redaction_is_answered_when_retried_after_upgrade() {
         let Outcome::CheckRecorded { check } = first else {
             panic!("{first:?}")
         };
-        // The daemon redacts every request on receipt, so the identical
-        // retry reaches the store in its redacted form.
         let mut retry = record.clone();
         langspan::text::redact::redact_command(&mut retry);
         let mut store = Store::open(&database.path()).unwrap();
@@ -1562,8 +1544,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "workspace_remove apply".into(),
         serde_json::from_str(apply).unwrap(),
     ));
-    // Read and stored commands are answered fresh and leave no receipt; so do
-    // the three that record nothing when nothing changed, as here.
     let unrecorded = [
         "status",
         "dashboard",
@@ -1639,8 +1619,6 @@ fn a_queued_report_ends_its_window_at_its_reads_snapshot() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
     let mut reader = langspan::store::ReportReader::open(&database.path()).unwrap();
-    // The owner queued the report at `asked_ms`; the writes below commit
-    // while it waits.
     let asked_ms = langspan::store::wall_now_ms();
     std::thread::sleep(std::time::Duration::from_millis(5));
     let written_ms = langspan::store::wall_now_ms();

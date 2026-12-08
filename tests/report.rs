@@ -249,7 +249,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         "claude-code",
         json!({"session_id": CLAUDE, "hook_event_name": "SessionStart", "source": "startup"}),
     );
-    // Claude Code reads src/lib.rs.
     let mut read = recorded(include_str!(
         "../fixtures/claude-code-2.1.331/post-edit.json"
     ));
@@ -260,7 +259,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     read["tool_response"] = json!("1\told\n");
     w.hook("claude-code", read);
 
-    // Codex edits an existing file it never reported reading, then again.
     let (reply, diagnostic) = w.hook(
         "codex",
         codex_patch("PreToolUse", "p1", "src/api.rs", "old", "new"),
@@ -286,8 +284,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         codex_patch("PostToolUse", "p2", "src/api.rs", "new", "newer"),
     );
 
-    // Codex holds src/lib.rs; Claude Code's edit of it is refused, and the
-    // host delivers the same call again: one refusal.
     let (reply, _) = w.hook(
         "codex",
         codex_patch("PreToolUse", "p3", "src/lib.rs", "old", "new"),
@@ -302,9 +298,7 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         "claude-code",
         claude_edit(&w, "PreToolUse", "e1", "src/lib.rs"),
     );
-    // Codex's reply ends without the patch; its admission is released.
     w.hook("codex", codex_lifecycle("Stop"));
-    // The identical edit under a new tool-call ID is let through.
     let (reply, diagnostic) = w.hook(
         "claude-code",
         claude_edit(&w, "PreToolUse", "e2", "src/lib.rs"),
@@ -316,7 +310,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         claude_edit(&w, "PostToolUse", "e2", "src/lib.rs"),
     );
 
-    // A shell command whose write set cannot be known before it runs.
     let command = r#"for f in src/gen.r*; do printf 'x\n' > "$f"; done"#;
     let bash = |phase: &str| {
         json!({
@@ -337,7 +330,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     let (_, post) = w.hook("claude-code", bash("PostToolUse"));
     assert_eq!(post["coverage"], "shell_observed", "{post:#}");
 
-    // Intents: Claude Code ends its session with one set; Codex ends its own.
     for (id, session) in [("i1", &claude), ("i2", &codex)] {
         let (code, out) = w.cli(&[
             "intent",
@@ -400,7 +392,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         json!(["reads_reported"])
     );
     assert_eq!(host(&report, "claude-code").get("not_reported"), None);
-    // Each total is its sessions' sum.
     for total in report["hosts"].as_array().unwrap() {
         let rows: Vec<&Value> = report["sessions"]
             .as_array()
@@ -429,7 +420,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     }
     assert_eq!(report["truncated"], false);
 
-    // The window: Codex's first edit was before it.
     let later = w.report_json(&["--since", &middle]);
     let x = &row(&later, &codex)["counts"];
     assert_eq!(
@@ -438,7 +428,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         "{later:#}"
     );
 
-    // The text: shares beside their counts, Codex's reads marked.
     let (code, text) = w.cli(&["report", "demo"]);
     assert_eq!(code, 0, "{text}");
     assert!(
@@ -491,7 +480,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         );
     }
 
-    // Errors: a bad --since, an unknown workspace, the coordinator down.
     let (code, _, err) = w.cli_full(&["report", "demo", "--since", "yesterday"]);
     assert_eq!(code, 1);
     assert!(err.contains("RFC 3339"), "{err}");
@@ -615,7 +603,6 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
         text.contains("not instructions"),
         "labelled as data: {text}"
     );
-    // Both totals hold all forty sessions, whatever rows were cut.
     let claude = text
         .lines()
         .find(|line| line.starts_with("claude-code "))
@@ -628,7 +615,6 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
         "{text}"
     );
     assert!(text.contains("more session(s) not shown"), "{text}");
-    // A bad time is a tool error.
     let request = CallToolRequestParams::new("langspan_report").with_arguments(
         json!({"workspace_id": "demo", "since": "yesterday"})
             .as_object()
@@ -900,7 +886,6 @@ fn slow_an_admission_completes_promptly_while_reports_read_a_long_history() {
     let booted = Instant::now();
     w.start_within(Duration::from_secs(60));
     eprintln!("restart over the long history {:?}", booted.elapsed());
-    // A restart begins a generation: Alice registers again, as a hook would.
     call(
         &state,
         "s-again",

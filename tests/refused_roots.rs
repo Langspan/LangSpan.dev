@@ -103,9 +103,6 @@ fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
         matches!(added.outcome, Outcome::Workspace { .. }),
         "{added:?}"
     );
-    // The checkout is replaced by one of another repository; its hooks keep
-    // the ID. Its scan recorded the old repository, so the gone root is not
-    // taken over (issue #726).
     scanned(&state_dir, "shared");
     fs::remove_dir_all(&old).unwrap();
 
@@ -128,12 +125,9 @@ fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
         .collect();
     assert_eq!(rows, [("shared", new.as_path(), old.as_path(), 1)]);
 
-    // A client that does not name `refused_roots` is answered without it.
     let (_, wire) = dashboard(&state_dir, read().with_version(PROTOCOL_VERSION));
     assert!(!wire.contains("refused_roots"), "{wire}");
 
-    // The person rebinds the ID, as the dashboard says: the same working
-    // session registers on its next hook run and counts as active.
     let moved = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["--state-dir"])
@@ -187,7 +181,6 @@ fn a_new_worktree_of_the_same_repository_takes_over_a_gone_root() {
         new.as_path(),
         "the ID is bound to the new worktree"
     );
-    // The rebinding is recorded as a move, so the log says what happened.
     let events = Request::new(
         "events",
         Command::Events {

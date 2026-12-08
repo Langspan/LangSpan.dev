@@ -164,7 +164,6 @@ impl Fixture {
 
     /// Claude Code's user-level hooks for this state directory, in the fake home.
     fn install_hooks(&self) {
-        // Claude Code has run once: install registers the MCP server there too.
         fs::write(self.home().join(".claude.json"), "{}").unwrap();
         let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let output = support::in_home(&mut install, &self.home())
@@ -177,7 +176,6 @@ impl Fixture {
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
-        // The command Claude Code would run at SessionStart.
         let settings: Value =
             serde_json::from_slice(&fs::read(self.home().join(".claude/settings.json")).unwrap())
                 .unwrap();
@@ -387,7 +385,6 @@ fn a_started_swarm_joins_and_stops() {
         })
     });
 
-    // Each pane ran `claude --session-id UUID --settings FILE`, nothing more.
     let settings = launched.settings.to_str().unwrap();
     let mut expected: Vec<Vec<String>> = launched
         .members
@@ -411,7 +408,6 @@ fn a_started_swarm_joins_and_stops() {
     expected.sort();
     assert_eq!(fixture.claude_logs(), expected);
 
-    // Owner-only, with only the waiting hooks: never the admission hooks.
     assert_eq!(mode(&launched.settings), 0o600);
     assert_eq!(mode(launched.settings.parent().unwrap()), 0o700);
     let written: Value = serde_json::from_slice(&fs::read(&launched.settings).unwrap()).unwrap();
@@ -430,7 +426,6 @@ fn a_started_swarm_joins_and_stops() {
         }})
     );
 
-    // Control pane on top; the agents side by side below it.
     let listed = fixture.tmux(&[
         "list-panes",
         "-t",
@@ -467,7 +462,6 @@ fn a_started_swarm_joins_and_stops() {
     assert_ne!(agents[0].2, agents[1].2, "{panes:?}");
     assert!(control.3 < agents[0].3, "{panes:?}");
 
-    // A permission dialog, reported through the settings file's command.
     let lead = &launched.members[0];
     fs::write(
         fixture.base.join("permission.cmd"),
@@ -498,7 +492,6 @@ fn a_started_swarm_joins_and_stops() {
     assert_eq!(killed, all);
     assert!(stopped.left.is_empty(), "{stopped:?}");
     assert!(fixture.live().is_none());
-    // The session had only the swarm's panes, so the private server ended.
     support::wait_until("the private server ends", Duration::from_secs(5), || {
         !fixture.tmux(&["list-sessions"]).status.success()
     });
@@ -584,7 +577,6 @@ fn a_start_is_refused_before_anything_opens() {
         assert!(!fixture.tmux(&["list-sessions"]).status.success());
     };
 
-    // Not hooked: Claude Code's hooks don't cover the workspace yet.
     let error = fixture
         .start(&with, &fixture.env())
         .unwrap_err()
@@ -601,7 +593,6 @@ fn a_start_is_refused_before_anything_opens() {
 
     fixture.install_hooks();
 
-    // No tmux on PATH: the exact install command.
     let mut env = fixture.env();
     let empty = fixture.base.join("empty");
     std::os::unix::fs::symlink(fixture.base.join("bin/claude"), empty.join("claude")).unwrap();
@@ -616,14 +607,12 @@ fn a_start_is_refused_before_anything_opens() {
     );
     nothing_opened();
 
-    // Already in a swarm's pane: no nested start.
     let mut env = fixture.env();
     env.swarm = Some("s12345678".into());
     let error = fixture.start(&with, &env).unwrap_err().to_string();
     assert!(error.contains("swarm's pane"), "{error}");
     nothing_opened();
 
-    // More than four.
     let five = vec!["claude-code".to_owned(); 4];
     let error = fixture
         .start(&five, &fixture.env())
@@ -632,7 +621,6 @@ fn a_start_is_refused_before_anything_opens() {
     assert!(error.contains("at most 4"), "{error}");
     nothing_opened();
 
-    // A host not offered.
     let error = fixture
         .start(&["cursor".to_owned()], &fixture.env())
         .unwrap_err()

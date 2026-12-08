@@ -165,10 +165,6 @@ fn assert_same_state_modulo_anchor(left: &State, right: &State) -> Result<(), Te
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// S1: atomic event + receipt commit and rollback without publishing state.
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone)]
 enum S1Op {
     Admit {
@@ -355,8 +351,6 @@ proptest! {
                      BEGIN SELECT RAISE(ABORT, 'injected receipt failure'); END;"
                 ))
                 .expect("install trigger");
-                // Leases due by `now` expire in a commit of their own before
-                // any command, so a failed command leaves that expiry in place.
                 store.refresh(now).expect("expire due leases");
                 let state_before = store.state().clone();
                 let events_before = event_count(&path);
@@ -382,10 +376,6 @@ proptest! {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// S2, S3, S4, S5: sequence monotonicity, hash chain, gaps, compaction, open items.
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 enum HistoryStep {
@@ -730,7 +720,6 @@ impl StoreHarness {
             .collect::<Result<_, _>>()
             .expect("collect gaps");
 
-        // S2: sequences strictly increase and never drop below or reuse prior highs.
         let mut prev_seq = 0_u64;
         let mut head = GENESIS.to_owned();
         let mut retained = BTreeMap::new();
@@ -764,7 +753,6 @@ impl StoreHarness {
                 );
                 head = to_digest.clone();
             }
-            // S3: each event's digest is SHA-256(previous, stored JSON).
             let expected = link(&head, json);
             prop_assert_eq!(
                 digest.as_deref(),
@@ -937,8 +925,6 @@ proptest! {
         for step in &steps {
             harness.apply_step(step, false);
         }
-        // Push the wall clock past the 7-day retention window so compaction
-        // tries to delete as much history as possible.
         harness.wall.advance(10 * DAY_MS);
 
         Connection::open(&path)
@@ -950,8 +936,6 @@ proptest! {
         let is_compaction = matches!(out, Outcome::Compaction { .. });
         prop_assert!(is_compaction, "expected Outcome::Compaction, got {:?}", out);
 
-        // S5: every open item in `harness.store().state()` still has its opening
-        // event in `events`.
         let kept = surviving_openings(&path);
         let state = harness.store().state();
         for lease in state.leases().values().filter(|l| l.status == LeaseStatus::Active) {
@@ -983,7 +967,6 @@ proptest! {
             );
         }
 
-        // S4: full replay of uncompacted DB equals snapshot+tail replay of compacted DB.
         let wall = harness.wall.clone();
         drop(harness);
         let (_, full_state) = state_at(&backup, None).expect("full replay");
@@ -1042,7 +1025,6 @@ proptest! {
         let verdict_after_abort = verify(&path).expect("verify after abort");
         prop_assert!(verdict_after_abort.ok, "chain broken after rollback: {verdict_after_abort:?}");
 
-        // Once the fault clears, compaction commits cleanly and chain verifies.
         conn.execute_batch("DROP TRIGGER abort_compaction")
             .expect("drop trigger");
         let ok_out = harness.store_mut().compact(7, true).expect("compact after clear");
@@ -1052,10 +1034,6 @@ proptest! {
         prop_assert!(verdict_after_commit.ok, "chain broken after commit: {verdict_after_commit:?}");
     }
 }
-
-// ---------------------------------------------------------------------------
-// S7: retry receipt replay vs request_id_conflict over generated command pairs.
-// ---------------------------------------------------------------------------
 
 fn gen_command() -> impl Strategy<Value = Command> {
     let s = 0..SESSIONS.len();
@@ -1148,14 +1126,12 @@ proptest! {
             let events_after_first = event_count(&path);
             let state_after_first = store.state().clone();
 
-            // Same command, same ID -> replayed receipt, no new events.
             let retry = store.execute(&id, cmd1, cmd1, 50).expect("retry execute");
             prop_assert!(retry.replayed);
             prop_assert_eq!(&retry.outcome, &first.outcome);
             prop_assert_eq!(event_count(&path), events_after_first);
             prop_assert_eq!(store.state(), &state_after_first);
 
-            // Different command, same ID -> request_id_conflict, no mutation.
             if cmd2 != cmd1 {
                 let conflict = store
                     .execute(&id, cmd2, cmd2, 50)
@@ -1172,7 +1148,6 @@ proptest! {
             recorded.push((id, cmd1.clone(), cmd2.clone(), first.outcome));
         }
 
-        // Same checks hold after reopening from disk.
         drop(store);
         let mut reopened = Store::open(&path).expect("reopen");
         let events_after_reopen = event_count(&path);
@@ -1198,13 +1173,8 @@ proptest! {
     }
 }
 
-// ---------------------------------------------------------------------------
-// S8: schema versions, WAL + synchronous FULL, and newer-build refusal.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
-    // 1. Fresh DB opens at schema version 4, in WAL mode with synchronous = FULL.
     let scratch = Scratch::new("s8");
     let path = scratch.db("fresh.sqlite");
     {
@@ -1218,7 +1188,6 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
         assert_eq!(mode.to_ascii_lowercase(), "wal");
-        // Verify synchronous = FULL (2) on the live Store writer connection.
         conn.execute_batch(
             "CREATE TRIGGER assert_sync_full BEFORE INSERT ON receipts \
              WHEN (SELECT synchronous FROM pragma_synchronous) != 2 \
@@ -1228,7 +1197,6 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         setup_workspace(&mut store);
     }
 
-    // 2. Unversioned (user_version = 0) database with pre-existing tables is refused.
     let unversioned = scratch.db("unversioned.sqlite");
     {
         let conn = Connection::open(&unversioned).expect("create unversioned");
@@ -1240,9 +1208,6 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         "unversioned DB with tables must be refused"
     );
 
-    // 3. Exhaustive check over unsupported SQLite 32-bit `user_version` values:
-    //    i32::MIN, -2..-1, 5..=20, and i32::MAX — reusing one seeded DB so no
-    //    extra fsyncs are spent per version.
     let bad_db = scratch.db("bad-versions.sqlite");
     Connection::open(&path)
         .expect("open source")
@@ -1273,8 +1238,6 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         );
     }
 
-    // 4. Newer-build records recorded in `newest_writer` are refused naming the
-    //    build needed, without appending any events.
     let future_db = scratch.db("future.sqlite");
     Connection::open(&path)
         .expect("open source")
@@ -1320,10 +1283,6 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// S9: every open advances generation by 1 and never revives a lease.
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 enum S9Step {
@@ -1447,7 +1406,6 @@ proptest! {
                 }
             }
 
-            // Check `lease_valid` contract on every recorded grant at `now_ms`.
             for (req_id, cmd, lease_id, _) in &grants {
                 let retry = store.execute(req_id, cmd, cmd, now_ms).expect("check retry");
                 let lease = &store.state().leases()[lease_id];
@@ -1459,10 +1417,6 @@ proptest! {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// S10: frame framing, 64 KiB bound, single newline, and encode/read_frame round-trip.
-// ---------------------------------------------------------------------------
 
 struct CountingReader<R> {
     inner: R,
@@ -1592,10 +1546,6 @@ fn s10_frame_boundaries_around_64_kib() {
     assert!(encode(&oversized).is_err());
 }
 
-// ---------------------------------------------------------------------------
-// S11: every committed event fits one event page (48 KiB less envelope).
-// ---------------------------------------------------------------------------
-
 fn s11_boundary_auto_check(last_arg_len: usize) -> Command {
     let mut argv: Vec<String> = (0..24)
         .map(|i| format!("{i:02}-{}", "a".repeat(997)))
@@ -1667,9 +1617,6 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
     setup_workspace(&mut store);
     let before_seq = StoreHarness::max_seq(&path);
 
-    // 1. Exact historical counterexample: 49 args of 1,004 bytes fits a 64 KiB
-    //    wire frame, yet exceeds the event-page budget and must be refused
-    //    without writing any event or receipt or mutating state.
     let big_check = Command::AutoCheckEnable {
         workspace_id: "w1".into(),
         name: "big-check".into(),
@@ -1698,8 +1645,6 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
     assert_eq!(receipt_count(&path, "enable-big"), 0);
     assert_eq!(store.state(), &state_before);
 
-    // Because no receipt was committed, the same request ID remains available
-    // for a valid smaller request.
     let small_check = Command::AutoCheckEnable {
         workspace_id: "w1".into(),
         name: "small-check".into(),
@@ -1712,8 +1657,6 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
         .expect("valid smaller command succeeds with unused request ID");
     assert!(matches!(ok.outcome, Outcome::AutoCheck { .. }));
 
-    // 2. Other oversized event-producing commands that fit a 64 KiB wire frame
-    //    are likewise refused cleanly without committing events or receipts.
     let large_files: Vec<ObservedFile> = (0..60)
         .map(|i| ObservedFile {
             path: format!("src/pkg_{i:02}/{}.rs", "d".repeat(450)),
@@ -1792,8 +1735,6 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
         assert_eq!(store.state(), &state_before);
     }
 
-    // 3. Exact boundary sweep around `2 * json.len() + 256 == PAGE_BUDGET_BYTES`
-    //    (max shown JSON = 24,448 bytes).
     let max_json_bytes = (PAGE_BUDGET_BYTES - 256) / 2;
     assert!(event_fits_page(max_json_bytes));
     assert!(!event_fits_page(max_json_bytes + 1));
@@ -1874,8 +1815,6 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
         }
     }
 
-    // 4. Both `events` and `chained_events` advance past every committed event
-    //    (including exact 24,448-byte rows) with zero errors.
     let seqs = s11_drain_event_pages(&mut store, before_seq);
     assert_eq!(seqs.len(), 6);
 }
@@ -2047,10 +1986,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         Outcome::Session { .. }
     ));
 
-    // Eight 512-byte valid relative paths with `\x01` JSON-escape to 6 bytes
-    // per byte (~3,057 bytes each), making a single `Event::UncoordinatedChanged`
-    // exceed the 24,448-byte `event_fits_page` budget while passing
-    // `validate_scan` and `decide`.
     let make_files = |digest_ch: char, dirty: bool| -> BTreeMap<String, FileVersion> {
         (0..8)
             .map(|i| {
@@ -2084,8 +2019,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         ..Snapshot::default()
     };
 
-    // Baseline scan has no prior snapshot, so it emits no `UncoordinatedChanged`
-    // and commits cleanly.
     let baseline = make_snapshot(make_files('a', false), ScanCoverage::default());
     assert!(
         store
@@ -2094,8 +2027,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             >= 2
     );
 
-    // Direct client `Command::ObserveUncoordinated` with the same 8 oversized
-    // files is still refused by `Store::execute` with `event_too_large`.
     let direct_uncoord = Command::ObserveUncoordinated {
         workspace_id: "w1".into(),
         files: make_files('b', true)
@@ -2138,10 +2069,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         )
     };
 
-    // Second scan changes all 8 files AND carries oversized coverage sample
-    // paths (8 too-large + 8 submodule 512-byte `\x01` paths). `record_scan`
-    // must split `UncoordinatedChanged` into page-fitting events, bound
-    // `summary.coverage`, and commit all facts + snapshot atomically.
     let huge_coverage = ScanCoverage {
         omitted: 2,
         too_large: 8,
@@ -2172,7 +2099,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         .expect("oversized scan delta must split and commit atomically");
     assert_eq!(observed, 8, "all 8 disk changes must be observed");
 
-    // Snapshot updated atomically to `changed` with bounded coverage preserving counts.
     let (saved_snapshot, saved_summary) = read_git_snapshot(&path);
     assert_eq!(saved_snapshot.files, changed.files);
     assert_eq!(saved_summary.observed_at_ms, 2);
@@ -2192,9 +2118,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         .len()
     ));
 
-    // Inspect committed delta events: every event fits `event_fits_page`, all 8
-    // `DiskObserved` facts exist, and `UncoordinatedChanged` split across >= 2
-    // events preserving every `(path, FileState)` and `codex.s1` attribution.
     let mut disk_paths = BTreeSet::new();
     let mut uncoord_events = 0usize;
     let mut uncoord_files = BTreeMap::new();
@@ -2260,8 +2183,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             }
     }));
 
-    // In-memory state preserves all 8 files across the split notices, and peer
-    // briefings deliver every one of them across consecutive turns.
     let state_uncoord = store
         .state()
         .uncoordinated()
@@ -2296,8 +2217,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     }
     assert_eq!(delivered_paths, expected_paths);
 
-    // Recording the bounded scan coverage via `ObserveScan` (as the coordinator
-    // does) succeeds cleanly and rescans idempotently with zero new events.
     let observe_cov = Command::ObserveScan {
         workspace_id: "w1".into(),
         failure: None,
@@ -2311,8 +2230,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         Outcome::ScanObserved { failed: false, .. }
     ));
 
-    // Rescan of the unchanged tree succeeds cleanly with 0 observed facts,
-    // writes 0 duplicate events, and advances `summary.observed_at_ms`.
     let events_before_rescan = event_count(&path);
     let rescan_observed = store
         .record_scan("w1", &changed, 3)
@@ -2334,7 +2251,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     ));
     assert_eq!(event_count(&path), events_before_rescan);
 
-    // Subsequent real delta after rescan records only the newly changed file.
     let mut next_files = changed.files.clone();
     let target_path = expected_paths.iter().next().expect("first path").clone();
     next_files.get_mut(&target_path).expect("target").digest = Some("c".repeat(64));
@@ -2344,8 +2260,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         .expect("follow-up delta scan must succeed");
     assert_eq!(followup_observed, 1);
 
-    // Hash chain verifies, both event-page cursors drain cleanly, and reopening
-    // the store replays all split uncoordinated facts intact.
     let verdict = verify(&path).expect("verify");
     assert!(verdict.ok, "chain broken after split scan: {verdict:?}");
     let _ = s11_drain_event_pages(&mut store, 0);
@@ -2387,10 +2301,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
             .expect("reg w2");
     }
 
-    // Insert two properly chained legacy oversized rows directly via SQLite
-    // (as a pre-fix store fixture), followed by a normal row:
-    // 1. ~26.2 KiB event: exceeds `chained_events` (24,448 B) but fits unchained `events` (49,088 B).
-    // 2. ~49.7 KiB event (historical 49 x 1,004 B counterexample): exceeds both.
     let legacy_chained_only = Event::AutoCheckEnabled {
         check: AutoCheck {
             workspace_id: "w2".into(),
@@ -2449,14 +2359,12 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
         (seq1, seq2)
     };
 
-    // Pre-open chain is valid.
     let pre_open_verdict = verify(&path).expect("verify pre-open");
     assert!(
         pre_open_verdict.ok,
         "pre-open verify failed: {pre_open_verdict:?}"
     );
 
-    // 1. Opening the legacy store succeeds and replays both oversized events into state.
     let mut store = wall.open(&path);
     assert_eq!(
         store
@@ -2475,8 +2383,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
         Some("legacy-both-oversized")
     );
 
-    // 2. Before compaction, event paging returns the transport-page-budget error
-    //    at each oversized row rather than dropping rows or breaking the chain.
     let chained_err = store
         .chained_events(chained_only_seq - 1, 1)
         .expect_err("chained_events must fail at 26 KiB legacy row");
@@ -2521,9 +2427,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
         "unexpected error: {chained_err_2}"
     );
 
-    // 3. Once past the retention window (with no open items), compaction
-    //    snapshots past the legacy rows, deletes them, records `chain_gaps`,
-    //    preserves the verified chain head, and unblocks paging.
     wall.advance(10 * DAY_MS);
     let post_note = Command::Remember {
         workspace_id: "w1".into(),
@@ -2585,14 +2488,11 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     assert_eq!(verdict_after_compact.broken_at, None);
     assert_eq!(verdict_after_compact.head, verdict_before_compact.head);
 
-    // Both `events` and `chained_events` now drain cleanly from seq 0 to head.
     let seqs = s11_drain_event_pages(&mut store, 0);
     assert!(!seqs.is_empty());
     assert!(!seqs.contains(&chained_only_seq));
     assert!(!seqs.contains(&both_oversized_seq));
 
-    // Reopening from the snapshot preserves the exact state, including both
-    // auto-checks from the compacted legacy rows.
     let expected_state = store.state().clone();
     drop(store);
     let (_, rebuilt_state) = state_at(&path, None).expect("state_at after compact");
@@ -2615,10 +2515,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
         Some("legacy-both-oversized")
     );
 }
-
-// ---------------------------------------------------------------------------
-// S12: exhaustive protocol version and capability set verification.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn s12_protocol_versions_and_capability_sets_exhaustive() {
@@ -2681,10 +2577,6 @@ proptest! {
     }
 }
 
-// ---------------------------------------------------------------------------
-// S14: coordinator-generated request IDs never collide, even in the same ms.
-// ---------------------------------------------------------------------------
-
 /// Verifies S14 using the production coordinator ID helpers
 /// (`internal_request_id`, `wake_step_request_id`, `coordinator_wire_id`):
 /// same-millisecond multi-workspace scan outcomes, same-millisecond wake
@@ -2709,7 +2601,6 @@ fn s14_coordinator_request_ids_never_collide_in_same_millisecond() {
     let now = 1_000_u64;
     let generation = store.state().generation();
 
-    // 1. Same-millisecond multi-workspace scan outcomes.
     let id_w1 = internal_request_id("scan-outcome", generation, now);
     let id_w2 = internal_request_id("scan-outcome", generation, now);
     assert_ne!(id_w1, id_w2);
@@ -2739,7 +2630,6 @@ fn s14_coordinator_request_ids_never_collide_in_same_millisecond() {
         second.outcome
     );
 
-    // 2. Same-millisecond wake IDs and wake `Started` + `Finished` steps.
     let enable = Command::WakeEnable {
         workspace_id: "w1".into(),
         setting: WakeSetting {
@@ -2816,7 +2706,6 @@ fn s14_coordinator_request_ids_never_collide_in_same_millisecond() {
         wake_finish.outcome
     );
 
-    // 3. Same-millisecond workspace register / remove / re-register (`register-git`).
     let reg_cycle = Command::WorkspaceRegister {
         workspace_id: "w-cycle".into(),
         root: "/repo/cycle-one".into(),
@@ -2883,7 +2772,6 @@ fn s14_coordinator_request_ids_never_collide_in_same_millisecond() {
         "repo-two"
     );
 
-    // 4. Same-millisecond liveness, seen, hosts, wake-interrupted, and wire IDs.
     let s1 = Command::SessionRegister {
         session_id: "alice".into(),
         workspace_id: "w1".into(),
@@ -3014,10 +2902,6 @@ proptest! {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// S13: single-writer daemon.lock and read-only store readers.
-// ---------------------------------------------------------------------------
 
 #[cfg(unix)]
 struct ShortScratch {
@@ -3252,7 +3136,6 @@ fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
     let boots_before = boot_count(&db_path);
     assert_eq!(boots_before, 1);
 
-    // 4 concurrent second-daemon attempts.
     let contenders = 4;
     let barrier = Arc::new(Barrier::new(contenders));
     std::thread::scope(|scope| {
@@ -3287,7 +3170,6 @@ fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
         }
     });
 
-    // 2 repeated sequential second-daemon attempts.
     for _ in 0..2 {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -3303,7 +3185,6 @@ fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
         assert!(stderr.contains("another daemon"), "{stderr}");
     }
 
-    // Lock, socket, and boot count remain untouched by all refused contenders.
     let lock_meta_after = fs::symlink_metadata(state_dir.join("daemon.lock")).expect("lock meta");
     let sock_meta_after = fs::symlink_metadata(state_dir.join("daemon.sock")).expect("sock meta");
     assert_eq!(
@@ -3323,13 +3204,11 @@ fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
     );
     assert!(verify(&db_path).expect("verify after").ok);
 
-    // Primary coordinator still serves on the same generation.
     let status = client::call(&state_dir, &Request::new("s13-status", Command::Status))
         .expect("primary still answers");
     assert_eq!(status.generation, gen_before);
     assert!(matches!(status.outcome, Outcome::Status { .. }));
 
-    // Stopping primary releases daemon.lock so the next coordinator starts cleanly.
     primary.stop();
     let _replacement = DaemonGuard::start(&scratch.root, &state_dir);
     let after_restart = client::call(&state_dir, &Request::new("s13-after", Command::Status))
@@ -3375,7 +3254,6 @@ fn s13_live_coordinator_readers_and_chained_events_write_nothing() {
 
     let db_path = state_dir.join("state.sqlite3");
 
-    // 1. Live coordinator reads: state_at, verify, ReportReader, and EventReader via chained_events.
     let (head, _) = state_at(&db_path, None).expect("state_at head");
     assert!(head >= 3);
     state_at(&db_path, Some(1)).expect("state_at 1");
@@ -3416,8 +3294,6 @@ fn s13_live_coordinator_readers_and_chained_events_write_nothing() {
         "read-only Events must write no receipt"
     );
 
-    // 2. Stop the coordinator (eliminating background scan/host writes) and verify
-    //    every read-only reader leaves bytes, mtime, data_version, and rows identical.
     daemon.stop();
     let observer = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .expect("observer conn");
@@ -3487,7 +3363,6 @@ proptest! {
             harness.apply_step(step, true);
         }
 
-        // Phase 1: writer is still open (active WAL).
         let observer = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .expect("observer");
         let dv_open: i64 = observer
@@ -3518,7 +3393,6 @@ proptest! {
         prop_assert_eq!(store_bytes_snapshot(&path), bytes_open);
         assert_read_only_connection_blocks_writes(&path)?;
 
-        // Phase 2: writer closed (checkpointed store).
         drop(observer);
         drop(harness);
 
@@ -3572,10 +3446,6 @@ proptest! {
     }
 }
 
-// ---------------------------------------------------------------------------
-// S15: owner-only 0700 state dir, 0600 state files, no symlinks, exit on widen.
-// ---------------------------------------------------------------------------
-
 #[cfg(unix)]
 fn run_daemon_expect_refused(state_dir: &Path) -> String {
     use std::process::{Command as Process, Stdio};
@@ -3608,7 +3478,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
 
     let scratch = ShortScratch::new("s15-all");
 
-    // 1. Exhaustive over all 64 group/other masks for state directory (0o700..=0o777).
     let mask_dir = scratch.root.join("mask-dir");
     autostart::prepare_state_dir(&mask_dir).expect("create 0700 state dir");
     for bits in 0_u32..=0o077 {
@@ -3626,8 +3495,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
     }
     fs::set_permissions(&mask_dir, fs::Permissions::from_mode(0o700)).expect("restore 0700");
 
-    // 2. Real coordinator refuses every single-bit and combined widened state-dir mode
-    //    as well as a symlinked state directory pointing to a valid 0700 dir.
     for mode in [0o701_u32, 0o702, 0o704, 0o710, 0o720, 0o740, 0o755, 0o777] {
         fs::set_permissions(&mask_dir, fs::Permissions::from_mode(mode)).expect("chmod dir");
         let stderr = run_daemon_expect_refused(&mask_dir);
@@ -3642,7 +3509,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
     run_daemon_expect_refused(&link_dir);
     assert!(autostart::prepare_state_dir(&link_dir).is_err());
 
-    // 3. A live coordinator creates 0700 state dir and exact 0600 on every state file.
     let live_dir = scratch.root.join("live");
     let workspace = scratch.root.join("ws");
     fs::create_dir(&workspace).expect("ws dir");
@@ -3690,7 +3556,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
         );
     }
 
-    // Client refuses daemon.sock widened to 0644 or 0700 or replaced with a symlink.
     let sock_path = live_dir.join("daemon.sock");
     for bad_mode in [0o644_u32, 0o700] {
         fs::set_permissions(&sock_path, fs::Permissions::from_mode(bad_mode)).expect("chmod sock");
@@ -3704,8 +3569,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
 
     daemon.stop();
 
-    // 4. Every coordinator state file refuses symlinks, widened modes (0644),
-    //    and executable mode (0700), leaving no orphaned daemon.sock.
     let outside = scratch.root.join("outside.txt");
     fs::write(&outside, b"untouched").expect("write outside");
     fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).expect("chmod outside");
@@ -3723,7 +3586,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
     .iter()
     .enumerate()
     {
-        // Symlink test.
         let dir = scratch.root.join(format!("sym-{idx}"));
         autostart::prepare_state_dir(&dir).expect("prepare dir");
         symlink(&outside, dir.join(file_name)).expect("symlink state file");
@@ -3734,7 +3596,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
             "refused startup for symlink {file_name} must not leave daemon.sock"
         );
 
-        // Widened (0644) and executable (0700) mode tests.
         for bad_mode in [0o644_u32, 0o700] {
             let dir = scratch.root.join(format!("mode-{idx}-{bad_mode:o}"));
             autostart::prepare_state_dir(&dir).expect("prepare dir");
@@ -3758,7 +3619,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
         }
     }
 
-    // Symlink at daemon.sock and daemon.bind is refused without touching target.
     for sock_name in ["daemon.sock", "daemon.bind"] {
         let dir = scratch.root.join(format!("sym-{sock_name}"));
         autostart::prepare_state_dir(&dir).expect("prepare dir");
@@ -3773,7 +3633,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
         );
     }
 
-    // 5. Tokens file (`websocket-clients.json`) and daemon.log refuse symlinks, 0644, 0700.
     let tok_dir = scratch.root.join("tokens");
     autostart::prepare_state_dir(&tok_dir).expect("prepare tok dir");
     let tok_file = tok_dir.join("websocket-clients.json");
@@ -3813,7 +3672,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
         );
     }
 
-    // 6. Read-only store openers (`verify`, `state_at`, `ReportReader::open`) refuse symlinks.
     let real_db = live_dir.join("state.sqlite3");
     let sym_db = scratch.root.join("sym-state.sqlite3");
     symlink(&real_db, &sym_db).expect("symlink db");

@@ -373,7 +373,6 @@ impl Client {
             Self::Socket(reader) => {
                 let mut line = String::new();
                 match reader.read_line(&mut line) {
-                    // A write the coordinator cut off leaves part of a line.
                     Ok(_) if !line.ends_with('\n') => None,
                     Ok(_) => {
                         Some(serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}")))

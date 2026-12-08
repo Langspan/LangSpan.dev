@@ -54,7 +54,6 @@ fn the_typescript_client_passes_its_suite_against_this_coordinator() {
         out.status.success(),
         "node --test in clients/typescript failed:\n{stdout}\n{stderr}"
     );
-    // A node test that skipped says why: pass its line on.
     for line in stdout.lines().chain(stderr.lines()) {
         if line.contains("skipped:") {
             eprintln!("{}", line.trim());

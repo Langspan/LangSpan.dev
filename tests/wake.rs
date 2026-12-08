@@ -158,8 +158,6 @@ fn ended(event: &Event) -> Option<&langspan_core::WakeEnded> {
 #[test]
 fn an_untaken_owner_message_wakes_the_host_in_its_own_worktree_with_no_bypass_flag() {
     let wake = Wake::start("taken", "session", &["--after-s", "60"]);
-    // A session's own message never wakes anything, though the session has
-    // ended; the owner's does.
     let gone = r#"{"op":"session_register","session_id":"claude-code.gone","workspace_id":"demo"}"#;
     let body = format!(r#"{{"version":10,"request_id":"s-gone","command":{gone}}}"#);
     wake.cli(&["request", &body], &[]);
@@ -200,8 +198,6 @@ fn an_untaken_owner_message_wakes_the_host_in_its_own_worktree_with_no_bypass_fl
         "{ended:?}"
     );
 
-    // The command line is exactly `-p PROMPT`: no trust, bypass,
-    // permission, model or configuration flag, and no message text.
     let args: Vec<String> = wake
         .record("args")
         .unwrap()
@@ -241,8 +237,6 @@ fn an_untaken_owner_message_wakes_the_host_in_its_own_worktree_with_no_bypass_fl
         "{env}"
     );
 
-    // Its own worktree on its own branch; the root's tree, branch and index
-    // are as they were.
     let cwd = PathBuf::from(wake.record("cwd").unwrap().trim());
     assert_eq!(
         cwd,
@@ -256,8 +250,6 @@ fn an_untaken_owner_message_wakes_the_host_in_its_own_worktree_with_no_bypass_fl
     );
     assert_eq!(support::git(&wake.root(), &["status", "--porcelain"]), "");
 
-    // The woken session was given the owner's message in its start
-    // briefing, and took it.
     let briefing = wake.record("briefing").unwrap();
     assert!(briefing.contains("Finish the retry test"), "{briefing}");
     let bound = wake.event("wake_bound", |event| {
@@ -270,7 +262,6 @@ fn an_untaken_owner_message_wakes_the_host_in_its_own_worktree_with_no_bypass_fl
         matches!(event, Event::MessageAcknowledged { message_id, session_id: by, .. }
             if *message_id == run.message_id && *by == session_id)
     });
-    // One wake only: the session's message never started another.
     let starts = langspan::ipc::client::call(
         &wake.state(),
         &langspan::protocol::Request::new(
@@ -291,15 +282,12 @@ fn an_untaken_owner_message_wakes_the_host_in_its_own_worktree_with_no_bypass_fl
         .count();
     assert_eq!(started, 1);
 
-    // Its push was refused, however its own settings would have let it run.
     let push = wake.record("push").unwrap();
     assert!(
         push.contains("\"permissionDecision\":\"deny\"") && push.contains("never pushes or lands"),
         "{push}"
     );
 
-    // Its final reply is the wake's answer, left as a handoff in the
-    // message's own workspace, and the next session there is briefed on it.
     let answer = wake.event("the wake's handoff", |event| {
         matches!(event, Event::MessageSent { message, .. } if message.message_id.ends_with("-done"))
     });
@@ -338,7 +326,6 @@ fn an_untaken_owner_message_wakes_the_host_in_its_own_worktree_with_no_bypass_fl
 
 #[test]
 fn a_wake_still_running_at_its_limit_is_stopped_and_recorded_with_its_duration() {
-    // A 60-second budget: 3 s at the test's wake second.
     let wake = Wake::start("limit", "hold", &["--after-s", "60", "--run-limit-s", "60"]);
     wake.cli(&["message", "demo", TEXT], &[]);
     let finished = wake.event("wake_finished", |event| ended(event).is_some());
@@ -382,13 +369,11 @@ fn a_host_that_starts_no_session_or_is_missing_fails_the_wake_and_the_message_wa
         ),
         "{first:?}"
     );
-    // No retry: the same message starts nothing more.
     fs::remove_file(wake.base.join("record/args")).unwrap();
     support::holds_for("no second wake", Duration::from_secs(2), || {
         wake.record("args").is_none()
     });
 
-    // A host that is gone starts nothing and says so.
     fs::remove_file(wake.base.join("bin/claude")).unwrap();
     wake.cli(&["message", "demo", "Then update the changelog."], &[]);
     wake.event("wake_failed host_missing", |event| {

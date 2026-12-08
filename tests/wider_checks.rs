@@ -98,7 +98,6 @@ impl Fixture {
         let state = base.join("state");
         support::private_dir(&state);
         let config = state.join("config.json");
-        // Turning a check on is an owner grant; the owner allows it.
         let config_json = json!({"auto_check_debounce_ms": 100, "owner_grants": true});
         fs::write(&config, config_json.to_string()).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
@@ -127,8 +126,6 @@ impl Fixture {
             );
             assert!(!start.coverage.is_empty(), "{}", start.detail);
         }
-        // Bob works on the file that calls `parse_upload`: a comment, no
-        // change of interface, and no boundary, so no check of his.
         fixture.write(
             BOB,
             "bob-1",
@@ -383,9 +380,6 @@ fn a_body_only_change_runs_only_the_regular_check() {
     );
     let checks = f.wait_for_checks(1);
     assert_eq!(checks[0].name, "fast");
-    // The index has read the new content, and several scan rounds at the
-    // test's 200 ms tick pass: a notice, had there been one, would have
-    // started the wider check.
     f.wait_for_index();
     support::holds_for("only the regular check ran", SCAN_ROUNDS, || {
         f.log_lines() == ["fast 0"]
@@ -415,9 +409,7 @@ fn a_signature_change_runs_the_whole_wider_command_after_the_regular_one_and_gra
     assert_eq!(all.result, CheckResult::Failed { exit_code: 101 });
     assert_eq!(fast.tree_oid, tree);
     assert_eq!(all.tree_oid, tree, "the wider check ran on the same tree");
-    // In that order, and the owner's command whole: no path was added.
     assert_eq!(f.log_lines(), ["fast 0", "all 0"]);
-    // The grade, the export and the files that mention it, in the event.
     let (_, events, _) = f.cli(&["events", "--limit", "1000", "--json"]);
     assert!(events.contains("\"interface_grade\":\"broke\""), "{events}");
 
@@ -438,14 +430,12 @@ fn a_signature_change_runs_the_whole_wider_command_after_the_regular_one_and_gra
         "{alice}"
     );
     assert!(alice.contains("fast passed"), "{alice}");
-    // Bob works on a file that mentions it: he is told at his next briefing.
     let bob = f.briefings(BOB);
     assert!(
         bob.contains("the wider check all failed (exit 101)"),
         "{bob}"
     );
     assert!(bob.contains(MAIN), "{bob}");
-    // Nothing more runs.
     support::holds_for("nothing more ran", SCAN_ROUNDS, || {
         f.log_lines() == ["fast 0", "all 0"]
     });

@@ -134,9 +134,7 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
     let (alice, bob) = ("claude-code.alice", "claude-code.bob");
     w.lifecycle("alice", "SessionStart");
     w.lifecycle("bob", "SessionStart");
-    // Yesterday: alice edits one file and is refused once.
     w.edits("alice", "y1", "src/old.rs");
-    // held.rs is new: Bob's hold is admitted without a prior Read.
     assert!(!denied(&w.write_call(
         "bob",
         "y-hold",
@@ -154,16 +152,12 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
     support::next_wall_second();
     let midnight = now_rfc3339();
     support::next_wall_second();
-    // Today: three files (one of them twice) and two prompts.
     w.lifecycle("alice", "UserPromptSubmit");
     w.edits("alice", "t1", "src/a.rs");
     w.edits("alice", "t2", "src/b.rs");
     w.lifecycle("alice", "UserPromptSubmit");
     w.edits("alice", "t3", "src/c.rs");
     w.edits("alice", "t4", "src/a.rs");
-    // Bob holds a present file, unfinished; a prior Read makes this the
-    // hold itself, not the one-time unread refusal. Alice is refused, and
-    // the host delivers the same refused call again: one refusal, counted once.
     w.hook(json!({
         "session_id": "bob", "cwd": w.work(), "hook_event_name": "PostToolUse",
         "tool_name": "Read", "tool_use_id": "t-hold-read",
@@ -182,7 +176,6 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         "PreToolUse"
     )));
     w.write_call("alice", "t-try", "src/lib.rs", "PreToolUse");
-    // A message to bob that he has not seen.
     let (code, out) = w.cli(&[
         "message",
         "app",
@@ -224,7 +217,6 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         today["window"]["from_ms"].as_u64().unwrap() <= today["window"]["to_ms"].as_u64().unwrap()
     );
 
-    // The text: one screen, the message and the hold under Open.
     let (code, text) = w.cli(&["today", "app", "--since", &midnight]);
     assert_eq!(code, 0, "{text}");
     assert!(text.lines().count() <= 40, "{text}");
@@ -240,7 +232,6 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         "{text}"
     );
 
-    // Reading the summary acknowledged nothing: bob's next prompt is told.
     let reply = w.lifecycle("bob", "UserPromptSubmit");
     let context = reply["hookSpecificOutput"]["additionalContext"]
         .as_str()
@@ -255,7 +246,6 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         "{after:#}"
     );
 
-    // A window from before the oldest event holds everything, without error.
     let everything = w.today_json(&["app", "--since", "1970-01-01T00:00:00Z"]);
     let alice_row = everything["sessions"]
         .as_array()
@@ -266,17 +256,14 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         .clone();
     assert_eq!(alice_row["files_edited"], 4, "{everything:#}");
     assert_eq!(everything["refusals"], json!({"conflict": 2}));
-    // Every workspace, with no workspace named.
     assert_eq!(
         w.today_json(&["--since", &midnight])["workspace_id"],
         Value::Null
     );
-    // The default window, local midnight, answers too.
     let (code, text) = w.cli(&["today", "app"]);
     assert_eq!(code, 0, "{text}");
     assert!(text.starts_with("Today in app (since 00:00)"), "{text}");
 
-    // A bad --since says what to write; an unknown workspace is an error.
     let (code, _, err) = w.cli_full(&["today", "app", "--since", "yesterday"]);
     assert_eq!(code, 1);
     assert!(err.contains("RFC 3339"), "{err}");
@@ -287,7 +274,6 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         "{out}"
     );
 
-    // A restart keeps the day: the new generation is anchored too.
     w.stop();
     let (code, _, err) = w.cli_full(&["today", "app", "--since", &midnight]);
     assert_eq!(code, 1, "the coordinator is down");
@@ -435,7 +421,6 @@ async fn the_mcp_answer_stays_within_a_briefing_with_twenty_sessions() {
         text.contains("more line(s) not shown"),
         "what was cut is said: {text}"
     );
-    // A window that starts after now is refused, as a tool error.
     let request = CallToolRequestParams::new("langspan_today").with_arguments(
         json!({"workspace_id": "app", "since": "2999-01-01T00:00:00Z"})
             .as_object()

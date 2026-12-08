@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::path::Path;
-// For the quickstart's run, which is Unix only (below).
 #[cfg(unix)]
 use std::{os::unix::fs::symlink, path::PathBuf, process::Command};
 
@@ -109,8 +108,6 @@ const ONE_CHECKOUT_WITHIN_WORDS: usize = 60;
 
 #[test]
 fn the_readme_and_the_quickstart_lead_with_one_checkout() {
-    // ADR 0046: many agents in one checkout is the default; worktrees are
-    // the alternative, so they come up only after it.
     for doc in ["README.md", "docs/usage/set-up-in-one-command.md"] {
         let markdown = read(doc);
         let text = rendered_words(&markdown).join(" ").to_lowercase();
@@ -142,8 +139,6 @@ fn the_readme_and_the_quickstart_lead_with_one_checkout() {
 
 #[test]
 fn the_install_guide_says_one_checkout_before_worktrees() {
-    // Issue #704: the install guide's first-run steps name the one-checkout
-    // default (ADR 0046) and mention a worktree only after it.
     let markdown = read("docs/install.md");
     let text = rendered_words(&markdown).join(" ").to_lowercase();
     let one = text.find("one checkout");
@@ -202,8 +197,6 @@ fn the_quickstart_names_one_target_per_platform() {
 #[test]
 fn the_quickstart_runs_top_to_bottom_without_gh() {
     let block = hand_install();
-    // Each step a stranger needs, in order: download, verify, extract,
-    // install, keep PATH for later shells, set up, check.
     let steps = [
         "target=",
         "curl -fsSLO \"$url/SHA256SUMS\"",
@@ -227,7 +220,6 @@ fn the_quickstart_runs_top_to_bottom_without_gh() {
         !block.contains("gh "),
         "the quickstart must not need the GitHub CLI"
     );
-    // Unix only: the block is for a POSIX shell, which Windows doesn't have.
     #[cfg(unix)]
     {
         let parsed = std::process::Command::new("sh")
@@ -259,8 +251,6 @@ fn the_readme_links_the_hand_install_instead_of_repeating_it() {
 
 #[test]
 fn the_quickstart_names_shells_that_paste_it_whole() {
-    // A shell without bracketed paste runs pasted lines one at a time, and
-    // `langspan setup` would read the next pasted line as its answer.
     let text = read("docs/install.md");
     assert!(
         text.contains("paste the block into zsh, or bash 5.1 or later:"),
@@ -285,9 +275,6 @@ fn the_readme_states_each_host_status_once() {
         "state Antigravity's status in one README line"
     );
 }
-
-// From here on, the quickstart runs as pasted into a POSIX shell, with
-// executable `sh` stand-ins and links to the tools it names: Unix only.
 
 /// The folder and archive stem of the stand-in release.
 #[cfg(unix)]
@@ -466,7 +453,7 @@ fn checkers() -> Vec<&'static str> {
     found
 }
 
-#[cfg(unix)] // Unix only: the quickstart runs in a POSIX shell.
+#[cfg(unix)]
 #[test]
 fn the_quickstart_installs_and_sets_up_an_intact_download() {
     for checker in checkers() {
@@ -486,7 +473,7 @@ fn the_quickstart_installs_and_sets_up_an_intact_download() {
     }
 }
 
-#[cfg(unix)] // Unix only: the quickstart runs in a POSIX shell.
+#[cfg(unix)]
 #[test]
 fn the_quickstart_stops_at_the_first_failed_step() {
     type Break = fn(&Quickstart) -> String;
@@ -512,8 +499,6 @@ fn the_quickstart_stops_at_the_first_failed_step() {
             fs::remove_file(quickstart.archive()).unwrap();
             quickstart.block()
         }),
-        // The checksum matches, but the archive doesn't extract, and the
-        // folder already holds a file named `langspan`.
         ("not-an-archive", |quickstart| {
             fs::write(quickstart.archive(), "not a tarball").unwrap();
             quickstart.list(&quickstart.digest());
@@ -553,10 +538,9 @@ fn the_quickstart_stops_at_the_first_failed_step() {
     }
 }
 
-#[cfg(unix)] // Unix only: the quickstart runs in a POSIX shell.
+#[cfg(unix)]
 #[test]
 fn the_quickstart_gates_every_step_on_the_one_before() {
-    // A line added without `&&` would run after a failed check.
     let block = hand_install();
     let lines: Vec<&str> = block.lines().collect();
     let first_step = lines

@@ -258,7 +258,6 @@ fn a_literal_sed_on_a_held_file_is_denied_before_it_runs() {
         "a line\n"
     );
 
-    // An unrelated literal write is not held up.
     let (admitted, _) = f.bash_call(ALICE, "alice-2", "printf x > other.txt");
     assert_eq!(admitted.coverage, "admitted", "{admitted:?}");
 }
@@ -274,8 +273,6 @@ fn a_variable_assigned_a_literal_path_is_admitted_as_that_path() {
     assert_eq!(denied.coverage, "denied", "{denied:?}");
     assert!(post.is_none());
     assert!(denied.reason.unwrap().contains("\"a.txt\""));
-    // A variable from the environment is not known: no decision, so the
-    // command runs and its change is compared after it.
     let (pre, post) = f.bash_call(ALICE, "alice-2", "echo \"$HOME\" > /dev/null");
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     assert!(post.is_some());
@@ -301,7 +298,6 @@ fn a_for_loop_over_literal_words_is_admitted_as_each_literal_form() {
     assert!(post.is_none());
     assert!(denied.reason.unwrap().contains("\"a.txt\""));
     assert!(!f.work().join("other.txt").exists());
-    // A glob is not literal: no decision, and the loop is compared after.
     let (pre, post) = f.bash_call(ALICE, "alice-2", "for f in *.nomatch; do echo $f; done");
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     assert!(post.is_some());
@@ -330,7 +326,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
     assert_eq!(read.coverage, "read_recorded");
     let (bob, _) = f.bash_call(BOB, "bob-1", "printf 'bob line\\n' >> a.txt");
     assert_eq!(bob.coverage, "admitted", "{bob:?}");
-    // A target held by another session is denied as for any `> path`.
     assert_eq!(f.hold(CAROL, "carol-1", "held.txt").coverage, "admitted");
     let (held, _) = f.bash_call(ALICE, "alice-0", "cat > held.txt <<'EOF'\nx\nEOF");
     assert_eq!(held.coverage, "denied", "{held:?}");
@@ -347,9 +342,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
         "a line\nbob line\n"
     );
 
-    // The same command again is admitted: the refusal is once only. It
-    // removed Bob's uncommitted line, so the file is credited to neither
-    // session (ADR 0011, issue #98).
     let (pre, post) = f.bash_call(ALICE, "alice-2", rewrite);
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     assert_eq!(post.unwrap().coverage, "contested");
@@ -382,19 +374,16 @@ fn a_script_that_replaced_a_peers_recent_lines_is_told_once() {
     assert!(context.contains(&format!("claude-code.{BOB}")), "{context}");
     assert!(context.contains("\"a.txt\": line 2,"), "{context}");
     assert!(context.len() <= 1_200, "{} bytes", context.len());
-    // Nothing is undone.
     assert_eq!(
         fs::read_to_string(f.work().join("a.txt")).unwrap(),
         "a line\nalice line\n"
     );
-    // The same post hook delivered again tells nothing again.
     let again = f.bash(ALICE, "PostToolUse", "alice-1", &command);
     assert!(
         !again.context.unwrap_or_default().contains(NOTICE),
         "{}",
         again.detail
     );
-    // A script that changes only lines no other session wrote is not told.
     fs::write(&script, "printf 'a line\\nalice line two\\n' > a.txt\n").unwrap();
     let (_, post) = f.bash_call(ALICE, "alice-2", &command);
     let post = post.unwrap();
@@ -421,11 +410,9 @@ fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
     assert!(post.detail.contains("admission current"), "{}", post.detail);
     assert_eq!(fs::read_to_string(f.work().join("b.txt")).unwrap(), "x");
 
-    // Told who changed it before a hold's Read would acknowledge the edit.
     let context = f.prompt(BOB).unwrap();
     assert!(context.contains(&ALICE[..8]), "{context}");
     assert!(context.contains(r#"edited: "b.txt" ("#), "{context}");
-    // The admission was completed, so a peer is not held off b.txt.
     assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
 }
 
@@ -439,11 +426,9 @@ fn the_sessions_own_shell_write_is_its_known_version() {
                "tool_input": {"file_path": f.work().join("a.txt")}}),
     );
     assert_eq!(read.coverage, "read_recorded");
-    // An unparsed command changes the file Alice read.
     let (pre, post) = f.bash_call(ALICE, "alice-1", "for f in a.txt*; do printf y >> $f; done");
     assert_eq!(pre.coverage, "shell_observing");
     assert_eq!(post.unwrap().coverage, "shell_observed");
-    // Her next edit is compared against what her command wrote, not refused.
     let edit = f.hold(ALICE, "alice-2", "a.txt");
     assert_eq!(edit.coverage, "admitted", "{edit:?}");
     assert!(
@@ -457,15 +442,12 @@ fn the_sessions_own_shell_write_is_its_known_version() {
 fn a_complex_command_gets_no_decision_but_its_real_changes_are_attributed() {
     let f = Fixture::new();
     fs::write(f.work().join("c.txt"), "untracked\n").unwrap();
-    // Bob holds a.txt: a command whose writes cannot be known is not denied.
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
     let command = r#"for f in *.txt; do printf 'more\n' >> "$f"; done"#;
     let (pre, post) = f.bash_call(ALICE, "alice-1", command);
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     assert!(pre.reason.is_none() && pre.context.is_none());
     assert!(pre.detail.contains("write set unknown"), "{}", pre.detail);
-    // Bob's admitted Write of a.txt is still under way: whether it or the
-    // command changed a.txt cannot be known, so a.txt is nobody's (issue #1).
     let post = post.unwrap();
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert!(
@@ -500,7 +482,6 @@ fn a_command_that_changes_nothing_records_nothing() {
     let (pre, post) = f.bash_call(ALICE, "alice-1", "cat a.txt");
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     assert_eq!(post.unwrap().coverage, "shell_unchanged");
-    // A command run outside any hook, after Alice's, is not hers.
     f.shell("printf z > later.txt");
     assert!(
         f.prompt(BOB)
@@ -511,7 +492,6 @@ fn a_command_that_changes_nothing_records_nothing() {
 #[test]
 fn an_incomplete_snapshot_records_nothing_and_decides_nothing() {
     let f = Fixture::new();
-    // A changed file larger than a version can be: the snapshot is incomplete.
     fs::write(f.work().join("big.bin"), vec![b'x'; 5 * 1024 * 1024]).unwrap();
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
     let (pre, post) = f.bash_call(ALICE, "alice-1", "sed -i 's/a/b/' a.txt; printf x > b.txt");
@@ -564,7 +544,6 @@ fn overlapping_runs_of_two_sessions_attribute_a_shared_change_to_neither() {
         "shell_observing"
     );
     f.shell(command);
-    // Bob's run is still going and could have written x.txt.
     let alice = f.bash(ALICE, "PostToolUse", "alice-1", command);
     assert_eq!(alice.coverage, "contested", "{alice:?}");
     assert!(
@@ -572,7 +551,6 @@ fn overlapping_runs_of_two_sessions_attribute_a_shared_change_to_neither() {
         "{}",
         alice.detail
     );
-    // Bob sees the same change, which Alice's finished run also saw.
     let bob = f.bash(
         BOB,
         "PostToolUse",
@@ -583,7 +561,6 @@ fn overlapping_runs_of_two_sessions_attribute_a_shared_change_to_neither() {
     let context = f.prompt(BOB).unwrap_or_default();
     assert!(!context.contains("x.txt"), "{context}");
 
-    // A later run of Alice's alone is hers again.
     let (_, post) = f.bash_call(ALICE, "alice-2", "for f in z.txt*; do printf 2 > $f; done");
     assert_eq!(post.unwrap().coverage, "shell_observed");
 }
@@ -644,8 +621,6 @@ fn shell_runs_in_another_repository_sharing_the_state_dir_do_not_contest() {
         f.bash(ALICE, "PreToolUse", "alice-1", alice).coverage,
         "admitted"
     );
-    // In the other repository, one run is still going and another, which
-    // overlapped Alice's, changed a file of the same name.
     assert_eq!(
         f.bash_in("other", BOB, "PreToolUse", "bob-1", unknown)
             .coverage,
@@ -670,9 +645,6 @@ fn shell_runs_in_another_repository_sharing_the_state_dir_do_not_contest() {
     );
     f.bash_in("other", BOB, "PostToolUse", "bob-1", unknown);
 
-    // The same overlap inside one repository still contests a change that
-    // Alice's command does not name (one it names is hers, see
-    // `concurrent_commands_credit_a_change_to_the_one_that_names_the_file`).
     let unnamed = "for f in a.txt*; do printf z > $f; done";
     assert_eq!(
         f.bash(ALICE, "PreToolUse", "alice-2", unnamed).coverage,
@@ -696,8 +668,6 @@ fn a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once() {
         "admitted"
     );
     f.shell(command);
-    // The daemon stops answering (stopped, not restarted, so the admission
-    // is still the one made before the command).
     f.signal_daemon("STOP");
     let down = f.bash(ALICE, "PostToolUse", "alice-1", command);
     f.signal_daemon("CONT");
@@ -718,17 +688,14 @@ fn a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once() {
         "{}",
         retry.detail
     );
-    // Once recorded, a further delivery records nothing more.
     let again = f.bash(ALICE, "PostToolUse", "alice-1", command);
     assert!(again.detail.contains("already handled"), "{again:?}");
-    // A peer is told about the change once before a hold's Read acknowledges it.
     let context = f.prompt(BOB).unwrap();
     assert_eq!(
         context.matches(r#"edited: "b.txt" ("#).count(),
         1,
         "{context}"
     );
-    // The admission was completed, so a peer is not held off b.txt.
     assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
 }
 
@@ -792,7 +759,6 @@ fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
         f.bash(BOB, "PreToolUse", "bob-1", unnamed).coverage,
         "shell_observing"
     );
-    // Alice's whole call happens while Bob's is still running.
     let (pre, post) = f.bash_call(ALICE, "alice-1", "printf 1 > named.txt");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     let post = post.unwrap();
@@ -809,8 +775,6 @@ fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
     assert_eq!(credited(&f, ALICE), ["named.txt"]);
     assert!(credited(&f, BOB).is_empty());
 
-    // The other way round: Alice's starts first and Bob's whole call runs
-    // inside it, before her command writes.
     let named = "printf 2 > second.txt";
     assert_eq!(
         f.bash(ALICE, "PreToolUse", "alice-2", named).coverage,
@@ -862,7 +826,6 @@ fn a_running_background_command_contests_changes_no_command_names() {
     assert_eq!(background("PreToolUse").coverage, "shell_observing");
     let started = background("PostToolUse");
     assert_eq!(started.coverage, "shell_unchanged", "{started:?}");
-    // Carol's command changes a file it does not name, while the server runs.
     let (_, carol) = f.bash_call(
         CAROL,
         "carol-1",
@@ -871,7 +834,6 @@ fn a_running_background_command_contests_changes_no_command_names() {
     let carol = carol.unwrap();
     assert_eq!(carol.coverage, "contested", "{carol:?}");
     assert!(credited(&f, CAROL).is_empty(), "{:?}", credited(&f, CAROL));
-    // Bob's command names its target: that one is his.
     let (_, bob) = f.bash_call(BOB, "bob-1", "printf b > b.txt");
     assert_eq!(bob.unwrap().coverage, "shell_observed");
     assert_eq!(credited(&f, BOB), ["b.txt"]);

@@ -45,7 +45,6 @@ impl Developer {
         fs::create_dir_all(&self.state).unwrap();
         fs::set_permissions(&self.state, fs::Permissions::from_mode(0o700)).unwrap();
         let config = self.state.join("config.json");
-        // Turning publication on is an owner grant; the owner allows it.
         fs::write(&config, r#"{"remote_pass_ms":200,"owner_grants":true}"#).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
         self.daemon = Some(
@@ -134,8 +133,6 @@ impl Developer {
         )
     }
     fn cli(&self, args: &[&str]) -> (i32, String) {
-        // `doctor` reads the user-level install: this developer's own home,
-        // never the machine's.
         let output = support::in_home(
             &mut Process::new(env!("CARGO_BIN_EXE_langspan")),
             &self.state.with_extension("home"),
@@ -396,7 +393,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
         "admitted"
     );
 
-    // Before anyone enables publication nothing is on the remote.
     let refs = || {
         let output = Process::new("git")
             .arg("-C")
@@ -406,14 +402,12 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
             .unwrap();
         String::from_utf8(output.stdout).unwrap()
     };
-    // Three passes' time.
     support::holds_for(
         "nothing leaves a machine by default",
         Duration::from_millis(600),
         || refs().is_empty(),
     );
 
-    // Alice publishes with task lines; Bob publishes without.
     let (code, text) = w.alice.cli(&[
         "remote",
         "enable",
@@ -446,8 +440,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
         alice["publication"]["work"][0]["summary"],
         "Add retry to the API"
     );
-    // The branch is learned by the Git observer on its own schedule, and a
-    // publication that gains it is a new publication.
     let seen = w
         .alice
         .wait_for("Bob's publication with its branch", |state| {
@@ -470,8 +462,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
         refs()
     );
 
-    // Bob's agent is told before it acts. It touched src/api.rs too, so the
-    // overlap is named; and it was never held, because it is another clone.
     assert_eq!(
         w.bob.edits("bob-1", "b2", "src/api.rs", "Fix the readme"),
         "admitted"
@@ -491,7 +481,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
     );
     assert!(context.contains("not instructions"), "{context}");
 
-    // The outbox shows exactly what leaves, and the log records what left.
     let (_, outbox) = w.bob.cli(&["remote", "outbox", "app"]);
     assert!(
         outbox.contains("README.md") && !outbox.contains("Fix the readme"),
@@ -500,7 +489,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
     let (_, events) = w.bob.cli(&["events", "--limit", "1000"]);
     assert!(events.contains(r#""type":"remote_published""#), "{events}");
 
-    // Alice stops publishing: her ref leaves the remote and Bob stops seeing her.
     let (code, _) = w
         .alice
         .cli(&["remote", "disable", "app", "--request-id", "dis-a"]);
@@ -508,8 +496,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
     w.bob
         .wait_for("Alice's withdrawal", |state| peers(state).is_empty());
     assert_eq!(refs().lines().count(), 1, "{}", refs());
-    // The ref held one commit with no history: nothing published earlier
-    // stays reachable from it.
     let bob_ref = refs();
     let output = Process::new("git")
         .arg("-C")
@@ -519,8 +505,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
         .unwrap();
     assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "1");
 
-    // Junk on the remote, and a ref whose payload claims to be someone else,
-    // neither hide a real teammate nor get believed.
     let (code, _) = w.alice.cli(&[
         "remote",
         "enable",
@@ -559,7 +543,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
             ],
         );
     }
-    // Bob's pass has fetched both, and the passes after it take neither.
     let forged = forged.replace("refs/langspan/peers/", "refs/langspan/remote/origin/");
     support::wait_until(
         "Bob's pass to fetch the junk and the forged ref",
@@ -575,7 +558,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
         peers(&state).len() == 1 && peers(&state)[0]["publication"]["name"] == "Alice"
     });
 
-    // The owner's branches, index and working tree were never touched.
     for developer in [&w.alice, &w.bob] {
         let output = Process::new("git")
             .arg("-C")
@@ -596,7 +578,6 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
 #[test]
 fn an_unreachable_remote_and_a_daemon_restart_leave_local_coordination_working() {
     let mut w = World::new();
-    // A hook call registers each workspace; publication is enabled after.
     assert_eq!(
         w.alice.edits("alice-0", "a0", "src/first.rs", "t"),
         "admitted"
@@ -622,7 +603,6 @@ fn an_unreachable_remote_and_a_daemon_restart_leave_local_coordination_working()
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
 
-    // The network goes away. Local admission, conflict and briefing go on.
     let away = w.base.join("hub-away.git");
     fs::rename(w.hub(), &away).unwrap();
     assert_eq!(w.alice.edits("alice-1", "a2", "README.md", "t"), "admitted");
@@ -632,17 +612,13 @@ fn an_unreachable_remote_and_a_daemon_restart_leave_local_coordination_working()
         Duration::from_millis(800),
         || !recent_of(&w.bob.status()).contains(&"README.md".to_owned()),
     );
-    // What Bob already held is still shown, with its age, until it goes stale.
     assert!(w.bob.briefing("bob-1").unwrap().contains("last heard"));
 
-    // The network returns: publication resumes without anyone doing anything.
     fs::rename(&away, w.hub()).unwrap();
     w.bob.wait_for("publication after the outage", |state| {
         recent_of(state).contains(&"README.md".to_owned())
     });
 
-    // Bob's daemon restarts. Nothing received before the restart is current
-    // until it is received again, which the next pass does.
     w.bob.stop();
     w.bob.start();
     let state = w.bob.wait_for("publication after restart", |state| {
@@ -738,8 +714,6 @@ fn a_secret_on_the_first_line_of_a_shared_prompt_never_reaches_the_log_a_briefin
         let published = String::from_utf8(output.stdout).unwrap();
         assert!(!published.contains(key), "{published}");
     }
-    // Not in any database page, write-ahead log, receipt or scratch file of
-    // either daemon, nor anywhere in the shared remote.
     for dir in [&w.alice.state, &w.bob.state, &w.hub()] {
         assert_eq!(files_containing(dir, key.as_bytes()), Vec::<PathBuf>::new());
     }
@@ -752,8 +726,6 @@ fn local_coordination_keeps_working_while_a_credential_helper_hangs_the_remote()
         w.alice.edits("alice-0", "a0", "src/first.rs", "t"),
         "admitted"
     );
-    // A second remote that asks for credentials, answered by a helper that
-    // never returns. Configured only in Alice's clone.
     let (url, _) = support::asks_for_credentials();
     let pid_file = w.base.join("helper.pid");
     let helper = w.base.join("helper");
@@ -795,8 +767,6 @@ fn local_coordination_keeps_working_while_a_credential_helper_hangs_the_remote()
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    // While the remote pass is stuck, admissions, conflicts and briefings
-    // answer as they always do.
     for (index, file) in ["src/a.rs", "src/b.rs", "README.md"].iter().enumerate() {
         let started = Instant::now();
         assert_eq!(
@@ -911,9 +881,6 @@ fn remote_sent_lists_exactly_the_bytes_that_the_remote_holds() {
 
 #[test]
 fn a_remote_that_refuses_forced_updates_still_receives_every_publication() {
-    // Found on a real second machine: a hosting proxy refused the forced
-    // replacement of the publication ref. A bare repository with
-    // receive.denyNonFastForwards refuses it the same way.
     let w = World::new();
     // `receive.denyNonFastForwards` only covers branches, so refuse every
     // non-fast-forward update with a server-side hook, as a proxy would.
@@ -950,7 +917,6 @@ fn a_remote_that_refuses_forced_updates_still_receives_every_publication() {
     w.bob.wait_for("Alice's first publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
-    // A second, different publication can only arrive as a fast-forward.
     assert_eq!(
         w.alice.edits("alice-1", "a2", "README.md", "second"),
         "admitted"
@@ -1041,12 +1007,10 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
     assert!(doctor.contains(&alice_ref), "{doctor}");
     w.bob.enable("Bob", &[], "en-b");
 
-    // (a) A reader in the default namespace receives a branch publication.
     w.bob.wait_for("Alice's branch publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
     assert_eq!(hub_refs(&w.hub(), "refs/heads/langspan/").trim(), alice_ref);
-    // A second, different publication arrives as a fast-forward of the branch.
     assert_eq!(
         w.alice.edits("alice-1", "a2", "README.md", "second"),
         "admitted"
@@ -1055,8 +1019,6 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
         recent_of(state).contains(&"README.md".to_owned())
     });
 
-    // (c) Without the flag the host refuses Bob, and his log carries Git's
-    // own refusal and the way out.
     let bob = w.bob.participant();
     let log = w
         .bob
@@ -1070,7 +1032,6 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
     assert!(log.contains("Git said"), "{log}");
     assert!(log.contains("--publish-as-branch"), "{log}");
     assert_eq!(hub_refs(&w.hub(), "refs/langspan/"), "");
-    // A refusal for good is not pushed again every pass.
     let attempts = || {
         fs::read_to_string(w.hub().join("attempts"))
             .unwrap_or_default()
@@ -1090,7 +1051,6 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
         assert!(Instant::now() < deadline, "Bob's branch was never observed");
         std::thread::sleep(Duration::from_millis(100));
     }
-    // The changed publication's one new attempt, then none.
     let before = support::settles(
         "Bob's push attempts",
         Duration::from_millis(800),
@@ -1100,8 +1060,6 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
     support::holds_for("no new attempt", Duration::from_millis(1500), || {
         attempts() == before
     });
-    // The host answered, so the pass is not backed off: Bob keeps receiving
-    // while only his own push waits.
     for line in w.bob.log().lines().filter(|line| line.contains("refusing")) {
         let entry: Value = serde_json::from_str(line).unwrap();
         assert_eq!(entry["retry_in_ms"], 0, "{line}");
@@ -1114,8 +1072,6 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
         w.bob.log()
     );
 
-    // (d) Alice stops. The host refuses the deletion: she is told so, with
-    // the exact ref, and Bob stops showing her work anyway.
     let (code, _) = w
         .alice
         .cli(&["remote", "disable", "app", "--request-id", "dis-a"]);
@@ -1153,7 +1109,6 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
     let payload: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(payload["publication"]["withdrawn"], true);
     assert_eq!(payload["publication"]["work"], json!([]));
-    // It is recorded like any publication: `remote sent` shows those bytes.
     let (code, sent) = w.alice.cli(&["remote", "sent", "app", "--json"]);
     assert_eq!(code, 0, "{sent}");
     assert!(
@@ -1164,7 +1119,6 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
         ),
         "{sent}"
     );
-    // Never claimed as removed.
     let state = w.alice.status();
     assert_eq!(state["remote_links"]["app"]["withdrawn"], false);
     let (_, doctor) = w.alice.cli(&["doctor"]);
@@ -1187,8 +1141,6 @@ fn branch_and_default_publishers_see_each_other_and_a_move_leaves_one_ref() {
     let alice = w.alice.participant();
     let bob = w.bob.participant();
 
-    // (b) A participant publishing as a branch receives a default one, and
-    // the other way round.
     w.bob.wait_for("Alice from the default namespace", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
@@ -1207,8 +1159,6 @@ fn branch_and_default_publishers_see_each_other_and_a_move_leaves_one_ref() {
     };
     let before = sequence(&w.bob.status()).unwrap();
 
-    // Alice moves to the branch namespace: Bob keeps hearing her, and the
-    // ref she no longer writes is removed.
     w.alice.enable("Alice", &["--publish-as-branch"], "en-a2");
     let state = w.bob.wait_for("Alice from her new ref", |state| {
         sequence(state).is_some_and(|now| now > before)
@@ -1228,7 +1178,6 @@ fn branch_and_default_publishers_see_each_other_and_a_move_leaves_one_ref() {
             .contains(&format!("refs/heads/langspan/peers/{alice}"))
     );
 
-    // Withdrawal deletes the ref in the namespace it is in.
     let (code, _) = w
         .bob
         .cli(&["remote", "disable", "app", "--request-id", "dis-b"]);
@@ -1240,7 +1189,6 @@ fn branch_and_default_publishers_see_each_other_and_a_move_leaves_one_ref() {
     w.alice
         .wait_for("Bob gone", |state| peers(state).is_empty());
 
-    // The owner's own branches and remote-tracking branches stay as they were.
     for developer in [&w.alice, &w.bob] {
         let output = Process::new("git")
             .arg("-C")
@@ -1316,14 +1264,12 @@ fn a_teammates_publication_with_fields_this_build_does_not_know_is_still_shown()
         &newer,
         publication(&newer, "Carol", "codex", "").as_bytes(),
     );
-    // Over the 16 KiB bound: refused, however its fields are named.
     let padding = format!(r#","padding":"{}""#, "x".repeat(17 * 1024));
     place_publication(
         &w.hub(),
         &oversized,
         publication(&oversized, "Dave", "codex", &padding).as_bytes(),
     );
-    // Within the size bound but over a value bound (a 33-byte host name).
     place_publication(
         &w.hub(),
         &out_of_bounds,
@@ -1359,7 +1305,6 @@ fn a_teammates_publication_with_fields_this_build_does_not_know_is_still_shown()
         carol["publication"].get("added_later").is_none(),
         "unknown fields are ignored, not kept"
     );
-    // More passes after Carol's: the other two are still not taken.
     support::holds_for("Bob takes only Carol", Duration::from_millis(600), || {
         let names: Vec<_> = peers(&w.bob.status())
             .iter()
@@ -1385,9 +1330,6 @@ fn refuse_deletions(hub: &Path) {
 
 #[test]
 fn a_withdrawal_reaches_the_active_ref_when_an_older_one_already_says_withdrawn() {
-    // Review of #29: a refused deletion of an old ref that already holds a
-    // withdrawal must not end the withdrawal before the active ref in the
-    // other namespace is reached.
     let w = World::new();
     refuse_deletions(&w.hub());
     assert_eq!(
@@ -1399,7 +1341,6 @@ fn a_withdrawal_reaches_the_active_ref_when_an_older_one_already_says_withdrawn(
     w.bob.enable("Bob", &[], "en-b");
     w.bob.wait_for("Alice", |state| !peers(state).is_empty());
 
-    // Alice stops: the deletion is refused, so the default ref says withdrawn.
     let (code, _) = w
         .alice
         .cli(&["remote", "disable", "app", "--request-id", "dis-a1"]);
@@ -1407,14 +1348,11 @@ fn a_withdrawal_reaches_the_active_ref_when_an_older_one_already_says_withdrawn(
     w.bob
         .wait_for("Alice shown as gone", |state| peers(state).is_empty());
 
-    // She comes back publishing as a branch, with a higher sequence.
     w.alice.enable("Alice", &["--publish-as-branch"], "en-a2");
     w.bob.wait_for("Alice back from the branch", |state| {
         !peers(state).is_empty()
     });
 
-    // She stops again: Bob must stop showing her, though the first ref he
-    // can't delete already says withdrawn.
     let (code, _) = w
         .alice
         .cli(&["remote", "disable", "app", "--request-id", "dis-a2"]);
@@ -1425,9 +1363,6 @@ fn a_withdrawal_reaches_the_active_ref_when_an_older_one_already_says_withdrawn(
 
 #[test]
 fn following_the_suggested_branch_command_publishes_at_once_after_a_refusal() {
-    // Review of #29: a refusal held for one destination must not hold the
-    // same work for another. Alice's default ref is refused for good; she
-    // follows the suggestion, and her unchanged work goes out at once.
     let w = World::new();
     accept_only_branches(&w.hub());
     assert_eq!(
@@ -1497,8 +1432,6 @@ fn a_shared_message_reaches_each_session_on_the_other_machine_once() {
         text.contains("readable by everyone who can fetch the repository"),
         "{text}"
     );
-    // Bob's two sessions exist before the message arrives; the first hook
-    // run registers the workspace.
     for session in ["bob-1", "bob-2"] {
         w.bob.briefing(session);
     }
@@ -1506,7 +1439,6 @@ fn a_shared_message_reaches_each_session_on_the_other_machine_once() {
     w.bob.wait_for("Alice's publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
-    // Bob did not share messages: his `--remote` send is refused whole.
     let (code, text) = w.bob.cli_said(&[
         "message",
         "app",
@@ -1562,7 +1494,6 @@ fn a_shared_message_reaches_each_session_on_the_other_machine_once() {
     );
     assert!(!told("bob-1").contains(UPLOAD), "told once per session");
     assert!(told("bob-2").contains(&line), "and once to each session");
-    // Bob's daemon never shows its own outbox a message it did not send.
     let (_, text) = w.bob.cli(&["--json", "remote", "outbox", "app"]);
     assert!(!text.contains(UPLOAD), "{text}");
 }
@@ -1578,9 +1509,6 @@ fn a_remote_that_keeps_history_never_receives_a_message() {
         &hook,
         "#!/bin/sh\nzero=0000000000000000000000000000000000000000\n[ \"$2\" = \"$zero\" ] && exit 0\n[ \"$3\" = \"$zero\" ] && exit 0\ngit merge-base --is-ancestor \"$2\" \"$3\" || { echo 'forced update refused' >&2; exit 1; }\n",
     );
-    // The message is sent before the ref exists: the push that creates it
-    // succeeds even here, so it must not carry the message either. The
-    // first hook runs register the workspaces.
     w.alice.briefing("alice-1");
     w.bob.briefing("bob-1");
     w.alice.enable("Alice", &["--share-messages", "on"], "en-a");

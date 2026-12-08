@@ -63,7 +63,6 @@ impl Fixture {
             fs::write(base.join("work").join(file), "hello\n").unwrap();
         }
         fs::write(base.join("work/src/lib.rs"), "fn greet() {}\n").unwrap();
-        // The capture's repository held this one file.
         fs::write(base.join("work/notes.txt"), "alpha\nbeta\n").unwrap();
         let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -184,7 +183,6 @@ impl Fixture {
                 "tool_name": "Read", "tool_use_id": format!("{call}-read"),
                 "tool_input": {"file_path": path},
             });
-            // A subagent's write is its own session: the Read must be too.
             if let Some(agent) = agent {
                 read["agent_id"] = json!(agent);
                 read["agent_type"] = json!("Explore");
@@ -412,8 +410,6 @@ fn a_fixture_leaves_a_previous_process_directory_intact() {
 #[test]
 fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
     let f = Fixture::new();
-    // Alice's write was admitted, then refused at the owner's permission
-    // prompt: Claude Code sends no post-tool event for it.
     assert_eq!(
         f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt")
             .coverage,
@@ -425,8 +421,6 @@ fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
         "denied",
         "the open admission still holds the file"
     );
-    // Captured from that case: the batch reports the refusal as the tool's
-    // result; it does not end the admission.
     let batch = f.run(
         "claude-code",
         f.captured("post-tool-batch-refused-edit", ALICE),
@@ -439,7 +433,6 @@ fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
     let stop = f.run("claude-code", f.captured("stop", ALICE));
     assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
     assert!(stop.detail.contains("1 open admission"), "{}", stop.detail);
-    // Output on Stop would keep Claude Code going: nothing is ever printed.
     assert!(stop.stdout.is_empty(), "{}", stop.stdout);
     assert_eq!(
         f.leases(&claude(ALICE)),
@@ -466,8 +459,6 @@ fn a_stop_while_a_subagent_runs_leaves_the_subagents_admissions_open() {
         "call-sub",
         "b.txt",
     );
-    // Captured: the parent's Stop arrives while its subagent is still
-    // listed in `background_tasks` as running.
     let stop = f.run(
         "claude-code",
         f.captured("stop-with-running-subagent", ALICE),
@@ -528,11 +519,9 @@ fn a_stop_failure_releases_and_records_only_the_error_type() {
     assert!(f.events().iter().any(|event| matches!(event,
         Event::SessionStopped { failure: Some(failure), released, .. }
             if failure == "model_not_found" && released.len() == 1)));
-    // The rendered error text is never recorded.
     let log = serde_json::to_string(&f.events()).unwrap();
     assert!(!log.contains("issue with the selected model"), "{log}");
 
-    // An error type outside the documented grammar is recorded as unknown.
     let mut odd = f.captured("stop-failure", ALICE);
     odd["error"] = json!("Some Free Text: 429");
     assert_eq!(f.run("claude-code", odd).coverage, "stopped");
@@ -555,7 +544,6 @@ fn a_tool_batch_is_recorded_and_carries_news_that_arrived_during_it() {
     let start = json!({"session_id": ALICE, "cwd": f.root(), "hook_event_name": "SessionStart",
                        "source": "startup", "transcript_path": "/dev/null"});
     f.run("claude-code", start);
-    // Bob edits a file while Alice's batch runs, after its last PostToolUse.
     f.claude_tool(BOB, None, "PreToolUse", "bob-1", "src/lib.rs");
     fs::write(f.root().join("src/lib.rs"), "fn greet() -> u8 { 1 }\n").unwrap();
     assert_eq!(
@@ -574,7 +562,6 @@ fn a_tool_batch_is_recorded_and_carries_news_that_arrived_during_it() {
         Event::ToolBatchObserved { session_id, operation_ids, calls: 1, .. }
             if *session_id == claude(ALICE) && *operation_ids == [edit.operation_id.clone()])));
 
-    // Nothing new since: recorded, and nothing to say.
     let again = f.run("claude-code", f.captured("post-tool-batch-reads", ALICE));
     assert_eq!(again.coverage, "batch_recorded", "{}", again.detail);
     assert!(again.stdout.is_empty());
@@ -598,8 +585,6 @@ fn a_subagent_tool_batch_is_the_subagents_own() {
 #[test]
 fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     let f = Fixture::new();
-    // Captured turn 1: session start, prompt, `cat notes.txt`, then a patch
-    // whose context does not apply. Codex sent no PostToolUse for that patch.
     assert_eq!(f.codex_replay(1..=5).coverage, "admitted");
     assert_eq!(
         f.leases(CODEX_A),
@@ -611,7 +596,6 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
         "denied",
         "the open admission still holds the file"
     );
-    // Codex's Stop: no `turn_id`, `stop_hook_active` false.
     let stop = f.run("codex", f.codex_captured(6));
     assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
     assert!(stop.detail.contains("1 open admission"), "{}", stop.detail);
@@ -623,7 +607,6 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     assert!(f.events().iter().any(|event| matches!(event,
         Event::SessionStopped { session_id, released, failure: None, .. }
             if session_id == CODEX_A && released.len() == 1)));
-    // The file is free at once, not when the 30-second TTL runs out.
     assert_eq!(
         f.claude_tool(BOB, None, "PreToolUse", "bob-2", "notes.txt")
             .coverage,
@@ -633,13 +616,9 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     assert_eq!(end.coverage, "session_ended", "{}", end.detail);
     assert!(end.stdout.is_empty(), "{}", end.stdout);
     assert!(f.state().activity()[CODEX_A].ended);
-    // `codex exec resume` starts the same session again, and it is told of
-    // Bob's work meanwhile, as the real run's was of its peer's.
     assert_eq!(f.codex_replay(8..=8).coverage, "briefed");
     assert!(!f.state().activity()[CODEX_A].ended);
 
-    // Constructed: the capture ran no subagent. A Codex subagent's identity
-    // is not covered, so its stop is not taken for the parent's.
     let mut sub = json!({"session_id": ALICE, "cwd": f.root(), "hook_event_name": "Stop",
                          "turn_id": "t", "agent_id": "agent-1"});
     assert_eq!(f.run("codex", sub.clone()).coverage, "unsupported");
@@ -650,8 +629,6 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
 #[test]
 fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
     let f = Fixture::new();
-    // Captured turn 1. The shell read is not reported as a read, so the
-    // first patch of notes.txt has no version to be compared with...
     f.codex_replay(1..=4);
     let first = f.run("codex", f.codex_captured(5));
     assert_eq!(first.coverage, "admitted");
@@ -665,17 +642,12 @@ fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
         "{}",
         first.detail
     );
-    // ...and is given one, the version the real run recorded too.
     assert!(f.events().iter().any(|event| matches!(event,
         Event::SourceObserved { origin: langspan_core::SourceOrigin::Snapshot, files, .. }
             if files.len() == 1 && files[0].path == "notes.txt"
                 && serde_json::to_string(&files[0].state).unwrap().contains(REAL_FIRST_VERSION))));
-    // The patch did not apply, and Codex sent no PostToolUse for it: the
-    // reply ends, and so does `codex exec`.
     f.codex_replay(6..=7);
 
-    // The peer writes notes.txt; the same Codex session, resumed, reads it
-    // with `cat` and patches it.
     f.capture_peer();
     f.codex_replay(8..=11);
     let stale = f.run("codex", f.codex_captured(12));
@@ -685,7 +657,6 @@ fn a_codex_patch_that_failed_still_makes_its_next_attempt_compared() {
         "{}",
         stale.stdout
     );
-    // Codex reread the file and sent the identical patch again: admitted.
     f.codex_replay(13..=14);
     let retry = f.run("codex", f.codex_captured(15));
     assert_eq!(retry.coverage, "admitted", "{}", retry.detail);
@@ -727,7 +698,6 @@ fn a_new_codex_session_is_refused_a_held_file_and_its_stop_releases_nothing() {
     let f = Fixture::new();
     f.codex_replay(1..=7);
     f.capture_holder();
-    // Captured turn 3: a new session patches notes.txt while the CLI holds it.
     f.codex_replay(21..=24);
     let held = f.run("codex", f.codex_captured(25));
     assert_eq!(held.coverage, "denied", "{}", held.detail);
@@ -737,8 +707,6 @@ fn a_new_codex_session_is_refused_a_held_file_and_its_stop_releases_nothing() {
     assert!(f.events().iter().any(|event| matches!(event,
         Event::SessionStopped { session_id, released, .. }
             if session_id == CODEX_B && released.is_empty())));
-    // The holder's admission was asked for by hand: a reply's end never
-    // releases it.
     assert_eq!(
         f.leases(CAPTURE_HOLDER),
         [(vec!["notes.txt".to_owned()], LeaseStatus::Active)]
@@ -771,8 +739,6 @@ fn the_real_codex_capture_replays_to_the_real_runs_coordination() {
 
 #[test]
 fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
-    // Claude Code reports reads; a whole-file write of a present file it
-    // never read is refused once, and still not given a Codex-style snapshot.
     let f = Fixture::new();
     let pre = f.run(
         "claude-code",
@@ -793,9 +759,6 @@ fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
     )));
 }
 
-// A process and daemon test (issue #93): the hook executable reads the
-// recorded Claude Code StopFailure event and a peer's prompt hook prints the
-// briefing line; only a limit error type records `session_limited`.
 #[test]
 fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
     let f = Fixture::new();
@@ -824,7 +787,6 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
     stop["error"] = json!("rate_limit");
     assert_eq!(f.run("claude-code", stop).coverage, "stopped");
     assert_eq!(limited(&f), 1);
-    // Bob now works on the file Alice was on, so her news is relevant to him.
     let at_edit = f.claude_tool(BOB, None, "PreToolUse", "call-b", "a.txt");
 
     let prompt = |f: &Fixture, session: &str| {
@@ -835,15 +797,12 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
         );
         format!("[{}: {}] {}", run.coverage, run.detail, run.stdout)
     };
-    // Told at the edit or at the next prompt, whichever comes first, and
-    // then not again.
     let told = format!("{} {}", at_edit.stdout, prompt(&f, BOB));
     assert_eq!(told.matches("stopped on a rate limit").count(), 1, "{told}");
     assert!(
         !prompt(&f, BOB).contains("stopped on a rate limit"),
         "told once"
     );
-    // Alice's next prompt clears the mark.
     prompt(&f, ALICE);
     let state = f.state();
     assert!(state.activity().values().all(|a| a.limited.is_none()));

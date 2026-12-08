@@ -12,8 +12,6 @@ mod support;
 
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
-        // -I: ignore the environment and the user's site packages; -B: write
-        // no bytecode beside the scripts.
         .args(["-I", "-B"])
         .args(args)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -52,12 +50,9 @@ fn test_sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
 #[test]
 fn no_ratchet_grows_past_its_baseline() {
     let (passed, report) = python(&["scripts/ratchets.py", "--check", "."]);
-    // The report names what can be tightened even when the check passes.
     eprintln!("{report}");
     assert!(passed, "{report}");
 
-    // Test files with a Git or hook helper of their own, instead of
-    // tests/support's `git` and `hook_call`.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut sources = Vec::new();
     test_sources(&root.join("tests"), &mut sources);

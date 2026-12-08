@@ -94,7 +94,6 @@ fn a_client_reaches_the_coordinator_through_its_pipe_until_it_stops() {
     let soon = Instant::now() + Duration::from_secs(5);
     assert!(client::accepts(&state, soon), "the pipe takes a connection");
 
-    // A second coordinator for the same state directory does not start.
     let mut second = start(&state);
     let said = ended(&mut second);
     assert!(
@@ -122,8 +121,6 @@ fn a_client_reaches_the_coordinator_through_its_pipe_until_it_stops() {
 #[test]
 fn a_state_directory_others_can_reach_is_refused_before_connecting() {
     let scratch = Scratch::new("open");
-    // Made by std::fs, so it inherits the temporary folder's ACL rather than
-    // the owner-only one the coordinator would make.
     let state = scratch.0.join("state");
     std::fs::create_dir(&state).unwrap();
     match client::call(&state, &Request::new("open", Command::Status)) {
@@ -432,7 +429,6 @@ fn a_second_local_account_is_refused_as_both_client_and_server() {
         return;
     }
 
-    // 1. Coordinator refuses the second account's pipe client.
     let scratch = Scratch::new("second-account");
     let state = scratch.0.join("state");
     let mut daemon = ChildGuard::new(start(&state));
@@ -512,8 +508,6 @@ exit $p.ExitCode
         "the coordinator still answers its owner after refusing another account"
     );
 
-    // 2. Sync and async clients refuse a pipe server run by the second account,
-    // even when that server grants Everyone full control.
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -624,7 +618,6 @@ if (-not $p.HasExited) {{ $p.Kill(); $p.WaitForExit(5000) | Out-Null }}
         "{async_error}"
     );
 
-    // Signal the outer launcher to stop and reap the foreign server cleanly.
     drop(foreign_proc.as_mut().stdin.take());
     let _ = foreign_proc.as_mut().wait();
 }

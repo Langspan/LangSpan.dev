@@ -78,7 +78,6 @@ impl World {
         let state = base.join("state");
         support::private_dir(&state);
         let config = state.join("config.json");
-        // Turning publication on is an owner grant; the owner allows it.
         fs::write(&config, r#"{"remote_pass_ms":200,"owner_grants":true}"#).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
         let mut world = Self { base, daemon: None };
@@ -161,7 +160,6 @@ fn refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not()
         seen.recv_timeout(Duration::from_secs(10))
             .expect("the remote was asked"),
     ];
-    // Inside the 5 s wait that the second failure starts.
     support::holds_for(
         "at most a few requests in two passes",
         Duration::from_secs(3),
@@ -180,8 +178,6 @@ fn refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not()
         "no credential was sent"
     );
 
-    // A remote that answers, holding a teammate's publication that is not
-    // valid (a 33-byte host name): every pass fails on it, and none waits.
     let w = World::new();
     let participant = "e".repeat(32);
     let state_json = format!(
@@ -227,8 +223,6 @@ fn refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not()
         ],
     );
     w.enable();
-    // Backing off would allow two in 3 s; load can slow passes, so the
-    // bound is far from the 15 an idle machine runs.
     support::wait_for(
         "a third fetch: a pass that reached the remote does not wait",
         Duration::from_secs(3),
@@ -252,8 +246,6 @@ fn a_background_remote_pass_never_prompts_and_a_successful_one_resets_the_back_o
         &["remote", "set-url", "origin", missing.to_str().unwrap()],
     );
     w.enable();
-    // Two failures, then a 5 s wait: the count stops, for longer than the
-    // 200 ms between passes.
     support::wait_until("the first fetch", Duration::from_secs(10), || {
         w.fetches() > 0
     });

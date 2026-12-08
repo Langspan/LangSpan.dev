@@ -278,7 +278,6 @@ fn assert_worker_commit(name: &str, message_args: &str, expected_message: &str) 
     let remote_before = world.remote_trunk();
     let langspan_bin = env!("CARGO_BIN_EXE_langspan");
 
-    // Owner enables worker-commit policy for exact linked worktree + local branch.
     let enable = world.langspan(
         &[
             "dispatch",
@@ -294,8 +293,6 @@ fn assert_worker_commit(name: &str, message_args: &str, expected_message: &str) 
     );
     assert!(enable.status.success(), "{enable:?}");
 
-    // Peer stages a hunk on line 2, leaves an unstaged hunk on line 7, and an
-    // unobserved edit changes line 12 plus creates unobserved.txt.
     let orig = fs::read_to_string(world.linked.join("shared.txt")).unwrap();
     let v1 = orig.replace("line 2\n", "line 2 PEER_STAGED_SECRET\n");
     world.claude_hook_edit("peer-1", "t1", "shared.txt", &v1);
@@ -308,8 +305,6 @@ fn assert_worker_commit(name: &str, message_args: &str, expected_message: &str) 
     fs::write(world.linked.join("shared.txt"), &v3).unwrap();
     fs::write(world.linked.join("unobserved.txt"), "owner generated\n").unwrap();
 
-    // The stand-in speaks the parent-owned app-server protocol. The tool
-    // script exercises the real CLI and the real trusted Git writer.
     let codex_script = format!(
         r#"#!/bin/sh
 set -eu
@@ -400,7 +395,6 @@ fi
     let common_git = world.primary.join(".git").canonicalize().unwrap();
     let wt_git = common_git.join("worktrees/linked").canonicalize().unwrap();
 
-    // Enrolled Codex profile has ZERO direct Git metadata write access.
     assert!(
         args.contains("extends=\":workspace\",filesystem={}"),
         "enrolled worker must not have filesystem Git writes: {args}"
@@ -453,8 +447,6 @@ fi
     assert_eq!(mismatch["status"], "conflict");
     assert!(mismatch["commit"].is_null());
 
-    // Parent session recovers the exact commit SHA from Pass.started AND from
-    // durable dispatch job records.
     let record = &pass["started"][0];
     assert_eq!(record["commits"], json!([sha]));
     let log = fs::read_to_string(record["log"].as_str().unwrap()).unwrap();
@@ -462,7 +454,6 @@ fi
     assert!(log.contains("Command exited with status 0."));
     assert!(log.contains("Review the verified local commit."));
 
-    // Verify Git tree & shared index preservation.
     let head = String::from_utf8(
         Command::new("git")
             .current_dir(&world.linked)
@@ -511,8 +502,6 @@ fn default_dispatch_unchanged_when_policy_off_and_live_revocation_blocks_running
     world.set_issues(&[982]);
     let queue = world.write_queue("982 -\n");
 
-    // 1. Policy OFF: default Codex dispatch keeps Git metadata writes and sets
-    // no worker-commit channel env vars.
     let default_codex = r#"#!/bin/sh
 set -eu
 case "$1" in
@@ -558,9 +547,6 @@ cat > "$rec/prompt"
     );
     assert_eq!(fs::read_to_string(default_rec.join("socket")).unwrap(), "");
 
-    // 2. Enable policy, launch an enrolled worker that signals readiness, then
-    // revoke policy live while the worker & channel are running -> request is
-    // immediately refused with zero commit.
     let enable = world.langspan(
         &[
             "dispatch",
@@ -653,7 +639,6 @@ exit 0
     support::wait_until("enrolled worker started", Duration::from_secs(15), || {
         ready_flag.exists()
     });
-    // Revoke live while the enrolled worker and its per-job socket are running!
     let disable = world.langspan(
         &[
             "dispatch",

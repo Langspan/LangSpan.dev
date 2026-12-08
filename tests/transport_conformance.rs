@@ -47,8 +47,6 @@ fn replies(vector: &Value, transport: Transport) -> Vec<Value> {
     let root = coordinator.base.join("checkout");
     std::fs::create_dir_all(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
-    // A socket connection carries one request, as a hook sends it; a
-    // WebSocket connection carries them all.
     let mut client = Client::open(&coordinator, transport);
     let schemas = json_schema::Schemas::at(&protocol_dir().join("schema"));
     let mut replies = Vec::new();

@@ -117,7 +117,6 @@ fn replay_1066_identifies_both_deltas_and_retains_earlier_tree_check_identity() 
         "fix: tighten four batch assertions",
     );
 
-    // Record a failed check AND a passing check on the code-fix tree.
     let fail_out = fx.run_cli(&[
         "check",
         "run",
@@ -143,7 +142,6 @@ fn replay_1066_identifies_both_deltas_and_retains_earlier_tree_check_identity() 
     ]);
     assert_eq!(pass_out.status.code(), Some(0));
 
-    // Advance HEAD with a docs-only follow-up commit; no check runs on it.
     let (docs_commit, docs_tree) = fx.commit_file(
         "docs/notes.md",
         "# Batch assertion notes\nDocumented the four assertions.\n",
@@ -233,7 +231,6 @@ fn uncommitted_changes_distinguish_head_tree_from_working_tree_and_leave_repo_un
     ]);
     assert_eq!(pass_out.status.code(), Some(0));
 
-    // Create both a modified tracked file and an untracked file.
     fs::write(fx.repo.join("src/lib.rs"), "pub fn value() -> u32 { 2 }\n").unwrap();
     fs::write(fx.repo.join("notes.tmp"), "untracked review scratch\n").unwrap();
 
@@ -340,7 +337,6 @@ fn rewritten_commit_preserving_tree_distinguishes_commit_identity_from_content_i
     ]);
     assert_eq!(pass_out.status.code(), Some(0));
 
-    // Rewrite commit message without changing any file content.
     support::git(&fx.repo, &["commit", "--amend", "-m", "rewritten message"]);
     let new_commit = support::git(&fx.repo, &["rev-parse", "HEAD"])
         .trim()
@@ -382,7 +378,6 @@ fn missing_evidence_is_shown_explicitly_for_unavailable_revisions_and_checks() {
     let (_commit, tree) = fx.commit_file("README.md", "hello\n", "init");
     let root = root_str(&fx.repo);
 
-    // No coordinator running, no --since, no prior handoff.
     let human = fx.cli_ok(&["review", "--root", root]);
     assert!(human.contains("Missing evidence:"), "{human}");
     assert!(human.contains("no previously reviewed revision"), "{human}");
@@ -420,8 +415,6 @@ fn unresolved_concerns_carry_forward_until_explicit_disposition_with_evidence() 
         fx.commit_file("src/retry.rs", "pub fn retry() -> bool { false }\n", "base");
     let root = root_str(&fx.repo);
 
-    // Previous reviewer records a short handoff with failure checked for,
-    // unverified area, and an explicit unresolved concern.
     let handoff_json = fx.cli_json(&[
         "review",
         "handoff",
@@ -443,8 +436,6 @@ fn unresolved_concerns_carry_forward_until_explicit_disposition_with_evidence() 
     assert_eq!(handoff_json["added_concerns"][0]["id"], "C1");
     assert_eq!(handoff_json["unresolved_concerns"], 1);
 
-    // Edit the file, make a new commit, run a passing check on the new tree,
-    // AND amend the commit.
     let (_fix_commit, _fix_tree) = fx.commit_file(
         "src/retry.rs",
         "pub fn retry() -> bool { true }\n",
@@ -456,8 +447,6 @@ fn unresolved_concerns_carry_forward_until_explicit_disposition_with_evidence() 
     assert_eq!(pass_out.status.code(), Some(0));
     support::git(&fx.repo, &["commit", "--amend", "-m", "fix: retry amended"]);
 
-    // Default `langspan review` uses the prior handoff as the reviewed base,
-    // shows the passing check on the current tree, AND STILL carries C1 forward!
     let view = fx.cli_json(&["review", "--root", root]);
     assert_eq!(view["base"]["commit_oid"], base_commit);
     assert_eq!(view["checks"].as_array().unwrap().len(), 1);
@@ -478,7 +467,6 @@ fn unresolved_concerns_carry_forward_until_explicit_disposition_with_evidence() 
     );
     assert_eq!(unresolved[0]["id"], "C1");
 
-    // Resolving without --evidence or --note is refused.
     let refused = fx.run_cli(&[
         "review",
         "resolve",
@@ -490,7 +478,6 @@ fn unresolved_concerns_carry_forward_until_explicit_disposition_with_evidence() 
     ]);
     assert!(!refused.status.success());
 
-    // Resolving with explicit disposition and evidence clears C1 into resolved_concerns.
     let resolved_json = fx.cli_json(&[
         "review",
         "resolve",
@@ -529,8 +516,6 @@ fn concurrent_review_handoffs_and_resolutions_lose_no_concerns_or_dispositions()
     fx.commit_file("src/lib.rs", "pub fn a() -> i32 { 1 }\n", "base commit");
     let root = fx.repo.to_str().unwrap().to_string();
 
-    // Seed two concerns C1 and C2 so concurrent processes can resolve them
-    // while other processes concurrently append new handoffs and concerns.
     let seeded = fx.cli_json(&[
         "review",
         "handoff",
@@ -557,8 +542,6 @@ fn concurrent_review_handoffs_and_resolutions_lose_no_concerns_or_dispositions()
         cmd.spawn().expect("spawn concurrent langspan review")
     };
 
-    // Launch 4 concurrent `review handoff` processes and 2 concurrent
-    // `review resolve` processes simultaneously against the same repo store.
     let mut children = Vec::new();
     for idx in 1..=4usize {
         children.push((

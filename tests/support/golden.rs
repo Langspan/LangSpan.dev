@@ -31,7 +31,6 @@ pub fn check(name: &str, actual: &str) {
         return;
     }
     let expected = expected.unwrap_or_default();
-    // The whole output, to diff against the golden file.
     let written = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target/golden-actual")
         .join(name);

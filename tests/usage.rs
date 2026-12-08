@@ -69,8 +69,6 @@ fn a_long_transcript_is_read_in_bounded_calls_that_add_up() {
         calls += 1;
     }
     assert!(calls > 1, "the bound forced several calls");
-    // The two messages' lines fall in different calls here, so each is
-    // counted once; a message split across calls would count in both.
     assert!(output >= whole.output_tokens);
 }
 

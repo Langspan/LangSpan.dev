@@ -181,8 +181,6 @@ fn is_type(name: &str, value: &Value) -> bool {
 
 /// Why `value` breaks the bound `keyword` sets to `rule`, if it does.
 fn bound(keyword: &str, rule: &Value, value: &Value) -> Option<String> {
-    // Compared as f64, so a negative or fractional number meets the bound
-    // too. Every limit and size here is far below 2^53, where f64 is exact.
     let limit = rule.as_f64()?;
     let (size, what) = match (keyword, value) {
         ("minimum" | "maximum", Value::Number(number)) => (number.as_f64()?, "value"),

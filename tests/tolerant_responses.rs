@@ -102,7 +102,6 @@ const STRICT: &[&str] = &[
     "status-outcome-v10.json /outcome/state/sessions/claude-code.alice",
     "status-outcome-v10.json /outcome/state/workspaces/app",
     "status-records-outcome-v10.json /outcome/records/N/workspace",
-    // These pane observations and stamps are also persisted in swarm events and snapshots.
     "swarm-outcome-v10.json /outcome/swarm/members/N/pane",
     "swarm-outcome-v10.json /outcome/swarm/members/N/pane/started",
     "swarm-outcome-v10.json /outcome/swarm/started",
@@ -121,10 +120,8 @@ const STRICT: &[&str] = &[
     "unread-lines-outcome-v10.json /outcome/lines/N/lines/N",
     "unread-lines-response-v3.json /outcome/lines/N",
     "unread-lines-response-v3.json /outcome/lines/N/lines/N",
-    // A turn's token counts, which a `usage_recorded` event carries.
     "usage-outcome-v10.json /outcome/usage/rows/N/tokens",
     "usage-outcome-v10.json /outcome/usage/tokens",
-    // Wake's records, which its events and the snapshot carry (ADR 0049).
     "wake-outcome-v10.json /outcome/wake",
     "wake-outcome-v10.json /outcome/wake/last",
     "wake-outcome-v10.json /outcome/wake/last/at",
@@ -182,8 +179,6 @@ fn with_an_unknown_field(
                 .unwrap()
                 .as_object_mut()
                 .unwrap();
-            // A copy of a sibling: a map takes it as one more entry, and a
-            // struct sees a field it does not know.
             let sibling = object.values().next().cloned().unwrap_or(json!(1));
             object.insert("from_a_later_build".into(), sibling);
             let generic: Vec<&str> = pointer

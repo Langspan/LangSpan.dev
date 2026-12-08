@@ -31,8 +31,6 @@ for line in sys.stdin:
     send({"id": request["id"], "result": result})
     if method != "turn/start":
         continue
-    # The native release fixture uses real Codex; here the stand-in emits a
-    # completed typed edit and the existing tool script exercises the CLI.
     if os.environ["WC_STUB_EDIT"] == "1":
         file = root / "shared.txt"
         text = file.read_text()

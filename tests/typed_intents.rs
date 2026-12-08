@@ -266,8 +266,6 @@ fn a_plan_on_an_unrelated_symbol_in_the_same_file_says_nothing() {
     w.prompt("carol", "tidy downloads");
     w.writes("carol", "c1", "src/net.rs", &format!("{NET}// downloads\n"));
     w.declare("carol", "i-4", "remove", "download", None);
-    // No file but net.rs mentions either name, and carol's does not mention
-    // the renamed one as a call.
     for session in ["alice", "carol"] {
         let text = w.prompt(session, "continue");
         assert!(!text.contains("which you plan to"), "{session}: {text}");

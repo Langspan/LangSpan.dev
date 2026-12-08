@@ -220,7 +220,6 @@ fn stop_never_signals_a_pane_whose_tag_is_only_inherited() {
     );
     assert!(f.pane_exists(&forged.pane_id));
     assert_eq!(group(forged.pid), Some(forged.pid));
-    // Positive control: the properly tagged member in the same run stopped.
     assert!(!f.pane_exists(&run.members[2].pane_id));
     wait_for_group_gone(run.members[2].pid);
     f.tmux_text(&["kill-pane", "-t", &forged.pane_id]);

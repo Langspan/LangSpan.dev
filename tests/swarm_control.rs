@@ -264,7 +264,6 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
                 .all(|m| m.state == SwarmMemberState::Joined)
         })
     });
-    // The command the swarm's settings file runs for a permission dialog.
     let settings: Value = serde_json::from_slice(&fs::read(&launched.settings).unwrap()).unwrap();
     fs::write(
         fixture.base.join("permission.cmd"),
@@ -278,7 +277,6 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
     let title = || fixture.tmux(&["display-message", "-p", "-t", window, "#{@langspan_title}"]);
     let name = || fixture.tmux(&["display-message", "-p", "-t", window, "#{window_name}"]);
 
-    // The second member asks for a permission.
     let worker = &launched.members[1];
     fixture.tmux(&["send-keys", "-t", &worker.pane_id, "permission", "Enter"]);
     support::wait_until("the worker waits", Duration::from_secs(10), || {
@@ -304,7 +302,6 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
         },
     );
 
-    // From the control pane, the jump key reaches the waiting pane.
     fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
     assert_eq!(active(), launched.control_pane);
     fixture.tmux(&["send-keys", "-t", &launched.control_pane, "w"]);
@@ -314,7 +311,6 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
         || active() == worker.pane_id,
     );
 
-    // Back in the control pane, Enter focuses the selected lane: the lead.
     fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
     fixture.tmux(&["send-keys", "-t", &launched.control_pane, "Enter"]);
     support::wait_until("Enter focuses the lead", Duration::from_secs(10), || {

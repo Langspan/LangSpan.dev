@@ -294,7 +294,7 @@ pub fn cli(state_dir: &std::path::Path, args: &[&str]) -> (i32, String, String) 
 }
 
 #[allow(dead_code)] // Not every test that includes this module checks a process.
-#[cfg(unix)] // Unix only: a signal-0 probe of a Unix process ID.
+#[cfg(unix)]
 pub fn alive(pid: i32) -> bool {
     rustix::process::test_kill_process(rustix::process::Pid::from_raw(pid).unwrap()).is_ok()
 }
@@ -304,7 +304,7 @@ pub fn alive(pid: i32) -> bool {
 /// Linux containers) stays a zombie, and [`alive`] still finds it. Use this
 /// to wait for a process to end.
 #[allow(dead_code)] // Not every test that includes this module waits for a process.
-#[cfg(unix)] // Unix only: it uses `alive` and reads the state from `ps`.
+#[cfg(unix)]
 pub fn running(pid: i32) -> bool {
     if !alive(pid) {
         return false;
@@ -779,7 +779,7 @@ pub fn event_recorded(
 
 /// Waits up to 10 s for process `pid` to end (see [`running`]).
 #[allow(dead_code)]
-#[cfg(unix)] // Unix only: it waits on `running`.
+#[cfg(unix)]
 #[track_caller]
 pub fn process_gone(pid: i32) {
     wait_until(

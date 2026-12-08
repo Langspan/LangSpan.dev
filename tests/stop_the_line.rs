@@ -315,7 +315,6 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
         "{said}"
     );
 
-    // An ordinary landing is held, and says why and what it waits for.
     let ordinary = w.commit("c.txt", "feat: c");
     let (code, said) = w.land(&ordinary);
     assert_eq!(code, 7, "{said}");
@@ -335,7 +334,6 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
         "{words}"
     );
 
-    // A commit that names the red commit as the failure it fixes lands.
     let message = format!("fix: d\n\nFixes-promotion: {}", &red[..12]);
     let fix = w.commit("d.txt", &message);
     let (code, said) = w.land(&fix);
@@ -347,8 +345,6 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
     let fixed = w.hub_trunk();
     assert_ne!(fixed, red);
 
-    // Still red while the fix's own checks run: nothing is recorded, and
-    // the ordinary commit stays held.
     let check = json!({"name": "Linux", "status": "IN_PROGRESS", "conclusion": null});
     let open = json!([{"number": 7, "url": "u", "title": "t", "body": "b",
         "headRefOid": fixed, "statusCheckRollup": [check]}]);
@@ -357,18 +353,14 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
     assert!(said.get("line").is_none(), "{said}");
     assert_eq!(w.land(&ordinary).0, 7);
 
-    // The next promotion passes: the line starts again.
     let (code, said) = w.promotion(&fixed, "SUCCESS");
     assert_eq!(
         (code, &said["line"]),
         (0, &json!({"verdict": "green"})),
         "{said}"
     );
-    // The held commit was queued; this promotion's green verdict ran it.
     assert_ne!(w.hub_trunk(), fixed, "the queued landing ran");
 
-    // The Live dashboard shows the same flow: each of the three holds in
-    // the session's lane with the held file, both verdicts, both landings.
     let events = w.live("/api/events?limit=1000");
     let holds: Vec<_> = events["events"]
         .as_array()
@@ -512,8 +504,6 @@ fn a_fix_gets_the_next_push_turn_ahead_of_ordinary_landings_waiting_when_the_lin
     let ran = queue["ran"].as_array().unwrap();
     assert_eq!(ran.len(), 2, "{queue}");
     for row in ran {
-        // Counted from when each first waited for the push turn, not from
-        // when the line stopped 5 s later; 2 s covers starting the landings.
         assert!(
             row["waited_ms"].as_u64().unwrap() + 2000 >= since_queued,
             "{row}"
@@ -538,7 +528,6 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
     let c2 = w.commit("c.txt", "feat: c two");
     let d = w.commit("d.txt", "feat: d");
 
-    // c2 needs c1, which is queued behind it: it will conflict.
     let started = std::time::Instant::now();
     for (commit, session) in [(&c2, "s2"), (&c1, "s1"), (&d, "s1")] {
         let (code, said) = w.json(&["land", commit, "--session", session]);
@@ -558,7 +547,6 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         "{words}"
     );
     assert_eq!(w.hub_trunk(), red, "nothing was pushed while red");
-    // The Value view shows the three waiting, landing d again kept once.
     let queue = &w.live("/api/value")["queue"];
     let waited: Vec<u64> = (queue["waiting"].as_array().unwrap().iter())
         .map(|row| row["waited_ms"].as_u64().unwrap())
@@ -570,7 +558,6 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
     );
     assert_eq!(queue["last_24h"]["ran"], 0, "{queue}");
 
-    // Still red: a promotion that fails again runs nothing.
     assert_eq!(w.promotion(&red, "FAILURE").0, 0);
     assert_eq!(w.hub_trunk(), red);
 
@@ -589,9 +576,6 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
     );
     assert!(!log.contains("feat: c two"), "{log}");
 
-    // Each session is told once per landing of its own: s2 its conflict,
-    // s1 its two landings. A feed row names a message's sender (#794), so
-    // each recipient is read from the message itself.
     let events = w.live("/api/events?limit=1000");
     let recipients: Vec<Value> = events["events"]
         .as_array()
@@ -616,14 +600,11 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         (2, 1, 3),
         "{recipients:?}"
     );
-    // s2's next turn carries the message: its briefing says it conflicted.
     let briefed = text(&w.run(&["brief", "s2", "--request-id", "told-s2"]));
     assert!(
         briefed.contains("queued landing") && briefed.contains("conflict"),
         "{briefed}"
     );
-    // The Value view: nothing waits; three ran, two landed, each with how
-    // long it waited, no longer than the test has run.
     let queue = &w.live("/api/value")["queue"];
     assert_eq!(queue["waiting"], json!([]), "{queue}");
     let day = &queue["last_24h"];
@@ -649,7 +630,6 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         "{results:?}"
     );
     assert!(!results.contains(&"not_run"), "{results:?}");
-    // The queue is empty: another green promotion lands and tells nothing.
     let trunk = w.hub_trunk();
     assert_eq!(w.promotion(&red, "SUCCESS").0, 0);
     assert_eq!(w.hub_trunk(), trunk);

@@ -199,7 +199,6 @@ fn two_claude_sessions_editing_different_functions_of_one_file_are_both_admitted
         (alice["coverage"].as_str(), stdout.as_str()),
         (Some("admitted"), "")
     );
-    // Alice's admission is current: her tool has not reported back.
     let (bob, stdout) = f.hook(
         "claude-code",
         &f.claude(BOB, "toolu_b", "    2\n", "    20\n"),
@@ -226,7 +225,6 @@ fn a_second_edit_of_the_same_function_is_denied_with_a_reason_naming_it() {
         .0["coverage"],
         "admitted"
     );
-    // Another line, the same function.
     let (bob, stdout) = f.hook(
         "claude-code",
         &f.claude(BOB, "toolu_b", "let one = 1;", "let one = 10;"),
@@ -250,7 +248,6 @@ fn an_edit_that_cannot_be_placed_is_held_as_the_whole_file() {
         .0["coverage"],
         "admitted"
     );
-    // `}` occurs twice: the edit's place is ambiguous.
     let (bob, stdout) = f.hook("claude-code", &f.claude(BOB, "toolu_b", "}\n", "};\n"));
     assert_eq!(bob["coverage"], "denied");
     let reason = reason(&stdout);
@@ -276,7 +273,6 @@ fn a_codex_patch_and_a_claude_edit_in_different_functions_are_both_admitted() {
         (Some("admitted"), ""),
         "{codex}"
     );
-    // The same function from Codex is denied.
     let same = "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n     let one = 1;\n-    one\n+    one * 2\n }\n*** End Patch";
     let (codex, stdout) = f.hook("codex", &f.codex("call_alpha", same));
     assert_eq!(codex["coverage"], "denied");
