@@ -44,9 +44,7 @@ const LOG_READ_LIMIT: usize = 512 * 1024;
 struct RepairState {
     #[serde(default)]
     active: Option<ActiveFailure>,
-    #[serde(default)]
     other: BTreeMap<String, ActiveFailure>,
-    #[serde(default)]
     released: BTreeMap<String, supersession::Release>,
     #[serde(default)]
     notified: BTreeMap<String, u64>,
@@ -372,10 +370,21 @@ fn load_state(state_dir: &Path, repository: &str, onto: &str) -> Result<RepairSt
         return Err(format!("cannot read promotion repair state at {}", path.display()).into());
     }
     serde_json::from_slice(&fs::read(&path)?).map_err(|error| {
-        format!(
-            "invalid promotion repair state at {}: {error}",
-            path.display()
-        )
+        let message = error.to_string();
+        if ["other", "released"]
+            .iter()
+            .any(|field| message.starts_with(&format!("missing field `{field}`")))
+        {
+            format!(
+                "promotion repair state at {} was written by LangSpan before 0.52.0; move it aside",
+                path.display()
+            )
+        } else {
+            format!(
+                "invalid promotion repair state at {}: {error}",
+                path.display()
+            )
+        }
         .into()
     })
 }
@@ -1460,6 +1469,35 @@ mod tests {
         assert_eq!(loaded.entries[0].session, "sess-a");
         assert_eq!(loaded.entries[1].commit_oid, c2);
         assert_eq!(loaded.entries[1].session, "sess-b");
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+
+    #[test]
+    fn repair_state_from_before_0_52_is_refused_in_one_line() {
+        let state_dir =
+            std::env::temp_dir().join(format!("ls-promote-earlier-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state_dir);
+        local::private_directory(&dir(&state_dir)).unwrap();
+        let name = state_file_name("repo", "main");
+        for earlier in [
+            r#"{"active":null,"notified":{},"verified":{},"released":{}}"#,
+            r#"{"active":null,"notified":{},"verified":{},"other":{}}"#,
+        ] {
+            local::replace_private(&dir(&state_dir), &name, earlier.as_bytes()).unwrap();
+            let error = load_state(&state_dir, "repo", "main")
+                .unwrap_err()
+                .to_string();
+            assert_eq!(error.lines().count(), 1, "{error}");
+            assert!(
+                error.contains("written by LangSpan before 0.52.0")
+                    && error.contains(&dir(&state_dir).join(&name).display().to_string())
+                    && error.contains("move it aside"),
+                "{error}"
+            );
+        }
+        let mut current = RepairState::default();
+        save_state(&state_dir, "repo", "main", &mut current).unwrap();
+        assert!(load_state(&state_dir, "repo", "main").is_ok());
         let _ = fs::remove_dir_all(&state_dir);
     }
 }

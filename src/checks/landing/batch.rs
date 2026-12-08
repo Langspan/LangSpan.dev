@@ -53,7 +53,6 @@ pub(super) struct Entry {
     pub session: Option<String>,
     pub commits: Vec<String>,
     pub queued_ms: u64,
-    #[serde(default)]
     pub submitted: bool,
     /// The landing process that waits for it. A batch carries only the
     /// landings whose process still waits: one killed or stopped is
@@ -68,7 +67,6 @@ pub(super) struct Done {
     pub landing_id: Option<String>,
     /// Why it did not land, for a person.
     pub failed: Option<String>,
-    #[serde(default)]
     retryable: bool,
 }
 
@@ -108,12 +106,40 @@ fn create(path: &Path, bytes: &[u8]) -> Result<bool, crate::Error> {
     }
 }
 
+/// The record at `path`, or `None`. A record LangSpan before 0.52.0 wrote,
+/// without `submitted` or `retryable`, is skipped with a warning.
 fn read_small<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let meta = fs::symlink_metadata(path).ok()?;
+    read_record(path)
+        .map_err(|earlier| {
+            if let Some(message) = earlier {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"level": "warn", "message": message})
+                );
+            }
+        })
+        .ok()
+}
+
+/// The record at `path`; when there is none to read, the line that names
+/// one from before 0.52.0.
+fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Option<String>> {
+    let meta = fs::symlink_metadata(path).map_err(|_| None)?;
     if !meta.is_file() || meta.len() > MAX_FILE {
-        return None;
+        return Err(None);
     }
-    serde_json::from_slice(&fs::read(path).ok()?).ok()
+    serde_json::from_slice(&fs::read(path).map_err(|_| None)?).map_err(|error| {
+        let message = error.to_string();
+        ["submitted", "retryable"]
+            .iter()
+            .any(|field| message.starts_with(&format!("missing field `{field}`")))
+            .then(|| {
+                format!(
+                    "skipped {}: a landing batch record written by LangSpan before 0.52.0; move it aside and land its commits again",
+                    path.display()
+                )
+            })
+    })
 }
 
 /// Record a landing of `commits` by `session` for the next batch, once.
@@ -616,5 +642,36 @@ mod tests {
         }
         assert!(!waits(&entry), "the zombie still waits");
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_record_from_before_0_52_is_skipped_with_one_line_that_says_so() {
+        let dir = std::env::temp_dir().join(format!("ls-batch-earlier-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        private_dir(&dir).unwrap();
+        let entry = dir.join("entry.json");
+        fs::write(
+            &entry,
+            br#"{"session":null,"commits":[],"queued_ms":1,"process":null}"#,
+        )
+        .unwrap();
+        let done = dir.join("done.json");
+        fs::write(&done, br#"{"landing_id":"l","failed":null}"#).unwrap();
+        for (path, read) in [
+            (&entry, read_record::<Entry>(&entry).map(|_| ())),
+            (&done, read_record::<Done>(&done).map(|_| ())),
+        ] {
+            let skipped = read.unwrap_err().expect("an earlier record is named");
+            assert_eq!(skipped.lines().count(), 1, "{skipped}");
+            assert!(
+                skipped.contains(&path.display().to_string())
+                    && skipped.contains("LangSpan before 0.52.0"),
+                "{skipped}"
+            );
+            assert!(read_small::<Entry>(path).is_none());
+        }
+        fs::write(&done, b"not json").unwrap();
+        assert_eq!(read_record::<Done>(&done).unwrap_err(), None);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
