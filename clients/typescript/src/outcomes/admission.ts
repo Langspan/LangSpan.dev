@@ -1,6 +1,3 @@
-// Outcomes: intents and admissions; observed operations, files and
-// branches; briefings, refused edits and source versions (`Outcome` in
-// `crates/langspan-core/src/outcome.rs`, in its order).
 
 import type {
   BranchObservation,

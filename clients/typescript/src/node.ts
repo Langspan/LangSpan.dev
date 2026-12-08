@@ -1,5 +1,3 @@
-// The Node adapter: the coordinator's owner-only Unix socket, one request
-// and one answer per connection, as every LangSpan client speaks it.
 
 import { lstat } from "node:fs/promises";
 import { createConnection } from "node:net";

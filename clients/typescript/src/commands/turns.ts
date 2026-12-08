@@ -1,5 +1,3 @@
-// Commands: prompts, presence and a session's turns; briefings and adoption
-// (`Command` in `crates/langspan-core/src/command.rs`, in its order).
 
 import type { PresenceKind, TrailFacts } from "../values.ts";
 

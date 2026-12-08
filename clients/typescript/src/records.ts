@@ -1,8 +1,3 @@
-// The structured values outcomes carry. The ones protocol 1's core reads
-// (ADR 0043, "Scope": sessions, admission, the log) are typed field by
-// field, under the name of their Rust type, and test/rust-source.test.ts
-// checks them against it. The rest are `Fields` for now: each alias keeps
-// its Rust type's name, so a later change can type it in place.
 
 import type {
   FileState, LedgerTask, PathRegions, Rebased, Stamp, SwarmEnd, SwarmMember, SwarmTerminal, ToolIdentity, UnitKey,

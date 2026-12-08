@@ -1,6 +1,3 @@
-// Outcomes: interface changes and notes; messages; recaps, trails and
-// reports; refusals, the conflict policy and waits (`Outcome` in
-// `crates/langspan-core/src/outcome.rs`, in its order).
 
 import type {
   Conflict,

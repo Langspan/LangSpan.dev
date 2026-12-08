@@ -1,5 +1,3 @@
-// Commands: refusals, the conflict policy and waits (`Command` in
-// `crates/langspan-core/src/command.rs`, in its order).
 
 import type {
   HeldRename,

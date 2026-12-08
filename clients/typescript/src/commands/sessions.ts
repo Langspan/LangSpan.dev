@@ -1,5 +1,3 @@
-// Commands: workspaces and sessions (`Command` in
-// `crates/langspan-core/src/command.rs`, in its order).
 
 import type { SwarmReservation, SwarmStep, TaskAction, WaitKind } from "../values.ts";
 import type { LivenessStatus, ProcessIdentity, U64 } from "../values.ts";
