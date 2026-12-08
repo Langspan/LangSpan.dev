@@ -26,6 +26,13 @@ use support::git;
 
 const WAIT: Duration = Duration::from_secs(60);
 
+fn log_event_matching(log: &str, matches: impl Fn(&str) -> bool) -> Option<Value> {
+    log.split_inclusive('\n')
+        .filter(|line| line.ends_with('\n'))
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|event| event["detail"].as_str().is_some_and(&matches))
+}
+
 struct Developer {
     name: &'static str,
     state: PathBuf,
@@ -85,6 +92,12 @@ impl Developer {
             );
             std::thread::sleep(Duration::from_millis(100));
         }
+    }
+    fn wait_for_log_detail(&self, what: &str, matches: impl Fn(&str) -> bool) -> String {
+        let log = self.wait_for_log(what, |log| log_event_matching(log, &matches).is_some());
+        log_event_matching(&log, &matches)
+            .and_then(|event| event["detail"].as_str().map(str::to_owned))
+            .unwrap()
     }
     fn participant(&self) -> String {
         self.status()["remote_links"]["app"]["participant"]
@@ -1047,7 +1060,7 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
     let bob = w.bob.participant();
     let log = w
         .bob
-        .wait_for_log("the refusal", |log| log.contains("refusing"));
+        .wait_for_log_detail("the refusal", |detail| detail.contains("refusing"));
     assert!(
         log.contains(&format!(
             "refusing refs/langspan/peers/{bob}: only branches may be pushed here"
@@ -1107,9 +1120,11 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
         .alice
         .cli(&["remote", "disable", "app", "--request-id", "dis-a"]);
     assert_eq!(code, 0);
-    let log = w.alice.wait_for_log("the refused deletion", |log| {
-        log.contains("refused to delete")
-    });
+    let log = w
+        .alice
+        .wait_for_log_detail("the refused deletion", |detail| {
+            detail.contains("refused to delete")
+        });
     assert!(
         log.contains(&format!("refused to delete {alice_ref}")),
         "{log}"
@@ -1420,8 +1435,9 @@ fn following_the_suggested_branch_command_publishes_at_once_after_a_refusal() {
         "admitted"
     );
     w.alice.enable("Alice", &[], "en-a");
-    w.alice
-        .wait_for_log("the refusal", |log| log.contains("--publish-as-branch"));
+    w.alice.wait_for_log_detail("the refusal", |detail| {
+        detail.contains("--publish-as-branch")
+    });
     let moved = Instant::now();
     w.alice.enable("Alice", &["--publish-as-branch"], "en-a2");
     let alice = w.alice.participant();
@@ -1596,4 +1612,30 @@ fn a_remote_that_keeps_history_never_receives_a_message() {
     assert!(remote_messages_of(&state).is_empty(), "{state:#}");
     let history = git(&w.hub(), &["log", "--all", "-p", "--format=%H"]);
     assert!(!history.contains(UPLOAD), "{history}");
+}
+
+#[test]
+fn log_event_matching_ignores_torn_and_unterminated_json_records() {
+    let torn = "{\"level\":\"warn\",\"event\":\"remote_unavailable\",\"workspace_id\":\"app\",\"detail\":\"Git remote \\\"origin\\\" refused to delete refs/heads/langspan/peers/alice. Git said: \\\"";
+    assert!(log_event_matching(torn, |detail| detail.contains("refused to delete")).is_none());
+
+    let complete = json!({
+        "level": "warn",
+        "event": "remote_unavailable",
+        "workspace_id": "app",
+        "detail": "Git remote \"origin\" refused to delete refs/heads/langspan/peers/alice. The ref itself is still on the remote.",
+        "retry_in_ms": 0,
+    })
+    .to_string();
+    assert!(log_event_matching(&complete, |detail| detail.contains("refused to delete")).is_none());
+
+    let terminated = format!("{complete}\n");
+    let event =
+        log_event_matching(&terminated, |detail| detail.contains("refused to delete")).unwrap();
+    assert!(
+        event["detail"]
+            .as_str()
+            .unwrap()
+            .contains("still on the remote")
+    );
 }

@@ -32,6 +32,18 @@ pub(super) fn panic_in_thread_for_test() {
 #[cfg(not(debug_assertions))]
 pub(super) fn panic_in_thread_for_test() {}
 
+fn write_json_line(writer: &mut impl std::io::Write, entry: &serde_json::Value) {
+    if let Ok(mut line) = serde_json::to_string(entry) {
+        line.push('\n');
+        let _ = writer.write_all(line.as_bytes());
+    }
+}
+
+fn log_json(entry: &serde_json::Value) {
+    let mut stderr = std::io::stderr().lock();
+    write_json_line(&mut stderr, entry);
+}
+
 /// Check the agent hosts in the daemon's home at start and every
 /// `every` after (roadmap A7). Reads directory entries and LangSpan's
 /// own entries in host files, never writes them; what it finds reaches
@@ -46,9 +58,8 @@ pub(super) fn host_worker(
     let home = match crate::install::user_install::detect::UserHome::new(None) {
         Ok(home) => home,
         Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"host_check_unavailable","detail":error.to_string()})
+            log_json(
+                &serde_json::json!({"level":"warn","event":"host_check_unavailable","detail":error.to_string()}),
             );
             return;
         }
@@ -98,9 +109,8 @@ pub(super) fn host_worker(
         };
         if failure != last_failure {
             if let Some(detail) = &failure {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"host_check_failed","detail":detail})
+                log_json(
+                    &serde_json::json!({"level":"warn","event":"host_check_failed","detail":detail}),
                 );
             }
             last_failure = failure;
@@ -495,9 +505,8 @@ pub(super) fn remote_worker(
                     let detail = lock.detail();
                     let failure = Some((detail.clone(), Duration::ZERO));
                     if entry.failure != failure {
-                        eprintln!(
-                            "{}",
-                            serde_json::json!({"level":"warn","event":"remote_ref_locked","workspace_id":workspace_id,"detail":detail,"lock_path":lock.path,"age_seconds":lock.age.as_secs(),"retry_in_ms":0})
+                        log_json(
+                            &serde_json::json!({"level":"warn","event":"remote_ref_locked","workspace_id":workspace_id,"detail":detail,"lock_path":lock.path,"age_seconds":lock.age.as_secs(),"retry_in_ms":0}),
                         );
                     }
                     entry.failure = failure;
@@ -516,19 +525,79 @@ pub(super) fn remote_worker(
             };
             // Logged once per change of failure or of the wait it causes.
             match (&failure, &entry.failure) {
-                (None, Some(_)) => eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"info","event":"remote_recovered","workspace_id":workspace_id})
-                ),
+                (None, Some(_)) => {
+                    log_json(
+                        &serde_json::json!({"level":"info","event":"remote_recovered","workspace_id":workspace_id}),
+                    );
+                }
                 (Some((detail, wait)), previous) if previous.as_ref() != failure.as_ref() => {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({"level":"warn","event":"remote_unavailable","workspace_id":workspace_id,"detail":detail,"retry_in_ms":wait.as_millis() as u64})
-                    )
+                    log_json(
+                        &serde_json::json!({"level":"warn","event":"remote_unavailable","workspace_id":workspace_id,"detail":detail,"retry_in_ms":wait.as_millis() as u64}),
+                    );
                 }
                 _ => {}
             }
             entry.failure = failure;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_json_line;
+    use langspan_core::RemoteLink;
+
+    struct WriteRecorder(Vec<Vec<u8>>);
+
+    impl std::io::Write for WriteRecorder {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.push(buf.to_vec());
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn write_json_line_emits_a_refused_withdrawal_in_one_write() {
+        let participant = "4cd15d75f6dde20779806d27d9775866";
+        let remote_ref = format!("refs/heads/langspan/peers/{participant}");
+        let link = RemoteLink {
+            workspace_id: "app".into(),
+            remote: "origin".into(),
+            participant: participant.into(),
+            name: "Alice".into(),
+            share_task: false,
+            sequence: 2,
+            signature: "sig".into(),
+            enabled: false,
+            withdrawn: false,
+            publish_as_branch: true,
+            share_messages: false,
+        };
+        let detail = crate::git::remote::refused_withdrawal(
+            &link,
+            &remote_ref,
+            &format!("remote: error: refusing to delete {remote_ref}"),
+            true,
+        );
+        let entry = serde_json::json!({
+            "level": "warn",
+            "event": "remote_unavailable",
+            "workspace_id": "app",
+            "detail": detail,
+            "retry_in_ms": 0,
+        });
+        let mut recorder = WriteRecorder(Vec::new());
+        write_json_line(&mut recorder, &entry);
+        assert_eq!(recorder.0.len(), 1);
+        assert!(recorder.0[0].ends_with(b"\n"));
+        let parsed: serde_json::Value = serde_json::from_slice(&recorder.0[0]).unwrap();
+        let parsed_detail = parsed["detail"].as_str().unwrap();
+        assert!(parsed_detail.contains(&format!("refused to delete {remote_ref}")));
+        assert!(parsed_detail.contains("still on the remote"));
+        assert!(parsed_detail.contains(&format!("git push origin --delete {remote_ref}")));
     }
 }
