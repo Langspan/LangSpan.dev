@@ -41,18 +41,25 @@ const FILES: [(&str, &str); 6] = [
     ),
 ];
 
+struct ScratchDir(PathBuf);
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A coordinator in the fixed state, with its repository and home.
 struct Fixture {
-    daemon: Option<support::Owned>,
-    base: PathBuf,
+    _daemon: support::Owned,
+    base: ScratchDir,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-replies");
-        // Owned before anything can panic, so `Drop` removes it.
-        let mut fixture = Self { daemon: None, base };
-        let root = fixture.root();
+        let base = ScratchDir(support::scratch_dir("ls-replies"));
+        let root = base.0.join("work");
+        let state = base.0.join("state");
         fs::create_dir_all(root.join("src")).unwrap();
         for (path, text) in FILES {
             fs::write(root.join(path), text).unwrap();
@@ -61,36 +68,35 @@ impl Fixture {
         support::git_fixed_date(&root, &["add", "."]);
         support::git_fixed_date(&root, &["commit", "--quiet", "-m", "init"]);
         let mut daemon = Command::new(env!("CARGO_BIN_EXE_langspan"));
-        support::in_home(&mut daemon, &fixture.base.join("home"))
+        support::in_home(&mut daemon, &base.0.join("home"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(fixture.state()))
+            .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut daemon = support::Owned::spawn(&mut daemon);
-        support::daemon_started(&fixture.state(), &mut daemon);
-        fixture.daemon = Some(daemon);
+        support::daemon_started(&state, &mut daemon);
+        let fixture = Self {
+            _daemon: daemon,
+            base,
+        };
         fixture.peer();
-        // The daemon observes git in the background; the fixed state has
-        // the branch recorded, so a reply does not depend on that timing.
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            let state = langspan::ipc::client::full_state(&fixture.state()).unwrap();
-            if state
-                .workspace_git()
-                .values()
-                .any(|git| git.branch_ref.is_some())
-            {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "the daemon did not record the branch"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        fixture.wait_for_git_branch();
         fixture.wait_for_index();
         fixture
+    }
+    fn wait_for_git_branch(&self) {
+        support::wait_until(
+            "the daemon to record the branch",
+            Duration::from_secs(10),
+            || {
+                langspan::ipc::client::full_state(&self.state())
+                    .unwrap()
+                    .workspace_git()
+                    .values()
+                    .any(|git| git.branch_ref.is_some())
+            },
+        );
     }
     /// Waits until the source index covers every supported file at its
     /// current content. The daemon indexes in the background, and a search
@@ -100,7 +106,7 @@ impl Fixture {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
-            let output = support::in_home(&mut command, &self.base.join("home"))
+            let output = support::in_home(&mut command, &self.base.0.join("home"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .arg("--state-dir")
                 .arg(self.state())
@@ -159,10 +165,10 @@ impl Fixture {
         self.reply("claude-code", None, &event("PostToolUse", edit));
     }
     fn root(&self) -> PathBuf {
-        self.base.join("work")
+        self.base.0.join("work")
     }
     fn state(&self) -> PathBuf {
-        self.base.join("state")
+        self.base.0.join("state")
     }
     /// The hook for `host`, its stdin given to `feed`, as a transcript with
     /// this run's paths replaced by fixed names.
@@ -174,8 +180,8 @@ impl Fixture {
         feed: impl FnOnce(std::process::ChildStdin),
     ) -> String {
         let mut command = support::hook_command(&self.state(), host, "work", &self.root(), args);
-        support::in_home(&mut command, &self.base.join("home"))
-            .env("HERMES_HOME", self.base.join("home/.hermes"))
+        support::in_home(&mut command, &self.base.0.join("home"))
+            .env("HERMES_HOME", self.base.0.join("home/.hermes"))
             .env_remove("LANGSPAN_CAPTURE_DIR")
             .stdin(Stdio::piped())
             .stdout(stdout)
@@ -192,7 +198,7 @@ impl Fixture {
         let text = text
             .replace(self.root().to_str().unwrap(), "<root>")
             .replace(self.state().to_str().unwrap(), "<state>")
-            .replace(self.base.to_str().unwrap(), "<base>");
+            .replace(self.base.0.to_str().unwrap(), "<base>");
         without_timings(&text)
     }
     /// The hook's reply to one recorded event, sent whole.
@@ -217,7 +223,7 @@ impl Fixture {
         let Some(session) = parsed["session_id"].as_str() else {
             return;
         };
-        let profile = self.base.join("home/.hermes");
+        let profile = self.base.0.join("home/.hermes");
         fs::create_dir_all(&profile).unwrap();
         let state = rusqlite::Connection::open(profile.join("state.db")).unwrap();
         state
@@ -232,15 +238,6 @@ impl Fixture {
                 (session, self.root().to_str().unwrap()),
             )
             .unwrap();
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut daemon) = self.daemon.take() {
-            daemon.stop();
-        }
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 
@@ -527,11 +524,11 @@ fn an_event_over_eight_mib_is_refused() {
     let fixture = Fixture::new();
     let reply = fixture.hook("claude-code", &[], Stdio::piped(), |mut stdin| {
         let chunk = vec![b' '; 1024 * 1024];
-        // The hook stops reading at the limit and closes the pipe, so a
-        // write past it may fail; the reply is what is checked.
         for _ in 0..9 {
-            if stdin.write_all(&chunk).is_err() {
-                break;
+            match stdin.write_all(&chunk) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => break,
+                Err(error) => panic!("writing stdin chunk failed: {error}"),
             }
         }
     });
