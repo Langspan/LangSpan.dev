@@ -48,6 +48,14 @@ impl Run {
     }
 }
 
+#[derive(Clone, Copy)]
+enum IdleExit {
+    Default,
+    Disabled,
+    #[cfg(debug_assertions)]
+    AfterMs(u64),
+}
+
 impl Fixture {
     /// A checkout with one commit and a daemon that waits `debounce_ms`
     /// after a session's last batch of writes before it starts the check.
@@ -56,14 +64,14 @@ impl Fixture {
     }
     /// As `new`, with the daemon's whole `config.json`.
     fn with_config(config_json: Value) -> Self {
-        Self::with_idle_exit(config_json, None)
+        Self::with_idle_exit(config_json, IdleExit::Default)
     }
-    /// As `with_config`, with a debug build's idle limit in milliseconds
+    /// As `with_config`, with a debug build's idle limit
     /// (`LANGSPAN_TEST_IDLE_EXIT_MS`) and the daemon's log in `daemon.log`.
-    fn with_idle_exit(config_json: Value, idle_ms: Option<u64>) -> Self {
-        Self::with_timing(config_json, idle_ms, false)
+    fn with_idle_exit(config_json: Value, idle_exit: IdleExit) -> Self {
+        Self::with_timing(config_json, idle_exit, false)
     }
-    fn with_timing(mut config_json: Value, idle_ms: Option<u64>, manual_clock: bool) -> Self {
+    fn with_timing(mut config_json: Value, idle_exit: IdleExit, manual_clock: bool) -> Self {
         config_json["owner_grants"] = json!(true);
         let base = support::scratch_dir("ls-auto");
         let work = base.join("work");
@@ -94,6 +102,12 @@ impl Fixture {
             fs::set_permissions(&clock, fs::Permissions::from_mode(0o600)).unwrap();
             daemon.env("LANGSPAN_TEST_AUTO_CHECK_CLOCK", "1");
         }
+        let idle_ms = match idle_exit {
+            IdleExit::Default => None,
+            IdleExit::Disabled => Some(0),
+            #[cfg(debug_assertions)]
+            IdleExit::AfterMs(ms) => Some(ms),
+        };
         if let Some(ms) = idle_ms {
             daemon
                 .env("LANGSPAN_TEST_IDLE_EXIT_MS", ms.to_string())
@@ -474,6 +488,16 @@ impl Fixture {
                    "prompt": "carry on", "prompt_id": id, "permission_mode": "default"}),
         )
     }
+    fn prompt_retrying_timeout(&self, id: &str) -> Run {
+        let mut reply = self.prompt(id);
+        for _ in 0..4 {
+            if reply.coverage != "timeout" {
+                break;
+            }
+            reply = self.prompt(id);
+        }
+        reply
+    }
     fn wait_for_log(&self, lines: usize) {
         let deadline = Instant::now() + Duration::from_secs(30);
         while self.log_lines().len() < lines {
@@ -592,7 +616,11 @@ fn a_batch_of_writes_runs_one_check_on_that_exact_tree_and_its_failure_is_delive
 #[cfg(debug_assertions)]
 #[test]
 fn slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left() {
-    let f = Fixture::with_timing(json!({ "auto_check_debounce_ms": 100 }), None, true);
+    let f = Fixture::with_timing(
+        json!({ "auto_check_debounce_ms": 100 }),
+        IdleExit::Default,
+        true,
+    );
     let clock = f.state_dir().join("debounce-clock");
     let advance = |tick: u64| {
         let next = clock.with_extension("next");
@@ -712,7 +740,10 @@ fn daemon_exits(f: &mut Fixture) -> String {
 #[cfg(debug_assertions)]
 #[test]
 fn a_debug_daemon_does_not_stop_for_idleness_while_an_automatic_check_runs() {
-    let mut f = Fixture::with_idle_exit(json!({ "auto_check_debounce_ms": 100 }), Some(1000));
+    let mut f = Fixture::with_idle_exit(
+        json!({ "auto_check_debounce_ms": 100 }),
+        IdleExit::AfterMs(1000),
+    );
     f.enable(
         60,
         r#"echo start >> "$0"; sleep 4; echo end >> "$0"; exit 0"#,
@@ -755,8 +786,8 @@ fn a_daemon_that_stops_stops_its_running_automatic_check() {
 #[test]
 fn a_daemon_stopped_by_a_signal_stops_its_running_automatic_check() {
     for signal in ["TERM", "INT", "HUP"] {
-        // `0` turns a debug build's idle exit off; the log is kept.
-        let mut f = Fixture::with_idle_exit(json!({ "auto_check_debounce_ms": 100 }), Some(0));
+        let mut f =
+            Fixture::with_idle_exit(json!({ "auto_check_debounce_ms": 100 }), IdleExit::Disabled);
         let pidfile = f.base.join("check.pid");
         f.enable(
             600,
@@ -940,18 +971,7 @@ fn a_check_that_changes_the_tree_itself_is_recorded_inconclusive_and_said_so() {
             .iter()
             .any(|n| n.check_id == checks[0].check_id)
     );
-    // A timed-out prompt asks for redelivery. Keep its original identity.
-    let prompt = |id| {
-        let mut reply = f.prompt(id);
-        for _ in 0..4 {
-            if reply.coverage != "timeout" {
-                break;
-            }
-            reply = f.prompt(id);
-        }
-        reply
-    };
-    let reply = prompt("p1");
+    let reply = f.prompt_retrying_timeout("p1");
     let context = reply.context().unwrap_or_else(|| {
         panic!(
             "no inconclusive notice: {} ({})",
@@ -959,7 +979,7 @@ fn a_check_that_changes_the_tree_itself_is_recorded_inconclusive_and_said_so() {
         )
     });
     assert!(context.contains("was inconclusive"), "{context}");
-    let later = prompt("p2");
+    let later = f.prompt_retrying_timeout("p2");
     assert!(
         matches!(
             later.coverage.as_str(),
@@ -1047,13 +1067,9 @@ fn ready_to_land(f: &Fixture, tree: &str) -> bool {
 
 #[test]
 fn a_failure_that_passes_on_a_rerun_of_the_identical_tree_records_one_flip() {
-    // A scan that sees the hook's write on disk counts it once more, and a
-    // count during the run keeps it from being learned from. The 1 s
-    // debounce lets five scans at the fixture's 200 ms tick see the write
-    // before the run starts, so both runs are of unchanged code.
-    let f = Fixture::with_config(json!({"auto_check_debounce_ms": 1000, "flaky_rerun_max_s": 30}));
+    let f = Fixture::with_config(json!({"auto_check_debounce_ms": 100, "flaky_rerun_max_s": 30}));
     f.enable(60, &scheduled(&[0], &[]));
-    f.write_batch("call-1", "one\n");
+    f.write_batch_scanned("call-1", "one\n");
     let checks = f.wait_for_checks(1);
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].result, CheckResult::Failed { exit_code: 101 });
@@ -1121,13 +1137,22 @@ fn a_rerun_that_hangs_is_stopped_at_the_rerun_bound_not_the_check_timeout() {
 #[test]
 fn a_write_undone_between_a_failure_and_its_rerun_records_no_flip() {
     let f = Fixture::with_config(json!({"auto_check_debounce_ms": 100, "flaky_rerun_max_s": 30}));
-    // The first run fails at once; its rerun passes after 3 s, long enough
-    // for a session to write the file and put it back.
-    f.enable(60, &scheduled_sleeping(&[0], &[1], "3"));
+    f.enable(
+        60,
+        concat!(
+            r#"n=$(cat "$0" 2>/dev/null | wc -l | tr -d ' '); echo run >> "$0"; "#,
+            r#"case "$n" in 1) while [ ! -f "$0.release" ]; do sleep 0.02; done;; esac; "#,
+            r#"echo "running 2 tests"; echo "test parser::keeps_order ... ok"; "#,
+            r#"case "$n" in 0) echo "test net::times_out ... FAILED"; "#,
+            r#"echo "test result: FAILED. 1 passed; 1 failed"; exit 101;; "#,
+            r#"*) echo "test net::times_out ... ok"; echo "test result: ok. 2 passed; 0 failed"; exit 0;; esac"#,
+        ),
+    );
     f.write_batch("call-1", "one\n");
     f.wait_for_log(2);
     f.write("call-2", "changed\n");
     f.write("call-3", "one\n");
+    fs::write(f.base.join("runs.log.release"), "").unwrap();
     let checks = f.wait_for_checks(1);
     assert_eq!(checks[0].result, CheckResult::Failed { exit_code: 101 });
     assert_eq!(f.log_lines().len(), 2);
