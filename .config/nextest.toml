@@ -7,6 +7,8 @@
 # by event: none on a pull request, so a flaky test shows, and 2 in the
 # merge queue and on main, where a test that passes on a later try is named
 # by scripts/flaky-tests.py. A test that fails every try fails the run.
+# The local landing gate and the release proof (scripts/land-gate.sh) set
+# none: there a test runs once, and a flaky one fails the landing.
 nextest-version = { required = "0.9.152" }
 experimental = ["wrapper-scripts"]
 

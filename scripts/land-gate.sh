@@ -71,7 +71,7 @@ step() {
 # The base, asked which of a landing's failed tests it fails too.
 if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
   filter=$(sh "$policy_scripts/gate-tests.sh" filter "$LANGSPAN_GATE_ONLY")
-  step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
+  step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
     sh "$policy_scripts/test-foreign-home.sh" --no-tests=pass -E "$filter"
   if [ -n "$named" ]; then exit 1; fi
   echo "land-gate: passed"
@@ -105,7 +105,7 @@ ci_full_lane() {
   start_step "build"
   env LANGSPAN_CHECK_LANE=build LANGSPAN_CHECK_LINT=true \
     LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
-    NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
+    NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
     LANGSPAN_BENCH_DRY_RUNS=skip LANGSPAN_TEST_ARCHIVE="$archive" \
     sh "$policy_scripts/check.sh" || return $?
 
@@ -130,7 +130,7 @@ ci_full_lane() {
       export LANGSPAN_CHECK_SKIP_LEFTOVERS=true
       export LANGSPAN_TEST_THREADS="$shard_threads"
       export NEXTEST_PROFILE=default
-      export NEXTEST_RETRIES=2
+      export NEXTEST_RETRIES=0
       # The TypeScript lane's `npm ci` runs in this tree, so the client's
       # package test runs in the shards too, where the home is read-only.
       # Absolute: npm resolves a relative cache from the client's directory.

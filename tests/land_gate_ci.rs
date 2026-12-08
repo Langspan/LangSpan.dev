@@ -532,3 +532,16 @@ fn proposed_queue_requires_the_hold_workflow_on_the_checked_group() {
         assert!(watcher.contains(required), "{required}");
     }
 }
+
+#[test]
+fn the_land_gate_and_release_proof_never_retry_a_test() {
+    let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
+    let retries: Vec<&str> = gate
+        .lines()
+        .filter(|line| line.contains("NEXTEST_RETRIES="))
+        .collect();
+    assert!(!retries.is_empty(), "land-gate.sh sets no NEXTEST_RETRIES");
+    for line in retries {
+        assert!(line.contains("NEXTEST_RETRIES=0"), "{line}");
+    }
+}
