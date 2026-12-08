@@ -496,8 +496,6 @@ fn assert_bounded_redaction(summary: &str, original: &str, limit: usize) {
     for secret in ["=a", "=b", "--token c", "--secret d"] {
         assert!(!summary.contains(secret), "{secret} kept: {summary}");
     }
-    // Redaction made each of these longer than its limit, so each keeps
-    // the longest redacted prefix that fits, then the mark.
     let kept = summary
         .strip_suffix("[redacted]")
         .unwrap_or_else(|| panic!("{summary}"));
@@ -525,8 +523,6 @@ fn a_summary_near_its_limit_that_holds_secrets_is_stored_redacted_never_refused(
             original.len(),
             first.outcome
         );
-        // The client and the daemon both redact, so the identical retry is
-        // answered from its record only if redaction is a fixed point.
         let retry = f.call(&id, command);
         assert!(retry.replayed, "{:?}", retry.outcome);
         assert_eq!(retry.outcome, first.outcome);

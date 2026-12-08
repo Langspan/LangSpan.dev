@@ -110,7 +110,6 @@ fn every_event_written_links_the_previous_digest_and_its_json() {
 fn changing_one_byte_of_an_old_event_names_that_event() {
     let directory = Directory::new();
     populated(&directory.store(), &Arc::new(AtomicU64::new(1)));
-    // The first row after the three boot events: the workspace.
     let (seq, json, _) = rows(&directory.store())[3].clone();
     let edited = json.replacen("work", "wark", 1);
     assert_ne!(edited, json);
@@ -249,8 +248,6 @@ fn an_upgrade_chains_old_events_a_batch_at_a_time_after_the_store_opens() {
     );
     drop(store);
 
-    // A restart part way: the column exists, so the next start looks back
-    // for the newest chained row and resumes after it.
     let mut store = open(&directory.store(), &wall);
     assert_eq!(
         unchained_rows(&directory.store()) as u64,
@@ -362,7 +359,6 @@ fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
 
     let kept = rows(&directory.store());
     let seqs: Vec<i64> = kept.iter().map(|(seq, _, _)| *seq).collect();
-    // The kept row that a deleted run follows, and the kept row after it.
     let (marker, next) = seqs
         .windows(2)
         .find_map(|pair| {
@@ -450,7 +446,6 @@ fn every_golden_store_is_chained_when_this_build_opens_it() {
             &directory.store(),
         );
         let verdict = ok(&directory.store());
-        // The boot: `booted`, `conflict_table_loaded`, `clock_anchored`.
         assert_eq!(verdict.events, before + 3, "{}", fixture.display());
     }
 }

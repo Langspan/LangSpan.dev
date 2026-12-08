@@ -231,11 +231,9 @@ fn an_edit_that_adds_an_avoided_line_is_held_once_quoting_the_decision() {
         "the held write did not land"
     );
 
-    // Told once: the retry is admitted.
     assert_eq!(add(BOB).coverage, "admitted");
     assert!(f.content("src/types.ts").contains(AVOID));
 
-    // `decisions --json` names the author and when it was recorded.
     let (code, out) = f.cli(&["decisions", "work", "--json"]);
     assert_eq!(code, 0, "{out}");
     let listed: Value = serde_json::from_str(&out).unwrap();
@@ -246,7 +244,6 @@ fn an_edit_that_adds_an_avoided_line_is_held_once_quoting_the_decision() {
     assert_eq!(decisions[0]["author"], format!("claude-code.{ALICE}"));
     assert_eq!(decisions[0]["text"], TEXT);
     assert!(decisions[0]["recorded_ms"].as_u64().is_some(), "{listed}");
-    // People see an age, not the boot-relative count `recorded_ms` holds.
     let (code, out) = f.cli(&["decisions", "work"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("s ago)"), "{out}");
@@ -296,7 +293,6 @@ fn a_file_the_decision_does_not_name_is_never_held_and_no_coordinator_gives_no_d
         "  uploadId: string,\n  size: number,",
     );
     assert_eq!(other.coverage, "admitted", "{other:?}");
-    // An edit the decision does not concern, in a file it names.
     let unrelated = f.edit(BOB, "src/types.ts", "  size: number,", "  size: bigint,");
     assert_eq!(unrelated.coverage, "admitted", "{unrelated:?}");
 

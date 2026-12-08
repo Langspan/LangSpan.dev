@@ -99,8 +99,6 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
         text.starts_with("LangSpan — local cooperative coordination") && text.ends_with('\n'),
         "{text}"
     );
-    // Every command form of the option table is in the help, by its first
-    // word on a usage line; the in-process test checks the other direction.
     let usage: Vec<&str> = text
         .lines()
         .filter_map(|line| line.strip_prefix("  "))
@@ -114,7 +112,6 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
             "no usage line for `langspan {form}`"
         );
     }
-    // Every way of asking prints the same bytes, and only to stdout.
     let scratch = Scratch::new("help-forms");
     for args in [&[][..], &["-h"], &["status", "--help"]] {
         let args: Vec<String> = args.iter().map(|arg| (*arg).into()).collect();
@@ -284,7 +281,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
 fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
     let scratch = Scratch::new("usage");
     let state = scratch.0.join("state");
-    // `remote enable` reads this machine's participant ID there first.
     support::private_dir(&state);
     #[cfg(unix)]
     let mut cases: Vec<Vec<String>> = USAGE_ERRORS
@@ -310,7 +306,6 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
         let stdout = String::from_utf8(output.stdout).unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         if args[0] == "hook" {
-            // The host reads a reply on stdout whatever went wrong.
             let reply = serde_json::from_str::<serde_json::Value>(&stdout);
             assert!(
                 stdout.is_empty() || reply.is_ok(),
@@ -333,8 +328,6 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
             !message.contains("coordinat"),
             "`langspan {shown}` reached the coordinator: {message}"
         );
-        // serde's own words for a request that is not JSON name no word of
-        // the command line; the frame size check names neither.
         if args[0] == "request" {
             assert!(!message.is_empty(), "`langspan {shown}`");
             continue;
@@ -407,7 +400,6 @@ fn result_of(form: &str, option: Option<(&str, Option<&str>)>, dir: &Path) -> op
 fn the_binary_reaches_each_driver_and_keeps_the_table_rules() {
     let scratch = Scratch::new("families");
     std::thread::scope(|scope| {
-        // Bound concurrent process launches as command families are added.
         const WORKERS: usize = 4;
         for worker in 0..WORKERS {
             let scratch = &scratch.0;

@@ -135,7 +135,6 @@ impl World {
 fn files_nobody_edits_take_the_new_version_and_an_edit_gets_the_change_merged_in() {
     let world = World::new();
     let work = world.work();
-    // A session's uncommitted edit at the end of b.txt, and a local commit.
     let edited = B.replace("seven", "seven, edited here");
     fs::write(work.join("b.txt"), &edited).unwrap();
     fs::write(work.join("local.txt"), "local\n").unwrap();
@@ -167,8 +166,6 @@ fn files_nobody_edits_take_the_new_version_and_an_edit_gets_the_change_merged_in
             .replace("seven", "seven, edited here"),
         "the incoming change merged into the uncommitted edit"
     );
-    // The branch moved to a merge of both; the edit is still uncommitted,
-    // and is all that differs from the new HEAD.
     let commit = out["commit"].as_str().unwrap();
     assert_eq!(git_out(&work, &["rev-parse", "HEAD"]), commit);
     assert_eq!(

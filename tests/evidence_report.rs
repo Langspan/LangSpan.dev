@@ -16,8 +16,6 @@ fn delivery_report_traces_observed_stages() {
 
 fn run_report_tests(directory: &str) {
     let output = Command::new("python3")
-        // -I: ignore the environment and the user's site packages; -B: write
-        // no bytecode beside the scripts.
         .args(["-I", "-B", "-m", "unittest", "discover", "-v"])
         .args(["-s", directory, "-p", "test_*.py"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))

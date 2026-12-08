@@ -152,7 +152,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     let (state, root, claude) = (base.join("state"), base.join("work"), base.join("claude"));
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("a.txt"), "hello\n").unwrap();
-    // The work-mix policy is read from the branch, as Git has it (issue #741).
     fs::create_dir(root.join(".langspan")).unwrap();
     let policy = r#"{"version": 1, "mix": {"feature": 60, "bug": 30, "enabler": 10}}"#;
     fs::write(root.join(".langspan/work-mix.json"), policy).unwrap();
@@ -182,7 +181,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     let _daemon = support::coordinator(&state);
     assert_eq!(admit(&state, &root, BOB, "call-1"), "admitted");
     assert_eq!(admit(&state, &root, CAROL, "call-2"), "denied");
-    // The two reads compared below must see the same log.
     scanned(&state);
     let root_arg = root.to_str().unwrap();
     let (child, port, token) = dashboard(&state, &["--root", root_arg, "--onto", "main"], &claude);
@@ -210,7 +208,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
         (&json!(1), &json!(0)),
         "{day}"
     );
-    // Carol's refusal is a timed step; Bob's lease has no timed row before it.
     assert_eq!(day["agents"], 1, "{day}");
     assert_eq!(coordination["refusal_kinds"], json!({"conflict": 1}));
     assert_eq!(coordination["previous_24h"]["refused"], 0);
@@ -231,7 +228,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
         "{delivery}"
     );
     assert!(day["lead_h"].as_f64().unwrap() < 1.0, "{day}");
-    // v1 released the feature; the docs change waits on main (issue #743).
     let v1 = &delivery["releases"][0];
     assert_eq!(
         (&v1["tag"], &v1["feature"], &v1["total"]),
@@ -251,8 +247,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
         (&dora["last_7d"]["deploys"], &dora["bands"]["deploys"]),
         (&json!(1), &json!("High"))
     );
-    // The mix of landed work matches `git log --no-merges` on main: one
-    // feat and one docs commit, in both windows.
     for window in ["last_24h", "last_7d"] {
         let mix = &delivery["mix"][window];
         assert_eq!(mix["total"], 2, "{mix}");
@@ -300,7 +294,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
             .any(|c| c.as_str().unwrap().contains("first-parent commit"))
     );
 
-    // The same log, history and transcripts give the same answer.
     let again: Value =
         serde_json::from_str(&get(port, &format!("/api/value?t={token}")).1).unwrap();
     let without_time = |mut v: Value| {
@@ -309,10 +302,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     };
     assert_eq!(without_time(again), without_time(value.clone()));
 
-    // The GitHub switch is Git configuration, read at each request (issue
-    // #670). The command the answer gives turns it on when a shell runs it;
-    // without gh on PATH the step still missing is installing gh, and gh is
-    // never run. A value that is not a boolean fails closed and says so.
     let github = || {
         let body = get(port, &format!("/api/value?t={token}")).1;
         serde_json::from_str::<Value>(&body).unwrap()["github"].take()
@@ -337,7 +326,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     assert!(failed.get("windows").is_none(), "{failed}");
     git(&root, &["config", "--unset", "langspan.dashboardGithub"]);
 
-    // Without --onto, the branch is the one a clone's origin/HEAD names.
     let clone = base.join("clone");
     git(
         &base,
@@ -357,8 +345,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     );
     assert_eq!(delivery["last_24h"]["merged"], 2, "{delivery}");
 
-    // A branch Git doesn't have, and a missing transcript folder, are said in
-    // their own sections; the coordinator's still answers.
     fs::remove_dir_all(&claude).unwrap();
     let (child, port, token) =
         dashboard(&state, &["--root", root_arg, "--onto", "nowhere"], &claude);
@@ -381,7 +367,6 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     );
     assert_eq!(broken["coordination"]["last_24h"]["refused"], 1);
 
-    // The demonstration serves no coordinator data here either.
     let (child, port, token) = dashboard(&state, &["--demo"], &claude);
     run.0.push(child);
     assert_eq!(get(port, &format!("/api/value?t={token}")).0, 404);

@@ -187,9 +187,6 @@ impl Fixture {
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
         let stdout = String::from_utf8(output.stdout).unwrap();
         if vendor == "antigravity" {
-            // Never a permission it was not asked for, and never another
-            // host's shape: every answer is a JSON object. The one allow is
-            // the explicit "no objection" `PreToolUse` needs, and only there.
             for word in [
                 "auto_approve",
                 "\"ask\"",
@@ -321,7 +318,6 @@ fn an_unheld_edit_is_allowed_and_its_completion_is_observed() {
     assert_eq!(post.coverage, "observed", "{post:?}");
     assert_eq!(post.stdout, "{}");
 
-    // A failed call ends its admission rather than leaving the file held.
     let mut again = event("pre-replace.json", &f.root());
     again["stepIdx"] = json!(11);
     assert_eq!(
@@ -387,7 +383,6 @@ fn an_edit_from_an_old_read_is_refused_as_stale_once() {
     assert_eq!(denied.reply["decision"], "deny");
     let reason = denied.reply["reason"].as_str().unwrap();
     assert!(reason.contains("LangSpan stale source"), "{reason}");
-    // Reported once: the retry, a new step, is not refused for the same version.
     let mut retry = event("pre-write-to-file.json", &f.root());
     retry["stepIdx"] = json!(4);
     assert_eq!(
@@ -410,9 +405,6 @@ fn a_starting_session_and_each_new_execution_are_briefed_through_inject_steps() 
     assert!(context.contains("not instructions"), "{context}");
     assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
-    // The first model call of the execution carries the user's input: the
-    // same situation is not news, and the prompt's first line becomes this
-    // session's task, which a peer is then told.
     let prompt = f.agy("PreInvocation", "pre-invocation.json");
     assert_eq!(prompt.coverage, "no_briefing", "{prompt:?}");
     assert_eq!(prompt.stdout, "{}");
@@ -435,8 +427,6 @@ fn a_starting_session_and_each_new_execution_are_briefed_through_inject_steps() 
         "{context}"
     );
 
-    // A later model call in the same execution: new peer work reaches the
-    // model mid-turn, and the prompt is not recorded again.
     let mut later = event("pre-invocation.json", &f.root());
     later["invocationNum"] = json!(3);
     later["lastUserInput"] = json!("Something else entirely");
@@ -495,7 +485,6 @@ fn a_hook_without_its_event_fails_with_the_empty_answer() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(stderr.contains("--event"), "{stderr}");
     }
-    // Another host never takes one.
     let output = f.hook("cursor", Some("PreToolUse"), &body);
     assert_eq!(output.status.code(), Some(1));
 }
@@ -523,8 +512,6 @@ fn hooks(state: &Path, root: &Path, action: &str, extra: &[&str]) -> String {
     langspan(state, &arguments)
 }
 
-// The owner's files, written as `serde_json` pretty-prints them, so that a
-// round trip must give back the same bytes.
 const OWN_HOOKS: &str = r#"{
   "format-on-save": {
     "PostToolUse": [
@@ -584,7 +571,6 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     assert!(!root.join(".agents/rules/langspan.md").exists());
 
     let applied = hooks(&state, &root, "install", &["--skill", "--apply"]);
-    // Issue #195: the real-host run on agy 1.5.14, and its known limit.
     assert!(applied.contains(VERIFIED_NOTE), "{applied}");
     assert!(!applied.contains("not yet verified"), "{applied}");
     let installed: Value =
@@ -621,8 +607,6 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     let rule = fs::read_to_string(root.join(".agents/rules/langspan.md")).unwrap();
     assert!(rule.starts_with("---\ntrigger: always_on\n"), "{rule}");
 
-    // The installed command runs as Antigravity would run it: through a
-    // shell, with the event on stdin.
     let command = ours["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
@@ -675,7 +659,6 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     let twice = hooks(&state, &root, "remove", &["--apply"]);
     assert_eq!(twice.matches("already matches").count(), 2, "{twice}");
 
-    // From nothing and back: the files LangSpan created hold nothing of ours.
     let fresh = base.join("fresh");
     fs::create_dir_all(&fresh).unwrap();
     hooks(&state, &fresh, "install", &["--apply"]);
@@ -730,7 +713,6 @@ fn doctor_reports_the_project_antigravity_install() {
         );
     }
 
-    // An event removed by hand is reported, with the command that fixes it.
     let path = root.join(".agents/hooks.json");
     let mut installed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     installed["langspan-project"]
@@ -757,7 +739,6 @@ fn doctor_reports_the_project_antigravity_install() {
         "{line}"
     );
 
-    // A definition switched off runs none of its hooks: doctor says so.
     installed["langspan-project"]["enabled"] = json!(false);
     fs::write(&path, serde_json::to_string_pretty(&installed).unwrap()).unwrap();
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -784,8 +765,6 @@ fn the_user_level_hook_steps_aside_for_the_workspaces_project_install() {
     hooks(&state, &f.root(), "install", &["--apply"]);
     fs::create_dir(f.root().join("sub")).unwrap();
     let mut shell = event("pre-run-command.json", &f.root());
-    // A command run below the workspace folder: the project install is still
-    // the one Antigravity runs, at the folder's `.agents/hooks.json`.
     shell["toolCall"]["args"]["Cwd"] = json!(f.root().join("sub"));
     for (name, body) in [
         ("PreToolUse", shell),
@@ -809,8 +788,6 @@ fn the_user_level_hook_decides_where_the_project_definition_is_switched_off() {
     hooks(&state, &f.root(), "install", &["--apply"]);
     let path = f.root().join(".agents/hooks.json");
     let mut settings: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    // Antigravity runs none of a definition's hooks with `"enabled": false`,
-    // so the project install covers nothing and the user-level hook decides.
     settings["langspan-project"]["enabled"] = json!(false);
     fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
     f.bob_holds_a();
@@ -819,7 +796,6 @@ fn the_user_level_hook_decides_where_the_project_definition_is_switched_off() {
     let reply: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(reply["decision"], "deny", "{stdout}");
 
-    // Switched back on, the project install covers the workspace again.
     settings["langspan-project"]["enabled"] = json!(true);
     fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
     let (coverage, _) = user_hook(&state, "PreToolUse", &event("pre-replace.json", &f.root()));
@@ -851,8 +827,6 @@ fn a_user_level_conversation_is_coordinated_in_each_of_its_workspace_folders() {
     );
     assert!(!coverage.starts_with("unsupported:"), "{coverage}");
 
-    // A read in the second folder is recorded for the conversation there, so
-    // an edit from that old read is refused as stale.
     let (coverage, _) = user_hook(
         &state,
         "PostToolUse",
@@ -866,8 +840,6 @@ fn a_user_level_conversation_is_coordinated_in_each_of_its_workspace_folders() {
     assert!(coverage.starts_with("denied_stale:"), "{coverage}");
     assert!(stdout.contains("LangSpan stale source"), "{stdout}");
 
-    // The same conversation works in both folders: each write is admitted,
-    // in its own repository, and so is a command in the second.
     for (step, name, root) in [
         (21, "pre-replace.json", f.root()),
         (22, "pre-replace.json", second.clone()),
@@ -883,8 +855,6 @@ fn a_user_level_conversation_is_coordinated_in_each_of_its_workspace_folders() {
         assert_eq!(stdout, ALLOW);
     }
 
-    // Another conversation, open only on the second folder, is refused the
-    // file the first one holds there.
     let mut other = event("pre-write-to-file.json", &second);
     other["conversationId"] = json!("00000000-0000-4000-8000-0000000000c2");
     let (coverage, stdout) = user_hook(&state, "PreToolUse", &other);
@@ -904,8 +874,6 @@ fn a_linked_worktree_inside_the_repository_is_its_own_workspace_folder() {
             .chain([worktree.to_str().unwrap()])
             .collect::<Vec<_>>(),
     );
-    // The outer repository first: the worktree's files lie under both
-    // folders, and the more specific one is theirs.
     let folders = json!([f.root(), worktree]);
     let in_worktree = |name: &str, step: u64| {
         let mut body = event(name, &worktree);
@@ -919,8 +887,6 @@ fn a_linked_worktree_inside_the_repository_is_its_own_workspace_folder() {
         assert_eq!(stdout, ALLOW);
     }
 
-    // Admitted under the worktree's workspace: another conversation open
-    // only on the worktree is refused the file the first one holds there.
     let mut other = event("pre-write-to-file.json", &worktree);
     other["conversationId"] = json!("00000000-0000-4000-8000-0000000000c3");
     let (coverage, stdout) = user_hook(&state, "PreToolUse", &other);
@@ -945,7 +911,6 @@ fn a_starting_conversation_hears_what_changed_recently_in_each_workspace_folder(
         body["stepIdx"] = json!(step);
         body
     };
-    // Another conversation edits a file in each folder.
     let editor = "00000000-0000-4000-8000-0000000000c4";
     for (step, root) in [(40, f.root()), (41, second.clone())] {
         let (coverage, _) = user_hook(
@@ -1018,14 +983,11 @@ fn messages_a_joined_briefing_has_no_room_for_still_reach_the_model_later() {
     );
     assert!(!coverage.starts_with("unsupported:"), "{coverage}");
 
-    // Enough messages in each repository that the two briefings together
-    // overflow the one limit: the first repository's take most of it.
     let mut sent = Vec::new();
     for (root, tag) in [(f.root(), "first"), (second.clone(), "second")] {
         let workspace = langspan::hook::user_workspace_id(&fs::canonicalize(&root).unwrap());
         for n in 0..3 {
             let marker = format!("{tag}-message-{n}");
-            // Quotes double when quoted: each message line nears its cap.
             let text = format!("{marker} {}", "\"".repeat(300));
             let id = format!("{tag}-{n}");
             langspan(&state, &["message", &workspace, &text, "--request-id", &id]);
@@ -1033,8 +995,6 @@ fn messages_a_joined_briefing_has_no_room_for_still_reach_the_model_later() {
         }
     }
 
-    // Two such messages fill one briefing, so the six take a few model
-    // calls; a repository's that do not fit wait for a later one.
     let mut seen = String::new();
     for invocation in 0..6 {
         let (coverage, stdout) = user_hook(
@@ -1051,7 +1011,6 @@ fn messages_a_joined_briefing_has_no_room_for_still_reach_the_model_later() {
         );
         seen.push_str(&text);
     }
-    // Every message acknowledged was shown, once: none is lost to a cut.
     for marker in &sent {
         assert_eq!(
             seen.matches(marker.as_str()).count(),
@@ -1068,8 +1027,6 @@ fn messages_a_joined_briefing_has_no_room_for_still_reach_the_model_later() {
 fn an_in_flight_line_a_joined_briefing_has_no_room_for_is_told_later() {
     let f = Fixture::new();
     let state = f.base.join("state");
-    // The second folder's file calls `quota`, which only an uncommitted file
-    // in a linked worktree of its repository defines.
     let second = f.base.join("second");
     fs::create_dir_all(second.join("src")).unwrap();
     fs::write(
@@ -1115,14 +1072,12 @@ fn an_in_flight_line_a_joined_briefing_has_no_room_for_is_told_later() {
         &with_folders("session-start.json", 0),
     );
     assert!(!coverage.starts_with("unsupported:"), "{coverage}");
-    // The conversation reads the calling file in the second folder.
     let mut read = event("post-view-file.json", &second);
     read["workspacePaths"] = folders.clone();
     read["toolCall"]["args"]["AbsolutePath"] = json!(second.join("src/main.rs"));
     let (coverage, _) = user_hook(&state, "PostToolUse", &read);
     assert!(coverage.starts_with("read_recorded:"), "{coverage}");
 
-    // Another conversation, open on the worktree, writes `quota` there.
     let quota = tree.join("src/quota.rs");
     let content = "pub fn quota(user: &str) -> u64 {\n    user.len() as u64\n}\n";
     let mut write = event("pre-write-to-file.json", &tree);
@@ -1155,8 +1110,6 @@ fn an_in_flight_line_a_joined_briefing_has_no_room_for_is_told_later() {
         std::thread::sleep(Duration::from_millis(100));
     }
 
-    // Messages in the first folder take almost all of the one limit, so the
-    // second folder's share has no room for the in-flight line.
     let first = langspan::hook::user_workspace_id(&fs::canonicalize(f.root()).unwrap());
     for n in 0..2 {
         let text = format!("first-message-{n} {}", "\"".repeat(300));
@@ -1201,7 +1154,6 @@ fn user_install_round_trips_the_global_files_and_doctor_reports_them() {
     let state = base.join("state");
     let home_arg = home.to_str().unwrap();
 
-    // Not chosen unless named: other tools also make `~/.gemini`.
     fs::create_dir_all(home.join(".claude")).unwrap();
     let default = langspan(&state, &["install", "--home", home_arg]);
     assert!(!default.contains("mcp_config.json"), "{default}");
@@ -1234,7 +1186,6 @@ fn user_install_round_trips_the_global_files_and_doctor_reports_them() {
         serde_json::from_str(&fs::read_to_string(config.join("mcp_config.json")).unwrap()).unwrap();
     assert_eq!(mcp["mcpServers"]["langspan"]["args"][0], "mcp");
     assert!(config.join("rules/langspan.md").is_file());
-    // Gemini CLI's files, from an earlier install, are not written.
     assert!(!home.join(".gemini/settings.json").exists());
     assert!(!home.join(".gemini/GEMINI.md").exists());
 
@@ -1281,9 +1232,6 @@ fn user_install_round_trips_the_global_files_and_doctor_reports_them() {
     fs::remove_dir_all(&base).unwrap();
 }
 
-// Antigravity 1.5.14, replayed from the events captured in a real run
-// (`fixtures/antigravity-1.5.14`, issue #187).
-
 #[test]
 fn a_captured_edit_file_is_allowed_admitted_and_completed() {
     let f = Fixture::new();
@@ -1321,7 +1269,6 @@ fn a_captured_edit_file_of_a_held_file_is_refused_with_the_conflict() {
     assert!(reason.contains(r#"["main.py"]"#), "{reason}");
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
 
-    // The shell write of the same run, to the same held file.
     let shell = f.captured(
         "PreToolUse",
         &captured_event("pre-run-command-append.json", &f.root()),
@@ -1340,13 +1287,11 @@ fn a_captured_read_file_then_an_outside_change_makes_the_edit_stale() {
     );
     assert_eq!(read.coverage, "read_recorded", "{read:?}");
     assert_eq!(read.stdout, "{}");
-    // The run's outside change to `multiply`.
     fs::write(
         f.root().join("calc.py"),
         CALC.replace("return a * b", "result = a * b\n    return result"),
     )
     .unwrap();
-    // The same conversation's edit, from the version it read.
     let edit = before(captured_event("post-edit-file-failed.json", &f.root()));
     let stale = f.captured("PreToolUse", &edit);
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
@@ -1375,7 +1320,6 @@ fn a_captured_harmless_run_command_is_allowed() {
 fn a_resumed_conversation_registers_at_its_first_pre_invocation_and_is_named_plainly() {
     let f = Fixture::new();
     f.captured_repository();
-    // No SessionStart: a resumed conversation's first event.
     let first = f.captured(
         "PreInvocation",
         &captured_event("pre-invocation-resumed.json", &f.root()),
@@ -1397,7 +1341,6 @@ fn a_resumed_conversation_registers_at_its_first_pre_invocation_and_is_named_pla
         context.contains("- antigravity session 00000000"),
         "{context}"
     );
-    // Its workspace suffix is not a subagent.
     assert!(!context.contains("subagent"), "{context}");
     assert!(
         context.contains(r#"task: "Now add a one-line docstring to multiply"#),
@@ -1499,7 +1442,6 @@ fn an_empty_mcp_config_is_an_empty_configuration_at_both_levels() {
     let f = Fixture::new();
     let state = f.base.join("state");
     let root = f.root();
-    // Antigravity leaves both files empty itself.
     fs::create_dir_all(root.join(".agents")).unwrap();
     fs::write(root.join(".agents/mcp_config.json"), "").unwrap();
     let home = f.base.join("home");
@@ -1507,7 +1449,6 @@ fn an_empty_mcp_config_is_an_empty_configuration_at_both_levels() {
     fs::create_dir_all(&config).unwrap();
     fs::write(config.join("mcp_config.json"), "").unwrap();
 
-    // Before anything is installed, an empty file is not a problem.
     let text = doctor(&state, Some(&root), &home);
     assert!(
         !text
@@ -1551,7 +1492,6 @@ fn an_empty_mcp_config_is_an_empty_configuration_at_both_levels() {
         );
     }
 
-    // An empty file is nothing to remove, not an error.
     fs::write(root.join(".agents/mcp_config.json"), "\n").unwrap();
     let removed = hooks(&state, &root, "remove", &["--apply"]);
     assert!(!removed.contains("not valid JSON"), "{removed}");
@@ -1566,8 +1506,6 @@ fn doctor_reports_fix_for_matchers_that_name_none_of_the_edit_tools() {
     hooks(&state, &root, "install", &["--apply"]);
     let path = root.join(".agents/hooks.json");
     let mut installed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    // The matchers the first install wrote, which name no tool 1.5.14 edits
-    // or reads with.
     installed["langspan-project"]["PreToolUse"][0]["matcher"] =
         json!("^(write_to_file|replace_file_content|multi_replace_file_content|run_command)$");
     installed["langspan-project"]["PostToolUse"][0]["matcher"] = json!(
@@ -1583,7 +1521,6 @@ fn doctor_reports_fix_for_matchers_that_name_none_of_the_edit_tools() {
     assert!(line.contains("PreToolUse, PostToolUse"), "{line}");
     assert!(line.contains("hooks install antigravity"), "{line}");
 
-    // Installing again writes this version's matchers.
     hooks(&state, &root, "install", &["--apply"]);
     let text = doctor(&state, Some(&root), &home);
     let line = text

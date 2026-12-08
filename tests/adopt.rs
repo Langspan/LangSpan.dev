@@ -335,7 +335,6 @@ fn pair(path: &str, owner: &str) -> (String, String) {
 fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_commits_exactly_it()
 {
     let mut f = Fixture::new();
-    // Alice works on her task, then her host is killed mid-edit.
     f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
     let alices_host = f.host(ALICE);
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
@@ -347,7 +346,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
         "line 2\n",
         "line 2, by Alice\n",
     );
-    // Carol, live, works on lines of the same file.
     f.edit(
         CAROL,
         "carol-1",
@@ -357,7 +355,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
     );
     f.kill(alices_host, ALICE);
 
-    // Bob starts in the same checkout and is told once.
     let start = f.lifecycle(BOB, "SessionStart", None);
     let context = start.context.unwrap_or_default();
     let told = format!(
@@ -379,7 +376,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
         !again.context.unwrap_or_default().contains(&told),
         "told only once"
     );
-    // Before adopting, none of it is Bob's.
     assert_eq!(owners(&f.status_mine(BOB, "bob-1")), Vec::new());
 
     let adopted = f.langspan(BOB, "bob-2", &format!("adopt {}", id(ALICE)));
@@ -411,7 +407,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
         "{status}"
     );
 
-    // A restart replays the event; ownership is the same.
     f.restart_daemon();
     let recap = f.recap();
     assert!(
@@ -419,7 +414,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
         "{recap}"
     );
     assert_eq!(owners(&f.status_mine(BOB, "bob-4")), expected);
-    // Adopting again records nothing more.
     let again = f.langspan(BOB, "bob-5", &format!("adopt -- {}", id(ALICE)));
     assert!(again.status.success(), "{}", said(&again));
     assert!(
@@ -429,7 +423,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
     );
     assert_eq!(f.adoptions(), 1);
 
-    // commit --mine takes exactly Alice's hunks, and leaves Carol's.
     let committed = f.langspan(BOB, "bob-6", "commit --mine -m 'Alice and Bob'");
     assert!(committed.status.success(), "{}", said(&committed));
     let head = git(&f.work(), &["show", "--name-only", "--format=%s", "HEAD"]);
@@ -500,7 +493,6 @@ fn commit_mine_takes_over_an_ended_same_task_sessions_lines_and_no_live_sessions
         "{carols}"
     );
 
-    // Running it again finds nothing more of the same task.
     let again = f.langspan(BOB, "bob-2", "commit --mine --same-task -m again --json");
     assert!(again.status.success(), "{}", said(&again));
     let report: Value = serde_json::from_slice(&again.stdout).unwrap();
@@ -614,7 +606,6 @@ fn a_retried_adoption_after_the_ended_session_resumes_is_refused_and_moves_nothi
     let report: Value = serde_json::from_slice(&first.stdout).unwrap();
     assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
 
-    // Alice resumes and writes another file.
     f.lifecycle(ALICE, "UserPromptSubmit", Some("carry on"));
     f.edit(ALICE, "alice-2", "b.txt", "beta", "beta, by Alice");
 
@@ -669,7 +660,6 @@ fn adopting_an_adopter_that_ended_mid_transfer_credits_the_original_sessions_lin
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     f.lifecycle(ALICE, "SessionEnd", None);
     f.lifecycle(BOB, "SessionStart", None);
-    // Bob's adoption is recorded, then Bob ends before crediting the lines.
     let request = langspan::protocol::Request::new(
         "bob-adopts",
         langspan_core::Command::Adopt {
@@ -755,7 +745,6 @@ fn adopting_a_parent_leaves_a_subagent_another_live_session_adopted_with_that_se
     let report: Value = serde_json::from_slice(&carol.stdout).unwrap();
     assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
 
-    // Bob's retry finishes his transfer.
     let bob = adopt_json(&f, BOB, &helper, "bob-adopts-helper");
     assert!(bob.status.success(), "{}", said(&bob));
     let report: Value = serde_json::from_slice(&bob.stdout).unwrap();
@@ -781,7 +770,6 @@ fn adopting_an_adopter_leaves_a_resumed_earlier_sessions_new_lines_with_it() {
     let first = adopt_json(&f, BOB, ALICE, "bob-adopts");
     assert!(first.status.success(), "{}", said(&first));
 
-    // Alice resumes and writes another file; then Bob ends.
     f.lifecycle(ALICE, "UserPromptSubmit", Some("carry on"));
     f.edit(ALICE, "alice-2", "b.txt", "beta", "beta, by Alice");
     f.lifecycle(BOB, "SessionEnd", None);

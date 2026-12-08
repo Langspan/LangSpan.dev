@@ -237,7 +237,6 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
     let w = World::new();
     w.wait_for_index();
     w.prompt("alice", "keep the parser pure");
-    // Carol works on a caller: her file mentions parse_upload.
     w.prompt("carol", "add a caller");
     w.writes(
         "carol",
@@ -246,8 +245,6 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
         &format!("{CALLER}// calls parse_upload\n"),
     );
 
-    // Defined in a Rust and a Python file: ambiguous without a path, and
-    // nothing is recorded.
     let err = w.refused(&[
         "remember",
         "app",
@@ -258,14 +255,12 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
         "n0",
     ]);
     assert!(
-        // The message is printed quoted, so its own quotes are escaped.
         err.contains("symbol_ambiguous")
             && err.contains(r#"\"app/upload.py\" line 5"#)
             && err.contains(r#"\"src/api.rs\" line 1"#),
         "{err}"
     );
     assert!(w.notes(None).is_empty());
-    // A name the file does not define is not found.
     let err = w.refused(&[
         "remember",
         "app",
@@ -280,8 +275,6 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
         err.contains("symbol_not_found") && err.contains(r#"\"app/upload.py\" line 1"#),
         "{err}"
     );
-    // A tag with an upper-case letter or over 32 bytes is refused before
-    // anything is recorded.
     for (id, tag) in [("n2", "Api"), ("n3", &"a".repeat(33))] {
         let err = w.refused(&[
             "remember",
@@ -340,16 +333,12 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
     assert_eq!(rust["anchor_state"], "current");
     assert_eq!(rust["tags"], json!(["api"]));
 
-    // Carol's next prompt carries the note: her file mentions the name.
     let context = w.prompt("carol", "go on");
     assert_eq!(
         note_line(&context),
         r#"Remembered for this repository (about parse_upload in "src/api.rs") [api]: "parse_upload must not touch the network.""#
     );
 
-    // Another function of the same file changes, then the Python
-    // definition's body: once the later file's pass is checked, the earlier
-    // one's has been, and the Rust note is still current.
     fs::write(
         w.work().join("src/api.rs"),
         API.replace("    parse_upload(body)\n", "    parse_upload(body) + 1\n"),
@@ -363,7 +352,6 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
     w.wait_for_state("note-py", "changed");
     assert_eq!(w.state_of("note-7").as_deref(), Some("current"));
 
-    // Only the body of parse_upload changes: the note reads changed.
     let changed = API
         .replace("    parse_upload(body)\n", "    parse_upload(body) + 1\n")
         .replace("    body.len()\n", "    body.trim().len()\n");
@@ -375,12 +363,10 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
         r#"Remembered for this repository (about parse_upload in "src/api.rs"; the code changed since this note was written) [api]: "parse_upload must not touch the network.""#
     );
 
-    // Only the notes tagged api.
     let tagged = w.notes(Some("api"));
     assert_eq!(tagged.len(), 1, "{tagged:#?}");
     assert_eq!(tagged[0]["note_id"], "note-7");
 
-    // parse_upload is deleted: gone, and still listed until forgotten.
     fs::write(
         w.work().join("src/api.rs"),
         "pub fn send_upload(body: &str) -> usize {\n    body.len()\n}\n",
@@ -461,11 +447,9 @@ fn many_definitions_elsewhere_hide_no_anchored_definition() {
     fs::create_dir_all(w.work().join("a")).unwrap();
     fs::write(w.work().join("a/many.rs"), many).unwrap();
     w.wait_for_files(4);
-    // A new note on the file's own definition resolves.
     let (code, out) = remember("y", "note-8");
     assert_eq!(code, 0, "{out}");
     assert_eq!(w.state_of("note-8").as_deref(), Some("current"));
-    // Without a path the name is ambiguous, counted as a lower bound.
     let err = w.refused(&[
         "remember",
         "app",
@@ -479,7 +463,6 @@ fn many_definitions_elsewhere_hide_no_anchored_definition() {
         err.contains("symbol_ambiguous") && err.contains("at least 200 times"),
         "{err}"
     );
-    // The held note's definition is still seen: it changes, not goes.
     fs::write(
         w.work().join("src/api.rs"),
         API.replace("    body.len()\n", "    body.trim().len()\n"),

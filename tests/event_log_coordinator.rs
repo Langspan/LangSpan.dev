@@ -38,7 +38,6 @@ impl World {
         let outcome = client::call(&self.state_dir(), &Request::new(id, command))
             .unwrap()
             .outcome;
-        // Nothing of the outcome: an error can quote what was refused.
         assert!(
             !matches!(outcome, Outcome::Error { .. }),
             "{id} was refused"
@@ -72,8 +71,6 @@ impl World {
     fn live(&self) -> (u64, State) {
         loop {
             let before = self.head();
-            // With the generation the reply was answered in, which a
-            // briefing compares each peer and intent with.
             let state = client::full_state(&self.state_dir()).unwrap();
             if self.head() == before {
                 return (before, state);
@@ -170,8 +167,6 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
         world.call(id, command);
         seen.push(world.live());
     }
-    // A new generation: the coordinator stops, starts from its log, and the
-    // sessions register again.
     coordinator.stop();
     let _coordinator = support::coordinator(&world.state_dir());
     seen.push(world.live());
@@ -185,7 +180,6 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
     );
     seen.push(world.live());
 
-    // Replayed beside the running coordinator, from the store file alone.
     assert!(seen.len() >= 10, "{} reads", seen.len());
     for (seq, live) in &seen {
         let (at, replayed) = state_at(&world.store(), Some(*seq)).unwrap();
@@ -196,8 +190,6 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
             "the replay at {seq} differs"
         );
     }
-    // And as a person runs it: what bob was told, at each sequence he was
-    // registered at, is what the coordinator held for him.
     let mut told = 0;
     for (seq, live) in &seen {
         let output = world.langspan(&[
@@ -244,7 +236,6 @@ fn event_log_finding(world: &World) -> (bool, String) {
 #[test]
 fn doctor_shows_the_chains_head_digest_and_where_it_breaks() {
     let world = World::new();
-    // No coordinator has run: no store, so nothing to say about its log.
     let output = world.langspan(&["doctor", "--json"]);
     let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(!answer.to_string().contains("Event log"), "{answer}");
@@ -258,7 +249,6 @@ fn doctor_shows_the_chains_head_digest_and_where_it_breaks() {
         },
     );
     world.call("a", session("claude-code.alice"));
-    // Beside the running coordinator.
     let (ok, text) = event_log_finding(&world);
     assert!(ok, "{text}");
     assert!(text.contains(" events chained, head "), "{text}");
@@ -276,7 +266,6 @@ fn doctor_shows_the_chains_head_digest_and_where_it_breaks() {
         )
     );
 
-    // One byte of an old event changed: named, and the problem counted.
     Connection::open(world.store())
         .unwrap()
         .execute(
@@ -309,7 +298,6 @@ fn the_coordinator_chains_waiting_events_in_the_background_and_logs_progress() {
         },
     );
     coordinator.stop();
-    // Three batches of 512, written without the socket round trips.
     let mut store = langspan::store::Store::open(&world.store()).unwrap();
     for n in 0..1_100 {
         let command = session(&format!("codex.s{n}"));
@@ -465,10 +453,8 @@ fn an_event_page_carries_each_events_link_in_the_chain() {
         events.len() >= 4,
         "booted, clock_anchored and two registrations"
     );
-    // A page that starts after the first event chains from the row before it.
     let later = page("later", 1, &["chained_events", "opaque_events"]);
     assert_eq!(later[0]["prev_digest"], events[0]["digest"]);
-    // Without the capability, as every earlier client reads the page.
     for entry in page("plain", 0, &["opaque_events"]) {
         let fields: Vec<&String> = entry.as_object().unwrap().keys().collect();
         assert_eq!(fields, ["seq", "event"], "{entry}");

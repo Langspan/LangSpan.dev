@@ -222,7 +222,6 @@ fn a_native_patch_admits_the_entire_scope_and_duplicate_post_records_once() {
             .count(),
         1
     );
-    // A completed admission is only counted by `status`; `--all` lists it.
     assert_eq!(
         client::full_state(&f.state_dir()).unwrap().leases()[&leases[0].lease_id].status,
         LeaseStatus::Completed
@@ -428,8 +427,6 @@ fn check_inherited_worktree(nested: bool) {
     );
     let mut event = f.codex("PreToolUse", "worktree-edit", &patch("a.txt"));
     event["cwd"] = json!(worktree);
-    // The command inherited from the main checkout still names its install
-    // anchor. The event cwd identifies the physically distinct worktree.
     assert_eq!(
         f.hook_at("codex", &event, &root, 30_000).0["coverage"],
         "admitted"
@@ -653,7 +650,6 @@ fn advisory_liveness_rejection_does_not_suppress_admission_or_observation() {
     let executable = f.base.join("codex");
     fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-    // The owned subprocess is a process-identity fixture, not a model host.
     let output = support::output_once_not_busy(|| {
         let mut command = Process::new(&executable);
         command

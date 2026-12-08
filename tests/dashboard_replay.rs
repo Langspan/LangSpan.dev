@@ -93,7 +93,6 @@ fn replay_serves_the_newest_pair_of_one_task_behind_the_token_and_only_with_repl
     for (dir, arm, started, seed) in [
         ("old-w", "worktrees", "2026-11-01T08:00:00Z", 3),
         ("old-l", "langspan", "2026-11-01T08:10:00Z", 3),
-        // Newer, but of another seed: it pairs with nothing, so it is not shown.
         ("new-w", "worktrees", "2026-11-05T08:00:00Z", 8),
         ("new-l", "langspan", "2026-11-05T08:10:00Z", 3),
     ] {
@@ -104,7 +103,6 @@ fn replay_serves_the_newest_pair_of_one_task_behind_the_token_and_only_with_repl
         )
         .unwrap();
     }
-    // Not a record, and not a directory: both are skipped.
     fs::create_dir_all(results.join("junk")).unwrap();
     fs::write(results.join("junk/record.json"), "not json").unwrap();
     fs::write(results.join("note.txt"), "x").unwrap();
@@ -123,12 +121,10 @@ fn replay_serves_the_newest_pair_of_one_task_behind_the_token_and_only_with_repl
     assert_eq!(body["worktrees"]["started_at"], "2026-11-01T08:00:00Z");
     assert_eq!(body["langspan"]["started_at"], "2026-11-05T08:10:00Z");
     assert_eq!(body["langspan"]["stale_callers"]["writes_admitted"], 0);
-    // The page offers the view.
     let (status, page) = get(port, &format!("/?t={token}"));
     assert_eq!(status, 200);
     assert!(page.contains("id=\"view-replay\""));
 
-    // An empty results directory says what to do, in an answer, not an error.
     let empty = base.join("empty");
     fs::create_dir(&empty).unwrap();
     let (child, port, token) = dashboard(&state, &["--replay", empty.to_str().unwrap()]);
@@ -138,7 +134,6 @@ fn replay_serves_the_newest_pair_of_one_task_behind_the_token_and_only_with_repl
     assert_eq!((status, &body["available"]), (200, &json!(false)));
     assert!(body["error"].as_str().unwrap().contains("--replay"));
 
-    // Without --replay there is nothing to serve.
     let (child, port, token) = dashboard(&state, &[]);
     run.0.push(child);
     assert_eq!(get(port, &format!("/api/replay?t={token}")).0, 404);

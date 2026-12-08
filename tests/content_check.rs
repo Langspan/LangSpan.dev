@@ -154,8 +154,6 @@ fn a_commit_being_landed_needs_a_conventional_subject() {
             .output()
             .unwrap()
     };
-    // Only session links and subjects are checked in messages: an author's
-    // home directory in a trailer is not refused there.
     let home = format!("feat(cli)!: b\n\nSeen in /{}/carol/b", "Users");
     for message in [home.as_str(), "Revert \"feat: b\""] {
         support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", message]);

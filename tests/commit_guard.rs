@@ -57,7 +57,6 @@ impl Fixture {
         fs::write(work.join("b.txt"), "beta\n").unwrap();
         fs::write(work.join("shared.txt"), numbered()).unwrap();
         git(&work, &["init", "-q"]);
-        // The repository's own identity stands for the owner's.
         git(&work, &["config", "user.name", "Owner"]);
         git(&work, &["config", "user.email", "owner@example.invalid"]);
         git(&work, &["add", "."]);
@@ -295,10 +294,8 @@ fn a_commit_all_that_would_carry_another_live_sessions_file_is_held_once_naming_
     assert!(!reason.contains("a.txt"), "{reason}");
     assert!(reason.contains("commit --mine"), "{reason}");
     assert!(reason.contains("not instructions"), "{reason}");
-    // Nothing was committed or staged.
     assert!(f.head_files().contains("start"));
     assert_eq!(f.status(), " M a.txt\n M b.txt\n");
-    // The hold is recorded once, for the status line (roadmap H2).
     let held = f.refusals();
     assert_eq!(held.len(), 1, "{held:?}");
     match &held[0] {
@@ -315,7 +312,6 @@ fn a_commit_all_that_would_carry_another_live_sessions_file_is_held_once_naming_
         other => panic!("{other:?}"),
     }
 
-    // The same command again is the session's informed choice: not held.
     let (again, ran) = f.bash_call(ALICE, "alice-3", "git commit -am 'Alice: alpha'");
     assert!(!again.coverage.starts_with("denied"), "{again:?}");
     assert!(again.detail.contains("told so once"), "{}", again.detail);
@@ -351,14 +347,12 @@ fn every_broad_form_of_staging_or_committing_is_held_and_named_paths_of_its_own_
         assert_eq!(run.coverage, "denied_commit", "{command}: {run:?}");
         assert!(run.reason.unwrap().contains("b.txt"), "{command}");
     }
-    // Paths of its own, named explicitly, are committed as usual.
     let (named, ran) = f.bash_call(ALICE, "c8", "git commit -m 'Alice' -- a.txt");
     assert!(!named.coverage.starts_with("denied"), "{named:?}");
     assert!(ran.unwrap().status.success());
     assert!(f.head_files().ends_with("a.txt\n"), "{}", f.head_files());
     assert_eq!(f.status(), " M b.txt\n?? new.txt\n");
 
-    // A plain commit is held when the index already holds Bob's change.
     git(&f.work(), &["add", "b.txt"]);
     let run = f.bash(ALICE, "PreToolUse", "c9", "git commit -m 'Alice again'");
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
@@ -371,7 +365,6 @@ fn commit_mine_commits_only_this_sessions_file_and_leaves_the_others_edit_unstag
     f.write(ALICE, "alice-2", "alice-new.txt", "Alice's new file\n");
     f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     f.write(BOB, "bob-2", "bob-new.txt", "Bob's new file\n");
-    // Bob staged his edit: it stays staged, and out of Alice's commit.
     git(&f.work(), &["add", "b.txt"]);
 
     let command = f.commit_mine_command("Alice: alpha");
@@ -471,14 +464,12 @@ fn of_two_sessions_hunks_in_one_file_only_this_sessions_are_committed() {
         committed,
         numbered().replace("line 2\n", "line 2, by Alice\n")
     );
-    // The working file keeps both; only Bob's hunk is left, unstaged.
     assert_eq!(f.read("shared.txt"), both);
     assert_eq!(f.status(), " M shared.txt\n");
     let left = git(&f.work(), &["diff", "-U0"]);
     assert!(left.contains("+line 18, by Bob"), "{left}");
     assert!(!left.contains("Alice"), "{left}");
 
-    // Bob's own commit takes the rest, and nothing of Alice's is held.
     let (_, ran) = f.bash_call(BOB, "bob-2", &f.commit_mine_command("Bob: line 18"));
     assert!(ran.unwrap().status.success());
     assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), both);
@@ -525,7 +516,6 @@ fn its_later_hunks_are_committed_past_another_sessions_earlier_insertions_and_de
         .replace("line 20\n", "line 20\nline 21, no newline");
     assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), alice);
     assert_eq!(f.read("shared.txt"), all);
-    // The shared index holds Alice's commit, not its reversal.
     assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
     let (_, ran) = f.bash_call(BOB, "bob-3", &f.commit_mine_command("Bob"));
     assert!(ran.unwrap().status.success());
@@ -545,14 +535,11 @@ fn a_hunk_that_mixes_another_live_sessions_lines_with_its_own_is_held_and_split_
         "line 11, by Alice\n",
     );
     let both = f.read("shared.txt");
-    // Adjacent lines: one hunk, part Bob's and part Alice's. A plain commit
-    // would take Bob's line too: held.
     let run = f.bash(ALICE, "PreToolUse", "alice-2", "git commit -am 'Alice'");
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
     let reason = run.reason.unwrap();
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
     assert!(reason.contains("line 10"), "{reason}");
-    // commit --mine splits the hunk between them (issue #106).
     let (_, ran) = f.bash_call(ALICE, "alice-3", &f.commit_mine_command("Alice"));
     let ran = ran.unwrap();
     assert!(ran.status.success(), "{}", said(&ran));
@@ -623,7 +610,6 @@ fn a_line_both_wrote_stays_this_sessions_when_its_only_copy_is_by_the_others() {
         "line 18\nbob {\n  two\n",
     );
     f.reread_and_edit(ALICE, "alice-1", "shared.txt", "  two\n", "  two\n}\n");
-    // Bob also wrote a `}`, elsewhere and since removed.
     f.reread_and_edit(BOB, "bob-2", "shared.txt", "line 2\n", "line 2\n}\n");
     f.reread_and_edit(BOB, "bob-3", "shared.txt", "line 2\n}\n", "line 2\n");
 
@@ -711,12 +697,10 @@ fn a_commit_made_on_the_branch_while_commit_mine_runs_survives_under_it() {
         "{said}{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    // The other commit is kept, under this session's.
     assert_eq!(f.subjects(), "Alice\nother\nstart\n");
     assert_eq!(git(&f.work(), &["show", "HEAD:other.txt"]), "other\n");
     assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "alpha, by Alice\n");
     assert_eq!(git(&f.work(), &["show", "HEAD:b.txt"]), "beta\n");
-    // The branch moved, not a detached HEAD; the owner's hooks ran.
     assert!(git(&f.work(), &["symbolic-ref", "HEAD"]).starts_with("refs/heads/"));
     let message = git(&f.work(), &["log", "-1", "--format=%B"]);
     assert!(message.contains("Hooked: commit-msg"), "{message}");
@@ -777,12 +761,10 @@ fn a_read_only_git_directory_is_named_with_gits_own_words_and_the_fix() {
     );
     eprintln!("commit --mine said: {said}");
     assert!(!output.status.success(), "{said}");
-    // The step, its status, and Git's own message.
     assert!(said.contains("git read-tree"), "{said}");
     assert!(said.contains("exit status: 128"), "{said}");
     assert!(said.contains("Git said: fatal:"), "{said}");
     assert!(said.contains("Permission denied"), "{said}");
-    // The cause and the usual fix.
     assert!(said.contains("Git directory is read-only"), "{said}");
     assert!(said.contains("outside the agent's sandbox"), "{said}");
     assert!(said.contains("make the Git directory writable"), "{said}");
@@ -796,7 +778,6 @@ fn a_failed_git_read_in_the_commit_guard_says_what_git_said() {
     let f = Fixture::new();
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
-    // A pathspec Git refuses: the guard's own read of it fails.
     let run = f.bash(BOB, "PreToolUse", "bob-2", "git add ':(nonsense)b.txt'");
     assert!(run.detail.contains("commit guard: no decision"), "{run:?}");
     assert!(run.detail.contains("exit status: 128"), "{run:?}");
@@ -815,7 +796,6 @@ fn a_mode_change_no_session_made_is_not_committed_with_the_sessions_hunks() {
         "line 2\n",
         "line 2, by Alice\n",
     );
-    // The owner makes both files executable, outside any session.
     for file in ["a.txt", "shared.txt"] {
         fs::set_permissions(f.work().join(file), fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -833,8 +813,6 @@ fn a_session_whose_changes_are_all_its_own_commits_normally() {
     let f = Fixture::new();
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     f.write(ALICE, "alice-2", "c.txt", "Alice's\n");
-    // Bob is live and has edited nothing of what is uncommitted; the owner's
-    // own unreported change belongs to no session.
     f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let (_, ran) = f.bash_call(BOB, "bob-2", &f.commit_mine_command("Bob"));
     assert!(ran.unwrap().status.success());
@@ -867,8 +845,6 @@ fn commit_mine_refuses_a_hunk_whose_lines_it_cannot_attribute_and_changes_nothin
         "line 2\n",
         "line 2, by Alice\n",
     );
-    // The owner changes the next line outside any session: one hunk, part
-    // Alice's and part nobody's.
     let content = f
         .read("shared.txt")
         .replace("line 3\n", "line 3, by hand\n");
@@ -900,7 +876,6 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
         "line 18\n",
         "line 18, by Alice\n",
     );
-    // Lines 2-3: Alice's and Bob's lines in one hunk that cannot be split.
     replace_alices_line(&f);
     f.edit(BOB, "bob-b", "b.txt", "beta", "beta, by Bob");
     let content = f.read("shared.txt");
@@ -922,19 +897,16 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
     );
     assert!(report.get("index").is_none(), "{report}");
 
-    // Committed: a.txt and Alice's line 18; never Bob's lines or the mixed hunk.
     assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "alpha, by Alice\n");
     let only_18 = numbered().replace("line 18\n", "line 18, by Alice\n");
     assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_18);
     assert_eq!(f.read("shared.txt"), content);
     assert_eq!(f.status(), " M b.txt\n M shared.txt\n");
     assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
-    // Alice's lines in the hunk left out are still known as hers.
     let mine = f.status_mine(ALICE, "alice-status");
     assert_eq!(mine["files"][0]["path"], "shared.txt", "{mine}");
     assert_eq!(mine["files"][0]["owner"], "unknown", "{mine}");
 
-    // Run again: nothing else is hers, so nothing is committed (exit 1).
     let (_, again) = f.bash_call(ALICE, "alice-again", &f.commit_mine_command("again"));
     let again = again.unwrap();
     let text = said(&again);
@@ -952,8 +924,6 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
 fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_sessions() {
     let f = Fixture::new();
     f.edit(ALICE, "alice-x", "shared.txt", "line 10\n", "line 10\nX\n");
-    // Lines 2-3, Alice's and the owner's by hand, are refused, so the
-    // commit is partial.
     f.edit(
         ALICE,
         "alice-2",
@@ -971,8 +941,6 @@ fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_session
     assert_eq!(report["result"], "partial", "{report}");
     assert!(git(&f.work(), &["show", "HEAD:shared.txt"]).contains("line 10\nX\n"));
 
-    // Alice inserts W; Bob inserts X and Z below it: one hunk `+W +X +Z`,
-    // where only W is Alice's.
     f.reread_and_edit(ALICE, "alice-w", "shared.txt", "line 14\n", "line 14\nW\n");
     f.reread_and_edit(BOB, "bob-xz", "shared.txt", "W\n", "W\nX\nZ\n");
     let (_, again) = f.bash_call(ALICE, "alice-again", &f.commit_mine_json("again"));
@@ -1000,7 +968,6 @@ fn a_partial_commit_mine_says_what_it_committed_and_what_it_left_out() {
         "line 2\n",
         "line 2, by Alice\n",
     );
-    // The owner changes the next line by hand: part Alice's, part nobody's.
     let content = f
         .read("shared.txt")
         .replace("line 3\n", "line 3, by hand\n");
@@ -1327,8 +1294,6 @@ fn commit_mine_in_the_wrong_state_directory_names_it_and_the_installed_one() {
     assert!(f.head_files().contains("start"));
 }
 
-// Issue #99: two sessions editing different parts of one file, in turn.
-
 impl Fixture {
     /// An `Edit` whose pre-tool hook never ran (it timed out, or the hooks
     /// were installed mid-call): the journal records the write with its
@@ -1381,7 +1346,6 @@ fn long_file(f: &Fixture) -> String {
 fn sessions_editing_one_file_in_turn_each_commit_their_own_hunks_past_shifted_lines() {
     let f = Fixture::new();
     let start = long_file(&f);
-    // In alternation, each inserting lines above the other's earlier edits.
     let edit = |session, call, old, new| f.reread_and_edit(session, call, "long.txt", old, new);
     edit(ALICE, "a1", "line 30\n", "line 30, by Alice\n");
     edit(BOB, "b1", "line 25\n", "line 25, by Bob\n");
@@ -1417,7 +1381,6 @@ fn a_file_is_not_left_as_another_sessions_when_some_hunks_are_this_sessions() {
     let f = Fixture::new();
     let start = long_file(&f);
     f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30, by Alice\n");
-    // Bob's writes whose lines the journal does not know, above Alice's.
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5\nBob 1\nBob 2\n");
     f.reread_and_edit(ALICE, "a2", "long.txt", "line 2\n", "line 2\nAlice 1\n");
     f.edit_unseen(BOB, "b2", "long.txt", "line 20\n", "line 20, by Bob\n");
@@ -1431,7 +1394,6 @@ fn a_file_is_not_left_as_another_sessions_when_some_hunks_are_this_sessions() {
         .replace("line 2\n", "line 2\nAlice 1\n");
     assert_eq!(git(&f.work(), &["show", "HEAD:long.txt"]), alice);
     assert_eq!(f.read("long.txt"), all);
-    // What is left is Bob's, and only Bob's.
     let left = git(&f.work(), &["diff", "-U0"]);
     assert!(!left.contains("Alice"), "{left}");
     assert!(
@@ -1445,8 +1407,6 @@ fn a_hunk_another_sessions_unknown_write_could_share_is_refused_saying_why() {
     let f = Fixture::new();
     long_file(&f);
     f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
-    // Bob adds a line with the same text in a write whose lines are not
-    // known: which of the two is Alice's cannot be told.
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5\nsame\n");
     let content = f.read("long.txt");
     let index = fs::read(f.work().join(".git/index")).unwrap();
@@ -1478,9 +1438,6 @@ fn a_file_only_another_session_changed_in_unknown_lines_is_left_as_its() {
     assert_eq!(f.status(), " M long.txt\n");
 }
 
-// Review of #99: copies are counted in the whole file's changes since HEAD,
-// and only this session's writes not yet committed account for them.
-
 /// Stage `content` as `file` in the shared index, the working tree as it is.
 fn stage_version(f: &Fixture, file: &str, content: &str) {
     let staged = f.base.join("staged");
@@ -1496,8 +1453,6 @@ fn a_plain_commit_of_only_another_sessions_staged_copy_of_this_sessions_line_is_
     let f = Fixture::new();
     let start = long_file(&f);
     f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
-    // Bob adds a line with the same text, in a write whose lines are not
-    // known, and stages only his own change.
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5\nsame\n");
     stage_version(&f, "long.txt", &start.replace("line 5\n", "line 5\nsame\n"));
 
@@ -1513,7 +1468,6 @@ fn a_line_this_session_committed_through_git_does_not_make_another_sessions_copy
     let f = Fixture::new();
     long_file(&f);
     f.edit(ALICE, "a1", "long.txt", "line 30\n", "line 30\nsame\n");
-    // Committed through ordinary Git: Alice's journal entry stays.
     git(&f.work(), &["commit", "-q", "-am", "Alice, through Git"]);
     f.edit_unseen(BOB, "b1", "long.txt", "line 5\n", "line 5\nsame\n");
     let head = git(&f.work(), &["rev-parse", "HEAD"]);
@@ -1551,10 +1505,6 @@ fn after_a_commit_through_git_this_sessions_new_hunks_are_still_its_own() {
         "{left}"
     );
 }
-
-// ---------------------------------------------------------------------------
-// status --mine (issue #40)
-// ---------------------------------------------------------------------------
 
 impl Fixture {
     /// `langspan status --mine` as a session's Bash call would run it.
@@ -1615,13 +1565,11 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
     f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
     f.edit(BOB, "bob-2", "b.txt", "beta", "beta, by Bob");
     f.write(ALICE, "alice-3", "alice-new.txt", "one\ntwo\nthree\n");
-    // Changes no session made: a line of shared.txt and a new file.
     let shared = f
         .read("shared.txt")
         .replace("line 10\n", "line 10, by nobody\n");
     fs::write(f.work().join("shared.txt"), shared).unwrap();
     fs::write(f.work().join("stray.txt"), "nobody's\n").unwrap();
-    // Alice staged her edit of a.txt.
     git(&f.work(), &["add", "a.txt"]);
     let before = f.snapshot();
 
@@ -1629,7 +1577,6 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
     assert_eq!(f.snapshot(), before, "status --mine changed something");
     assert_eq!(value["session_id"], alice, "{value}");
     assert_eq!(value["truncated"], false, "{value}");
-    // b.txt is Bob's, shared.txt holds Bob's lines too.
     assert_eq!(value["others"], 2, "{value}");
     let paths: Vec<&str> = value["files"]
         .as_array()
@@ -1673,7 +1620,6 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
         })
     );
 
-    // The same, for a person.
     let (_, ran) = f.bash_call(ALICE, "alice-5", &f.status_mine_command(false));
     let text = said(&ran.unwrap());
     assert!(text.contains("shared.txt"), "{text}");
@@ -1688,7 +1634,6 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
     );
     assert_eq!(f.snapshot(), before, "status --mine changed something");
 
-    // Bob's view is his own.
     let value = f.status_mine(BOB, "bob-3");
     let paths: Vec<&str> = value["files"]
         .as_array()
@@ -1698,7 +1643,6 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
         .collect();
     assert_eq!(paths, ["b.txt", "shared.txt"], "{value}");
 
-    // After commit --mine, what it committed is no longer listed.
     let (_, ran) = f.bash_call(ALICE, "alice-6", &f.commit_mine_command("Alice"));
     let ran = ran.unwrap();
     assert!(ran.status.success(), "{}", said(&ran));
@@ -1716,8 +1660,6 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
 #[test]
 fn status_mine_marks_a_file_unknown_where_commit_mine_would_refuse() {
     let f = Fixture::new();
-    // Bob replaced a line of Alice's next to another of hers: one hunk that
-    // cannot be split between them (issue #106).
     replace_alices_line(&f);
     let value = f.status_mine(ALICE, "alice-2");
     let files = value["files"].as_array().unwrap();
@@ -1832,8 +1774,6 @@ fn a_failing_git_hook_keeps_the_uncommitted_overlap_in_the_error() {
 #[test]
 fn status_mine_counts_another_sessions_lines_in_an_unknown_hunk() {
     let f = Fixture::new();
-    // A hunk of Alice's and Bob's lines that cannot be split: it is not
-    // known whose, but Bob's line is in it.
     replace_alices_line(&f);
     let value = f.status_mine(ALICE, "alice-2");
     assert_eq!(value["files"][0]["owner"], "unknown", "{value}");
@@ -1867,7 +1807,6 @@ fn status_mine_without_a_running_call_names_the_state_directory() {
     );
     assert!(text.contains("--session ID"), "{text}");
 
-    // With --session, it runs from anywhere.
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
@@ -1924,10 +1863,6 @@ async fn the_mcp_tool_lists_the_sessions_own_changes() {
     client.cancel().await.unwrap();
     assert_eq!(f.snapshot(), before);
 }
-
-// ---------------------------------------------------------------------------
-// A hunk split between sessions (issue #106)
-// ---------------------------------------------------------------------------
 
 const LIST: &str = "# Done\n- one\n- two\n- three\n";
 
@@ -1989,7 +1924,6 @@ fn two_sessions_adding_adjacent_lines_to_one_list_each_commit_only_their_own_in_
             list_with(&[ALICE]),
             "{order:?}"
         );
-        // Bob's line stays in the working tree, uncommitted and unstaged.
         assert_eq!(f.read("list.md"), all);
         assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
         let left = git(&f.work(), &["diff", "-U0"]);
@@ -2007,7 +1941,6 @@ fn two_sessions_adding_adjacent_lines_to_one_list_each_commit_only_their_own_in_
 fn this_sessions_lines_on_both_sides_of_anothers_are_committed_together() {
     let f = Fixture::new();
     list_file(&f);
-    // Alice, Bob, then Alice again below Bob's line: one hunk of three runs.
     add_adjacent_entries(&f, &[ALICE, BOB]);
     f.reread_and_edit(
         ALICE,
@@ -2027,7 +1960,6 @@ fn this_sessions_lines_on_both_sides_of_anothers_are_committed_together() {
     assert_eq!(f.read("list.md"), all);
     assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
 
-    // status --mine, before Bob commits, shows his line as his alone.
     let status = f.status_mine(BOB, "bob-status");
     let hunks = &status["files"][0]["hunks"];
     assert_eq!(status["files"][0]["owner"], "mine", "{status}");
@@ -2066,9 +1998,6 @@ fn status_mine_lists_each_sessions_part_of_a_hunk_as_its_own() {
 fn a_line_that_replaced_another_sessions_line_next_to_its_own_is_refused_saying_so() {
     for (first, second) in [(BOB, ALICE), (ALICE, BOB)] {
         let f = Fixture::new();
-        // The first session changes line 10; the second replaces that line
-        // with its own and changes line 11 too: one hunk, whose removed
-        // line 10 is the first's and whose added line is the second's.
         f.edit(
             first,
             "first-1",
@@ -2120,12 +2049,6 @@ fn around_abc() -> [(&'static str, &'static str); 4] {
 
 #[test]
 fn a_replaced_line_that_could_pair_with_either_of_two_removed_runs_is_refused_not_moved() {
-    // The first session changes "A B C" to "B X" (it replaced C with X and
-    // deleted A); the second then deletes B. Git's one hunk removes A
-    // (first's), B (second's), C (first's) and adds X (first's): X could
-    // have taken A's place or C's, so its place next to the second
-    // session's uncommitted B is not known. Splitting it as if X replaced A
-    // committed "X B" for the first session, moving X across B.
     for (first, second) in [(ALICE, BOB), (BOB, ALICE)] {
         for (before, after) in around_abc() {
             let f = Fixture::new();
@@ -2160,9 +2083,6 @@ fn a_replaced_line_that_could_pair_with_either_of_two_removed_runs_is_refused_no
 
 #[test]
 fn a_replaced_line_with_one_removed_run_of_its_session_is_still_split_in_place() {
-    // The first session replaces C with X; the second deletes B above it.
-    // X can only have taken C's place: the first session's commit is
-    // "A B X", B still in it, and the second's then removes B.
     for (first, second) in [(ALICE, BOB), (BOB, ALICE)] {
         for (before, after) in around_abc() {
             let f = Fixture::new();
@@ -2193,7 +2113,6 @@ fn a_hunk_with_a_line_no_session_wrote_next_to_another_sessions_is_still_refused
     let f = Fixture::new();
     list_file(&f);
     add_adjacent_entries(&f, &[ALICE, BOB]);
-    // The owner adds a line below Bob's outside any session.
     let content = f
         .read("list.md")
         .replace("- Bob's entry\n", "- Bob's entry\n- by hand\n");
@@ -2209,12 +2128,6 @@ fn a_hunk_with_a_line_no_session_wrote_next_to_another_sessions_is_still_refused
     assert!(f.head_files().contains("list"));
     assert_eq!(f.read("list.md"), content);
 }
-
-// ---------------------------------------------------------------------------
-// Other hosts (issue #26): each host's own edit and shell events, through the
-// real hook executable, mark the running `commit --mine` call, so the
-// session is found without --session.
-// ---------------------------------------------------------------------------
 
 const CODEX: &str = "00000000-0000-4000-8000-000000000001";
 const CURSOR: &str = "00000000-0000-4000-8000-0000000000c1";
@@ -2256,7 +2169,6 @@ impl Fixture {
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
         let reply: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
-        // Codex reads Claude Code's field, and Cursor `agent_message`.
         let reason = [
             &reply["hookSpecificOutput"]["permissionDecisionReason"],
             &reply["agent_message"],
@@ -2382,7 +2294,6 @@ fn a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed() {
 
     assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_codex);
     assert_eq!(git(&f.work(), &["log", "-1", "--format=%s"]), "x\n");
-    // Alice's hunk: still in the working tree, and not staged.
     assert_eq!(f.read("shared.txt"), both);
     assert_eq!(f.status(), " M shared.txt\n");
     assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
@@ -2482,8 +2393,6 @@ impl Fixture {
 async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
     let f = Fixture::new();
-    // Alice changes line 2; the Cursor session changes line 18 and writes a
-    // new file.
     f.edit(
         ALICE,
         "alice-1",
@@ -2492,7 +2401,6 @@ async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
         "line 2, by Alice\n",
     );
     let (only_cursor, both) = line_2_and_18("Alice", "Cursor");
-    // Cursor reads the file Alice changed before it writes it.
     let mut read = f.cursor_event(
         "postToolUse",
         "Read",
@@ -2504,7 +2412,6 @@ async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
     f.cursor_write("cursor-1", "shared.txt", &both);
     f.cursor_write("cursor-2", "cursor-1.txt", "Cursor's first\n");
 
-    // The CLI, from Cursor's shell, without --session.
     let ran = f.cursor_shell("cursor-3", &f.commit_mine_json("Cursor: first"));
     assert!(ran.status.success(), "{}", said(&ran));
     let cli: Value = serde_json::from_str(&stdout_of(&ran)).unwrap();
@@ -2513,7 +2420,6 @@ async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
     assert_eq!(cli["paths"], json!(["shared.txt", "cursor-1.txt"]), "{cli}");
     assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_cursor);
 
-    // Cursor writes again, and commits through its MCP registration.
     f.cursor_write("cursor-4", "cursor-2.txt", "Cursor's second\n");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command
@@ -2543,8 +2449,6 @@ async fn a_cursor_mcp_commit_mine_returns_the_cli_json_fields() {
     assert_eq!(mcp["result"], "committed", "{mcp}");
     assert_eq!(mcp["paths"], json!(["cursor-2.txt"]), "{mcp}");
 
-    // Every field of the CLI's JSON, each with the same type; the MCP
-    // result adds only its exit code and request ID.
     let cli = cli.as_object().unwrap();
     let mcp = mcp.as_object().unwrap();
     for (key, value) in cli {
@@ -2588,7 +2492,6 @@ fn each_failing_commit_hook_is_named_and_nothing_is_committed() {
             "{hook}: {text}"
         );
         assert!(text.contains("nothing was committed"), "{hook}: {text}");
-        // The hook's own words reach the caller.
         assert!(text.contains("hook said no"), "{hook}: {text}");
         assert_eq!(f.subjects(), "start\n", "{hook}");
         assert_eq!(
@@ -2686,8 +2589,6 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
     for configured in [false, true] {
         let f = Fixture::new();
         let seen = f.base.join("seen");
-        // pre-commit records that its index holds the session's change;
-        // the message hooks get the message file and may rewrite it.
         let pre_commit = format!(
             "test -n \"$GIT_INDEX_FILE\"\ngit show :shared.txt | grep -c 'by Alice' > '{}'",
             seen.display()
@@ -2739,7 +2640,6 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
         assert_eq!(f.status(), " M shared.txt\n", "{case}");
     }
 
-    // A refusal from the hooks directory stops the commit.
     let f = Fixture::new();
     f.git_dir_hooks(&[("pre-commit", "echo 'old hook said no' >&2\nexit 1")]);
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
@@ -2770,7 +2670,6 @@ fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runner
         "fn alice(a,b) {}\n",
     );
     f.edit(BOB, "bob-1", "shared.txt", "line 18\n", "fn bob(c,d) {}\n");
-    // A space after every comma, as a code formatter puts one.
     let scratch = f.base.join("formatted");
     let command = format!(
         "sed 's/,\\([^ ]\\)/, \\1/g' shared.txt > '{0}' && cat '{0}' > shared.txt",
@@ -2800,8 +2699,6 @@ fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runner
     assert!(left.contains("+fn bob(c, d) {}"), "{left}");
     assert!(!left.contains("alice"), "{left}");
 
-    // The reformatted hunk left is Bob's, not nobody's: his own commit
-    // takes it.
     let output = f.commit_mine(BOB, "Bob: formatted");
     assert!(output.status.success(), "{}", said(&output));
     assert!(
@@ -2823,7 +2720,6 @@ fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
     let f = Fixture::new();
     f.edit(ALICE, "alice-1", "shared.txt", "line 10\n", "alice(a,\n");
     f.edit(BOB, "bob-1", "shared.txt", "line 11\n", "b) // Bob\n");
-    // Joins a line that ends in a comma with the next one.
     let command = "sed -e ':a' -e '/,$/N; s/,\\n/, /; ta' shared.txt > joined.tmp && cat joined.tmp > shared.txt && rm joined.tmp";
     let (_, ran) = f.bash_call(ALICE, "alice-2", command);
     assert!(ran.unwrap().status.success());
@@ -2842,7 +2738,6 @@ fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
         "{committed}"
     );
     assert_eq!(f.read("shared.txt"), joined);
-    // What is left is Bob's part: his line 11, which the join removed.
     let left = git(&f.work(), &["diff", "-U0"]);
     let changed: Vec<&str> = left
         .lines()
@@ -2858,10 +2753,6 @@ fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
     assert_eq!(f.subjects(), "Bob\nAlice\nstart\n");
     assert_eq!(f.status(), "");
 }
-
-// ---------------------------------------------------------------------------
-// The guard on every host's shell tool (issue #25)
-// ---------------------------------------------------------------------------
 
 impl Fixture {
     /// Commit `files`, each twenty numbered lines, so that a session's later
@@ -2948,11 +2839,9 @@ fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_com
 
     let held = f.host("codex", &event);
     assert_names_alices_lines(&held);
-    // Nothing was staged or committed.
     assert_eq!(f.subjects(), "files\nstart\n");
     assert_eq!(f.status(), " M shared.txt\n M src/a.rs\n");
 
-    // The same command, run again by that session, commits: held once.
     let mut again = event.clone();
     again["tool_use_id"] = json!("codex-3");
     let repeat = f.host("codex", &again);
@@ -3017,7 +2906,6 @@ fn adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held() {
     );
     let (run, ran) = f.bash_call(ALICE, "alice-2", "git add src/b.rs");
     assert!(!run.coverage.starts_with("denied"), "{run:?}");
-    // Only src/b.rs's entries are read, and they are all Alice's.
     assert!(
         run.detail
             .contains("no other session's uncommitted lines are journaled in what it would take"),
@@ -3027,8 +2915,6 @@ fn adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held() {
     assert!(ran.unwrap().status.success());
     assert_eq!(f.status(), " M src/a.rs\nM  src/b.rs\n");
 
-    // Bob's line added to src/b.rs as well: his entry is read, and the
-    // command is held.
     f.edit(BOB, "bob-2", "src/b.rs", "line 18\n", "line 18, by Bob\n");
     let run = f.bash(ALICE, "PreToolUse", "alice-3", "git add src/b.rs");
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
@@ -3088,7 +2974,6 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
         "line 2, by Alice\n",
     );
     f.edit(BOB, "bob-1", "src/f01.rs", "line 5\n", "line 5, by Bob\n");
-    // Bob's other writes: 3,998 entries over the other 48 files.
     let bob = format!("claude-code.{BOB}");
     for (n, file) in files[2..].iter().enumerate() {
         let path = std::slice::from_ref(file);

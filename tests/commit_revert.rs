@@ -212,12 +212,10 @@ fn a_commit_removing_a_live_sessions_committed_lines_is_held_once_naming_it() {
         reverts.iter().all(|r| r["session_id"] == id(ALICE)),
         "{report}"
     );
-    // Nothing was committed, and Bob's files are as he left them.
     assert_eq!(f.subjects(), "docs: ADR 0055\nstart\n");
     assert!(!f.work().join("0055-windows.md").exists());
     assert!(f.work().join("limits.md").exists());
 
-    // Made again, the commit goes through: the hold is once.
     let (code, report) = f.commit_mine(BOB, "feat: rate limits");
     assert_eq!(code, Some(0), "{report}");
     assert!(report.get("reverts").is_none(), "{report}");
@@ -259,7 +257,6 @@ fn removing_lines_no_peer_added_is_not_held() {
     f.write(ALICE, "alice-1", "0055-windows.md", ADR);
     let (code, report) = f.commit_mine(ALICE, "docs: ADR 0055");
     assert_eq!(code, Some(0), "{report}");
-    // Bob removes a line that was there before Alice's commit.
     f.write(BOB, "bob-1", "index.md", "# Records\n\n");
 
     let (code, report) = f.commit_mine(BOB, "docs: drop ADR 0054's line");

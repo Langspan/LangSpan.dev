@@ -50,7 +50,6 @@ fn dry_run_suite(pattern: &str, filter: &str) {
 fn python_suite(pattern: &str, filter: Option<&str>) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/benchmarks/coordination");
     let mut command = Command::new("python3");
-    // -B: write no bytecode beside the harness.
     command.args(["-B", "-m", "unittest", "discover", "-s", dir, "-p", pattern]);
     if let Some(filter) = filter {
         command.args(["-k", filter]);
@@ -65,7 +64,6 @@ fn python_suite(pattern: &str, filter: Option<&str>) {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.status.success(), "{report}");
-    // A filter that matches nothing passes vacuously: insist something ran.
     assert!(!report.contains("Ran 0 tests"), "{report}");
 }
 
@@ -116,7 +114,6 @@ fn runner_mechanics() {
     python_suite("test_runner.py", Some("RunnerTests"));
 }
 
-// The runner's 5 s timeout, beside `runner_mechanics` rather than after it.
 #[test]
 fn runner_timeout() {
     python_suite("test_runner.py", Some("RunnerTimeout"));
@@ -147,8 +144,6 @@ fn repair_records_and_summary() {
     python_suite("test_driver.py", Some("RepairAndSummary"));
 }
 
-// `RefusalCollection`'s two tests each start a coordinator; separate Rust
-// tests let nextest run them side by side.
 #[test]
 fn a_real_refusal_reaches_the_run_record() {
     python_suite(
@@ -178,7 +173,6 @@ fn standin_hooks() {
     python_suite("test_driver.py", Some("StandinHooks"));
 }
 
-// The stand-in's hook bounds and SIGTERM grace, beside `standin_hooks`.
 #[test]
 fn a_hook_past_the_standin_bound() {
     python_suite("test_driver.py", Some("StandinHookBound"));
@@ -289,7 +283,6 @@ fn dry_run_cross_machine_arm() {
     dry_run_suite("test_two_machines.py", "TwoMachinesDryRun");
 }
 
-// The backlog family's queue, claims and oracle, and its scorer (#879).
 #[test]
 fn backlog_family() {
     python_suite("test_backlog.py", Some("BacklogFamily"));
@@ -300,7 +293,6 @@ fn backlog_score() {
     python_suite("test_backlog.py", Some("BacklogScore"));
 }
 
-// Rework episodes in a recorded Claude Code transcript (#914).
 #[test]
 fn backlog_rework() {
     python_suite("test_backlog.py", Some("BacklogRework"));
@@ -316,28 +308,21 @@ fn holder_wait_comparison() {
     python_suite("test_holder_wait.py", None);
 }
 
-// The rework benchmark file against the retained real Claude Code records
-// it was built from (#847).
 #[test]
 fn rework_file_equals_its_retained_records() {
     python_suite("test_rework.py", None);
 }
 
-// The shared-checkout context split and its retained extract (#844).
 #[test]
 fn context_split_parts_and_retained_extract() {
     python_suite("test_context_split.py", None);
 }
 
-// Codex as the agent (#923): its command line, a recorded Codex session
-// through the tool guard and the record, and its sandbox under real Codex.
 #[test]
 fn codex_agent() {
     python_suite("test_codex_agent.py", None);
 }
 
-// Interface-change comparison arms (#966, part of #933): broadcast from a
-// real diff, sequential handoff, single agent, and per-attempt rows.
 #[test]
 fn interface_arms_unit_and_parity() {
     python_suite("test_interface_arms.py", Some("BroadcastDiffTests"));

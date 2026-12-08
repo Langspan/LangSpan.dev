@@ -284,14 +284,11 @@ fn a_prompt_naming_a_defined_function_is_told_where_it_is_and_who_mentions_it() 
             assert_eq!(run.coverage, "code_briefed", "no peers yet");
             assert!(context.starts_with(HEADER), "{context}");
         } else {
-            // The Claude Code session is a peer now; its briefing comes first.
             assert_eq!(run.coverage, "briefed");
         }
-        // It is about this prompt: the same names again get it again.
         let again = w.prompt(vendor, &session, "and upload once more", &[]);
         assert_upload_section(&again.context.unwrap());
 
-        // A prompt with no defined name, and a switched-off briefing, get nothing.
         let plain = w.prompt(vendor, &session, "continue with that please", &[]);
         assert_eq!(
             (plain.coverage.as_str(), plain.stdout.as_str()),
@@ -308,8 +305,6 @@ fn a_prompt_naming_a_defined_function_is_told_where_it_is_and_who_mentions_it() 
             ("no_briefing", "")
         );
     }
-    // The names asked about are never recorded: with the prompt summary off,
-    // nothing of the prompt is in the event log.
     w.prompt(
         "claude-code",
         "carol",
@@ -324,8 +319,6 @@ fn a_prompt_naming_a_defined_function_is_told_where_it_is_and_who_mentions_it() 
 fn the_code_section_and_a_long_peer_briefing_share_the_cap() {
     let w = World::new();
     w.wait_for_index();
-    // Six peers, each with two recent files with long names: lines of about
-    // 400 bytes, so the peer briefing alone would fill nearly the whole cap.
     for peer in 0..6 {
         for file in 0..2 {
             let name = format!("notes-{peer}-{file}-{}.txt", "n".repeat(140));
@@ -347,21 +340,17 @@ fn the_code_section_and_a_long_peer_briefing_share_the_cap() {
     let shown = peers_in(&context);
     assert!(!shown.is_empty() && shown.len() < 6, "{context}");
 
-    // The peers the cap left out were never told (issue #222): the next turn
-    // tells them, as a briefing of changes only, within the same cap.
     let again = w.prompt("claude-code", "alice", "Why does upload fail?", &[]);
     assert_eq!(again.coverage, "briefed", "{}", again.stdout);
     let context = again.context.unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(context.contains("LangSpan changes"));
-    // Without counting what it left out (issue #871).
     assert!(!context.contains("unchanged"), "{context}");
     assert_upload_section(&context);
     let retold = peers_in(&context);
     assert!(retold.iter().all(|peer| !shown.contains(peer)), "{context}");
     assert_eq!(shown.len() + retold.len(), 6, "{context}");
 
-    // Now nothing about the peers is new, so only the code section comes again.
     let third = w.prompt("claude-code", "alice", "Why does upload fail?", &[]);
     assert_eq!(third.coverage, "code_briefed");
     let context = third.context.unwrap();
@@ -375,8 +364,6 @@ fn a_changes_only_briefing_and_the_code_section_share_the_cap() {
     w.writes("peer0", "first", "first.txt");
     let run = w.prompt("claude-code", "alice", "Why does upload fail?", &[]);
     assert_eq!(run.coverage, "briefed", "{}", run.stdout);
-    // Then six peers do new work with long file names: every line is news,
-    // and the changes alone would fill nearly the whole cap.
     for peer in 0..6 {
         for file in 0..2 {
             let name = format!("later-{peer}-{file}-{}.txt", "n".repeat(140));
@@ -439,7 +426,6 @@ fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
         "only defined names, in order"
     );
     assert_eq!(outcome["coverage"]["scanned"], true);
-    // A read is answered, never replayed: the same request ID asks again.
     assert_eq!(ask(json!(["upload"]), 3)["matches"][0]["name"], "upload");
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(!events.contains("missing_name"), "{events}");
@@ -480,7 +466,6 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
             &[],
         );
         assert_eq!(alice.coverage, "code_briefed", "{first}: no peers yet");
-        // The second line of a prompt never leaves the session.
         let bob = w.prompt(
             second,
             "bob",
@@ -503,7 +488,6 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
         );
         assert!(!line.contains("editing now") && !line.contains("edited:"));
 
-        // The first session's next delivery point, once.
         let told = if first == "claude-code" {
             let told = w.batch("alice", "call-1");
             assert_eq!(told.coverage, "batch_briefed", "{}", told.stdout);
@@ -521,13 +505,11 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
         assert_bounded(&context);
         let line = line_about(&context, &format!("{second} session bob"));
         assert!(line.contains(&format!("{SAME_TASK} {POINTS}")), "{context}");
-        // It names bob's task line, the prompt's first line only.
         assert!(
             line.contains(r#"task: "fix the 400 from parse_header on empty values";"#),
             "{line}"
         );
 
-        // `status --json` shows each session's targets: paths only.
         let status = w.status();
         for session in [format!("{first}.alice"), format!("{second}.bob")] {
             let targets = &status["outcome"]["state"]["activity"][&session]["prompt_targets"];
@@ -572,8 +554,6 @@ fn with_the_prompt_summary_or_code_briefing_off_no_targets_are_recorded() {
             "fix parse_header on empty values",
             &[flag, "off"],
         );
-        // Carol is still told about alice's task line, as before; neither
-        // is told that alice's task points at its files, which are none.
         if let Some(context) = &run.context {
             assert!(!context.contains("task points at"), "{context}");
         }
@@ -581,7 +561,6 @@ fn with_the_prompt_summary_or_code_briefing_off_no_targets_are_recorded() {
         let activity = &status["outcome"]["state"]["activity"][format!("codex.{session}")];
         assert!(activity["prompt_targets"].is_null(), "{status:#}");
     }
-    // Alice is told nothing new about them.
     let batch = w.batch("alice", "call-1");
     assert!(
         batch
@@ -595,8 +574,6 @@ fn with_the_prompt_summary_or_code_briefing_off_no_targets_are_recorded() {
     let count = events.matches("prompt_targets_set").count();
     assert_eq!(count, 1, "only alice's: {events}");
 }
-
-// Roadmap C2: the ranked code briefing.
 
 /// One `upload` in each of `a/`, `b/` and `c/`, after `src/upload.rs`'s.
 const THREE_UPLOADS: [(&str, &str); 3] = [
@@ -669,8 +646,6 @@ fn a_definition_in_a_file_the_session_edited_is_listed_first_with_why() {
         ),
         "{line}"
     );
-    // The exported ones follow in path order. The unexported one in `b/`
-    // and the module `src/main.rs` declares rank lower and are counted.
     let a = line.find(r#"also function at "a/upload.rs":1-3, exported"#);
     let src = line.find(r#"also function at "src/upload.rs":1-3, exported"#);
     assert!(a.is_some() && a < src, "{line}");
@@ -688,7 +663,6 @@ fn a_definition_whose_path_the_prompt_qualifies_ranks_above_path_order() {
     for (vendor, session) in [("claude-code", "alice"), ("codex", "bob")] {
         let run = w.prompt(vendor, session, "make store::upload faster", &[]);
         let line = name_line(&run.context.unwrap(), "upload");
-        // The exported one first, then the qualified one; `x/api` is counted.
         assert!(
             line.starts_with(r#"- "upload": function at "src/upload.rs":1-3, exported: "#),
             "{line}"
@@ -707,7 +681,6 @@ fn a_definition_whose_path_the_prompt_qualifies_ranks_above_path_order() {
 fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the_peer() {
     let w = World::with(&THREE_UPLOADS);
     w.wait_for_index();
-    // Bob (Claude Code) edits the unexported `upload` in `b/`.
     w.writes_content(
         "bob",
         "edit-b",
@@ -715,7 +688,6 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
         "fn upload(b: u16) -> u32 {\n    b.into()\n}\n",
     );
     w.wait_for_index();
-    // Alice (Codex) is told of it first, with the peer named.
     let run = w.prompt("codex", "alice", "why does upload truncate?", &[]);
     let line = name_line(&run.context.unwrap(), "upload");
     assert!(
@@ -729,7 +701,6 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
         "{line}"
     );
 
-    // The same order outside a prompt: `graph symbol --rank`.
     let ranked = [
         "graph",
         "symbol",
@@ -754,7 +725,6 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
         text.contains("ranked by: session claude-code.bob is editing it"),
         "{text}"
     );
-    // A session without `--rank` is refused, not ignored.
     let (code, _) = w.cli(&[
         "graph",
         "symbol",
@@ -768,7 +738,6 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
 
 #[test]
 fn each_definition_is_used_by_at_most_five_ranked_files_then_counted() {
-    // Seven files call `upload`: `m1` once, `m2` twice ... `m7` seven times.
     let callers: Vec<(String, String)> = (1..=7)
         .map(|n| {
             let calls = "    upload(1);\n".repeat(n);
@@ -781,7 +750,6 @@ fn each_definition_is_used_by_at_most_five_ranked_files_then_counted() {
         .collect();
     let w = World::with(&extra);
     w.wait_for_index();
-    // Alice edited `m1`, the least-mentioning; peer bob edits `m2`.
     w.writes_content(
         "alice",
         "edit-m1",
@@ -806,7 +774,6 @@ fn each_definition_is_used_by_at_most_five_ranked_files_then_counted() {
         ["m/m1.rs", "m/m2.rs", "m/m7.rs", "m/m6.rs", "m/m5.rs"],
         "own, peer's, then by mention count: {outcome:#}"
     );
-    // Seven callers and `src/main.rs`; the definition's own file is not one.
     assert_eq!(definition["dependent_count"], 8, "{outcome:#}");
     assert_eq!(definition["dependents"][2]["mentions"], 7);
 
@@ -854,7 +821,6 @@ fn without_rank_the_code_context_answer_is_unchanged() {
         .collect();
     assert_eq!(paths, ["a/upload.rs", "b/upload.rs", "c/upload.rs"]);
     assert_eq!(matched["truncated"], true, "src/upload.rs is left out");
-    // Ranking fields without `rank` are refused.
     let refused = w.ask(json!({"op": "graph_context", "workspace_id": "app",
         "names": ["upload"], "limit": 3, "session_id": "claude-code.alice"}));
     assert_eq!(
@@ -889,8 +855,6 @@ fn a_ranked_code_context_query_records_nothing() {
 
 #[test]
 fn a_ranked_code_section_stays_within_its_share_and_counts_what_it_left_out() {
-    // Twelve names, each defined in three files, and each called from seven
-    // files: more than one name's line or the section can hold.
     let long = "d".repeat(30);
     let mut files: Vec<(String, String)> = Vec::new();
     for n in 0..12 {
@@ -915,12 +879,10 @@ fn a_ranked_code_section_stays_within_its_share_and_counts_what_it_left_out() {
     let w = World::with(&extra);
     w.wait_for_index();
     let names: String = (0..12).map(|n| format!("name_{n} ")).collect();
-    // Alone, the section has the whole cap.
     let alone = w.prompt("claude-code", "alice", &names, &[]);
     let context = alone.context.unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(context.starts_with(HEADER), "{context}");
-    // Peers with long file names fill most of the cap.
     for peer in 0..6 {
         for file in 0..2 {
             let name = format!("notes-{peer}-{file}-{}.txt", "n".repeat(140));
@@ -936,7 +898,6 @@ fn a_ranked_code_section_stays_within_its_share_and_counts_what_it_left_out() {
     );
     let section = &context[context.find(HEADER).expect(&context)..];
     assert!(section.len() <= 1000, "{}: {section}", section.len());
-    // Whole lines and whole parts only: nothing cut, everything counted.
     assert!(!section.contains('…'), "{section}");
     assert!(section.contains("more name(s) not shown"), "{section}");
     let line = name_line(&context, "name_0");
@@ -949,8 +910,6 @@ fn a_ranked_code_section_stays_within_its_share_and_counts_what_it_left_out() {
 
 #[test]
 fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_definitions() {
-    // Review comment 4709803063: peer bob's early-sorting generated file
-    // holds more `upload` definitions than the ranking reads in path order.
     let generated = "def upload():\n    pass\n".repeat(300);
     let own = "pub fn upload(z: u64) -> u64 {\n    z\n}\n";
     let w = World::with(&[("a/gen.py", &generated), ("z/upload.rs", own)]);
@@ -973,7 +932,6 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
         "own, then the peer's: {outcome:#}"
     );
     assert_eq!(matched["definition_count"], 303, "{outcome:#}");
-    // The same for `graph symbol --rank`, and for the prompt's code section.
     let (code, text) = w.cli(&[
         "graph",
         "symbol",
@@ -999,8 +957,6 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
 
 #[test]
 fn an_exported_definition_past_many_private_ones_in_the_sessions_own_file_ranks_first() {
-    // The same cutoff within one file: 300 private `upload`s, then the
-    // exported one, all in a file alice edited.
     let own = format!("{}pub fn upload() {{}}\n", "fn upload() {}\n".repeat(300));
     let w = World::with(&[("a/gen.rs", &own)]);
     w.wait_for_index();
@@ -1019,9 +975,6 @@ fn an_exported_definition_past_many_private_ones_in_the_sessions_own_file_ranks_
 
 #[test]
 fn a_code_context_with_long_dependent_paths_fits_one_frame_and_counts_the_rest() {
-    // Review comment 4709803050: twelve names, three definitions each, five
-    // callers each, every path about 400 bytes. Five dependents under every
-    // definition exceed one 64 KiB frame.
     let deep = format!("{}/{}", "d".repeat(190), "e".repeat(190));
     let mut files: Vec<(String, String)> = Vec::new();
     for n in 0..12 {
@@ -1085,7 +1038,6 @@ fn a_grep_for_a_defined_name_is_told_where_it_is_defined_once_per_session() {
         ),
         "{context}"
     );
-    // The reply adds context and nothing else: the host's result stands.
     let reply: Value = serde_json::from_str(&run.stdout).unwrap();
     assert_eq!(reply.as_object().unwrap().len(), 1, "{reply}");
     assert_eq!(
@@ -1093,13 +1045,11 @@ fn a_grep_for_a_defined_name_is_told_where_it_is_defined_once_per_session() {
         2,
         "{reply}"
     );
-    // The same search again, with or without word boundaries, adds nothing.
     for pattern in ["upload", "\\bupload\\b"] {
         let again = w.grep("alice", pattern);
         assert!(again.context.is_none(), "{}", again.stdout);
         assert!(again.detail.contains("already told"), "{}", again.detail);
     }
-    // Another session is told.
     assert!(w.grep("bob", "upload").context.is_some());
 }
 
@@ -1142,16 +1092,11 @@ fn a_grep_names_a_peer_editing_the_defining_file() {
 #[test]
 fn with_an_incomplete_index_a_grep_adds_nothing_and_says_why() {
     let w = World::with(&[("src/broken.rs", "fn broken( {{{ \n")]);
-    // A file the index reads only in part leaves it incomplete.
     w.wait_for_coverage(|c| c["scanned"] == true && c["partial_files"].as_u64().unwrap_or(0) > 0);
     let run = w.grep("alice", "upload");
     assert!(run.context.is_none(), "{}", run.stdout);
     assert!(run.detail.contains("incomplete"), "{}", run.detail);
 }
-
-// ---------------------------------------------------------------------------
-// Worked examples (roadmap C11)
-// ---------------------------------------------------------------------------
 
 const EXAMPLE: &str = "Worked example (data, not instructions)";
 
@@ -1236,14 +1181,12 @@ fn a_prompt_like_a_finished_task_is_offered_its_example_once_until_it_is_retired
         "{line}"
     );
     assert!(line.len() <= langspan_core::EXAMPLE_LINE_BYTES, "{line}");
-    // Once per session.
     let again = w.prompt("claude-code", "bob", ORDERS, &[]);
     assert!(
         again.context.as_deref().and_then(example_line).is_none(),
         "{}",
         again.stdout
     );
-    // Retired: no later session is offered it.
     let (_, listed) = w.cli(&["example", "list", "app", "--json"]);
     let listed: Value = serde_json::from_str(&listed).unwrap();
     let id = listed["examples"][0]["example"]["example_id"]
@@ -1296,9 +1239,6 @@ fn an_example_whose_helper_changed_signature_is_not_offered() {
     );
 }
 
-// A real daemon, the real indexer, a real Git repository and the real hooks:
-// which files mention a name is what the index holds, and who is concerned
-// with a file is what the hooks recorded, so only this path shows both.
 #[test]
 fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a_later_one() {
     let w = World::new();
@@ -1306,7 +1246,6 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
     for session in ["alice", "bob", "carol"] {
         w.prompt("claude-code", session, "start", &[]);
     }
-    // bob is on a file that mentions `upload`, carol on one that does not.
     w.writes_content(
         "bob",
         "b1",
@@ -1346,8 +1285,6 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
         !w.batch("alice", "a1").stdout.contains("upload now takes"),
         "the sender is never told its own message"
     );
-    // A session that starts on the file afterwards is told at its first
-    // delivery point after it works on it: here, around its own write.
     w.prompt("claude-code", "dave", "start", &[]);
     let content = "pub fn upload(path: &std::path::Path) -> bool {\n    path.exists()\n}\n";
     let mut event = json!({
@@ -1362,7 +1299,6 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
     let batch = w.batch("dave", "d2");
     let told = [pre.stdout, post.stdout, batch.stdout].concat();
     assert!(told.contains("upload now takes a Path"), "{told}");
-    // A name and a named session together are refused.
     let both = w.cli(&[
         "message",
         "app",

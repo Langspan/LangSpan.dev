@@ -161,27 +161,20 @@ impl Drop for Harness {
 #[test]
 fn doctor_flags_ended_session_stale_copy_and_restore_saves_leftover_first() {
     let h = Harness::new("ended");
-    // Session `s-ended` edits `a.rs` and then ends without committing.
     let leftover = "fn base_a() {}\nfn keep_a() {}\nfn leftover_from_ended() {}\n";
     h.session_edit("s-ended", "edit-a-1", "a.rs", leftover);
     h.end_session("s-ended");
 
-    // Simulate a patch/sync commit that moves HEAD forward, gaining new lines in
-    // `a.rs`, without updating the working copy of `a.rs` on disk.
     let head_a =
         "fn base_a() {}\nfn keep_a() {}\nfn gained_by_head_one() {}\nfn gained_by_head_two() {}\n";
     fs::write(h.repo.join("a.rs"), head_a).unwrap();
     support::git(&h.repo, &["add", "a.rs"]);
     support::git(&h.repo, &["commit", "-m", "head gains lines in a.rs"]);
-    // The index also holds a separate change that the working copy lacks.
     let staged = format!("{head_a}fn staged_only() {{}}\n");
     fs::write(h.repo.join("a.rs"), &staged).unwrap();
     support::git(&h.repo, &["add", "a.rs"]);
-    // Working copy still holds the pre-sync leftover edit.
     fs::write(h.repo.join("a.rs"), leftover).unwrap();
 
-    // Also make a benign working edit in `b.rs` (only adds lines, removes none
-    // that HEAD gained) to confirm it is not flagged.
     fs::write(
         h.repo.join("b.rs"),
         "fn base_b() {}\nfn keep_b() {}\nfn benign_addition() {}\n",
@@ -202,7 +195,6 @@ fn doctor_flags_ended_session_stale_copy_and_restore_saves_leftover_first() {
     assert!(detail.contains("ended"), "{detail}");
     assert!(detail.contains("doctor restore"), "{detail}");
 
-    // Dry run previews without changing `a.rs` or creating any backup.
     let dry = h.cli(&[
         "doctor",
         "restore",
@@ -219,7 +211,6 @@ fn doctor_flags_ended_session_stale_copy_and_restore_saves_leftover_first() {
     assert_eq!(fs::read_to_string(h.repo.join("a.rs")).unwrap(), leftover);
     assert!(!h.state.join("backups").exists());
 
-    // `--apply` saves the exact leftover file + diff first, then restores HEAD.
     let applied = h.cli(&[
         "doctor",
         "restore",
@@ -238,7 +229,6 @@ fn doctor_flags_ended_session_stale_copy_and_restore_saves_leftover_first() {
     let patch = fs::read_to_string(&patch_path).unwrap();
     assert!(patch.contains("leftover_from_ended"), "{patch}");
     assert!(patch.contains("gained_by_head_one"), "{patch}");
-    // Working copy is now restored to HEAD.
     assert_eq!(fs::read_to_string(h.repo.join("a.rs")).unwrap(), head_a);
 
     assert_eq!(
@@ -247,7 +237,6 @@ fn doctor_flags_ended_session_stale_copy_and_restore_saves_leftover_first() {
         "restore changed the index"
     );
 
-    // Follow-up `doctor` no longer flags `a.rs`.
     let after = h.doctor_json();
     let remaining: Vec<&Value> = after["findings"]
         .as_array()
@@ -289,8 +278,6 @@ fn restore_preserves_the_edit_when_it_cannot_check_the_coordinator() {
 #[test]
 fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     let h = Harness::new("live");
-    // Advance HEAD on a side branch and merge it (simulating a sync) so HEAD
-    // gains lines in both `b.rs` and `c.rs`.
     support::git(&h.repo, &["checkout", "-b", "upstream"]);
     let head_b = "fn base_b() {}\nfn keep_b() {}\nfn upstream_b_line() {}\n";
     let head_c = "fn base_c() {}\nfn keep_c() {}\nfn upstream_c_line() {}\n";
@@ -304,12 +291,8 @@ fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     support::git(&h.repo, &["add", "main_only.rs"]);
     support::git(&h.repo, &["commit", "-m", "main commit"]);
 
-    // Live session `s-live-c` edits `c.rs` BEFORE the merge sync (never removing
-    // `upstream_c_line`), then merge sync moves HEAD without updating `c.rs`.
     let stale_c = "fn base_c() {}\nfn keep_c() {}\nfn live_c_work() {}\n";
     h.session_edit("s-live-c", "edit-c-1", "c.rs", stale_c);
-    // Perform the merge commit on main, then put `stale_c` back as if sync
-    // moved HEAD without updating the working file.
     support::git(&h.repo, &["checkout", "HEAD", "--", "c.rs"]);
     support::git(
         &h.repo,
@@ -317,8 +300,6 @@ fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     );
     fs::write(h.repo.join("c.rs"), stale_c).unwrap();
 
-    // Live session `s-live-b` intentionally removes `upstream_b_line` from `b.rs`
-    // through a real hook edit, so `s-live-b` owns that removal.
     h.session_edit(
         "s-live-b",
         "edit-b-1",
@@ -344,7 +325,6 @@ fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     assert!(stale[0].contains("claude-code.s-live-c"), "{}", stale[0]);
     assert!(stale[0].contains("still live"), "{}", stale[0]);
 
-    // Bulk restore skips `c.rs` because its last writer is still live.
     let bulk = h.cli(&[
         "doctor",
         "restore",
@@ -360,7 +340,6 @@ fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     assert_eq!(bulk_json["files"][0]["action"], json!("skipped"));
     assert_eq!(fs::read_to_string(h.repo.join("c.rs")).unwrap(), stale_c);
 
-    // Holding an active admission lease blocks even explicit restore.
     let admit = h.cli(&[
         "admit",
         "claude-code.s-live-c",
@@ -392,7 +371,6 @@ fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     );
     assert_eq!(fs::read_to_string(h.repo.join("c.rs")).unwrap(), stale_c);
 
-    // Once the lease is completed, explicitly naming `c.rs` saves and restores it.
     let admit_json: Value = serde_json::from_slice(&admit.stdout).unwrap();
     let lease_id = admit_json["outcome"]["lease"]["lease_id"].as_str().unwrap();
     let completed = h.cli(&[

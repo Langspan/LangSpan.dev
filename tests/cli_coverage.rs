@@ -106,7 +106,6 @@ fn doctor_names_a_user_level_mcp_server_without_its_hooks() {
     fs::write(home.join(".claude.json"), "{}").unwrap();
     let home_text = home.to_str().unwrap();
     base.stdout(&["install", "--apply", "--home", home_text]);
-    // The hooks are gone; the MCP server entry is still there.
     fs::write(home.join(".claude/settings.json"), "{}").unwrap();
     let output = base.langspan(&["doctor", "--home", home_text]);
     let text = String::from_utf8(output.stdout).unwrap();

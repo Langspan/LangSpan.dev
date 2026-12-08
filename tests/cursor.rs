@@ -54,7 +54,6 @@ impl Fixture {
         fs::write(root.join("a.txt"), "hello\n").unwrap();
         git(&root, &["add", "a.txt"]);
         git(&root, &["commit", "--quiet", "-m", "init"]);
-        // Owned before anything can panic, so `Drop` stops it (issue #239).
         let daemon = support::coordinator(&base.join("state"));
         Self {
             base,
@@ -77,7 +76,6 @@ impl Fixture {
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
         let stdout = String::from_utf8(output.stdout).unwrap();
-        // The adapter never allows, and never answers in another host's shape.
         assert!(!stdout.contains("\"allow\""), "{stdout}");
         if vendor == "cursor" {
             assert!(!stdout.contains("hookSpecificOutput"), "{stdout}");
@@ -164,8 +162,6 @@ fn an_unheld_write_gets_no_decision_and_its_completion_is_observed() {
     post["tool_use_id"] = json!("tool_0002");
     assert_eq!(f.run("cursor", &post).coverage, "observed");
 
-    // A failed call with no cwd falls back to the workspace root and ends
-    // the admission rather than leaving it held.
     let mut again = event("pre-write.json", &f.root());
     again["tool_use_id"] = json!("tool_0009");
     assert_eq!(f.run("cursor", &again).coverage, "admitted");
@@ -179,7 +175,6 @@ fn an_unheld_write_gets_no_decision_and_its_completion_is_observed() {
 fn an_edit_from_an_old_read_is_refused_as_stale_once() {
     let f = Fixture::new();
     assert_eq!(f.cursor("post-read.json").coverage, "read_recorded");
-    // The file changes where no hook saw it.
     fs::write(
         f.root().join("a.txt"),
         "changed behind the session's back\n",
@@ -192,7 +187,6 @@ fn an_edit_from_an_old_read_is_refused_as_stale_once() {
     let text = reply["agent_message"].as_str().unwrap();
     assert!(text.contains("LangSpan stale source"), "{text}");
     assert!(text.contains("changed outside any reported edit"), "{text}");
-    // Reported once: the retry is not refused for the same version.
     let mut retry = event("pre-write.json", &f.root());
     retry["tool_use_id"] = json!("tool_0010");
     assert_eq!(f.run("cursor", &retry).coverage, "admitted");
@@ -211,8 +205,6 @@ fn a_starting_or_prompted_session_is_briefed_through_additional_context() {
     assert!(context.contains("not instructions"), "{context}");
     assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
-    // The same situation at the next prompt is not news; the prompt's first
-    // line is recorded as this session's task, which a peer is then told.
     let prompt = f.cursor("before-submit-prompt.json");
     assert_eq!(prompt.coverage, "no_briefing", "{prompt:?}");
     assert!(prompt.stdout.is_empty());
@@ -243,7 +235,6 @@ fn a_shell_command_is_admitted_for_its_literal_write_and_its_change_observed() {
     let post = f.cursor("post-shell.json");
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
 
-    // Held by another session, the same literal write is refused.
     let f = Fixture::new();
     f.bob_holds_a();
     let denied = f.cursor("pre-shell.json");
@@ -255,8 +246,6 @@ fn a_shell_command_is_admitted_for_its_literal_write_and_its_change_observed() {
 fn an_identity_outside_the_grammar_is_replaced_by_a_digest_not_dropped() {
     let f = Fixture::new();
     let path = f.root().join("a.txt");
-    // A present file is read first so this is the write itself, not the
-    // one-time refusal of a file the session has never seen.
     assert_eq!(
         f.run(
             "cursor",
@@ -283,9 +272,6 @@ fn an_identity_outside_the_grammar_is_replaced_by_a_digest_not_dropped() {
 
 #[test]
 fn the_claude_code_adapter_ignores_a_cursor_event_cursor_sends_it() {
-    // Cursor runs Claude Code's hooks too, with its own payload. LangSpan's
-    // Claude Code entry must then do nothing, so a tool call is never
-    // coordinated twice under two identities.
     let f = Fixture::new();
     f.bob_holds_a();
     for name in ["pre-write.json", "session-start.json", "post-read.json"] {
@@ -369,7 +355,6 @@ fn install_writes_hooks_and_mcp_beside_the_users_own_and_removes_only_its_own() 
         serde_json::from_str(&fs::read_to_string(root.join(".cursor/hooks.json")).unwrap())
             .unwrap();
     assert_eq!(installed["version"], 1);
-    // The user's entries keep their place, first in each event.
     assert_eq!(installed["hooks"]["preToolUse"][0]["command"], "./guard.sh");
     assert_eq!(
         installed["hooks"]["afterFileEdit"][0]["command"],
@@ -440,8 +425,6 @@ fn install_writes_hooks_and_mcp_beside_the_users_own_and_removes_only_its_own() 
     let twice = hooks(&state, &root, "remove", true);
     assert_eq!(twice.matches("already matches").count(), 2, "{twice}");
 
-    // From nothing and back: the files LangSpan created hold nothing of
-    // ours. Cursor's required `version` is kept (ADR 0032).
     let fresh = base.join("fresh");
     fs::create_dir_all(&fresh).unwrap();
     hooks(&state, &fresh, "install", true);
@@ -511,8 +494,6 @@ fn the_installed_command_reads_its_event_when_cursor_appends_a_heredoc() {
         .unwrap()
         .to_owned();
     let pwned = f.base.join("pwned");
-    // A present file is read first so each heredoc write is the write
-    // itself, not the one-time refusal of a file the session has never seen.
     assert_eq!(f.cursor("post-read.json").coverage, "read_recorded");
     let mut payload = event("pre-write.json", &f.root());
     payload["tool_input"]["content"] = json!(format!("$(touch {})\n", pwned.display()));

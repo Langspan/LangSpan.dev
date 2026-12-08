@@ -65,9 +65,7 @@ impl Fixture {
         Self::with_timing(config_json, idle_ms, false)
     }
     fn with_timing(mut config_json: Value, idle_ms: Option<u64>, manual_clock: bool) -> Self {
-        // Turning a check on is an owner grant: allowed as its owner would.
         config_json["owner_grants"] = json!(true);
-        // A previous interrupted test can leave the same PID's first slot.
         let base = support::scratch_dir("ls-auto");
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
@@ -112,7 +110,6 @@ impl Fixture {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
         }
-        // The session's first event registers the workspace.
         let start = fixture.run(
             "claude-code",
             json!({"session_id": ALICE, "cwd": fixture.root(), "hook_event_name": "SessionStart",
@@ -176,7 +173,6 @@ impl Fixture {
         .1
     }
     fn cli(&self, args: &[&str]) -> (i32, String, String) {
-        // Before the arguments: everything after `--` is the check's command.
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
@@ -275,8 +271,6 @@ impl Fixture {
             .unwrap();
         assert!(head.status.success());
         let head = String::from_utf8(head.stdout).unwrap().trim().to_owned();
-        // A scan's events and its summary are stored together: a summary at
-        // the new HEAD means the commit's files are counted.
         loop {
             let scanned = self.scanned_head();
             if scanned
@@ -363,8 +357,6 @@ impl Fixture {
     /// generation means nothing is learned from that check (ADR 0030). A
     /// test that expects a flip waits for the record first.
     fn write_batch_scanned(&self, call: &str, content: &str) -> Run {
-        // Only a record made after the write starts counts, even when an
-        // earlier one has the same version.
         let mut cursor = 0;
         while let Some(last) = self.changes(cursor).last() {
             cursor = last.seq;
@@ -435,8 +427,6 @@ impl Fixture {
                    "tool_calls": [{"tool_name": "Write", "tool_input": input, "tool_use_id": call,
                                    "tool_response": format!("File created successfully at: {}", file.display())}]}),
         );
-        // A briefing goes out at the first point that can carry one: the
-        // completed call, or else the batch.
         if post.context().is_some() {
             assert!(
                 batch.context().is_none(),
@@ -471,8 +461,6 @@ impl Fixture {
             json!({"session_id": session, "cwd": self.root(), "hook_event_name": name,
                    "tool_name": "Write", "tool_use_id": call, "tool_input": input})
         };
-        // A Read can be the first hook that can carry a pending briefing; keep
-        // its stdout when the Write's post has none so end_batch still sees it.
         let mut early = None;
         if file.is_file() {
             let read = self.run(
@@ -567,7 +555,6 @@ fn with_the_automatic_check_off_nothing_runs_after_a_batch_of_writes() {
     let f = Fixture::new(100);
     let batch = f.write_batch("call-1", "one\n");
     assert_eq!(batch.coverage, "batch_recorded", "{}", batch.detail);
-    // Turned on and off again: still nothing.
     f.enable(60, FAILING);
     assert_eq!(f.cli(&["check", "auto", "work", "--off"]).0, 0);
     let (_, shown, _) = f.cli(&["check", "auto", "work"]);
@@ -596,14 +583,12 @@ fn a_batch_of_writes_runs_one_check_on_that_exact_tree_and_its_failure_is_delive
     assert_eq!(record.result, CheckResult::Failed { exit_code: 3 });
     assert!(record.inputs.is_empty());
     assert_eq!(f.log_lines(), ["run"]);
-    // An ordinary record: `check status` finds that it applies now.
     let (_, status, _) = f.cli(&["check", "status", "work"]);
     assert!(
         status.contains("tests") && status.contains("Applies to the working tree as it is now"),
         "{status}"
     );
 
-    // The next briefing point carries it, labelled as the check's output.
     let next = f.prompt("p1");
     let context = next.context().expect("the result is delivered");
     assert!(context.contains("tests failed (exit 3)"), "{context}");
@@ -613,7 +598,6 @@ fn a_batch_of_writes_runs_one_check_on_that_exact_tree_and_its_failure_is_delive
         "{context}"
     );
     assert!(context.contains("not instructions"), "{context}");
-    // Once.
     let again = f.prompt("p2");
     assert!(
         again
@@ -622,7 +606,6 @@ fn a_batch_of_writes_runs_one_check_on_that_exact_tree_and_its_failure_is_delive
         "{}",
         again.stdout
     );
-    // Nothing more was run.
     support::holds_for("one run only", Duration::from_millis(500), || {
         f.log_lines() == ["run"]
     });
@@ -639,8 +622,6 @@ fn slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left() {
         fs::set_permissions(&next, fs::Permissions::from_mode(0o600)).unwrap();
         fs::rename(next, &clock).unwrap();
     };
-    // Know that the worker processed this time and these batches before
-    // counting starts. A later cancellation still counts as a start.
     let observed = |tick, batches, starts: u64| {
         let prefix = format!("{tick} {batches} ");
         let actual: u64 = support::wait_for(
@@ -666,7 +647,6 @@ fn slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left() {
     f.write_batch("call-3", "three\n");
     observed(110, 3, 0);
     let tree = f.tree();
-    // The earlier deadlines (100 and 160) have passed; the final one is 210.
     advance(209);
     observed(209, 3, 0);
     assert!(f.log_lines().is_empty());
@@ -679,7 +659,6 @@ fn slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left() {
     observed(500, 3, 1);
     assert_eq!(f.log_lines(), ["run"]);
     assert_eq!(f.checks().len(), 1);
-    // The result reaches the session at its next briefing point, mid-turn.
     let next = f.write_batch("call-9", "four\n");
     let context = next
         .context()
@@ -690,8 +669,6 @@ fn slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left() {
 #[test]
 fn a_tree_change_while_the_check_runs_cancels_it_and_checks_the_new_tree() {
     let f = Fixture::new(200);
-    // The first run waits until it is cancelled, however long the second
-    // write takes to arrive; the run that follows it passes at once.
     f.enable(
         60,
         r#"echo start >> "$0"; [ "$(grep -c start "$0")" -gt 1 ] || exec sleep 600; echo end >> "$0"; exit 0"#,
@@ -719,8 +696,6 @@ fn the_hook_never_waits_for_the_check_and_turning_it_off_stops_one_running() {
     );
     let batch = f.write_batch("call-1", "one\n");
     let pid = f.pid("check.pid");
-    // Each hook run took far less than the check's 30 seconds, and one
-    // made while the check runs is as quick.
     assert!(batch.took < Duration::from_secs(10), "{:?}", batch.took);
     let during = f.prompt("p1");
     assert!(during.took < Duration::from_secs(10), "{:?}", during.took);
@@ -765,7 +740,6 @@ fn a_debug_daemon_does_not_stop_for_idleness_while_an_automatic_check_runs() {
         r#"echo start >> "$0"; sleep 4; echo end >> "$0"; exit 0"#,
     );
     f.write_batch("call-1", "one\n");
-    // No client call while the check runs: only the check keeps it busy.
     f.wait_for_log(2);
     assert!(
         f.daemon.as_mut().unwrap().try_wait().unwrap().is_none(),
@@ -879,7 +853,6 @@ fn switching_the_workspace_stops_a_check_running_in_the_old_checkout() {
         Duration::from_millis(1500),
         || f.checks().is_empty(),
     );
-    // The setting itself stays for writes in the new checkout.
     assert!(f.state().auto_checks().contains_key("work"));
 }
 
@@ -1046,7 +1019,6 @@ fn scheduled_sleeping(failing: &[u32], slow: &[u32], seconds: &str) -> String {
                 .join("|")
         }
     };
-    // One line: an automatic check's arguments hold no control characters.
     format!(
         concat!(
             r#"n=$(cat "$0" 2>/dev/null | wc -l | tr -d ' '); echo run >> "$0"; "#,
@@ -1105,8 +1077,6 @@ fn a_failure_that_passes_on_a_rerun_of_the_identical_tree_records_one_flip() {
     f.enable(60, &scheduled(&[0], &[]));
     f.write_batch("call-1", "one\n");
     let checks = f.wait_for_checks(1);
-    // The record is the first run's failure; the rerun that passed is no
-    // record of its own.
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].result, CheckResult::Failed { exit_code: 101 });
     assert_eq!(f.log_lines().len(), 2, "run once more on the same tree");
@@ -1122,7 +1092,6 @@ fn a_failure_that_passes_on_a_rerun_of_the_identical_tree_records_one_flip() {
 
 #[test]
 fn a_failure_then_a_pass_after_a_write_records_no_flip() {
-    // Reruns off: each run is the one after a batch of writes.
     let f = Fixture::with_config(json!({"auto_check_debounce_ms": 100, "flaky_rerun_max_s": 0}));
     f.enable(60, &scheduled(&[0], &[]));
     f.write_batch("call-1", "one\n");
@@ -1156,8 +1125,6 @@ fn a_rerun_that_would_take_longer_than_its_bound_is_not_started() {
 #[test]
 fn a_rerun_that_hangs_is_stopped_at_the_rerun_bound_not_the_check_timeout() {
     let f = Fixture::with_config(json!({"auto_check_debounce_ms": 100, "flaky_rerun_max_s": 1}));
-    // The first run fails at once; its rerun would take 30 s, well inside
-    // the check's 60 s limit.
     f.enable(60, &scheduled_sleeping(&[0], &[1], "30"));
     let started = Instant::now();
     f.write_batch("call-1", "one\n");
@@ -1165,8 +1132,6 @@ fn a_rerun_that_hangs_is_stopped_at_the_rerun_bound_not_the_check_timeout() {
     let took = started.elapsed();
     assert_eq!(checks[0].result, CheckResult::Failed { exit_code: 101 });
     assert_eq!(f.log_lines().len(), 2, "the rerun started");
-    // The known failure waits at most the rerun bound (1 s) and a snapshot,
-    // not the rerun's 30 s.
     assert!(took < Duration::from_secs(15), "took {took:?}");
     assert_eq!(
         learned(&f, "net::times_out"),
@@ -1183,8 +1148,6 @@ fn a_write_undone_between_a_failure_and_its_rerun_records_no_flip() {
     f.enable(60, &scheduled_sleeping(&[0], &[1], "3"));
     f.write_batch("call-1", "one\n");
     f.wait_for_log(2);
-    // Written and restored inside one tool batch that has not ended: the
-    // tree the rerun ends on is the one it started on.
     f.write("call-2", "changed\n");
     f.write("call-3", "one\n");
     let checks = f.wait_for_checks(1);
@@ -1200,18 +1163,13 @@ fn a_write_undone_between_a_failure_and_its_rerun_records_no_flip() {
 #[test]
 fn after_two_flips_the_briefing_labels_the_failure_which_stays_failed_until_forgotten() {
     let f = Fixture::with_config(json!({"auto_check_debounce_ms": 100, "flaky_rerun_max_s": 30}));
-    // Each batch's run fails and its rerun passes.
     f.enable(60, &scheduled(&[0, 2, 4], &[]));
-    // Each write is observed before its batch ends, so neither run of a
-    // check overlaps the observer recording that write.
     f.write_batch_scanned("call-1", "one\n");
     f.wait_for_checks(1);
     let first = f.prompt("p1").context();
     assert!(first.is_some(), "no briefing after the first check");
     f.write_batch_scanned("call-2", "two\n");
     let checks = f.wait_for_checks(2);
-    // Read before the assertions, so that a failure shows what the session
-    // was told.
     let context = f.prompt("p2").context();
     let seen = format!(
         "runs: {:?}; write generation: {}; first briefing: {first:?}; second briefing: {context:?}",
@@ -1228,7 +1186,6 @@ fn after_two_flips_the_briefing_labels_the_failure_which_stays_failed_until_forg
             ),
         "{context}"
     );
-    // Still a failure: in `check status`, and to a landing.
     let (code, status, stderr) = f.cli(&["check", "status", "work"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(
@@ -1236,7 +1193,6 @@ fn after_two_flips_the_briefing_labels_the_failure_which_stays_failed_until_forg
         "{status}"
     );
     assert!(!ready_to_land(&f, &checks[0].tree_oid));
-    // Listed, as text and as JSON.
     let (code, listed, stderr) = f.cli(&["check", "flaky", "work"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(
@@ -1249,7 +1205,6 @@ fn after_two_flips_the_briefing_labels_the_failure_which_stays_failed_until_forg
     assert_eq!(listed["tests"][0]["check_name"], "tests");
     assert_eq!(listed["tests"][0]["flips"], 2);
     assert!(listed["tests"][0]["last_flip_age_ms"].is_u64(), "{listed}");
-    // Forgotten: the next failure is not labelled.
     let (code, forgot, stderr) = f.cli(&[
         "check",
         "flaky",
@@ -1278,7 +1233,6 @@ fn forgetting_a_secret_looking_test_name_is_refused_and_never_stored() {
     let f = Fixture::new(100);
     let secret = "test_login[password=hunter2-is-the-pass]";
     let token = ["ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"].concat();
-    // Through the CLI, which redacts before it sends.
     let (code, stdout, stderr) = f.cli(&[
         "check",
         "flaky",
@@ -1293,8 +1247,6 @@ fn forgetting_a_secret_looking_test_name_is_refused_and_never_stored() {
         stderr.contains("looks like a secret") && !stderr.contains("hunter2"),
         "{stdout}{stderr}"
     );
-    // A client that sends the request unredacted: a secret-looking test
-    // name, then a secret-looking check name.
     for (id, name, test) in [
         ("forget-secret-raw", None, secret.to_owned()),
         ("forget-secret-name", Some(token.clone()), "ok::test".into()),
@@ -1364,7 +1316,6 @@ fn two_check_runs_on_one_tree_with_no_write_between_record_a_flip() {
     };
     let (code, stdout, stderr) = run();
     assert_eq!(code, 1, "{stdout}{stderr}");
-    // The command's own output still reaches the caller, on stderr.
     assert!(
         stderr.contains("test net::times_out ... FAILED"),
         "{stderr}"
@@ -1380,8 +1331,6 @@ fn two_commands_whose_summaries_are_equal_are_not_compared() {
     let f = Fixture::new(100);
     let log = f.log();
     let script = scheduled(&[0], &[]);
-    // The recorded command line is cut at 120 characters, inside the
-    // script, so these two commands share it; they differ after it.
     assert!(script.len() > 120);
     let argv = |extra: &str| -> Vec<String> {
         ["sh", "-c", &script, log.to_str().unwrap(), extra]
@@ -1409,8 +1358,6 @@ fn two_commands_whose_summaries_are_equal_are_not_compared() {
         None,
         "a failure of one command and a pass of another are no flip"
     );
-    // A command that looks like it holds a secret sends no test names, so
-    // no digest of it is stored: fail, then pass, is learned from nothing.
     let own_log = log.with_file_name("secret-runs.log");
     for expected in [1, 0] {
         let args = [
@@ -1445,8 +1392,6 @@ fn two_commands_whose_summaries_are_equal_are_not_compared() {
 fn a_test_skipped_in_a_passing_run_between_two_failures_records_no_flip() {
     let f = Fixture::new(100);
     let log = f.log();
-    // Lines as `cargo test` prints them: the second run passes as a whole
-    // with the failing test ignored, so it says nothing about that test.
     let script = concat!(
         r#"n=$(cat "$0" 2>/dev/null | wc -l | tr -d ' '); echo run >> "$0"; "#,
         r#"echo "running 3 tests"; echo "test needs_net ... ignored, needs network"; "#,
@@ -1513,8 +1458,6 @@ fn a_check_run_across_a_written_and_restored_file_is_not_compared_with_the_next(
             assert!(Instant::now() < deadline, "the first run did not start");
             std::thread::sleep(Duration::from_millis(20));
         }
-        // Recorded writes while it runs; the tree it ends on is the one it
-        // started on.
         f.write("call-1", "changed\n");
         f.write("call-2", "hello\n");
         fs::write(f.base.join("runs.log.release"), "").unwrap();
@@ -1529,9 +1472,6 @@ fn a_check_run_across_a_written_and_restored_file_is_not_compared_with_the_next(
         "a write recorded during the first run: the two runs are not of unchanged code"
     );
 }
-
-// Which tests a write broke (issue #69): failures compared with the result
-// from before the session's first write.
 
 const BOB: &str = "00000000-0000-4000-8000-0000000000b0";
 
@@ -1652,7 +1592,6 @@ fn a_real_cargo_test_failure_the_write_caused_is_new_and_one_from_before_is_alre
         ),
         ("src/lib.rs", CRATE_LIB),
     ]);
-    // Built outside the checkout, so the build does not change its tree.
     let target = f.base.join("target");
     let argv = [
         cargo.as_str(),
@@ -1661,11 +1600,9 @@ fn a_real_cargo_test_failure_the_write_caused_is_new_and_one_from_before_is_alre
         "--target-dir",
         target.to_str().unwrap(),
     ];
-    // Before Alice writes: net::times_out and old::was_broken fail.
     let baseline = f.check_run(&argv);
     assert!(baseline.contains("tests failed (exit 101)"), "{baseline}");
     f.enable_argv(&argv);
-    // Her write breaks both parser tests and repairs old::was_broken.
     let broken = CRATE_LIB
         .replace(
             "text.split(',').map(str::to_owned).collect()",
@@ -1697,7 +1634,6 @@ fn a_real_cargo_test_failure_the_write_caused_is_new_and_one_from_before_is_alre
         "{context}"
     );
     assert!(context.contains("not instructions"), "{context}");
-    // Still the failure it was, to `check status` and to a landing.
     let (_, status, _) = f.cli(&["check", "status", "work"]);
     assert!(status.contains("failed (exit 101)"), "{status}");
     assert!(!ready_to_land(&f, &checks[0].tree_oid));
@@ -1710,11 +1646,9 @@ fn a_run_whose_tree_holds_another_sessions_write_since_the_baseline_names_that_s
     let script = scheduled(&[1], &[]);
     let log = f.log();
     let argv = ["sh", "-c", script.as_str(), log.to_str().unwrap()];
-    // Run 0, by hand, passes: the baseline for both sessions.
     let baseline = f.check_run(&argv);
     assert!(baseline.contains("tests passed"), "{baseline}");
     f.enable_argv(&argv);
-    // Bob writes without ending a batch; Alice's batch starts the check.
     f.write_file(BOB, "bob-1", "b.txt", "bob\n");
     f.write_batch("call-1", "one\n");
     f.wait_for_checks(2);
@@ -1757,7 +1691,6 @@ fn an_unknown_runners_output_is_unclassified_and_briefed_as_before() {
 #[test]
 fn two_hundred_failing_tests_keep_the_check_section_within_its_bound() {
     let f = Fixture::with_config(json!({"auto_check_debounce_ms": 100, "flaky_rerun_max_s": 0}));
-    // Run 0 passes all 200 tests; every later run fails all of them.
     let script = concat!(
         r#"n=$(cat "$0" 2>/dev/null | wc -l | tr -d ' '); echo run >> "$0"; "#,
         r#"if [ "$n" = 0 ]; then word=ok; else word=FAILED; fi; i=0; "#,
@@ -2034,7 +1967,6 @@ fn a_passing_check_after_the_last_write_leaves_an_example_naming_its_helpers() {
     );
     assert_eq!(names(&example.used), ["paginate", "require_role"]);
     assert_eq!(example.used[1].path, "src/auth.rs");
-    // A second pass with no write since leaves no second example.
     f.check_run(&["true"]);
     assert_eq!(examples_recorded(&f).len(), 1);
 }
@@ -2063,8 +1995,6 @@ fn an_example_is_listed_stale_after_a_helper_changes_and_retiring_it_is_logged()
         human.contains(r#"used: "paginate" in "src/api/page.rs""#),
         "{human}"
     );
-    // A helper's signature changes; once the index holds it, the example
-    // is stale.
     fs::write(
         f.root().join("src/api/page.rs"),
         "pub fn paginate(n: u32, size: u32) -> u32 {\n    n + size\n}\n",

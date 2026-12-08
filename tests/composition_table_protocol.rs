@@ -78,7 +78,6 @@ fn the_conflicting_change_reaches_only_a_client_with_composition_table() {
     let text = String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap();
     assert!(!text.contains(r#""change":"#), "{text}");
     assert!(!text.contains(r#""intent":"#), "{text}");
-    // The rest of the stale key is kept for a versioned_keys client.
     assert!(
         text.contains(r#""changed_by":"claude-code.alice""#),
         "{text}"

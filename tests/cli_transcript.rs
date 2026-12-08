@@ -40,8 +40,6 @@ impl Transcript {
         std::fs::create_dir_all(base.join("home")).unwrap();
         support::private_dir(&base.join("state"));
         std::fs::write(base.join("work/src/lib.rs"), LIB).unwrap();
-        // No remote pass during the script: one would push and record
-        // publications at a time of its own.
         let config = base.join("state/config.json");
         std::fs::write(&config, "{\"remote_pass_ms\":600000}\n").unwrap();
         std::fs::set_permissions(&config, std::os::unix::fs::PermissionsExt::from_mode(0o600))
@@ -125,7 +123,6 @@ impl Transcript {
                 "`langspan {args:?} --json` printed no JSON ({error}): {json_stdout}{json_stderr}"
             )
         });
-        // The case that shows an outcome produces that outcome.
         if let Some(outcome) = response.get("outcome") {
             let outcome: Outcome = serde_json::from_value(outcome.clone())
                 .unwrap_or_else(|error| panic!("{title}: not an outcome ({error}): {outcome}"));
@@ -336,8 +333,6 @@ cases! {
 /// Every outcome's case is in a golden transcript.
 #[test]
 fn every_outcome_has_a_transcript_case() {
-    // Each case's title is the first string after `t.case(`, `t.request(` or
-    // `t.case_twice(` in this file's own script.
     let source = include_str!("cli_transcript.rs");
     let titles: Vec<&str> = ["t.case(", "t.request(", "t.case_twice("]
         .iter()
@@ -435,7 +430,6 @@ fn transcript_of_the_coordination_commands() {
             "r-i1",
         ],
     );
-    // Another session's intent on the same path is listed (issue #715).
     t.case(
         "intent set, overlapping another session's intent",
         &[
@@ -449,8 +443,6 @@ fn transcript_of_the_coordination_commands() {
             "r-i3",
         ],
     );
-    // Named contracts (issue #716): s1 changes one and s2 reads it, so s2's
-    // reply names s1's change; the `--changes`/`--reads` keys are listed.
     t.case(
         "intent set, changing a contract",
         &[
@@ -563,7 +555,6 @@ fn transcript_of_the_coordination_commands() {
         json!({"op": "record_refusal", "session_id": "s2", "kind": "commit_held", "paths": ["src/lib.rs"], "peer_session_id": "s1"}),
     );
     t.case("policy", &["policy", "w"]);
-    // An owner grant is refused until the owner allows it (issue #335).
     t.case(
         "policy set, before the owner allows owner grants",
         &[
@@ -627,7 +618,6 @@ fn transcript_of_the_coordination_commands() {
         json!({"op": "observe_workspace_git", "workspace_id": "w", "repository_id": "repository-one",
             "branch_ref": "refs/heads/main"}),
     );
-    // After the repository ID is fixed: a counter counts per repository.
     t.case(
         "reserve",
         &["reserve", "s1", "adr", "39", "--request-id", "r-r1"],
@@ -787,7 +777,6 @@ fn transcript_of_the_remaining_outcomes() {
     );
     t.case("graph blind-spots", &["graph", "blind-spots", "w"]);
     t.case("graph inflight", &["graph", "inflight", "w"]);
-    // Export, import, automatic checks and publication are owner grants.
     support::owner_grants(&t.base.join("state"), true);
     let index = t.base.join("index.jsonl").display().to_string();
     let index_json = t.base.join("index-json.jsonl").display().to_string();
@@ -842,7 +831,6 @@ fn transcript_of_the_remaining_outcomes() {
         "r-k2",
         json!({"op": "forget_flaky_test", "workspace_id": "w", "test": "parses"}),
     );
-    // No example is kept here: the list is empty and nothing is retired.
     t.request(
         "examples",
         "read",
@@ -1038,7 +1026,6 @@ fn transcript_of_the_remaining_outcomes() {
         json!({"op": "release_turn", "workspace_id": "w", "onto": "main", "turn_id": "r-t1",
             "attempts": []}),
     );
-    // Free, but r-t3 is next in line.
     t.request("take turn, unavailable", "r-t4", take("s1", Value::Null));
     t.request(
         "leave turn queue",
@@ -1059,7 +1046,6 @@ fn transcript_of_the_remaining_outcomes() {
         .as_str()
         .unwrap_or("notice")
         .to_owned();
-    // Another worktree of the same repository.
     let other = t.base.join("other").display().to_string();
     support::git_fixed_date(&t.work(), &["worktree", "add", "-q", "-b", "topic", &other]);
     t.run(&["workspace", "add", "w2", &other, "--request-id", "r-ws2"]);
@@ -1117,7 +1103,6 @@ fn transcript_of_the_remaining_outcomes() {
     stale_key["keys"] = json!([{"key": open, "kind": "body_edit", "base_version": 1,
         "base_hash": digest("d"), "observed_hash": digest("e")}]);
     t.request("admit tool, stale key", "r-vk2", stale_key);
-    // A session with no recorded version of the file, at its real content.
     t.run(&["session", "start", "s3", "w", "--request-id", "r-s3"]);
     let real = sha256_hex(&t.work().join("src/lib.rs"));
     let mut unread = admit(
@@ -1129,7 +1114,6 @@ fn transcript_of_the_remaining_outcomes() {
     unread["session_id"] = json!("s3");
     unread["base"][0]["state"]["digest"] = json!(real);
     t.request("admit tool, unread lines", "r-v3", unread);
-    // A change that names src/lib.rs as a dependent, not yet told to s3.
     t.request(
         "observe interface, listing a dependent",
         "r-v3i",
@@ -1216,7 +1200,6 @@ fn transcript_of_the_remaining_outcomes() {
         "r-g1",
         json!({"op": "record_git_trouble", "session_id": "s2", "kind": "conflict", "verb": "rebase"}),
     );
-    // A workspace whose shells met none: no wall time to mask.
     t.request(
         "git trouble request",
         "read",
@@ -1227,7 +1210,6 @@ fn transcript_of_the_remaining_outcomes() {
         "read",
         json!({"op": "collisions", "workspace_id": "w2", "open_only": true}),
     );
-    // The commit held for `s2` in `w` is an open item; resolve it by hand.
     let open = t.request(
         "collisions of w",
         "read",

@@ -14,8 +14,6 @@ fn repo() -> std::path::PathBuf {
 
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
-        // -I: ignore the environment and the user's site packages; -B: write
-        // no bytecode beside the scripts.
         .args(["-I", "-B"])
         .args(args)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -37,8 +35,6 @@ fn the_skill_runner_reports_incomplete_host_sessions() {
 
 #[test]
 fn independent_engineering_oracles_reject_the_known_defects() {
-    // This target runs only repository-owned controls. Live model candidates
-    // use the offline container in benchmarks/skills/outcomes/executor.py.
     let (ok, report) = python(&["benchmarks/skills/outcomes/test_fixtures.py"]);
     assert!(ok, "{report}");
 }
@@ -121,8 +117,6 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
     ]);
     let _ = fs::remove_dir_all(&root);
     assert!(!ok, "a removed principle passed the check");
-    // The skills that name VER-007 also complain; this line comes only from
-    // the list of principles that must never disappear.
     assert!(report.contains("principle VER-007 disappeared"), "{report}");
 }
 

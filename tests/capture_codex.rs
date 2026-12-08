@@ -233,7 +233,6 @@ fn seed(state: &Path, root: &Path, sessions: u32) {
     }
     transaction.commit().unwrap();
     drop(connection);
-    // The daemon accepts only owner-only state files.
     for entry in fs::read_dir(state).unwrap() {
         fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
     }
@@ -262,8 +261,6 @@ fn daemon(state: &Path) -> Daemon {
 /// and while the run's own events fill several transport pages.
 #[test]
 fn the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one() {
-    // Three turns of 80 registrations of about 250 bytes each: more than
-    // one 48 KiB page of `langspan events`.
     const PER_TURN: u32 = 80;
     for seeded in [0, 1001] {
         let base = signed_in(PER_TURN);
@@ -272,7 +269,6 @@ fn the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one() {
         fs::create_dir(root.join("seed")).unwrap();
         seed(&state, &root.join("seed"), seeded);
         let _daemon = daemon(&state);
-        // The stand-in's workspace, through the command line.
         let seed = Command::new("bash")
             .arg("-c")
             .arg("mkdir standin && \"$LANGSPAN\" --request-id add-standin workspace add standin \"$PWD/standin\" >/dev/null")
@@ -307,7 +303,6 @@ fn the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        // The owner's Enter after trusting the project in Codex.
         child.stdin.take().unwrap().write_all(b"\n").unwrap();
         let run = child.wait_with_output().unwrap();
         let said = format!(
@@ -317,7 +312,6 @@ fn the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one() {
         );
         assert!(run.status.success(), "{said}");
 
-        // The fixtures are named for the Codex version that sent the events.
         assert_eq!(
             fs::read_to_string(base.0.join("out/codex-version.txt")).expect(&said),
             "codex-cli 0.0.0-standin\n",
@@ -331,7 +325,6 @@ fn the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one() {
             .map(|(seq, _)| seq.parse().unwrap())
             .expect(&said);
         assert!(first > before, "{said}");
-        // Compare every saved line, including scans interleaved with the run.
         let everything = all_events(&state);
         let mut from_first = everything
             .iter()
@@ -339,7 +332,6 @@ fn the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one() {
             .map(|event| event.1.as_str());
         let expected: Vec<&str> = from_first.by_ref().take(saved.len()).collect();
         assert_eq!(saved, expected, "{said}");
-        // A workspace scan can finish after the script reads its last page.
         for line in from_first {
             use langspan_core::Event;
             let (_, json) = line.split_once(' ').unwrap();

@@ -237,7 +237,6 @@ impl Repo {
 
     /// Runs scripts/ci-changes.sh for `event` and returns (code, dry_runs).
     fn decide(&self, event: &str, base: &str, head: &str) -> (String, String) {
-        // Outside the work tree, so a later commit never adds it.
         let output = self.0.with_extension("github-output");
         let _ = fs::remove_file(&output);
         let out = Command::new("bash")
@@ -273,8 +272,6 @@ fn decided(code: &str, dry_runs: &str) -> (String, String) {
 fn a_merge_group_decides_from_its_base_not_only_head_parent() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
-    // A pull request queued ahead touched the benchmark harness; this one
-    // changes only Markdown. HEAD^1..HEAD alone would skip the dry runs.
     repo.commit("benchmarks/coordination/driver.py");
     let head = repo.commit("docs/notes.md");
     assert_eq!(
@@ -378,7 +375,6 @@ fn code_split_into_new_core_daemon_or_hook_modules_runs_the_dry_runs() {
         "src/text/redact.rs",
         "src/briefing.rs",
         "src/briefing/render.rs",
-        // The workflow that runs them.
         ".github/workflows/bench.yml",
     ] {
         let repo = Repo::new();
@@ -390,7 +386,6 @@ fn code_split_into_new_core_daemon_or_hook_modules_runs_the_dry_runs() {
             "{path}"
         );
     }
-    // A name that only starts like a hot module, or another crate, stays out.
     for path in [
         "src/daemonize.rs",
         "src/hooks.rs",
@@ -439,8 +434,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
     ] {
         let built = job(&text, build);
         let shards = job(&text, tests);
-        // The build job archives the tests with the runner that will run
-        // them, and the shards take both from this run's artifact.
         assert!(
             built.contains(&format!(
                 "          name: tests-{platform}\n          path: |\n            ${{{{ runner.temp }}}}/tests.tar.zst\n            ${{{{ runner.temp }}}}/cargo-nextest\n          if-no-files-found: error\n"
@@ -459,8 +452,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             format!("          name: tests-{platform}\n"),
             "          LANGSPAN_CHECK_LANE: shard\n".into(),
             "          LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst\n".into(),
-            // The partition's total is the matrix's own size, so adding a
-            // shard can't leave a test in none.
             "          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
             "          LANGSPAN_BENCH_DRY_RUNS: skip\n".into(),
@@ -468,7 +459,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
         ] {
             assert!(shards.contains(&line), "{tests} lacks {line}");
         }
-        // Shards 1 to N, each once.
         let matrix = shards
             .split("\n        shard: [")
             .nth(1)
@@ -476,14 +466,11 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             .unwrap_or_else(|| panic!("{tests} has no shard matrix"));
         let numbers: Vec<usize> = matrix.split(", ").map(|n| n.parse().unwrap()).collect();
         assert_eq!(numbers, (1..=numbers.len()).collect::<Vec<_>>(), "{matrix}");
-        // Six shards with dry runs skipped: measured balance beats four, and
-        // eight hits the longest remaining unit on Linux (docs/evidence/ci/shards.md).
         assert_eq!(
             numbers.len(),
             6,
             "{tests} should use six time shards, got {matrix}"
         );
-        // A shard neither restores nor saves the build cache.
         assert!(
             !shards.contains("actions/cache"),
             "{tests} uses the build cache"
@@ -501,7 +488,6 @@ fn check_yml_never_runs_the_benchmark_dry_runs() {
         .lines()
         .filter(|line| line.contains("LANGSPAN_BENCH_DRY_RUNS:"))
         .collect();
-    // Both build jobs and both shard jobs.
     assert_eq!(lines.len(), 4, "{lines:?}");
     for line in lines {
         assert_eq!(line.trim(), "LANGSPAN_BENCH_DRY_RUNS: skip");
@@ -562,7 +548,6 @@ fn bench_yml_runs_the_dry_runs_off_the_merge_queue() {
 #[test]
 fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_with() {
     let text = workflow("check.yml");
-    // Linux lints in a job of its own; macOS in its build job.
     for (id, name, build, lint, tests) in [
         (
             "linux-result",
@@ -600,7 +585,6 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
         ] {
             assert!(result.contains(&line), "{id} lacks {line}");
         }
-        // Only the result jobs carry the required names.
         assert_eq!(
             text.matches(&format!("\n    name: {name}\n")).count(),
             1,
@@ -647,8 +631,6 @@ fn output_value(written: &str, name: &str) -> String {
 
 #[test]
 fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
-    // A shell script deciding from GitHub's job results, so it runs here as
-    // check.yml runs it.
     let dir = temp_dir("shard-results");
     let ok = |event: &str, code: &str, build: &str, tests: &str| {
         let env = [
@@ -660,15 +642,12 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
         shard_results(&dir, &env).0
     };
     assert!(ok("merge_group", "true", "success", "success"));
-    // No shard runs on a pull request (the build job ran the fast lane) or
-    // for a change that touches no code.
     assert!(ok("pull_request", "true", "success", "skipped"));
     assert!(ok("merge_group", "false", "success", "skipped"));
     for tests in ["failure", "cancelled"] {
         assert!(!ok("merge_group", "true", "success", tests), "{tests}");
         assert!(!ok("pull_request", "true", "success", tests), "{tests}");
     }
-    // Shards skipped when they should have run: the tests didn't run.
     assert!(!ok("merge_group", "true", "success", "skipped"));
     assert!(!ok("push", "true", "success", "skipped"));
     for build in ["failure", "cancelled", "skipped", ""] {
@@ -676,9 +655,6 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
         assert!(!ok("pull_request", "true", build, "skipped"), "{build}");
     }
 
-    // Linux's lint job: unset (macOS) leaves the verdict to the others;
-    // set, only success passes, whatever the build and the shards did. It
-    // succeeds without linting when nothing is code, so a skip is a failure.
     let with_lint = |event: &str, code: &str, tests: &str, lint: &str| {
         let env = [
             ("EVENT", event),
@@ -703,8 +679,6 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
         }
     }
 
-    // The names of flaky and failed tests come from every shard's report:
-    // two shards, each with one of each.
     for shard in [1, 2] {
         let to = dir.join(format!("junit/junit-macos-{shard}"));
         fs::create_dir_all(&to).unwrap();
@@ -748,8 +722,6 @@ fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
     // Coverage stays on GitHub's runners until a timing test in
     // tests/report.rs passes on the self-hosted machine (issue #581).
     assert!(job(&workflow("coverage.yml"), "coverage").contains(hosted));
-    // The four Linux shards stay on GitHub's runners: one self-hosted
-    // runner takes one job at a time, so they would wait for each other.
     assert!(job(&workflow("check.yml"), "linux-tests").contains(hosted));
     let bench = job(&workflow("bench.yml"), "dry-runs");
     assert!(bench.contains(&format!(
@@ -758,9 +730,6 @@ fn only_the_linux_dry_runs_use_the_self_hosted_runner_and_never_for_a_fork() {
     assert!(bench.contains(
         "          - platform: macos\n            runner: ${{ vars.MACOS_RUNNER || 'macos-26' }}\n"
     ));
-    // Nowhere else, and in no other form, in any workflow: a fork's pull
-    // request must never reach the runner, which keeps state from one job
-    // to the next. Comments may name it.
     let dir = root().join(".github/workflows");
     let mut seen = Vec::new();
     for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display())) {
@@ -792,7 +761,6 @@ fn each_job_takes_its_runner_from_a_repository_variable() {
     assert!(
         job(&text, "linux").contains("\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n")
     );
-    // On a pull request the macOS check only reports, on a standard runner.
     assert!(job(&text, "macos").contains(
         "\n    runs-on: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}\n"
     ));
@@ -827,8 +795,6 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
             "the {id} job has no time limit by lane"
         );
     }
-    // The macOS check passes at once on a pull request and says why; it
-    // checks out and decides nothing there, so every later step skips.
     let macos = job(&text, "macos");
     assert!(macos.contains("the full macOS run happens in the merge queue"));
     for step in [
@@ -931,7 +897,6 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
 
 #[test]
 fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
-    // Outside the repository, so a check that started would fail otherwise.
     let dir = temp_dir("check-lane");
     let out = Command::new("sh")
         .arg(root().join("scripts/check.sh"))
@@ -984,8 +949,6 @@ fn gate_join(codes: &[i32]) -> String {
 
 #[test]
 fn the_landing_gate_fails_when_any_shard_or_the_typescript_client_fails() {
-    // 1 December 2026: `if ! wait "$pid"; then st=$?` read the negation's 0,
-    // so a failed shard or TypeScript client left the gate green.
     assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0 named_only=no");
     assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1 named_only=no");
     assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3 named_only=no");
@@ -1024,8 +987,6 @@ fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
             "{stderr}"
         );
     }
-    // A shard runs only the part its partition names; without one, or with
-    // one nextest would read as a different scheme, it would run them all.
     for partition in ["", "1/4", "count:1/4", "hash:1/4", "time:0/4", "time:1"] {
         let (code, stderr) = check_sh_refusal(
             "check-partition",
@@ -1047,7 +1008,6 @@ fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
 
 #[test]
 fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_selects() {
-    // Outside the repository, so a stage that started would fail otherwise.
     let dir = temp_dir("foreign-home-shard");
     let out = Command::new("sh")
         .arg(root().join("scripts/test-foreign-home.sh"))
@@ -1064,9 +1024,6 @@ fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_sele
             .contains("the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N"),
         "{out:?}"
     );
-    // The shard runs the filterset only once nextest has been seen to
-    // select the count the assignment expects, and the dry runs weigh
-    // nothing when they are skipped.
     let script = read("scripts/test-foreign-home.sh");
     for line in [
         "    if [ \"${LANGSPAN_BENCH_DRY_RUNS:-}\" = skip ]; then skip=--skip-dry-runs; fi\n",
@@ -1168,8 +1125,6 @@ fn selects(filter: &str, binary: &str, test: &str) -> bool {
 fn measured_shards_give_every_test_to_exactly_one_shard() {
     let dir = temp_dir("ci-shards-cover");
     let times = dir.join("times.tsv");
-    // langspan::b's `gone` was removed after recording, and langspan::c and
-    // langspan::a's `new_test` were added: each still runs exactly once.
     fs::write(
         &times,
         "# fixture\n\
@@ -1242,8 +1197,6 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
                 .iter()
                 .filter(|(b, t)| selects(filter, b, t))
                 .count();
-            // The count the shard checks nextest against is what its
-            // filterset selects.
             assert_eq!(count, mine, "shard {k}: {filter}");
             counted += count;
             for (i, (b, t)) in running.iter().enumerate() {
@@ -1302,12 +1255,6 @@ fn measured_shards_are_the_same_on_every_shard_whatever_the_list_order() {
             .collect();
         outputs.push(shards);
     }
-    // Without --threads the assignment is the platform's, not this
-    // machine's: runners of one platform with different CPU counts would
-    // otherwise split the tests differently, and a test would run twice or
-    // not at all. A 40 s test and twenty 10 s binaries: at 4 threads the
-    // other shard fills to 40 s after 16 binaries, at 3 after 12, and at 8
-    // or more never, so each of those splits differently.
     let mut times_rows = String::from("linux\tlangspan::a\tslow\t40.0\t1\n");
     let mut binaries: Vec<(String, Vec<(&str, bool)>)> =
         vec![("langspan::a".into(), vec![("slow", true)])];
@@ -1348,8 +1295,6 @@ fn measured_shards_are_the_same_on_every_shard_whatever_the_list_order() {
     let _ = fs::remove_dir_all(&dir);
     assert_eq!(outputs[0], outputs[1]);
     assert_eq!(outputs[0], outputs[2]);
-    // Equal units, ties to the lower shard: the three ten-second units
-    // split two and one.
     assert_eq!(
         outputs[0],
         [
@@ -1431,7 +1376,6 @@ fn measured_times_are_recorded_from_a_runs_junit_reports() {
         "<testsuite name=\"langspan\"><testcase name=\"m::tests::t\" time=\"1.999\"/></testsuite>\
          <testsuite name=\"langspan::a\"><testcase name=\"edge\" time=\"2.0\"/></testsuite>",
     );
-    // A second run's report: a test seen in both is weighed at its mean.
     let again = junit(
         "3.xml",
         "<testsuite name=\"langspan::a\"><testcase name=\"slow\" time=\"7.66\"/>\
@@ -1459,8 +1403,6 @@ fn measured_times_are_recorded_from_a_runs_junit_reports() {
             .map(String::from)
             .collect::<Vec<_>>()
     };
-    // The platform's old rows go; the other platform's stay. A test of 2 s
-    // or more has a row of its own; the rest of its binary are summed.
     assert_eq!(
         record(&[&one, &two]),
         [
@@ -1471,8 +1413,6 @@ fn measured_times_are_recorded_from_a_runs_junit_reports() {
             "macos\tlangspan::a\t*\t3.0\t2",
         ]
     );
-    // Over two runs: slow (12.34 + 7.66) / 2, quick (0.5 + 1.5) / 2 plus
-    // quicker 0.3, and m::tests::t's mean of 2.0 earns a row of its own.
     let rows = record(&[&one, &two, &again]);
     let _ = fs::remove_dir_all(&dir);
     assert_eq!(
@@ -1489,9 +1429,6 @@ fn measured_times_are_recorded_from_a_runs_junit_reports() {
 
 #[test]
 fn measured_shards_balance_the_recorded_times_on_both_platforms() {
-    // The threads of CI's standard runners: 4 on Linux, 3 on macOS.
-    // check.yml uses six shards with dry runs skipped; keep four as a
-    // regression that the balancer still balances the older layout.
     for (platform, threads) in [("linux", "4"), ("macos", "3")] {
         for (shards, skip) in [("4", false), ("4", true), ("6", true)] {
             let mut args: Vec<&std::ffi::OsStr> = vec![
@@ -1531,8 +1468,6 @@ fn pull_requests_read_the_build_cache_and_only_main_writes_it() {
         !text.contains("Swatinem/rust-cache"),
         "the build cache has one owner"
     );
-    // What shows a run built what it would cache: the test build's binary,
-    // or for the lint job, which builds no tests, langspan-core's lint output.
     for (id, built) in [
         ("linux", ""),
         (
@@ -1546,9 +1481,6 @@ fn pull_requests_read_the_build_cache_and_only_main_writes_it() {
             .split("uses: actions/cache/restore@")
             .nth(1)
             .unwrap_or_else(|| panic!("{id} restores no build cache"));
-        // Keyed on the platform, the job, the toolchain and the lockfile.
-        // Every run, main's included, falls back to main's latest entry for
-        // the toolchain, so main isn't left to build from nothing.
         for part in [
             "BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
             "BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}\n",
@@ -1568,9 +1500,6 @@ fn pull_requests_read_the_build_cache_and_only_main_writes_it() {
             job.contains("if: steps.changes.outputs.code == 'true' && !inputs.cold\n        uses: actions/cache/restore@"),
             "{id} restores the build cache on a cold run"
         );
-        // Only main prunes, checks the size and saves, only when it found
-        // nothing under the key, and whether the checks passed or failed,
-        // but not after a cancelled or timed-out run.
         assert!(job.contains(
             &format!("if: ${{{{ !cancelled() && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
         ), "{id} could save a cache off main, or not after a failed test");
@@ -1586,7 +1515,6 @@ fn pull_requests_read_the_build_cache_and_only_main_writes_it() {
         );
         assert!(save.contains("key: ${{ steps.keys.outputs.build }}"));
     }
-    // The release build uses no cache.
     let release = workflow("release.yml");
     for cache in ["actions/cache", "rust-cache", "sccache"] {
         assert!(!release.contains(cache), "release.yml uses {cache}");
@@ -1605,8 +1533,6 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
         ),
         "CACHE_PATHS changed; change it in a pull request of its own"
     );
-    // Only Linux runs cargo-audit (the portable checks), so only Linux
-    // builds and caches it.
     let job = job(&text, "linux");
     let restore = job
         .split("- name: Restore cargo-audit\n")
@@ -1638,7 +1564,6 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
         .split("- name: Save cargo-audit\n")
         .nth(1)
         .expect("linux doesn't save cargo-audit");
-    // After the install, whether the checks passed or failed.
     assert!(save.starts_with(
         "        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
     ), "cargo-audit could be saved off main, or not after a failed test");
@@ -1670,7 +1595,6 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
             "{platform:?} nextest_sha {sha:?} isn't a SHA-256"
         );
     }
-    // A digest check before anything is unpacked, as for cargo-deny.
     assert!(script.contains("\"$nextest_sha\""));
     assert!(
         !script.contains("build cargo-nextest"),
@@ -1752,8 +1676,6 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
         "\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: sh scripts/check.sh\n"
     ));
     assert!(!job(&text, "linux").contains("LANGSPAN_CHECK_PORTABLE"));
-    // check.sh skips exactly the platform-independent checks: format,
-    // dependency policy, advisories, unused dependencies and the docs.
     let check = read("scripts/check.sh");
     let portable: Vec<&str> = check
         .split("if [ \"$portable\" = true ]; then\n")
@@ -1852,8 +1774,6 @@ fn check_sh_cargo_calls(name: &str, env: &[(&str, &str)]) -> (bool, Vec<String>)
 
 #[test]
 fn the_lint_lane_runs_both_clippy_passes_and_nothing_else_and_lint_off_skips_them() {
-    // Which cargo commands each lane runs is check.sh's own control flow,
-    // so it runs here with a cargo that only records its calls.
     let clippy = [
         "clippy --workspace --all-targets --locked -- -D warnings",
         "clippy --workspace --lib --bins --locked -- -D warnings -D clippy::unwrap_used \
@@ -1863,9 +1783,6 @@ fn the_lint_lane_runs_both_clippy_passes_and_nothing_else_and_lint_off_skips_the
         check_sh_cargo_calls("check-lint-lane", &[("LANGSPAN_CHECK_LANE", "lint")]);
     assert!(passed, "{calls:?}");
     assert_eq!(calls, clippy);
-    // The fast lane lints, then fails here at the tests (no
-    // scripts/test-foreign-home.sh outside the repository); with lint off
-    // it reaches the tests having run no cargo command.
     let (passed, calls) =
         check_sh_cargo_calls("check-fast-lint", &[("LANGSPAN_CHECK_LANE", "fast")]);
     assert!(!passed);
@@ -1894,7 +1811,6 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
     ] {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
-    // Every lane, the pull request's included.
     assert!(
         !lint.contains("!(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))"),
         "{lint}"
@@ -1908,13 +1824,10 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
 #[test]
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
-    // A push to main and the merge-queue run of the same commit are in
-    // different groups, so neither waits for or cancels the other.
     assert!(text.contains(
         "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
     ));
     assert!(text.contains("\n  LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}\n"));
-    // The release workflow builds its own binary, with no cache.
     assert!(workflow("release.yml").contains("cargo build"));
 }
 
@@ -1982,9 +1895,6 @@ fn the_release_pull_request_carries_its_own_fixtures() {
         commit.contains("does not write"),
         "the patch's paths are not checked"
     );
-    // 0.21.0 (#850): the push recreated a merged pull request's deleted
-    // branch and reported success. The branch is read first: a missing one
-    // fails the job, a moved one gets nothing.
     let read = commit
         .find("before=$(git ls-remote")
         .expect("the release branch is not read before the push");
@@ -2054,8 +1964,6 @@ fn cache_prune(dir: &Path) -> (String, String) {
 
 #[test]
 fn main_saves_no_build_cache_from_a_run_that_built_no_tests() {
-    // A run whose format check or advisory check failed before the test
-    // build: a restored or empty target directory and no langspan binary.
     let dir = temp_dir("cache-prune");
     fs::create_dir_all(dir.join("target/debug/deps")).unwrap();
     let (output, stdout) = cache_prune(&dir);
@@ -2069,10 +1977,6 @@ fn main_saves_no_build_cache_from_a_run_that_built_no_tests() {
 
 #[test]
 fn main_saves_the_lint_jobs_cache_only_when_it_linted_langspan_core() {
-    // The lint job's run builds no langspan binary; clippy's output for
-    // langspan-core shows it linted. A run whose lint never started leaves
-    // only the restored dependencies. The glob is the one check.yml passes,
-    // and the files sit where the pinned toolchain's Cargo writes them.
     let workflow = workflow("check.yml");
     let lint = job(&workflow, "linux-lint");
     let glob = lint
@@ -2089,8 +1993,6 @@ fn main_saves_the_lint_jobs_cache_only_when_it_linted_langspan_core() {
     let prune = |dir: &Path| {
         let output = dir.join("output");
         let _ = fs::remove_file(&output);
-        // cargo itself isn't what this checks, and there is no workspace
-        // here for `cargo clean` to read: a stand-in that does nothing.
         let bin = dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let cargo = bin.join("cargo");
@@ -2151,7 +2053,6 @@ fn cache_size(paths: &str, limit_mb: &str) -> (String, String) {
 fn the_build_cache_is_saved_only_within_its_size_limit() {
     let dir = temp_dir("cache-tree");
     fs::create_dir_all(dir.join("target/debug")).unwrap();
-    // 3 MiB, in a path the cache would hold, beside one that doesn't exist.
     fs::write(dir.join("target/debug/big"), vec![7u8; 3 * 1024 * 1024]).unwrap();
     let paths = format!(
         "{}\n{}\n",
@@ -2171,8 +2072,6 @@ fn the_suite_runs_under_nextest_with_retries_only_off_pull_requests() {
     let script = read("scripts/test-foreign-home.sh");
     assert!(script.contains("cargo nextest run --workspace --locked"));
     assert!(script.contains("cargo test --doc --workspace --locked"));
-    // A flaky test must show on a pull request; in the merge queue and on
-    // main it may pass on a later try, and is then reported.
     assert!(
         workflow("check.yml")
             .contains("NEXTEST_RETRIES: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && '0' || '2' }}")
@@ -2229,7 +2128,6 @@ fn the_flaky_report_names_a_test_that_passed_only_on_retry_and_no_other() {
     assert_eq!(stdout, "flaky_sample passes_on_its_second_try\n");
     assert!(summary.contains("passed only on retry"), "{summary}");
     assert!(summary.contains("`flaky_sample passes_on_its_second_try`"));
-    // A test that failed every try fails the run; it is not flaky.
     assert!(!summary.contains("fails_every_try"), "{summary}");
     assert!(!summary.contains("always_passes"), "{summary}");
     let mut lines = output.lines();
@@ -2293,12 +2191,10 @@ fn the_macos_failure_report_names_the_tests_that_failed_every_try_and_no_other()
     assert_eq!(lines.next(), Some("flaky_sample fails_every_try"));
     assert_eq!(lines.next(), Some(delimiter));
 
-    // No report, as when the job stopped before the tests ended: no name.
     let (stdout, output) = failed_tests(Path::new("/nonexistent/junit.xml"));
     assert_eq!(stdout, "");
     assert_eq!(output.lines().count(), 2, "{output}");
 
-    // Beyond 50 failures the rest are counted, not listed.
     let dir = temp_dir("failed-many");
     let cases: String = (0..53)
         .map(|i| format!(r#"<testcase name="t{i}" classname="b"><failure/></testcase>"#))
@@ -2321,14 +2217,11 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
     let report = job(&text, "main-red");
     for line in [
         "\n    needs: [linux-result, macos-result]\n",
-        // A push to main, or a manual run that asks for a dry run.
         "\n    if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.main_red_dry_run == 'Linux' || inputs.main_red_dry_run == 'macOS')))\n",
         "\n    permissions:\n      actions: write\n      issues: write\n    concurrency:\n",
         "\n      group: main-red-${{ github.event_name }}-${{ matrix.platform }}\n      cancel-in-progress: false\n",
         "\n        platform: [Linux, macOS]\n",
         "\n          persist-credentials: false\n",
-        // Each platform reports its own result job; a dry run reports a
-        // failure of the run it names and writes nothing.
         "\n          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'Linux' && needs.linux-result.result || needs.macos-result.result) }}\n",
         "\n          RUN_ID: ${{ inputs.main_red_run || github.run_id }}\n",
         "\n          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}\n",
@@ -2336,7 +2229,6 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
     ] {
         assert!(report.contains(line), "main-red lacks {line}");
     }
-    // Only the platform a dry run names runs the script.
     assert_eq!(
         report
             .matches(
@@ -2346,7 +2238,6 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
         2,
         "{report}"
     );
-    // The token can write issues and start rerun-failed.yml, nothing else.
     let permissions = report.split("    permissions:\n").nth(1).unwrap();
     let scopes: Vec<_> = permissions
         .lines()
@@ -2357,8 +2248,6 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
         ["      actions: write", "      issues: write"],
         "{report}"
     );
-    // The dry-run inputs default to no dry run, so the release workflow's
-    // `gh workflow run check.yml` starts none.
     let on = text.split("\npermissions:").next().unwrap();
     assert!(on.contains("      main_red_dry_run:\n        description: "));
     assert!(on.contains(
@@ -2373,7 +2262,6 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
         .collect();
     assert_eq!(writers.len(), 4);
     assert_eq!(text.matches("issues: write").count(), 4, "{text}");
-    // Only main-red can start a workflow.
     assert_eq!(
         text.matches("\n      actions: write\n").count(),
         1,
@@ -2389,16 +2277,12 @@ fn rerun_failed_reruns_a_finished_push_run_on_main_once_and_runs_no_repository_c
         "\npermissions: {}\n",
         "\n    permissions:\n      actions: write\n    concurrency:\n",
         "\n      group: rerun-failed-${{ inputs.run_id }}\n      cancel-in-progress: false\n",
-        // The input reaches the shell only through the environment.
         "\n          RUN_ID: ${{ inputs.run_id }}\n",
         "            '' | *[!0-9]*) ",
-        // Only check.yml's push runs on main, only on their first attempt,
-        // only once finished, and only when they failed.
         "if [ \"$path $event $branch\" != \".github/workflows/check.yml push main\" ]; then\n",
         "if [ \"$attempt\" != 1 ]; then\n",
         "if [ \"$conclusion\" != failure ]; then\n",
         "timeout 60 gh run rerun \"$RUN_ID\" --failed\n",
-        // Bounded: 60 checks, 30 s apart, each call at most 60 s.
         "for _ in $(seq 60); do\n",
         "            sleep 30\n",
     ] {
@@ -2407,7 +2291,6 @@ fn rerun_failed_reruns_a_finished_push_run_on_main_once_and_runs_no_repository_c
     assert!(!text.contains("actions/checkout"), "{text}");
     assert!(!text.contains("run: ${{"), "{text}");
     assert_eq!(text.matches("${{ inputs.run_id }}").count(), 2, "{text}");
-    // scripts/ci-main-red.py starts it by this name.
     let script = fs::read_to_string(root().join("scripts/ci-main-red.py")).unwrap();
     assert!(script.contains("RERUN_WORKFLOW = \"rerun-failed.yml\"\n"));
 }
@@ -2522,9 +2405,6 @@ fn a_red_platform_with_no_open_issue_opens_one_labelled_main_red_with_the_whole_
         writes[1],
         format!("issue create --repo o/r --title {MACOS_TITLE} --label main-red --body-file -")
     );
-    // The last green run is the newest earlier push run on main whose
-    // `macOS` check passed: 198, since 199's macOS failed and 201 is later
-    // (GitHub filters by `created`; the stub doesn't, so the script must too).
     assert!(run.calls.contains(
         "api repos/o/r/actions/workflows/check.yml/runs?branch=main&event=push&status=completed&per_page=20&created=%3C2026-11-27T10:00:00Z\n"
     ));
@@ -2535,17 +2415,12 @@ fn a_red_platform_with_no_open_issue_opens_one_labelled_main_red_with_the_whole_
     );
     let body = &run.body;
     for part in [
-        // The commit and the run.
         "[`c0ffee0`](https://github.com/o/r/commit/c0ffee0000000000000000000000000000000003)",
         "https://github.com/o/r/actions/runs/200",
-        // The failing jobs, the aggregate check last, not a lookalike.
         "- [macOS tests 2](https://github.com/o/r/actions/runs/200/job/2): failure\n- [macOS](https://github.com/o/r/actions/runs/200/job/3): failure\n",
-        // The failed tests from the JUnit reports.
         "- `cli_golden every_option_against_every_command`\n",
-        // The first error lines, without the log's timestamps.
         "\n~~~~text\n--- macOS tests 2\nFAIL [   2.001s] cli_golden every_option_against_every_command\n",
         "thread 'every_option_against_every_command' panicked at tests/cli_golden.rs:40:5:\n",
-        // The merged pull requests since the last green run.
         "[run 198](https://github.com/o/r/actions/runs/198)",
         "- #501 `feat: a thing (#501)`\n",
         "- #502 `fix: ping @someone about x (#298) (#502)`\n",
@@ -2591,12 +2466,10 @@ fn the_error_lines_are_capped_fenced_and_cleaned_as_log_data() {
     assert_eq!(lines[0], "error: in colour");
     assert!(lines.iter().all(|l| l.chars().count() <= 300), "{block}");
     assert!(lines.iter().any(|l| l.starts_with("error: xxx")), "{block}");
-    // A fence in the log can't close the block.
     assert!(!block.contains("~~~"), "{block}");
     assert!(block.contains("repeated failure 9\n") || block.ends_with("repeated failure 9"));
     assert!(!block.contains("repeated failure 10"), "{block}");
     assert!(run.body.contains("More error lines are in the job logs."));
-    // Every log read lets gh print the escape bytes the script then strips.
     assert!(
         run.calls
             .contains("api repos/o/r/actions/jobs/2/logs --allow-escape-sequences\n"),
@@ -2607,8 +2480,6 @@ fn the_error_lines_are_capped_fenced_and_cleaned_as_log_data() {
 
 #[test]
 fn an_older_gh_without_the_escape_flag_still_reads_the_logs() {
-    // Such a gh rejects --allow-escape-sequences as an unknown flag and
-    // passes escape bytes through, so the script asks gh's help first.
     let log = "2026-11-27T10:01:00.0000000Z \u{1b}[31merror\u{1b}[0m: in colour\n";
     let run = main_red(
         "macOS",
@@ -2629,7 +2500,6 @@ fn an_older_gh_without_the_escape_flag_still_reads_the_logs() {
         "{}",
         run.calls
     );
-    // gh's help is read once, however many logs there are.
     assert_eq!(
         run.calls.matches("api --help\n").count(),
         1,
@@ -2691,7 +2561,6 @@ fn an_infrastructure_failure_with_every_test_passed_reruns_once_instead_of_openi
         run.stdout
     );
 
-    // A dry run says so and writes nothing.
     let run = main_red(
         "macOS",
         "failure",
@@ -2753,19 +2622,15 @@ fn a_failure_that_is_not_only_infrastructure_opens_the_issue_without_a_rerun() {
         "{log}2026-11-28T02:01:23.4000000Z FAIL [   2.001s] cli_golden every_option_against_every_command\n"
     );
     let cases: [&[(&str, &str)]; 4] = [
-        // A test failed in the JUnit reports.
         &[("api/repos_o_r_actions_jobs_2_logs", &log)],
-        // Another step failed as well.
         &[
             ("api/repos_o_r_actions_jobs_2_logs", &product_error),
             ("junit-macos-1/junit.xml", PASSING_JUNIT),
         ],
-        // The log names a failed test the reports missed.
         &[
             ("api/repos_o_r_actions_jobs_2_logs", &failed_test),
             ("junit-macos-1/junit.xml", PASSING_JUNIT),
         ],
-        // The log could not be read, so nothing shows the runner failed.
         &[
             ("api/repos_o_r_actions_jobs_2_logs.flood-stderr", "10"),
             ("junit-macos-1/junit.xml", PASSING_JUNIT),
@@ -2782,7 +2647,6 @@ fn a_failure_that_is_not_only_infrastructure_opens_the_issue_without_a_rerun() {
         );
     }
 
-    // A rerun that can't be requested opens the issue and says why.
     let run = main_red(
         "macOS",
         "failure",
@@ -2835,13 +2699,11 @@ fn a_green_platform_closes_its_open_issue_with_the_green_runs_link_and_no_other(
     assert!(writes[0].contains("https://github.com/o/r/actions/runs/200"));
     assert!(writes[0].contains("c0ffee0000000000000000000000000000000003"));
 
-    // Green with no open issue for the platform: no write at all.
     let issues = open_issues(&[(7, MACOS_TITLE)]);
     let run = main_red("Linux", "success", false, &[("issue-list.json", &issues)]);
     assert!(run.ok, "{}", run.stderr);
     assert!(run.writes().is_empty(), "{}", run.calls);
 
-    // A run whose checks were skipped decides nothing.
     let run = main_red("macOS", "skipped", false, &[("issue-list.json", &issues)]);
     assert!(run.ok, "{}", run.stderr);
     assert!(run.writes().is_empty(), "{}", run.calls);
@@ -2872,8 +2734,6 @@ fn a_dry_run_prints_the_issue_and_writes_nothing() {
 
 #[test]
 fn a_report_says_what_it_could_not_find_rather_than_failing() {
-    // No green Linux run among those listed, no Linux JUnit report and no
-    // readable Linux log: the issue still opens, saying so for each.
     let runs = r#"{"workflow_runs": [{"id": 200, "head_sha": "c0ffee0000000000000000000000000000000003", "html_url": "https://github.com/o/r/actions/runs/200", "created_at": "2026-11-27T10:00:00Z"}]}"#;
     let run = main_red(
         "Linux",
@@ -2901,8 +2761,6 @@ fn a_report_says_what_it_could_not_find_rather_than_failing() {
         run.body
     );
 
-    // A download that fails for another reason says so, rather than that
-    // no test failed.
     let run = main_red(
         "macOS",
         "failure",
@@ -2922,7 +2780,6 @@ fn a_report_says_what_it_could_not_find_rather_than_failing() {
     );
     assert!(!run.stdout.contains("No failed test was recorded"));
 
-    // A run id that isn't a number is refused before any call.
     let out = Command::new("python3")
         .args(["-I", "-B"])
         .arg(root().join("scripts/ci-main-red.py"))
@@ -2945,8 +2802,6 @@ const FLOOD: &str = "67108864";
 
 #[test]
 fn a_log_over_its_cap_is_read_to_the_cap_and_its_download_stopped() {
-    // The first error lines come from the start of the log; the 64 MiB
-    // after them are never read, so the stub never writes them all.
     let run = main_red(
         "macOS",
         "failure",
@@ -2966,8 +2821,6 @@ fn a_log_over_its_cap_is_read_to_the_cap_and_its_download_stopped() {
 
 #[test]
 fn other_gh_output_over_its_cap_is_refused_and_its_call_stopped() {
-    // A jobs list too long to be the jobs list is not buffered whole: the
-    // call stops at the cap and the report says so.
     let run = main_red(
         "macOS",
         "failure",
@@ -2987,8 +2840,6 @@ fn other_gh_output_over_its_cap_is_refused_and_its_call_stopped() {
 
 #[test]
 fn a_flood_on_stderr_is_drained_and_its_first_line_reported() {
-    // Reading stdout to its end while stderr fills its pipe would deadlock;
-    // stderr is drained alongside, capped, and its first line reported.
     let run = main_red(
         "macOS",
         "failure",
@@ -3080,7 +2931,6 @@ fn an_advisory_dry_run_fails_linux_on_a_known_advisory_and_reports_apart() {
         )),
         "check.yml lacks the advisory_dry_run input"
     );
-    // Only the Linux build's check step sets it, and only from the input.
     let setting = "LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n";
     assert_eq!(text.matches("LANGSPAN_ADVISORY_DRY_RUN").count(), 1);
     assert!(job(&text, "linux").contains(&format!("          {setting}")));
@@ -3205,10 +3055,6 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
         check.contains("RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked\n"),
         "{check}"
     );
-    // Every lane ends by looking for leftovers: the fast lane before it
-    // exits, a shard unless LANGSPAN_CHECK_SKIP_LEFTOVERS is set (the gate
-    // sweeps once after every shard), and the full and build lanes on the
-    // last line.
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
         "  LANGSPAN_TEST_SHARD=${partition#time:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
@@ -3325,7 +3171,6 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
         text.contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
         "check.yml lets tests/auto_checks.rs skip a missing runner"
     );
-    // The shards run the tests; the build jobs run none of these.
     for id in ["linux-tests", "macos-tests"] {
         let job = job(&text, id);
         for line in [
@@ -3353,7 +3198,6 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
 fn coverage_runs_nightly_reports_a_drop_and_is_not_a_required_check() {
     let text = workflow("coverage.yml");
     assert!(text.contains("\n  schedule:\n"), "{text}");
-    // Every push to main is measured too, so the gate has current main.
     assert!(text.contains("\n  push:\n    branches: [main]\n"), "{text}");
     assert!(
         text.contains("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"),
@@ -3372,7 +3216,6 @@ fn coverage_runs_nightly_reports_a_drop_and_is_not_a_required_check() {
     ] {
         assert!(coverage.contains(line), "the coverage job lacks {line}");
     }
-    // A drop opens or comments on the issue a failed nightly check opens.
     let report = job(&text, "nightly-report");
     assert!(report.contains("if: github.event_name == 'schedule' && failure()"));
     assert!(report.contains("TITLE: Nightly Rust checks on main failed"));
@@ -3413,7 +3256,6 @@ fn fuzzing_runs_nightly_only_and_files_one_bug_issue_with_the_crash_artifact() {
         "if: github.event_name == 'schedule' && failure()",
         "TITLE: Nightly fuzz run on main failed",
         "ARTIFACT_URL: ${{ needs.fuzz.outputs.artifact-url }}",
-        // An open issue with the same title gets a comment, never a twin.
         "gh issue list --state open --label bug --search \"\\\"$TITLE\\\" in:title\"",
         "gh issue comment \"$number\" --body \"$body\"",
         "gh issue create --title \"$TITLE\" --label bug --body \"$body\"",
@@ -3448,20 +3290,16 @@ fn coverage_fixture(dir: &Path, files: &[Measured], baseline: &str) -> PathBuf {
             production += &format!("DA:{line},{integration}\n");
             all += &format!("DA:{line},{}\n", integration.max(unit));
         }
-        // A line of an in-file test module: measured only with the unit
-        // tests, so it is not production code.
         all += &format!("DA:{},1\n", lines + 1);
         production += &format!("LF:{lines}\nLH:{covered}\nend_of_record\n");
         all += "end_of_record\n";
     }
-    // Neither the tests nor the toolchain's sources count.
     let extra = format!(
         "SF:{}\nDA:1,0\nend_of_record\nSF:/rustc/abc/library/core/src/lib.rs\nDA:1,0\nend_of_record\n",
         dir.join("tests/support/mod.rs").display()
     );
     fs::write(out.join("production.lcov"), format!("{production}{extra}")).unwrap();
     fs::write(out.join("all.lcov"), format!("{all}{extra}")).unwrap();
-    // As scripts/coverage.sh does in the checkout it built.
     let (ok, stdout, stderr) = coverage_report(dir, &out, &["--prepare"]);
     assert!(ok, "{stdout}{stderr}");
     out
@@ -3517,19 +3355,14 @@ fn rows(first: &str) -> String {
 #[test]
 fn coverage_holds_when_the_total_and_every_row_hold() {
     let dir = temp_dir("coverage-holds");
-    // Integration tests cover 372 of 400 lines, 2 points under the 95.0
-    // baseline; in-file unit tests cover 8 more, so 95.0 again. The
-    // eleventh file, the smallest, is held to its row too: 93.0 is 2 under.
     let mut files = eleven(
         Measured("src/f00.rs", 400, 372, 8),
         Measured("src/f10.rs", 100, 93, 0),
     );
-    // Under 100 production lines, a file needs no row.
     files.push(Measured("src/small.rs", 99, 50, 0));
     let out = coverage_fixture(&dir, &files, &rows("95.0"));
     let (ok, stdout, stderr) = coverage_report(&dir, &out, &[]);
     assert!(ok, "{stdout}{stderr}");
-    // 2,233 of 2,399 production lines; the test-module lines aren't counted.
     assert!(
         stdout.contains("Production lines covered: 93.1% (2233 of 2399); the floor is 90%."),
         "{stdout}"
@@ -3558,8 +3391,6 @@ fn coverage_holds_when_the_total_and_every_row_hold() {
 #[test]
 fn coverage_fails_under_the_total_floor_or_two_points_under_any_row() {
     let dir = temp_dir("coverage-drops");
-    // The largest file is 2.1 points under its row; the eleventh, outside
-    // the ten largest, 3 points.
     let files = eleven(
         Measured("src/f00.rs", 1000, 929, 0),
         Measured("src/f10.rs", 100, 92, 0),
@@ -3576,7 +3407,6 @@ fn coverage_fails_under_the_total_floor_or_two_points_under_any_row() {
     }
     let _ = fs::remove_dir_all(&dir);
 
-    // Exactly 2 points under holds.
     let dir = temp_dir("coverage-two-points");
     let files = eleven(
         Measured("src/f00.rs", 1000, 930, 0),
@@ -3608,8 +3438,6 @@ fn coverage_fails_under_the_total_floor_or_two_points_under_any_row() {
 /// failure path is shown without a coverage drop on main or a GitHub call.
 fn nightly_coverage_report(open: &str) -> String {
     let report = job(&workflow("coverage.yml"), "nightly-report");
-    // Each `${{ }}` value the step reads is set below; one more would go
-    // unset here, so the test names it.
     let env: Vec<&str> = report
         .lines()
         .skip_while(|line| *line != "        env:")
@@ -3677,8 +3505,6 @@ fn nightly_coverage_report(open: &str) -> String {
 
 #[test]
 fn a_nightly_coverage_drop_opens_the_nightly_issue_or_comments_on_it() {
-    // A summary under the floor fails the report, which coverage.sh exits
-    // with, so the coverage job fails and nightly-report runs.
     let dir = temp_dir("coverage-nightly-drop");
     let files = eleven(
         Measured("src/f00.rs", 4000, 3200, 0),
@@ -3705,12 +3531,10 @@ fn a_nightly_coverage_drop_opens_the_nightly_issue_or_comments_on_it() {
                 day; a deliberate drop lowers that file's baseline row in a pull request that \
                 says why (docs/development-process.md#coverage).]\n";
 
-    // No open issue: one is opened with that title.
     assert_eq!(
         nightly_coverage_report(""),
         format!("{list}call\n[issue]\n[create]\n[--title]\n[{title}]\n[--body]\n{body}")
     );
-    // The issue is open: a comment on it, never a second issue.
     assert_eq!(
         nightly_coverage_report("17"),
         format!("{list}call\n[issue]\n[comment]\n[17]\n[--body]\n{body}")
@@ -3719,14 +3543,12 @@ fn a_nightly_coverage_drop_opens_the_nightly_issue_or_comments_on_it() {
 
 #[test]
 fn coverage_fails_for_a_row_without_its_file_or_a_large_file_without_a_row() {
-    // src/f05.rs was split: its row stays behind and the new file has none.
     let dir = temp_dir("coverage-moved");
     let mut files = eleven(
         Measured("src/f00.rs", 400, 380, 0),
         Measured("src/f10.rs", 100, 95, 0),
     );
     files.push(Measured("src/f05/part.rs", 100, 95, 0));
-    // A row whose file exists but measures no production lines.
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("src/tests_only.rs"), "#[cfg(test)]\nmod t {}\n").unwrap();
     let baseline = rows("95.0") + "src/f05.rs\t95.0\nsrc/tests_only.rs\t90.0\n";
@@ -3746,9 +3568,6 @@ fn coverage_fails_for_a_row_without_its_file_or_a_large_file_without_a_row() {
 
 #[test]
 fn coverage_fails_for_a_row_whose_record_keeps_no_production_lines() {
-    // The export has a record for src/tests_only.rs, but --prepare drops
-    // every line of it as test-only: the row fails as if the record were
-    // absent, and the file isn't counted as 100% covered.
     let dir = temp_dir("coverage-emptied");
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("src/tests_only.rs"), "#[cfg(test)]\nmod t {}\n").unwrap();
@@ -3773,8 +3592,6 @@ fn coverage_fails_for_a_row_whose_record_keeps_no_production_lines() {
     assert!(!stdout.contains("| `src/tests_only.rs` |"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 
-    // Every record emptied: no production lines at all, which fails like an
-    // export with no records instead of passing at 100%.
     let dir = temp_dir("coverage-all-emptied");
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("src/tests_only.rs"), "#[cfg(test)]\nmod t {}\n").unwrap();
@@ -3795,7 +3612,6 @@ fn writing_the_coverage_baseline_records_one_row_per_file() {
         Measured("src/f00.rs", 400, 390, 0),
         Measured("src/f10.rs", 100, 95, 0),
     );
-    // Under 100 production lines: no row.
     files.push(Measured("src/small.rs", 99, 50, 0));
     let out = coverage_fixture(&dir, &files, "src/gone.rs\t99.0\n");
     let (ok, stdout, stderr) = coverage_report(&dir, &out, &["--write-baseline"]);
@@ -3807,13 +3623,10 @@ fn writing_the_coverage_baseline_records_one_row_per_file() {
     assert!(rows.contains(&"src/f00.rs\t97.5"), "{written}");
     assert!(!written.contains("gone.rs"), "{written}");
     assert!(!written.contains("small.rs"), "{written}");
-    // The written baseline holds at once.
     let (ok, stdout, _) = coverage_report(&dir, &out, &[]);
     assert!(ok, "{stdout}");
     assert!(!stdout.contains("no baseline row"), "{stdout}");
 
-    // A nightly artifact measured in another checkout updates this one's
-    // baseline: the prepared exports name repository-relative sources.
     let elsewhere = temp_dir("coverage-elsewhere");
     let artifact = elsewhere.join("target/coverage");
     fs::create_dir_all(&artifact).unwrap();
@@ -3834,7 +3647,6 @@ fn writing_the_coverage_baseline_records_one_row_per_file() {
     assert_eq!(moved, written, "the same rows in either checkout");
     let _ = fs::remove_dir_all(&dir);
 
-    // Exports never prepared, from another checkout, fail and say why.
     let dir = temp_dir("coverage-unprepared");
     let raw = format!(
         "SF:{}\nDA:1,1\nend_of_record\n",
@@ -3853,7 +3665,6 @@ fn writing_the_coverage_baseline_records_one_row_per_file() {
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&elsewhere);
 
-    // The repository's own baseline is one sorted row per file.
     let baseline = read("scripts/coverage-baseline.tsv");
     let rows: Vec<&str> = baseline.lines().filter(|l| !l.starts_with('#')).collect();
     let mut sorted = rows.clone();
@@ -3864,9 +3675,6 @@ fn writing_the_coverage_baseline_records_one_row_per_file() {
 
 #[test]
 fn coverage_drops_test_only_items_that_integration_tests_compile() {
-    // A source an integration test includes with #[path], so its #[cfg(test)]
-    // items are measured with the production lines. Each line is production
-    // code (P) or test-only (T).
     let source = [
         "pub fn a() {}",                           // P
         "#[cfg(test)]",                            // T: a module
@@ -3929,7 +3737,6 @@ fn coverage_drops_test_only_items_that_integration_tests_compile() {
     let out = coverage_fixture(&dir, &measured, "");
     let prepared = fs::read_to_string(out.join("production.lcov")).unwrap();
     assert_eq!(kept_lines(&prepared, "src/m.rs"), production, "{prepared}");
-    // The record's totals count what it keeps.
     let totals = format!("LF:{0}\nLH:{0}\nend_of_record\n", production.len());
     assert!(prepared.contains(&totals), "{prepared}");
     let (_, stdout, _) = coverage_report(&dir, &out, &[]);
@@ -3938,15 +3745,12 @@ fn coverage_drops_test_only_items_that_integration_tests_compile() {
         production.len()
     );
     assert!(stdout.contains(&row), "{stdout}");
-    // A second preparation changes nothing.
     let (ok, _, stderr) = coverage_report(&dir, &out, &["--prepare"]);
     assert!(ok, "{stderr}");
     let again = fs::read_to_string(out.join("production.lcov")).unwrap();
     assert_eq!(again, prepared);
     let _ = fs::remove_dir_all(&dir);
 
-    // tests/parser_properties.rs includes src/text/redact.rs: from its first
-    // #[cfg(test)] to the end, only the blank lines between test items stay.
     let dir = temp_dir("coverage-redact");
     let text = read("src/text/redact.rs");
     let source: Vec<&str> = text.lines().collect();

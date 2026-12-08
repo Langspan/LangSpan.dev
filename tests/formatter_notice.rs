@@ -239,7 +239,6 @@ fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files(
     let fixture = Fixture::new(&["src/lib.rs", "src/bob.rs", "web/app.ts", "notes.txt"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(ALICE, "web/app.ts");
-    // A file cargo fmt and prettier never format is not named.
     fixture.write(ALICE, "notes.txt");
     fixture.write(BOB, "src/bob.rs");
 
@@ -247,15 +246,12 @@ fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files(
     let reason = held(&run);
     assert!(reason.contains(&alice()), "{run:?}");
     assert!(reason.contains("\"src/lib.rs\""), "{run:?}");
-    // How to scope it to Bob's own files.
     assert!(reason.contains("`rustfmt FILE...`"), "{run:?}");
-    // Not a Rust file; nor Bob's own.
     assert!(!reason.contains("web/app.ts"), "{run:?}");
     assert!(!reason.contains("notes.txt"), "{run:?}");
     assert!(!reason.contains("src/bob.rs"), "{run:?}");
     assert!(run.detail.contains("rewrite hold"), "{run:?}");
 
-    // Once: the same files do not hold either form of the command again.
     for command in ["cargo fmt --all", "cargo fmt"] {
         not_refused(&fixture.bash(BOB, command));
     }
@@ -317,14 +313,12 @@ fn a_formatter_given_only_this_sessions_files_is_not_held() {
         "rustfmt --edition 2024 src/bob.rs",
         "prettier --write web/bob.ts",
         "npx prettier -w web/bob.ts",
-        // A check rewrites nothing.
         "cargo fmt --all -- --check",
         "cargo fmt --check",
         "prettier --check .",
     ] {
         not_refused(&fixture.bash(BOB, command));
     }
-    // Named by file, another session's file still holds it.
     let run = fixture.bash(BOB, "rustfmt --edition 2024 src/lib.rs");
     assert!(held(&run).contains("\"src/lib.rs\""), "{run:?}");
 }
@@ -356,7 +350,6 @@ fn committed_changes_are_not_named() {
     fixture.write(BOB, "src/bob.rs");
     git(&fixture.work(), &["commit", "-q", "-am", "both"]);
     not_refused(&fixture.bash(BOB, "cargo fmt --all"));
-    // A new uncommitted change of the same file holds it.
     fixture.write(ALICE, "src/lib.rs");
     let run = fixture.bash(BOB, "cargo fmt --all");
     assert!(held(&run).contains("\"src/lib.rs\""), "{run:?}");
@@ -372,7 +365,6 @@ fn a_session_whose_changes_of_a_dirty_file_were_committed_with_git_is_not_named(
     let fixture = Fixture::new(&["src/lib.rs"]);
     fixture.write_content(ALICE, "src/lib.rs", "// src/lib.rs\nfn alice() {\n}\n");
     git(&fixture.work(), &["commit", "-q", "-am", "alice"]);
-    // Bob's lines include one Alice also wrote (`}`): his own copy.
     fixture.write_content(
         BOB,
         "src/lib.rs",
@@ -380,8 +372,6 @@ fn a_session_whose_changes_of_a_dirty_file_were_committed_with_git_is_not_named(
     );
     not_refused(&fixture.bash(BOB, "cargo fmt --all"));
 
-    // Bob changed the file since Alice wrote it: her next write is refused
-    // once as stale, then admitted.
     let content = "// src/lib.rs\nfn alice() {\n    todo!()\n}\nfn bob() {\n}\n";
     let path = fixture.work().join("src/lib.rs");
     let stale = fixture.hook(json!({
