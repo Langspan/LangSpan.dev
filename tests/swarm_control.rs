@@ -98,6 +98,8 @@ impl Fixture {
                 tmux_tmpdir: Some(self.base.join("t")),
                 home: Some(self.home()),
                 path: Some(self.path()),
+                #[cfg(debug_assertions)]
+                call_timeout: None,
             },
             swarm: None,
             home: Some(self.home()),

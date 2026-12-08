@@ -24,6 +24,32 @@ use std::{
 /// Default wall-clock limit for each tmux invocation.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 
+#[cfg(debug_assertions)]
+const CALL_TIMEOUT_OVERRIDE_ENV: &str = "LANGSPAN_TEST_SWARM_CALL_MS";
+#[cfg(debug_assertions)]
+const MIN_CALL_TIMEOUT_OVERRIDE_MS: u64 = 1;
+#[cfg(debug_assertions)]
+const MAX_CALL_TIMEOUT_OVERRIDE_MS: u64 = 30_000;
+
+#[cfg(debug_assertions)]
+fn clamp_call_timeout(timeout: Duration) -> Duration {
+    let ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+    Duration::from_millis(ms.clamp(MIN_CALL_TIMEOUT_OVERRIDE_MS, MAX_CALL_TIMEOUT_OVERRIDE_MS))
+}
+
+#[cfg(debug_assertions)]
+fn parse_call_timeout_override(value: Option<&str>) -> Option<Duration> {
+    value
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (MIN_CALL_TIMEOUT_OVERRIDE_MS..=MAX_CALL_TIMEOUT_OVERRIDE_MS).contains(ms))
+        .map(Duration::from_millis)
+}
+
+#[cfg(debug_assertions)]
+fn call_timeout_from_env() -> Option<Duration> {
+    parse_call_timeout_override(std::env::var(CALL_TIMEOUT_OVERRIDE_ENV).ok().as_deref())
+}
+
 /// Maximum bytes kept from stdout or stderr of one tmux invocation (4 KiB).
 pub const OUTPUT_LIMIT: usize = 4096;
 
@@ -178,6 +204,8 @@ pub struct TmuxEnv {
     pub home: Option<PathBuf>,
     /// Optional `PATH` used to resolve `tmux` and forwarded to created panes.
     pub path: Option<OsString>,
+    #[cfg(debug_assertions)]
+    pub call_timeout: Option<Duration>,
 }
 
 impl TmuxEnv {
@@ -193,7 +221,22 @@ impl TmuxEnv {
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from),
             path: std::env::var_os("PATH").filter(|v| !v.is_empty()),
+            #[cfg(debug_assertions)]
+            call_timeout: call_timeout_from_env(),
         }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn call_timeout(&self) -> Duration {
+        self.call_timeout
+            .map(clamp_call_timeout)
+            .or_else(call_timeout_from_env)
+            .unwrap_or(CALL_TIMEOUT)
+    }
+
+    #[cfg(not(debug_assertions))]
+    pub(crate) fn call_timeout(&self) -> Duration {
+        CALL_TIMEOUT
     }
 }
 
@@ -335,12 +378,13 @@ impl Tmux {
                 install_command: install_command(),
             })?;
 
+        let timeout = env.call_timeout();
         let probe = Self {
             program: program.clone(),
             target: Target::Private {
                 socket_name: private_socket_name(state_dir),
             },
-            timeout: CALL_TIMEOUT,
+            timeout,
             env: env.clone(),
         };
         probe.check_version()?;
@@ -375,7 +419,7 @@ impl Tmux {
                 target: Target::Enclosing {
                     session_id: session_id.to_owned(),
                 },
-                timeout: CALL_TIMEOUT,
+                timeout,
                 env: env.clone(),
             });
         }
@@ -387,12 +431,13 @@ impl Tmux {
     pub fn private_with_env(socket_name: impl Into<String>, env: TmuxEnv) -> Self {
         let program =
             resolve_program("tmux", env.path.as_deref()).unwrap_or_else(|| PathBuf::from("tmux"));
+        let timeout = env.call_timeout();
         Self {
             program,
             target: Target::Private {
                 socket_name: socket_name.into(),
             },
-            timeout: CALL_TIMEOUT,
+            timeout,
             env,
         }
     }
@@ -401,6 +446,10 @@ impl Tmux {
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    pub(crate) fn call_timeout(&self) -> Duration {
+        self.timeout
     }
 
     /// Returns the server target selected for this adapter.
@@ -937,12 +986,16 @@ pub fn wait_for_start(mut args: impl Iterator<Item = OsString>) -> crate::Error 
     let permit = start_permit(&attempt, &pane, std::process::id());
     let deadline = Instant::now() + START_TIMEOUT;
     eprintln!("Waiting for LangSpan to record this pane.");
+    #[cfg(debug_assertions)]
+    let call_timeout = call_timeout_from_env().unwrap_or(CALL_TIMEOUT);
+    #[cfg(not(debug_assertions))]
+    let call_timeout = CALL_TIMEOUT;
     let ready = bounded::poll_until(deadline, Duration::from_millis(50), || {
         let left = deadline.saturating_duration_since(Instant::now());
         let value = tmux_output(
             &tmux,
             "read pane release",
-            CALL_TIMEOUT.min(left),
+            call_timeout.min(left),
             PREFIX,
             |command| {
                 command.args(["show-options", "-pqv", "-t", &pane, START_OPTION]);
@@ -1370,5 +1423,41 @@ mod tests {
         assert!(name.starts_with("langspan-"));
         assert_eq!(name.len(), 17);
         assert_eq!(name, private_socket_name(dir));
+    }
+
+    #[test]
+    fn call_timeout_default_and_debug_override_are_pinned_and_bounded() {
+        assert_eq!(CALL_TIMEOUT, Duration::from_secs(3));
+        #[cfg(debug_assertions)]
+        {
+            for invalid in [None, Some(""), Some("0"), Some("30001"), Some("abc")] {
+                assert_eq!(parse_call_timeout_override(invalid), None);
+            }
+            assert_eq!(
+                parse_call_timeout_override(Some("1")),
+                Some(Duration::from_millis(1))
+            );
+            assert_eq!(
+                parse_call_timeout_override(Some(" 15000 ")),
+                Some(Duration::from_secs(15))
+            );
+            assert_eq!(
+                parse_call_timeout_override(Some("30000")),
+                Some(Duration::from_secs(30))
+            );
+            assert_eq!(clamp_call_timeout(Duration::ZERO), Duration::from_millis(1));
+            assert_eq!(
+                clamp_call_timeout(Duration::from_secs(60)),
+                Duration::from_secs(30)
+            );
+            if std::env::var_os(CALL_TIMEOUT_OVERRIDE_ENV).is_none() {
+                assert_eq!(TmuxEnv::default().call_timeout(), CALL_TIMEOUT);
+            }
+            let explicit = TmuxEnv {
+                call_timeout: Some(Duration::from_secs(15)),
+                ..TmuxEnv::default()
+            };
+            assert_eq!(explicit.call_timeout(), Duration::from_secs(15));
+        }
     }
 }

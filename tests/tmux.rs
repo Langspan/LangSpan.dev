@@ -113,6 +113,8 @@ impl TmuxSandbox {
             tmux_tmpdir: Some(self.tmux_tmpdir.clone()),
             home: Some(self.home.clone()),
             path: Some(support::launch_path(&self.root.join("bin"))),
+            #[cfg(debug_assertions)]
+            call_timeout: None,
         }
     }
 

@@ -27,6 +27,7 @@ exec "{tmux}" "$@"
         .current_dir(f.root())
         .env("PATH", f.path())
         .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_TEST_SWARM_CALL_MS", "15000")
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env_remove("LANGSPAN_SWARM")

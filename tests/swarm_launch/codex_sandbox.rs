@@ -74,6 +74,7 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
             "env",
             &format!("PATH={}", f.path().to_str().unwrap()),
             "LANGSPAN_AUTOSTART=off",
+            "LANGSPAN_TEST_SWARM_CALL_MS=15000",
             env!("CARGO_BIN_EXE_langspan"),
             "--state-dir",
             f.state().to_str().unwrap(),

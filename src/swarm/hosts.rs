@@ -68,7 +68,7 @@ const HOSTS: &[Host] = &[
                     root,
                     state,
                     workspace,
-                    Instant::now() + tmux::CALL_TIMEOUT,
+                    Instant::now() + env.tmux.call_timeout(),
                 )?;
             }
             Ok(program)

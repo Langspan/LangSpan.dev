@@ -52,9 +52,9 @@ pub(super) fn original(
         .transpose()?)
 }
 
-pub(super) fn leads_group(pid: u32) -> bool {
+pub(super) fn leads_group(pid: u32, timeout: Duration) -> bool {
     RecordedGroup::from_pid(pid)
-        .is_some_and(|group| group.wait_for_leader(Instant::now() + crate::tmux::CALL_TIMEOUT))
+        .is_some_and(|group| group.wait_for_leader(Instant::now() + timeout))
 }
 
 enum Pane {
@@ -95,7 +95,7 @@ fn inspect(
         }
         (true, _)
             if matches!(
-                group.has_live_members(Instant::now() + crate::tmux::CALL_TIMEOUT),
+                group.has_live_members(Instant::now() + tmux.call_timeout()),
                 Ok(false)
             ) =>
         {
@@ -177,7 +177,7 @@ pub(super) fn members(
         match inspect(tmux, &swarm.swarm_id, pane, &identity, &witnesses)? {
             Pane::Live(group) => {
                 group.kill()?;
-                let deadline = Instant::now() + crate::tmux::CALL_TIMEOUT;
+                let deadline = Instant::now() + tmux.call_timeout();
                 let gone = bounded::poll_until(deadline, Duration::from_millis(25), || {
                     Ok(matches!(group.has_live_members(deadline), Ok(false)).then_some(()))
                 })?;

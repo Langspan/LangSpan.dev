@@ -145,6 +145,10 @@ impl Fixture {
                 tmux_tmpdir: Some(self.base.join("t")),
                 home: Some(self.home()),
                 path: Some(self.path()),
+                #[cfg(debug_assertions)]
+                call_timeout: std::env::var_os("LANGSPAN_TEST_SWARM_CALL_MS")
+                    .is_none()
+                    .then_some(Duration::from_secs(15)),
             },
             swarm: None,
             home: Some(self.home()),

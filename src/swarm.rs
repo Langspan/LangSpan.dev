@@ -498,7 +498,13 @@ mod unix {
             let pane_id = held.pane.pane_id.clone();
             (|| -> Result<tmux::CreatedPane, crate::Error> {
                 self.tmux.apply_swarm_layout(self.window)?;
-                record_started(self.state_dir, self.swarm_id, member, &held.pane)?;
+                record_started(
+                    self.state_dir,
+                    self.swarm_id,
+                    member,
+                    &held.pane,
+                    self.tmux.call_timeout(),
+                )?;
                 Ok(self.tmux.release(held)?)
             })()
             .inspect_err(|_| {
@@ -512,8 +518,9 @@ mod unix {
         swarm_id: &str,
         member: &SwarmReservation,
         pane: &tmux::CreatedPane,
+        timeout: std::time::Duration,
     ) -> Result<(), crate::Error> {
-        if !super::stop::leads_group(pane.pid) {
+        if !super::stop::leads_group(pane.pid, timeout) {
             return Err("The agent pane does not lead its own process group.".into());
         }
         super::stop::record(state_dir, swarm_id, pane, &member.name)?;
@@ -1046,7 +1053,8 @@ mod unix {
         let root = std::fs::canonicalize(root)?;
         let mut local_root = root.clone();
         if root.ancestors().any(|dir| dir.join(".git").exists()) {
-            let git = crate::git::identity(&root, std::time::Instant::now() + tmux::CALL_TIMEOUT)?;
+            let git =
+                crate::git::identity(&root, std::time::Instant::now() + env.tmux.call_timeout())?;
             local_root = if git.common_dir.ends_with(".git") {
                 git.common_dir.parent().unwrap_or(&git.root).to_owned()
             } else {
