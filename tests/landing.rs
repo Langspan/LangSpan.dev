@@ -2833,9 +2833,9 @@ impl World {
 }
 
 /// Review comment 4712442596: a CLI of this build used with a daemon of
-/// the build before must not push a rebased or adapted landing that daemon
-/// cannot record. It finds the daemon's version while holding the turn,
-/// before the push, and stops with nothing pushed and nothing recorded.
+/// a build before 0.5.0 must not push a rebased or adapted landing that
+/// daemon cannot record. It is told to restart the daemon at its first
+/// request, before the push, with nothing pushed and nothing recorded.
 #[test]
 fn a_rebased_or_adapted_landing_is_not_pushed_through_a_daemon_that_cannot_record_it() {
     for adapt in [false, true] {
@@ -2855,9 +2855,7 @@ fn a_rebased_or_adapted_landing_is_not_pushed_through_a_daemon_that_cannot_recor
         );
         assert_ne!(code, 0, "{flag}: {text}");
         assert!(
-            text.contains("protocol version 5")
-                && text.contains("restart the daemon")
-                && text.contains("nothing was pushed"),
+            text.contains("protocol version 5") && text.contains("restart the daemon"),
             "{flag}: {text}"
         );
         assert_eq!(w.hub_main(), original, "{flag}: nothing was pushed");
@@ -2875,19 +2873,6 @@ fn a_rebased_or_adapted_landing_is_not_pushed_through_a_daemon_that_cannot_recor
         ));
         assert_eq!(code, 0, "{flag}: {text}");
         assert_ne!(w.hub_main(), original, "{flag}");
-
-        for view in [
-            &["events", "--limit", "1000", "--json"][..],
-            &["status", "--json"],
-        ] {
-            let (code, text) = w.cli_in(&older, view);
-            assert_eq!(code, 0, "{view:?}: {text}");
-            assert!(text.contains("landing_id"), "{view:?}: {text}");
-            assert!(
-                !text.contains("\"rebased\"") && !text.contains("\"adapted\""),
-                "{view:?}: {text}"
-            );
-        }
         let (_, current) = w.cli(&["events", "--limit", "1000", "--json"]);
         assert!(
             current.contains(if adapt { "\"adapted\"" } else { "\"rebased\"" }),
@@ -3006,24 +2991,6 @@ fn a_no_op_merge_is_left_out_when_nothing_after_it_changes_the_result() {
         "one merge on top of the target: {report}"
     );
     assert!(!w.is_ancestor(&a, &landed), "{report}");
-}
-
-/// A landing that rewrote nothing records the same through either daemon.
-#[test]
-fn a_merge_landing_still_lands_through_a_daemon_of_the_build_before() {
-    let w = World::new();
-    let (older, unreadable) = w.version_5_daemon();
-    w.diverged();
-    let original = w.hub_main();
-    let (code, text) = w.cli_in(
-        &older,
-        &land_args("linear", &["--json", "--check-again", "--", "true"]),
-    );
-    assert_eq!(code, 0, "{text}");
-    assert!(text.contains("\"result\":\"landed\""), "{text}");
-    assert_ne!(w.hub_main(), original);
-    assert!(!unreadable.load(Ordering::SeqCst));
-    assert!(w.events().iter().any(|event| event["type"] == "landed"));
 }
 
 #[test]
