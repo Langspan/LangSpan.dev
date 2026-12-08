@@ -13,7 +13,7 @@ when the coordinator starts.
 Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
-{"io_timeout_ms":2000,"request_timeout_ms":5000,"max_clients":32,"auto_check_debounce_ms":2000,
+{"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
  "flaky_rerun_max_s":30,"host_check_ms":3600000,"notify":false,"notify_sound":false,
  "notify_kind_interval_ms":300000,"notify_hourly_limit":10,"notify_handoff_after_ms":600000,
  "recent_window_ms":14400000,"outline_min_lines":1500,"outline_min_bytes":65536}
@@ -31,7 +31,8 @@ read again at use. A value out of range stops the start.*
 
 | Key | Range | Meaning and when it is read |
 | --- | --- | --- |
-| `io_timeout_ms`, `request_timeout_ms` | 100–5000 ms | Timeouts. |
+| `io_timeout_ms` | 100–5000 ms | Per-frame I/O timeout (default 2000 ms). |
+| `request_timeout_ms` | 100–5000 ms | How long a connection waits for the state owner before replying `coordination_unavailable` (default 4000 ms). Keep it below the client's 5 s call limit; at 5000 ms, clients report an I/O deadline instead of the coordinator's answer. |
 | `max_clients` | 1–128 | Client count. |
 | `auto_check_debounce_ms` | 50–60000 | Debounce of the automatic check. |
 | `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |

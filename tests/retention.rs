@@ -1077,8 +1077,8 @@ mod daemon {
     fn busy_owner_answers_with_coordination_unavailable_before_client_deadline() {
         let mut daemon = Daemon::with_history(120, 10);
         let log = daemon.directory.file("daemon.log");
+        daemon.configure(r#"{"owner_grants":true,"request_timeout_ms":1500}"#);
         daemon.start_logged(&[("LANGSPAN_TEST_COMPACT_GATE", "1")], &log);
-        daemon.configure(r#"{"owner_grants":true}"#);
         let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
             .arg(daemon.state())
