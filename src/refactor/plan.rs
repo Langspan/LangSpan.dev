@@ -1,7 +1,7 @@
 //! A rename planned from text alone: no I/O, so every rule here is tested
 //! in-process. The caller gives the index's answers and each file's content.
 
-use crate::rewrite::word_matches;
+use crate::checks::rewrite::word_matches;
 use langspan_core::{GraphCoverage, SymbolRef};
 use langspan_graph::{Language, Site, name_sites};
 use std::{borrow::Cow, ops::Range};

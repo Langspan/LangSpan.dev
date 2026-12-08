@@ -931,7 +931,7 @@ mod tests {
 
     #[test]
     fn a_new_edit_after_backup_survives_restore() {
-        let scratch = crate::rewrite::Scratch::new().unwrap();
+        let scratch = crate::checks::rewrite::Scratch::new().unwrap();
         let file = scratch
             .file("tracked", b"another session's edit\n")
             .unwrap();

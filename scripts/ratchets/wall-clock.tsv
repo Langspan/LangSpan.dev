@@ -1,3 +1,4 @@
+src/checks/rewrite.rs	1
 src/cli/check.rs	1
 src/cli/demo.rs	1
 src/cli/doctor/stale_copy.rs	1
@@ -19,6 +20,5 @@ src/landing/quarantine.rs	1
 src/mcp.rs	2
 src/refactor.rs	1
 src/remote.rs	1
-src/rewrite.rs	1
 src/shell.rs	1
 src/swarm/inferred.rs	1

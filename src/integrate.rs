@@ -245,7 +245,7 @@ pub struct Merged {
     /// Identifier renames, adapted and rebased commits: reported beside
     /// `combined` in each result, not inside it.
     #[serde(skip)]
-    pub notes: crate::rewrite::Notes,
+    pub notes: crate::checks::rewrite::Notes,
 }
 
 /// How branches are combined (roadmap F5). The default merges each branch
@@ -336,13 +336,13 @@ pub(crate) enum Combination {
     NotAdapted {
         branch: String,
         reason: String,
-        notes: crate::rewrite::Notes,
+        notes: crate::checks::rewrite::Notes,
     },
     /// `--rebase` does not replay `branch`.
     NotRebased {
         branch: String,
         reason: String,
-        notes: crate::rewrite::Notes,
+        notes: crate::checks::rewrite::Notes,
     },
 }
 
@@ -396,7 +396,7 @@ pub(crate) fn combine(
     let mut current = onto.to_owned();
     let mut inputs = vec![current.clone()];
     let mut renames = Vec::new();
-    let mut notes = crate::rewrite::Notes::default();
+    let mut notes = crate::checks::rewrite::Notes::default();
     // The result up to its last change, and how many adapted commits it
     // holds: a merge that changes nothing moves `current` only.
     let mut kept = (current.clone(), 0);
@@ -518,10 +518,10 @@ fn adapt_branch(
     branch: &str,
     mut theirs: String,
     adapt: bool,
-    notes: &mut crate::rewrite::Notes,
+    notes: &mut crate::checks::rewrite::Notes,
     deadline: Instant,
 ) -> Result<Result<String, String>, crate::Error> {
-    use crate::rewrite;
+    use crate::checks::rewrite;
     let base = oid(text(root, &["merge-base", current, &theirs], deadline)?)?;
     let mut found = rewrite::find(root, &base, current, branch, &theirs, deadline)?;
     let room = rewrite::MAX_RENAMES - notes.identifier_renames.len();
@@ -778,11 +778,11 @@ fn replay(
     onto: &str,
     branch: &str,
     theirs: &str,
-    notes: &mut crate::rewrite::Notes,
+    notes: &mut crate::checks::rewrite::Notes,
     deadline: Instant,
 ) -> Result<Result<String, Combination>, String> {
     use langspan_core::MAX_REWRITTEN;
-    let refused = |reason: String, notes: &mut crate::rewrite::Notes| {
+    let refused = |reason: String, notes: &mut crate::checks::rewrite::Notes| {
         Ok(Err(Combination::NotRebased {
             branch: branch.to_owned(),
             reason,
@@ -818,7 +818,7 @@ fn replay(
         &["rev-list", "--reverse", "--topo-order", &range],
         deadline,
     )?;
-    let scratch = crate::rewrite::Scratch::new()?;
+    let scratch = crate::checks::rewrite::Scratch::new()?;
     let (mut tip, mut rewritten) = (onto.to_owned(), Vec::new());
     for commit in listing.lines().filter(|l| !l.is_empty()) {
         if present.contains(commit) {
@@ -835,7 +835,7 @@ fn replay(
                 notes,
             );
         };
-        let original = match crate::rewrite::original(root, commit, deadline) {
+        let original = match crate::checks::rewrite::original(root, commit, deadline) {
             Ok(original) => original,
             Err(why) => return refused(why, notes),
         };

@@ -90,7 +90,7 @@ pub fn print_combined(
 
 /// Identifier renames, adapted and rebased commits. Names and paths are
 /// repository text, shown quoted.
-pub fn print_notes(notes: &crate::rewrite::Notes) {
+pub fn print_notes(notes: &crate::checks::rewrite::Notes) {
     for rename in &notes.identifier_renames {
         let uses: Vec<String> = rename
             .uses
@@ -134,7 +134,7 @@ pub fn print_not_rewritten(
     rebase: bool,
     branch: &str,
     reason: &str,
-    notes: &crate::rewrite::Notes,
+    notes: &crate::checks::rewrite::Notes,
 ) {
     print_notes(notes);
     println!(

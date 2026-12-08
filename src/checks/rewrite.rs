@@ -110,7 +110,7 @@ impl Scratch {
             std::process::id(),
             SCRATCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         ));
-        crate::local::new_private_directory(&dir)
+        crate::fs::local::new_private_directory(&dir)
             .map_err(|e| format!("cannot create a temporary directory: {e}"))?;
         Ok(Self(dir))
     }
@@ -184,7 +184,7 @@ fn graph(
         return Err(format!("{path:?} did not parse completely at {commit}"));
     }
     langspan_graph::digest_blocks(&mut graph, &bytes, |block| {
-        crate::sha256::hex(&crate::sha256::digest(block))
+        crate::ids::sha256::hex(&crate::ids::sha256::digest(block))
     });
     Ok(Some(graph))
 }

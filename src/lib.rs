@@ -68,7 +68,6 @@ pub mod ownership;
 pub mod checks;
 pub mod integrate;
 pub mod landing;
-pub mod rewrite;
 
 // briefing
 pub mod briefing;
@@ -103,9 +102,9 @@ pub mod cli;
 
 // Kept for src/journal.rs; remove when #1297 unfreezes it.
 use fs::file_state;
-// Kept for src/integrate.rs, src/journal.rs, src/landing/, src/remote.rs, src/rewrite.rs; remove when #1297 unfreezes them.
+// Kept for src/integrate.rs, src/journal.rs, src/landing/, src/remote.rs; remove when #1297 unfreezes them.
 use fs::local;
-// Kept for src/journal.rs, src/landing/, src/remote.rs, src/rewrite.rs; remove when #1297 unfreezes them.
+// Kept for src/journal.rs, src/landing/, src/remote.rs; remove when #1297 unfreezes them.
 use ids::sha256;
 // Kept for src/integrate/ and src/landing/; remove when #1297 unfreezes them.
 use ipc::client;

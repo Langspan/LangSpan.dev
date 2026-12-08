@@ -87,7 +87,7 @@ role	ownership::rewrite_hold	feature
 role	ownership::worktree	feature
 namespace	integrate	application
 namespace	landing	application
-namespace	rewrite	application
+role	checks::rewrite	module
 role	checks::auto_check	module
 role	checks::test_output	module
 namespace	checks	application
@@ -145,7 +145,7 @@ allow	integrate	journal
 allow	landing	checks::definitions
 allow	landing	integrate
 allow	landing	ownership
-allow	landing	rewrite
+allow	landing	checks::rewrite
 allow	landing	person::value
 allow	person::count	person::today
 allow	person::git_trouble	person::today
@@ -173,7 +173,7 @@ allow	hook	work_mix::issue_areas
 allow	person::value	work_mix::issue_areas
 allow	refactor	hook
 allow	refactor	landing
-allow	refactor	rewrite
+allow	refactor	checks::rewrite
 allow	dispatch	work_mix::issue_areas
 allow	dispatch	journal
 allow	dispatch	landing

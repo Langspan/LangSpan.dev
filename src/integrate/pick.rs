@@ -65,7 +65,7 @@ pub(crate) fn pick_onto(
     picks: &[Pick],
     deadline: Instant,
 ) -> Result<Picked, crate::Error> {
-    let scratch = crate::rewrite::Scratch::new()?;
+    let scratch = crate::checks::rewrite::Scratch::new()?;
     let (mut tip, mut count) = (base.to_owned(), 0);
     let mut replayed = Vec::new();
     for pick in picks {
@@ -82,7 +82,7 @@ pub(crate) fn pick_onto(
         if tree == tree_of(root, &tip, deadline)? {
             continue;
         }
-        let original = crate::rewrite::original(root, &pick.commit, deadline)?;
+        let original = crate::checks::rewrite::original(root, &pick.commit, deadline)?;
         let message = scratch.file("message", &original.message)?;
         tip = new_commit(root, &tree, &tip, &message, &original.author, deadline)?;
         replayed.push((pick.commit.clone(), tip.clone()));

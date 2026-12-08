@@ -29,10 +29,10 @@ mod submission;
 pub(crate) use deferred::queued as queued_landings;
 
 use crate::{
+    checks::rewrite::Notes,
     client,
     integrate::{self, Combination, ConflictFile, Merged, Ran, Rename},
     protocol::{Request, Response},
-    rewrite::Notes,
 };
 use langspan_core::{
     AttemptResult, CheckRecord, CheckResult, Command, ErrorCode, Landing, LandingAttempt,

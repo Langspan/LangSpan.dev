@@ -45,6 +45,7 @@ src/briefing/since.rs	92.5
 src/briefing/trail.rs	93.6
 src/checks/auto_check.rs	86.1
 src/checks/definitions.rs	92.3
+src/checks/rewrite.rs	87.3
 src/checks/test_output.rs	98.3
 src/cli/check.rs	93.6
 src/cli/demo.rs	88.9
@@ -129,7 +130,6 @@ src/regions.rs	95.8
 src/regions/breaks.rs	92.6
 src/regions/patch.rs	91.1
 src/remote.rs	94.1
-src/rewrite.rs	87.3
 src/shell.rs	94.4
 src/shell/formatters.rs	96.3
 src/shell/git_commands.rs	85.4

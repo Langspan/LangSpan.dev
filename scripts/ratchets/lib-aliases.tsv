@@ -1,8 +1,8 @@
 # Shrink-only allowlist of src/lib.rs compatibility aliases kept for frozen #1297 modules.
 # Tab-separated: STATEMENT	FROZEN_CONSUMERS
 use fs::file_state;	src/journal.rs
-use fs::local;	src/integrate.rs, src/journal.rs, src/landing/deferred.rs, src/remote.rs, src/rewrite.rs
-use ids::sha256;	src/journal.rs, src/landing/, src/remote.rs, src/rewrite.rs
+use fs::local;	src/integrate.rs, src/journal.rs, src/landing/deferred.rs, src/remote.rs
+use ids::sha256;	src/journal.rs, src/landing/, src/remote.rs
 use ipc::client;	src/integrate/catch_up.rs, src/landing/
 use ownership::commit;	src/landing/gate.rs, src/landing/submission/reviewed.rs
 use person::value;	src/landing/deferred.rs, src/landing/full_result.rs, src/landing/promote.rs
