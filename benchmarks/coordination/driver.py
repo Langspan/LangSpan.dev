@@ -821,13 +821,13 @@ def install_skill(langspan, state_dir, clones, work, variant=DEFAULT_VARIANT):
     skill = home / SKILL_PATH
     if not skill.is_file():
         raise RuntimeError("langspan install --skill wrote no skill at " + str(skill))
-    trimmed = variants.trim_skill(skill.read_text(encoding="utf-8")) if variants.uses_skill_trim(variant) else None
+    text = skill.read_text(encoding="utf-8")
+    if variants.uses_skill_trim(variant):
+        text = variants.trim_skill(text)
     for path in clones:
         (path / SKILL_PATH).parent.mkdir(parents=True, exist_ok=True)
-        if trimmed is not None:
-            (path / SKILL_PATH).write_text(trimmed, encoding="utf-8")
-        else:
-            shutil.copyfile(skill, path / SKILL_PATH)
+        (path / SKILL_PATH).write_text(text, encoding="utf-8")
+    return text
 
 
 class StatusReader:
@@ -2861,8 +2861,9 @@ def run(args):
         if langspan and plan["agent"] == "codex":
             for index in range(1, plan["sessions"] + 1):
                 session_temp(work, index).mkdir(mode=0o700)
+        installed_skill = None
         if langspan:
-            install_skill(langspan, state, sorted(set(checkouts)), work, variant=plan["variant"])
+            installed_skill = install_skill(langspan, state, sorted(set(checkouts)), work, variant=plan["variant"])
             for name, path in states.items():
                 if remote:
                     two_machines.write_config(path, False)
@@ -2875,10 +2876,9 @@ def run(args):
                                     name)
             two_machines.wait_for_peers(langspan_cli, langspan, [states[name] for name in two_machines.MACHINES])
         if args.agent != "standin":
-            # Capture the driver's own hooks and skill before any session can edit the shared checkout.
             plan["agent_commands"] = [
                 session_argv(plan, index, "<prompts[%d]>" % (index - 1),
-                             skill_text(checkouts[index - 1]) if args.agent == "codex" and langspan
+                             installed_skill if args.agent == "codex" and langspan
                              else skill_placeholder(plan["arm"]))
                 for index in range(1, agent_count(plan) + 1)]
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")

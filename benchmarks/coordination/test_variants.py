@@ -413,10 +413,11 @@ class SessionContextDifferenceTests(unittest.TestCase):
             checkout = work / "s1"
             checkout.mkdir(parents=True)
             hook_log = work / "hooks-s1.jsonl"
-            driver.install_skill(fake_bin, self.root / "state", [checkout], work, variant=variant)
+            installed = driver.install_skill(fake_bin, self.root / "state", [checkout], work, variant=variant)
             driver.install_hooks(fake_bin, self.root / "state", 1, checkout, hook_log, variant=variant)
 
             skill = driver.skill_text(checkout)
+            self.assertEqual(installed, skill)
             argv = driver.claude_argv("claude", "prompt", "langspan", skill=skill)
             appended = argv[argv.index("--append-system-prompt") + 1]
             self.assertEqual(appended, skill)
