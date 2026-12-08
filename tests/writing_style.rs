@@ -23,34 +23,34 @@ const TERMS: &[(&str, &str, usize)] = &[
     ("click here", "link text that says where the link goes", 0),
     ("simply", "nothing: cut the filler", 4),
     ("basically", "nothing: cut the filler", 0),
-    ("in order to", "to", 1),
+    ("in order to", "to", 0),
     ("please note", "nothing: state the fact", 0),
     ("seamless", "the fact the word stands for", 0),
     ("let's", "you, or we for the project", 0),
     ("dummy", "placeholder", 0),
-    ("colour", "color (American English)", 10),
-    ("behaviour", "behavior (American English)", 1),
-    ("click on", "select", 1),
-    ("and so on", "including, or name the items", 2),
+    ("colour", "color (American English)", 3),
+    ("behaviour", "behavior (American English)", 0),
+    ("click on", "select", 0),
+    ("and so on", "including, or name the items", 1),
     ("commence", "start", 0),
     ("master", "primary", 0),
     ("at this time", "nothing: cut the filler", 0),
     ("obviously", "nothing: cut the filler", 0),
-    ("log in", "sign in", 5),
+    ("log in", "sign in", 1),
     ("utilise", "use", 0),
     ("whilst", "while", 0),
     ("organisation", "organization (American English)", 0),
     ("centre", "center (American English)", 0),
     ("favour", "favor (American English)", 0),
     ("honour", "honor (American English)", 0),
-    ("analyse", "analyze (American English)", 2),
-    ("licence", "license (American English)", 1),
-    ("cancelled", "canceled (American English)", 2),
-    ("labelled", "labeled (American English)", 11),
+    ("analyse", "analyze (American English)", 0),
+    ("licence", "license (American English)", 0),
+    ("cancelled", "canceled (American English)", 0),
+    ("labelled", "labeled (American English)", 2),
     ("modelled", "modeled (American English)", 0),
     ("artefact", "artifact (American English)", 0),
-    ("very", "nothing: cut the intensifier or give the number", 4),
-    ("really", "nothing: cut the intensifier", 2),
+    ("very", "nothing: cut the intensifier or give the number", 3),
+    ("really", "nothing: cut the intensifier", 1),
     (
         "extremely",
         "nothing: cut the intensifier or give the number",
@@ -96,7 +96,7 @@ const MONTHS: &[&str] = &[
     "dec",
 ];
 
-const ALLOWED_SUCCESS_WORDS: usize = 1;
+const ALLOWED_SUCCESS_WORDS: usize = 0;
 
 fn markdown_files(root: &Path) -> Vec<String> {
     let output = Command::new("git")
@@ -263,7 +263,7 @@ fn rust_messages_leave_out_success_words_and_exclamations() {
         }
     }
     assert!(
-        allowed_hits <= ALLOWED_SUCCESS_WORDS,
+        allowed_hits == ALLOWED_SUCCESS_WORDS,
         "src/dispatch/worker_commit_native.rs has {allowed_hits} \"successfully\" literals, \
          more than the {ALLOWED_SUCCESS_WORDS} allowed; rewrite the new one as a plain state"
     );

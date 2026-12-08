@@ -92,14 +92,14 @@ tips and a raised sign. Ember stays still until the wait ends. Press `w` to
 reach the waiting member. With `NO_COLOR=1` or `LANGSPAN_NO_ANIMATION=1`,
 Ember stays still and the word identifies the state.
 
-Where the terminal shows 256 or more colours, the section list, the Now
+Where the terminal shows 256 or more colors, the section list, the Now
 line, the inspector and anything opened over the screen are filled
 surfaces instead of boxes; the pane the keys move in has a warmer border;
 the selected row has a quiet background; and a lane with a step in the
-last 15 seconds has a soft sweep across its name. Colours follow what the terminal says it can show: `NO_COLOR` or
-`TERM=dumb` turns them off, `COLORTERM=truecolor` draws the brand colours,
-and 16-colour terminals keep their own theme's colours. Every colour comes
-with a mark or a word, so nothing depends on colour alone. Set
+last 15 seconds has a soft sweep across its name. Colors follow what the terminal says it can show: `NO_COLOR` or
+`TERM=dumb` turns them off, `COLORTERM=truecolor` draws the brand colors,
+and 16-color terminals keep their own theme's colors. Every color comes
+with a mark or a word, so nothing depends on color alone. Set
 `LANGSPAN_NO_ANIMATION` to stop changed rows flashing.
 
 ## Open the dashboard
@@ -212,7 +212,7 @@ row within 20 s share a card with a count, such as "3 edits".
 | Element | Meaning |
 | --- | --- |
 | Line between an agent's cards | Joins each card to the agent's next, dashed after a pause of more than 30 s. |
-| Coral wire labelled "Held" | Runs from the change that caused a held write to the held card; nothing else draws a wire, and work on another machine never does. |
+| Coral wire labeled "Held" | Runs from the change that caused a held write to the held card; nothing else draws a wire, and work on another machine never does. |
 | Active agent | One with a recorded tool step or lease in the last 10 minutes (a session that only started doesn't count). |
 | Line above the lanes | Counts the writes held in the same 10 minutes. |
 
@@ -314,7 +314,7 @@ Both endpoints need the token from the printed URL and the dashboard's `Host`
 
 | Endpoint | Serves |
 | --- | --- |
-| `GET /api/events?after=SEQ&limit=N` | The coordinator's event log in seq order, for the Live view or a script. |
+| `GET /api/events?after=SEQ&limit=N` | The coordinator's event log ordered by seq, for the Live view or a script. |
 | `GET /api/value` | The figures of the Value view, version 1. |
 
 ### Events

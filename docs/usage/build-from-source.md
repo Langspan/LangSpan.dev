@@ -39,7 +39,7 @@ and checks dependencies.*
 | Format and lint | Formatting and lints. |
 | Tests | The core tests and the real SQLite, socket, CLI and MCP tests. |
 | Release build | That the release binary builds. |
-| `cargo deny` | Dependencies against `deny.toml`: advisories, licences, bans and sources. |
+| `cargo deny` | Dependencies against `deny.toml`: advisories, licenses, bans and sources. |
 
 To check another coordinator, run `langspan conformance run VECTORS -- ADAPTER`
 with your vector directory and adapter executable. The suite starts one

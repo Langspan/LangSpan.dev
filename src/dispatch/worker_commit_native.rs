@@ -157,7 +157,7 @@ impl Connection {
                     {
                         return Ok(());
                     }
-                    return Err("native turn did not complete successfully".into());
+                    return Err("native turn did not complete".into());
                 }
                 _ => {}
             }

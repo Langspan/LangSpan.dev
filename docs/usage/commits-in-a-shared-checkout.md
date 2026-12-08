@@ -1,6 +1,6 @@
 # Commits in a shared checkout
 
-**For:** developers whose agents share one checkout, and so one Git index, and
+**For:** developers whose agents share one checkout and one Git index, and
 who want each session to commit only its own work.
 **Covers:** the commit guard, `commit --mine` and `status --mine`, `ship`,
 `catch-up`, `adopt`, how formatters keep authorship, and the Git

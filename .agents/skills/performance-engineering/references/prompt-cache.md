@@ -23,7 +23,7 @@ system prompt, project instructions and every message and file so far.
    describes.
 2. **Don't compact out of nerves.** A compact replaces the conversation with a
    new summary, and nothing in it is cached.
-   It pays off on a very large context, because later turns are lighter; it
+   It pays off on a large context, because later turns are lighter; it
    doesn't on a stack just rebuilt.
 3. **Don't leave a lead idle for over an hour.** The next turn rereads the
    whole stack at full price. Claude Code compacts a large idle conversation

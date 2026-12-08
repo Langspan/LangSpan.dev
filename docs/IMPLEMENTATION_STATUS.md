@@ -628,7 +628,7 @@ are in [ADR 0005](adr/0005-source-versions-and-stale-writes.md).
 | Notice | Files read before a peer edited them are named in the next briefing | Reported edits only; an unreported write is found at the next compared edit. |
 
 New tests: eight pure-core cases and five real-daemon cases in which files
-really change on disk between hook calls. Native host: Claude Code 2.1.330
+change on disk between hook calls. Native host: Claude Code 2.1.330
 recorded reads and refused the stale write with its own check before
 LangSpan's hook ran; LangSpan's briefing named the session that had changed
 the file ([evidence](evidence/m6-stale-source/README.md)). LangSpan's own

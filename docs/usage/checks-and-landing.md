@@ -220,7 +220,7 @@ base. Its scripts resolve delegated checkers beside themselves. Their working
 directory contains the candidate. The check record names both trees.
 
 Every push to `trunk` starts the full Linux lane on GitHub. A failed run
-opens or updates one issue labelled `trunk-red`. The owner chooses a repair
+opens or updates one issue labeled `trunk-red`. The owner chooses a repair
 or revert and closes the issue after the repaired postsubmit passes.
 
 Repositories opt into promotion checks with `.langspan/promotion.json`,
