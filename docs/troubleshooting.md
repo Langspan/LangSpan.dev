@@ -83,6 +83,23 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 
 **Fix:** run the command the line names.
 
+## Store version errors
+
+### The store was written before 0.53.0
+
+```text
+open coordination store: this store was last written by LangSpan 0.52.0; LangSpan >= 0.53.0 can no longer upgrade stores written before 0.53.0; stop the daemon, move the store directory ~/.local/state/langspan aside, and restart to start with an empty store
+```
+
+**Cause:** the store was last written by a release before `0.53.0` (or has no
+`newest_writer` record from before `0.6.0`, or a schema version below 4 from
+before `0.2.0`). The coordinator leaves the store file untouched.
+
+**Fix:** stop the coordinator, move the state directory named in the message
+aside (which keeps the old file for reference), and restart the coordinator to
+start with an empty store. See
+[Upgrading from before 0.53.0](usage/retries-and-recovery.md#upgrading-from-before-0530).
+
 ## Setup and install errors
 
 | Message | Cause | Fix |

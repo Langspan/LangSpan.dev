@@ -87,6 +87,30 @@ the change means for older builds. Revisit if an earlier binary refuses a store
 for a reason the notes omitted.
 [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
 
+**Amended 8 December 2026 (store compatibility floor at 0.53.0 and `oldest_writer`).**
+Opening a store now checks a minimum compatibility floor of `0.53.0` before any
+SQLite write or WAL mode change:
+- A store with `user_version < 4` (written by LangSpan `< 0.2.0`), no
+  `newest_writer` table or row (written by LangSpan `< 0.6.0`), an unrecognized
+  `newest_writer` string, or `newest_writer < 0.53.0` is refused with one
+  actionable line naming the writer, stating LangSpan `>= 0.53.0` can no longer
+  upgrade stores written before `0.53.0`, and instructing the owner to stop the
+  daemon, move the store directory aside (with its path), and restart. The
+  refused store file is left byte-for-byte untouched.
+- A fresh store is created directly at schema version 4 with all tables
+  (including `chain_gaps`, `newest_writer`, and `oldest_writer`) and all indexes
+  in one transaction; the v1→v2→v3→v4 migration steps, per-open index creation,
+  and in-place `digest` column migration are removed. Background chaining of
+  unchained rows (`digest IS NULL`) stays because a `0.53.0`/`0.54.0` store can
+  still hold unchained rows if stopped before background chaining finished.
+- A one-row `oldest_writer` table records the oldest LangSpan version that has
+  written to the store. Fresh stores record the current release version; an
+  existing `>= 0.53.0` store opened without an `oldest_writer` row records
+  `unknown, before 0.55` (never parseable as a release `>= 0.53.0`), and
+  `langspan doctor` reports both `oldest` and `newest` writer versions. Event
+  and snapshot replay tolerances for pre-0.53.0 shapes stay until every
+  supported store has `oldest_writer >= 0.53.0`.
+
 ## Consequences
 
 - Rolling back is safe to try: the earlier build either opens the store or

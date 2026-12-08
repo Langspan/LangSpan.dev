@@ -236,7 +236,7 @@ line.
 | Retries | A retry whose receipt was removed is answered as a new request. |
 | `today` | The daemon start that dates the oldest event left is kept, so `today` can still place every remaining event on a day. |
 | `remote sent` | Lists every publication within the window and says from which date it is complete. |
-| Ages | Wall-clock times recorded with each event and receipt; records from before this version count from the upgrade. |
+| Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The freed space is reused by SQLite; the file does not shrink. |
 | Cost | The daemon does nothing else while it compacts: about 0.6 s for 500,000 small events on one laptop (see the ADR). |
 
@@ -259,10 +259,12 @@ it does not stop your own account from making one.
 
 ### Upgrading a store
 
-A store from before this build has no digests until the coordinator of this
-build has run on it; until then, `verify` says to start it. The coordinator
-listens first and chains the old events in the background, 512 at a time
-between requests, so an upgrade doesn't hold up the hooks.
+Stores written before `0.53.0` are refused on open and must be moved aside
+([Upgrading from before 0.53.0](retries-and-recovery.md#upgrading-from-before-0530)).
+If a `0.53.0` or `0.54.0` store still holds unchained rows from an interrupted
+background chain, the coordinator listens first and finishes chaining them in
+the background, 512 at a time between requests, so startup doesn't hold up the
+hooks.
 
 | Aspect | Detail |
 | --- | --- |
@@ -270,7 +272,7 @@ between requests, so an upgrade doesn't hold up the hooks.
 | New events | Events written meanwhile wait after the old ones. |
 | `verify` meanwhile | Reports the events that check, then `N newer events are not chained yet` (`unchained` in `--json`), and exits 0. |
 | Compaction | The daily compaction waits until the chain has caught up. |
-| Schema | The chain adds a column and a table, not a schema change, so a build that reads schema 4 still opens the store ([ADR 0038](../adr/0038-store-rollback.md)). |
+| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 4 ([ADR 0038](../adr/0038-store-rollback.md)). |
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
 …`), the events still being chained, or where the chain breaks, as a problem to

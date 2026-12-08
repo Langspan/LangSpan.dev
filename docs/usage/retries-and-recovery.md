@@ -224,6 +224,21 @@ history in the moved directory. A `config.json` key the earlier build doesn't
 know also stops it; remove the key. [ADR 0038](../adr/0038-store-rollback.md)
 is the compatibility policy.
 
+### Upgrading from before 0.53.0
+
+Stores last written by LangSpan before `0.53.0` (including stores with no
+`newest_writer` record from before `0.6.0` or schema version below 4 from
+before `0.2.0`) are no longer upgraded in place. On startup the coordinator
+refuses the store with one line naming the version that last wrote it and the
+state directory path, leaving the store file untouched. To proceed, stop the
+daemon, move the state directory aside, and restart to start with an empty
+store.
+
+Stores last written by `0.53.0` or later open normally. Each store records both
+its `newest_writer` and `oldest_writer` versions (`langspan doctor` reports
+them as `Store writers: oldest …, newest ….`); an existing `0.53.0` or `0.54.0`
+store opened without an `oldest_writer` marker records `unknown, before 0.55`.
+
 ### Find a coordinator that runs the old binary
 
 After an upgrade, a coordinator started before it keeps running the old
