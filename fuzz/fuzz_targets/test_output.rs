@@ -6,8 +6,6 @@ use langspan::test_output::read;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    // The first byte chooses the run's exit status and whether one name is
-    // preferred, so both branches of `results` are reached.
     let Some((&flags, output)) = data.split_first() else {
         return;
     };

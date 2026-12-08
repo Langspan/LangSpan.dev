@@ -210,9 +210,6 @@ pub fn calls(language: Language, source: &[u8]) -> Result<Vec<Call>, String> {
     Ok(found)
 }
 
-// Rust's grammar leaves macro inputs as arbitrary tokens. Only reparse the
-// comparison/predicate operands of conventional assertion spellings as Rust
-// expressions. A call here describes written syntax, never macro resolution.
 fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut Vec<Call>) {
     let Some(name) = node.child_by_field_name("macro") else {
         return;
@@ -233,8 +230,6 @@ fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut V
     let Some([_, interior @ .., _]) = source.get(tokens.byte_range()) else {
         return;
     };
-    // Use a tuple expression to separate top-level operands, preserving line
-    // offsets even for comments, nested tuples and generic argument lists.
     let input = [b"const _: () = (".as_slice(), interior, b");"].concat();
     let Some(tree) = parser.parse(&input, None) else {
         return;
@@ -394,11 +389,9 @@ fn call_parts(language: Language, node: Node) -> Option<(Node, bool, Node, Node)
                 return None;
             }
             let mut function = node.child_by_field_name("function")?;
-            // `g::<u8>()` in Rust wraps the callee.
             if function.kind() == "generic_function" {
                 function = function.child_by_field_name("function")?;
             }
-            // C++ `ns::f(x)` and `f<int>(x)` name the last part.
             while matches!(
                 function.kind(),
                 "qualified_identifier" | "template_function"
@@ -428,7 +421,6 @@ fn call_site(language: Language, node: Node, source: &[u8]) -> Option<Call> {
     }
     let (name, member, arguments, end) = call_parts(language, node)?;
     let args = match arguments.kind() {
-        // Python `f(x for x in y)`: one argument without its own parentheses.
         "generator_expression" => Some(1),
         "arguments" | "argument_list" => count_arguments(language, arguments, source),
         _ => return None,
@@ -454,7 +446,6 @@ fn count_arguments(language: Language, arguments: Node, source: &[u8]) -> Option
             | "hash_splat_argument"
             | "variadic_unpacking" => None,
             "argument" if language == Language::Php && text(arg, source).starts_with("...") => None,
-            // Ruby keyword pairs count as the single options hash they make.
             "pair" if language == Language::Ruby => {
                 Some(n + u32::from(!std::mem::replace(&mut hash, true)))
             }
@@ -497,7 +488,6 @@ fn declared_arity(language: Language, source: &[u8]) -> Option<Arity> {
     while let Some(node) = stack.pop() {
         if is_function(language, node.kind()) {
             functions.push(node);
-            // Nested functions are part of a body, and a stub has none.
             continue;
         }
         let mut cursor = node.walk();
@@ -553,8 +543,6 @@ fn csharp_parameters(list: Node, source: &[u8]) -> Option<Arity> {
             }
             _ if params => {}
             "parameter" => {
-                // `this Cart cart` makes an extension method, callable with or
-                // without an explicit first argument, so no count fits both.
                 if has_child_text(child, "modifier", &["this"], source) {
                     return None;
                 }
@@ -577,7 +565,6 @@ fn parameters(language: Language, function: Node, source: &[u8]) -> Option<Arity
         _ => {}
     }
     let mut arity = Arity::zero();
-    // A TypeScript arrow function with one bare parameter: `x => ...`.
     if function.kind() == "arrow_function" && function.child_by_field_name("parameter").is_some() {
         arity.add(true);
         return Some(arity);

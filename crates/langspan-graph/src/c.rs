@@ -54,7 +54,6 @@ pub(crate) fn visit(
             let kind = match node.kind() {
                 "namespace_definition" => Module,
                 "alias_declaration" => Type,
-                // `struct order;` declares a type defined elsewhere.
                 _ => {
                     node.child_by_field_name("body")?;
                     Type
@@ -86,7 +85,6 @@ pub(crate) fn visit(
     } else {
         kind
     };
-    // `template <typename T>` leads what it declares.
     let (outer, sig) = match whole
         .parent()
         .filter(|p| p.kind() == "template_declaration")
@@ -274,7 +272,6 @@ pub(crate) fn arity(cpp: bool, function: Node, source: &[u8]) -> Option<Arity> {
         .1?
         .child_by_field_name("parameters")?;
     let mut cursor = list.walk();
-    // C++'s `...` is a bare token, not a node of its own as in C.
     let parameters: Vec<Node> = list
         .children(&mut cursor)
         .filter(|p| !p.kind().contains("comment") && !matches!(p.kind(), "(" | ")" | ","))

@@ -262,9 +262,6 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
     };
     // An explicit stack: source nesting depth is attacker-controlled.
     let mut stack = vec![(tree.root_node(), false)];
-    // The nodes naming a definition seen so far. A C name is nested in its
-    // declarator, so it is found as a child of a descendant, not a direct
-    // child.
     let mut names = std::collections::HashSet::new();
     while let Some((node, in_type)) = stack.pop() {
         if language == Language::Rust
@@ -280,7 +277,6 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         for child in children.into_iter().rev() {
-            // The node that names a definition is not also a reference to it.
             if names.remove(&child.id()) {
                 continue;
             }
@@ -314,20 +310,12 @@ fn is_type_body(language: Language, kind: &str) -> bool {
                 "class_declaration" | "interface_declaration" | "class"
             )
         }
-        // Every Java and C# method and constructor belongs to a type, so its
-        // kind needs no context.
         Language::Go | Language::Java | Language::CSharp => false,
-        // C has no methods; this marks a function's body, whose
-        // declarations are local. A C++ member is found by its parent (see
-        // `c::visit`).
         Language::C | Language::CHeader | Language::Cpp | Language::CppHeader => {
             kind == "compound_statement"
         }
-        // A `def` in a class or module is a method; `class << self` too.
         Language::Ruby => matches!(kind, "class" | "module" | "singleton_class"),
-        // A method is always a member of a type, so its kind needs no context.
         Language::Php => false,
-        // `kotlin::visit` and `swift::visit` tell a method by its parent.
         Language::Kotlin | Language::Swift => false,
     }
 }
@@ -414,7 +402,6 @@ fn exported(language: Language, node: Node, name: &str) -> bool {
             false
         }
         Language::Java => java_exported(node),
-        // `csharp::visit` and `c::visit` judge their exports themselves.
         Language::CSharp
         | Language::C
         | Language::CHeader
@@ -438,7 +425,6 @@ fn java_exported(node: Node) -> bool {
     if matches!(node.kind(), "enum_constant" | "module_declaration") {
         return true;
     }
-    // A constant is named by its declarator; the modifiers are its field's.
     let declaration = match node.kind() {
         "variable_declarator" => match node.parent() {
             Some(parent) => parent,
@@ -530,7 +516,6 @@ fn java_text(declaration: Node, start: usize, end: usize, source: &[u8]) -> Stri
             );
         }
     }
-    // The end closes the last piece.
     holes.push(end..end);
     let mut text = String::new();
     let mut at = start;
@@ -570,8 +555,6 @@ fn java_signature(node: Node, source: &[u8]) -> String {
             let name = node
                 .child_by_field_name("name")
                 .map_or("", |name| text(name, source));
-            // `int IDS[][]`: the brackets after one declarator's name are
-            // part of its type.
             let dimensions = node
                 .child_by_field_name("dimensions")
                 .map_or(String::new(), |dimensions| {
@@ -656,8 +639,6 @@ fn is_reference(language: Language, kind: &str) -> bool {
         Language::Java => matches!(kind, "identifier" | "type_identifier"),
         Language::CSharp => kind == "identifier",
         Language::Ruby => matches!(kind, "identifier" | "constant"),
-        // A `$variable`'s own name is skipped by `php::visit`, so a name seen
-        // here can be a function, class or constant.
         Language::Php => kind == "name",
         Language::Cpp | Language::CppHeader => matches!(
             kind,
@@ -677,7 +658,6 @@ fn import_target<'a>(language: Language, node: Node<'a>) -> Option<Node<'a>> {
             node.child_by_field_name("source")
         }
         (Language::Go, "import_spec") => node.child_by_field_name("path"),
-        // `"orders.h"` loses its quotes; `<stdio.h>` keeps its brackets.
         (
             Language::C | Language::CHeader | Language::Cpp | Language::CppHeader,
             "preproc_include",
@@ -691,8 +671,6 @@ fn import_target<'a>(language: Language, node: Node<'a>) -> Option<Node<'a>> {
 fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     if kind == "import_declaration" {
-        // As written after `import` or `import static`: `java.util.*` keeps
-        // its asterisk.
         let mut cursor = node.walk();
         let target = node
             .named_children(&mut cursor)
@@ -706,7 +684,6 @@ fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option
             ),
             line: line(node),
         });
-        // The imported names are still references.
         return None;
     }
     let symbol_kind = match kind {
@@ -719,7 +696,6 @@ fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option
     if name_text.is_empty() || name_text.len() > NAME_BYTES {
         return Some(Some(name.id()));
     }
-    // A constant spans its whole field, so a change to its type is within it.
     let whole = match kind {
         "variable_declarator" => node.parent().unwrap_or(node),
         _ => node,
@@ -791,7 +767,6 @@ fn visit(
     {
         return defined;
     }
-    // `const f = (...) => ...` and `const f = function` declare a function.
     if matches!(language, Language::TypeScript | Language::Tsx)
         && kind == "variable_declarator"
         && let (Some(name), Some(value)) = (
@@ -805,8 +780,6 @@ fn visit(
         )
     {
         let name_text = text(name, source);
-        // The same bound as every other definition, so an export of this
-        // file stays importable.
         if name_text.is_empty() || name_text.len() > NAME_BYTES {
             return Some(name.id());
         }
@@ -839,8 +812,6 @@ fn visit(
         if name_text.is_empty() || name_text.len() > NAME_BYTES {
             return Some(name.id());
         }
-        // Rust variants inherit visibility. Keep the enum name in the
-        // signature so equal spellings under two enums remain distinguishable.
         let (declaration, public) = if symbol_kind == SymbolKind::Variant {
             let owner = node.parent()?.parent()?;
             let enum_name = text(owner.child_by_field_name("name")?, source);
@@ -982,8 +953,6 @@ fn comparable(signature: &str) -> String {
     }
     let mut result = String::with_capacity(out.len());
     let chars: Vec<char> = out.chars().collect();
-    // Per open bracket: whether it is a parenthesized group (not a list
-    // after a name), and how many commas it holds so far.
     let mut open: Vec<(bool, usize)> = Vec::new();
     for (index, &c) in chars.iter().enumerate() {
         match c {
@@ -994,7 +963,6 @@ fn comparable(signature: &str) -> String {
                 open.push((!list, 0));
             }
             '[' | '{' | '<' => open.push((false, 0)),
-            // The `>` of `->` and `=>` closes nothing.
             '>' if index > 0 && matches!(chars[index - 1], '-' | '=') => {}
             ')' | ']' | '}' | '>' => {
                 open.pop();
@@ -1060,9 +1028,6 @@ fn take_renames<'a>(
     old: &Exports<'a>,
     new: &mut Exports<'_>,
 ) -> BTreeMap<(&'a str, SymbolKind), Change> {
-    // The definitions that went (or came), grouped by what they are apart
-    // from their name: kind and signature without the name. Only functions
-    // and methods are linked.
     type Groups<'a> = BTreeMap<(SymbolKind, String), Vec<&'a Symbol>>;
     fn gone_or_come<'a>(from: &Exports<'a>, other: &Exports) -> Groups<'a> {
         let mut groups = Groups::new();
@@ -1136,7 +1101,6 @@ fn signature_change(before: &[&Symbol], after: &[&Symbol]) -> Option<Change> {
         result.sort_unstable();
         result
     }
-    // If every earlier signature remains, show only the extra ones, once per compared form.
     fn extra(more: &Signatures, fewer: &Signatures) -> Option<String> {
         if more.len() <= fewer.len() {
             return None;

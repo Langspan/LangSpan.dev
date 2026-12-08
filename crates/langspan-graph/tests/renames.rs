@@ -84,7 +84,6 @@ fn a_rename_with_an_unchanged_body_is_one_rename_in_each_language() {
             ("FetchUser", "public int FetchUser(int id)"),
             ("LoadUser", "public int LoadUser(int id)"),
         ),
-        // An expression-bodied method's `=> expression` is its body.
         (
             Language::CSharp,
             "public class App\n{\n    public int FetchUser(int id) => id + 1;\n}\n",
@@ -141,8 +140,6 @@ fn a_renamed_method_and_arrow_function_are_renames_too() {
 
 #[test]
 fn a_rename_with_a_changed_body_at_the_same_lines_is_a_same_signature_rename() {
-    // Roadmap D7: the body changed as well as the name; the parameters and
-    // the lines the definition spans did not.
     assert_eq!(
         sorted(changes(
             Language::Rust,
@@ -175,7 +172,6 @@ fn a_rename_with_a_changed_body_at_the_same_lines_is_a_same_signature_rename() {
             )
         )]
     );
-    // A C# property has no block, so only its lines link a rename.
     assert_eq!(
         sorted(changes(
             Language::CSharp,
@@ -200,7 +196,6 @@ fn a_rename_with_a_changed_body_and_lines_or_parameters_stays_a_removal_and_an_a
         ("fetch_user".to_owned(), Change::Removed),
         ("load_user".to_owned(), Change::Added),
     ];
-    // The body changed and grew by a line as well as the name.
     assert_eq!(
         sorted(changes(
             Language::Rust,
@@ -209,7 +204,6 @@ fn a_rename_with_a_changed_body_and_lines_or_parameters_stays_a_removal_and_an_a
         )),
         split
     );
-    // The same body moved down a line is still a body match.
     assert_eq!(
         sorted(changes(
             Language::Python,
@@ -221,7 +215,6 @@ fn a_rename_with_a_changed_body_and_lines_or_parameters_stays_a_removal_and_an_a
             renamed("load_user", "def fetch_user(id)", "def load_user(id)")
         )]
     );
-    // A changed body moved down a line is not.
     assert_eq!(
         sorted(changes(
             Language::Python,
@@ -230,7 +223,6 @@ fn a_rename_with_a_changed_body_and_lines_or_parameters_stays_a_removal_and_an_a
         )),
         split
     );
-    // A parameter changed as well as the name.
     assert_eq!(
         sorted(changes(
             Language::TypeScript,
@@ -239,7 +231,6 @@ fn a_rename_with_a_changed_body_and_lines_or_parameters_stays_a_removal_and_an_a
         )),
         split
     );
-    // The return type changed as well as the name.
     assert_eq!(
         sorted(changes(
             Language::Go,
@@ -266,8 +257,6 @@ fn a_rename_with_a_changed_body_and_lines_or_parameters_stays_a_removal_and_an_a
 
 #[test]
 fn two_removed_and_two_added_functions_with_ambiguous_pairs_are_not_renames() {
-    // Each removed function has the same body and parameters as both added
-    // ones: two candidates each, so nothing is linked.
     let split = |names: [&str; 4]| {
         vec![
             (names[0].to_owned(), Change::Removed),
@@ -284,8 +273,6 @@ fn two_removed_and_two_added_functions_with_ambiguous_pairs_are_not_renames() {
         )),
         split(["a", "b", "c", "d"])
     );
-    // `a`'s body is `d`'s and its lines are `c`'s: two candidates, and `d`
-    // has `a` by body and `b` by lines. Nothing is linked.
     assert_eq!(
         sorted(changes(
             Language::Rust,
@@ -294,8 +281,6 @@ fn two_removed_and_two_added_functions_with_ambiguous_pairs_are_not_renames() {
         )),
         split(["a", "b", "c", "d"])
     );
-    // Different bodies, each at the lines of exactly one added function:
-    // each pair has one candidate both ways.
     assert_eq!(
         sorted(changes(
             Language::Rust,
@@ -327,8 +312,6 @@ fn two_removed_and_two_added_functions_with_ambiguous_pairs_are_not_renames() {
 
 #[test]
 fn an_ambiguous_or_undigested_pair_is_never_linked() {
-    // Two removed functions with the same body and parameters: which one
-    // became the new name cannot be told.
     let found = changes(
         Language::Rust,
         "pub fn a(x: u8) -> u8 { x }\npub fn b(x: u8) -> u8 { x }\n",
@@ -340,30 +323,24 @@ fn an_ambiguous_or_undigested_pair_is_never_linked() {
             .all(|c| !matches!(c.change, Change::Renamed { .. })),
         "{found:?}"
     );
-    // Without block digests, only the lines can link: moved down a line,
-    // nothing is linked.
     let plain = |source: &str| extract(Language::Rust, source.as_bytes()).unwrap();
     let found = diff(
         &plain("pub fn fetch_user(id: u32) -> u32 { id }\n"),
         &plain("\npub fn load_user(id: u32) -> u32 { id }\n"),
     );
     assert_eq!(found.len(), 2, "{found:?}");
-    // Nor without lines either: a baseline stored before lines were kept.
     let mut before = plain("pub fn fetch_user(id: u32) -> u32 { id }\n");
     for symbol in &mut before.symbols {
         (symbol.line, symbol.end_line) = (0, 0);
     }
     let found = diff(&before, &plain("pub fn load_user(id: u32) -> u32 { id }\n"));
     assert_eq!(found.len(), 2, "{found:?}");
-    // A type is never a rename: only functions and methods are.
     let found = changes(
         Language::Rust,
         "pub struct A { x: u8 }\n",
         "pub struct B { x: u8 }\n",
     );
     assert_eq!(found.len(), 2, "{found:?}");
-    // A trait method without a body has no body to compare; at the same
-    // lines with the same parameters, it is a same-signature rename.
     let found = changes(
         Language::Rust,
         "pub trait T {\n    fn a(&self);\n}\n",

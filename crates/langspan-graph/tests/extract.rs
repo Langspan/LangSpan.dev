@@ -54,7 +54,6 @@ pub const LIMIT: usize = 255;
     assert_eq!((upload.line, upload.end_line), (9, 9));
     assert!(refers(&graph, "helper") && refers(&graph, "Store") && refers(&graph, "put"));
     assert_eq!(graph.imports[0].name, "crate::store::Store");
-    // A definition's own name is not a reference to it.
     assert_eq!(
         graph
             .references
@@ -210,7 +209,6 @@ fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
     assert_eq!(
         found,
         [
-            // Line 9: the class starts after its doc comment and annotation.
             (
                 "Orders",
                 Type,
@@ -219,11 +217,9 @@ fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
                 "public class Orders extends Base implements Placer"
             ),
             ("LIMIT", Constant, 10, 10, "public static final int LIMIT"),
-            // One field, two constants.
             ("PREFIX", Constant, 11, 11, "static final String PREFIX"),
             ("SUFFIX", Constant, 11, 11, "static final String SUFFIX"),
             ("Orders", Method, 14, 16, "public Orders(Cart cart)"),
-            // Line 19: after `@Override`, which is not in the signature.
             ("place", Method, 19, 21, "public Order place(Cart cart)"),
             (
                 "history",
@@ -255,7 +251,6 @@ fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
             ("value", Method, 60, 60, "String value()"),
         ]
     );
-    // A definition's bytes start after its annotations and doc comment.
     let place = &graph.symbols[5];
     assert!(ORDERS_JAVA[place.bytes.clone()].starts_with("public Order place(Cart cart) {"));
     assert!(ORDERS_JAVA[place.bytes.clone()].ends_with('}'));
@@ -274,7 +269,6 @@ fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
         ]
     );
 
-    // module-info.java declares a module.
     let module = extract(
         Language::Java,
         b"module shop.core {\n    requires java.sql;\n    exports shop;\n}\n",
@@ -304,24 +298,19 @@ fn java_exports_what_another_package_can_reach() {
             .unwrap_or_else(|| panic!("{name} at {line}"))
             .exported
     };
-    // `public` and `protected` are reachable from another package.
     assert!(exported("Orders", 9) && exported("Orders", 14) && exported("place", 19));
     assert!(
         exported("history", 23),
         "protected reaches subclasses elsewhere"
     );
     assert!(exported("LIMIT", 10) && exported("Status", 33) && exported("Line", 42));
-    // Package-private and private are not.
     assert!(!exported("PREFIX", 11) && !exported("SUFFIX", 11));
     assert!(!exported("helper", 27) && !exported("packagePrivate", 31));
     assert!(!exported("Placer", 51), "a package-private interface");
-    // Enum constants are public; an interface's members are public unless
-    // declared private.
     assert!(exported("OPEN", 34) && exported("CLOSED", 35));
     assert!(exported("MAX", 52) && exported("place", 54));
     assert!(!exported("secret", 56));
     assert!(exported("value", 60), "an annotation element is public");
-    // A method of an anonymous class is no one's interface.
     assert!(!exported("tick", 46));
 }
 
@@ -333,15 +322,10 @@ fn a_java_rewrap_or_annotation_is_not_a_signature_change_and_a_type_change_is() 
         diff(&before, &after)
     };
     let one_line = "public class Orders {\n    public Order place(Cart cart, Coupon coupon, int quantity) {\n        return null;\n    }\n}\n";
-    // google-java-format wraps a long parameter list after the opening
-    // parenthesis with a continuation indent. Java allows no trailing comma
-    // in a parameter list.
     let wrapped = "public class Orders {\n  public Order place(\n      Cart cart,\n      Coupon coupon,\n      int quantity) {\n    return null;\n  }\n}\n";
     assert_eq!(changed(one_line, wrapped), [], "google-java-format");
-    // An annotation is not part of the signature.
     let annotated = "public class Orders {\n    @Deprecated\n    @Override public Order place(Cart cart, Coupon coupon, int quantity) {\n        return null;\n    }\n}\n";
     assert_eq!(changed(one_line, annotated), [], "annotation");
-    // A parameter's type is.
     let retyped = "public class Orders {\n    public Order place(Basket cart, Coupon coupon, int quantity) {\n        return null;\n    }\n}\n";
     assert_eq!(
         changed(one_line, retyped),
@@ -354,7 +338,6 @@ fn a_java_rewrap_or_annotation_is_not_a_signature_change_and_a_type_change_is() 
             },
         }]
     );
-    // The issue's example: a parameter added.
     let before = "public class Orders {\n    public Order place(Cart cart) { return null; }\n}\n";
     let after = "public class Orders {\n    public Order place(Cart cart, Coupon coupon) { return null; }\n}\n";
     assert_eq!(
@@ -364,7 +347,6 @@ fn a_java_rewrap_or_annotation_is_not_a_signature_change_and_a_type_change_is() 
             after: "public Order place(Cart cart, Coupon coupon)".into(),
         }
     );
-    // A body edit and a private method's change are not interface changes.
     let body = "public class Orders {\n    public Order place(Cart cart) { return cart.order(); }\n    private void hidden(int a) {}\n}\n";
     let body_after = "public class Orders {\n    public Order place(Cart cart) { return null; }\n    private void hidden(long a) {}\n}\n";
     assert_eq!(changed(body, body_after), []);
@@ -402,7 +384,6 @@ fn a_java_constant_array_dimension_after_its_name_is_part_of_its_signature() {
             },
         }]
     );
-    // One field, differently dimensioned constants.
     let mixed =
         "public class Ids {\n    public static final int A = 1, B[] = null, C[][] = null;\n}\n";
     assert_eq!(
@@ -586,7 +567,6 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
     assert_eq!(
         found,
         [
-            // Line 10: the class starts after its doc comment and attribute.
             (
                 "Orders",
                 Type,
@@ -595,7 +575,6 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
                 "public sealed class Orders : Base, IPlacer"
             ),
             ("Limit", Constant, 12, 12, "public const int Limit"),
-            // One field, two constants.
             ("Prefix", Constant, 13, 13, "internal const string Prefix"),
             ("Suffix", Constant, 13, 13, "internal const string Suffix"),
             (
@@ -605,10 +584,7 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
                 14,
                 "public static readonly TimeSpan Timeout"
             ),
-            // The constructor initializer is the body's first step, not
-            // what a caller writes.
             ("Orders", Method, 17, 20, "public Orders(Cart cart)"),
-            // Line 23: after `[Obsolete]`, which is not in the signature.
             ("Place", Method, 23, 26, "public Order Place(Cart cart)"),
             (
                 "HistoryAsync",
@@ -625,7 +601,6 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
                 "private protected Order Helper(Cart cart)"
             ),
             ("Reset", Method, 35, 35, "internal void Reset()"),
-            // A property is its accessors, without their bodies.
             (
                 "Count",
                 Method,
@@ -660,7 +635,6 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
             ("Cart", Type, 65, 68, "public struct Cart"),
         ]
     );
-    // A definition's bytes start after its attributes and doc comment.
     let place = &graph.symbols[6];
     assert!(ORDERS_CS[place.bytes.clone()].starts_with("public Order Place(Cart cart)\n"));
     assert!(ORDERS_CS[place.bytes.clone()].ends_with('}'));
@@ -669,7 +643,6 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
         graph.references.iter().all(|r| r.name != "Reset"),
         "a definition's own name is not a reference to it"
     );
-    // Namespaces, like Java packages, are not symbols: every file declares one.
     assert!(graph.symbols.iter().all(|s| s.kind != SymbolKind::Module));
     assert!(
         !refers(&graph, "Shop"),
@@ -703,8 +676,6 @@ fn csharp_exports_what_another_assembly_can_reach() {
             .unwrap_or_else(|| panic!("{name} at {line}"))
             .exported
     };
-    // `public`, `protected` and `protected internal` are reachable from
-    // another assembly.
     assert!(exported("Orders", 10) && exported("Orders", 17) && exported("Place", 23));
     assert!(
         exported("HistoryAsync", 28),
@@ -714,7 +685,6 @@ fn csharp_exports_what_another_assembly_can_reach() {
     assert!(exported("Count", 37) && exported("Label", 39));
     assert!(exported("Status", 41) && exported("Line", 47) && exported("Changed", 49));
     assert!(exported("Cart", 65));
-    // `internal`, `private protected`, `private` and no modifier are not.
     assert!(!exported("Prefix", 13) && !exported("Suffix", 13));
     assert!(
         !exported("Helper", 33),
@@ -729,14 +699,9 @@ fn csharp_exports_what_another_assembly_can_reach() {
         !exported("Cancel", 51),
         "an explicit implementation is reached through its interface"
     );
-    // Enum members are public; an interface's members are public unless
-    // declared private.
     assert!(exported("Open", 43) && exported("Closed", 44));
     assert!(exported("Max", 56) && exported("Place", 58) && exported("Cancel", 60));
     assert!(!exported("Secret", 62));
-    // Inside an interface, where members default to public, an explicit
-    // implementation of a base interface's member and an `internal` member
-    // are still not exported; a `protected internal` one is.
     let derived = extract(
         Language::CSharp,
         b"public interface IDerived : IBase\n{\n    void IBase.Run() { }\n    internal void Tune();\n    protected internal void Reach();\n}\n",
@@ -761,15 +726,10 @@ fn a_csharp_rewrap_attribute_or_initializer_is_not_a_signature_change_and_a_type
         diff(&before, &after)
     };
     let one_line = "public class Orders\n{\n    public Order Place(Cart cart, Coupon coupon, int quantity)\n    {\n        return null;\n    }\n}\n";
-    // `dotnet format` keeps a wrapped parameter list as written: one
-    // parameter per line after the opening parenthesis. C# allows no
-    // trailing comma in a parameter list.
     let wrapped = "public class Orders\n{\n    public Order Place(\n        Cart cart,\n        Coupon coupon,\n        int quantity)\n    {\n        return null;\n    }\n}\n";
     assert_eq!(changed(one_line, wrapped), [], "a rewrap");
-    // An attribute is not part of the signature.
     let attributed = "public class Orders\n{\n    [Obsolete]\n    [return: NotNull] public Order Place(Cart cart, Coupon coupon, int quantity)\n    {\n        return null;\n    }\n}\n";
     assert_eq!(changed(one_line, attributed), [], "attribute");
-    // A parameter's type is.
     let retyped = "public class Orders\n{\n    public Order Place(Basket cart, Coupon coupon, int quantity)\n    {\n        return null;\n    }\n}\n";
     assert_eq!(
         changed(one_line, retyped),
@@ -782,7 +742,6 @@ fn a_csharp_rewrap_attribute_or_initializer_is_not_a_signature_change_and_a_type
             },
         }]
     );
-    // The issue's example in C#: a parameter added.
     let before = "public class Orders\n{\n    public Order Place(Cart cart) => null;\n}\n";
     let after =
         "public class Orders\n{\n    public Order Place(Cart cart, Coupon coupon) => null;\n}\n";
@@ -793,13 +752,9 @@ fn a_csharp_rewrap_attribute_or_initializer_is_not_a_signature_change_and_a_type
             after: "public Order Place(Cart cart, Coupon coupon)".into(),
         }
     );
-    // A body edit, an expression body, a constructor initializer, a
-    // property's initial value and a private method's change are not
-    // interface changes.
     let body = "public class Orders\n{\n    public Orders() : base() { }\n    public Order Place(Cart cart) { return cart.Order(); }\n    public int Count { get; set; } = 1;\n    private void Hidden(int a) { }\n}\n";
     let body_after = "public class Orders\n{\n    public Orders() : this(1) { }\n    public Order Place(Cart cart) => null;\n    public int Count { get; set; } = 2;\n    private void Hidden(long a) { }\n}\n";
     assert_eq!(changed(body, body_after), []);
-    // A property losing its setter or retyped is.
     let read_only = "public class Orders\n{\n    public Orders() : base() { }\n    public Order Place(Cart cart) { return cart.Order(); }\n    public int Count { get; } = 1;\n    private void Hidden(int a) { }\n}\n";
     assert_eq!(
         changed(body, read_only),
@@ -812,7 +767,6 @@ fn a_csharp_rewrap_attribute_or_initializer_is_not_a_signature_change_and_a_type
             },
         }]
     );
-    // An accessor's own body is not part of the property's signature.
     let bodied = "public class Orders\n{\n    public Orders() : base() { }\n    public Order Place(Cart cart) { return cart.Order(); }\n    public int Count { get { return 1; } set { } }\n    private void Hidden(int a) { }\n}\n";
     assert_eq!(changed(body, bodied), [], "accessor bodies");
 }
@@ -924,8 +878,6 @@ fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_import
     assert_eq!(
         found(&graph),
         [
-            // A macro's value is not part of its signature, as a Java
-            // constant's is not; its line ends before the next.
             (
                 "SHOP_ORDERS_H",
                 Constant,
@@ -936,8 +888,6 @@ fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_import
             ),
             ("MAX_ITEMS", Constant, 7, 7, "#define MAX_ITEMS", true),
             ("CLAMP", Function, 8, 8, "#define CLAMP(x, lo, hi)", true),
-            // A struct starts at `struct`, after its comment, and its
-            // fields are not part of its signature.
             ("order", Type, 11, 14, "struct order", true),
             (
                 "order_t",
@@ -966,7 +916,6 @@ fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_import
                 "extern const int ORDER_LIMIT",
                 true
             ),
-            // A prototype is a header's interface.
             (
                 "place",
                 Function,
@@ -987,8 +936,6 @@ fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_import
     );
     let imports: Vec<&str> = graph.imports.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(imports, ["<stddef.h>", "cart.h"]);
-    // `struct cart` and `order->id` mention names; `size_t`, like `int`, is
-    // a primitive type to the grammar.
     assert!(refers(&graph, "cart") && refers(&graph, "id"));
     for own in ["place", "is_open", "order_t", "CLAMP", "OPEN"] {
         assert!(
@@ -1029,8 +976,6 @@ fn c_source_exports_what_another_translation_unit_can_reach() {
                 "static const char *const PREFIX",
                 false
             ),
-            // `greeting` points to constant text but can itself be changed,
-            // and `placed` is a variable: neither is a definition here.
             ("ledger", Type, 10, 10, "struct ledger", false),
             (
                 "count_items",
@@ -1056,11 +1001,9 @@ fn c_source_exports_what_another_translation_unit_can_reach() {
                 "static int count_items(struct cart *cart)",
                 false
             ),
-            // The name of a function returning a function pointer.
             ("picker", Function, 27, 30, "int (*picker(void))(int)", true),
         ]
     );
-    // A constant inside a function body is local, not a definition.
     assert!(graph.symbols.iter().all(|symbol| symbol.name != "retries"));
     assert!(refers(&graph, "new_order") && refers(&graph, "MAX_ITEMS") && refers(&graph, "size"));
     assert!(refers(&graph, "greeting") && refers(&graph, "placed"));
@@ -1078,8 +1021,6 @@ fn a_c_rewrap_is_not_a_signature_change_and_a_type_change_is() {
         diff(&before, &after)
     };
     let one_line = "struct order *place(struct cart *cart, int quantity, const char *note);\n";
-    // clang-format's rewrap: arguments aligned after the parenthesis, and
-    // the pointer star moved to the type.
     let wrapped = "struct order* place(struct cart* cart,\n                    int quantity,\n                    const char* note);\n";
     assert_eq!(changed(one_line, wrapped), [], "a rewrap");
     let retyped = "struct order *place(struct cart *cart, long quantity, const char *note);\n";
@@ -1096,8 +1037,6 @@ fn a_c_rewrap_is_not_a_signature_change_and_a_type_change_is() {
             },
         }]
     );
-    // A macro's value, a struct's fields and a body are not interface
-    // changes; a function-like macro's parameters are.
     let before = "#define LIMIT 1\n#define TWICE(x) ((x) * 2)\nstruct cart { int size; };\nstatic inline int f(int a) { return a; }\n";
     let after = "#define LIMIT 2\n#define TWICE(x) ((x) + (x))\nstruct cart { long size; int n; };\nstatic inline int f(int a) { return a + 1; }\n";
     assert_eq!(changed(before, after), []);
@@ -1144,8 +1083,6 @@ fn a_signature_change_a_removal_and_a_rename_are_told_apart_from_a_body_edit() {
         }
     );
     assert_eq!(find("gate").change, Change::Removed);
-    // Without block digests a rename is a removal and an addition; no link
-    // between them is claimed (renames with digests: `tests/renames.rs`).
     assert_eq!(find("old_name").change, Change::Removed);
     assert_eq!(find("new_name").change, Change::Added);
     assert!(
@@ -1170,8 +1107,6 @@ fn a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal() {
             .map(|change| change.change)
             .collect::<Vec<_>>()
     };
-    // The same signature twice is not a changed signature: one more
-    // definition has that name.
     assert_eq!(
         text(diff(&one, &two)),
         [Change::DefinitionsAdded {
@@ -1188,13 +1123,10 @@ fn a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal() {
             after: 1,
         }]
     );
-    // Order is not a change, and bodies are not interfaces.
     let swapped = version(
         "pub struct A;\npub struct B;\nimpl B {\n    pub fn text(&self) -> String { String::new() }\n}\nimpl A {\n    pub fn text(&self) -> String { \"x\".into() }\n}\n",
     );
     assert_eq!(text(diff(&two, &swapped)), []);
-    // An added definition with its own signature keeps every earlier one:
-    // still an addition, naming only the new signature.
     let other = version(
         "pub struct A;\npub struct B;\nimpl A {\n    pub fn text(&self) -> String { String::new() }\n}\nimpl B {\n    pub fn text(&self, limit: usize) -> String { String::new() }\n}\n",
     );
@@ -1206,7 +1138,6 @@ fn a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal() {
             after: 2,
         }]
     );
-    // A real change to one of two is still a changed signature.
     let changed = version(
         "pub struct A;\npub struct B;\nimpl A {\n    pub fn text(&self) -> String { String::new() }\n}\nimpl B {\n    pub fn text(&self, limit: usize) -> String { String::new() }\n}\n",
     );
@@ -1218,7 +1149,6 @@ fn a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal() {
                 .into(),
         }]
     );
-    // From two to none is a removal of the name, as for one.
     let none = version("pub struct A;\npub struct B;\n");
     assert_eq!(text(diff(&two, &none)), [Change::Removed]);
 }
@@ -1235,7 +1165,6 @@ fn broken_oversized_and_hostile_input_is_bounded_and_never_panics() {
         )
         .is_err()
     );
-    // Deep nesting must not overflow the stack; many names must stay bounded.
     let deep = format!("fn f() {{ {} {} }}", "(".repeat(20_000), ")".repeat(20_000));
     extract(Language::Rust, deep.as_bytes()).unwrap();
     let many: String = (0..30_000).map(|n| format!("a{n};")).collect();
@@ -1257,17 +1186,13 @@ fn a_formatter_rewrap_of_a_signature_is_not_a_signature_change_and_a_parameter_c
         let after = extract(language, after.as_bytes()).unwrap();
         diff(&before, &after)
     };
-    // rustfmt: one line, then wrapped with a trailing comma, then a where
-    // clause rewrapped with its own trailing comma.
     let rust =
         "pub fn upload<T: AsRef<str>>(path: T, retries: u32) -> bool where T: Clone { true }\n";
     let rustfmt = "pub fn upload<T: AsRef<str>>(\n    path: T,\n    retries: u32,\n) -> bool\nwhere\n    T: Clone,\n{\n    true\n}\n";
     assert_eq!(changed(Language::Rust, rust, rustfmt), [], "rustfmt");
-    // black: wrapped arguments with a magic trailing comma.
     let python = "def upload(path: str, retries: int = 3) -> bool:\n    return True\n";
     let black = "def upload(\n    path: str,\n    retries: int = 3,\n) -> bool:\n    return True\n";
     assert_eq!(changed(Language::Python, python, black), [], "black");
-    // prettier: wrapped parameters, trailing comma, spacing inside braces.
     let typescript =
         "export function upload(path: string, opts: {retries: number}): boolean { return true; }\n";
     let prettier = "export function upload(\n  path: string,\n  opts: { retries: number },\n): boolean {\n  return true;\n}\n";
@@ -1276,14 +1201,11 @@ fn a_formatter_rewrap_of_a_signature_is_not_a_signature_change_and_a_parameter_c
         [],
         "prettier"
     );
-    // gofmt keeps a trailing comma when a parameter list is wrapped.
     let go = "package p\n\nfunc Upload(path string, retries int) bool { return true }\n";
     let gofmt =
         "package p\n\nfunc Upload(\n\tpath string,\n\tretries int,\n) bool {\n\treturn true\n}\n";
     assert_eq!(changed(Language::Go, go, gofmt), [], "gofmt");
 
-    // A real parameter change through the same formatter still counts, and
-    // the notice shows the signatures as written.
     let python_changed = "def upload(\n    path: str,\n    retries: int = 3,\n    timeout: float = 1.0,\n) -> bool:\n    return True\n";
     let changes = changed(Language::Python, python, python_changed);
     assert_eq!(changes.len(), 1, "{changes:?}");
@@ -1295,7 +1217,6 @@ fn a_formatter_rewrap_of_a_signature_is_not_a_signature_change_and_a_parameter_c
                 .into(),
         }
     );
-    // Words stay apart: `u32` to `u 32` is not whitespace around punctuation.
     let renamed = "pub fn upload(path: &str, n: u32) -> bool { true }\n";
     let retyped = "pub fn upload(path: &str, n: u64) -> bool { true }\n";
     assert_eq!(changed(Language::Rust, renamed, retyped).len(), 1);
@@ -1308,22 +1229,16 @@ fn a_one_element_tuple_losing_its_comma_is_a_signature_change_and_a_wrapped_one_
         let after = extract(language, after.as_bytes()).unwrap();
         diff(&before, &after)
     };
-    // `(1,)` is a tuple and `(1)` is the integer 1: callers that omit the
-    // argument get another type.
     let tuple = "def upload(values=(1,)):\n    return values\n";
     let scalar = "def upload(values=(1)):\n    return values\n";
     assert_eq!(changed(Language::Python, tuple, scalar).len(), 1, "python");
-    // Rust's one-element tuple type, as a parameter and as a return type.
     let rust_tuple = "pub fn f(x: (u32,)) -> (u8,) { (0,) }\n";
     let rust_plain = "pub fn f(x: (u32)) -> (u8,) { (0,) }\n";
     let rust_return = "pub fn f(x: (u32,)) -> (u8) { 0 }\n";
     assert_eq!(changed(Language::Rust, rust_tuple, rust_plain).len(), 1);
     assert_eq!(changed(Language::Rust, rust_tuple, rust_return).len(), 1);
-    // black wraps a single parameter with a magic trailing comma: the
-    // parameter list's comma is optional, the tuple's is kept.
     let black = "def upload(\n    values=(1,),\n):\n    return values\n";
     assert_eq!(changed(Language::Python, tuple, black), [], "black");
-    // A trailing comma in a list of two or more stays optional.
     let pair = "def upload(values=(1, 2)):\n    return values\n";
     let pair_wrapped = "def upload(values=(\n    1,\n    2,\n)):\n    return values\n";
     assert_eq!(changed(Language::Python, pair, pair_wrapped), []);
@@ -1421,7 +1336,6 @@ fn ruby_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
     let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(imports, ["./cart", "json"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total"));
-    // A definition's own name is not a reference to it.
     assert!(!refers(&graph, "helper"));
 }
 
@@ -1494,7 +1408,6 @@ fn php_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
             ("place", SymbolKind::Method, true),
             ("hidden", SymbolKind::Method, false),
             ("guarded", SymbolKind::Method, true),
-            // Both on one line: ordered by name.
             ("Hearts", SymbolKind::Constant, true),
             ("Suit", SymbolKind::Type, true),
         ]
@@ -1530,7 +1443,6 @@ fn php_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
         ]
     );
     assert!(refers(&graph, "Base") && refers(&graph, "total"));
-    // A definition's own name and a variable's are not references.
     assert!(!refers(&graph, "helper") && !refers(&graph, "cart") && !refers(&graph, "a"));
 }
 
@@ -1597,7 +1509,6 @@ fn cpp_header_definitions_of_each_kind_with_lines_signatures_references_and_impo
             ("shop", Module, 2, 18, "namespace shop", true),
             ("MAX_ITEMS", Constant, 3, 3, "constexpr int MAX_ITEMS", true),
             ("Id", Type, 4, 4, "using Id = long", true),
-            // A template starts at `template`, which its signature keeps.
             (
                 "first",
                 Function,
@@ -1619,7 +1530,6 @@ fn cpp_header_definitions_of_each_kind_with_lines_signatures_references_and_impo
             ),
             ("count", Method, 12, 12, "static int count()", true),
             ("guard", Method, 14, 14, "void guard()", false),
-            // A data member is not a definition.
             ("Point", Type, 16, 16, "struct Point", true),
             ("Color", Type, 17, 17, "enum class Color", true),
             ("Red", Constant, 17, 17, "Red", true),
@@ -1634,7 +1544,6 @@ fn cpp_header_definitions_of_each_kind_with_lines_signatures_references_and_impo
         ("src/orders.cxx", Language::Cpp),
         ("include/orders.hpp", Language::CppHeader),
         ("include/orders.hh", Language::CppHeader),
-        // A `.h` file stays C, which a C++ header parses as as far as it can.
         ("include/orders.h", Language::CHeader),
     ] {
         assert_eq!(Language::for_path(path), Some(language), "{path}");
@@ -1691,7 +1600,6 @@ fn cpp_source_exports_what_another_translation_unit_can_reach() {
             ("total", Function, 12, 12, "int total(int a, int b)", true),
         ]
     );
-    // The class and namespace a method is qualified by are references.
     assert!(refers(&graph, "Orders") && refers(&graph, "make"));
     assert!(!refers(&graph, "place"));
 }
@@ -1704,8 +1612,6 @@ fn a_cpp_rewrap_is_not_a_signature_change_and_a_type_change_is() {
         diff(&before, &after)
     };
     let one_line = "class Orders {\npublic:\n  Order place(const Cart& cart, int quantity);\n};\ntemplate <typename T> T first(T items);\n";
-    // clang-format's rewrap: arguments aligned after the parenthesis, the
-    // reference moved to the name, and the template on its own line.
     let wrapped = "class Orders {\npublic:\n  Order place(const Cart &cart,\n              int quantity);\n};\ntemplate<typename T>\nT first(T items);\n";
     assert_eq!(changed(one_line, wrapped), [], "a rewrap");
     let retyped = one_line.replace("int quantity", "long quantity");
@@ -1720,7 +1626,6 @@ fn a_cpp_rewrap_is_not_a_signature_change_and_a_type_change_is() {
             },
         }]
     );
-    // A private member is no one else's interface.
     let private = one_line.replace("public:\n", "");
     assert_eq!(
         changed(&private, &private.replace("int quantity", "long quantity")),
@@ -1793,7 +1698,6 @@ fn kotlin_definitions_of_each_kind_with_lines_signatures_references_and_imports(
             ("TOP", SymbolKind::Constant, true),
             ("helper", SymbolKind::Function, false),
             ("Orders", SymbolKind::Type, false),
-            // Members of an internal class are as hidden as the class.
             ("place", SymbolKind::Method, false),
             ("MAX", SymbolKind::Constant, false),
             ("make", SymbolKind::Method, false),
@@ -1819,7 +1723,6 @@ fn kotlin_definitions_of_each_kind_with_lines_signatures_references_and_imports(
     );
     assert_eq!((find("place").line, find("place").end_line), (14, 18));
     assert!(find("place").block.is_some());
-    // The annotation is not part of the class's signature or its lines.
     assert_eq!(
         find("Orders").signature,
         "internal class Orders(val cart: Cart) : Base(), Store"
@@ -1831,8 +1734,6 @@ fn kotlin_definitions_of_each_kind_with_lines_signatures_references_and_imports(
     let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(imports, ["shop.cart.Cart", "shop.util.*"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
-    // A definition's own name, the package and a local function are not
-    // references.
     assert!(!refers(&graph, "helper") && !refers(&graph, "orders") && !refers(&graph, "inner"));
 }
 
@@ -1903,7 +1804,6 @@ fn swift_definitions_of_each_kind_with_lines_signatures_references_and_imports()
             ("place", SymbolKind::Function, true),
             ("helper", SymbolKind::Function, false),
             ("half", SymbolKind::Function, false),
-            // Swift's default access, internal, is the module's.
             ("Basket", SymbolKind::Type, true),
             ("init", SymbolKind::Method, true),
             ("add", SymbolKind::Method, true),
@@ -1917,15 +1817,12 @@ fn swift_definitions_of_each_kind_with_lines_signatures_references_and_imports()
             ("Shape", SymbolKind::Interface, true),
             ("area", SymbolKind::Method, true),
             ("Id", SymbolKind::Type, true),
-            // A method in an extension; the extension is no type of its own.
             ("total", SymbolKind::Method, true),
-            // Members of a private type are as hidden as the type.
             ("Secret", SymbolKind::Type, false),
             ("peek", SymbolKind::Method, false),
         ]
     );
     let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
-    // The attribute is not part of the function's signature or its lines.
     assert_eq!(
         find("place").signature,
         "public func place(_ cart: Cart, by user: User = .guest) -> Order"
@@ -1944,9 +1841,7 @@ fn swift_definitions_of_each_kind_with_lines_signatures_references_and_imports()
     let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(imports, ["Foundation", "Shop.Cart"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
-    // The extension mentions the type it extends.
     assert!(refers(&graph, "Basket"));
-    // A definition's own name and a local function are not references.
     for own in ["place", "inner", "limit", "red", "Shape", "Id", "area"] {
         assert!(!refers(&graph, own), "{own}");
     }
