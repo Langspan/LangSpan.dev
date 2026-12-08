@@ -197,7 +197,14 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     }
     assert_eq!(
         lanes[1][0][1],
-        json!(["cargo", "check", "--locked", "-p", "langspan"])
+        json!([
+            "cargo",
+            "check",
+            "--locked",
+            "--all-targets",
+            "-p",
+            "langspan"
+        ])
     );
 }
 
@@ -243,6 +250,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
             "cargo",
             "check",
             "--locked",
+            "--all-targets",
             "-p",
             "langspan",
             "-p",
@@ -251,7 +259,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
     );
     assert_eq!(
         gate_plan(&["Cargo.lock"])[2][1][0][1],
-        json!(["cargo", "check", "--locked", "--workspace"])
+        json!(["cargo", "check", "--locked", "--all-targets", "--workspace"])
     );
 }
 

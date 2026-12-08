@@ -21,7 +21,7 @@ STEPS = (
     ("always", 2, "python3 -I -B scripts/model-refs.py"),
     ("always", 2, "python3 -I -B scripts/skill-size.py"),
 )
-CARGO_CHECK = (55, "cargo check --locked")
+CARGO_CHECK = (55, "cargo check --locked --all-targets")
 
 
 def changed_paths():
