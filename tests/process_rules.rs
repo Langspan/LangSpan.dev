@@ -251,3 +251,107 @@ fn every_live_test_is_ignored_by_default() {
          and an environment-variable guard; add them to: {ungated:?}"
     );
 }
+
+fn has_copied_marker(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("adapted from") || lower.contains("copied from")
+}
+
+fn notice_lists_with_license(notice: &str, rel: &str) -> bool {
+    let license_terms = [
+        "license",
+        "licence",
+        "mit",
+        "apache",
+        "bsd",
+        "isc",
+        "cc by",
+        "cc0",
+        "public domain",
+        "mpl",
+        "zlib",
+    ];
+    notice.split("\n\n").any(|paragraph| {
+        let lower = paragraph.to_ascii_lowercase();
+        paragraph.contains(rel) && license_terms.iter().any(|term| lower.contains(term))
+    })
+}
+
+fn tracked_code_files(root: &Path) -> Vec<String> {
+    let prefixes = ["src/", "crates/", "scripts/", "clients/", "fuzz/"];
+    let exts = [
+        ".rs", ".py", ".sh", ".js", ".mjs", ".ts", ".tsx", ".html", ".css",
+    ];
+    let output = Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(root)
+        .output()
+        .expect("git ls-files");
+    assert!(output.status.success(), "git ls-files failed");
+    let mut files: Vec<String> = String::from_utf8(output.stdout)
+        .expect("utf8 paths")
+        .split('\0')
+        .filter(|path| {
+            !path.is_empty()
+                && prefixes.iter().any(|p| path.starts_with(p))
+                && exts.iter().any(|e| path.ends_with(e))
+                && root.join(path).is_file()
+        })
+        .map(str::to_owned)
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn an_unlisted_copied_code_marker_is_found() {
+    assert!(has_copied_marker("/* Adapted from upstream (MIT) */"));
+    assert!(has_copied_marker("// copied from foo"));
+    assert!(!has_copied_marker("fn plain() {}"));
+    let notice =
+        "src/foo.rs is adapted from Foo under the MIT license.\n\nsrc/bar.rs came from Bar.\n";
+    assert!(notice_lists_with_license(notice, "src/foo.rs"));
+    assert!(!notice_lists_with_license(notice, "src/bar.rs"));
+    assert!(!notice_lists_with_license(notice, "src/baz.rs"));
+}
+
+#[test]
+fn copied_or_adapted_code_is_listed_in_notice_with_its_license() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let notice = read("NOTICE");
+    let self_owned_allowlist = ["src/dashboard/dashboard.html"];
+    let files = tracked_code_files(root);
+    assert!(
+        files.len() > 100,
+        "only {} tracked code files were scanned",
+        files.len()
+    );
+    let mut missing = Vec::new();
+    let mut allowlist_seen = Vec::new();
+    for rel in &files {
+        let text =
+            fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
+        if !has_copied_marker(&text) {
+            continue;
+        }
+        if self_owned_allowlist.contains(&rel.as_str()) {
+            allowlist_seen.push(rel.as_str());
+            continue;
+        }
+        if !notice_lists_with_license(&notice, rel) {
+            missing.push(rel.clone());
+        }
+    }
+    let stale: Vec<&str> = self_owned_allowlist
+        .into_iter()
+        .filter(|path| !allowlist_seen.contains(path))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "stale entries in self_owned_allowlist in tests/process_rules.rs: {stale:?}; remove them so the allowlist stays shrink-only"
+    );
+    assert!(
+        missing.is_empty(),
+        "files carrying a \"copied from\"/\"adapted from\" marker must be listed in NOTICE with their license: {missing:?}. Add each file and its license to NOTICE, or remove the copied code."
+    );
+}
