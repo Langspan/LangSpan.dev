@@ -447,34 +447,49 @@ pub struct Started {
     pub commits: Vec<String>,
 }
 
-/// Every start recorded in `state_dir`, oldest first.
+/// Every start recorded in `state_dir`, oldest first. A line LangSpan
+/// before 0.29 recorded, without its host, is skipped with one warning.
 pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
     let path = state_dir.join(DIR).join(RECORDS);
     let Some(bytes) = local::read_private(&path, RECORDS_LIMIT)? else {
         return Ok(Vec::new());
     };
-    (String::from_utf8_lossy(&bytes).lines())
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-            let mut record: Started = serde_json::from_str(line).map_err(|e| {
-                if e.to_string().starts_with("missing field `host`") {
-                    format!(
-                        "{}: a start record was recorded by LangSpan < 0.29, which this version does not read; move the file aside",
-                        path.display()
-                    )
-                } else {
-                    format!("{}: a line is not a start record: {e}", path.display())
-                }
-            })?;
-            if let Some(job_id) = &record.job_id {
-                let recorded = worker_commit_channel::load_job_commits(state_dir, job_id)?;
-                if !recorded.is_empty() {
-                    record.commits = recorded;
-                }
+    let mut skipped = 0usize;
+    let mut started = Vec::new();
+    for line in String::from_utf8_lossy(&bytes).lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let mut record: Started = match serde_json::from_str(line) {
+            Ok(record) => record,
+            Err(e) if e.to_string().starts_with("missing field `host`") => {
+                skipped += 1;
+                continue;
             }
-            Ok(record)
-        })
-        .collect()
+            Err(e) => {
+                return Err(
+                    format!("{}: a line is not a start record: {e}", path.display()).into(),
+                );
+            }
+        };
+        if let Some(job_id) = &record.job_id {
+            let recorded = worker_commit_channel::load_job_commits(state_dir, job_id)?;
+            if !recorded.is_empty() {
+                record.commits = recorded;
+            }
+        }
+        started.push(record);
+    }
+    if skipped > 0 {
+        eprintln!(
+            "{}",
+            serde_json::json!({"level": "warn", "message": format!(
+                "{}: skipped {skipped} start record(s) recorded by LangSpan < 0.29, which this version does not read",
+                path.display()
+            )})
+        );
+    }
+    Ok(started)
 }
 
 /// The records whose host process still runs, or whose state could not be
@@ -1265,30 +1280,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_start_recorded_without_its_host_is_named_as_from_before_0_29() {
+    fn a_start_recorded_before_0_29_is_skipped_and_the_rest_are_kept() {
         let state = std::env::temp_dir().join(format!("ls-started-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&state);
         local::private_directory(&state).unwrap();
         local::private_directory(&state.join(DIR)).unwrap();
-        let line = |host: Option<&str>| {
-            let mut record = serde_json::json!({"issue": 2, "attempt": 1, "model": "sonnet",
+        let line = |issue: u64, host: Option<&str>| {
+            let mut record = serde_json::json!({"issue": issue, "attempt": 1, "model": "sonnet",
                 "at_ms": 100, "log": "x.log"});
             if let Some(host) = host {
                 record["host"] = serde_json::json!(host);
             }
             format!("{record}\n")
         };
-        local::replace_private(&state.join(DIR), RECORDS, line(None).as_bytes()).unwrap();
+        let file = [
+            line(1, None),
+            line(2, Some("claude-code")),
+            line(3, Some("codex")),
+        ]
+        .concat();
+        local::replace_private(&state.join(DIR), RECORDS, file.as_bytes()).unwrap();
+        let kept = records(&state).unwrap();
+        assert_eq!(
+            kept.iter().map(|r| (r.issue, r.host)).collect::<Vec<_>>(),
+            [(2, Host::ClaudeCode), (3, Host::Codex)]
+        );
+        local::replace_private(&state.join(DIR), RECORDS, b"not json\n").unwrap();
         let error = records(&state).unwrap_err().to_string();
-        assert_eq!(error.lines().count(), 1, "{error}");
-        assert!(error.contains("recorded by LangSpan < 0.29"), "{error}");
-        local::replace_private(
-            &state.join(DIR),
-            RECORDS,
-            line(Some("claude-code")).as_bytes(),
-        )
-        .unwrap();
-        assert_eq!(records(&state).unwrap()[0].host, Host::ClaudeCode);
+        assert!(error.contains("a line is not a start record"), "{error}");
         std::fs::remove_dir_all(state).unwrap();
     }
 
