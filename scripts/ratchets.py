@@ -54,6 +54,7 @@ import re
 import subprocess
 import sys
 import tokenize
+import types
 
 MAX_FILE_LINES = 1500
 MAX_FN_LINES = 150
@@ -77,6 +78,15 @@ _WALL_CLOCK = re.compile(r"\bSystemTime\s*::\s*now\s*\(")
 STDOUT_ALLOWLIST = "scripts/ratchets/stdout.tsv"
 STDOUT_OWNERS = ("src/cli/",)
 _STDOUT_WRITE = re.compile(r"\b(?:print|println)\s*!|\bstdout\s*\(\s*\)")
+_IN_CALL = r"(?:[^()]|\([^()]*\)|\()*?"
+_STDERR_JSON = re.compile(
+    r"(?:\beprint(?:ln)?\s*!\s*\(|\bwrite(?:ln)?\s*!\s*\(\s*(?:&\s*mut\s+)?(?:(?:std\s*::\s*)?io\s*::\s*)?stderr\b)"
+    + _IN_CALL + r"(?:\bjson\s*!|\bserde_json\s*::)"
+)
+_JSON_LOGGER = re.compile(r"\b(?:log_json|write_json_line)\b")
+_STDERR_MACRO = re.compile(r"\beprint(?:ln)?\s*!")
+STDERR_JSON_FIX = ("Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), "
+                   "which writes the record and its newline in one write, so no reader sees a torn line (#1382)")
 NETWORK_SERVER_OWNERS = ("src/dashboard.rs", "src/daemon/websocket.rs")
 _NETWORK_OUTBOUND = re.compile(r"\bTcpStream\s*::\s*connect(?:_timeout)?\s*\(|\bUdpSocket\b|\bToSocketAddrs\b")
 _NETWORK_SERVER = re.compile(r"\b(?:TcpListener|TcpStream)\b")
@@ -1293,7 +1303,25 @@ def stdout_failures(ws):
         STDOUT_OWNERS,
         STDOUT_ALLOWLIST,
         "stdout output",
-        "Write logs to stderr with eprintln! and keep stdout for CLI and protocol output under src/cli/",
+        "Write logs to stderr with crate::text::log_line::log_json and keep stdout for CLI and protocol "
+        "output under src/cli/",
+    )
+
+
+def stderr_json_failures(ws):
+    """JSON on stderr only through crate::text::log_line, and no raw eprintln! beside it (#1382)."""
+    json_loggers = types.SimpleNamespace(
+        root=ws.root, sources={p: s for p, s in ws.sources.items() if _JSON_LOGGER.search(s.text)})
+    return _pattern_ratchet_failures(
+        ws, _STDERR_JSON, (), None, "eprintln! or stderr write of a JSON value", STDERR_JSON_FIX,
+    ) + _pattern_ratchet_failures(
+        json_loggers,
+        _STDERR_MACRO,
+        (),
+        None,
+        "raw eprintln! in a file that logs JSON",
+        "This file logs JSON through crate::text::log_line, so its other stderr lines go there too: "
+        "log_json for a record, log_text for a person's line (#1382)",
     )
 
 
@@ -2025,6 +2053,7 @@ def check(root):
     failures += test_executable_write_failures(root)
     failures += wall_clock_failures(ws)
     failures += stdout_failures(ws)
+    failures += stderr_json_failures(ws)
     failures += network_failures(ws)
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)

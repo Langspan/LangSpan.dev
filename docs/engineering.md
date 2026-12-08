@@ -14,7 +14,7 @@
 - Every hot path has a latency budget and a failure mode; every external call has a timeout; nothing waits without a bound.
 - Retryable operations are idempotent and carry a request ID.
 - Errors say what failed, why, and what to do next. Nothing is swallowed.
-- stdout carries only protocol and `--json` output; logs go to stderr.
+- stdout carries only protocol and `--json` output; logs go to stderr. A JSON log record goes through `text::log_line::log_json`, which writes it and its newline in one write, so a reader of the log never sees a torn line. `scripts/ratchets.py` refuses `eprintln!` of a JSON value, and any raw `eprintln!` in a file that logs JSON.
 - A decision that is costly to reverse gets a short ADR in `docs/adr/`.
 
 ## Security

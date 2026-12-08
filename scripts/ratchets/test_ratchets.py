@@ -1875,13 +1875,59 @@ class StdoutRatchet(unittest.TestCase):
         failures, _ = ws.check()
         self.assertEqual(len(failures), 1, failures)
         self.assertIn("src/a.rs:3", failures[0])
-        self.assertIn("eprintln!", failures[0])
+        self.assertIn("log_json", failures[0])
         ws.write(ratchets.STDOUT_ALLOWLIST, "src/a.rs\t1\n")
         self.assertEqual(ws.check(), ([], []))
         ws.write("src/a.rs", 'fn log() { eprintln!("stderr"); }\n')
         failures, _ = ws.check()
         self.assertEqual(len(failures), 1, failures)
         self.assertIn("remove the row", failures[0])
+
+
+class StderrJsonRatchet(unittest.TestCase):
+    def test_eprintln_of_a_json_value_is_banned_in_every_crate(self):
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn log() {\n    eprintln!("{}", json!({"level": "warn"}));\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:2", failures[0])
+        self.assertIn("log_json", failures[0])
+        planted = {
+            "src/a.rs": 'fn log(v: &Value) {\n    eprintln!(\n        "{}",\n        serde_json::json!({"event": "x"})\n    );\n}\n',
+            "src/b.rs": 'fn log(v: &Value) {\n    eprint!("{}\\n", serde_json::to_string(v).unwrap());\n}\n',
+            "crates/core/src/lib.rs": 'fn log() {\n    writeln!(std::io::stderr(), "{}", json!({"a": 1})).ok();\n}\n',
+            "src/c.rs": 'fn log(e: E) {\n    eprintln!("{}: {}", e.kind(), json!({"a": 1}));\n}\n',
+        }
+        for path, text in planted.items():
+            with self.subTest(path=path):
+                ws = Workspace(self)
+                ws.write(path, text)
+                failures, _ = ws.check()
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f"{path}:2", failures[0])
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn f(r: R) {\n    match r {\n        Err(e) => eprintln!("could not send: {e}"),\n'
+                 '        Ok(v) => send(json!({"v": v})),\n    }\n}\n'
+                 '#[cfg(test)]\nmod tests { fn t() { eprintln!("{}", json!({})); } }\n')
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_raw_eprintln_is_banned_in_a_file_that_logs_json_through_the_helper(self):
+        ws = Workspace(self)
+        ws.write("src/b.rs", 'fn ask() {\n    eprintln!("Enter y to apply.");\n}\n')
+        ws.write("src/a.rs", 'fn log(line: Value) {\n    log_json(&json!({"event": "x"}));\n'
+                 '    eprintln!("{line}");\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:3", failures[0])
+        self.assertIn("log_text", failures[0])
+        ws.write("src/a.rs", 'fn log(out: &mut W) {\n    write_json_line(out, &json!({"event": "x"}));\n'
+                 '    eprint!("plain");\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:3", failures[0])
+        ws.write("src/a.rs", 'fn log(line: Value) {\n    log_json(&json!({"event": "x"}));\n'
+                 '    log_text("for a person");\n}\n')
+        self.assertEqual(ws.check(), ([], []))
 
 
 class NetworkRatchet(unittest.TestCase):
