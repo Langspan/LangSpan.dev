@@ -473,11 +473,9 @@ mod tests {
 
     #[test]
     fn snapshot_with_write_generation_keeps_unreadable_generation_none() {
-        let snapped = snapshot_with_write_generation::<&str>(
-            || None,
-            || Ok((None, "tree-oid".to_owned())),
-        )
-        .unwrap();
+        let snapped =
+            snapshot_with_write_generation::<&str>(|| None, || Ok((None, "tree-oid".to_owned())))
+                .unwrap();
         assert_eq!(snapped.writes_before, None);
         assert_eq!(snapped.head, None);
     }
