@@ -168,7 +168,7 @@ pub(crate) fn run_to_stderr(
         child.try_wait()
     });
     if !matches!(&result, Ok(Some(status)) if status.code().is_some()) {
-        stop(&mut child, &group)?;
+        stop(child, &group)?;
     }
     result
 }
@@ -176,19 +176,37 @@ pub(crate) fn run_to_stderr(
 /// Maximum time `stop` waits for a killed child to exit before returning.
 const STOP_WAIT: Duration = Duration::from_secs(1);
 
-fn stop(child: &mut Child, group: &super::group::ProcessGroup) -> io::Result<()> {
+fn stop(child: Child, group: &super::group::ProcessGroup) -> io::Result<()> {
     stop_with(child, |child| {
         let _ = group.kill();
         let _ = child.kill();
     })
 }
 
-fn stop_with(child: &mut Child, kill: impl FnOnce(&mut Child)) -> io::Result<()> {
-    kill(child);
-    poll_until(Instant::now() + STOP_WAIT, Duration::from_millis(5), || {
+fn stop_with(mut child: Child, kill: impl FnOnce(&mut Child)) -> io::Result<()> {
+    kill(&mut child);
+    if poll_until(Instant::now() + STOP_WAIT, Duration::from_millis(5), || {
         child.try_wait()
-    })
-    .map(|_| ())
+    })?
+    .is_none()
+    {
+        let pid = child.id();
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "level": "warn",
+                "event": "child_reap_deferred",
+                "pid": pid,
+                "wait_ms": u64::try_from(STOP_WAIT.as_millis()).unwrap_or(u64::MAX),
+            })
+        );
+        let _ = std::thread::Builder::new()
+            .name("langspan-reap".into())
+            .spawn(move || {
+                let _ = child.wait();
+            });
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -223,7 +241,7 @@ pub(crate) fn exchange<T: Send + 'static>(
         rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))?
     })();
     if result.is_err() || !matches!(wait_until(&mut child, deadline), Ok(Some(_))) {
-        stop(&mut child, &group)?;
+        stop(child, &group)?;
     }
     result
 }
@@ -423,7 +441,7 @@ fn execute(
 
     // Successful helpers (a private tmux server or Git credential cache) may outlive the client.
     if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
-        stop(&mut child, &group).map_err(RunError::Wait)?;
+        stop(child, &group).map_err(RunError::Wait)?;
     }
     result
 }
@@ -666,7 +684,7 @@ mod tests {
 
     #[test]
     fn stop_returns_within_bound_when_child_does_not_exit() {
-        let mut child = Command::new("/bin/sleep")
+        let child = Command::new("/bin/sleep")
             .arg("30")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -677,21 +695,30 @@ mod tests {
         let (done_tx, done_rx) = mpsc::channel();
         let started = Instant::now();
         let handle = std::thread::spawn(move || {
-            let result = stop_with(&mut child, |_| {});
+            let result = stop_with(child, |_| {});
             let _ = done_tx.send(result.is_ok());
-            let _ = child.kill();
-            let _ = child.wait();
         });
         let finished = done_rx.recv_timeout(Duration::from_secs(3));
-        if finished.is_err() {
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-        }
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
         handle.join().unwrap();
         assert_eq!(
             finished,
             Ok(true),
             "stop waited unboundedly after {:?}",
             started.elapsed()
+        );
+        assert!(
+            poll_until(
+                Instant::now() + Duration::from_secs(2),
+                Duration::from_millis(5),
+                || Ok(
+                    (rustix::process::test_kill_process(pid) == Err(rustix::io::Errno::SRCH))
+                        .then_some(())
+                ),
+            )
+            .unwrap()
+            .is_some(),
+            "deferred reaper did not reap the child after it exited"
         );
     }
 }
