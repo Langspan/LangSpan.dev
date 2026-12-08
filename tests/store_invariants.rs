@@ -3029,7 +3029,7 @@ impl ShortScratch {
     fn new(label: &str) -> Self {
         // Short `/tmp` path so `daemon.sock` always fits within the 100-byte
         // Unix socket path limit on macOS.
-        let root = support::scratch_dir_in(Path::new("/tmp"), &format!("ls-{label}"));
+        let root = support::scratch_dir(&format!("ls-{label}"));
         Self { root }
     }
 }

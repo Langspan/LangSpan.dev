@@ -385,7 +385,10 @@ fn claude(session: &str) -> String {
 
 #[test]
 fn a_fixture_leaves_a_previous_process_directory_intact() {
-    let tmp = fs::canonicalize("/tmp").unwrap();
+    let tmp = fs::canonicalize(support::scratch_root(
+        std::env::var_os(support::SCRATCH_ROOT).as_deref(),
+    ))
+    .unwrap();
     let leftover = tmp.join(format!("ls-turn-{}-0", std::process::id()));
     let created = match fs::create_dir(&leftover) {
         Ok(()) => true,

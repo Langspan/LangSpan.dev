@@ -18,7 +18,7 @@ struct Base(PathBuf);
 impl Base {
     fn new() -> Self {
         // Not `temp_dir()`: on macOS it is a long path under `/var/folders`.
-        let base = Base(support::scratch_dir_in(Path::new("/tmp"), "ls-demo"));
+        let base = Base(support::scratch_dir("ls-demo"));
         fs::create_dir_all(base.home().join(".claude")).unwrap();
         fs::write(base.home().join(".claude/settings.json"), "{}\n").unwrap();
         fs::create_dir(base.tmp()).unwrap();

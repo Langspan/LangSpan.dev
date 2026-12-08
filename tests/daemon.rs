@@ -664,6 +664,64 @@ fn a_no_op_registration_keeps_its_receipt_after_a_coordinator_crash() {
         Outcome::Error { code, .. } if code == "request_id_conflict"));
 }
 
+#[cfg(unix)]
+fn short_root_in_tmp() -> std::path::PathBuf {
+    use std::os::unix::fs::DirBuilderExt;
+    for seed in 0..64u32 {
+        let name = format!(
+            "{:04x}",
+            (std::process::id() ^ seed.wrapping_mul(0x9e37)) & 0xffff
+        );
+        let path = std::path::Path::new("/tmp").join(name);
+        if fs::DirBuilder::new().mode(0o700).create(&path).is_ok() {
+            return fs::canonicalize(path).unwrap();
+        }
+    }
+    panic!("no free 4-character directory in /tmp");
+}
+
+#[test]
+#[cfg(unix)]
+fn the_scratch_root_is_tmp_unless_given_an_existing_short_directory_directly_in_tmp() {
+    let tmp = std::path::PathBuf::from("/tmp");
+    let root = short_root_in_tmp();
+    let long = support::scratch_dir_in(&tmp, "lsr");
+    let nested = root.join("abcd");
+    fs::create_dir(&nested).unwrap();
+    let file = support::scratch_dir_in(&tmp, "lsf").join("f");
+    fs::write(&file, "").unwrap();
+    assert_eq!(support::scratch_root(None), tmp);
+    for invalid in [
+        std::path::PathBuf::new(),
+        "relative".into(),
+        "/tmp/zz-missing-root".into(),
+        long.clone(),
+        nested.clone(),
+        file.clone(),
+        root.join("..")
+            .join(root.file_name().unwrap())
+            .join("missing"),
+    ] {
+        assert_eq!(
+            support::scratch_root(Some(invalid.as_os_str())),
+            tmp,
+            "{}",
+            invalid.display()
+        );
+    }
+    assert_eq!(support::scratch_root(Some(root.as_os_str())), root);
+    let state = support::scratch_dir_in(&root, "lsk").join("state");
+    let below_tmp = state.strip_prefix(fs::canonicalize(&tmp).unwrap()).unwrap();
+    assert_eq!(
+        support::socket_length_on_macos(&state),
+        "/private/tmp/".len() + below_tmp.as_os_str().len() + "/daemon.sock".len()
+    );
+    support::socket_fits(&state);
+    fs::remove_dir_all(&root).unwrap();
+    fs::remove_dir_all(&long).unwrap();
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
 #[test]
 fn the_socket_limit_in_support_is_the_coordinators() {
     let base = support::scratch_dir_in(std::path::Path::new("/tmp"), "lsk");
@@ -728,7 +786,13 @@ fn the_socket_check_requires_scratch_dir_under_tmp() {
     let state = managed.join("state");
     assert_eq!(
         support::socket_length_on_macos(&state),
-        "/private/tmp/".len() + managed.file_name().unwrap().len() + "/state/daemon.sock".len()
+        "/private/tmp/".len()
+            + managed
+                .strip_prefix(fs::canonicalize("/tmp").unwrap())
+                .unwrap()
+                .as_os_str()
+                .len()
+            + "/state/daemon.sock".len()
     );
     support::socket_fits(&state);
     fs::remove_dir_all(&managed).unwrap();
