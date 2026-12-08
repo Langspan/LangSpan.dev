@@ -145,27 +145,45 @@ pub(super) fn pieces(
     if (rn + 1).saturating_mul(an + 1) > MAX_RUN_PAIRS {
         return Err(ORDER);
     }
-    // `best[at(i, j, last)]`: from `r[i..]` and `a[j..]` after side `last`
-    // (0: none, 1: Mine, 2: Theirs), max paired pieces, count of optimal orders
-    // (capped at 2), and first transition.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum LastSide {
+        None,
+        Mine,
+        Theirs,
+    }
+    impl LastSide {
+        const ALL: [Self; 3] = [Self::None, Self::Mine, Self::Theirs];
+        fn from_side(side: Side) -> Self {
+            match side {
+                Side::Mine => Self::Mine,
+                Side::Theirs => Self::Theirs,
+            }
+        }
+        fn index(self) -> usize {
+            match self {
+                Self::None => 0,
+                Self::Mine => 1,
+                Self::Theirs => 2,
+            }
+        }
+    }
     #[derive(Clone, Copy, Default)]
     struct Best {
         pairs: usize,
         orders: u8,
         next: Option<(Side, bool, bool)>,
     }
-    let at = |i: usize, j: usize, last: usize| (i * (an + 1) + j) * 3 + last;
-    let code = |s| if s == Side::Mine { 1 } else { 2 };
+    let at = |i: usize, j: usize, last: LastSide| (i * (an + 1) + j) * 3 + last.index();
     let mut best = vec![Best::default(); (rn + 1) * (an + 1) * 3];
     for i in (0..=rn).rev() {
         for j in (0..=an).rev() {
-            for last in 0..3 {
+            for last in LastSide::ALL {
                 let mut here = Best::default();
                 if i == rn && j == an {
                     here.orders = 1;
                 } else {
                     for side in [Side::Mine, Side::Theirs] {
-                        if code(side) == last {
+                        if LastSide::from_side(side) == last {
                             continue;
                         }
                         let can_r = r.get(i).is_some_and(|run| run.0 == side);
@@ -174,8 +192,11 @@ pub(super) fn pieces(
                             if (take_r && !can_r) || (take_a && !can_a) {
                                 continue;
                             }
-                            let next_idx =
-                                at(i + usize::from(take_r), j + usize::from(take_a), code(side));
+                            let next_idx = at(
+                                i + usize::from(take_r),
+                                j + usize::from(take_a),
+                                LastSide::from_side(side),
+                            );
                             let then = best.get(next_idx).copied().unwrap_or_default();
                             if then.orders == 0 {
                                 continue;
@@ -204,7 +225,7 @@ pub(super) fn pieces(
         1 => {}
         _ => return Err(ORDER),
     }
-    let (mut i, mut j, mut last) = (0, 0, 0);
+    let (mut i, mut j, mut last) = (0, 0, LastSide::None);
     let mut out = Vec::new();
     while let Some((side, take_r, take_a)) = best.get(at(i, j, last)).and_then(|b| b.next) {
         out.push((
@@ -220,7 +241,11 @@ pub(super) fn pieces(
                 0
             },
         ));
-        (i, j, last) = (i + usize::from(take_r), j + usize::from(take_a), code(side));
+        (i, j, last) = (
+            i + usize::from(take_r),
+            j + usize::from(take_a),
+            LastSide::from_side(side),
+        );
     }
     Ok(out)
 }
@@ -834,3 +859,20 @@ pub(super) fn lines_of(hunk: &Hunk) -> String {
 #[cfg(test)]
 #[path = "../../tests/properties/attribution.rs"]
 mod properties;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pieces_pairs_alternating_mine_and_theirs_runs_uniquely() {
+        assert_eq!(
+            pieces(
+                &[Side::Mine, Side::Theirs],
+                &[Side::Mine, Side::Mine, Side::Theirs],
+            ),
+            Ok(vec![(Side::Mine, 1, 2), (Side::Theirs, 1, 1)])
+        );
+        assert!(pieces(&[Side::Mine], &[Side::Theirs]).is_err());
+    }
+}
