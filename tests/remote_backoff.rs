@@ -60,15 +60,13 @@ impl World {
         // Every fetch from a local remote runs this first, which counts it,
         // whether or not the remote is there.
         let counter = base.join("upload-pack");
-        fs::write(
+        support::write_executable(
             &counter,
             format!(
                 "#!/bin/sh\necho run >> '{}'\nexec git-upload-pack \"$@\"\n",
                 base.join("fetches").display()
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&counter, fs::Permissions::from_mode(0o700)).unwrap();
+        );
         git(
             &work,
             &[

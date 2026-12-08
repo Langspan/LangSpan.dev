@@ -642,8 +642,7 @@ impl Fixture {
         fs::create_dir_all(&dir).unwrap();
         for (name, body) in hooks {
             let path = dir.join(name);
-            fs::write(&path, format!("#!/bin/sh\nset -e\n{body}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            support::write_executable(&path, format!("#!/bin/sh\nset -e\n{body}\n"));
         }
         git(
             &self.work(),
@@ -2636,8 +2635,7 @@ exec '{real}' "$@"
             real = real.display()
         );
         let shim = dir.join("git");
-        fs::write(&shim, script).unwrap();
-        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&shim, script);
         dir
     }
 
@@ -2674,8 +2672,7 @@ exec '{real}' "$@"
         fs::create_dir_all(&dir).unwrap();
         for (name, body) in hooks {
             let path = dir.join(name);
-            fs::write(&path, format!("#!/bin/sh\nset -e\n{body}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            support::write_executable(&path, format!("#!/bin/sh\nset -e\n{body}\n"));
         }
     }
 }

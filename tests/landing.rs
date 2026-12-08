@@ -723,8 +723,7 @@ impl World {
     /// The owner's own pre-push hook, which every landing must run.
     fn pre_push(&self, script: &str) {
         let hook = self.work().join(".git/hooks/pre-push");
-        fs::write(&hook, format!("#!/bin/sh\n{script}\nexit 0\n")).unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&hook, format!("#!/bin/sh\n{script}\nexit 0\n"));
     }
     /// A second clone, as a teammate would have, with one commit ready to push.
     fn teammate(&self, file: &str) -> PathBuf {
@@ -1857,8 +1856,7 @@ impl World {
     /// as a slow hosted remote answers late.
     fn post_receive(&self, script: &str) {
         let hook = self.hub().join("hooks/post-receive");
-        fs::write(&hook, format!("#!/bin/sh\n{script}\nexit 0\n")).unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&hook, format!("#!/bin/sh\n{script}\nexit 0\n"));
     }
 }
 

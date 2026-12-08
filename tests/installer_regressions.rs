@@ -246,11 +246,7 @@ fn unmarked_codex_commands_remain_user_owned() {
 #[cfg(unix)]
 mod filesystem {
     use super::*;
-    use std::{
-        fs,
-        os::unix::fs::{PermissionsExt, symlink},
-        path::PathBuf,
-    };
+    use std::{fs, os::unix::fs::symlink, path::PathBuf};
 
     struct Scratch(PathBuf);
 
@@ -331,8 +327,7 @@ mod filesystem {
     fn generated_command_passes_only_expected_arguments_to_the_shell() {
         let scratch = Scratch::new();
         let executable = scratch.0.join("langspan-versioned");
-        fs::write(&executable, b"#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        support::write_executable(&executable, b"#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
         let registration = registration(executable.to_str().unwrap(), "/it's here");
         for (vendor, name) in [
             (install::Vendor::ClaudeCode, "claude-code"),

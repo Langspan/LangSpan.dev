@@ -84,8 +84,7 @@ impl World {
         support::git(&root, &["push", "-q", "origin", "trunk"]);
         for (name, text) in [("gh", GH), ("claude", CLAUDE)] {
             let path = base.join("bin").join(name);
-            fs::write(&path, text).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            support::write_executable(&path, text);
         }
         let state = base.join("state");
         let daemon = support::coordinator(&state);
@@ -326,8 +325,7 @@ esac
     let worker = CLAUDE
         .replace("$CLAUDE_CONFIG_DIR", "$CODEX_HOME")
         .replace("claude-starts", "codex-starts");
-    fs::write(&executable, format!("{stub}\n{worker}")).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&executable, format!("{stub}\n{worker}"));
     let dir = world.base.join("agents");
     let home = std::env::var("HOME").unwrap();
     let own_codex = PathBuf::from(home).join(".codex");
@@ -484,8 +482,7 @@ esac
 "#;
     for (name, text) in [("gh", GH), ("claude", CLAUDE), ("codex", codex_stub)] {
         let path = base.join("bin").join(name);
-        fs::write(&path, text).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&path, text);
     }
 
     let _daemon = support::coordinator(&state);
@@ -944,8 +941,7 @@ printf '%s\n' "$last" > "$out/prompt"
 if [ "$DISPATCH_TEST_MODE" = hold ]; then while :; do sleep 1; done; fi
 echo done
 "#;
-    fs::write(&executable, stub).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&executable, stub);
     world.issues(&[(1, &[])]);
     let queue = world.queue("1 -\n");
     let run = [
@@ -1568,8 +1564,7 @@ esac
 {worker_body}
 "#
     );
-    fs::write(&codex_bin, leaky_codex).unwrap();
-    fs::set_permissions(&codex_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&codex_bin, leaky_codex);
 
     let run_codex = [
         "dispatch",

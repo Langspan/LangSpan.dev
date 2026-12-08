@@ -70,8 +70,7 @@ impl World {
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("bin")).unwrap();
         let gh = base.join("bin/gh");
-        fs::write(&gh, GH).unwrap();
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&gh, GH);
         let hub = base.join("hub.git");
         let hub = hub.to_str().unwrap();
         git(

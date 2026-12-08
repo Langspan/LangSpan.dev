@@ -4,7 +4,7 @@ use langspan::git::observer::{self, FileKind, Limits, Snapshot};
 use std::{
     collections::BTreeMap,
     fs,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::symlink,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -382,15 +382,13 @@ fn repository_filters_and_fsmonitor_are_not_executed() {
     repo.commit();
     let marker = repo.base.join("should-not-exist");
     let script = repo.base.join("repository-program");
-    fs::write(
+    support::write_executable(
         &script,
         format!(
             "#!/bin/sh\nprintf called > '{}'\nexit 1\n",
             marker.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     git(
         &repo.root,
         &["config", "core.fsmonitor", script.to_str().unwrap()],
@@ -595,15 +593,13 @@ fn a_partial_scan_asks_git_for_changes_without_running_repository_filters() {
     repo.commit();
     let marker = repo.base.join("should-not-exist");
     let script = repo.base.join("repository-program");
-    fs::write(
+    support::write_executable(
         &script,
         format!(
             "#!/bin/sh\nprintf called > '{}'\nexit 1\n",
             marker.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     for key in ["filter.probe.clean", "filter.probe.process"] {
         git(&repo.root, &["config", key, script.to_str().unwrap()]);
     }
@@ -778,8 +774,7 @@ fn a_stalled_git_process_uses_the_callers_deadline() {
     let bin = repo.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let fake_git = bin.join("git");
-    fs::write(&fake_git, "#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
-    fs::set_permissions(&fake_git, fs::Permissions::from_mode(0o700)).unwrap();
+    support::write_executable(&fake_git, "#!/bin/sh\nexec /bin/sleep 30\n");
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args(["--ignored", "--exact"])

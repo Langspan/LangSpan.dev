@@ -20,7 +20,6 @@ use serde_json::Value;
 use std::{
     ffi::OsString,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     time::Duration,
@@ -176,8 +175,7 @@ done
 "#
         );
         let path = self.base.join("bin/claude");
-        fs::write(&path, script).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&path, script);
     }
 
     fn tmux(&self, args: &[&str]) -> String {

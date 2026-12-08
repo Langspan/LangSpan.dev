@@ -1822,18 +1822,15 @@ fn check_sh_refuses_an_unknown_lint_setting_or_a_lint_lane_with_lint_off() {
 /// Runs check.sh outside the repository with a `cargo` on PATH that only
 /// records its arguments; returns (success, one line per cargo call).
 fn check_sh_cargo_calls(name: &str, env: &[(&str, &str)]) -> (bool, Vec<String>) {
-    use std::os::unix::fs::PermissionsExt;
     let dir = temp_dir(name);
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let log = dir.join("cargo.log");
     let cargo = bin.join("cargo");
-    fs::write(
+    support::write_executable(
         &cargo,
         format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display()),
-    )
-    .unwrap();
-    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let out = Command::new("sh")
         .arg(root().join("scripts/check.sh"))
@@ -2072,7 +2069,6 @@ fn main_saves_no_build_cache_from_a_run_that_built_no_tests() {
 
 #[test]
 fn main_saves_the_lint_jobs_cache_only_when_it_linted_langspan_core() {
-    use std::os::unix::fs::PermissionsExt;
     // The lint job's run builds no langspan binary; clippy's output for
     // langspan-core shows it linted. A run whose lint never started leaves
     // only the restored dependencies. The glob is the one check.yml passes,
@@ -2098,8 +2094,7 @@ fn main_saves_the_lint_jobs_cache_only_when_it_linted_langspan_core() {
         let bin = dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let cargo = bin.join("cargo");
-        fs::write(&cargo, "#!/bin/sh\nexit 0\n").unwrap();
-        fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&cargo, "#!/bin/sh\nexit 0\n");
         let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
         let out = Command::new("bash")
             .arg(root().join("scripts/ci-cache-prune.sh"))
@@ -3612,7 +3607,6 @@ fn coverage_fails_under_the_total_floor_or_two_points_under_any_row() {
 /// test: what it verifies is the workflow's own shell driving gh, so the
 /// failure path is shown without a coverage drop on main or a GitHub call.
 fn nightly_coverage_report(open: &str) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let report = job(&workflow("coverage.yml"), "nightly-report");
     // Each `${{ }}` value the step reads is set below; one more would go
     // unset here, so the test names it.
@@ -3647,14 +3641,12 @@ fn nightly_coverage_report(open: &str) -> String {
     let dir = temp_dir("coverage-nightly-report");
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
-    fs::write(
+    support::write_executable(
         bin.join("gh"),
         "#!/usr/bin/env bash\nset -euo pipefail\n\
          { echo call; for a in \"$@\"; do printf '[%s]\\n' \"$a\"; done; } >>\"$GH_STUB_LOG\"\n\
          if [ \"$1 $2\" = \"issue list\" ]; then printf '%s' \"$GH_STUB_OPEN\"; fi\n",
-    )
-    .unwrap();
-    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
+    );
     fs::write(dir.join("step.sh"), script).unwrap();
     let log = dir.join("calls");
     let out = Command::new("bash")
@@ -4274,10 +4266,8 @@ fn run_oracle(repo: &Repo, base: &str, changes: &[(&str, &str)]) -> (bool, Strin
     let bin = repo.0.with_extension("bin");
     fs::create_dir_all(&bin).unwrap();
     let script = |name: &str, text: &str| {
-        use std::os::unix::fs::PermissionsExt;
         let path = bin.join(name);
-        fs::write(&path, text).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&path, text);
     };
     script(
         "cargo",

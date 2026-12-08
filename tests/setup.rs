@@ -433,8 +433,7 @@ exit 1
         unit = unit.display()
     );
     let path = bin.join("systemctl");
-    fs::write(&path, script).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    support::write_executable(&path, script);
 }
 
 #[cfg(target_os = "linux")]

@@ -33,15 +33,13 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
         let script =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/evidence/swarm-host-codex/replay.py");
         let fake = f.base.join("bin/codex");
-        fs::write(
+        support::write_executable(
             &fake,
             format!(
                 "#!/bin/sh\nexec python3 -I -B {} --host \"$@\"\n",
                 langspan::install::quote(script.to_str().unwrap())
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+        );
         let codex = f.home().join(".codex");
         fs::create_dir_all(&codex).unwrap();
         fs::write(codex.join("config.toml"), config).unwrap();

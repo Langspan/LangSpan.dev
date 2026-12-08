@@ -30,7 +30,7 @@ fn assert_first_start(order: SessionStart) {
     let await_pane = match order {
         SessionStart::BeforePaneRecord => {
             let wrapper = f.tmux_stub_path();
-            fs::write(
+            support::write_executable(
                 &wrapper,
                 format!(
                     r#"#!/bin/sh
@@ -44,14 +44,12 @@ fi
 exec "{real_tmux}" "$@"
 "#
                 ),
-            )
-            .unwrap();
-            fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+            );
             ""
         }
         SessionStart::AfterPaneRecord => "tmux wait-for pane-recorded",
     };
-    fs::write(
+    support::write_executable(
         f.base.join("bin/claude"),
         format!(
             r#"#!/bin/sh
@@ -63,8 +61,7 @@ sed 's/@SESSION@/{host_id}/' "{base}/session-start.json" | LANGSPAN_TEST_HOST_PI
 read -r line
 "#
         ),
-    )
-    .unwrap();
+    );
 
     let launch = f.start(&[], &f.env()).unwrap();
     let signal = match order {

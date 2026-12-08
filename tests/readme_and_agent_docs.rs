@@ -6,11 +6,9 @@ use std::fs;
 use std::path::Path;
 // For the quickstart's run, which is Unix only (below).
 #[cfg(unix)]
-use std::{
-    os::unix::fs::{PermissionsExt, symlink},
-    path::PathBuf,
-    process::Command,
-};
+use std::{os::unix::fs::symlink, path::PathBuf, process::Command};
+
+mod support;
 
 /// The README's upper bound in words of rendered text.
 const README_MAX_WORDS: usize = 1_500;
@@ -309,8 +307,7 @@ fn on_path(name: &str) -> Option<PathBuf> {
 #[cfg(unix)]
 fn write_stand_in(path: &Path, label: &str) {
     let script = format!("#!/bin/sh\necho \"{label} $*\" >> \"$HOME/{RAN}\"\n");
-    fs::write(path, script).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(path, script);
 }
 
 /// A release served from a local folder, an empty folder to paste the

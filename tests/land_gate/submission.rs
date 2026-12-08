@@ -99,14 +99,11 @@ fn killed_gate_owner_recovers_the_accepted_submission_once() {
 }
 
 fn interrupt_after_push(w: &World, env: &[(&str, &Path)]) -> (PathBuf, Value, u64) {
-    use std::os::unix::fs::PermissionsExt;
     let hook = w.hub().join("hooks/post-receive");
-    fs::write(
+    support::write_executable(
         &hook,
         "#!/bin/sh\ntouch pushed\nn=0; while test ! -f release && test $n -lt 600; do sleep 0.05; n=$((n+1)); done\n",
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let receipt = submit(w, &w.commit("Alice", "accepted", "once"), env);
     support::wait_until(
         "remote ref updated before the push reply",

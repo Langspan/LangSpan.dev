@@ -1565,6 +1565,98 @@ class LibAliases(unittest.TestCase):
             self.ws.check()
 
 
+class TestExecutableWrites(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace(self)
+
+    def test_fs_write_followed_by_executable_permissions_fails(self):
+        self.ws.write(
+            "tests/fake.rs",
+            'fn f(p: &Path) {\n'
+            '    fs::write(&p, "#!/bin/sh\\n").unwrap();\n'
+            '    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertEqual(
+            failures[0],
+            "tests/fake.rs:2: writes a fixture executable with fs::write, "
+            "which follows a symlink to the real tool; use support::write_executable(path, body)",
+        )
+
+    def test_file_create_with_method_set_permissions_fails(self):
+        self.ws.write(
+            "tests/fake.rs",
+            'fn f(p: &Path) {\n'
+            '    let mut file = File::create(&p).unwrap();\n'
+            '    file.write_all(b"#!/bin/sh\\n").unwrap();\n'
+            '    file.set_permissions(fs::Permissions::from_mode(0o700)).unwrap();\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("tests/fake.rs:2: writes a fixture executable with File::create", failures[0])
+
+    def test_fs_write_to_bin_or_tools_path_literal_fails(self):
+        self.ws.write(
+            "tests/fake.rs",
+            'fn f(base: &Path) {\n'
+            '    fs::write(base.join("bin/tmux"), "#!/bin/sh\\n").unwrap();\n'
+            '    fs::write(base.join("tools/git"), "#!/bin/sh\\n").unwrap();\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 2, failures)
+        self.assertIn("tests/fake.rs:2:", failures[0])
+        self.assertIn("tests/fake.rs:3:", failures[1])
+
+    def test_helper_and_unrelated_writes_pass(self):
+        self.ws.write(
+            "tests/support/mod.rs",
+            'pub fn h(p: &Path) {\n'
+            '    fs::write(p.join("bin/tool"), "x").unwrap();\n'
+            '    fs::set_permissions(p.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();\n'
+            '}\n',
+        )
+        self.ws.write(
+            "tests/ok.rs",
+            'fn f(base: &Path, state: &Path) {\n'
+            '    support::write_executable(base.join("bin/tmux"), "#!/bin/sh\\n");\n'
+            '    fs::write(base.join("work/src/api.rs"), "#!/bin/sh\\n").unwrap();\n'
+            '    fs::create_dir(state).unwrap();\n'
+            '    fs::set_permissions(state, fs::Permissions::from_mode(0o700)).unwrap();\n'
+            '}\n',
+        )
+        self.assertEqual(self.ws.check()[0], [])
+
+    def test_bin_write_allowlist_is_shrink_only(self):
+        self.ws.write(ratchets.TEST_BIN_WRITES, "tests/data.rs\t1\n")
+        self.ws.write(
+            "tests/data.rs",
+            'fn f(base: &Path) {\n'
+            '    fs::write(base.join("bin/open.json"), "{}").unwrap();\n'
+            '}\n',
+        )
+        self.assertEqual(self.ws.check()[0], [])
+
+        self.ws.write(
+            "tests/data.rs",
+            'fn f(base: &Path) {\n'
+            '    fs::write(base.join("bin/open.json"), "{}").unwrap();\n'
+            '    fs::write(base.join("bin/tmux"), "#!/bin/sh\\n").unwrap();\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 2, failures)
+        self.assertIn("tests/data.rs:3:", failures[1])
+
+        self.ws.write("tests/data.rs", "fn f() {}\n")
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("remove the row", failures[0])
+
+
 class Interface(unittest.TestCase):
     def setUp(self):
         self.ws = Workspace(self)

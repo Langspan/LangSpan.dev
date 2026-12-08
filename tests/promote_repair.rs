@@ -121,8 +121,7 @@ impl World {
         let base = support::scratch_dir("lspr");
         fs::create_dir_all(base.join("bin")).unwrap();
         let gh = base.join("bin/gh");
-        fs::write(&gh, GH).unwrap();
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&gh, GH);
         fs::write(
             base.join("bin/rules.json"),
             json!([{
@@ -157,8 +156,7 @@ impl World {
         fs::create_dir_all(work.join("crates/langspan-core/src")).unwrap();
 
         let check_script = work.join("scripts/focused-compile.sh");
-        fs::write(&check_script, FOCUSED_CHECK).unwrap();
-        fs::set_permissions(&check_script, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&check_script, FOCUSED_CHECK);
 
         let mut land_cfg = json!({
             "version": 1,

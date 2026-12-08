@@ -785,3 +785,34 @@ pub fn langspan_executable() -> std::path::PathBuf {
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_langspan").into())
         .into()
 }
+
+#[allow(dead_code)]
+#[track_caller]
+pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]>) {
+    let path = path.as_ref();
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_dir() => std::fs::remove_file(path).unwrap(),
+        Ok(_) => panic!("refusing to overwrite directory {}", path.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("stat {}: {error}", path.display()),
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o755)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
+    let mut file = options
+        .open(path)
+        .unwrap_or_else(|error| panic!("create {}: {error}", path.display()));
+    file.write_all(body.as_ref()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+    }
+}

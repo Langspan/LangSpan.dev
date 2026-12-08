@@ -5,7 +5,6 @@ mod support;
 mod fixture_name;
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -98,12 +97,10 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
     let helper = bin.join("git-remote-langspanfixture");
     // This owned helper has no transport implementation and cannot access a
     // network. Its only side effect proves that Git tried a lazy fetch.
-    fs::write(
+    support::write_executable(
         &helper,
         b"#!/bin/sh\nprintf invoked > \"$LANGSPAN_REMOTE_HELPER_MARKER\"\nexit 1\n",
-    )
-    .unwrap();
-    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let mut paths = vec![bin];
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),

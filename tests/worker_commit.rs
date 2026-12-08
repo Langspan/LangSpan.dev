@@ -94,8 +94,7 @@ impl LinkedWorld {
         let linked = fs::canonicalize(&linked).unwrap();
 
         let gh_path = base.join("bin/gh");
-        fs::write(&gh_path, GH_STUB).unwrap();
-        fs::set_permissions(&gh_path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&gh_path, GH_STUB);
 
         let daemon = support::coordinator(&state);
         let world = Self {
@@ -156,8 +155,7 @@ impl LinkedWorld {
 
     fn write_codex(&self, body: &str) {
         let path = self.base.join("bin/codex");
-        fs::write(&path, body).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&path, body);
     }
 
     fn langspan(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {

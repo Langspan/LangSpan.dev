@@ -744,15 +744,13 @@ fn local_coordination_keeps_working_while_a_credential_helper_hangs_the_remote()
     let (url, _) = support::asks_for_credentials();
     let pid_file = w.base.join("helper.pid");
     let helper = w.base.join("helper");
-    fs::write(
+    support::write_executable(
         &helper,
         format!(
             "#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n",
             pid_file.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     git(&w.alice.clone, &["config", "credential.helper", ""]);
     git(
         &w.alice.clone,
@@ -907,12 +905,10 @@ fn a_remote_that_refuses_forced_updates_still_receives_every_publication() {
     // `receive.denyNonFastForwards` only covers branches, so refuse every
     // non-fast-forward update with a server-side hook, as a proxy would.
     let hook = w.hub().join("hooks/update");
-    fs::write(
+    support::write_executable(
         &hook,
         "#!/bin/sh\nzero=0000000000000000000000000000000000000000\n[ \"$2\" = \"$zero\" ] && exit 0\n[ \"$3\" = \"$zero\" ] && exit 0\ngit merge-base --is-ancestor \"$2\" \"$3\" || { echo 'forced update refused' >&2; exit 1; }\n",
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     assert_eq!(
         w.alice.edits("alice-1", "a1", "src/api.rs", "first"),
         "admitted"
@@ -1004,7 +1000,7 @@ fn hub_refs(hub: &Path, prefix: &str) -> String {
 /// forced updates. Each attempt is written to `attempts` in the hub.
 fn accept_only_branches(hub: &Path) {
     let hook = hub.join("hooks/update");
-    fs::write(
+    support::write_executable(
         &hook,
         "#!/bin/sh\n\
          echo \"$1\" >> \"$GIT_DIR/attempts\"\n\
@@ -1013,9 +1009,7 @@ fn accept_only_branches(hub: &Path) {
          [ \"$3\" = \"$zero\" ] && { echo \"error: refusing to delete $1\" >&2; exit 1; }\n\
          [ \"$2\" = \"$zero\" ] && exit 0\n\
          git merge-base --is-ancestor \"$2\" \"$3\" || { echo 'error: refusing a forced update' >&2; exit 1; }\n",
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 #[test]
@@ -1365,15 +1359,13 @@ fn a_teammates_publication_with_fields_this_build_does_not_know_is_still_shown()
 /// A hub that accepts both namespaces but refuses every deletion.
 fn refuse_deletions(hub: &Path) {
     let hook = hub.join("hooks/update");
-    fs::write(
+    support::write_executable(
         &hook,
         "#!/bin/sh\n\
          zero=0000000000000000000000000000000000000000\n\
          [ \"$3\" = \"$zero\" ] && { echo \"error: refusing to delete $1\" >&2; exit 1; }\n\
          exit 0\n",
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 #[test]
@@ -1566,12 +1558,10 @@ fn a_shared_message_reaches_each_session_on_the_other_machine_once() {
 fn a_remote_that_keeps_history_never_receives_a_message() {
     let w = World::new();
     let hook = w.hub().join("hooks/update");
-    fs::write(
+    support::write_executable(
         &hook,
         "#!/bin/sh\nzero=0000000000000000000000000000000000000000\n[ \"$2\" = \"$zero\" ] && exit 0\n[ \"$3\" = \"$zero\" ] && exit 0\ngit merge-base --is-ancestor \"$2\" \"$3\" || { echo 'forced update refused' >&2; exit 1; }\n",
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     // The message is sent before the ref exists: the push that creates it
     // succeeds even here, so it must not carry the message either. The
     // first hook runs register the workspaces.

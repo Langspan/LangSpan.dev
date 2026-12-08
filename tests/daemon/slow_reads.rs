@@ -36,7 +36,7 @@ fn a_slow_previous_head_check_after_a_checkout_moves_allows_landing_to_renew() {
     support::git(&old, &["init", "--quiet"]);
     support::git(&old, &["commit", "--allow-empty", "-qm", "baseline"]);
     let git = f.root.join("git");
-    fs::write(
+    support::write_executable(
         &git,
         r#"#!/bin/sh
 case " $* " in
@@ -44,9 +44,7 @@ case " $* " in
 esac
 PATH=${PATH#*:} exec git "$@"
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let path = format!("{}:{}", f.root.display(), std::env::var("PATH").unwrap());
     f.start_with(&[("PATH", &path), ("LANGSPAN_TEST_SCAN_EVERY_MS", "50")]);
     f.setup();
@@ -131,12 +129,10 @@ fn admission_and_land_renew_while_git_reads_exceed_their_deadlines() {
         fs::write(root.join("hold"), []).unwrap();
     }
     let git = f.root.join("git");
-    fs::write(
+    support::write_executable(
         &git,
         "#!/bin/sh\n[ -e \"$3/hold\" ] || exit 1\n: > \"$3/reading\"\nexec /bin/sleep 60\n",
-    )
-    .unwrap();
-    fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     request_timeout(&f, 2000);
     let bin = f.root.clone();
     f.start_with(&[

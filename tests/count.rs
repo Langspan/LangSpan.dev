@@ -13,7 +13,6 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -508,15 +507,13 @@ fn failing_date(w: &World) -> (String, PathBuf) {
     let bin = w.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let calls = w.base.join("date-calls");
-    fs::write(
+    support::write_executable(
         bin.join("date"),
         format!(
             "#!/bin/sh\necho \"$@\" >> '{}'\necho 'date: illegal option' >&2\nexit 1\n",
             calls.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(bin.join("date"), fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let path = format!(
         "{}:{}",
         bin.display(),

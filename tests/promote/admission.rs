@@ -13,11 +13,10 @@ fn enforced() -> World {
     w.commit("verify.sh", "test -f b.txt && test ! -f broken");
     w.commit("change.md", "candidate");
     git(&work, &["push", "-q", "origin", "trunk"]);
-    fs::write(
+    support::write_executable(
         w.base.join("bin/gh"),
         include_str!("../fixtures/promotion-gh.py"),
-    )
-    .unwrap();
+    );
     for (name, value) in [
         ("issues", json!([])),
         ("open", json!([])),
@@ -52,11 +51,10 @@ fn one_shot_promote_reports_unreachable_github_on_the_first_failed_read() {
     use std::{process::Stdio, time::Duration};
     let w = enforced();
     let calls = w.base.join("bin/offline-calls");
-    fs::write(
+    support::write_executable(
         w.base.join("bin/gh"),
         "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/offline-calls\"\nexit 1\n",
-    )
-    .unwrap();
+    );
     let state = w.base.join("state");
     let mut command = w.command(&["promote", "--state-dir", state.to_str().unwrap()]);
     command.stderr(Stdio::piped());
@@ -602,8 +600,7 @@ fn post_proof_push_timeout_names_the_push_step_and_deadline() {
     let head = w.commit("fresh.txt", "candidate with slow snapshot push");
     git(&work, &["push", "-q", "origin", "trunk"]);
     let hook = w.base.join("hub.git/hooks/pre-receive");
-    fs::write(&hook, "#!/bin/sh\nsleep 2\nexit 0\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&hook, "#!/bin/sh\nsleep 2\nexit 0\n");
     let state = w.base.join("state");
     let output = w
         .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])

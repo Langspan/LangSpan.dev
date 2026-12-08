@@ -8,6 +8,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+mod support;
+
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
         // -I: ignore the environment and the user's site packages; -B: write
@@ -185,4 +187,59 @@ fn swarm_uses_the_process_adapter() {
             path.strip_prefix(root).unwrap().display()
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn write_executable_replaces_symlink_without_touching_target() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let base = Cleanup(support::scratch_dir("ls-wexec"));
+    let dir = &base.0;
+    fs::create_dir(dir.join("bin")).unwrap();
+    fs::create_dir(dir.join("tools")).unwrap();
+
+    let real_tool = dir.join("real-tool");
+    let original = b"#!/bin/sh\necho real-tool-original\n";
+    support::write_executable(&real_tool, original);
+
+    let middle = dir.join("tools/tmux");
+    let link = dir.join("bin/tmux");
+    symlink(&real_tool, &middle).unwrap();
+    symlink(&middle, &link).unwrap();
+
+    let stub = b"#!/bin/sh\necho fake-wrapper\n";
+    support::write_executable(&link, stub);
+
+    assert_eq!(fs::read(&real_tool).unwrap(), original);
+    let meta = fs::symlink_metadata(&link).unwrap();
+    assert!(!meta.file_type().is_symlink());
+    assert!(meta.file_type().is_file());
+    assert_eq!(meta.permissions().mode() & 0o777, 0o755);
+    assert_eq!(fs::read(&link).unwrap(), stub);
+
+    let replaced = b"#!/bin/sh\necho second-wrapper\n";
+    support::write_executable(&link, replaced);
+    assert_eq!(fs::read(&link).unwrap(), replaced);
+    assert_eq!(fs::read(&real_tool).unwrap(), original);
+
+    let missing_target = dir.join("does-not-exist");
+    let dangling = dir.join("bin/dangling");
+    symlink(&missing_target, &dangling).unwrap();
+    support::write_executable(&dangling, stub);
+    assert!(
+        !fs::symlink_metadata(&dangling)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(!missing_target.exists());
+    assert_eq!(fs::read(&dangling).unwrap(), stub);
 }

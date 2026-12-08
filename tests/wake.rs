@@ -63,8 +63,7 @@ impl Wake {
         support::git(&root, &["add", "README.md"]);
         support::git(&root, &["commit", "-qm", "init"]);
         let host = base.join("bin/claude");
-        fs::write(&host, HOST).unwrap();
-        fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&host, HOST);
         let state = base.join("state");
         support::owner_grants(&state, true);
         let daemon = support::Owned::spawn(

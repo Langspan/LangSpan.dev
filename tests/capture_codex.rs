@@ -34,14 +34,12 @@ fn scratch(output: &str, code: i32) -> Scratch {
     let base = support::scratch_dir("ls-capture-codex");
     fs::create_dir_all(base.join("bin")).unwrap();
     let codex = base.join("bin/codex");
-    fs::write(
+    support::write_executable(
         &codex,
         format!(
             "#!/bin/sh\n[ \"$1 $2\" = 'login status' ] || exit 99\necho '{output}'\nexit {code}\n"
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&codex, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     Scratch(base)
 }
 
@@ -138,11 +136,10 @@ answered() { [ "$(grep -c '"id":' "$replies")" -gt "$1" ]; }
 answered PER_TURN || { echo "stand-in codex: calls unanswered" >&2; exit 98; }
 ! grep -q '"isError":true' "$replies" || { cat "$replies" >&2; exit 98; }
 "#;
-    fs::write(
+    support::write_executable(
         base.0.join("bin/codex"),
         script.replace("PER_TURN", &per_turn.to_string()),
-    )
-    .unwrap();
+    );
     base
 }
 

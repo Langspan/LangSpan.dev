@@ -692,16 +692,10 @@ fn a_quarantined_failure_lands_named_and_a_stale_entry_fails_until_removed() {
     let bin = w.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let gh_saying_only_issue_7_is_open = bin.join("gh");
-    fs::write(
+    support::write_executable(
         &gh_saying_only_issue_7_is_open,
         "#!/bin/sh\nif [ \"$3\" = 7 ]; then echo OPEN; else echo CLOSED; fi\n",
-    )
-    .unwrap();
-    fs::set_permissions(
-        &gh_saying_only_issue_7_is_open,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+    );
     let path = PathBuf::from(format!(
         "{}:{}",
         bin.display(),

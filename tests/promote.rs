@@ -87,8 +87,7 @@ impl World {
         let c = world.commit("c.txt", "fix: c\n\nPart of #9");
         git(&work, &["push", "-q", "origin", "trunk"]);
         let gh = world.base.join("bin/gh");
-        fs::write(&gh, GH).unwrap();
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&gh, GH);
         (world, old, c)
     }
     fn work(&self) -> PathBuf {

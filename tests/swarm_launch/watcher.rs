@@ -233,8 +233,7 @@ fn watcher_reads_local_tags_for_control_and_retained_member() {
         trace.display(),
         f.base.join("tools/tmux").display()
     );
-    fs::write(&wrapper, script).unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&wrapper, script);
     let run = f
         .start(&["claude-code".into(), "claude-code".into()], &f.env())
         .unwrap();
@@ -385,8 +384,7 @@ fn inherited_swarm_tag_does_not_confirm_the_control_pane() {
         f.base.join("tools/tmux").display()
     );
     let wrapper = f.tmux_stub_path();
-    fs::write(&wrapper, script).unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&wrapper, script);
     let run = f.start(&["claude-code".into()], &f.env()).unwrap();
     super::add::joined(&f, 2);
     forge_tag(&f, &run.control_pane, &run.swarm_id, Forged::Global);

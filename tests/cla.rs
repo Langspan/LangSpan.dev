@@ -235,7 +235,6 @@ fn a_fork_contributor_signs_by_comment_once_for_every_later_pull_request() {
 /// bob's signature, stored before, must survive the retry.
 #[test]
 fn a_refused_push_is_retried_on_the_branch_as_it_now_is() {
-    use std::os::unix::fs::PermissionsExt;
     let remote = Remote::new();
     let bob = user("bob", 202);
     let (_, status, _) = remote.check(
@@ -246,16 +245,14 @@ fn a_refused_push_is_retried_on_the_branch_as_it_now_is() {
     assert_eq!(state(&status), "success", "{status}");
     let hook = remote.bare().join("hooks/pre-receive");
     let marker = remote.0.join("refused-once");
-    fs::write(
+    support::write_executable(
         &hook,
         format!(
             "#!/bin/sh\ncat >/dev/null\n[ -e '{}' ] && exit 0\ntouch '{}'\necho busy >&2\nexit 1\n",
             marker.display(),
             marker.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let alice = user("alice", 101);
     let commits = [commit(&"a".repeat(40), alice.clone())];

@@ -16,7 +16,6 @@ use langspan::tmux::{
 use std::{
     ffi::OsString,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -457,12 +456,10 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
     let argv_out = tricky_dir.join("argv.txt");
     let env_out = tricky_dir.join("env.txt");
     let helper_script = tricky_dir.join("record;args.sh");
-    fs::write(
+    support::write_executable(
         &helper_script,
         "#!/bin/sh\nprintf '%s|%s|%s\n' \"$1\" \"$2\" \"$3\" > argv.txt.tmp && mv argv.txt.tmp argv.txt\nprintf 'LANGSPAN_SWARM=%s\\nLANGSPAN_STATE_DIR=%s\\nPATH=%s\\nLANGSPAN_EXTRA_TEST=%s\\n' \"$LANGSPAN_SWARM\" \"$LANGSPAN_STATE_DIR\" \"$PATH\" \"$LANGSPAN_EXTRA_TEST\" > env.txt.tmp && mv env.txt.tmp env.txt\nexec sleep 30\n",
-    )
-    .unwrap();
-    fs::set_permissions(&helper_script, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let swarm_id = "s1234abcd";
     let control = PaneSpec {
@@ -690,8 +687,7 @@ fn one_argument_pane_runs_the_literal_executable_in_its_working_directory() {
     let mut sandbox = TmuxSandbox::new("lts");
     let socket = sandbox.track_socket(unique_tag("single"));
     let executable = sandbox.root.join("helper with spaces=$()");
-    fs::write(&executable, "#!/bin/sh\nprintf ready > result\n").unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&executable, "#!/bin/sh\nprintf ready > result\n");
     let tmux = Tmux::private_with_env(socket, sandbox.base_env());
     let pane = PaneSpec {
         cwd: sandbox.root.clone(),
@@ -717,7 +713,7 @@ fn released_pane_execs_literal_arguments_in_its_original_terminal() {
     let socket = sandbox.track_socket(unique_tag("gate"));
     let tmux = Tmux::private_with_env(&socket, sandbox.base_env());
     let host = sandbox.root.join("host with spaces;");
-    fs::write(
+    support::write_executable(
         &host,
         r#"#!/bin/sh
 test -t 0 && test -t 1 && test -t 2 || exit 2
@@ -726,9 +722,7 @@ printf '%s\0' "$$" "$TMUX_PANE" "$EXTRA" "$line" "$@" > part
 mv part observed
 printf done > finished
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let args = [
         "".into(),
         "arg with spaces;".into(),
@@ -1005,8 +999,7 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
 
 fn tmux_stub(sandbox: &TmuxSandbox, script: &str) -> Tmux {
     let stub = sandbox.root.join("tmux");
-    fs::write(&stub, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&stub, format!("#!/bin/sh\n{script}\n"));
 
     let mut env = sandbox.base_env();
     env.path = Some(support::launch_path(&sandbox.root));

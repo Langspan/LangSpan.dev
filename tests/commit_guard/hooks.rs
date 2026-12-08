@@ -24,7 +24,7 @@ fn git_hook_command(f: &Fixture, intercept: &str) -> Process {
     let bin = f.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let shim = bin.join("git");
-    fs::write(
+    support::write_executable(
         &shim,
         format!(
             r#"#!/bin/sh
@@ -36,9 +36,7 @@ esac
 exec git "$@"
 "#
         ),
-    )
-    .unwrap();
-    fs::set_permissions(shim, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let path = std::env::join_paths(
         std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )

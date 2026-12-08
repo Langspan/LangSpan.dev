@@ -1,9 +1,7 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
 
 fn script(path: &Path, contents: &str) {
-    fs::write(path, contents).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(path, contents);
 }
 
 #[test]

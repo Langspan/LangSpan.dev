@@ -366,7 +366,7 @@ enum DashboardOffer {
 }
 
 fn dashboard_offer(offer: DashboardOffer) {
-    use std::{os::unix::fs::PermissionsExt, path::Path};
+    use std::path::Path;
 
     let base = Base::new();
     let home = base.home();
@@ -389,15 +389,13 @@ fn dashboard_offer(offer: DashboardOffer) {
     } else {
         "xdg-open"
     });
-    fs::write(
+    support::write_executable(
         &opener,
         r#"#!/bin/sh
 printf '%s\n' "$PPID" "$HOME" "${CLAUDE_CONFIG_DIR-unset}" "$1" > opened
 kill -INT "$PPID"
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
+    );
 
     let decline = offer == DashboardOffer::Decline;
     let steps = [

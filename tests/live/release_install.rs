@@ -18,9 +18,11 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+#[path = "../support/mod.rs"]
+mod support;
 
 const REPO: &str = "Langspan/LangSpan.dev";
 const SIGNER: &str = "Langspan/LangSpan.dev/.github/workflows/release.yml";
@@ -87,12 +89,10 @@ impl Scratch {
             "a quote in a path"
         );
         let wrapper = base.join("bin/gh");
-        fs::write(
+        support::write_executable(
             &wrapper,
             format!("#!/bin/sh\nHOME='{real_home}' exec '{gh}' \"$@\"\n"),
-        )
-        .unwrap();
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         Self { base }
     }
 

@@ -267,8 +267,7 @@ done
 "#
         );
         let path = self.base.join("bin/claude");
-        fs::write(&path, script).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&path, script);
     }
 
     fn start(&self, with: &[String], env: &Env) -> Result<Launched, langspan::Error> {
@@ -829,8 +828,12 @@ fn a_failed_member_kill_keeps_stop_retryable() {
     let launched = add::start_with_paused_control(&fixture);
     let stub = fixture.tmux_stub_path();
     let real = langspan::install::quote(fixture.base.join("tools/tmux").to_str().unwrap());
-    fs::write(&stub, format!("#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n")).unwrap();
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(
+        &stub,
+        format!(
+            "#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n"
+        ),
+    );
     let stop = || swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env());
     let refused = stop();
     assert!(
@@ -1346,8 +1349,7 @@ fn unreadable_and_timed_out_probes_keep_claim_until_confirmed_loss() {
         ("echo unexpected", "unexpected output"),
         ("exec sleep 30", "timed out"),
     ] {
-        fs::write(&stub, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&stub, format!("#!/bin/sh\n{body}\n"));
         let out = f.attach_cli().output().unwrap();
         assert!(
             !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(error),

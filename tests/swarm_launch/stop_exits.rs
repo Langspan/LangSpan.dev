@@ -153,16 +153,14 @@ fn a_refused_pane_closed_report_still_stops_the_swarm_and_closes_the_control_pan
     let (paused, go) = (f.base.join("paused"), f.base.join("go"));
     let real = langspan::install::quote(f.base.join("tools/tmux").to_str().unwrap());
     let wrapper = f.tmux_stub_path();
-    fs::write(
+    support::write_executable(
         &wrapper,
         format!(
             "#!/bin/sh\nif [ ! -e '{p}' ]; then\n  : > '{p}'\n  i=0\n  while [ ! -e '{g}' ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done\nfi\nexec {real} \"$@\"\n",
             p = paused.display(),
             g = go.display(),
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let stopping = std::thread::spawn({
         let (state, workspace, env) = (f.state(), f.workspace(), f.env());

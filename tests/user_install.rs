@@ -1561,8 +1561,7 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
     let bin = home.base.join("test-bin");
     fs::create_dir_all(&bin).unwrap();
     let target = bin.join("agy");
-    fs::write(&target, "#!/bin/sh\n: > RAN\n").unwrap();
-    fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&target, "#!/bin/sh\n: > RAN\n");
     let inventory = |explicit: bool, path: &Path| {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut command, &home.home());

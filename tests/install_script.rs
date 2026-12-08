@@ -10,6 +10,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod support;
+
 #[path = "install_script/handoff.rs"]
 mod handoff;
 
@@ -30,8 +32,7 @@ fn repo(relative: &str) -> PathBuf {
 }
 
 fn write_executable(path: &Path, text: &str) {
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(path, text);
 }
 
 /// The machine's SHA-256 tool, as the script would pick it.

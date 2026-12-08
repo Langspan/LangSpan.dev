@@ -8,7 +8,6 @@
 
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -214,8 +213,7 @@ fn a_conflict_pushes_nothing_and_names_the_paths() {
 fn a_push_the_remote_refuses_is_reported_and_not_forced() {
     let world = World::new();
     let hook = world.hub().join("hooks/pre-receive");
-    fs::write(&hook, "#!/bin/sh\necho 'protected by policy' >&2\nexit 1\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&hook, "#!/bin/sh\necho 'protected by policy' >&2\nexit 1\n");
     let first = world.commit("a.txt", "one\n", "me");
 
     let (code, out, err) = world.ship(&["feat", &first]);

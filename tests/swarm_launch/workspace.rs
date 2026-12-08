@@ -103,8 +103,12 @@ fn install_agy(f: &Fixture) {
 
 fn fake_agy(f: &Fixture, version: &str) {
     let path = f.base.join("bin/agy");
-    fs::write(&path, format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'agy {version}'; exit 0; fi\nprintf '%s\\n' \"$PWD\" \"$@\" > \"$LANGSPAN_SWARM_MEMBER.argv\"\nexec sleep 60\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(
+        &path,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'agy {version}'; exit 0; fi\nprintf '%s\\n' \"$PWD\" \"$@\" > \"$LANGSPAN_SWARM_MEMBER.argv\"\nexec sleep 60\n"
+        ),
+    );
 }
 
 fn agy_launch(lead: &str, version: &str, warnings: &[&str]) {
@@ -190,16 +194,14 @@ fn global_preflight(mode: &str) {
     if mode == "other" {
         let legacy = f.base.join("bin/old-langspan");
         let exe = env!("CARGO_BIN_EXE_langspan");
-        fs::write(
+        support::write_executable(
             &legacy,
             format!(
                 "#!/bin/sh\nexec '{exe}' \"$@\" --workspace '{}' --root '{}'\n",
                 f.workspace(),
                 f.root().display()
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&legacy, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         settings = settings.replace(exe, legacy.to_str().unwrap());
     }
     fs::write(&path, settings).unwrap();

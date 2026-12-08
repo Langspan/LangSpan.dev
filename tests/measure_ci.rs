@@ -10,9 +10,10 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+mod support;
 
 fn repo(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)
@@ -141,8 +142,7 @@ fn report_jobs(
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(base.join("bin")).unwrap();
     let gh = base.join("bin/gh");
-    fs::write(&gh, GH).unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&gh, GH);
     fs::write(base.join("runs.json"), RUNS).unwrap();
     fs::write(base.join("jobs.json"), jobs).unwrap();
     fs::write(base.join("queue-jobs.json"), queue_jobs).unwrap();

@@ -853,12 +853,10 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
     } else {
         "xdg-open"
     });
-    fs::write(
+    support::write_executable(
         &opener,
         "#!/bin/sh\nprintf '%s' \"$1\" > \"$OPENED\"\nprintf '%s\\n' \"$$\" > \"$OPENED.events\"\nexec /bin/sleep 30\n",
-    )
-    .unwrap();
-    fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("PATH", &f.base)
         .env("OPENED", &receipt)

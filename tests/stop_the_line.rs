@@ -12,7 +12,6 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command, Output, Stdio},
     time::Duration,
@@ -64,8 +63,7 @@ impl World {
         let base = support::scratch_dir("ls-stop-line");
         fs::create_dir_all(base.join("bin")).unwrap();
         let gh = base.join("bin/gh");
-        fs::write(&gh, GH).unwrap();
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&gh, GH);
         let hub = base.join("hub.git");
         let hub = hub.to_str().unwrap();
         git(

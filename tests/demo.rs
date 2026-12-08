@@ -190,16 +190,14 @@ fn demo_never_talks_to_a_coordinator_for_the_users_state_directory() {
 }
 
 fn daemon_wrapper(base: &Base) -> PathBuf {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
 
     let script = base.0.join("wrapper");
     symlink(env!("CARGO_BIN_EXE_langspan"), base.0.join("langspan")).unwrap();
-    fs::write(
+    support::write_executable(
         &script,
         "#!/bin/sh\nsleep 60 &\necho \"$$ $!\" > \"${0%/*}/pids\"\nexec \"${0%/*}/langspan\" \"$@\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     script
 }
 
@@ -249,7 +247,6 @@ fn demo_panic() {
 #[test]
 fn demo_parent_kill() {
     use rustix::process::Signal;
-    use std::os::unix::fs::PermissionsExt;
     if let Some(script) = std::env::var_os("LANGSPAN_TEST_STALLED_DAEMON") {
         langspan::cli::run_demo(Path::new(&script), &mut std::io::sink()).unwrap();
         return;
@@ -257,12 +254,10 @@ fn demo_parent_kill() {
     for signal in [Signal::KILL, Signal::TERM, Signal::INT] {
         let base = Base::new();
         let script = base.0.join("daemon");
-        fs::write(
+        support::write_executable(
             &script,
             "#!/bin/sh\ntrap '' HUP\nsleep 30 &\necho \"$$ $!\" > \"${0%/*}/pids\"\nwait\n",
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        );
         parent_death::kill_caller(
             Process::new(std::env::current_exe().unwrap())
                 .args(["--exact", "demo_parent_kill"])

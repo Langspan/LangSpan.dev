@@ -138,8 +138,7 @@ fn rewrite_version(binary: &Path, to: &str) {
     bytes.extend_from_slice(b"\0trailing bytes\0");
     // A new file, as an upgrade writes one: never the inode a process maps.
     let temporary = binary.with_extension("new");
-    fs::write(&temporary, bytes).unwrap();
-    fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&temporary, bytes);
     fs::rename(temporary, binary).unwrap();
 }
 

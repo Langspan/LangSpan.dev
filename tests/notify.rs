@@ -85,8 +85,7 @@ impl Fixture {
             calls = calls.display()
         );
         let stand_in = base.join("bin").join(program());
-        fs::write(&stand_in, script).unwrap();
-        fs::set_permissions(&stand_in, fs::Permissions::from_mode(0o700)).unwrap();
+        support::write_executable(&stand_in, script);
         if let Some(config) = config {
             let path = base.join("state/config.json");
             fs::write(&path, config.to_string()).unwrap();

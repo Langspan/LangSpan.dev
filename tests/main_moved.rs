@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -335,8 +334,7 @@ fn a_move_git_did_not_read_in_time_is_told_later_not_as_a_removal() {
     fs::create_dir(&bin).unwrap();
     let stall = "#!/bin/sh\ncase \"$*\" in *cat-file*:src/state.rs) exec sleep 60 ;; esac\n\
                  PATH=${PATH#*:} exec git \"$@\"\n";
-    fs::write(bin.join("git"), stall).unwrap();
-    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
+    support::write_executable(bin.join("git"), stall);
     let told = f.prompt();
     assert!(!told.contains("moved under your work"), "{told}");
     fs::remove_dir_all(&bin).unwrap();

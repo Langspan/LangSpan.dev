@@ -254,7 +254,10 @@ fn stop_during_inspection(change: &str) {
         &run.members[0].pane_id
     };
     let wrapper = f.tmux_stub_path();
-    fs::write(&wrapper, format!(r#"#!/bin/sh
+    support::write_executable(
+        &wrapper,
+        format!(
+            r#"#!/bin/sh
 set -eu
 tmux='{base}/tools/tmux'
 pane='{pane}'
@@ -275,8 +278,11 @@ case " $* " in
   fi ;;
 esac
 exec "$tmux" "$@"
-"#, base=f.base.display(), socket=f.socket())).unwrap();
-    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+"#,
+            base = f.base.display(),
+            socket = f.socket()
+        ),
+    );
     let stopped = std::thread::scope(|scope| {
         let stopping = scope.spawn(|| stop(&f, &run.swarm_id));
         if change == "dead" {
