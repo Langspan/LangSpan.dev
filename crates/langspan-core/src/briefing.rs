@@ -128,9 +128,6 @@ pub struct PeerWork {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PeerRelation {
-    /// The session that started the asking subagent. No new briefing names
-    /// it; it stays so briefing receipts stored before that change still read.
-    Parent,
     /// A subagent the asking session started.
     Subagent,
     /// Another subagent of the asking subagent's parent.

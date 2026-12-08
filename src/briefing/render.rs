@@ -1006,10 +1006,6 @@ pub(crate) fn render_peers_placed(
             Some(langspan_core::PeerRelation::Sibling) => line.push_str(
                 " (another subagent started by the session that started you, working on its own part)",
             ),
-            // Only a briefing replayed from an older stored receipt says this.
-            Some(langspan_core::PeerRelation::Parent) => {
-                line.push_str(" (the session that started you)")
-            }
             None => {}
         }
         if peer.same_workspace {
@@ -1301,50 +1297,47 @@ fn code_quoted(text: &str) -> String {
 /// One name's line, at most `CODE_LINE_LIMIT` bytes, built from whole
 /// parts: a definition or a file that does not fit is counted, never cut.
 /// A ranked answer (roadmap C2) puts the top definition first with why, and
-/// the files that use its name; an unranked one lists definitions and then
-/// the mentioning files, in path order. `None` when not even the first
+/// the files that use its name. `None` for an unranked answer, which no
+/// daemon since 0.3.0 gives the hook, or when not even the first
 /// definition fits.
 pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> {
     let budget = CODE_LINE_LIMIT - CODE_COUNTS;
     let mut definitions = context.definitions.iter();
     let first = definitions.next()?;
+    let dependents = first.dependents.as_ref()?;
     let mut line = format!("- {}: {}", quoted(&context.name), definition_text(first));
     if line.len() > budget {
         return None;
     }
     let fits = |line: &String, piece: &str| line.len() + piece.len() <= budget;
-    if let Some(dependents) = &first.dependents {
-        let mut listed = 0_u32;
-        for dependent in dependents {
-            let piece = format!(
-                "{}{} ({})",
-                if listed == 0 { "; used by " } else { ", " },
-                code_quoted(&dependent.path),
-                dependent_text(dependent)
-            );
-            if !fits(&line, &piece) {
-                break;
-            }
-            line.push_str(&piece);
-            listed += 1;
+    let mut listed = 0_u32;
+    for dependent in dependents {
+        let piece = format!(
+            "{}{} ({})",
+            if listed == 0 { "; used by " } else { ", " },
+            code_quoted(&dependent.path),
+            dependent_text(dependent)
+        );
+        if !fits(&line, &piece) {
+            break;
         }
-        let more = first
-            .dependent_count
-            .unwrap_or(listed)
-            .saturating_sub(listed);
-        match (listed, more) {
-            (0, 0) => line.push_str(NO_OTHER_FILE),
-            (_, 0) if first.dependent_count == Some(listed) => line.push_str(NO_OTHER_FILE),
-            (0, more) => line.push_str(&format!("; used by {more} file(s) not shown")),
-            (_, 0) => {}
-            (_, more) => line.push_str(&format!(" and {more} more file(s)")),
-        }
+        line.push_str(&piece);
+        listed += 1;
     }
-    let ranked = first.dependents.is_some();
+    let more = first
+        .dependent_count
+        .unwrap_or(listed)
+        .saturating_sub(listed);
+    match (listed, more) {
+        (0, 0) => line.push_str(NO_OTHER_FILE),
+        (_, 0) if first.dependent_count == Some(listed) => line.push_str(NO_OTHER_FILE),
+        (0, more) => line.push_str(&format!("; used by {more} file(s) not shown")),
+        (_, 0) => {}
+        (_, more) => line.push_str(&format!(" and {more} more file(s)")),
+    }
     let mut shown = 1_u32;
     for symbol in definitions {
-        let also = if ranked { "also " } else { "" };
-        let piece = format!("; {also}{}", definition_text(symbol));
+        let piece = format!("; also {}", definition_text(symbol));
         if !fits(&line, &piece) {
             break;
         }
@@ -1355,31 +1348,8 @@ pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> 
         .definition_count
         .unwrap_or(context.definitions.len() as u32);
     let hidden = total.saturating_sub(shown);
-    if ranked {
-        if hidden > 0 {
-            line.push_str(&format!("; {hidden} more definition(s) not shown"));
-        }
-        return Some(line);
-    }
-    // An unranked answer from an earlier daemon: path order, as before.
-    let mut listed = 0_usize;
-    for path in &context.mentioned_in {
-        let piece = format!(
-            "{}{}",
-            if listed == 0 { "; mentioned in " } else { ", " },
-            code_quoted(path)
-        );
-        if !fits(&line, &piece) {
-            break;
-        }
-        line.push_str(&piece);
-        listed += 1;
-    }
-    if context.mentioned_in.is_empty() {
-        line.push_str("; no indexed file mentions it");
-    }
-    if context.truncated || hidden > 0 || listed < context.mentioned_in.len() {
-        line.push_str("; and more not shown");
+    if hidden > 0 {
+        line.push_str(&format!("; {hidden} more definition(s) not shown"));
     }
     Some(line)
 }

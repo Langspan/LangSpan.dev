@@ -955,10 +955,12 @@ fn a_session_cannot_be_its_own_parent() {
 }
 
 #[test]
-fn a_parent_relation_in_a_briefing_stored_by_an_older_version_still_reads() {
-    let relation: langspan_core::PeerRelation =
-        serde_json::from_str("\"parent\"").expect("an older stored relation reads");
-    assert_eq!(relation, langspan_core::PeerRelation::Parent);
+fn a_parent_relation_no_released_build_wrote_is_not_read() {
+    for relation in ["subagent", "sibling"] {
+        serde_json::from_str::<langspan_core::PeerRelation>(&format!("{relation:?}"))
+            .expect("a current relation reads");
+    }
+    assert!(serde_json::from_str::<langspan_core::PeerRelation>("\"parent\"").is_err());
 }
 
 fn targets(state: &mut State, session: &str, paths: &[&str], now: u64) {
