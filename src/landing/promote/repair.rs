@@ -9,7 +9,7 @@
 pub(super) mod supersession;
 
 use super::{
-    BUDGET, Line, Merged, Open, Repair, call,
+    Line, Merged, Open, Repair, call, deadline,
     diagnostic::{
         FailedJob, FailureKind, ParsedFailure, fetch_failed_log, first_failing_required_job,
         parse_diagnostic, parse_iso_ms, sanitize_text,
@@ -183,9 +183,9 @@ pub(super) fn resolve_candidate(
         hub,
         config,
         main,
-        deadline,
         ..
     } = *ctx;
+    let deadline = deadline::fresh_budget();
     let open = if config.snapshot {
         open_snapshot(hub, deadline)?
     } else {
@@ -293,7 +293,11 @@ pub(super) fn resolve_candidate(
         if let Some(checkpoint) = hub.checkpoint {
             checkpoint.reserve("close")?;
         }
-        call(hub.gh, &args, Instant::now() + BUDGET)?;
+        deadline::step(
+            &format!("closing pull request #{number}"),
+            deadline::call_limit(),
+            |deadline| call(hub.gh, &args, deadline),
+        )?;
     }
     Ok(Candidate::Promote {
         head: tip.to_owned(),
@@ -315,7 +319,6 @@ pub(super) struct Context<'a> {
     pub(super) main: &'a str,
     pub(super) promoted: &'a [String],
     pub(super) config: &'a gate::Config,
-    pub(super) deadline: Instant,
 }
 
 fn dir(state_dir: &Path) -> PathBuf {
@@ -503,7 +506,7 @@ pub(super) fn record_failure(
         if active.notified_at_ms.is_some() {
             return Ok(Some(to_public(active, false, false, None, None)));
         }
-        let (workspace, _) = read_coordinator(ctx.state_dir, ctx.root, ctx.deadline);
+        let (workspace, _) = read_coordinator(ctx.state_dir, ctx.root, deadline::fresh_budget());
         let notice_key = format!("{}:{job_key}", active.candidate);
         let (sent, at) = deliver_notice(
             ctx,
@@ -527,16 +530,17 @@ pub(super) fn record_failure(
         return Ok(Some(summary));
     }
 
+    let deadline = deadline::fresh_budget();
     let raw_log = job
         .job_id
         .as_deref()
-        .and_then(|id| fetch_failed_log(ctx.hub.gh, ctx.hub.repo, id, ctx.deadline));
+        .and_then(|id| fetch_failed_log(ctx.hub.gh, ctx.hub.repo, id, deadline));
     let parsed = parse_diagnostic(
         ctx.root,
         &open.head_ref_oid,
         &job,
         raw_log.as_deref(),
-        ctx.deadline,
+        deadline,
     );
     let detected_at_ms = crate::shell::now_ms();
     let range_commits = unpromoted_commits(
@@ -544,9 +548,9 @@ pub(super) fn record_failure(
         &open.head_ref_oid,
         ctx.main,
         ctx.promoted,
-        ctx.deadline,
+        deadline,
     );
-    let (workspace, coord_state) = read_coordinator(ctx.state_dir, ctx.root, ctx.deadline);
+    let (workspace, coord_state) = read_coordinator(ctx.state_dir, ctx.root, deadline);
     let target = attribute_failure(
         ctx.state_dir,
         ctx.root,
@@ -554,9 +558,9 @@ pub(super) fn record_failure(
         workspace.as_deref(),
         &range_commits,
         &parsed.blamed_paths,
-        ctx.deadline,
+        deadline,
     );
-    let repair_paths = build_repair_paths(ctx.root, &range_commits, &parsed, ctx.deadline);
+    let repair_paths = build_repair_paths(ctx.root, &range_commits, &parsed, deadline);
 
     let notice_key = format!("{}:{job_key}", open.head_ref_oid);
     let (notice_sent, notified_at_ms) = deliver_notice(
@@ -613,7 +617,7 @@ fn evaluate_candidate(ctx: &Context<'_>, tip: &str, open: bool) -> Result<Decisi
     for active in repair_state.failures() {
         if (open && active.candidate == tip)
             || active.kind != FailureKind::Reproducible
-            || !integrate::is_ancestor(ctx.root, &active.candidate, tip, ctx.deadline)?
+            || !integrate::is_ancestor(ctx.root, &active.candidate, tip, deadline::fresh_budget())?
         {
             continue;
         }
@@ -710,6 +714,7 @@ fn hosted_verification(
     tip: &str,
     platform: &str,
 ) -> Result<VerifiedCandidate, crate::Error> {
+    let deadline = deadline::fresh_budget();
     let proof = ctx.hub.repair(
         tip,
         &active.job_name,
@@ -719,8 +724,8 @@ fn hosted_verification(
             .job_url
             .as_deref()
             .ok_or("missing original job URL")?,
-        ctx.deadline,
-        || super::admission::trusted_repair_definition(ctx.root, ctx.main, tip, ctx.deadline),
+        deadline,
+        || super::admission::trusted_repair_definition(ctx.root, ctx.main, tip, deadline),
     )?;
     let url = format!(
         "https://github.com/{}/actions/runs/{}/job/{}",
@@ -824,7 +829,7 @@ fn verify_repair_candidate(
             result
         }
         _ => {
-            if !candidate_attempts_repair(ctx.root, &active, tip, ctx.deadline)? {
+            if !candidate_attempts_repair(ctx.root, &active, tip, deadline::fresh_budget())? {
                 let reason = format!(
                     "changes since {} do not touch blamed files or declare Fixes-promotion; repeat promotion suppressed",
                     short(&active.candidate)
@@ -856,8 +861,9 @@ fn verify_repair_candidate(
 
     // Focused verification failed: route one deduplicated notice for this
     // repaired candidate and do NOT relaunch full promotion.
-    let (workspace, coord_state) = read_coordinator(ctx.state_dir, ctx.root, ctx.deadline);
-    let repair_commits = unpromoted_commits(ctx.root, tip, &active.candidate, &[], ctx.deadline);
+    let deadline = deadline::fresh_budget();
+    let (workspace, coord_state) = read_coordinator(ctx.state_dir, ctx.root, deadline);
+    let repair_commits = unpromoted_commits(ctx.root, tip, &active.candidate, &[], deadline);
     let target = attribute_failure(
         ctx.state_dir,
         ctx.root,
@@ -865,7 +871,7 @@ fn verify_repair_candidate(
         workspace.as_deref(),
         &repair_commits,
         &active.blamed_paths,
-        ctx.deadline,
+        deadline,
     );
     let check_key = verified.check_key.as_str();
     let diag_text = verified
@@ -942,7 +948,7 @@ fn run_focused_check(
         ("LANGSPAN_REPAIR_PLATFORM", platform_val.as_path()),
         ("LANGSPAN_REPAIR_PATHS", paths_val.as_path()),
     ];
-    let (ran, _) = integrate::with_checkout(ctx.root, tip, Instant::now() + BUDGET, |checkout| {
+    let (ran, _) = integrate::with_checkout(ctx.root, tip, deadline::fresh_budget(), |checkout| {
         integrate::run_command_logged(checkout, argv, limit, &file, &env)
     })?;
     let passed = ran == integrate::Ran::Exited(0);
@@ -966,7 +972,13 @@ fn run_focused_check(
             platform: active.platform.clone(),
             conclusion: Some("FAILURE".into()),
         };
-        let parsed = parse_diagnostic(ctx.root, tip, &synthetic, raw.as_deref(), ctx.deadline);
+        let parsed = parse_diagnostic(
+            ctx.root,
+            tip,
+            &synthetic,
+            raw.as_deref(),
+            deadline::fresh_budget(),
+        );
         (Some(parsed.diagnostic), parsed.location)
     };
     Ok(VerifiedCandidate {

@@ -34,6 +34,7 @@
 
 pub(super) mod admission;
 mod assessment;
+mod deadline;
 mod diagnostic;
 mod merge_back_gate;
 mod merge_method;
@@ -58,13 +59,11 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
-/// Fetches, the default branch and every `gh` call together.
-const BUDGET: Duration = Duration::from_secs(120);
-/// One `gh` call.
-const CALL: Duration = Duration::from_secs(20);
+#[cfg(test)]
+use deadline::BUDGET;
 /// Commits read for the issues they fix, and listed in the body.
 const MAX_READ: usize = 5000;
 const MAX_LISTED: usize = 200;
@@ -372,7 +371,7 @@ struct Pull<'a> {
 }
 
 impl Pull<'_> {
-    fn update(&self, open: &Open, number: &str, deadline: Instant) -> Result<bool, crate::Error> {
+    fn update(&self, open: &Open, number: &str) -> Result<bool, crate::Error> {
         let changed = open.title != self.title || open.body.trim_end() != self.body.trim_end();
         if changed {
             if let Some(checkpoint) = self.checkpoint {
@@ -389,7 +388,11 @@ impl Pull<'_> {
                 "--body",
                 self.body,
             ];
-            call(self.gh, &args, deadline)?;
+            deadline::step(
+                &format!("updating pull request #{number}"),
+                deadline::call_limit(),
+                |deadline| call(self.gh, &args, deadline),
+            )?;
         }
         Ok(changed)
     }
@@ -405,18 +408,29 @@ fn open_pull(
     branch: &str,
     head: &str,
     push: bool,
-    deadline: Instant,
 ) -> Result<String, crate::Error> {
     pull.verify(head)?;
     if push {
-        match integrate::remote_branch_tip(root, remote, branch, deadline)? {
+        let existing = deadline::step(
+            &format!("checking remote branch {branch}"),
+            deadline::call_limit(),
+            |deadline| {
+                integrate::remote_branch_tip(root, remote, branch, deadline).map_err(Into::into)
+            },
+        )?;
+        match existing {
             Some(tip) if tip == head => (),
             Some(_) => return Err(format!("snapshot ref {branch} names a different commit").into()),
             None => {
                 if let Some(checkpoint) = pull.checkpoint {
                     checkpoint.reserve("push")?;
                 }
-                if !integrate::push(root, remote, branch, head, deadline)? {
+                let pushed = deadline::step(
+                    &format!("pushing {branch}"),
+                    deadline::call_limit(),
+                    |deadline| integrate::push(root, remote, branch, head, deadline),
+                )?;
+                if !pushed {
                     return Err(
                         format!("git push of {branch} was refused; nothing was opened").into(),
                     );
@@ -442,9 +456,12 @@ fn open_pull(
         "--body",
         pull.body,
     ];
-    let url = String::from_utf8_lossy(&call(pull.gh, &args, deadline)?)
-        .trim()
-        .to_owned();
+    let created = deadline::step(
+        &format!("opening pull request for {branch}"),
+        deadline::call_limit(),
+        |deadline| call(pull.gh, &args, deadline),
+    )?;
+    let url = String::from_utf8_lossy(&created).trim().to_owned();
     Ok(shown(&url))
 }
 
@@ -458,7 +475,6 @@ fn opened(
     head: &str,
     snapshot: bool,
     merge: bool,
-    deadline: Instant,
 ) -> Result<Promoted, crate::Error> {
     if !merge || pull.admission.is_some() {
         return Ok(Promoted::Opened { url });
@@ -466,7 +482,7 @@ fn opened(
     let Some(names) = required_checks(&pull.rules, false) else {
         return Ok(Promoted::Opened { url });
     };
-    pull.merge(&url, head, snapshot, true, deadline)?;
+    pull.merge(&url, head, snapshot, true)?;
     Ok(Promoted::AutoMergeRequested {
         url,
         checks: names.into_iter().collect(),
@@ -821,7 +837,12 @@ fn override_block(changes: &[(String, String)]) -> String {
 /// `gh` with `args`, its standard output, or what failed and what to do.
 fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, crate::Error> {
     let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
-    match gh::run(gh, args, deadline.min(Instant::now() + CALL), true)? {
+    match gh::run(
+        gh,
+        args,
+        deadline.min(Instant::now() + deadline::call_limit()),
+        true,
+    )? {
         (Some(0), out) => Ok(out),
         (code, _) => Err(format!(
             "gh {what} failed (exit {}); check that `gh auth status` passes and that this sign-in can write pull requests to the repository",
@@ -987,7 +1008,7 @@ fn merge_back(
     admission: Option<&admission::Admission<'_>>,
 ) -> Option<MergedBack> {
     let not_now = |reason: String| Some(MergedBack::NotNow { reason });
-    let deadline = Instant::now() + BUDGET;
+    let deadline = deadline::fresh_budget();
     let lacks = || -> Result<Option<(String, String)>, crate::Error> {
         let tip = integrate::remote_tip(root, remote, onto, deadline)?;
         let main = integrate::remote_tip(root, remote, into, deadline)?;
@@ -1040,7 +1061,7 @@ fn merge_back(
         1,
         None,
         |root, _, _, _| {
-            let deadline = Instant::now() + BUDGET;
+            let deadline = deadline::fresh_budget();
             // Fetched again under the turn: whatever landed meanwhile.
             let tip = integrate::remote_tip(root, remote, onto, deadline)?;
             let main = integrate::remote_tip(root, remote, into, deadline)?;
@@ -1102,7 +1123,7 @@ fn merge_back(
                 let log = log.display().to_string();
                 return Ok(Some(MergedBack::GateFailed { commit, main, log }));
             }
-            let deadline = Instant::now() + BUDGET;
+            let deadline = deadline::fresh_budget();
             if let Some(a) = admission {
                 a.guard(Some(&tip), Some(&main), false)?;
             }
@@ -1218,7 +1239,7 @@ pub(super) fn with_checkpoint(
     dry_run: bool,
     checkpoint: Option<&super::follow::recovery::Checkpoint<'_>>,
 ) -> Result<Promotion, crate::Error> {
-    let deadline = Instant::now() + BUDGET;
+    let deadline = deadline::fresh_budget();
     let config = gate::read(root, "HEAD", deadline)?;
     if let Some(checkpoint) = checkpoint
         && checkpoint.needs_candidate()
@@ -1286,41 +1307,31 @@ fn open_or_update(
     promotion: Promotion,
     merge: bool,
 ) -> Result<Promotion, crate::Error> {
-    let deadline = repair_ctx.deadline;
     let open: Vec<Open> = match pushed {
         true => Vec::new(),
-        false => list_pulls(
-            pull.gh,
-            pull.repository,
-            pull.into,
-            "open",
-            Some(branch),
-            "number,url,title,body,headRefOid,statusCheckRollup,autoMergeRequest",
-            deadline,
+        false => deadline::step(
+            &format!("listing open pull requests for {branch}"),
+            deadline::call_limit(),
+            |deadline| {
+                list_pulls(
+                    pull.gh,
+                    pull.repository,
+                    pull.into,
+                    "open",
+                    Some(branch),
+                    "number,url,title,body,headRefOid,statusCheckRollup,autoMergeRequest",
+                    deadline,
+                )
+            },
         )?,
     };
     let Some(open) = open.into_iter().next() else {
         let head = promotion.head.clone();
-        let url = open_pull(
-            repair_ctx.root,
-            remote,
-            pull,
-            branch,
-            &head,
-            pushed,
-            deadline,
-        )?;
+        let url = open_pull(repair_ctx.root, remote, pull, branch, &head, pushed)?;
         if let Some(checkpoint) = pull.checkpoint {
             checkpoint.candidate(repair_ctx.root, &head, Some(&url))?;
         }
-        let result = opened(
-            pull,
-            url,
-            &head,
-            repair_ctx.config.snapshot,
-            merge,
-            deadline,
-        )?;
+        let result = opened(pull, url, &head, repair_ctx.config.snapshot, merge)?;
         return Ok(Promotion {
             result,
             ..promotion
@@ -1336,7 +1347,6 @@ fn open_or_update(
         repair_ctx,
         merge,
         repair_ctx.config.snapshot,
-        deadline,
     )
 }
 
@@ -1351,7 +1361,6 @@ fn update_open(
     repair_ctx: &repair::Context<'_>,
     merge: bool,
     snapshot: bool,
-    deadline: Instant,
 ) -> Result<Promotion, crate::Error> {
     let into = pull.into;
     let head = promotion.head.as_str();
@@ -1370,7 +1379,7 @@ fn update_open(
         });
     }
     pull.verify(head)?;
-    let changed = pull.update(open, &number, deadline)?;
+    let changed = pull.update(open, &number)?;
     let (names, failed, required) = verdict(&pull.rules, &open.status_check_rollup);
     let required_read = required.is_some();
     let green = if pull.admission.is_some() {
@@ -1381,7 +1390,8 @@ fn update_open(
         names.is_empty()
     };
     let decided = open.head_ref_oid == head && (failed || green);
-    let line = decided.then(|| record_line(state_dir, root, head, failed, deadline));
+    let line =
+        decided.then(|| record_line(state_dir, root, head, failed, deadline::fresh_budget()));
     let repair = if decided && failed {
         repair::record_failure(repair_ctx, open, required.as_ref())?
     } else {
@@ -1417,7 +1427,7 @@ fn update_open(
     if open.auto_merge_request.is_some() {
         return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
     }
-    pull.merge(&number, head, snapshot, auto, deadline)?;
+    pull.merge(&number, head, snapshot, auto)?;
     if auto {
         return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
     }
@@ -1522,7 +1532,7 @@ pub(crate) mod tests {
             merged_at: Some(at.to_owned()),
             merge_commit: None,
         };
-        let deadline = Instant::now() + BUDGET;
+        let deadline = deadline::fresh_budget();
         let (placed, lost) = promoted(
             &root,
             &tip,
@@ -1639,7 +1649,7 @@ pub(crate) mod tests {
                 oid: squash.clone(),
             }),
         };
-        let deadline = Instant::now() + BUDGET;
+        let deadline = deadline::fresh_budget();
         let (placed, lost) = promoted(&root, &synced, "trunk", vec![pr.clone()], deadline);
         assert_eq!(placed, vec![promotion], "placed at its own head");
         assert!(!lost, "its squash commit is in the integration history");

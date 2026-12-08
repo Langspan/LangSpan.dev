@@ -55,11 +55,14 @@ impl Pull<'_> {
         head: &str,
         snapshot: bool,
         auto: bool,
-        deadline: Instant,
     ) -> Result<(), crate::Error> {
         let methods = match self.methods {
             Some(methods) => methods,
-            None => MergeMethods::read(self.gh, self.repository, &self.rules, deadline)?,
+            None => super::deadline::step(
+                &format!("reading merge methods for {}", self.repository),
+                super::deadline::call_limit(),
+                |deadline| MergeMethods::read(self.gh, self.repository, &self.rules, deadline),
+            )?,
         };
         let mut args = vec![
             "pr",
@@ -96,6 +99,14 @@ impl Pull<'_> {
         if let Some(checkpoint) = self.checkpoint {
             checkpoint.reserve("merge")?;
         }
-        call(self.gh, &args, deadline).map(drop)
+        let step = if auto {
+            format!("enabling auto-merge on {number}")
+        } else {
+            format!("merging pull request {number}")
+        };
+        super::deadline::step(&step, super::deadline::call_limit(), |deadline| {
+            call(self.gh, &args, deadline)
+        })
+        .map(drop)
     }
 }

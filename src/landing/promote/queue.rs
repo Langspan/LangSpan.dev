@@ -1,4 +1,4 @@
-use super::{BUDGET, Promoted, admission::Admission, admission::Held, call, postsubmit::Github};
+use super::{Promoted, admission::Admission, admission::Held, call, deadline, postsubmit::Github};
 use crate::Error;
 use serde::Deserialize;
 use serde_json::Value;
@@ -123,10 +123,24 @@ pub(super) fn read_pull(hub: Github<'_>, number: u64, deadline: Instant) -> Resu
     )?)
 }
 
+fn clear_reservation(hub: Github<'_>, path: &str, intent: &str) -> Result<Vec<u8>, Error> {
+    deadline::step(
+        "clearing enqueue reservation",
+        deadline::call_limit(),
+        |deadline| {
+            call(
+                hub.gh,
+                &["api", &format!("{path}/{intent}"), "-X", "DELETE"],
+                deadline,
+            )
+        },
+    )
+}
+
 impl Admission<'_> {
     fn enqueue(&self, number: u64, main: &str, head: &str) -> Result<(), Error> {
         let hub = &self.hub;
-        let deadline = Instant::now() + BUDGET;
+        let deadline = deadline::fresh_budget();
         let api = |path: &str| -> Result<Value, Error> {
             Ok(serde_json::from_slice(&call(
                 hub.gh,
@@ -161,13 +175,7 @@ impl Admission<'_> {
             .map(|c| c.enqueue_receipt())
             .unwrap_or_default();
         let path = format!("repos/{}/git/refs", hub.repo);
-        let finish = |intent: &str| {
-            call(
-                hub.gh,
-                &["api", &format!("{path}/{intent}"), "-X", "DELETE"],
-                deadline,
-            )
-        };
+        let finish = |intent: &str| clear_reservation(*hub, &path, intent);
         if pr.queued()? {
             if let Some(checkpoint) = hub.checkpoint {
                 let entry = pr
@@ -213,7 +221,7 @@ impl Admission<'_> {
                 "-f",
                 &format!("sha={head}"),
             ],
-            Instant::now() + BUDGET,
+            deadline::fresh_budget(),
         )?)?;
         if reservation.get("ref").and_then(Value::as_str) != Some(format!("refs/{intent}").as_str())
             || reservation.pointer("/object/sha").and_then(Value::as_str) != Some(head)
@@ -242,7 +250,7 @@ impl Admission<'_> {
                 "-f",
                 &format!("head={head}"),
             ],
-            Instant::now() + BUDGET,
+            deadline::fresh_budget(),
         )?)?;
         let entry = answer
             .pointer("/data/enqueuePullRequest/mergeQueueEntry")

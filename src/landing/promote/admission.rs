@@ -1,4 +1,4 @@
-use super::{BUDGET, postsubmit::Github};
+use super::{deadline, postsubmit::Github};
 use crate::{Error, fs::local, git, integrate, landing::checkout};
 use serde::Deserialize;
 use serde_json::Value;
@@ -200,7 +200,7 @@ impl Admission<'_> {
     }
 
     pub(super) fn disarm(&self) -> Result<(), Error> {
-        let disabled = self.hub.disarm(Instant::now() + BUDGET).map_err(|e| {
+        let disabled = self.hub.disarm(deadline::fresh_budget()).map_err(|e| {
             Held(format!(
                 "could not read or disarm outstanding auto-merge: {e}"
             ))
@@ -214,7 +214,7 @@ impl Admission<'_> {
     }
 
     pub(super) fn enabled(&self) -> Result<bool, Error> {
-        let deadline = Instant::now() + BUDGET;
+        let deadline = deadline::fresh_budget();
         let local_hint = enrolled(self.root, "HEAD", deadline)?;
         let enabled = (|| -> Result<bool, Error> {
             let (tip, main) = self.refs(deadline)?;
@@ -272,8 +272,8 @@ impl Admission<'_> {
         let log_path = dir.join(format!("{key}.log"));
         let log = local::private_file(&log_path, true)?;
         log.set_len(0)?;
-        let pass = integrate::with_checkout(self.root, head, Instant::now() + BUDGET, |dir| {
-            if integrate::working_tree(dir, Instant::now() + BUDGET)?.1 != tree {
+        let pass = integrate::with_checkout(self.root, head, deadline::fresh_budget(), |dir| {
+            if integrate::working_tree(dir, deadline::fresh_budget())?.1 != tree {
                 return Err("the verifier checkout differs from the candidate".into());
             }
             let (ran, _) = checkout::run_policy(
@@ -288,7 +288,7 @@ impl Admission<'_> {
                 ],
             )?;
             Ok(ran == integrate::Ran::Exited(0)
-                && integrate::working_tree(dir, Instant::now() + BUDGET)?.1 == tree)
+                && integrate::working_tree(dir, deadline::fresh_budget())?.1 == tree)
         })?;
         if !pass {
             return Err(format!(
@@ -301,7 +301,7 @@ impl Admission<'_> {
     }
 
     fn inspect(&self, head: Option<&str>, main: Option<&str>, full: bool) -> Result<(), Error> {
-        let deadline = Instant::now() + BUDGET;
+        let deadline = deadline::fresh_budget();
         let (tip, current_main) = self.refs(deadline)?;
         self.hub.line(deadline)?;
         let candidate = head.unwrap_or(&tip);
@@ -348,10 +348,10 @@ impl Admission<'_> {
             };
             let local_policy = Policy::read(self.root, local_base, deadline)?;
             self.local_proof(&local_policy, candidate, &current_main, local_base)?;
-            if self.refs(Instant::now() + BUDGET)? != (tip.clone(), current_main) {
+            if self.refs(deadline::fresh_budget())? != (tip.clone(), current_main) {
                 return Err("promotion parents changed during full verification".into());
             }
-            let deadline = Instant::now() + BUDGET;
+            let deadline = deadline::fresh_budget();
             self.hub.line(deadline)?;
             self.hosted_proof(&policy, &policy_base, &tip, deadline)?;
         }
@@ -368,7 +368,7 @@ impl Admission<'_> {
     }
 
     fn hold(&self, error: Error) -> Error {
-        let detail = match self.hub.disarm(Instant::now() + BUDGET) {
+        let detail = match self.hub.disarm(deadline::fresh_budget()) {
             Ok(ids) if ids.is_empty() => error.to_string(),
             Ok(ids) => format!("{error}; disabled auto-merge on {ids:?}"),
             Err(problem) => format!("{error}; could not confirm disarm: {problem}"),

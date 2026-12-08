@@ -67,8 +67,9 @@ pub(super) fn green_merge<'a>(
         }
     }
     candidates.sort_by(|a, b| b.merged_at.cmp(&a.merged_at));
+    let deadline = super::deadline::fresh_budget();
     let ancestor =
-        |a: &str, b: &str| integrate::is_ancestor(ctx.root, a, b, ctx.deadline).unwrap_or(false);
+        |a: &str, b: &str| integrate::is_ancestor(ctx.root, a, b, deadline).unwrap_or(false);
     let Some(pr) = candidates.iter().copied().find(|pr| {
         let head = &pr.head_ref_oid;
         failed.is_none_or(|red| red != head && ancestor(red, head))
@@ -88,19 +89,29 @@ pub(super) fn green_merge<'a>(
     {
         return Ok(None);
     }
+    let number = pr.number.ok_or("missing promotion number")?;
+    let number_text = number.to_string();
     let args = [
         "pr",
         "view",
-        &pr.number.ok_or("missing promotion number")?.to_string(),
+        &number_text,
         "-R",
         hub.repo,
         "--json",
         "headRefOid,statusCheckRollup",
     ];
-    let checks: Checks = serde_json::from_slice(&call(hub.gh, &args, ctx.deadline)?)?;
-    let Some(mut required) =
-        super::required_checks_for_reconciliation(hub.gh, hub.repo, hub.into, ctx.deadline)
-    else {
+    let raw = super::deadline::step(
+        &format!("reading pull request #{number}"),
+        super::deadline::call_limit(),
+        |deadline| call(hub.gh, &args, deadline),
+    )?;
+    let checks: Checks = serde_json::from_slice(&raw)?;
+    let Some(mut required) = super::required_checks_for_reconciliation(
+        hub.gh,
+        hub.repo,
+        hub.into,
+        std::time::Instant::now() + super::deadline::call_limit(),
+    ) else {
         return Ok(None);
     };
     required.extend(job.map(str::to_owned));
@@ -108,7 +119,7 @@ pub(super) fn green_merge<'a>(
         && passed(hub.repo, &required, &checks.status_check_rollup);
     hub.merged_checks(
         &pr.head_ref_oid,
-        pr.number.ok_or("missing promotion number")?,
+        number,
         &checks.status_check_rollup,
         &required,
         accepted,
@@ -118,9 +129,18 @@ pub(super) fn green_merge<'a>(
 
 pub(super) fn current(ctx: &Context<'_>, tip: &str) -> Result<bool, Error> {
     let remote = &ctx.config.remote;
-    Ok(
-        integrate::remote_tip(ctx.root, remote, ctx.hub.onto, ctx.deadline)? == tip
-            && integrate::remote_tip(ctx.root, remote, ctx.hub.into, ctx.deadline)? == ctx.main,
+    super::deadline::step(
+        &format!(
+            "checking {} and {} after promotion",
+            ctx.hub.onto, ctx.hub.into
+        ),
+        super::deadline::budget(),
+        |deadline| {
+            Ok(
+                integrate::remote_tip(ctx.root, remote, ctx.hub.onto, deadline)? == tip
+                    && integrate::remote_tip(ctx.root, remote, ctx.hub.into, deadline)? == ctx.main,
+            )
+        },
     )
 }
 
@@ -131,7 +151,7 @@ pub(super) fn merged_verdict(
 ) -> Result<Option<Line>, Error> {
     let held = || {
         let (state, _) = client::status_from(ctx.state_dir, &["checks"])?;
-        line::red(&state, ctx.root, tip, ctx.deadline)
+        line::red(&state, ctx.root, tip, super::deadline::fresh_budget())
     };
     let red = held()?;
     let Some(pr) = green_merge(ctx, tip, red.as_deref(), merged, None)? else {
@@ -145,6 +165,6 @@ pub(super) fn merged_verdict(
         ctx.root,
         &pr.head_ref_oid,
         false,
-        ctx.deadline,
+        super::deadline::fresh_budget(),
     )))
 }

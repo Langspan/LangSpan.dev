@@ -1,4 +1,4 @@
-use super::BUDGET;
+use super::deadline;
 use crate::{integrate, landing::gate_log};
 use langspan_core::{CheckResult, Command, Outcome};
 use std::{
@@ -59,7 +59,7 @@ pub(super) fn failed_log(
     let limit = std::time::Duration::from_secs(gate.timeout_s);
     let mut file = crate::fs::local::private_file(&log, true)?;
     let started = Instant::now();
-    let (ran, _) = integrate::with_checkout(root, commit, Instant::now() + BUDGET, |dir| {
+    let (ran, _) = integrate::with_checkout(root, commit, deadline::fresh_budget(), |dir| {
         super::super::checkout::run_policy(dir, base, &gate.argv, limit, &file, &[])
     })?;
     let result = match ran {

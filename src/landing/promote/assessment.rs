@@ -37,7 +37,7 @@ pub(super) fn assess(
     } else {
         None
     };
-    let deadline = Instant::now() + BUDGET;
+    let deadline = deadline::fresh_budget();
     let tip = integrate::remote_tip(root, remote, hub.onto, deadline)?;
     let main = integrate::remote_tip(root, remote, hub.into, deadline)?;
     let ctx = Context {
@@ -47,7 +47,6 @@ pub(super) fn assess(
         main: &main,
         promoted: &[],
         config,
-        deadline,
     };
     let equal = crate::landing::checkout::policy_tree(root, &tip)?
         == crate::landing::checkout::policy_tree(root, &main)?;
@@ -127,7 +126,13 @@ pub(super) fn assess(
     {
         let exact_pass = hub.accepted_tip(&tip);
         if exact_pass && reconcile::current(&ctx, &tip)? {
-            result.line = Some(record_line(state_dir, root, &tip, false, ctx.deadline));
+            result.line = Some(record_line(
+                state_dir,
+                root,
+                &tip,
+                false,
+                deadline::fresh_budget(),
+            ));
         } else if result.admission_hold.is_none() {
             result.line = reconcile::merged_verdict(&ctx, &tip, &merged).unwrap_or_else(|e| {
                 Some(Line::NotRecorded {
@@ -145,7 +150,11 @@ fn listing(
     promoted: &[String],
     merged_back: Option<MergedBack>,
 ) -> Result<(Promotion, Vec<(String, String)>), crate::Error> {
-    let (total, changes, fixes, oldest) = landed(ctx.root, head, ctx.main, promoted, ctx.deadline)?;
+    let (total, changes, fixes, oldest) = deadline::step(
+        "listing commits to promote",
+        deadline::budget(),
+        |deadline| landed(ctx.root, head, ctx.main, promoted, deadline),
+    )?;
     Ok((
         Promotion {
             onto: ctx.hub.onto.into(),
@@ -186,7 +195,6 @@ fn promote_work(
         hub,
         config,
         main,
-        deadline,
         ..
     } = *ctx;
     let (gh, repository, into, onto, remote) =
@@ -237,7 +245,7 @@ fn promote_work(
             ..delivery.clone()
         });
     }
-    let (promoted, lost) = promoted(root, &head, onto, merged.to_vec(), deadline);
+    let (promoted, lost) = promoted(root, &head, onto, merged.to_vec(), deadline::fresh_budget());
     let (mut promotion, changes) = listing(ctx, &head, &promoted, delivery.merged_back.clone())?;
     promotion.repair = initial_repair;
     if promotion.changes == 0 {
@@ -246,14 +254,24 @@ fn promote_work(
     if let Some(a) = admission {
         a.guard(Some(&head), Some(main), true)?;
     }
-    let deadline = Instant::now() + BUDGET;
     let rules = if dry_run && !config.commit_override {
         Vec::new()
     } else {
-        branch_rules(gh, repository, into, deadline)
+        branch_rules(
+            gh,
+            repository,
+            into,
+            Instant::now() + deadline::call_limit(),
+        )
     };
     let methods = (config.commit_override && admission.is_none())
-        .then(|| MergeMethods::read(gh, repository, &rules, deadline))
+        .then(|| {
+            deadline::step(
+                &format!("reading merge methods for {repository}"),
+                deadline::call_limit(),
+                |deadline| MergeMethods::read(gh, repository, &rules, deadline),
+            )
+        })
         .transpose()?;
     let (title, body) = text(
         onto,
@@ -286,7 +304,6 @@ fn promote_work(
     };
     let repair_ctx = Context {
         promoted: &promoted,
-        deadline,
         ..*ctx
     };
     if let Some(checkpoint) = hub.checkpoint {

@@ -483,3 +483,142 @@ fn p0_an_open_red_issue_holds_a_synchronised_tip() {
             .any(|call| call.iter().any(|s| s == "create"))
     );
 }
+
+#[test]
+fn slow_local_proof_outlasting_budget_still_pushes_and_opens_after_closing_stale_pr() {
+    let w = enforced();
+    let work = w.work();
+    let config = work.join(".langspan/land.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    snapshot["snapshot"] = json!(true);
+    fs::write(config, snapshot.to_string()).unwrap();
+    let stale = w.commit("stale.txt", "stale snapshot");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    w.github(
+        "open",
+        json!([{
+            "number": 7,
+            "url": "https://github.com/acme/shop/pull/7",
+            "title": "old",
+            "body": "",
+            "headRefOid": stale,
+            "headRefName": format!("promote/{}", &stale[..12]),
+            "isCrossRepository": false
+        }]),
+    );
+    w.commit("verify.sh", "sleep 3\ntest -f b.txt && test ! -f broken");
+    let head = w.commit("fresh.txt", "candidate after slow local proof");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let state = w.base.join("state");
+    let output = w
+        .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])
+        .env("LANGSPAN_TEST_PROMOTE_BUDGET_MS", "1500")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "exit {:?}\nstdout: {stdout}\nstderr: {stderr}",
+        output.status.code()
+    );
+    let result: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(result["result"], "opened", "{result}");
+    let branch = format!("promote/{}", &head[..12]);
+    assert_eq!(
+        git(
+            &w.base.join("hub.git"),
+            &["rev-parse", &format!("refs/heads/{branch}")]
+        )
+        .trim(),
+        head
+    );
+    let calls = requests(&w);
+    assert!(
+        calls
+            .iter()
+            .any(|args| args.starts_with(&["pr".into(), "close".into(), "7".into()])),
+        "{calls:?}"
+    );
+    assert!(
+        calls.iter().any(|args| {
+            args.starts_with(&["pr".into(), "create".into()])
+                && args
+                    .windows(2)
+                    .any(|pair| pair == ["--head", branch.as_str()])
+        }),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn slow_local_proof_outlasting_budget_without_stale_pr_still_finishes_reconciliation() {
+    let w = enforced();
+    let work = w.work();
+    let config = work.join(".langspan/land.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    snapshot["snapshot"] = json!(true);
+    fs::write(config, snapshot.to_string()).unwrap();
+    w.commit("verify.sh", "sleep 3\ntest -f b.txt && test ! -f broken");
+    let head = w.commit(
+        "fresh.txt",
+        "candidate after slow local proof without stale pr",
+    );
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let state = w.base.join("state");
+    let output = w
+        .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])
+        .env("LANGSPAN_TEST_PROMOTE_BUDGET_MS", "1500")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "exit {:?}\nstdout: {stdout}\nstderr: {stderr}",
+        output.status.code()
+    );
+    let result: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(result["result"], "opened", "{result}");
+    let branch = format!("promote/{}", &head[..12]);
+    assert_eq!(
+        git(
+            &w.base.join("hub.git"),
+            &["rev-parse", &format!("refs/heads/{branch}")]
+        )
+        .trim(),
+        head
+    );
+}
+
+#[test]
+fn post_proof_push_timeout_names_the_push_step_and_deadline() {
+    let w = enforced();
+    let work = w.work();
+    let config = work.join(".langspan/land.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    snapshot["snapshot"] = json!(true);
+    fs::write(config, snapshot.to_string()).unwrap();
+    let head = w.commit("fresh.txt", "candidate with slow snapshot push");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let hook = w.base.join("hub.git/hooks/pre-receive");
+    fs::write(&hook, "#!/bin/sh\nsleep 2\nexit 0\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let state = w.base.join("state");
+    let output = w
+        .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])
+        .env("LANGSPAN_TEST_PROMOTE_CALL_MS", "400")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let branch = format!("promote/{}", &head[..12]);
+    assert!(
+        stderr.contains(&format!("pushing {branch} ran out of its 400 ms deadline")),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("Git operation deadline elapsed"),
+        "{stderr}"
+    );
+}

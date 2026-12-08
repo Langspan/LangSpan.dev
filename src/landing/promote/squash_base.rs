@@ -1,4 +1,4 @@
-use super::{BUDGET, MERGED_FIELDS, Merged, destination, gate, list_pulls};
+use super::{MERGED_FIELDS, Merged, deadline, destination, gate, list_pulls};
 use crate::{git, integrate};
 use std::{path::Path, time::Instant};
 
@@ -35,7 +35,7 @@ fn promoted_commit_tip_lacks_back(
 }
 
 pub fn integration_branch_sync_base(root: &Path, remote: &str, branch: &str) -> Option<String> {
-    let deadline = Instant::now() + BUDGET;
+    let deadline = deadline::fresh_budget();
     let config = gate::read(root, "HEAD", deadline).ok()?;
     if config.onto != branch || config.remote != remote {
         return None;

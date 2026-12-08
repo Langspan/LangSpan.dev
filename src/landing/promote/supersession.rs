@@ -115,8 +115,18 @@ fn receipt(
         Some(_) => tip,
         None if synchronised
             && tip != active.candidate
-            && integrate::is_ancestor(ctx.root, &active.candidate, tip, ctx.deadline)?
-            && integrate::is_ancestor(ctx.root, tip, ctx.main, ctx.deadline)? =>
+            && integrate::is_ancestor(
+                ctx.root,
+                &active.candidate,
+                tip,
+                super::super::deadline::fresh_budget(),
+            )?
+            && integrate::is_ancestor(
+                ctx.root,
+                tip,
+                ctx.main,
+                super::super::deadline::fresh_budget(),
+            )? =>
         {
             tip
         }
