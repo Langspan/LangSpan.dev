@@ -292,3 +292,69 @@ fn the_knowledge_check_skips_only_when_the_catalog_and_skills_are_both_absent() 
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_knowledge_check_requires_each_superseded_principle_to_name_an_active_replacement() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
+        return;
+    }
+    let replace_ver007 = |root: &std::path::Path, defined: &str| {
+        let catalog = root.join("docs/engineering/catalog.md");
+        let text = fs::read_to_string(&catalog).unwrap();
+        let mut replaced = false;
+        let updated: String = text
+            .lines()
+            .map(|line| {
+                if line.starts_with("| VER-007 |") {
+                    replaced = true;
+                    format!("| VER-007 | Test integrity | {defined} | SRC-001 |\n")
+                } else {
+                    format!("{line}\n")
+                }
+            })
+            .collect();
+        assert!(replaced, "VER-007 row not found in catalog");
+        fs::write(&catalog, updated).unwrap();
+    };
+    for (case, defined, expected) in [
+        (
+            "bare",
+            "Superseded",
+            "VER-007 is superseded and must name its replacement ID as 'Superseded by ID'",
+        ),
+        (
+            "missing",
+            "Superseded by VER-999",
+            "VER-007 is superseded by VER-999, whose replacement chain does not end at an active principle (stopped at VER-999)",
+        ),
+        (
+            "cycle",
+            "Superseded by VER-007",
+            "VER-007 is superseded by VER-007, whose replacement chain does not end at an active principle (stopped at VER-007)",
+        ),
+    ] {
+        let root = knowledge_copy(&format!("sup-{case}"));
+        replace_ver007(&root, defined);
+        let (ok, report) = python(&[
+            "scripts/knowledge-check.py",
+            "--check",
+            root.to_str().unwrap(),
+        ]);
+        let _ = fs::remove_dir_all(&root);
+        assert!(!ok, "{case}: invalid superseded row passed the check");
+        assert!(report.contains(expected), "{case}: {report}");
+    }
+    let root = knowledge_copy("sup-valid");
+    replace_ver007(&root, "Superseded by VER-001");
+    let (_, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        root.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&root);
+    assert!(
+        !report.contains("VER-007") && !report.contains("superseded"),
+        "valid superseded row triggered a superseded error: {report}"
+    );
+}

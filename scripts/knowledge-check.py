@@ -172,8 +172,14 @@ def run(root, write):
             errors.append(f"{CATALOG}: duplicate principle name {name!r}")
         seen_ids.add(pid)
         seen_names.add(name)
-        if defined.startswith("Superseded by "):
-            retired[pid] = defined[len("Superseded by "):].strip()
+        if defined.lower().startswith("superseded"):
+            m_sup = re.fullmatch(r"Superseded by ([A-Z]{2,3}-\d{3})", defined)
+            if not m_sup:
+                errors.append(
+                    f"{CATALOG}: {pid} is superseded and must name its replacement ID as 'Superseded by ID'; update the row in {CATALOG}"
+                )
+            else:
+                retired[pid] = m_sup.group(1)
             continue
         if pid not in examples:
             errors.append(f"{EXAMPLES}: {pid} needs a good and a bad example")
@@ -203,7 +209,9 @@ def run(root, write):
             visited.add(target)
             target = retired[target]
         if target not in by_id:
-            errors.append(f"{CATALOG}: {pid} replacement chain must end at an active principle, got {target}")
+            errors.append(
+                f"{CATALOG}: {pid} is superseded by {retired[pid]}, whose replacement chain does not end at an active principle (stopped at {target}); point it to an active ID in {CATALOG}"
+            )
 
     for pid in REQUIRED:
         if pid not in seen_ids:
