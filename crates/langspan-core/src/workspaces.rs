@@ -260,7 +260,6 @@ pub(crate) fn apply_moved(
     validate_rebinding(state, workspace)?;
     let id = workspace.workspace_id.as_str();
     state.workspaces.insert(id.into(), workspace.clone());
-    // File versions under the old root say nothing about the new one.
     let sessions: Vec<String> = sessions_of(state, id)
         .map(|s| s.session_id.clone())
         .collect();

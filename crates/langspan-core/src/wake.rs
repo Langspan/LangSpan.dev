@@ -227,8 +227,6 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
                 Some(event).into_iter().chain(handoff).collect(),
             )
         }
-        // The woken session's final reply: what the wake answers the owner
-        // and leaves the workspace's next session.
         Command::WakeAnswer { session_id, text } => {
             current_session(state, session_id)?;
             if text.trim().is_empty()
@@ -257,8 +255,6 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             };
             (workspace_id, vec![event])
         }
-        // The session the woken host started names its wake (ADR 0049). The
-        // first to name a running wake is bound to it; a later one is not.
         Command::WakeAttach {
             session_id,
             wake_id,
@@ -337,7 +333,6 @@ fn observed(
     let ended = match (step, running) {
         (WakeStep::Started { message_id, .. } | WakeStep::Failed { message_id, .. }, None) => {
             validate_id(message_id, "message ID")?;
-            // Every rule but the wait, which the daemon times (`due_wake`).
             let due = due_in(state, workspace, now_ms, 0).map(|due| due.message_id);
             if due.as_deref() != Some(message_id.as_str()) {
                 return Err(error(
@@ -635,7 +630,6 @@ fn due_in(state: &State, workspace: &WorkspaceId, now_ms: u64, ms_per_s: u64) ->
             let age = waited(state, *wake.waiting.get(&message.message_id)?, now_ms)?;
             (age >= after_ms).then_some((age, message))
         })
-        // The longest wait; of equal waits, the first sent.
         .fold(
             None,
             |best: Option<(u64, &Message)>, (age, message)| match best {

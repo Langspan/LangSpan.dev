@@ -855,9 +855,6 @@ fn decide_checked(
             key,
             after,
         } => reservations::decide_reserve(state, session_id, key, *after, now_ms),
-        // The summary is the adapter's one line; the digests let it learn,
-        // without any peer's words, whether a live peer's prompt began the
-        // same way, so that it can name this prompt by where it differs.
         Command::SessionPrompt {
             session_id,
             summary,
@@ -1018,7 +1015,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => {
             decisions::forget_decision(state, workspace_id, decision_id);
         }
-        // Read back from the log by the collision list; no state holds it.
         Event::CollisionResolved { .. } => {}
         Event::NoteAnchorChanged {
             workspace_id,
@@ -1285,8 +1281,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => sessions::apply_presence_set(state, session_id, setting)?,
         Event::SessionEnded { session_id } => sessions::apply_session_ended(state, session_id)?,
         Event::SessionAdopted { adoption } => sessions::apply_session_adopted(state, adoption)?,
-        // Boundaries in the log. The admissions a stop released ended in
-        // their own `LeaseCompleted` events.
         Event::SessionStopped {
             session_id,
             failure,
@@ -1426,7 +1420,6 @@ fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreError> {
     }
     state.generation = generation;
     remote::apply_booted(state);
-    // A refusal is settled within the run it was given in.
     state.unsettled.clear();
     for lease in state.leases.values_mut() {
         if lease.status == LeaseStatus::Active {
@@ -1436,17 +1429,12 @@ fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreError> {
     for liveness in state.session_liveness.values_mut() {
         liveness.status = LivenessStatus::Unknown;
     }
-    // Times do not carry across generations: any edit a peer reports
-    // from now on is after every read made before the restart.
     for activity in state.activity.values_mut() {
         for version in &mut activity.known {
             version.at_ms = 0;
         }
     }
-    // What teammates published is current only once received again.
     state.remote_peers.clear();
-    // A landing that was under way is no longer known to be alive,
-    // nor is one that was waiting.
     state.turns.clear();
     state.turn_queues.clear();
     Ok(())

@@ -220,8 +220,6 @@ pub(crate) fn event_facts(event: &Event) -> (Option<&str>, Option<(u64, u64)>) {
             (Some(session_id), None)
         }
         Event::CheckRecorded { check, .. } => (None, Some((check.recorded_ms, check.generation))),
-        // A landing on existing check evidence records nothing else first:
-        // its release is placed at the time its turn was taken.
         Event::TurnTaken { turn } => (None, Some((turn.taken_ms, turn.generation))),
         _ => (None, None),
     }
@@ -311,9 +309,7 @@ impl Placement {
                     self.clock = Some(at_ms);
                     timed = true;
                 }
-                // Undated: no time to compare, so nothing is known.
                 None => timed = true,
-                // Another generation's time: only an inherited wall here.
                 Some(_) => {}
             }
         }
@@ -533,7 +529,6 @@ fn open(state: &State, workspace_id: Option<&str>, now_ms: u64) -> TodayOpen {
                 .map(|session| session.session_id.clone())
                 .take(TODAY_FILES)
                 .collect();
-            // A message for a session that is gone is still owed to it.
             let waiting = match (&message.to, waiting.is_empty()) {
                 (Recipient::Session { session_id }, true) => vec![session_id.clone()],
                 _ => waiting,
@@ -546,7 +541,6 @@ fn open(state: &State, workspace_id: Option<&str>, now_ms: u64) -> TodayOpen {
     let mut failing = Vec::new();
     for (_, records) in state.checks.iter().filter(|(id, _)| ours(id)) {
         let mut seen = BTreeSet::new();
-        // Newest first: the first record of a name is its latest result.
         for record in records {
             if seen.insert(record.name.as_str())
                 && matches!(record.result, CheckResult::Failed { .. })

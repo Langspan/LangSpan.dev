@@ -93,7 +93,6 @@ mod tests {
             ((&http, &none), (&http, &none), true),
             ((&http, &none), (&none, &http), true),
             ((&http, &footer), (&footer, &none), true),
-            // Disjoint targets, and claims alone, never match.
             ((&http, &none), (&footer, &none), false),
             ((&none, &http), (&none, &http), false),
             ((&none, &none), (&none, &none), false),

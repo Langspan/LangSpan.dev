@@ -33,9 +33,6 @@ use crate::RecordedDecision;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Outcome {
-    // -----------------------------------------------------------------------
-    // Workspaces and sessions
-    // -----------------------------------------------------------------------
     Workspace {
         workspace: Workspace,
     },
@@ -90,9 +87,6 @@ pub enum Outcome {
         session_id: String,
         confirmed: u32,
     },
-    // -----------------------------------------------------------------------
-    // Intents and admissions
-    // -----------------------------------------------------------------------
     /// The intent, and the other running sessions' work that shares a path
     /// with it (capability `intent_overlaps`, issue #715).
     Intent {
@@ -118,9 +112,6 @@ pub enum Outcome {
     Completed {
         lease_id: String,
     },
-    // -----------------------------------------------------------------------
-    // Observed operations, files and branches
-    // -----------------------------------------------------------------------
     Observed {
         observation: Observation,
     },
@@ -133,9 +124,6 @@ pub enum Outcome {
     GitTroubleRecorded {
         session_id: String,
     },
-    // -----------------------------------------------------------------------
-    // State, the event log and Git state
-    // -----------------------------------------------------------------------
     /// `state` is the bounded view of what matters now; `summary` says what
     /// it counts instead of listing and what it left out to fit one frame.
     /// An answer from a build before the summary has none.
@@ -160,9 +148,6 @@ pub enum Outcome {
     WorkspaceGit {
         git: WorkspaceGit,
     },
-    // -----------------------------------------------------------------------
-    // Prompts, presence and a session's turns
-    // -----------------------------------------------------------------------
     SessionPrompted {
         session_id: String,
         /// Leading prompt lines a live peer's latest prompt in the same
@@ -220,9 +205,6 @@ pub enum Outcome {
         #[serde(default, skip_serializing_if = "is_false")]
         wrote: bool,
     },
-    // -----------------------------------------------------------------------
-    // Automatic checks
-    // -----------------------------------------------------------------------
     AutoCheck {
         check: AutoCheck,
     },
@@ -245,9 +227,6 @@ pub enum Outcome {
         workspace_id: String,
         wake: Box<WakeWorkspace>,
     },
-    // -----------------------------------------------------------------------
-    // Briefings, refused edits and source versions
-    // -----------------------------------------------------------------------
     Briefing {
         briefing: Briefing,
     },
@@ -280,9 +259,6 @@ pub enum Outcome {
         session_id: String,
         keys: Vec<KeyVersion>,
     },
-    // -----------------------------------------------------------------------
-    // Remote publication and retention
-    // -----------------------------------------------------------------------
     RemoteLink {
         link: RemoteLink,
     },
@@ -316,9 +292,6 @@ pub enum Outcome {
         participant: String,
         accepted: bool,
     },
-    // -----------------------------------------------------------------------
-    // Checks and test results
-    // -----------------------------------------------------------------------
     CheckRecorded {
         check: CheckRecord,
     },
@@ -363,9 +336,6 @@ pub enum Outcome {
         reason: String,
         check: Option<CheckRecord>,
     },
-    // -----------------------------------------------------------------------
-    // Landings and landing turns
-    // -----------------------------------------------------------------------
     Landed {
         landing: Landing,
     },
@@ -412,9 +382,6 @@ pub enum Outcome {
         turn_id: String,
         released: bool,
     },
-    // -----------------------------------------------------------------------
-    // Interface changes and notes
-    // -----------------------------------------------------------------------
     InterfaceObserved {
         notice: InterfaceNotice,
     },
@@ -442,9 +409,6 @@ pub enum Outcome {
         /// False when no such note existed.
         removed: bool,
     },
-    // -----------------------------------------------------------------------
-    // Messages
-    // -----------------------------------------------------------------------
     MessageSent {
         message: Message,
         /// For a message to files or a name: the other sessions that would
@@ -478,9 +442,6 @@ pub enum Outcome {
         withdrawn_unread: Vec<String>,
         told_to_disregard: Vec<String>,
     },
-    // -----------------------------------------------------------------------
-    // Scans, hosts, checkouts and uncoordinated changes
-    // -----------------------------------------------------------------------
     ScanObserved {
         workspace_id: String,
         failed: bool,
@@ -501,9 +462,6 @@ pub enum Outcome {
         sessions: Vec<String>,
         paths: Vec<String>,
     },
-    // -----------------------------------------------------------------------
-    // Recaps, trails and reports
-    // -----------------------------------------------------------------------
     Recap {
         recap: Recap,
     },
@@ -548,9 +506,6 @@ pub enum Outcome {
     StatusLine {
         line: StatusLine,
     },
-    // -----------------------------------------------------------------------
-    // Refusals, the conflict policy and waits
-    // -----------------------------------------------------------------------
     RefusalRecorded {
         session_id: String,
     },
@@ -567,9 +522,6 @@ pub enum Outcome {
     UsageRecorded {
         session_id: String,
     },
-    // -----------------------------------------------------------------------
-    // The dashboard and the daemon's version
-    // -----------------------------------------------------------------------
     Dashboard {
         dashboard: Dashboard,
     },
@@ -578,9 +530,6 @@ pub enum Outcome {
         version: String,
         pid: u32,
     },
-    // -----------------------------------------------------------------------
-    // The source graph and write checks
-    // -----------------------------------------------------------------------
     /// Every list is a name match bounded by the request's limit. `coverage`
     /// says how much of the workspace was indexed when it was answered.
     Graph {
@@ -705,9 +654,6 @@ pub enum Outcome {
         scan_failure: Option<ScanFailure>,
         truncated: bool,
     },
-    // -----------------------------------------------------------------------
-    // Interface notices, outlines and what is told between steps
-    // -----------------------------------------------------------------------
     InterfaceAcknowledged {
         session_id: String,
         notice_ids: Vec<String>,
@@ -734,9 +680,6 @@ pub enum Outcome {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         interface_changes: Vec<InterfaceImpact>,
     },
-    // -----------------------------------------------------------------------
-    // Errors
-    // -----------------------------------------------------------------------
     Error {
         code: String,
         message: String,

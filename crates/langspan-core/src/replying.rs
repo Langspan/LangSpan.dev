@@ -28,7 +28,6 @@ pub(crate) fn apply(state: &mut State, event: &Event) {
         Event::SessionStopped { session_id, .. } | Event::SessionEnded { session_id } => {
             state.replying.remove(session_id);
         }
-        // A reply's times belong to the run that recorded them.
         Event::Booted { .. } => state.replying.clear(),
         _ => {}
     }

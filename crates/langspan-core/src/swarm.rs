@@ -574,7 +574,6 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
             )?;
         }
         Event::SwarmStopped { .. } => {
-            // Keep the last observed pane and member state for cleanup on retry.
             swarm.stopped = true;
             for member in &mut swarm.members {
                 member.waiting = None;
@@ -972,8 +971,6 @@ impl SwarmMember {
         Ok(())
     }
 
-    // Bound the JSON keys and punctuation, then count the present values.
-    // Small lanes keep their previous allowance of 345 bytes plus identifiers.
     fn dashboard_bytes(&self, waiting: Option<SwarmWait>) -> usize {
         let decimal = |n: u64| n.checked_ilog10().unwrap_or(0) as usize + 1;
         let stamp = |at: Stamp| 24 + decimal(at.generation) + decimal(at.at_ms);
@@ -1028,7 +1025,6 @@ impl SwarmMember {
             let anchor = state
                 .clock_anchor
                 .filter(|a| a.generation == state.generation)?;
-            // For an unanchored start, allow a full window from this boot.
             pane.started_wall_ms.map_or_else(
                 || now.saturating_sub(anchor.clock_ms),
                 |start| anchor.wall(now).saturating_sub(start),
@@ -1097,7 +1093,6 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                     session_id: m.reservation.session_id.clone(),
                     kind,
                 });
-            // Each lane shows its own wait, the derived not-joined included.
             let mut roster = swarm.roster();
             if swarm.running() && roster.members.len() > MAX_SWARM {
                 roster.members.retain(|m| m.live() || m.departed_lead());

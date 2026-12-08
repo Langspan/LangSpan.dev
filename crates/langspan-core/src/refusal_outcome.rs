@@ -258,7 +258,6 @@ impl Settler {
                 ) {
                     self.unhold(&holder, &replaced);
                 }
-                // A manual `admit` is not a write.
                 if let (Some(operation), Some(_)) = (&lease.operation, wall_ms) {
                     self.write(
                         &lease.session_id,
@@ -309,7 +308,6 @@ impl Settler {
                     }
                 }
             }
-            // Ending a session releases no admissions; only its own refusals settle.
             Event::SessionEnded { session_id } if wall_ms.is_some() => {
                 let groups: Vec<_> = self
                     .pending

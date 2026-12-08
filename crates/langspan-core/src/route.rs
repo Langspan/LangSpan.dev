@@ -73,7 +73,6 @@ impl Command {
             | Command::ConfirmMessageOutput { .. }
             | Command::ShowMessage { .. }
             | Command::MessageStatus { .. } => Route::Store,
-            // Without `apply`, a dry run that says what would end.
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
             Command::TaskList { .. }

@@ -170,8 +170,6 @@ pub(crate) fn compare(
         .take(MAX_FIXED_NAMED)
         .cloned()
         .collect();
-    // Writes counted after the baseline took its tree and no later than
-    // this run took its own.
     let writers: BTreeSet<&str> = state
         .write_runs
         .get(workspace_id)

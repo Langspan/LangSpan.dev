@@ -56,13 +56,6 @@ pub struct StatusSummary {
 /// generation and have done nothing yet, and the rest of the current state.
 /// Closed admissions are counted per session in the summary.
 pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
-    // Exhaustive, so that a new field must be placed in the view or out of it.
-    // Excluded fields are either `status --all` history (message_history,
-    // retracted_notices), per-request bookkeeping (replying, dropped_messages,
-    // remote_sent, remote_delivered), or derived caches read via their own
-    // commands (reservations, clock_anchor, refusals, path_refusals,
-    // workspace_revisions, renames, trails, kept_tests, first_writes,
-    // write_runs, conflict_waits, unsettled, units, examples, example_offers).
     let State {
         generation,
         workspaces,
@@ -89,7 +82,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         uncoordinated,
         auto_checks,
         replaced_sessions: _,
-        swarms: _, // Live swarms are shown in the dashboard.
+        swarms: _,
         wakes,
         check_notices,
         test_learning,
@@ -153,7 +146,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         })
         .map(|(id, a)| (id.clone(), now_ms.saturating_sub(a.last_hook_ms)))
         .collect();
-    // Drop `told` (briefing bookkeeping, issue #222); `status --all` has it.
     let mut view_activity = keep_keys(activity, &shown_sessions);
     for row in view_activity.values_mut() {
         row.told = Vec::new();
@@ -269,15 +261,12 @@ macro_rules! activity {
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
 const TRIMS: [Trim; 27] = [
-    // What each session was told or given, kept for its next briefing; at
-    // most a thousand in-flight signatures per session (issue #687).
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.outlined", outlined),
     activity!("activity.stopped_prompts", stopped_prompts),
     activity!("activity.line_digests", line_digests),
     activity!("activity.known", known),
-    // `check flaky` reads it through its own command.
     field!("test_learning", test_learning),
     field!("checks", checks),
     field!("landings", landings),
@@ -291,7 +280,6 @@ const TRIMS: [Trim; 27] = [
     activity!("activity.alerted", alerted),
     activity!("activity.prompt_targets", prompt_targets),
     activity!("activity.looking", looking),
-    // Only the shown sessions' notices and adoptions are in the view.
     Trim {
         name: "check_notices",
         trim: |state| take(&mut state.check_notices),
@@ -304,15 +292,9 @@ const TRIMS: [Trim; 27] = [
     },
     field!("messages", messages),
     field!("workspace_git", workspace_git),
-    // Only one at the limits of its command is larger than a frame.
     field!("auto_checks", auto_checks),
     field!("wakes", wakes),
-    // One per workspace whose last scan failed, so as many as old worktrees:
-    // `doctor` reads them back, and the dashboard has its own query.
     field!("scan_failures", scan_failures),
-    // Every worktree registered once stays registered (issue #687). A
-    // workspace nothing in the view refers to goes, with its write count
-    // and scan coverage; `workspace list` pages every one.
     Trim {
         name: "workspaces",
         trim: trim_unused_workspaces,
@@ -406,8 +388,6 @@ pub fn shrink_status(
             }
         }
     }
-    // Sessions whose admissions were left out hold nothing in the view now,
-    // and their workspaces may no longer be referred to.
     shed_idle_sessions(view, summary, &mut fits);
     if !fits(view, summary)
         && trim_unused_workspaces(view)
@@ -441,10 +421,7 @@ fn shed_idle_sessions(
             (last, id.to_string())
         })
         .collect();
-    // Newest first, so the oldest pop from the back in chunks.
     idle.sort_by(|a, b| b.cmp(a));
-    // A chunk is an eighth of what is left, so that a large view needs few
-    // measurements and a small one loses no more than it must.
     while !fits(view, summary) && !idle.is_empty() {
         for _ in 0..idle.len().div_ceil(8) {
             let Some((_, id)) = idle.pop() else { break };
@@ -644,7 +621,6 @@ fn parse_cursor(text: &str) -> Result<Cursor, CoreError> {
     };
     let first = match within {
         Some(_) => index,
-        // A position after the last one there can be is not one we gave.
         None => index.checked_add(1).ok_or_else(invalid)?,
     };
     Ok(Cursor {
@@ -673,7 +649,6 @@ fn entries<'a, K: Ord + Borrow<str> + Clone + Into<String> + 'a, V: Clone + 'a>(
         Some(after) if after.position.kind > kind => return Box::new(iter::empty()),
         Some(after) if after.position.kind == kind => {
             let key = after.position.key.as_str();
-            // Resuming inside a record gives that record again.
             let from = if after.within.is_some() {
                 Bound::Included(key)
             } else {

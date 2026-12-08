@@ -267,7 +267,6 @@ fn check_paths(
                 })
                 .map(|lease| lease.session_id.clone())
                 .min();
-            // When the file matches the session's last known version, every line was read.
             let mut unread_lines: Vec<UnreadLines> = match facts {
                 Some(facts) if stale != Some(false) => facts
                     .written
@@ -329,7 +328,6 @@ fn check_symbols(
     };
     let mut symbols: Vec<WriteCheckSymbol> = Vec::new();
     let mut reported: BTreeSet<(&str, &str)> = BTreeSet::new();
-    // Recorded interface changes, each only while the index still holds it.
     for notice in recent_notices(state, session, request, now_ms) {
         for change in &notice.changes {
             if !asked(request, &change.name, &notice.path)
@@ -375,7 +373,6 @@ fn check_symbols(
             });
         }
     }
-    // Same-named definitions in one file keep the newest body change among them.
     let mut bodies: BTreeMap<(&str, &str), WriteCheckSymbol> = BTreeMap::new();
     let mut unchecked_bodies = 0;
     for definition in &index.definitions {

@@ -98,8 +98,6 @@ pub fn recall(
     if let Some(path) = path {
         validate_relative_path(path)?;
     }
-    // Held notes are newest first; a stable sort keeps that order within
-    // each count of fields hit.
     let mut hits: Vec<(usize, &Note)> = state
         .notes
         .get(workspace_id)

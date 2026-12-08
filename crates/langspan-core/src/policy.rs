@@ -236,7 +236,6 @@ pub(crate) fn decide_set(
         (Policy::Refuse, _) => 0,
         (Policy::Wait, ms) => ms.unwrap_or(DEFAULT_WAIT_MS),
     };
-    // A wait of zero is a refusal.
     let policy = if wait_ms == 0 {
         Policy::Refuse
     } else {
@@ -362,8 +361,6 @@ pub(crate) fn decide_wait(
     }];
     match report.result {
         WaitResult::RefusedConflict => events.push(refused(RefusalKind::Conflict)),
-        // Stale changes found during the wait (not by a later admission),
-        // or files that became unreadable during the wait.
         WaitResult::RefusedStale if changed.is_empty() => {}
         WaitResult::RefusedStale | WaitResult::RefusedUnreadable => {
             if !changed.is_empty() {

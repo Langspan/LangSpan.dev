@@ -401,12 +401,10 @@ fn json_string_bytes(text: &str) -> usize {
 
 /// The encoded size of a `messages` array, as `serde_json` writes it.
 pub fn messages_bytes(messages: &[RemoteMessage]) -> usize {
-    // `[a,b]` and `{a,b}`: the items, a comma between each two, two brackets.
     fn list(sizes: impl Iterator<Item = usize>) -> usize {
         let (count, sum) = sizes.fold((0usize, 0usize), |(n, s), v| (n + 1, s + v));
         2 + sum + count.saturating_sub(1)
     }
-    // `"name":value`
     let field = |name: &str, value: usize| name.len() + 3 + value;
     list(messages.iter().map(|m| {
         let paths = (!m.paths.is_empty())
@@ -799,8 +797,6 @@ pub(crate) fn apply_remote_message_delivered(
             sessions: vec![session_id.to_owned()],
         }),
     }
-    // A message the publication still holds is never forgotten; of the
-    // others the oldest go first, past `REMOTE_DELIVERED_HISTORY`.
     let mut gone = delivered
         .iter()
         .filter(|entry| !held.contains(entry.message_id.as_str()))
@@ -877,8 +873,6 @@ fn publication(state: &State, link: &RemoteLink, now_ms: u64) -> (Publication, S
             item.recent.join(",")
         ));
     }
-    // The adapter publishes the work alone when work and messages together
-    // pass `PUBLICATION_BYTES`: messages never cut the work summary.
     let messages: Vec<RemoteMessage> = if link.share_messages {
         live_sent(state, &link.workspace_id, now_ms)
             .into_iter()
@@ -915,8 +909,6 @@ pub(crate) fn decide_remote_enable(
     share_messages: &bool,
 ) -> Result<Decision, CoreError> {
     let previous = state.remote_links.get(workspace_id);
-    // Re-enabling as the same participant continues its sequence, so
-    // teammates never see it go backwards.
     let (sequence, signature) = previous
         .filter(|link| &link.participant == participant)
         .map(|link| (link.sequence, link.signature.clone()))
@@ -928,9 +920,6 @@ pub(crate) fn decide_remote_enable(
         name: name.clone(),
         share_task: *share_task,
         sequence,
-        // An empty fingerprint makes the first pass after enabling
-        // publish, whatever was last recorded, and so does a move to
-        // the other namespace: the new ref must be written at once.
         signature: if previous
             .is_some_and(|link| link.enabled && link.publish_as_branch == *publish_as_branch)
         {
@@ -944,8 +933,6 @@ pub(crate) fn decide_remote_enable(
         share_messages: *share_messages,
     };
     validate_remote_link(state, &link)?;
-    // One ref per participant per repository: two worktrees of one
-    // repository publishing separately would overwrite each other.
     if let Some(other) = state.remote_links.values().find(|other| {
         other.enabled
             && other.workspace_id != link.workspace_id
@@ -1018,8 +1005,6 @@ pub(crate) fn decide_remote_published(
     published_at_ms: &u64,
     as_branch: &Option<bool>,
 ) -> Result<Decision, CoreError> {
-    // A disabled workspace records too: its final "withdrawn"
-    // publication, sent where the host refused to delete its ref.
     let link = existing_link(state, workspace_id)?;
     ensure(
         *sequence == link.sequence + 1 && signature.len() <= 64,
@@ -1031,9 +1016,6 @@ pub(crate) fn decide_remote_published(
         "invalid_payload",
         "A publication record holds at most 16 KiB of payload",
     )?;
-    // A push to a destination the owner has since left still uses up
-    // its sequence, but does not stand for the current one: the
-    // signature stays unset so the next pass publishes there.
     let signature = match as_branch {
         Some(as_branch) if *as_branch != link.publish_as_branch => String::new(),
         _ => signature.clone(),
@@ -1068,12 +1050,9 @@ pub(crate) fn decide_observe_remote(
         "A workspace does not observe its own publication",
     )?;
     let key = remote_key(workspace_id, &publication.participant);
-    // A sender's sequence only rises. Within one generation an equal
-    // or lower one is a replay or a reordering and changes nothing.
     let newer = state.remote_peers.get(&key).is_none_or(|held| {
         held.generation != state.generation || held.publication.sequence < publication.sequence
     });
-    // A teammate who left, whose host kept the ref: shown as gone.
     let (accepted, event) = if publication.withdrawn {
         let accepted = newer && state.remote_peers.contains_key(&key);
         (
@@ -1170,8 +1149,6 @@ pub(crate) fn apply_remote_disabled(
     };
     link.enabled = false;
     link.withdrawn = false;
-    // What teammates published stays theirs, but this workspace no
-    // longer takes part, so it stops showing it.
     state
         .remote_peers
         .retain(|_, peer| &peer.workspace_id != workspace_id);

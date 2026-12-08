@@ -74,7 +74,6 @@ pub(super) fn queue_for_turn(
         });
     }
     let mut events = Vec::new();
-    // Waiters past their time leave before anyone is placed.
     for waiter in state.turn_queues.get(&key).into_iter().flatten() {
         if !still_waiting(waiter, state.generation, now_ms) {
             events.push(Event::TurnQueueLeft {
@@ -91,9 +90,6 @@ pub(super) fn queue_for_turn(
     }
     let mut waiting = waiting_for(state, &key, now_ms);
     let place = waiting.iter().position(|waiter| waiter.ticket == *ticket);
-    // A landing taken out of line (canceled, silent too long, or the
-    // coordinator restarted) is told so, even when the turn is free: a
-    // canceled landing never goes on to push.
     if *joined && place.is_none() {
         return Err(error(
             "not_queued",
@@ -128,9 +124,6 @@ pub(super) fn queue_for_turn(
     let seen_until_ms = now_ms.saturating_add(TURN_WAITER_SILENCE_MS);
     let position = match place {
         Some(index) => {
-            // Asked again: refreshed once half its silence allowance is used,
-            // so a waiting landing writes an event every few seconds, not on
-            // every ask.
             let waiter = &mut waiting[index];
             if waiter.seen_until_ms.saturating_sub(now_ms) < TURN_WAITER_SILENCE_MS / 2 {
                 waiter.seen_until_ms = seen_until_ms;

@@ -261,8 +261,6 @@ pub(crate) fn build(
         TRAIL_FILES,
     );
     let journaled = facts.map(|facts| facts.edited.as_slice()).unwrap_or(&[]);
-    // Reported edits first, newest first; then files only the journal
-    // knows (a shell command's), in its order.
     let (mut edited, _) = newest(
         activities
             .iter()
@@ -305,7 +303,6 @@ pub(crate) fn build(
         .get(&session.session_id)
         .and_then(|activity| activity.summary.clone())
         .filter(|_| !no_task);
-    // Checks recorded in this run after the last write of this run.
     let last_write = activities
         .iter()
         .filter(|activity| activity.generation == state.generation)
@@ -358,8 +355,6 @@ pub(crate) fn build(
     held.sort();
     held.dedup();
     held.truncate(TRAIL_FILES);
-    // Messages it sent that someone still has to read; a handoff is
-    // shown on its own, before the trail.
     let waiting_on: Vec<String> = state
         .messages
         .get(&session.workspace_id)
@@ -609,7 +604,6 @@ mod tests {
     fn a_fitted_trail_keeps_within_its_bound_and_counts_what_it_dropped() {
         for kind in ['"', '\u{1}', 'é'] {
             let mut trail = largest(kind);
-            // Short identifiers, as the core admits them.
             trail.session_id = "claude-code.s1".into();
             trail.workspace_id = "w1".into();
             trail.taken_by = Some("codex.s2".into());
@@ -627,7 +621,6 @@ mod tests {
                 assert_eq!(kept + more as usize, TRAIL_FILES, "{kind:?}");
             }
             assert!(trail.read.len() < TRAIL_FILES, "{kind:?}");
-            // A long text is cut to its share, on a character boundary.
             let intent = trail.intent.as_deref().unwrap_or_default();
             assert!(crate::recent::json_len(intent) <= TEXT_JSON_BYTES);
             assert!(!intent.is_empty(), "{kind:?}");

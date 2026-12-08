@@ -24,9 +24,6 @@ use crate::{
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
-    // -----------------------------------------------------------------------
-    // The daemon, write refusals and the conflict policy
-    // -----------------------------------------------------------------------
     Booted {
         generation: u64,
     },
@@ -113,9 +110,6 @@ pub enum Event {
         policy: Policy,
         wait_ms: u32,
     },
-    // -----------------------------------------------------------------------
-    // Workspaces and sessions
-    // -----------------------------------------------------------------------
     WorkspaceRegistered {
         workspace: Workspace,
     },
@@ -149,9 +143,6 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    // -----------------------------------------------------------------------
-    // Intents and admissions
-    // -----------------------------------------------------------------------
     IntentSet {
         intent: Intent,
     },
@@ -171,9 +162,6 @@ pub enum Event {
     LeaseExpired {
         lease_id: String,
     },
-    // -----------------------------------------------------------------------
-    // Observed operations, files, branches and Git state
-    // -----------------------------------------------------------------------
     OperationObserved {
         observation: Observation,
     },
@@ -197,9 +185,6 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    // -----------------------------------------------------------------------
-    // Prompts, presence and a session's turns
-    // -----------------------------------------------------------------------
     SessionPrompted {
         session_id: String,
         summary: String,
@@ -287,9 +272,6 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    // -----------------------------------------------------------------------
-    // Briefings and what a session was told
-    // -----------------------------------------------------------------------
     BriefingDelivered {
         session_id: String,
         signature: String,
@@ -352,9 +334,6 @@ pub enum Event {
         path: String,
         digest: String,
     },
-    // -----------------------------------------------------------------------
-    // Source versions a session read or wrote
-    // -----------------------------------------------------------------------
     SourceObserved {
         session_id: String,
         files: Vec<ObservedFile>,
@@ -373,9 +352,6 @@ pub enum Event {
         refused: bool,
         keys: Vec<RecordedKey>,
     },
-    // -----------------------------------------------------------------------
-    // Remote publication
-    // -----------------------------------------------------------------------
     RemoteEnabled {
         link: RemoteLink,
     },
@@ -412,9 +388,6 @@ pub enum Event {
         session_id: String,
         text: String,
     },
-    // -----------------------------------------------------------------------
-    // Checks and test results
-    // -----------------------------------------------------------------------
     CheckRecorded {
         check: CheckRecord,
         /// The per-test results of a working-tree record, kept to compare a
@@ -591,9 +564,6 @@ pub enum Event {
         name: Option<String>,
         test: String,
     },
-    // -----------------------------------------------------------------------
-    // Landings and landing turns
-    // -----------------------------------------------------------------------
     Landed {
         landing: Landing,
     },
@@ -634,9 +604,6 @@ pub enum Event {
         ticket: String,
         reason: LeftQueue,
     },
-    // -----------------------------------------------------------------------
-    // Interface changes and notes
-    // -----------------------------------------------------------------------
     InterfaceChanged {
         notice: InterfaceNotice,
     },
@@ -686,9 +653,6 @@ pub enum Event {
         anchor: NoteAnchor,
         state: AnchorState,
     },
-    // -----------------------------------------------------------------------
-    // Messages
-    // -----------------------------------------------------------------------
     /// `at_ms` and `generation` say when it was sent, on the daemon's
     /// clock; absent in records written before roadmap E12.
     MessageSent {
@@ -730,9 +694,6 @@ pub enum Event {
         session_id: String,
         message_id: String,
     },
-    // -----------------------------------------------------------------------
-    // Scans, checkouts and uncoordinated changes
-    // -----------------------------------------------------------------------
     ScanFailed {
         failure: ScanFailure,
     },
@@ -761,9 +722,6 @@ pub enum Event {
         change_id: String,
         session_id: String,
     },
-    // -----------------------------------------------------------------------
-    // Hosts without an install
-    // -----------------------------------------------------------------------
     /// A host check found this host present and not covered by any
     /// LangSpan install. Recorded once; repeated only after a
     /// `HostCleared`.
@@ -775,9 +733,6 @@ pub enum Event {
     HostCleared {
         host: String,
     },
-    // -----------------------------------------------------------------------
-    // Worked examples
-    // -----------------------------------------------------------------------
     /// A session's finished, checked task kept as a worked example (roadmap
     /// C11): names, paths and signatures, never a body.
     ExampleRecorded {
@@ -795,9 +750,6 @@ pub enum Event {
         workspace_id: String,
         example_id: String,
     },
-    // -----------------------------------------------------------------------
-    // A type this build does not know
-    // -----------------------------------------------------------------------
     /// An event of a type this build cannot read, kept as its type name
     /// (issue #413, ADR 0015). Only a client reading a page of events makes
     /// one (`RecordedEvent`'s reader); the store never reads or applies it.

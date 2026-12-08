@@ -325,9 +325,6 @@ fn stale_files(
                 path: file.path.clone(),
                 read: read.clone(),
                 current: file.state.clone(),
-                // A peer whose own last version of the file is not what is
-                // on disk now did not make it so: after a checkout, reset or
-                // any other unreported change, it is not named.
                 changed_by: last_peer_edit(
                     state,
                     &SessionId::from(session.session_id.as_str()),
@@ -364,7 +361,6 @@ pub(crate) fn decide_observation(
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    // A stale session may still report what happened before a restart.
     let session = known_session(state, input.session_id)?;
     if let Some(operation) = input.operation {
         validate_tool_identity(operation)?;
@@ -404,7 +400,6 @@ pub(crate) fn decide_observation(
         }
     };
     let scope: Vec<String> = scope.into_iter().collect();
-    // Judged as the named admission was: by its regions, if it had any.
     let held = lease
         .map(|lease| (lease.regions.as_slice(), lease.renamed_to.as_slice()))
         .unwrap_or_default();
@@ -489,7 +484,6 @@ fn conflicts(
     let located = |list: &'_ [PathRegions], path: &str| -> Option<PathRegions> {
         list.iter().find(|entry| entry.path == path).cloned()
     };
-    // A rename's new name is held as one more symbol of its located path.
     let held = |list: &'_ [PathRegions], renamed: &[UnitKey], path: &str| {
         located(list, path).map(|mut entry| {
             entry
@@ -805,8 +799,6 @@ fn check_admit_base(
     };
     ensure_requested(base, paths, "invalid_base", "Base version")?;
     let mut stale = stale_files(state, session, base, expected);
-    // A whole-file write over a file on disk that this session has no recorded
-    // version of is refused once (ADR 0022); paths decided per key are skipped.
     stale.extend(unseen_whole_files(
         state,
         session,
@@ -860,7 +852,6 @@ fn check_admit_base(
         .iter()
         .filter(|path| {
             let supplied = base.iter().find(|file| &file.path == *path);
-            // A file that does not exist yet has no earlier version to miss.
             !matches!(supplied.map(|file| &file.state), Some(FileState::Missing))
                 && !(supplied.is_some()
                     && (known.iter().any(|version| &version.path == *path)
@@ -914,8 +905,6 @@ pub(crate) fn decide_admit(
         "lease_id_reused",
         "This lease ID already exists; replay the original request through storage or use a new request ID",
     )?;
-    // A host's tool call is never held back by an earlier tool call of the
-    // same session; a manual admission stays exclusive (ADR 0001).
     let tool_call = args.operation.is_some();
     let holders = holders_of(
         state,
@@ -1219,7 +1208,6 @@ pub(crate) fn decide_record_refusal(
         "invalid_refusal",
         "Only a held commit, landing or rename is reported; the coordinator records the other refusals itself",
     )?;
-    // The names are what a held rename is about, and only it has them.
     if *kind == RefusalKind::RenameHeld {
         crate::rename_holds::validate_held(renamed)?;
     } else {
@@ -1328,8 +1316,6 @@ pub(crate) fn apply_tool_batch_observed(
         "invalid_event",
         "A tool batch record must belong to the current daemon generation",
     )?;
-    // Only the mark: a boundary does not bring an ended session back
-    // or start an activity record.
     if let Some(activity) = state.activity.get_mut(session_id) {
         activity.wrote_since_boundary = false;
     }

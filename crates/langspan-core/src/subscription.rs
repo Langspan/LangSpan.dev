@@ -123,14 +123,11 @@ fn touched(event: &Event) -> Option<(&str, Option<&str>, Vec<UnitKey>)> {
                     });
                 match symbols {
                     Some(symbols) if !symbols.is_empty() => keys.extend(symbols),
-                    // Held whole, or in lines: a change to the file.
                     _ => keys.push(UnitKey::File { path: path.clone() }),
                 }
             }
             Some((&lease.workspace_id, Some(&lease.session_id), keys))
         }
-        // With `refused` it records what a refusal told the session, which
-        // changed nothing.
         Event::KeysRecorded {
             workspace_id,
             session_id,

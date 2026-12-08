@@ -482,9 +482,6 @@ fn validate_no_parent_claims(state: &State, workspace: &Workspace) -> Result<(),
         let Some(parent) = state.workspaces.get(&lease.workspace_id) else {
             continue;
         };
-        // A verified overlap whose roots do not overlap as text (e.g. a symlink):
-        // the core cannot tell which paths lie under this root, so any active
-        // admission there makes registration wait.
         ensure(
             roots_overlap(&parent.root, &workspace.root)
                 || workspace
@@ -537,8 +534,6 @@ pub(crate) fn validate_workspace_link_targets(
                 "A verified overlap must name an already registered workspace",
             )
         })?;
-        // The roots need not overlap as text: a registered root can be a link
-        // to a directory around or inside `root`, resolved by the adapter.
         ensure(
             id != workspace_id && other.root != root,
             "invalid_workspace_verification",

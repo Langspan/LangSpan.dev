@@ -19,8 +19,10 @@ pub fn inflight_cost(notice: &InflightNotice) -> usize {
     .map(|text| quoted(text))
     .sum::<usize>()
         + notice.session.as_deref().map_or(0, quoted)
-        // ` (renamed from "…")`.
-        + notice.renamed_from.as_deref().map_or(0, |from| quoted(from) + 16)
+        + notice
+            .renamed_from
+            .as_deref()
+            .map_or(0, |from| quoted(from) + 16)
         + notice
             .mentioned_in
             .iter()

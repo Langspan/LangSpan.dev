@@ -194,7 +194,6 @@ pub fn rank_inputs(
                 .map(|path| (path, true)),
         );
     }
-    // The latest time each peer worked on each path; a lease is now.
     let mut latest: BTreeMap<String, (u64, String)> = BTreeMap::new();
     for peer in state.sessions.values() {
         if Some(peer.session_id.as_str()) == session_id

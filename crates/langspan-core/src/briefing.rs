@@ -267,7 +267,6 @@ pub struct Briefing {
     pub omitted_tasks: u32,
 }
 
-// Ties go to the lexically smallest session, so the result is deterministic.
 pub(crate) fn smallest_id_first(id: &str) -> core::cmp::Reverse<&str> {
     core::cmp::Reverse(id)
 }
@@ -294,7 +293,6 @@ fn brief(
         .get(&me.workspace_id)
         .map(|git| git.repository_id.as_str());
     let work_paths = |id: &str| work_paths(state, id, now_ms);
-    // Where a running session's last prompt pointed, while it is recent.
     let prompt_targets = |id: &str| -> BTreeSet<String> {
         state
             .activity
@@ -305,8 +303,6 @@ fn brief(
             .map(|targets| targets.paths.iter().cloned().collect())
             .unwrap_or_default()
     };
-    // Where a running peer that shows its presence was recently looking,
-    // within this session's window: newest first, none it edits or edited.
     let window_ms = presence_setting(state, session_id).window_ms;
     let looking = |id: &str, edited: &BTreeSet<String>| -> Vec<PresencePath> {
         if !presence_setting(state, id).shown {
@@ -337,8 +333,6 @@ fn brief(
     let my_claims: BTreeSet<String> = work_paths(session_id).0.into_iter().collect();
     let mine = own_paths(state, me, now_ms);
     let my_targets = prompt_targets(session_id);
-    // What a peer's work or task is compared with: this session's work and
-    // the files its own task points at.
     let mut mine_or_targeted = mine.clone();
     mine_or_targeted.extend(my_targets.iter().cloned());
     let mut peers = Vec::new();
@@ -346,10 +340,6 @@ fn brief(
         if peer.session_id == session_id || peer.generation != state.generation {
             continue;
         }
-        // A subagent's parent started it and knows its own task and files;
-        // told back to the subagent, they read as another session's. The
-        // parent's held files are still refused to it at admission, and its
-        // edits of files the subagent read are still stale reads.
         if me.parent.as_deref() == Some(peer.session_id.as_str()) {
             continue;
         }
@@ -373,7 +363,6 @@ fn brief(
             .activity
             .get(&peer.session_id)
             .filter(|activity| activity.generation == state.generation);
-        // A session that only received briefings has shown no work of its own.
         let fresh = activity.is_some_and(|activity| {
             (activity.summary.is_some() || !activity.touched.is_empty())
                 && now_ms.saturating_sub(activity.last_seen_ms()) <= BRIEF_HORIZON_MS
@@ -383,8 +372,6 @@ fn brief(
             .get(&peer.session_id)
             .filter(|intent| intent.generation == state.generation);
         let targets = prompt_targets(&peer.session_id);
-        // Every file the peer holds or edited within the horizon, not only
-        // those listed: such a file is shown as edited, never as looked at.
         let mut edited: BTreeSet<String> = editing.iter().cloned().collect();
         edited.extend(activity.into_iter().flat_map(|activity| {
             activity
@@ -402,7 +389,6 @@ fn brief(
         {
             continue;
         }
-        // A finished session matters only for the edits it left behind.
         if activity.is_some_and(|activity| activity.ended)
             && editing.is_empty()
             && recent.is_empty()
@@ -423,8 +409,6 @@ fn brief(
         recent.truncate(BRIEF_PATHS);
         let last_ms = activity.map(SessionActivity::last_seen_ms).unwrap_or(0);
         let relation = relation(me, peer);
-        // A subagent's task is the asking parent's own request: its files
-        // are news to the parent, its task line and declared intent are not.
         let task_known = relation == Some(PeerRelation::Subagent);
         let (contract_changes, contract_reads) =
             contracts::meetings(state, me, intent.filter(|_| !task_known));
@@ -447,9 +431,6 @@ fn brief(
                 .cloned()
                 .collect()
         };
-        // A peer without admissions, edits, intent or targets (one known by
-        // its task line or by where it looked) ranks after every peer with
-        // them, so presence never takes such a peer's place.
         let no_work =
             editing.is_empty() && recent.is_empty() && intent.is_none() && targets.is_empty();
         peers.push((
@@ -467,8 +448,6 @@ fn brief(
                 branch_ref: peer_git.and_then(|git| git.branch_ref.clone()),
                 liveness,
                 ended: activity.is_some_and(|activity| activity.ended),
-                // A declared intent is the session's own account of its
-                // task: it replaces the line taken from the prompt.
                 summary: activity
                     .filter(|activity| fresh && !activity.ended && !task_known)
                     .filter(|_| intent.is_none_or(|intent| intent.summary.is_empty()))
@@ -480,8 +459,6 @@ fn brief(
                 recent,
                 overlap,
                 target_overlap,
-                // A subagent's task is the parent's own; an ended session
-                // has no task running.
                 same_task: one_task
                     && !task_known
                     && !activity.is_some_and(|activity| activity.ended),
@@ -496,18 +473,11 @@ fn brief(
             },
         ));
     }
-    // A peer known only by where it looked ranks after every other, so it
-    // never takes a slot from a peer with work or a task.
     let rank = |(key, peer): &((bool, bool, bool, u64), PeerWork)| {
         (key.0, key.1, key.2, presence_only(peer), key.3)
     };
     peers.sort_by(|a, b| (rank(a), &a.1.session_id).cmp(&(rank(b), &b.1.session_id)));
     let total = peers.len();
-    // Peers are chosen by their work within the byte budget first; where
-    // they look is added after, in the space left, first peers first, so
-    // presence never takes the place of another peer's work. A trail this
-    // briefing may tell takes its encoding out of that budget, so the
-    // reply holds both within its frame.
     let peer_bytes = BRIEF_BYTES
         - trail::owed(state, me, handoffs).map_or(0, |trail| {
             trail::json_cost(trail).min(trail::TRAIL_JSON_BYTES)
@@ -518,8 +488,6 @@ fn brief(
         .map(|(_, peer)| peer)
         .take(max_peers as usize)
         .take_while(|peer| {
-            // Counted as encoded, escapes included, so quoted or control
-            // characters cannot push the reply past its frame.
             let cost = 256
                 + recent::json_len(&peer.workspace_root)
                 + [&peer.summary, &peer.intent, &peer.branch_ref]
@@ -543,8 +511,6 @@ fn brief(
             true
         })
         .collect();
-    // A peer there only for where it looked, without room for that, is left
-    // out and counted.
     peers.retain_mut(|peer| {
         let presence: usize = peer
             .looking
@@ -623,7 +589,6 @@ fn brief(
     });
     remote.truncate(BRIEF_PATHS);
     let concerned = concerned_paths(state, me, now_ms);
-    // A notice told between steps (#214) or by a hold (#881) is not told again.
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, &[], now_ms)
             .filter(|(id, _)| {
@@ -632,15 +597,7 @@ fn brief(
             })
             .take(BRIEF_INTERFACE_NOTICES)
             .unzip();
-    // Notes about the whole workspace, or about a file this session works
-    // on; an anchored note, about its definition's file or a file that
-    // mentions its name (roadmap E1). What still holds is chosen first,
-    // each kind newest first.
     let notes = anchors::notes_for(state, me, &concerned, mentioned, now_ms);
-    // Withdrawals first, then messages owed to this session, each newest
-    // first, as many as the text of one briefing is sure to hold beside an
-    // owed uncoordinated change, whose line is reserved; the rest wait for
-    // the next one. The first always fits.
     let uncoordinated: Vec<UncoordinatedNotice> = uncoordinated_owed(state, session_id, now_ms)
         .map(|(_, notice)| notice)
         .collect();
@@ -663,8 +620,6 @@ fn brief(
         })
         .cloned()
         .collect();
-    // A woken session is given the message it was started for first,
-    // whoever it was for and from its own workspace (ADR 0049).
     let woken = crate::wake::woken_message(state, session_id).filter(|_| handoffs);
     let messages: Vec<Message> = woken
         .into_iter()
@@ -692,9 +647,6 @@ fn brief(
             ..message.clone()
         })
         .collect();
-    // An ended session's trail (roadmap C9) shares the messages' room and
-    // follows that session's own handoff: while the handoff is owed here
-    // and waits for room, so does the trail.
     let used = retracted.iter().map(retracted_cost).sum::<usize>()
         + messages.iter().map(message_cost).sum::<usize>();
     let trail = trail::owed(state, me, handoffs)
@@ -718,10 +670,6 @@ fn brief(
                 })
         })
         .map(|trail| trail::view(state, trail, now_ms));
-    // A checkout change matters to a session that read or edited files
-    // here before it: what it knows may no longer be on disk.
-    // A change a session's own shell command explains is not news to it;
-    // others are told whose command it was.
     let mut checkout_ids = Vec::new();
     let changes = state
         .checkouts
@@ -772,10 +720,6 @@ fn brief(
             }
         })
         .collect();
-    // In-flight signatures from other worktrees of the repository (roadmap
-    // C7), each told once. Each line is delivered once, so it is chosen
-    // only for a briefing with nothing else used up on delivery, whose
-    // text is sure to hold it; otherwise every one is counted and waits.
     let quiet = messages.is_empty()
         && trail.is_none()
         && retracted.is_empty()
@@ -804,7 +748,6 @@ fn brief(
     for id in &checkout_ids {
         signature.push_str(&format!("checkout|{id}\n"));
     }
-    // A note whose definition changed state is news again.
     for note in &notes {
         match note.anchor_state {
             Some(held) => {
@@ -852,7 +795,6 @@ fn brief(
         ));
     }
     let (tasks, omitted_tasks) = crate::ledger::brief_tasks_signed(state, me, &mut signature);
-    // A peer listed only for where it looked is presence, not work.
     for peer in peers.iter().filter(|peer| !presence_only(peer)) {
         signature.push_str(&peer.session_id);
         for part in [&peer.editing, &peer.overlap] {
@@ -864,9 +806,6 @@ fn brief(
             signature.push_str(&recent.path);
             signature.push(',');
         }
-        // A peer in this checkout is on this session's own branch, learned
-        // by the Git observer on its own thread, perhaps only after a
-        // briefing: not news. A change of that branch is a checkout change.
         let branch = (!peer.same_workspace).then_some(&peer.branch_ref);
         for text in [Some(&peer.summary), Some(&peer.intent), branch] {
             signature.push('|');
@@ -1029,8 +968,6 @@ fn interface_key(impact: &InterfaceImpact) -> u64 {
         .changes
         .iter()
         .map(|change| {
-            // Everything that says what changed: a removal's signature and
-            // a count change's counts too (issue #270).
             format!(
                 "{:?}",
                 (
@@ -1195,13 +1132,10 @@ fn keep_changes(
         fresh
     });
     briefing.interface_notice_ids = kept_ids;
-    // Presence counted apart: alone, mid-turn, it is held back.
     let mut presence = Vec::new();
     let mut work_news = false;
     briefing.peers.retain_mut(|peer| {
         let only_presence = presence_only(peer);
-        // A file this peer holds in this checkout that this session works
-        // on: refused to this session while held.
         let held: BTreeSet<String> = peer
             .overlap
             .iter()
@@ -1220,11 +1154,8 @@ fn keep_changes(
                 work_news = true;
             }
         }
-        // Told once; while it is news it names the peer's task line, which
-        // is kept below even if that line was told before.
         peer.same_task = peer.same_task && keep(same_task_key(peer), false);
         work_news |= peer.same_task;
-        // Each contract is told once per peer (issue #716).
         let contract_news = contracts::keep_news(peer, |key| keep(key, false));
         let contract_news = typed::keep_news(peer, |key| keep(key, false)) || contract_news;
         work_news |= contract_news;
@@ -1251,7 +1182,6 @@ fn keep_changes(
         peer.recent.retain(|recent| list("recent", &recent.path));
         peer.looking.retain(|looked| list("looking", &looked.path));
         if !task_fresh && !peer.same_task && !contract_news {
-            // Its task was told: the line names the peer and what is new.
             peer.summary = None;
             peer.intent = None;
         }
@@ -1283,8 +1213,6 @@ fn keep_changes(
         for key in &presence {
             shown.remove(key);
         }
-        // A peer is left in only for its own line, told here for the first
-        // time (and not only for where it looked), or for a file still in.
         briefing.peers.retain_mut(|peer| {
             peer.looking.clear();
             shown.contains(&peer_key(peer))
@@ -1294,7 +1222,6 @@ fn keep_changes(
                     && peer.recent.is_empty())
         });
     }
-    // Each peer still in has its place told with its line.
     shown.extend(briefing.peers.iter().map(place_key));
     briefing.unchanged = u32::try_from(unchanged).unwrap_or(u32::MAX);
     briefing.delta = !told.is_empty();
@@ -1470,13 +1397,10 @@ pub(crate) fn decide_brief(
         briefing.messages.clear();
     }
     briefing.left_work = left_work(state, session_id, left)?;
-    // Not part of the signature (see `Briefing::inflight_partial`).
     briefing.inflight_partial = inflight_partial;
     briefing.remote_messages = crate::remote::brief_remote(state, command, &briefing, now_ms)?;
     let signature = crate::remote::defer_inflight(&mut briefing, signature, &mut inflight_keys);
     let signature = seal(&signature, &briefing.peers);
-    // Not part of the signature: a prompt's briefing never carries
-    // it, so it must not make the next one look new.
     if *recent {
         delivery::fill_start(state, &mut briefing, window, now_ms)?;
     }
@@ -1485,17 +1409,9 @@ pub(crate) fn decide_brief(
         .get(session_id)
         .and_then(|activity| activity.briefed.as_deref())
         .unwrap_or(EMPTY_SIGNATURE);
-    // Delivered messages are acknowledged below and so are absent
-    // from the next briefing: the remembered signature leaves them
-    // out, and any message at all makes this briefing new.
-    // Presence is news only at a session start or prompt, and only
-    // for a path not shown before. Mid-turn, or when some or all of
-    // it merely aged out, it is not (see `brief`).
     let differs = without_presence(&signature) != without_presence(previous)
         || (!*mid_turn && new_presence(&signature, previous));
     let once = delivery::has_pending_items(&briefing);
-    // What the session was told, and when: from this generation
-    // only, since times from an earlier one do not compare.
     let activity = state
         .activity
         .get(session_id)
@@ -1545,12 +1461,9 @@ pub(crate) fn decide_brief(
             .collect();
         (next, briefing.changed)
     } else {
-        // The whole view: once delivered, every item in it is told.
         briefing.changed = differs || once || (*recent && !briefing.tasks.is_empty());
         (keys.into_iter().take(MAX_TOLD).collect(), true)
     };
-    // A hook's briefing tells what it shows only once the hook confirms it
-    // placed it (issue #531): until then, only what was told before is.
     let told_next = match command {
         Command::Brief { confirm: true, .. } | Command::BriefPrepared { confirm: true, .. } => {
             told_next
@@ -1566,9 +1479,6 @@ pub(crate) fn decide_brief(
         let records = if *changes_only {
             shown || told_next != told_before
         } else {
-            // Mid-turn, a full view not delivered as news (where a
-            // peer looks, alone) is not recorded: it stays news for
-            // the next prompt.
             (signature != previous && briefing.changed)
                 || (told_next != told_before && (briefing.changed || !*mid_turn))
         };
@@ -1597,11 +1507,6 @@ pub(crate) fn decide_brief(
         } else {
             events.extend(in_flight_delivered(state, &session, inflight_keys));
         }
-        // The MCP tool returns every notice, so asking there tells
-        // them all. A hook renders within a byte cap that can leave
-        // some out, so it reports the ones it showed itself
-        // (`InterfaceShown`). A notice told before is not recorded
-        // twice.
         let newly_told: Vec<String> = briefing
             .interface_notice_ids
             .iter()
@@ -1671,7 +1576,6 @@ pub(crate) fn apply_trail_taken(
     session_id: &String,
 ) -> Result<(), CoreError> {
     known_session(state, session_id)?;
-    // A trail the cap already dropped has nothing left to mark.
     if let Some(trail) = state
         .trails
         .get_mut(workspace_id)

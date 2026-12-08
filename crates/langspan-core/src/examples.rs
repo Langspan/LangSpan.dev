@@ -220,8 +220,6 @@ pub(crate) fn decide(
                 },
             })
         }
-        // Recorded once per session and example: one gone, or offered to the
-        // session before, records nothing.
         Command::ShowExample {
             session_id,
             example_id,
@@ -298,7 +296,6 @@ pub fn listed_examples(
     let offered = session_id
         .map(|session| state.examples_offered(workspace_id, session))
         .unwrap_or_default();
-    // Files a live peer edited recently, in this generation.
     let editing: BTreeSet<&str> = workspace_activities(state, workspace_id)
         .filter(|activity| {
             session_id.is_none_or(|asking| activity.session_id != asking.as_str())
@@ -414,7 +411,6 @@ pub fn record_example(
     if !check.inputs.is_empty() {
         return Err(NoExample::NotWorkingTree);
     }
-    // The tree is taken as the command starts.
     let started_ms = check.recorded_ms.saturating_sub(check.duration_ms);
     if check.generation != task.generation || task.last_write_ms > started_ms || check.changed_since
     {
@@ -507,7 +503,6 @@ pub(crate) fn apply_example_event(state: &mut State, event: &Event) -> Result<()
             let ids: BTreeSet<&str> = kept.iter().map(|held| held.example_id.as_str()).collect();
             if let Some(offers) = state.example_offers.get_mut(workspace) {
                 offers.retain(|id, _| ids.contains(id.as_str()));
-                // A session's new example starts unoffered.
                 offers.remove(&example.example_id);
             }
         }
@@ -517,7 +512,6 @@ pub(crate) fn apply_example_event(state: &mut State, event: &Event) -> Result<()
             session_id,
             wall_ms,
         } => {
-            // One retired or dropped since is left alone.
             let Some(example) = state
                 .examples
                 .get_mut(workspace_id)

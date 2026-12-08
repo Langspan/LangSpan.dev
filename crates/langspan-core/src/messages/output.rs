@@ -116,8 +116,6 @@ fn apply_message_acknowledged(
     session_id: &String,
 ) -> Result<(), CoreError> {
     known_session(state, session_id)?;
-    // Sessions of this generation that a message for everyone is
-    // still owed to; once none is left it is done.
     let current: Vec<String> = state
         .sessions
         .values()
@@ -127,7 +125,6 @@ fn apply_message_acknowledged(
         .map(|session| session.session_id.clone())
         .collect();
     if let Some(messages) = state.messages.get_mut(workspace_id) {
-        // A message the cap already dropped has nothing left to mark.
         if let Some(index) = messages
             .iter()
             .position(|message| &message.message_id == message_id)
@@ -140,7 +137,6 @@ fn apply_message_acknowledged(
                     "Only the reserved session can acknowledge this handoff",
                 ));
             }
-            // The history keeps every reader, for a withdrawal.
             if owed_to(message, session_id, true)
                 && let Some(record) =
                     state
@@ -164,8 +160,6 @@ fn apply_message_acknowledged(
                         .iter()
                         .all(|session| !owed_to(message, session, false))
                 }
-                // A session that becomes concerned later is still owed it:
-                // it stays held until the cap drops it.
                 Recipient::Paths { .. } => {
                     if !message.acknowledged.contains(session_id) {
                         message.acknowledged.push(session_id.clone());

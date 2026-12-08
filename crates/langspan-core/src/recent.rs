@@ -159,7 +159,6 @@ pub(crate) fn recent(state: &State, me: &Session, window_ms: u64, now_ms: u64) -
     let fresh = |at_ms: u64| at_ms >= since && at_ms <= now_ms;
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let mut omitted = 0_usize;
-    // Path -> (sessions, newest edit, edited in this checkout).
     let mut edits: BTreeMap<&str, (BTreeSet<&str>, u64, bool)> = BTreeMap::new();
     let mut left_uncommitted = Vec::new();
     for session in state.sessions.values() {
@@ -218,7 +217,6 @@ pub(crate) fn recent(state: &State, me: &Session, window_ms: u64, now_ms: u64) -
             elsewhere: !here,
         })
         .collect();
-    // Every `at_ms <= now_ms`, so smaller `age_ms` is strictly newer.
     changed_paths
         .sort_by(|a, b| (b.sessions, a.age_ms, &a.path).cmp(&(a.sessions, b.age_ms, &b.path)));
     let mut contested: Vec<(ContestedPath, u64)> = edits
@@ -459,7 +457,6 @@ mod tests {
         assert!(omitted > 0);
         assert!(!recent.changed_paths.is_empty());
         assert!(recent.left_uncommitted.len() < sessions);
-        // Each estimate is at least what the encoding takes.
         for text in [awkward(0), awkward(299), String::new()] {
             assert!(json_len(&text) >= serde_json::to_string(&text).unwrap().len());
         }

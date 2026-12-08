@@ -264,7 +264,6 @@ pub(crate) fn note_reaches(
         .paths
         .iter()
         .chain(note.anchor.iter().flat_map(|a| &a.path));
-    // Tripwire notes (roadmap B12) fire only after the session writes a listed/anchor path.
     if note.tags.iter().any(|t| t == "tripwire") {
         return paths.any(|p| written.contains(p));
     }
@@ -298,7 +297,6 @@ pub(crate) fn notes_for(
             {
                 return false;
             }
-            // A symbol tripwire fires only once the session edits that symbol (or an unplaced edit in its file).
             let Some(NoteAnchor {
                 name,
                 path: Some(path),

@@ -322,9 +322,6 @@ impl CheckoutRun {
         let left = |other: &CheckoutChange| {
             other.to_head == self.to_head && other.to_branch == self.to_branch
         };
-        // A run that changed no file (a commit) explains no later change
-        // with branch and HEAD in place (a restore): the scan records no
-        // change for such a run, so that one came after it.
         let moved = change.from_head != change.to_head || change.from_branch != change.to_branch;
         change.at_ms <= self.finished_ms.saturating_add(CHECKOUT_RUN_GRACE_MS)
             && left(change)
@@ -334,8 +331,6 @@ impl CheckoutRun {
                     && other.workspace_id == self.workspace_id
                     && other.generation == self.generation
                     && other.at_ms < change.at_ms
-                    // Another change after the run came first; one while it
-                    // ran at the state it left already showed its result.
                     && (other.at_ms > self.finished_ms
                         || (other.at_ms >= self.started_ms && left(other)))
             })
@@ -609,7 +604,6 @@ pub(crate) fn decide_observe_scan(
             .map(|c| if c.is_control() { ' ' } else { c })
             .take(200)
             .collect();
-        // The same failure repeated is one fact, not many.
         if !held.is_some_and(|h| h.detail == detail && h.generation == state.generation) {
             events.push(Event::ScanFailed {
                 failure: ScanFailure {
@@ -626,8 +620,6 @@ pub(crate) fn decide_observe_scan(
                 workspace_id: workspace_id.clone(),
             });
         }
-        // Coverage is of the last completed scan: a failed attempt
-        // leaves it as it was, and an unchanged one is not a new fact.
         let coverage = coverage.clone().filter(|c| c != &ScanCoverage::default());
         if let Some(c) = &coverage {
             validate_coverage(c)?;
@@ -667,8 +659,6 @@ pub(crate) fn decide_observe_hosts(
     for host in &now_missing {
         validate_host_name(host)?;
     }
-    // Each change of a host's state is one fact; an unchanged
-    // host is not recorded again.
     let mut events: Vec<Event> = state
         .uninstalled_hosts
         .keys()
@@ -803,10 +793,6 @@ pub(crate) fn decide_observe_uncoordinated(
         ));
     }
     let files = normalized_files(files)?;
-    // A file under an admitted edit is that edit's, whose report has
-    // not arrived yet; a version a session reported is explained; and
-    // a file a session reported after the scan began reading is newer
-    // than what the scan saw: the version before that session's edit.
     let unexplained: Vec<ObservedFile> = files
         .into_iter()
         .filter(|file| {
@@ -820,8 +806,6 @@ pub(crate) fn decide_observe_uncoordinated(
         })
         .take(MAX_UNCOORDINATED_FILES)
         .collect();
-    // A Codex session already named in a notice still held is not
-    // named again: one notice per session until it ages out.
     let sessions: Vec<String> = if unexplained.is_empty() {
         Vec::new()
     } else {
@@ -914,9 +898,6 @@ pub(crate) fn apply_operation_observed(
             *count = count.saturating_add(1);
         }
         activity.wrote_since_boundary |= !observation.paths.is_empty();
-        // The file is no longer the version the session knew. Until
-        // the adapter reports what it became, its base is unknown,
-        // never the old version.
         activity
             .known
             .retain(|version| !observation.paths.contains(&version.path));
@@ -1078,9 +1059,6 @@ pub(crate) fn apply_checkout_run_observed(
         .entry(run.workspace_id.clone())
         .or_default();
     runs.insert(0, run.clone());
-    // Commits add runs and no change, so the two lists move apart.
-    // An older run stays while it explains a change still held, so
-    // that change keeps its attribution.
     let changes = state
         .checkouts
         .get(&run.workspace_id)
@@ -1129,7 +1107,6 @@ pub(crate) fn apply_uncoordinated_delivered(
         "invalid_event",
         "An uncoordinated change is delivered to a session of its workspace",
     )?;
-    // A change already truncated away has nothing left to mark.
     if let Some(change) = state
         .uncoordinated
         .get_mut(workspace_id)
@@ -1146,8 +1123,6 @@ pub(crate) fn apply_disk_observed(
     observation: &DiskObservation,
 ) -> Result<(), CoreError> {
     validate_disk_observation(state, observation)?;
-    // A first baseline is not a change. Anything else means the
-    // working tree a check ran on is no longer the working tree.
     if observation
         .before
         .as_ref()

@@ -234,7 +234,6 @@ fn count_event(
     let one = |n: &mut u32| *n = n.saturating_add(1);
     match event {
         Event::LeaseGranted { lease } => {
-            // A manual `admit` is not a host's tool call.
             if let Some(op) = &lease.operation {
                 one(&mut counts.edits_admitted);
                 if !lease.base_unknown.is_empty() {
