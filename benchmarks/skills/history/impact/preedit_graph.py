@@ -44,7 +44,6 @@ def discover(work, cli):
             sites.setdefault(r["path"], []).append(r["line"])
         graph[op+" "+name] = dict(sites=sites, matched=len(rows), truncated=result["truncated"],
                                   resolution=result.get("resolution"))
-    # Follow the enclosing helper of an original-ID status lookup at returned sites.
     helpers = set()
     for path, sites in graph["references Status"]["sites"].items():
         lines = (work/path).read_text().splitlines()
@@ -74,7 +73,6 @@ def discover(work, cli):
         if lines:
             matches[file.relative_to(work).as_posix()] = lines
 
-    # Pre-edit receipt availability is independent of recognizing source consumers.
     state = query("status")["state"]
     coordination = {key: len(state[key]) for key in ("sessions", "intents", "leases")}
     before = query("check", "status", "study")["checks"]

@@ -15,8 +15,6 @@ def fingerprint(state):
     if len(events)>=1000:
         raise ValueError("incomplete private fixture history")
     status=accept.read(state,"status")
-    # This is a small disposable coordinator owned by the grader. Capture the logical database
-    # in one read-only transaction. The live study coordinator is never an input here.
     with sqlite3.connect((state/"state.sqlite3").as_uri()+"?mode=ro",uri=True) as db:
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")

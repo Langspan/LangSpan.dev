@@ -1,5 +1,3 @@
-// Adapter only: each input line is an array of [owner, disposition] pairs.
-// It exposes actual public status output, without expected values or assertions.
 use langspan_core::{Command, State, decide};
 use serde_json::{Value, json};
 use std::io::{self, BufRead};

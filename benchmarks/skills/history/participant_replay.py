@@ -46,7 +46,6 @@ def cold_build(task, work, scratch):
 
 
 def scoped_launcher(binary, work, scratch, directory):
-    # No original login environment, home, network, observer files or participant tool processes.
     profile = (sandbox.profile(work, scratch) + "(deny process-exec)(allow process-exec (literal "
                + json.dumps(str(binary)) + "))(deny file-write* (subpath " + json.dumps(str(work)) + "))")
     command = ["/usr/bin/env", "-i", "LANG=C", "TERM=xterm-256color", "LANGSPAN_AUTOSTART=off",
@@ -76,7 +75,6 @@ def replay(task, patch_path, expected_sha, temp_parent=None, observations_per_bi
         with tarfile.open(archive_path) as archive:
             archive.extractall(work, filter="data")
         archive_path.unlink()
-        # git apply refuses unsafe paths. A fresh archive has no participant-owned target or Git metadata.
         if patch:
             git = ["/usr/bin/git", "-C", work, "apply", "--whitespace=nowarn", "--allow-empty"]
             for flags in (["--check"], []):

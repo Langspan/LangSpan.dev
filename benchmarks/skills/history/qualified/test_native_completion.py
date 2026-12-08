@@ -69,7 +69,6 @@ class Completion(unittest.TestCase):
                 time.sleep(1);self.assertFalse((self.root/"late-write").exists())
 
     def test_foreign_group_pipe_holder_returns_without_claiming_cleanup(self):
-        # The fixture owns and cleans this deliberately detached process itself.
         try:
             p=self.invoke("""if not os.fork():
  os.setsid()

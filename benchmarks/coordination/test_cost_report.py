@@ -54,7 +54,6 @@ class CostReportFixtures(unittest.TestCase):
         analysis = cost_report.analyze(loaded, missing)
         markdown = cost_report.render_markdown(analysis)
 
-        # Every recorded change stays in the per-change table with its disposition.
         changes = {(c["trial"], c["session"]): c for c in analysis["changes"]}
         self.assertEqual(len(changes), 10)
 
@@ -75,7 +74,6 @@ class CostReportFixtures(unittest.TestCase):
         self.assertEqual(abandoned["abandoned_work"], 1)
         self.assertEqual(abandoned["human_interventions"], 1)
 
-        # Per-arm totals and cost per accepted change, each charged only to its arm.
         arms = {row["arm"]: row for row in analysis["arms"]}
         self.assertEqual(list(arms), ["worktrees", "langspan", "shared"])
 
@@ -123,7 +121,6 @@ class CostReportFixtures(unittest.TestCase):
         self.assertAlmostEqual(sh["accepted_per_million_tokens"], 4.0)
         self.assertAlmostEqual(sh["accepted_per_hour"], 30.0)
 
-        # Markdown tables render every required section and no dollar price or savings %.
         arm_rows = {row["Arm"]: row for row in _parse_markdown_table(markdown, "## Per arm")}
         self.assertEqual(arm_rows["worktrees"]["Tokens / accepted"], "166,667")
         self.assertEqual(arm_rows["worktrees"]["Accepted / 1M tokens"], "6.00")
@@ -144,7 +141,6 @@ class CostReportFixtures(unittest.TestCase):
         by_seed = {pair["seed"]: pair for pair in analysis["paired"]}
         self.assertEqual(sorted(by_seed), [1, 2])
 
-        # Seed 1: worktrees repaired from 1 of 2 (60s) to 2 of 2 (90s); shared missing.
         seed1 = by_seed[1]
         self.assertEqual(seed1["missing_arms"], ["shared"])
         self.assertEqual(seed1["arms"]["worktrees"]["first_pass_verdict"], "failed")
@@ -156,7 +152,6 @@ class CostReportFixtures(unittest.TestCase):
         self.assertEqual(seed1["arms"]["langspan"]["first_pass_verdict"], "passed")
         self.assertEqual(seed1["arms"]["langspan"]["wall_s"], 50.0)
 
-        # Seed 2: all three arms present, including failed repair and timed_out abandoned work.
         seed2 = by_seed[2]
         self.assertEqual(seed2["missing_arms"], [])
         self.assertEqual(seed2["arms"]["worktrees"]["post_repair_verdict"], "failed")
@@ -206,7 +201,6 @@ class CostReportEdgeCases(unittest.TestCase):
     def test_mixed_timed_out_trial_separates_failed_sibling_from_abandoned_session(self):
         items = self._base_loaded()
         mixed = copy.deepcopy(items["discovered_change-n2-s2-shared"])
-        # Session 1 ran to completion and merged, but failed acceptance -> failed, not abandoned.
         mixed["record"]["tasks"][0]["completed"] = False
         mixed["record"]["tasks"][0]["accepted"] = False
         mixed["record"]["tasks_accepted"] = 0
@@ -235,7 +229,6 @@ class CostReportEdgeCases(unittest.TestCase):
         self.assertIsNone(wt["per_accepted_change"]["tokens"])
         self.assertIsNone(wt["accepted_per_million_tokens"])
         self.assertIsNone(wt["totals"]["ci_minutes"])
-        # Other cost lines remain measured and reported.
         self.assertEqual(wt["totals"]["wall_s"], 180.0)
         self.assertAlmostEqual(wt["accepted_per_hour"], 60.0)
         self.assertEqual(wt["totals"]["installs"], 6)
@@ -247,7 +240,6 @@ class CostReportEdgeCases(unittest.TestCase):
         self.assertEqual(len(loaded), 22)
         analysis = cost_report.analyze(loaded, missing)
         markdown = cost_report.render_markdown(analysis)
-        # Multiple conditions exist (same_file_edits and private_decision).
         self.assertIn("## Per arm by condition", markdown)
 
         rework_wt = next(a for a in analysis["arms"] if (a["agent"], a["arm"]) == ("claude-code", "worktrees"))
@@ -273,15 +265,12 @@ class CostReportEdgeCases(unittest.TestCase):
     def test_per_task_costs_sum_with_repair_and_stay_unknown_when_repair_cost_missing(self):
         items = self._base_loaded()
         trial = copy.deepcopy(items["discovered_change-n2-s1-worktrees"])
-        # Drop top-level installs and ci_minutes; keep per-task + repair values.
         trial["costs"].pop("installs")
         trial["costs"].pop("ci_minutes")
         trial["costs"]["repair"].pop("ci_minutes")
         analysis = cost_report.analyze([trial])
         row = analysis["trials"][0]
-        # Installs summed from tasks (1 + 1) + repair (1) = 3.
         self.assertEqual(row["installs"], 3)
-        # Repair ran without a recorded repair ci_minutes -> trial ci_minutes stays unknown.
         self.assertIsNone(row["ci_minutes"])
         self.assertIn("ci_minutes", row["missing"])
 
@@ -335,7 +324,6 @@ class CostReportCLI(unittest.TestCase):
             root = Path(scratch)
             matrix_dir = root / "matrix"
             matrix_dir.mkdir()
-            # Copy one fixture trial and add a directory without record.json plus a journaled missing trial.
             src = FIXTURES / "discovered_change-n2-s1-langspan"
             dst = matrix_dir / src.name
             dst.mkdir()
@@ -374,7 +362,6 @@ class CostReportCLI(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="langspan-cost-report-err-") as scratch:
             root = Path(scratch)
 
-            # Unsupported record schema version.
             old = root / "old" / "trial-1"
             old.mkdir(parents=True)
             (old / "record.json").write_text(json.dumps({"schema_version": 6}), encoding="utf-8")
@@ -385,7 +372,6 @@ class CostReportCLI(unittest.TestCase):
             self.assertEqual(done.returncode, 2)
             self.assertIn("schema version 6", done.stderr)
 
-            # Invalid costs.json (unknown key / negative number).
             bad_costs = root / "bad_costs"
             bad_costs.mkdir()
             src = FIXTURES / "discovered_change-n2-s1-langspan" / "record.json"
@@ -398,7 +384,6 @@ class CostReportCLI(unittest.TestCase):
             self.assertEqual(done_costs.returncode, 2)
             self.assertIn("installs", done_costs.stderr)
 
-            # Repair oracle path escaping the trial directory.
             escape = root / "escape"
             escape.mkdir()
             rec = json.loads((FIXTURES / "discovered_change-n2-s1-worktrees" / "record.json").read_text(encoding="utf-8"))

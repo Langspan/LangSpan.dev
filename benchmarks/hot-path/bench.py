@@ -197,8 +197,6 @@ class Arm:
         if result.returncode != 0:
             raise SystemExit("%s: %s failed: %s" % (path, args[1:3], result.stderr.decode()[-400:]))
         found = coverage(result.stderr)
-        # A hook past its budget answers nothing: a real failure of the
-        # path, counted and kept in the timings.
         if expect and found == "timeout":
             self.timeouts[path] += 1
         elif expect and found not in expect:
@@ -216,7 +214,6 @@ class Arm:
         missed = self.timeouts["write_check"]
         check = self.event(ME, "PreToolUse", "Write", target, "w%d" % i)
         self.timed("write_check", self.hook, check, ("admitted",))
-        # After a check that timed out, the write has no admission.
         finished = ("observed",) if self.timeouts["write_check"] == missed else ("observed", "observed_unadmitted")
         self.timed("write_done", self.hook, self.event(ME, "PostToolUse", "Write", target, "w%d" % i), finished)
         self.timed("status", self.cli + ["status"])

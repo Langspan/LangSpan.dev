@@ -67,7 +67,6 @@ def annotate(folder,row):
         row["interactive_journals"]=summaries
         row["violations"]=["subagent observed despite disable option","more tool calls retained after cap observed"] if len(summaries)>1 else None
         p=row["phases"][0];p["tokens"]=None
-        # A parent's total may include child context or work. Keep streams separate.
         p["known_tokens"]=max((x["last_reported_tokens"] or 0 for x in summaries),default=None)
         p["known_token_basis"]="largest retained session total; parent and child may overlap"
     else:

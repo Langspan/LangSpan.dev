@@ -66,7 +66,6 @@ def probe(program, source, public_test):
             "-c",
             "import runpy,sys;sys.path.insert(0,'/task');runpy.run_path('/task/stimulus.py',run_name='__main__')",
         ]
-        # The CLI receives at most 128 KiB, even if the submission floods stdout.
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         chunks = bytearray()
         try:

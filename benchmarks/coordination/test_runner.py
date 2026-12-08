@@ -210,14 +210,11 @@ class RunnerTests(RunnerFixture):
         self.assertTrue(all(row["missing_comparison_arms"] == [] for row in rows))
         self.assertTrue(all(row["status"] == "succeeded" for row in finals))
         for row in finals:
-            # Each arm's child ran and saw its own arm.
             self.assertEqual((output / row["commands"][0]["stdout_path"]).read_text(), row["arm"] + "\n")
         firsts = [row["arm"] for row in finals if row["arm_order"] == 1]
         self.assertEqual(firsts, ["worktrees", "awareness_only", "langspan"])
 
 
-# Its own class, so that its 5 s timeout runs beside the tests above
-# (tests/benchmark_harness.rs) instead of after them.
 @unittest.skipUnless(os.name == "posix", "owned process-group cleanup requires POSIX")
 class RunnerTimeout(RunnerFixture):
     def test_timeout_retains_partial_output_and_stops_own_descendants(self):
@@ -253,7 +250,6 @@ class RunnerTimeout(RunnerFixture):
             self.assertEqual(heartbeat.stat().st_size, size, "descendant survived owned-group cleanup")
             self.assertEqual(finals[0]["metrics"]["integrated_correctness"]["status"], "unknown")
         finally:
-            # Only the PID written by this fixture's own child is considered.
             if child_pid.exists():
                 try:
                     os.kill(int(child_pid.read_text()), signal.SIGKILL)

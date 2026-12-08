@@ -28,7 +28,6 @@ def observe(session, mode):
             if replies:
                 began_second.set()
                 if mode=="round_limit":
-                    # No second synthetic completion or usage record is generated.
                     self.send_error(400,"one scripted round already admitted")
                     return
                 if mode in ("sigint","sigkill"):

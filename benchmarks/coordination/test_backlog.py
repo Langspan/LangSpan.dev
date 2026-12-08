@@ -33,7 +33,6 @@ def apply(tree, ops):
 
 class BacklogFamily(unittest.TestCase):
     def test_the_queue_mixes_every_pool_with_three_items_per_session_and_claims_read_back(self):
-        # Pure: plans and text, no process.
         for seed in range(20):
             items = tasks.backlog(seed)
             self.assertEqual(items, tasks.backlog(seed))
@@ -58,7 +57,6 @@ class BacklogFamily(unittest.TestCase):
             driver.make_plan("shared", "push_contention", 5, 1, time_limit=3601)
 
     def test_the_oracle_judges_every_item_of_the_combined_tree_with_who_claimed_it(self):
-        # Runs oracle.py and the fixture's tests as processes, as the driver does.
         plan = driver.make_plan("shared", "backlog", 8, 3)
         items = plan["backlog"]
         lines = tasks.backlog_markdown(items).splitlines()
@@ -69,7 +67,6 @@ class BacklogFamily(unittest.TestCase):
                 with self.subTest(skip=skip):
                     tree = Path(work) / str(skip)
                     shutil.copytree(HERE / "fixture", tree, ignore=shutil.ignore_patterns("__pycache__"))
-                    # Each item's informed edit, the interface changes first.
                     for number, item in sorted(enumerate(items, 1), key=lambda pair: not pair[1].get("leads")):
                         others = "\n".join(line for line in lines if not line.startswith("- [ ] %d. " % number))
                         told = "trigger" in item and (re.search(item["trigger"], others) or item["role"] == "dependent")
@@ -86,7 +83,6 @@ class BacklogFamily(unittest.TestCase):
                     if skip is None:
                         self.assertEqual((verdict["integrated_tests"], rejected), ("passed", []), verdict)
                     else:
-                        # The undone rename fails, and so does every new caller of its new name.
                         self.assertEqual(verdict["integrated_tests"], "failed")
                         self.assertEqual(set(rejected), {"rename", "new_caller"}, verdict)
                         self.assertTrue(any("load_config" in c for c in verdict["semantic_conflicts"]), verdict)
@@ -116,8 +112,6 @@ class BacklogDryRun(unittest.TestCase):
                 items = found["backlog"]["items"]
                 self.assertEqual(len(items), found["tasks_total"])
                 self.assertGreaterEqual(len(items), 24)
-                # The sessions ran the queue empty. Which claims landed is a race
-                # the record reports as origin main holds it, spread over sessions.
                 work = output / "work"
                 self.assertNotIn("- [ ] ", (work / "trunk" / tasks.BACKLOG_FILE).read_text())
                 landed = driver.git("show", "main:" + tasks.BACKLOG_FILE, cwd=work / "origin.git").stdout
@@ -179,8 +173,6 @@ class BacklogScore(unittest.TestCase):
         self.assertEqual(result["verified_commits"], 3)
 
     def test_a_merge_push_lands_the_pushers_commit_and_keeps_the_peers(self):
-        # "Fetch, merge, push again" leaves the pusher's own commit as the
-        # merge's first parent, so main's first-parent chain skips the peer's.
         peer = self.commit(self.a, "peer")
         shared.git(self.a, "push", "-q", "origin", "main")
         own = self.commit(self.b, "own")
@@ -203,9 +195,6 @@ class BacklogRework(unittest.TestCase):
     def setUp(self):
         recording = json.loads((HERE / "testdata" / "backlog-rework" / "claude-pushes.json").read_text())
         self.events, self.landed = recording["transcript"], recording["landed"]
-        # Each model call's usage, in order: 0 a rejected push; 1, 2 fetch and
-        # merge; 3 a push that broke main; 4 the fix; 5 a verified push; 6, 7 a
-        # peer's push and a new commit; 8 a rejected push; 9 the last reply.
         self.calls = list({e["message"]["id"]: e["message"]["usage"]
                            for e in self.events if e["type"] == "assistant"}.values())
         self.assertEqual(len(self.calls), 10)

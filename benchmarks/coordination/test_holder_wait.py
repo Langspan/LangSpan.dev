@@ -59,11 +59,8 @@ class HolderWaitStandin(unittest.TestCase):
         self.assertEqual(refuse["policy"][1]["policy"], "refuse")
         self.assertEqual(wait["policy"][1], {"case": "conflict", "policy": "wait", "configurable": True,
                                              "wait_ms": 2000})
-        # Refused at once: a conflict, then a retry after a new read.
         self.assertEqual(refuse["measures"]["waits"], 0)
         self.assertGreaterEqual(refuse["measures"]["refusals_by_kind"].get("conflict", 0), 1)
-        # Waited for the holder, which wrote the file: a stale refusal, not
-        # an admission, and then the retry.
         self.assertEqual(wait["measures"]["waits_by_result"], {"refused_stale": 1})
         self.assertEqual(wait["measures"]["refusals_by_kind"], {"stale_base": 1})
         for run in runs:
@@ -77,7 +74,6 @@ class HolderWaitStandin(unittest.TestCase):
             self.assertEqual(report[arm]["held_runs"], 1)
             self.assertEqual(report[arm]["stop_rate"], 0.0)
         self.assertIn("not a result", holder_wait.text(report))
-        # A second invocation adds runs; it never replaces a kept one.
         holder_wait.main(["--arm", "langspan_wait", "--out", str(self.out), "--langspan", langspan()])
         self.assertEqual(holder_wait.summarize(self.out)["langspan_wait"]["runs"], 2)
 
@@ -103,7 +99,7 @@ class CoordinatorLifetime(unittest.TestCase):
                 os.kill(pid, 0)
             except ProcessLookupError:
                 return
-            os.kill(pid, signal.SIGKILL)  # This test leaves nothing running either.
+            os.kill(pid, signal.SIGKILL)
             self.fail("daemon %d outlived the interrupt" % pid)
 
 

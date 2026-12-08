@@ -34,7 +34,6 @@ COVERAGE_STATES = (
 PHASES = (("versions", "version"), ("setup", "setup"), ("agents", "agent"), ("checks", "check"))
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_EVIDENCE_BYTES = 256 * 1024
-# A backlog session works for up to 4 hours (issue #879).
 MAX_COMMAND_SECONDS = 4 * 3600
 TERM_GRACE_SECONDS = .2
 DRAIN_GRACE_SECONDS = .5
@@ -250,7 +249,7 @@ def run_group(commands, phase, run_dir, output_dir, context):
                     if elapsed >= handle["spec"]["timeout_seconds"] and process.poll() is None:
                         stop(handle, "timed_out")
                     if process.poll() is not None:
-                        stop(handle)  # Also end descendants left after the leader exits.
+                        stop(handle)
                     if handle["stop_at"] is not None and now - handle["stop_at"] >= TERM_GRACE_SECONDS:
                         if not handle.get("kill_attempted"):
                             handle["record"]["cleanup"]["sigkill_sent"] = signal_group(process, signal.SIGKILL)
@@ -429,7 +428,6 @@ def run_manifest(manifest_path, output_dir, repetitions=1):
     with private_file(output_dir / "runs.jsonl") as journal:
         for repetition in range(1, repetitions + 1):
             for item in manifest["items"]:
-                # Rotate the declared arm order across repetitions; retain it.
                 names = list(item["arms"])
                 offset = (repetition - 1) % len(names)
                 names = names[offset:] + names[:offset]

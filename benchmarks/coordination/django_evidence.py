@@ -125,7 +125,6 @@ def public_trial(source):
                 evidence = pick(result, ("passed", "call_count", "tests", "exit", "helper_ok", "consumer_ok"))
                 check_scalars(evidence)
                 out["checks"][key] = evidence
-        # A controlled category identifies the failed verification layer without exposing its log.
         out["reason"] = ",".join(k for k, v in out["checks"].items() if v["passed"] is False) or (
             out["outcome"] if out["outcome"] != "passed" else None)
         attempts.append(out)
@@ -191,7 +190,6 @@ def main():
                         directory / f"transcript-s{session['session']}.jsonl")
         trials.append(trial)
         attempts.extend(rows)
-    # Publish only a projection that reproduces every frozen statistic and decision.
     original = experiment.summarize_attempts(originals)
     projected = experiment.summarize_attempts(trials)
     del original["generated_at"], projected["generated_at"]

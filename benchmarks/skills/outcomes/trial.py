@@ -256,7 +256,6 @@ def trial(host, task_id, arm, revision, slot, *, tasks=None, grade=None, auto_ob
         else:
             accepted = result["passed"]
     tree = digest(files)
-    # Disposition is the visible workflow result, scored separately from the hidden oracle.
     status = (
         "accepted"
         if submitted

@@ -37,8 +37,6 @@ import driver  # noqa: E402
 
 VERSION = 1
 ARMS = ("shared", "langspan_shared")
-# What a hook's text is, by how each line starts. A line that starts no
-# part is a notice; a blank line belongs to the part above it.
 PARTS = (
     ("header", re.compile(r"LangSpan: other agent sessions|LangSpan changes|Messages from other sessions")),
     ("peer_sessions", re.compile(r"- \S+ session [0-9a-f]")),
@@ -47,12 +45,11 @@ PARTS = (
     ("footer", re.compile(r"A file another session is editing|\(\d+ (unchanged|more) |\(Your session ID")),
     ("session_id", re.compile(r"Your LangSpan session ID")),
 )
-NOTICES = "notices"   # other lines: interface changes, edited reads, the checkout changing
-HOLDS = "holds"       # a refused call's reason, which the session reads as its result
+NOTICES = "notices"
+HOLDS = "holds"
 SKILL = "skill"
 ORDER = ("skill", "peer_sessions", "header", "source_index", "footer", "notices", "messages", "session_id", "holds")
 START_EVENTS = ("SessionStart", "UserPromptSubmit")
-# The tokens a call reads, as the record's cost counts them.
 INPUT_SIDE = ("input", "cache_read", "cache_creation")
 LANGSPAN_COMMAND = re.compile(r"\blangspan\s+([a-z][a-z-]*)")
 

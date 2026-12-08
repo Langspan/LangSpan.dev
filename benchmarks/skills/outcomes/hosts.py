@@ -23,8 +23,6 @@ def executable(host):
 
 def policy(binary, scratch):
     home = Path.home()
-    # Deny reading source, Git objects, other sessions and the observer's ledger.
-    # Only the native host can execute. Model actions have no shell or filesystem.
     dirs = ["/System", "/usr/lib", "/usr/share", "/Library/Apple", "/dev",
             "/private/etc", "/usr/bin", "/bin", str(scratch), str(binary.parent)]
     executable_files = [str(binary)]
@@ -62,8 +60,6 @@ def command(host, binary):
 
 
 def native_result(host, raw, code, timed_out):
-    # Even unsuccessful provider turns may have already consumed tokens. Keep any
-    # complete provider usage records and distinguish absent usage from numeric zero.
     result = {"tokens": None, "usd": None, "model_ids": []}
     reason = "timeout" if timed_out else "provider" if code else None
     message = ""
@@ -154,7 +150,6 @@ def check_isolation(host):
         profile = policy(executable(host), root)
         prefix = ["/usr/bin/sandbox-exec", "-p"]
         shell = subprocess.run([*prefix, profile, "/bin/sh", "-c", "exit 0"], capture_output=True)
-        # Add only the reader's executable. File access and every existing grant remain identical.
         read = [*prefix, profile + '(allow process-exec (literal "/bin/cat"))', "/bin/cat"]
         positive = subprocess.run([*read, public], capture_output=True)
         def denied(path):

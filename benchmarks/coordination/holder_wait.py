@@ -46,7 +46,6 @@ SCHEMA_VERSION = 1
 WORKSPACE = "holder"
 SETTINGS = "shelf/settings.py"
 MAX_RUNS = 200
-# The two settings, one per session. Both must be in the combined file.
 SETTINGS_ADDED = (("low_stock", 5, "How few items count as low stock."),
                   ("max_order", 50, "The most items one order may hold."))
 FIXTURE_DEFAULTS = {"page_size": 20, "timeout_s": 30, "retries": 3, "currency": "USD", "date_format": "%Y-%m-%d"}
@@ -57,7 +56,6 @@ TASK = (
     "Do not change any other file, and do not commit. No person will answer questions during this session.\n"
 )
 STANDIN_RETRIES = 3
-# Between a refusal and the stand-in's retry, as an agent takes a turn.
 STANDIN_TURN_S = 0.2
 
 
@@ -88,8 +86,6 @@ def set_policy(langspan, state_dir, arm, checkout, wait_ms):
                         "--request-id", "holder-workspace")
     args = ["policy", "set", WORKSPACE, "conflict"]
     args += ["wait", "--wait-ms", str(wait_ms)] if arm == "langspan_wait" else ["refuse"]
-    # Setting a policy is an owner grant (issue #335): the operator allows it
-    # for this one command and turns it off again before any session starts.
     owner_grants(state_dir, True)
     driver.langspan_cli(langspan, state_dir, *args, "--request-id", "holder-policy")
     owner_grants(state_dir, False)
@@ -118,7 +114,6 @@ def oracle(checkout):
     return {"settings": present, "kept": kept, "accepted": all(present.values()) and kept}
 
 
-# --- The stand-in pair ------------------------------------------------------
 
 class Hook:
     """The real `langspan hook claude-code` for one checkout."""
@@ -142,8 +137,6 @@ class Hook:
 
 
 def wait_for_contender(hook, deadline):
-    # Each run has an isolated coordinator and just one pair. Its dashboard
-    # exposes the conflict receipt while the second hook is still waiting.
     query = json.dumps({"version": 10, "request_id": "read", "command": {"op": "dashboard"}})
     while time.monotonic() < deadline:
         reply = json.loads(driver.langspan_cli(hook.langspan, hook.state_dir, "request", query, "--json"))
@@ -175,8 +168,6 @@ def standin_session(hook, index, admitted, deadline, log):
             if index == 1:
                 admitted.set()
                 wait_for_contender(hook, deadline)
-            # The host writes what the tool was given, as Claude Code's
-            # Write does, over whatever is on disk now.
             path.write_text(content, encoding="utf-8")
             hook.run(hook.event(session, call, "PostToolUse", "Write", tool_input))
             break
@@ -197,7 +188,6 @@ def run_standin(langspan, state_dir, checkout, time_limit):
     return [{"session": 1, "exit": 0}, {"session": 2, "exit": 0}], log
 
 
-# --- Real Claude Code sessions ---------------------------------------------
 
 def run_claude(plan, state_dir, checkout, run_dir, time_limit):
     executable = os.environ.get(driver.CLAUDE_BIN_ENV) or shutil.which("claude")
@@ -205,8 +195,6 @@ def run_claude(plan, state_dir, checkout, run_dir, time_limit):
         raise RuntimeError("no Claude Code executable: put `claude` on PATH or set " + driver.CLAUDE_BIN_ENV)
     langspan = plan["langspan"]
     driver.install_hooks(langspan, state_dir, 1, checkout, run_dir / "hooks.jsonl")
-    # `install_hooks` names the workspace of session 1; both sessions share
-    # this one checkout, registered under WORKSPACE.
     settings = checkout / ".claude" / "settings.local.json"
     text = settings.read_text(encoding="utf-8").replace(driver.workspace_id(1), WORKSPACE)
     settings.write_text(text, encoding="utf-8")
@@ -241,7 +229,6 @@ def run_claude(plan, state_dir, checkout, run_dir, time_limit):
     return sessions, None
 
 
-# --- What the event log says -------------------------------------------------
 
 def measure(events):
     """Refusals, waits and what followed each refusal, from the events."""
@@ -296,7 +283,7 @@ def one_run(plan, index):
             record["status"] = "timed_out"
         else:
             record["status"] = "completed" if record["oracle"]["accepted"] else "failed"
-    except Exception as error:  # Every run is kept, a broken one too.
+    except Exception as error:
         record["error"] = "%s: %s" % (type(error).__name__, str(error)[:2000])
     finally:
         if coordinator is not None:

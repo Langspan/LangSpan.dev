@@ -23,7 +23,6 @@ class Prepared:
 def prepared(*, auth_file=None):
     """Keep the volume alive through host exit and collection of the final patch."""
     with native_cargo_control.checkout() as (work, _tmp, environment, options, mounts):
-        # Optional subscription authentication stays outside the native tool filesystem.
         if auth_file is not None:
             source = Path(auth_file).resolve(strict=True)
             (Path(environment["CODEX_HOME"])/"auth.json").symlink_to(source)

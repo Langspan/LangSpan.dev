@@ -20,7 +20,6 @@ def report(rows):
             else None)
         g["participant_verified_final_artifacts"] = sum(r["positive_cases_at_final_patch"] > 0 for r in cells)
         g["blocks"] = sorted(r["block"] for r in cells)
-    # With early stops, a rate can be estimable while its comparison is unmatched.
     baseline = next((g for g in groups if g["arm"] == "baseline"), None)
     for g in groups:
         if not baseline or g["blocks"] != baseline["blocks"]:

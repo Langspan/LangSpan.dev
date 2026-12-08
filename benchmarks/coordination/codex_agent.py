@@ -39,10 +39,7 @@ import shlex
 HOME_ENV = "LANGSPAN_BENCH_CODEX_HOME"
 BIN_ENV = "LANGSPAN_BENCH_CODEX"
 PROFILE = "benchmark"
-# Where `langspan hooks install codex` writes a checkout's hooks.
 HOOKS = Path(".codex", "hooks.json")
-# What a session may produce. Anything else, an MCP call or a web search
-# say, stops it.
 ITEMS = ("agent_message", "reasoning", "command_execution", "file_change", "todo_list", "error")
 FORBIDDEN_FLAGS = ("--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
                    "--approve-for-me", "--add-dir", "--trust", "--full-auto")
@@ -121,7 +118,6 @@ def stream_json(events):
         kind, item = event.get("type"), event.get("item")
         item = item if kind == "item.completed" and isinstance(item, dict) else {}
         if kind == "thread.started":
-            # The thread is the session LangSpan's hooks name `codex.<id>`.
             found.append({"type": "system", "subtype": "init", "session_id": event.get("thread_id")})
         elif item.get("type") == "agent_message":
             answer = item.get("text")

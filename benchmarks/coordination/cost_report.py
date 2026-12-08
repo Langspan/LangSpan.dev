@@ -227,8 +227,6 @@ def _post_repair_verdict(record, task, task_cost, repair_oracle_by_session, firs
         reached = override_reached if override_reached is not None else bool(verdict.get("merged", True))
         raw_accepted = verdict.get("accepted") if override_accepted is None else override_accepted
         return reached, (False if not reached else raw_accepted)
-    # Without a per-task repair oracle file on disk, only unanimous outcomes
-    # determine every individual task's post-repair acceptance.
     reached = override_reached if override_reached is not None else True
     tasks_total = record.get("tasks_total")
     repair_accepted = repair.get("tasks_accepted")
@@ -588,7 +586,6 @@ def analyze(loaded, missing=()):
     }
 
 
-# --- Markdown rendering ------------------------------------------------------
 
 def _fmt_number(value, line=None):
     if value is None:

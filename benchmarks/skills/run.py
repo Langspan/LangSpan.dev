@@ -83,7 +83,6 @@ def agent_env():
     for key in list(env):
         if key.startswith("CLAUDECODE") or key.startswith("CLAUDE_CODE_ENTRYPOINT"):
             env.pop(key)
-    # The agent's shell must find the same Rust toolchain as the owner's.
     cargo = os.path.expanduser("~/.cargo/bin")
     if os.path.isdir(cargo) and cargo not in env.get("PATH", "").split(os.pathsep):
         env["PATH"] = cargo + os.pathsep + env.get("PATH", "")
@@ -93,7 +92,6 @@ def agent_env():
 def command(host, prompt, kind, model, max_turns):
     if host == "claude":
         cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
-               # Project settings only: the owner's own hooks and plugins stay out.
                "--setting-sources", "project"]
         if kind == "trigger":
             cmd += ["--permission-mode", "plan"]
@@ -194,7 +192,6 @@ class TestEvidence:
             self.current = False
             self.pending.clear()
         if host == "claude":
-            # Some events, such as a background task's notice, carry a string.
             message = ev.get("message")
             content = message.get("content", []) if isinstance(message, dict) else []
             for block in content if isinstance(content, list) else []:
@@ -297,8 +294,6 @@ def run_case(case, host, rev, model, max_turns, timeout, ours):
     path = checkout(rev)
     started = time.monotonic()
     deadline = started + timeout
-    # lead_calls holds only the main session's calls; a subagent's events carry
-    # parent_tool_use_id.
     loaded, calls, lead_calls = [], [], []
     verification = TestEvidence()
     lines = 0
