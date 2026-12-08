@@ -52,10 +52,10 @@ tests/refactor.rs	1
 tests/refusal_outcomes.rs	1
 tests/refused_roots.rs	1
 tests/regions.rs	1
-tests/remote.rs	8
+tests/remote.rs	4
 tests/remote_backoff.rs	4
 tests/rename_holds.rs	1
-tests/report.rs	2
+tests/report.rs	1
 tests/repository_shapes.rs	2
 tests/retention.rs	2
 tests/sender.rs	1
@@ -63,9 +63,7 @@ tests/setup.rs	4
 tests/shell_concurrent_edits.rs	3
 tests/shell_writes.rs	1
 tests/spool.rs	1
-tests/stale_source.rs	1
 tests/status_history.rs	2
-tests/status_line.rs	1
 tests/stop_the_line.rs	1
 tests/store.rs	1
 tests/store_invariants.rs	2
