@@ -50,9 +50,13 @@ enum Item {
     Removed(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DeadlineExceeded;
+
 /// Where on the target a symbol moved, by name and kind: the other file it
 /// is in, and the digest of its body there.
-type MovedTo<'a> = dyn Fn(&str, SymbolKind) -> Option<(String, String)> + 'a;
+type MovedTo<'a> =
+    dyn Fn(&str, SymbolKind) -> Result<Option<(String, String)>, DeadlineExceeded> + 'a;
 
 /// The section for `session_id` placed after `before`, the reply's section
 /// ahead of it, within `room` bytes: the section, the text of both, and the
@@ -84,11 +88,24 @@ fn section(
     room: usize,
     deadline: Instant,
 ) -> Option<Upstream> {
+    section_before_deadline(config, session_id, room, deadline)
+        .ok()
+        .flatten()
+}
+
+fn section_before_deadline(
+    config: &super::Config,
+    session_id: &str,
+    room: usize,
+    deadline: Instant,
+) -> Result<Option<Upstream>, DeadlineExceeded> {
     let (state_dir, root) = (config.state_dir.as_path(), config.root.as_path());
     let now = Instant::now();
     let deadline = now + deadline.saturating_duration_since(now) / 4;
     let git = |args: &[&str]| git(root, args, deadline);
-    let (name, tip, base) = upstream_base(&git)?;
+    let Some((name, tip, base)) = upstream_base(&git) else {
+        return Ok(None);
+    };
     let journaled = worktree::session_paths(state_dir, root, session_id, deadline);
     let committed = git(&[
         "diff",
@@ -119,22 +136,40 @@ fn section(
         &base,
         &tip,
     ];
-    let changes = name_status(&git(&diff)?);
-    let blob = |rev: &str, path: &str| {
+    let Some(diff_out) = git(&diff) else {
+        return Ok(None);
+    };
+    let changes = name_status(&diff_out);
+    let blob = |rev: &str, path: &str| -> Result<Option<Vec<u8>>, DeadlineExceeded> {
+        if Instant::now() >= deadline {
+            return Err(DeadlineExceeded);
+        }
         let object = format!("{rev}:{path}");
         let args = ["--no-replace-objects", "cat-file", "blob", &object];
-        crate::git::output(root, &args, deadline, MAX_SOURCE_BYTES).ok()
+        match crate::git::output(root, &args, deadline, MAX_SOURCE_BYTES) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(_) if Instant::now() >= deadline => Err(DeadlineExceeded),
+            Err(_) => Ok(None),
+        }
     };
-    let moved_to = |from: &str, name: &str, kind: SymbolKind| {
-        changes
+    let moved_to = |from: &str,
+                    name: &str,
+                    kind: SymbolKind|
+     -> Result<Option<(String, String)>, DeadlineExceeded> {
+        for to in changes
             .iter()
             .filter_map(|(_, to, _)| to.as_deref())
             .filter(|to| *to != from)
             .take(MAX_FILES)
-            .find_map(|to| {
-                let moved = moved_body(to, &blob(&tip, to)?, name, kind)?;
-                Some((to.to_owned(), moved))
-            })
+        {
+            let Some(bytes) = blob(&tip, to)? else {
+                continue;
+            };
+            if let Some(moved) = moved_body(to, &bytes, name, kind) {
+                return Ok(Some((to.to_owned(), moved)));
+            }
+        }
+        Ok(None)
     };
     let told = read_told(state_dir);
     let mut pending = Vec::new();
@@ -144,25 +179,28 @@ fn section(
         };
         let items = match to.as_deref() {
             Some(to) if to != old => {
-                let moved = blob(&tip, to).map(|bytes| digest(&bytes));
+                let moved = blob(&tip, to)?.map(|bytes| digest(&bytes));
                 vec![Item::FileMoved(to.to_owned(), moved.unwrap_or_default())]
             }
             to => {
                 let before = if *added {
                     Some(Vec::new())
                 } else {
-                    blob(&base, old)
+                    blob(&base, old)?
                 };
                 let Some(before) = before else {
                     continue;
                 };
-                let Some(after) = to.map_or(Some(Vec::new()), |_| blob(&tip, old)) else {
+                let Some(after) = (match to {
+                    None => Some(Vec::new()),
+                    Some(_) => blob(&tip, old)?,
+                }) else {
                     continue;
                 };
                 let now = worktree::read_file(root, old).flatten().unwrap_or_default();
                 compare(old, &before, &now, &after, &|name, kind| {
                     moved_to(old, name, kind)
-                })
+                })?
             }
         };
         if !items.is_empty() {
@@ -189,12 +227,10 @@ fn section(
             }
         }
     }
-    // A Git read stopped at the deadline reads as no answer: a moved symbol
-    // as removed. Tell nothing now; it is all told at a later prompt.
     if Instant::now() >= deadline {
-        return None;
+        return Err(DeadlineExceeded);
     }
-    render(&clean(&name, NAME_LIMIT), found, room)
+    Ok(render(&clean(&name, NAME_LIMIT), found, room))
 }
 
 fn integration_ref(
@@ -320,10 +356,16 @@ fn upstream_base(git: &impl Fn(&[&str]) -> Option<String>) -> Option<(String, St
 /// code outside every symbol or no symbol's body, where a symbol it changed
 /// shares its name and kind with another, or where both added a symbol of
 /// the same name and kind but not the same body, is told whole.
-fn compare(path: &str, base: &[u8], now: &[u8], tip: &[u8], moved_to: &MovedTo) -> Vec<Item> {
+fn compare(
+    path: &str,
+    base: &[u8],
+    now: &[u8],
+    tip: &[u8],
+    moved_to: &MovedTo,
+) -> Result<Vec<Item>, DeadlineExceeded> {
     let graphs = (graph(path, base), graph(path, now), graph(path, tip));
     let (Some(base_graph), Some(now_graph), Some(tip_graph)) = graphs else {
-        return vec![Item::FileChanged(digest(tip))];
+        return Ok(vec![Item::FileChanged(digest(tip))]);
     };
     let mut items = Vec::new();
     let mut mine = 0;
@@ -362,7 +404,7 @@ fn compare(path: &str, base: &[u8], now: &[u8], tip: &[u8], moved_to: &MovedTo) 
         items.push(match find(&tip_graph, &symbol.name, symbol.kind) {
             Some(after) if body(tip, after) == body(base, before) => continue,
             Some(after) => Item::Changed(name, digest(body(tip, after).unwrap_or_default())),
-            None => match moved_to(&symbol.name, symbol.kind) {
+            None => match moved_to(&symbol.name, symbol.kind)? {
                 Some((to, moved)) => Item::MovedTo(name, to, moved),
                 None if gone => continue,
                 None => Item::Removed(name),
@@ -372,7 +414,7 @@ fn compare(path: &str, base: &[u8], now: &[u8], tip: &[u8], moved_to: &MovedTo) 
     if (whole || mine == 0) && base != tip {
         items.push(Item::FileChanged(digest(tip)));
     }
-    items
+    Ok(items)
 }
 
 /// The bodies of `graph`'s symbols named `name` of `kind`.
@@ -546,8 +588,23 @@ mod tests {
             BASE.as_bytes(),
             now.as_bytes(),
             tip.as_bytes(),
-            &|_, _| moved.clone(),
+            &|_, _| Ok(moved.clone()),
         )
+        .unwrap()
+    }
+
+    #[test]
+    fn compare_propagates_deadline_exceeded_instead_of_reporting_removed() {
+        let now = BASE.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,");
+        let tip = "pub fn other() -> u32 {\n    1\n}\n";
+        let result = compare(
+            "src/lib.rs",
+            BASE.as_bytes(),
+            now.as_bytes(),
+            tip.as_bytes(),
+            &|_, _| Err(DeadlineExceeded),
+        );
+        assert_eq!(result, Err(DeadlineExceeded));
     }
 
     #[test]
@@ -614,7 +671,10 @@ mod tests {
 
     #[test]
     fn a_file_no_symbol_tells_about_is_told_whole() {
-        let changed = compare("notes.txt", b"one\n", b"two\n", b"three\n", &|_, _| None);
+        let changed = compare("notes.txt", b"one\n", b"two\n", b"three\n", &|_, _| {
+            Ok(None)
+        })
+        .unwrap();
         assert!(matches!(changed.as_slice(), [Item::FileChanged(_)]));
         let now = format!("use std::fmt;\n{BASE}");
         let tip = BASE.replace("    1\n", "    2\n");
@@ -636,8 +696,9 @@ mod tests {
             base.as_bytes(),
             now.as_bytes(),
             tip.as_bytes(),
-            &|_, _| None,
-        );
+            &|_, _| Ok(None),
+        )
+        .unwrap();
         assert!(
             matches!(changed.as_slice(), [Item::FileChanged(_)]),
             "{changed:?}"
@@ -658,8 +719,9 @@ mod tests {
                 base.as_bytes(),
                 now.as_bytes(),
                 tip.as_bytes(),
-                &|_, _| None,
+                &|_, _| Ok(None),
             )
+            .unwrap()
         };
         let changed = compare(base, &now, &tip);
         assert!(
