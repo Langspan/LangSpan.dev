@@ -18,7 +18,7 @@ use super::{
     postsubmit::{Github, HostedProof},
     promoted, record_line, shown, snapshot_branch, verdict,
 };
-use crate::{fs::local, git, integrate};
+use crate::{checks::integrate, fs::local, git};
 use langspan_core::{Command, LivenessStatus, MESSAGE_BYTES, Outcome, State};
 use serde::{Deserialize, Serialize};
 use std::{

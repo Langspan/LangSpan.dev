@@ -20,11 +20,11 @@
 pub(crate) use super::submission::submit_reviewed;
 pub use super::submission::{resume as resume_submission, submit};
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
-use crate::git::landing_policy::{CONFIG_LIMIT, CONFIG_PATH, File};
-use crate::integrate::{
+use crate::checks::integrate::{
     self, Shape,
     pick::{self, Picked},
 };
+use crate::git::landing_policy::{CONFIG_LIMIT, CONFIG_PATH, File};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,

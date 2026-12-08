@@ -14,7 +14,7 @@ pub fn print_inconclusive(name: &str, reason: &Option<crate::landing::Inconclusi
 pub fn print_conflict(
     branch: &str,
     paths: &[String],
-    conflicts: &[crate::integrate::ConflictFile],
+    conflicts: &[crate::checks::integrate::ConflictFile],
     onto: &str,
     remote: &str,
 ) {
@@ -62,7 +62,7 @@ pub fn print_conflict(
     println!("Nothing was run, recorded or pushed.");
 }
 
-pub fn print_renames(renames: &[crate::integrate::Rename]) {
+pub fn print_renames(renames: &[crate::checks::integrate::Rename]) {
     for rename in renames {
         println!(
             "Followed a rename that already landed: {} edits {:?}, which is now {:?}.",
@@ -74,7 +74,7 @@ pub fn print_renames(renames: &[crate::integrate::Rename]) {
 pub fn print_combined(
     target: &crate::landing::Target,
     tip: &str,
-    merged: &crate::integrate::Merged,
+    merged: &crate::checks::integrate::Merged,
 ) {
     println!(
         "Combined {} onto {}/{} at {tip}: commit {}, tree {}.",

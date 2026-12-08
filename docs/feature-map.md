@@ -492,7 +492,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`, MCP `langspan_integrate_check`
-- **Code:** `src/integrate.rs`, `src/integrate/pick.rs`
+- **Code:** `src/checks/integrate.rs`, `src/checks/integrate/pick.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/landing.rs`
 - **Verify:** langspan integrate check WORKSPACE --onto main --name n BRANCH -- true reports the combined tree and its result
@@ -514,7 +514,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan ship BRANCH COMMIT...`, `langspan ship BRANCH --sync`, `langspan catch-up`
-- **Code:** `src/integrate/ship.rs`, `src/integrate/catch_up.rs`
+- **Code:** `src/checks/integrate/ship.rs`, `src/checks/integrate/catch_up.rs`
 - **Docs:** [docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch), [docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch](usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch)
 - **Tests:** `tests/ship.rs`, `tests/catch_up.rs`
 - **Verify:** langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict

@@ -1,5 +1,5 @@
 use super::deadline;
-use crate::{integrate, landing::gate_log};
+use crate::{checks::integrate, landing::gate_log};
 use langspan_core::{CheckResult, Command, Outcome};
 use std::{
     io::Write,

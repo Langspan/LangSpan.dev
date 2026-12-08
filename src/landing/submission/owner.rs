@@ -121,7 +121,7 @@ fn own(state: &Path, dir: &Path) -> Result<(), Error> {
         log(dir, &error.to_string())?;
         return Ok(());
     }
-    if error.is::<crate::integrate::FetchError>()
+    if error.is::<crate::checks::integrate::FetchError>()
         || error.is::<Transient>()
         || matches!(
             error.downcast_ref::<crate::client::ClientError>(),

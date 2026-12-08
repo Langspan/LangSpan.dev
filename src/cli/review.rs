@@ -5,9 +5,9 @@ mod git_delta;
 mod render;
 mod store;
 
+use crate::checks::integrate;
 use crate::cli::options::no_unused_options;
 use crate::git;
-use crate::integrate;
 use crate::ipc::client;
 use crate::protocol::Request;
 use crate::store::wall_now_ms;

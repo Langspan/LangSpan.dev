@@ -1,5 +1,5 @@
 use super::{Check, Line, Merged, call, record_line, repair::Context, snapshot_branch};
-use crate::{Error, client, integrate, landing::line};
+use crate::{Error, checks::integrate, client, landing::line};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 

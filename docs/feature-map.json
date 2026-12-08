@@ -528,7 +528,7 @@
           "summary": "Combine branches onto the remote's target outside your checkout and run a command on that exact result.",
           "where": ["`langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`", "MCP `langspan_integrate_check`"],
           "commands": ["integrate"],
-          "modules": ["src/integrate.rs", "src/integrate/pick.rs"],
+          "modules": ["src/checks/integrate.rs", "src/checks/integrate/pick.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
           "tests": ["tests/landing.rs"],
           "verify": "langspan integrate check WORKSPACE --onto main --name n BRANCH -- true reports the combined tree and its result"
@@ -553,7 +553,7 @@
           "summary": "Put your own commits on a pull-request branch without touching your checkout, and bring your checkout up to date file by file.",
           "where": ["`langspan ship BRANCH COMMIT...`", "`langspan ship BRANCH --sync`", "`langspan catch-up`"],
           "commands": ["ship", "catch-up"],
-          "modules": ["src/integrate/ship.rs", "src/integrate/catch_up.rs"],
+          "modules": ["src/checks/integrate/ship.rs", "src/checks/integrate/catch_up.rs"],
           "docs": ["docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch", "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
           "tests": ["tests/ship.rs", "tests/catch_up.rs"],
           "verify": "langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict"

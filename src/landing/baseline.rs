@@ -19,7 +19,7 @@
 //! This is the gate's own result, apart from stop-the-line (`line`): a
 //! promotion's recorded red still holds every landing that does not name it.
 
-use crate::integrate::{self, Ran};
+use crate::checks::integrate::{self, Ran};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -164,7 +164,7 @@ pub(super) fn excused(
     state_dir: &Path,
     root: &Path,
     target: &super::Target,
-    merged: &crate::integrate::Merged,
+    merged: &crate::checks::integrate::Merged,
     check: &super::Check,
     failures: &Option<PathBuf>,
     quarantine: &super::quarantine::Quarantine,

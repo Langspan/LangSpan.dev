@@ -8,7 +8,8 @@
 //! A rewrite happens only when it is certain by the rules below; otherwise
 //! the landing stops and says why.
 
-use crate::{git, integrate};
+use super::integrate;
+use crate::git;
 use langspan_core::Rewritten;
 use langspan_graph::{Change, Language, RenameEvidence, SymbolKind};
 use std::{

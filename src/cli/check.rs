@@ -51,7 +51,7 @@ pub(crate) fn evidence(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::integrate;
+    use langspan::checks::integrate;
     use langspan_core::{Applicability, CheckResult};
     use std::time::{Duration, Instant};
     let root = langspan::landing::workspace_root(state_dir, workspace)?;

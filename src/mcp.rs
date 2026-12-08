@@ -409,7 +409,7 @@ impl McpAdapter {
                     onto: args.onto,
                     name: args.name,
                     branches: args.branches,
-                    shape: crate::integrate::Shape {
+                    shape: crate::checks::integrate::Shape {
                         rebase: args.rebase,
                         adapt_renames: args.adapt_renames,
                     },
@@ -446,7 +446,7 @@ impl McpAdapter {
                     onto: args.onto,
                     name: args.name,
                     branches: args.branches,
-                    shape: crate::integrate::Shape {
+                    shape: crate::checks::integrate::Shape {
                         rebase: args.rebase,
                         adapt_renames: args.adapt_renames,
                     },

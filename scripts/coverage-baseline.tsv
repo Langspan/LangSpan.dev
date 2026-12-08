@@ -45,6 +45,7 @@ src/briefing/since.rs	92.5
 src/briefing/trail.rs	93.6
 src/checks/auto_check.rs	86.1
 src/checks/definitions.rs	92.3
+src/checks/integrate.rs	92.0
 src/checks/rewrite.rs	87.3
 src/checks/test_output.rs	98.3
 src/cli/check.rs	93.6
@@ -104,7 +105,6 @@ src/install/service.rs	84.6
 src/install/settings.rs	94.9
 src/install/user_install.rs	97.1
 src/install/user_install/detect.rs	97.8
-src/integrate.rs	92.0
 src/ipc/autostart.rs	88.0
 src/ipc/client.rs	85.1
 src/landing.rs	91.6

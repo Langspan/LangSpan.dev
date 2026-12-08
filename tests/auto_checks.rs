@@ -168,9 +168,12 @@ impl Fixture {
         }
     }
     fn tree(&self) -> String {
-        langspan::integrate::working_tree(&self.root(), Instant::now() + Duration::from_secs(30))
-            .unwrap()
-            .1
+        langspan::checks::integrate::working_tree(
+            &self.root(),
+            Instant::now() + Duration::from_secs(30),
+        )
+        .unwrap()
+        .1
     }
     fn cli(&self, args: &[&str]) -> (i32, String, String) {
         // Before the arguments: everything after `--` is the check's command.

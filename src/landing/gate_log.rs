@@ -107,7 +107,7 @@ pub(super) fn check(
     state: &Path,
     root: &Path,
     target: &super::Target,
-    tree: &crate::integrate::Merged,
+    tree: &crate::checks::integrate::Merged,
     check: &super::Check,
     id: String,
     batch: &super::submission::BatchRun,

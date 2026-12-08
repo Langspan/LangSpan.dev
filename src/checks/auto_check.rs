@@ -26,8 +26,8 @@ mod build_errors;
 mod timing;
 pub use timing::Timing;
 
-use super::test_output;
-use crate::{ids::registration::Registration, integrate};
+use super::{integrate, test_output};
+use crate::ids::registration::Registration;
 use langspan_core::{
     AutoCheck, CheckReport, CheckResult, Command, InterfaceCause, InterfaceChange,
     MAX_CAUSE_DEPENDENTS, MAX_REPORT_DEPENDENT_PATHS, NOTICE_DEPENDENTS, Outcome, TestResults,

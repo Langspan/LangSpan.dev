@@ -85,7 +85,7 @@ role	ownership::adopt	module
 namespace	ownership	application
 role	ownership::rewrite_hold	feature
 role	ownership::worktree	feature
-namespace	integrate	application
+role	checks::integrate	module
 namespace	landing	application
 role	checks::rewrite	module
 role	checks::auto_check	module
@@ -137,13 +137,13 @@ allow	ownership::adopt	ownership
 allow	briefing	ownership
 allow	ownership::formatter	ownership
 allow	ownership	ownership::reformat
-allow	checks::auto_check	integrate
+allow	checks::auto_check	checks::integrate
 allow	checks::auto_check	landing
 allow	checks::auto_check	checks::test_output
-allow	integrate	checks::test_output
-allow	integrate	ownership::journal
+allow	checks::integrate	checks::test_output
+allow	checks::integrate	ownership::journal
 allow	landing	checks::definitions
-allow	landing	integrate
+allow	landing	checks::integrate
 allow	landing	ownership
 allow	landing	checks::rewrite
 allow	landing	person::value

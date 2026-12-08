@@ -22,7 +22,7 @@
 //! and the files are owner-only, like the rest of the state directory.
 
 use super::{Landed, Run, Target};
-use crate::integrate::pick::{self, Picked};
+use crate::checks::integrate::pick::{self, Picked};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -377,7 +377,8 @@ fn try_together(
             Err(e) => return Err(e),
         }
     }
-    let base = crate::integrate::remote_tip(root, &template.remote, &template.onto, deadline)?;
+    let base =
+        crate::checks::integrate::remote_tip(root, &template.remote, &template.onto, deadline)?;
     let mut replayed_map = Vec::new();
     let landed = match pick::pick_onto(root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => Landed::NothingToLand {

@@ -1,6 +1,6 @@
 use super::follow::recovery::Recovery;
 use super::{Landed, gate};
-use crate::{Error, fs::local, integrate, store::wall_now_ms as now_ms};
+use crate::{Error, checks::integrate, fs::local, store::wall_now_ms as now_ms};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,

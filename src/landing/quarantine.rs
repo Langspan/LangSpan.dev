@@ -221,7 +221,7 @@ pub(crate) fn read(root: &Path, base: &str, candidate: &str) -> Result<Quarantin
 
 pub(crate) fn for_landing(
     root: &Path,
-    merged: &crate::integrate::Merged,
+    merged: &crate::checks::integrate::Merged,
     failures: &Option<PathBuf>,
 ) -> Result<Quarantine, crate::Error> {
     match (failures, merged.inputs.first()) {
@@ -233,7 +233,7 @@ pub(crate) fn for_landing(
 pub(crate) fn refuse_before_the_gate(
     log_path: &Path,
     quarantine: &Quarantine,
-) -> Result<(crate::integrate::Ran, u64), crate::Error> {
+) -> Result<(crate::checks::integrate::Ran, u64), crate::Error> {
     let mut log = crate::fs::local::private_file(log_path, true)?;
     log.set_len(0)?;
     writeln!(
@@ -243,7 +243,7 @@ pub(crate) fn refuse_before_the_gate(
     for problem in &quarantine.problems {
         writeln!(log, "  {problem}")?;
     }
-    Ok((crate::integrate::Ran::Exited(1), 0))
+    Ok((crate::checks::integrate::Ran::Exited(1), 0))
 }
 
 #[cfg(test)]

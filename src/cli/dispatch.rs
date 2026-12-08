@@ -123,7 +123,7 @@ async fn run(
             eprintln!("{}", off(state_dir));
         } else {
             match dispatch::pass(&setup, dry_run, |deadline| {
-                Ok(langspan::integrate::working_tree(&setup.root, deadline)?.1)
+                Ok(langspan::checks::integrate::working_tree(&setup.root, deadline)?.1)
             }) {
                 Ok((mut pass, mut started)) => {
                     if once {

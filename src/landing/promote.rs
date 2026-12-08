@@ -51,8 +51,8 @@ pub use squash_base::integration_branch_sync_base;
 
 use super::gate;
 use crate::{
+    checks::integrate::{self, Merge, Wins},
     git,
-    integrate::{self, Merge, Wins},
     value::gh,
 };
 use serde::{Deserialize, Serialize};

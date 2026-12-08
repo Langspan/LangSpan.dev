@@ -3,8 +3,8 @@
 //! private-index working-tree snapshots.
 
 use super::store::ReviewHandoff;
+use crate::checks::integrate;
 use crate::git;
-use crate::integrate;
 use crate::text::clean;
 use crate::text::redact::redact;
 use serde::Serialize;

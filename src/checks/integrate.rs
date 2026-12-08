@@ -1084,7 +1084,7 @@ fn side_lines(
     // Two private files, compared outside any repository.
     let dir = temp_path("hunks");
     let result = (|| {
-        crate::local::new_private_directory(&dir)
+        crate::fs::local::new_private_directory(&dir)
             .map_err(|e| format!("cannot create a temporary directory: {e}"))?;
         fs::write(dir.join("side"), &own).map_err(|e| e.to_string())?;
         fs::write(dir.join("resolved"), resolved).map_err(|e| e.to_string())?;

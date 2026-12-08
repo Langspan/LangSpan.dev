@@ -1,5 +1,5 @@
 use super::{MERGED_FIELDS, Merged, deadline, destination, gate, list_pulls};
-use crate::{git, integrate};
+use crate::{checks::integrate, git};
 use std::{path::Path, time::Instant};
 
 fn promoted_commit_tip_lacks_back(

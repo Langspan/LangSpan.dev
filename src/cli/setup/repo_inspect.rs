@@ -30,7 +30,7 @@ pub(super) fn remotes(root: &Path) -> Result<Vec<String>, Error> {
     let out = git(root, &["remote"], 8192)?.ok_or("Could not read the configured Git remotes.")?;
     Ok(out
         .lines()
-        .filter(|r| crate::integrate::revision(r).is_ok())
+        .filter(|r| crate::checks::integrate::revision(r).is_ok())
         .map(str::to_owned)
         .collect())
 }
@@ -41,14 +41,17 @@ pub(super) fn remote_head(root: &Path, remote: &str) -> Result<Option<String>, E
     Ok(
         git(root, &["symbolic-ref", "--quiet", &reference], 4096)?.and_then(|s| {
             s.strip_prefix(&prefix)
-                .and_then(|name| crate::integrate::revision(name).ok())
+                .and_then(|name| crate::checks::integrate::revision(name).ok())
                 .map(str::to_owned)
         }),
     )
 }
 
 pub(super) fn branch(root: &Path, remote: &str, name: &str) -> Result<Option<String>, Error> {
-    if crate::integrate::revision(name).is_err() || name == "HEAD" || name.starts_with("refs/") {
+    if crate::checks::integrate::revision(name).is_err()
+        || name == "HEAD"
+        || name.starts_with("refs/")
+    {
         return Ok(None);
     }
     for reference in [

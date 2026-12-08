@@ -668,7 +668,7 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
     if writers.is_empty() {
         return Ok(Vec::new());
     }
-    let (state, _) = crate::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
+    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
         format!("could not tell the sessions editing these files: coordinator: {e}")
     })?;
     let workspace_id = state
@@ -715,7 +715,7 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
                 now: false,
             },
         );
-        match crate::client::call_until(state_dir, &request, deadline).map(|r| r.outcome) {
+        match crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome) {
             Ok(langspan_core::Outcome::MessageSent { .. }) => told.push(session.to_owned()),
             Ok(langspan_core::Outcome::Error { message, .. }) => {
                 refused.push(format!("{session} ({message})"));

@@ -1,5 +1,5 @@
 use super::{deadline, postsubmit::Github};
-use crate::{Error, fs::local, git, integrate, landing::checkout};
+use crate::{Error, checks::integrate, fs::local, git, landing::checkout};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{

@@ -44,7 +44,7 @@ pub(crate) fn integrate(
         )
     });
     let check_again = options.remove("--check-again").is_some();
-    let shape = langspan::integrate::Shape {
+    let shape = langspan::checks::integrate::Shape {
         rebase: options.remove("--rebase").is_some(),
         adapt_renames: options.remove("--adapt-renames").is_some(),
     };
@@ -522,7 +522,7 @@ pub(crate) fn land_commits(
         onto: config.onto.clone(),
         name: "land-gate".into(),
         branches: result.picked.clone(),
-        shape: langspan::integrate::Shape::default(),
+        shape: langspan::checks::integrate::Shape::default(),
     };
     let (remote, onto) = (&config.remote, &config.onto);
     if commits.is_empty() && result.picked.is_empty() {
@@ -792,7 +792,7 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
 }
 
 /// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in
-/// `langspan::integrate::ship`, with their results printed for a person.
+/// `langspan::checks::integrate::ship`, with their results printed for a person.
 pub(crate) fn ship(
     branch: &str,
     commits: &[&str],
@@ -800,7 +800,7 @@ pub(crate) fn ship(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::integrate::ship::{self, Shipped};
+    use langspan::checks::integrate::ship::{self, Shipped};
     if apply {
         return Err("ship has no dry run and takes no --apply: it pushes when run".into());
     }
@@ -966,7 +966,7 @@ pub(crate) fn landing_queue(
 }
 
 /// `catch-up`: bring the checkout's branch up to date with the integration
-/// branch file by file (`langspan::integrate::catch_up`), then tell the
+/// branch file by file (`langspan::checks::integrate::catch_up`), then tell the
 /// sessions whose edits it merged into, or whose edits hold it back.
 pub(crate) fn catch_up(
     state_dir: &std::path::Path,
@@ -974,7 +974,7 @@ pub(crate) fn catch_up(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::integrate::catch_up::{self, CaughtUp};
+    use langspan::checks::integrate::catch_up::{self, CaughtUp};
     if apply {
         return Err(
             "catch-up has no dry run and takes no --apply: it changes the checkout when run".into(),

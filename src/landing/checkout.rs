@@ -1,5 +1,5 @@
 use super::{Check, GIT_BUDGET, Target};
-use crate::{Error, fs::local, git, integrate};
+use crate::{Error, checks::integrate, fs::local, git};
 use std::{fs, path::Path, time::Instant};
 
 pub(super) fn policy_tree(root: &Path, base: &str) -> Result<String, Error> {

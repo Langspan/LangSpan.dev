@@ -1,5 +1,6 @@
 pub mod auto_check;
 pub(crate) mod definitions;
+pub mod integrate;
 pub mod rewrite;
 pub mod test_output;
 

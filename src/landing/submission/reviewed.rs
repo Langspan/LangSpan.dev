@@ -1,5 +1,5 @@
 use super::gate::{Config, UNLANDED_LIMIT};
-use crate::{Error, commit::mine_session_from_reflog, git, integrate};
+use crate::{Error, checks::integrate, commit::mine_session_from_reflog, git};
 use std::{collections::BTreeMap, path::Path, time::Instant};
 
 pub(super) fn commits(
