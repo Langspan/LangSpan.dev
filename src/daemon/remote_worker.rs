@@ -3,6 +3,7 @@
 //! backoff, both off the state owner's thread.
 
 use super::unix::{Job, ask, now_ms};
+use crate::text::log_line::log_json;
 use langspan_core::{Command, Outcome};
 use std::{
     path::{Path, PathBuf},
@@ -31,18 +32,6 @@ pub(super) fn panic_in_thread_for_test() {
 }
 #[cfg(not(debug_assertions))]
 pub(super) fn panic_in_thread_for_test() {}
-
-fn write_json_line(writer: &mut impl std::io::Write, entry: &serde_json::Value) {
-    if let Ok(mut line) = serde_json::to_string(entry) {
-        line.push('\n');
-        let _ = writer.write_all(line.as_bytes());
-    }
-}
-
-fn log_json(entry: &serde_json::Value) {
-    let mut stderr = std::io::stderr().lock();
-    write_json_line(&mut stderr, entry);
-}
 
 /// Check the agent hosts in the daemon's home at start and every
 /// `every` after (roadmap A7). Reads directory entries and LangSpan's
@@ -515,7 +504,7 @@ pub(super) fn remote_worker(
 
 #[cfg(test)]
 mod tests {
-    use super::write_json_line;
+    use crate::text::log_line::write_json_line;
     use langspan_core::RemoteLink;
 
     struct WriteRecorder(Vec<Vec<u8>>);
@@ -562,7 +551,7 @@ mod tests {
             "retry_in_ms": 0,
         });
         let mut recorder = WriteRecorder(Vec::new());
-        write_json_line(&mut recorder, &entry);
+        write_json_line(&mut recorder, &entry).unwrap();
         assert_eq!(recorder.0.len(), 1);
         assert!(recorder.0[0].ends_with(b"\n"));
         let parsed: serde_json::Value = serde_json::from_slice(&recorder.0[0]).unwrap();

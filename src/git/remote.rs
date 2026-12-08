@@ -24,7 +24,7 @@ use std::{
 /// The largest `state.json` written or read.
 pub const PAYLOAD_LIMIT: usize = langspan_core::PUBLICATION_BYTES;
 /// The most teammates read from one remote in one pass.
-pub const PEER_LIMIT: usize = 64;
+pub(crate) const PEER_LIMIT: usize = 64;
 const PAYLOAD_VERSION: u32 = 1;
 
 /// What this build writes.
@@ -778,7 +778,7 @@ pub fn retire_other(root: &Path, link: &RemoteLink, deadline: Instant) -> Result
 
 /// How long to wait after the second, third, fourth and later consecutive
 /// failure of the same kind. A first failure is retried at the next pass.
-pub const BACKOFF: [Duration; 4] = [
+pub(crate) const BACKOFF: [Duration; 4] = [
     Duration::from_secs(5),
     Duration::from_secs(30),
     Duration::from_secs(120),

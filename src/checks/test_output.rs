@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 /// How much output is read for test names. A longer output is not parsed:
 /// its start, with tests it ran, is gone.
-pub const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 /// The tests an output named, in the order it named them.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
