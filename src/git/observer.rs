@@ -17,7 +17,6 @@ pub struct Snapshot {
     pub files: BTreeMap<String, FileVersion>,
     pub branches: Vec<BranchRecord>,
     /// What this scan listed but did not version, counted by reason.
-    #[serde(default)]
     pub coverage: langspan_core::ScanCoverage,
     /// Every listed path this scan did not version, for the comparison with
     /// the previous scan only: none of them is a deletion. Not persisted.
