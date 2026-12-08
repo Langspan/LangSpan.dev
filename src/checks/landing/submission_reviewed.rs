@@ -1,5 +1,5 @@
 use super::gate::{Config, UNLANDED_LIMIT};
-use crate::{Error, checks::integrate, commit::mine_session_from_reflog, git};
+use crate::{Error, checks::integrate, git, ownership::commit::mine_session_from_reflog};
 use std::{collections::BTreeMap, path::Path, time::Instant};
 
 pub(super) fn commits(
@@ -19,7 +19,7 @@ pub(super) fn commits(
     )?;
     let recovery = format!(
         "name the producer's reviewed commit IDs oldest first with `langspan land COMMIT... --submit --session {}`",
-        super::super::shell_word(session)
+        crate::checks::landing::shell_word(session)
     );
     let mut commits = Vec::new();
     for line in std::str::from_utf8(&history)?.lines() {

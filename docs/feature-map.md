@@ -503,7 +503,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan land`, `langspan land WORKSPACE --onto BRANCH`, `langspan land-queue`, `langspan land-cancel`, Live terminal: Queue (`2`)
-- **Code:** `src/landing.rs`, `src/landing`, `src/cli/land.rs`
+- **Code:** `src/checks/landing.rs`, `src/checks/landing`, `src/cli/land.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/landing.rs`, `tests/land_gate.rs`, `tests/stop_the_line.rs`
 - **Verify:** langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push
@@ -525,7 +525,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan promote [--merge | --dry-run | --follow]`
-- **Code:** `src/landing/promote.rs`, `src/landing/promote`, `src/landing/follow.rs`
+- **Code:** `src/checks/landing/promote.rs`, `src/checks/landing/follow.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
 - **Tests:** `tests/promote.rs`, `tests/promote_merge_back.rs`, `tests/promote_repair.rs`
 - **Verify:** langspan promote --dry-run says what the pull request would carry

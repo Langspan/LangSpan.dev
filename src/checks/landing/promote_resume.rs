@@ -1,5 +1,5 @@
 use super::{postsubmit::Github, *};
-use crate::landing::follow::recovery::Checkpoint;
+use crate::checks::landing::follow::recovery::Checkpoint;
 use serde_json::Value;
 
 pub(super) fn reconcile(

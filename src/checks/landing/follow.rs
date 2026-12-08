@@ -12,16 +12,23 @@
 //! and runs again, so work that lands just as the holder stops still gets
 //! promoted, and two starts still open only one pull request.
 
+#[path = "follow_journal.rs"]
 mod journal;
 #[cfg(test)]
+#[path = "follow_model_tests.rs"]
 mod model_tests;
+#[path = "follow_monitor.rs"]
 mod monitor;
+#[path = "follow_push.rs"]
 mod push;
+#[path = "follow_recovery.rs"]
 pub(super) mod recovery;
 #[cfg(test)]
+#[path = "follow_recovery_tests.rs"]
 mod recovery_tests;
 pub(crate) use monitor::monitor_deadlines;
 #[cfg(test)]
+#[path = "follow_obligation_tests.rs"]
 mod obligation_tests;
 
 use super::promote::{self, Promoted, Promotion};

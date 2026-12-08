@@ -73,7 +73,7 @@ FEATURES = {
                     "status": "released",
                     "summary": "Push only a checked tree.",
                     "where": ["`langspan land`"],
-                    "modules": ["src/landing.rs"],
+                    "modules": ["src/checks/landing.rs"],
                     "docs": ["docs/usage/checks-and-landing.md#landing", "README.md"],
                     "tests": ["tests/landing.rs"],
                     "verify": "langspan land --help",

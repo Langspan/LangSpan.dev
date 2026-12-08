@@ -49,7 +49,7 @@ pub(super) fn take(
     queue: Option<langspan_core::TurnQueueing>,
     id: String,
 ) -> Result<langspan_core::Outcome, crate::Error> {
-    Ok(crate::client::call(
+    Ok(crate::ipc::client::call(
         state,
         &crate::protocol::Request::new(
             id,

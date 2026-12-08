@@ -48,8 +48,8 @@ pub(super) fn assess(
         promoted: &[],
         config,
     };
-    let equal = crate::landing::checkout::policy_tree(root, &tip)?
-        == crate::landing::checkout::policy_tree(root, &main)?;
+    let equal = crate::checks::landing::checkout::policy_tree(root, &tip)?
+        == crate::checks::landing::checkout::policy_tree(root, &main)?;
     let mut history_hold = None;
     let mut merged: Vec<Merged> = match list_pulls(
         hub.gh,

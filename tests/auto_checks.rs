@@ -1389,8 +1389,8 @@ fn two_commands_whose_summaries_are_equal_are_not_compared() {
             .to_vec()
     };
     assert_eq!(
-        langspan::landing::command_line(&argv("first")),
-        langspan::landing::command_line(&argv("second")),
+        langspan::checks::landing::command_line(&argv("first")),
+        langspan::checks::landing::command_line(&argv("second")),
         "one summary for both"
     );
     let run = |extra: &str| {

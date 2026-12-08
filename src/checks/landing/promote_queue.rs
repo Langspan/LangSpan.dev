@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::time::Instant;
 
 #[derive(Debug)]
-pub(in crate::landing) struct UncertainEnqueue(u64);
+pub(in crate::checks::landing) struct UncertainEnqueue(u64);
 
 impl std::fmt::Display for UncertainEnqueue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

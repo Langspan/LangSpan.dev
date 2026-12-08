@@ -15,7 +15,7 @@
 //! landing waited. The newest `KEPT_RAN` records are kept.
 
 use super::{Landed, gate};
-use crate::value::{Queue, RanLanding};
+use crate::person::value::{Queue, RanLanding};
 use langspan_core::{Command, Outcome};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -177,7 +177,7 @@ fn record_ran(state_dir: &Path, path: &Path, entry: &Waiting, result: String) {
     let written = serde_json::to_vec(&ran)
         .map_err(crate::Error::from)
         .and_then(|bytes| {
-            crate::local::replace_private(&directory(state_dir).join(RAN), &name, &bytes)
+            crate::fs::local::replace_private(&directory(state_dir).join(RAN), &name, &bytes)
         });
     if let Err(e) = written {
         eprintln!(
@@ -263,7 +263,7 @@ pub(super) fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: St
         },
     );
     let deadline = Instant::now() + TELL_BUDGET;
-    let answer = crate::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
+    let answer = crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
     if !matches!(answer, Ok(Outcome::MessageSent { .. })) {
         eprintln!(
             "{}",
@@ -321,7 +321,7 @@ pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
         {
             break;
         }
-        let workspace = crate::client::status_from(state_dir, &["workspaces"])
+        let workspace = crate::ipc::client::status_from(state_dir, &["workspaces"])
             .ok()
             .and_then(|(state, _)| {
                 gate::registered(&state, root, Instant::now() + TELL_BUDGET)
@@ -357,7 +357,7 @@ mod tests {
     fn the_newest_ran_records_are_kept_and_read_back() {
         let state = std::env::temp_dir().join(format!("ls-land-queue-{}", std::process::id()));
         let _ = fs::remove_dir_all(&state);
-        crate::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
         enqueue(&state, "app", "s1", &["a".into(), "b".into()], None).unwrap();
         enqueue(&state, "app", "s1", &["a".into(), "b".into()], None).unwrap();
         let ran = directory(&state).join(RAN);
@@ -369,7 +369,7 @@ mod tests {
                 result: "landed".into(),
             };
             let bytes = serde_json::to_vec(&record).unwrap();
-            crate::local::replace_private(&ran, &format!("{i}.json"), &bytes).unwrap();
+            crate::fs::local::replace_private(&ran, &format!("{i}.json"), &bytes).unwrap();
         }
         prune_ran(&state);
         let queue = queued(&state);

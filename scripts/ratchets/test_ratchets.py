@@ -908,6 +908,7 @@ class Namespaces(unittest.TestCase):
         self.assert_repository_edge_rejected("checks::test_output", "daemon", "checks::definitions")
         self.assert_repository_edge_rejected("checks::rewrite", "daemon", "checks::test_output")
         self.assert_repository_edge_rejected("checks::integrate", "daemon", "checks::definitions")
+        self.assert_repository_edge_rejected("checks::landing", "daemon", "briefing")
 
     def test_only_the_ownership_worktree_calls_the_formatter_and_lines(self):
         self.assert_repository_edge_rejected("ownership", "ownership::formatter", "ownership::lines")

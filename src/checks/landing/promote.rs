@@ -32,18 +32,30 @@
 //! the commit onto the integration branch. A batch over the repository's
 //! `max_batch` warns the person.
 
+#[path = "promote_admission.rs"]
 pub(super) mod admission;
+#[path = "promote_assessment.rs"]
 mod assessment;
+#[path = "promote_deadline.rs"]
 mod deadline;
+#[path = "promote_diagnostic.rs"]
 mod diagnostic;
+#[path = "promote_merge_back_gate.rs"]
 mod merge_back_gate;
+#[path = "promote_merge_method.rs"]
 mod merge_method;
+#[path = "promote_postsubmit.rs"]
 mod postsubmit;
+#[path = "promote_queue.rs"]
 mod queue;
 pub(super) use queue::UncertainEnqueue;
+#[path = "promote_reconcile.rs"]
 mod reconcile;
+#[path = "promote_repair.rs"]
 pub(super) mod repair;
+#[path = "promote_resume.rs"]
 mod resume;
+#[path = "promote_squash_base.rs"]
 mod squash_base;
 
 use merge_method::MergeMethods;
@@ -53,7 +65,7 @@ use super::gate;
 use crate::{
     checks::integrate::{self, Merge, Wins},
     git,
-    value::gh,
+    person::value::gh,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -1036,7 +1048,7 @@ fn merge_back(
         },
         Err(e) => return not_now(format!("could not read the gate on {onto}: {e}")),
     };
-    let target = match crate::client::status_from(state_dir, &["workspaces"])
+    let target = match crate::ipc::client::status_from(state_dir, &["workspaces"])
         .map_err(crate::Error::from)
         .and_then(|(state, _)| gate::registered(&state, root, deadline))
     {
@@ -1155,7 +1167,7 @@ fn stopped_line(
     tip: &str,
     deadline: Instant,
 ) -> Result<Option<String>, crate::Error> {
-    let (state, _) = crate::client::status_from(state_dir, &["checks"])?;
+    let (state, _) = crate::ipc::client::status_from(state_dir, &["checks"])?;
     super::line::red(&state, root, tip, deadline)
 }
 

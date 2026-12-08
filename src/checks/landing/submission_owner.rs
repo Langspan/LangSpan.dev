@@ -6,7 +6,7 @@ use std::{fmt, io::Write, path::Path, time::Instant};
 const ATTEMPTS: usize = 3;
 
 #[derive(Debug)]
-pub(in crate::landing) struct Transient(pub(in crate::landing) String);
+pub(in crate::checks::landing) struct Transient(pub(in crate::checks::landing) String);
 
 impl fmt::Display for Transient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -69,13 +69,15 @@ fn fail(state: &Path, dir: &Path, cause: &str) -> Result<(), Error> {
                 log(dir, cause)?;
                 return Ok(());
             }
-            Ok(false) => match crate::landing::queue(state, &receipt.workspace, &receipt.onto) {
-                Ok(queue) => queue.holder.is_some(),
-                Err(e) => {
-                    log(dir, &format!("Cannot verify the push turn: {e}"))?;
-                    true
+            Ok(false) => {
+                match crate::checks::landing::queue(state, &receipt.workspace, &receipt.onto) {
+                    Ok(queue) => queue.holder.is_some(),
+                    Err(e) => {
+                        log(dir, &format!("Cannot verify the push turn: {e}"))?;
+                        true
+                    }
                 }
-            },
+            }
             Err(e) => {
                 log(dir, &format!("Cannot confirm the remote push: {e}"))?;
                 true
@@ -124,10 +126,10 @@ fn own(state: &Path, dir: &Path) -> Result<(), Error> {
     if error.is::<crate::checks::integrate::FetchError>()
         || error.is::<Transient>()
         || matches!(
-            error.downcast_ref::<crate::client::ClientError>(),
+            error.downcast_ref::<crate::ipc::client::ClientError>(),
             Some(
-                crate::client::ClientError::Unavailable(_)
-                    | crate::client::ClientError::TimedOut(_)
+                crate::ipc::client::ClientError::Unavailable(_)
+                    | crate::ipc::client::ClientError::TimedOut(_)
             )
         )
     {
@@ -146,12 +148,12 @@ fn run(state: &Path, dir: &Path, receipt: &super::Receipt) -> Result<(), Error> 
     let config = gate::read(
         &receipt.root,
         "HEAD",
-        Instant::now() + crate::landing::GIT_BUDGET,
+        Instant::now() + crate::checks::landing::GIT_BUDGET,
     )?;
     if config.onto != receipt.onto || config.remote != receipt.remote {
         return Err("landing destination changed after review; inspect the receipt".into());
     }
-    let id = crate::landing::fresh_id(&receipt.ticket, "submission", &[]);
+    let id = crate::checks::landing::fresh_id(&receipt.ticket, "submission", &[]);
     update(dir, |r| {
         r.owner_pid = Some(std::process::id());
         r.ticket.clone_from(&id);
@@ -165,7 +167,9 @@ fn run(state: &Path, dir: &Path, receipt: &super::Receipt) -> Result<(), Error> 
         3600,
     )?;
     match &out.landing {
-        Landed::Busy { reason, .. } if *reason != crate::landing::Unavailable::Cancelled => {
+        Landed::Busy { reason, .. }
+            if *reason != crate::checks::landing::Unavailable::Cancelled =>
+        {
             Err(Transient(format!("could not take the push turn: {reason:?}")).into())
         }
         Landed::NotPushed { error, .. } => Err(Transient(error.clone()).into()),

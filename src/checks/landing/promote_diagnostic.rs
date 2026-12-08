@@ -566,7 +566,7 @@ fn fingerprint_of(
         input.push(0);
     }
     input.extend_from_slice(diagnostic.as_bytes());
-    let hex = crate::sha256::hex(&crate::sha256::digest(&input));
+    let hex = crate::ids::sha256::hex(&crate::ids::sha256::digest(&input));
     hex.get(..16).unwrap_or(&hex).to_owned()
 }
 

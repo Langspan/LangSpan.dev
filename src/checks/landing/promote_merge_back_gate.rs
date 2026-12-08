@@ -1,5 +1,5 @@
 use super::deadline;
-use crate::{checks::integrate, landing::gate_log};
+use crate::checks::{integrate, landing::gate_log};
 use langspan_core::{CheckResult, Command, Outcome};
 use std::{
     io::Write,
@@ -12,9 +12,9 @@ const GATE_RECORD: &str = "land-gate";
 pub(super) fn failed_log(
     state_dir: &Path,
     root: &Path,
-    target: &super::super::Target,
+    target: &crate::checks::landing::Target,
     (commit, tree, inputs): (&str, &str, Vec<String>),
-    gate: &super::super::Check,
+    gate: &crate::checks::landing::Check,
 ) -> Result<Option<PathBuf>, crate::Error> {
     let workspace_id = &target.workspace_id;
     let latest = gate_log::latest(state_dir, workspace_id);
@@ -24,16 +24,16 @@ pub(super) fn failed_log(
         tree_oid: tree.to_owned(),
     };
     let Outcome::Readiness { check, .. } =
-        super::super::ask(state_dir, "read".into(), read)?.outcome
+        crate::checks::landing::ask(state_dir, "read".into(), read)?.outcome
     else {
         return Err("unexpected reply to landing readiness".into());
     };
     let base = inputs.first().ok_or("merge-back has no policy base")?;
     let gate = super::gate::at_base(root, base, gate)?;
-    let policy = super::super::checkout::policy_tree(root, base)?;
+    let policy = crate::checks::landing::checkout::policy_tree(root, base)?;
     let command = format!(
         "{} # policy-tree {policy}",
-        super::super::command_line(&gate.argv)
+        crate::checks::landing::command_line(&gate.argv)
     );
     if let Some(check) = check.filter(|c| c.command == command) {
         match check.result {
@@ -60,7 +60,7 @@ pub(super) fn failed_log(
     let mut file = crate::fs::local::private_file(&log, true)?;
     let started = Instant::now();
     let (ran, _) = integrate::with_checkout(root, commit, deadline::fresh_budget(), |dir| {
-        super::super::checkout::run_policy(dir, base, &gate.argv, limit, &file, &[])
+        crate::checks::landing::checkout::run_policy(dir, base, &gate.argv, limit, &file, &[])
     })?;
     let result = match ran {
         integrate::Ran::Exited(0) => CheckResult::Passed {},
@@ -93,6 +93,6 @@ pub(super) fn failed_log(
         command_id: None,
         symbol_findings: None,
     };
-    super::super::ask(state_dir, id, record)?;
+    crate::checks::landing::ask(state_dir, id, record)?;
     Ok((!passed).then_some(log))
 }

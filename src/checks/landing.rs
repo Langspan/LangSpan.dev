@@ -33,7 +33,7 @@ use crate::{
         integrate::{self, Combination, ConflictFile, Merged, Ran, Rename},
         rewrite::Notes,
     },
-    client,
+    ipc::client,
     protocol::{Request, Response},
 };
 use langspan_core::{
@@ -590,7 +590,7 @@ pub fn command_id(argv: &[String]) -> String {
         message.extend_from_slice(&(arg.len() as u64).to_be_bytes());
         message.extend_from_slice(arg.as_bytes());
     }
-    crate::sha256::hex(&crate::sha256::digest(&message))
+    crate::ids::sha256::hex(&crate::ids::sha256::digest(&message))
 }
 
 fn validate(request_id: &str, target: &Target, check: Option<&Check>) -> Result<(), crate::Error> {

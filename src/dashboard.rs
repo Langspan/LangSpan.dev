@@ -609,7 +609,7 @@ pub(crate) fn value_answer(
     log: &mut value::Log,
 ) -> serde_json::Value {
     let now_ms = crate::store::wall_now_ms();
-    let queue = crate::landing::queued_landings(state_dir);
+    let queue = crate::checks::landing::queued_landings(state_dir);
     let read = value::read(sources, now_ms, queue);
     let deadline = Instant::now() + LOG_DEADLINE;
     let folded = loop {

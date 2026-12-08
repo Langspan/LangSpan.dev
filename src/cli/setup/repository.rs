@@ -5,7 +5,7 @@ mod create;
 mod inspect;
 
 use super::brand::literal;
-use crate::{Error, landing::gate};
+use crate::{Error, checks::landing::gate};
 use std::path::Path;
 
 const POLICY: &str = ".langspan/land.json";

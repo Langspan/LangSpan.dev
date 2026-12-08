@@ -64,7 +64,6 @@ pub mod ownership;
 
 // checks
 pub mod checks;
-pub mod landing;
 
 // briefing
 pub mod briefing;
@@ -96,13 +95,3 @@ pub mod mcp;
 
 // cli
 pub mod cli;
-
-// Kept for src/landing/; remove when #1297 unfreezes them.
-use fs::local;
-// Kept for src/landing/; remove when #1297 unfreezes them.
-use ids::sha256;
-// Kept for src/landing/; remove when #1297 unfreezes them.
-use ipc::client;
-// Kept for src/landing/; remove when #1297 unfreezes it.
-use ownership::commit;
-use person::value;

@@ -432,7 +432,7 @@ fn record_handoff_cmd(
     )?;
 
     let receipt = match (producer, &handoff.commit_oid) {
-        (Some(session), Some(oid)) => Some(crate::landing::gate::submit_reviewed(
+        (Some(session), Some(oid)) => Some(crate::checks::landing::gate::submit_reviewed(
             state_dir, &repo.root, &session, oid,
         )?),
         _ => None,

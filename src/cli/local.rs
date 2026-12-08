@@ -247,7 +247,7 @@ pub(crate) fn git_trouble(
         .ok_or_else(|| format!("--weeks is 1 to {}; got {weeks}", trouble::MAX_WEEKS))?;
     no_unused_options(options)?;
     let live = trouble::ask_live(state_dir, workspace)?;
-    let root = langspan::landing::workspace_root(state_dir, workspace)?;
+    let root = langspan::checks::landing::workspace_root(state_dir, workspace)?;
     let now_s = i64::try_from(langspan::store::wall_now_ms() / 1000)?;
     let (weeks, coverage) =
         trouble::history(&root, weeks, now_s, Instant::now() + trouble::LOG_TIMEOUT)?;

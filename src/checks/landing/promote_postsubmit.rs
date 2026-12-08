@@ -11,7 +11,7 @@ use std::{
 
 #[derive(Clone, Copy)]
 pub(super) struct Github<'a> {
-    pub checkpoint: Option<&'a crate::landing::follow::recovery::Checkpoint<'a>>,
+    pub checkpoint: Option<&'a crate::checks::landing::follow::recovery::Checkpoint<'a>>,
     pub gh: &'a Path,
     pub repo: &'a str,
     pub onto: &'a str,
@@ -20,7 +20,7 @@ pub(super) struct Github<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(in crate::landing) struct Observation {
+pub(in crate::checks::landing) struct Observation {
     pub candidate: String,
     pub accepted: bool,
     predicate: String,
@@ -113,7 +113,7 @@ pub(super) struct HostedProof {
 impl Github<'_> {
     pub(super) fn inventory(
         &self,
-        checkpoint: &crate::landing::follow::recovery::Checkpoint<'_>,
+        checkpoint: &crate::checks::landing::follow::recovery::Checkpoint<'_>,
         deadline: Instant,
     ) -> Result<(), Error> {
         let start = checkpoint.watch_since();

@@ -541,7 +541,7 @@
           "where": ["`langspan land`", "`langspan land WORKSPACE --onto BRANCH`", "`langspan land-queue`", "`langspan land-cancel`", "Live terminal: Queue (`2`)"],
           "commands": ["land", "land-queue", "land-cancel"],
           "live_sections": ["Queue"],
-          "modules": ["src/landing.rs", "src/landing", "src/cli/land.rs"],
+          "modules": ["src/checks/landing.rs", "src/checks/landing", "src/cli/land.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/checks-and-landing.md"],
           "tests": ["tests/landing.rs", "tests/land_gate.rs", "tests/stop_the_line.rs"],
           "verify": "langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push"
@@ -565,7 +565,7 @@
           "summary": "Open or update the one pull request from the integration branch to the default branch, and merge it once every required check passed.",
           "where": ["`langspan promote [--merge | --dry-run | --follow]`"],
           "commands": ["promote"],
-          "modules": ["src/landing/promote.rs", "src/landing/promote", "src/landing/follow.rs"],
+          "modules": ["src/checks/landing/promote.rs", "src/checks/landing/follow.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/value-first-delivery.md"],
           "tests": ["tests/promote.rs", "tests/promote_merge_back.rs", "tests/promote_repair.rs"],
           "verify": "langspan promote --dry-run says what the pull request would carry"

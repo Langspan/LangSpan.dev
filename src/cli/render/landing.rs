@@ -1,7 +1,7 @@
 //! What `integrate check`, `land` and `land-queue` print.
 
 /// An inconclusive check's reason and next step, as the MCP result has them.
-pub fn print_inconclusive(name: &str, reason: &Option<crate::landing::Inconclusive>) {
+pub fn print_inconclusive(name: &str, reason: &Option<crate::checks::landing::Inconclusive>) {
     match reason {
         Some(reason) => {
             println!("{}", reason.message);
@@ -72,7 +72,7 @@ pub fn print_renames(renames: &[crate::checks::integrate::Rename]) {
 }
 
 pub fn print_combined(
-    target: &crate::landing::Target,
+    target: &crate::checks::landing::Target,
     tip: &str,
     merged: &crate::checks::integrate::Merged,
 ) {

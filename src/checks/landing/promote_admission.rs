@@ -1,5 +1,10 @@
 use super::{deadline, postsubmit::Github};
-use crate::{Error, checks::integrate, fs::local, git, landing::checkout};
+use crate::{
+    Error,
+    checks::{integrate, landing::checkout},
+    fs::local,
+    git,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -39,7 +44,7 @@ pub(super) struct Admission<'a> {
     pub hub: Github<'a>,
 }
 
-pub(in crate::landing) fn enrolled(
+pub(in crate::checks::landing) fn enrolled(
     root: &Path,
     revision: &str,
     deadline: Instant,

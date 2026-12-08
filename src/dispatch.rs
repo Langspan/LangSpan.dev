@@ -618,7 +618,7 @@ pub fn pass(
     candidate_tree: impl FnOnce(Instant) -> Result<String, Error>,
 ) -> Result<(Pass, Vec<(Child, Option<WorkerCleanup>)>), Error> {
     let deadline = Instant::now() + PASS_LIMIT;
-    let config = crate::landing::gate::read(&setup.root, "HEAD", deadline)?;
+    let config = crate::checks::landing::gate::read(&setup.root, "HEAD", deadline)?;
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
     let fetched = crate::git::run_with_env(
         &setup.root,
@@ -818,7 +818,7 @@ fn landed(root: &Path, branch: &str, deadline: Instant) -> Result<BTreeSet<u64>,
         .map_err(|e| format!("cannot read {branch}'s commits: {e}"))?;
     let mut issues = BTreeSet::new();
     for message in String::from_utf8_lossy(&out).split('\0') {
-        crate::landing::gate::fixed_issues(message, &mut issues);
+        crate::checks::landing::gate::fixed_issues(message, &mut issues);
     }
     Ok(issues)
 }

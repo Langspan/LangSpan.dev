@@ -104,14 +104,14 @@ pub(super) fn in_index(root: &Path) -> Result<bool, Error> {
 pub(super) fn policy_at(
     root: &Path,
     revision: &str,
-) -> Result<Option<crate::landing::gate::Config>, Error> {
+) -> Result<Option<crate::checks::landing::gate::Config>, Error> {
     let Some(record) = kind(root, revision, POLICY)?.filter(|r| !r.is_empty()) else {
         return Ok(None);
     };
     if !record.starts_with("100644 blob ") && !record.starts_with("100755 blob ") {
         return Err(format!("{POLICY} on {revision} is not a regular file.").into());
     }
-    Ok(Some(crate::landing::gate::read(
+    Ok(Some(crate::checks::landing::gate::read(
         root,
         revision,
         deadline(),

@@ -46,7 +46,7 @@ pub(super) fn record(
     passed: bool,
     deadline: Instant,
 ) -> Result<(), crate::Error> {
-    let (state, _) = crate::client::status_from(state_dir, &["workspaces"])?;
+    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces"])?;
     let (_, workspace_id) = super::gate::registered(&state, root, deadline)?;
     let tree = crate::git::output(
         root,
@@ -170,7 +170,7 @@ pub(super) fn held_now(
     commits: &[String],
 ) -> Result<Option<Landed>, crate::Error> {
     let deadline = Instant::now() + REPORT_BUDGET;
-    let (state, _) = crate::client::status_from(state_dir, &["checks"])?;
+    let (state, _) = crate::ipc::client::status_from(state_dir, &["checks"])?;
     let fetched = format!("refs/langspan/land/{remote}/{onto}");
     let args = ["rev-parse", "--verify", "--quiet", &fetched];
     let tip = crate::git::output(root, &args, deadline, 128)

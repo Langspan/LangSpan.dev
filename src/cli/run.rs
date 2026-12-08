@@ -76,7 +76,7 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         && flag == "--state-dir"
         && matches!(action.as_str(), "land-supervise" | "land-resume")
     {
-        langspan::landing::gate::resume_submission(
+        langspan::checks::landing::gate::resume_submission(
             std::path::Path::new(state),
             workspace,
             key,

@@ -1,5 +1,5 @@
 use super::*;
-use crate::landing::promote::reconcile;
+use crate::checks::landing::promote::reconcile;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Release {
@@ -44,7 +44,7 @@ impl RepairState {
     }
 }
 
-pub(in crate::landing::promote) fn lock(
+pub(in crate::checks::landing::promote) fn lock(
     state: &Path,
     hub: Github<'_>,
 ) -> Result<fs::File, crate::Error> {
@@ -55,14 +55,14 @@ pub(in crate::landing::promote) fn lock(
         true,
     )?;
     file.try_lock().map_err(|_| {
-        super::super::admission::Held(
+        crate::checks::landing::promote::admission::Held(
             "another promotion decision is in progress; retry when it finishes".into(),
         )
     })?;
     Ok(file)
 }
 
-pub(in crate::landing::promote) fn reconcile_repairs(
+pub(in crate::checks::landing::promote) fn reconcile_repairs(
     ctx: &Context<'_>,
     tip: &str,
     merged: &[Merged],
@@ -119,13 +119,13 @@ fn receipt(
                 ctx.root,
                 &active.candidate,
                 tip,
-                super::super::deadline::fresh_budget(),
+                crate::checks::landing::promote::deadline::fresh_budget(),
             )?
             && integrate::is_ancestor(
                 ctx.root,
                 tip,
                 ctx.main,
-                super::super::deadline::fresh_budget(),
+                crate::checks::landing::promote::deadline::fresh_budget(),
             )? =>
         {
             tip

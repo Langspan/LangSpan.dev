@@ -250,7 +250,7 @@ fn unlanded(
     session: &str,
     deadline: Instant,
 ) -> Result<Vec<String>, crate::Error> {
-    let reflog = crate::commit::mine_reflog(session);
+    let reflog = crate::ownership::commit::mine_reflog(session);
     let grep = format!("--grep-reflog={reflog}");
     let args = [
         "log",
@@ -266,7 +266,9 @@ fn unlanded(
     let made: std::collections::BTreeSet<&str> = made
         .lines()
         .filter_map(|line| line.split_once(' '))
-        .filter(|(_, message)| crate::commit::mine_session_from_reflog(message) == Some(session))
+        .filter(|(_, message)| {
+            crate::ownership::commit::mine_session_from_reflog(message) == Some(session)
+        })
         .map(|(commit, _)| commit)
         .collect();
     if made.is_empty() {
@@ -464,8 +466,8 @@ pub fn land_commits(
     };
     // Fail closed: without the coordinator there is no push turn, and no
     // word of whether the line is stopped.
-    let (state, _) =
-        crate::client::status_from(state_dir, &["workspaces", "checks"]).map_err(|e| {
+    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces", "checks"])
+        .map_err(|e| {
             super::submission::Transient(format!(
                 "no landing without the coordinator, which holds the push turn: {e}"
             ))
@@ -671,7 +673,7 @@ fn land_in_batch(
     };
     let key = super::batch::enqueue(state_dir, workspace_id, session_id, commits)?;
     let read_back = |done: &super::batch::Done| {
-        let (state, _) = crate::client::status_from(state_dir, &["landings"])?;
+        let (state, _) = crate::ipc::client::status_from(state_dir, &["landings"])?;
         super::batch::read_back(&state, workspace_id, done)
     };
     if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
@@ -920,7 +922,7 @@ mod tests {
         .unwrap();
         assert_eq!(config.close_issue.unwrap()[3], "{issue}");
         // This repository's own, which landings here read from trunk.
-        let ours = parse(include_bytes!("../../.langspan/land.json")).unwrap();
+        let ours = parse(include_bytes!("../../../.langspan/land.json")).unwrap();
         assert!(ours.close_issue.is_some_and(|close| close[0] == "gh"));
         for close in [r#"[]"#, r#"["gh", "issue", "close"]"#, r#"["", "{issue}"]"#] {
             let text = format!(

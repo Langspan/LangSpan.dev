@@ -28,9 +28,9 @@ pub(crate) fn unique(kind: &str, fields: &[&str]) -> String {
 }
 
 fn recorded_command(name: &str, command: &[String]) -> String {
-    let display = langspan::landing::command_line(command);
+    let display = langspan::checks::landing::command_line(command);
     if name == "full-gate" && !langspan::text::redact::contains_secret(&command.join(" ")) {
-        let digest = langspan::landing::command_id(command);
+        let digest = langspan::checks::landing::command_id(command);
         let platform = std::env::consts::OS;
         format!(
             "{platform} {digest} {}",
@@ -54,7 +54,7 @@ pub(crate) fn evidence(
     use langspan::checks::integrate;
     use langspan_core::{Applicability, CheckResult};
     use std::time::{Duration, Instant};
-    let root = langspan::landing::workspace_root(state_dir, workspace)?;
+    let root = langspan::checks::landing::workspace_root(state_dir, workspace)?;
     let snapshot = |root: &std::path::Path| {
         integrate::working_tree(root, Instant::now() + Duration::from_secs(120))
     };
@@ -158,7 +158,7 @@ pub(crate) fn evidence(
             writes_before: tests.as_ref().and(writes_before),
             command_id: tests
                 .as_ref()
-                .map(|_| langspan::landing::command_id(command)),
+                .map(|_| langspan::checks::landing::command_id(command)),
             tests,
             rerun: None,
             symbol_findings: None,

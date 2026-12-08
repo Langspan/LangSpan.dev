@@ -5,7 +5,7 @@
 //! files, bounded in count and size so follower restarts and duplicate check
 //! events remain idempotent without changing the core event schema.
 
-#[path = "supersession.rs"]
+#[path = "promote_supersession.rs"]
 pub(super) mod supersession;
 
 use super::{
@@ -327,7 +327,7 @@ fn dir(state_dir: &Path) -> PathBuf {
 
 fn state_file_name(repository: &str, onto: &str) -> String {
     let key = format!("{repository}\0{onto}");
-    let hex = crate::sha256::hex(&crate::sha256::digest(key.as_bytes()));
+    let hex = crate::ids::sha256::hex(&crate::ids::sha256::digest(key.as_bytes()));
     format!("repo-{}.json", hex.get(..16).unwrap_or(&hex))
 }
 
@@ -416,14 +416,17 @@ fn short(oid: &str) -> &str {
 /// landing commit attribution for direct non-batch `land`.
 pub(crate) fn finish_turned(
     state_dir: &Path,
-    target: &super::super::Target,
+    target: &crate::checks::landing::Target,
     session: Option<&str>,
-    turned: Result<(Result<super::super::Landed, crate::Error>, u64), super::super::Landed>,
-) -> Result<super::super::Landed, crate::Error> {
+    turned: Result<
+        (Result<crate::checks::landing::Landed, crate::Error>, u64),
+        crate::checks::landing::Landed,
+    >,
+) -> Result<crate::checks::landing::Landed, crate::Error> {
     match turned {
         Err(busy) => Ok(busy),
         Ok((result, waited_ms)) => result.map(|mut landed| {
-            if let super::super::Landed::Landed {
+            if let crate::checks::landing::Landed::Landed {
                 landing,
                 waited_ms: w,
                 ..
@@ -664,7 +667,7 @@ fn candidate_attempts_repair(
     )?;
     let declared = String::from_utf8_lossy(&messages)
         .split('\0')
-        .any(|msg| super::super::line::declares_fix(msg, &active.candidate));
+        .any(|msg| crate::checks::landing::line::declares_fix(msg, &active.candidate));
     if declared {
         return Ok(true);
     }
@@ -1001,7 +1004,7 @@ fn read_coordinator(
     root: &Path,
     deadline: Instant,
 ) -> (Option<String>, Option<State>) {
-    let Ok((state, _)) = crate::client::status_from(
+    let Ok((state, _)) = crate::ipc::client::status_from(
         state_dir,
         &["workspaces", "sessions", "session_liveness", "activity"],
     ) else {
@@ -1316,7 +1319,8 @@ fn deliver_notice(
         },
     );
     let deadline = Instant::now() + TELL_BUDGET;
-    let answer = crate::client::call_until(ctx.state_dir, &request, deadline).map(|r| r.outcome);
+    let answer =
+        crate::ipc::client::call_until(ctx.state_dir, &request, deadline).map(|r| r.outcome);
     match answer {
         Ok(Outcome::MessageSent { .. }) => {
             let now = crate::shell::now_ms();

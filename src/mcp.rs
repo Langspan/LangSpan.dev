@@ -17,7 +17,7 @@ use serde_json::json;
 
 pub use crate::hosts::tool_names::TOOL_NAMES;
 use crate::protocol::{MAX_FRAME_BYTES, Request, Response};
-use crate::{ipc::client, process::bounded::wait_for_deadline_async};
+use crate::{checks::landing, ipc::client, process::bounded::wait_for_deadline_async};
 
 mod activity;
 mod args;
@@ -400,10 +400,10 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         let request_id = args.request_id.clone();
         self.locally(request_id, move |state_dir| {
-            let report = crate::landing::integrate_check(
+            let report = landing::integrate_check(
                 &state_dir,
                 &args.request_id,
-                &crate::landing::Target {
+                &landing::Target {
                     workspace_id: args.workspace_id,
                     remote: "origin".into(),
                     onto: args.onto,
@@ -414,7 +414,7 @@ impl McpAdapter {
                         adapt_renames: args.adapt_renames,
                     },
                 },
-                &crate::landing::Check {
+                &landing::Check {
                     argv: args.command,
                     timeout_s: args.timeout_s,
                     symbols: args.symbols.unwrap_or(false),
@@ -437,10 +437,10 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         let request_id = args.request_id.clone();
         self.locally(request_id, move |state_dir| {
-            let report = crate::landing::land(
+            let report = landing::land(
                 &state_dir,
                 &args.request_id,
-                &crate::landing::Target {
+                &landing::Target {
                     workspace_id: args.workspace_id,
                     remote: "origin".into(),
                     onto: args.onto,
@@ -454,7 +454,7 @@ impl McpAdapter {
                 args.apply,
                 None,
                 args.session_id.as_deref(),
-                args.wait_s.unwrap_or(crate::landing::DEFAULT_WAIT_S),
+                args.wait_s.unwrap_or(landing::DEFAULT_WAIT_S),
             )?;
             let code = report.exit_code();
             Ok((report, code))
@@ -471,7 +471,7 @@ impl McpAdapter {
         Parameters(args): Parameters<LandQueueArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         self.locally("read".into(), move |state_dir| {
-            let view = crate::landing::queue(&state_dir, &args.workspace_id, &args.onto)?;
+            let view = landing::queue(&state_dir, &args.workspace_id, &args.onto)?;
             Ok((view, 0))
         })
         .await
@@ -585,7 +585,7 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         let request_id = args.request_id.clone();
         self.locally(request_id, move |state_dir| {
-            let left = crate::landing::cancel(
+            let left = landing::cancel(
                 &state_dir,
                 &args.workspace_id,
                 &args.onto,
@@ -610,7 +610,7 @@ impl McpAdapter {
             ("commit_failed", "commit_task_failed"),
             "",
             move |state_dir| {
-                let root = crate::landing::workspace_root(&state_dir, &args.workspace_id)?;
+                let root = landing::workspace_root(&state_dir, &args.workspace_id)?;
                 let report = crate::ownership::commit::commit_mine(
                     &state_dir,
                     &root,
@@ -680,7 +680,7 @@ impl McpAdapter {
             ("my_changes_failed", "my_changes_task_failed"),
             "",
             move |state_dir| {
-                let root = crate::landing::workspace_root(&state_dir, &args.workspace_id)?;
+                let root = landing::workspace_root(&state_dir, &args.workspace_id)?;
                 let status =
                     crate::ownership::commit::status_mine(&state_dir, &root, &args.session_id)?;
                 Ok((status, 0))

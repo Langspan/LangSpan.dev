@@ -1,5 +1,5 @@
 use super::{Error, Path, PathBuf, Recovery, directory, now_ms, update};
-use crate::landing::batch::Entry;
+use crate::checks::landing::batch::Entry;
 
 pub(super) fn promotion(
     root: &Path,
@@ -8,7 +8,7 @@ pub(super) fn promotion(
     record: &langspan_core::Command,
     at: u64,
 ) -> Result<Option<Recovery>, Error> {
-    let deadline = std::time::Instant::now() + crate::landing::GIT_BUDGET;
+    let deadline = std::time::Instant::now() + crate::checks::landing::GIT_BUDGET;
     let langspan_core::Command::RecordLanding {
         commit_oid,
         tree_oid,
@@ -29,14 +29,14 @@ pub(super) fn promotion(
 }
 
 #[derive(Default)]
-pub(in crate::landing) struct BatchRun {
-    pub(in crate::landing) promotion: std::cell::Cell<Option<super::gate::AfterLand>>,
+pub(in crate::checks::landing) struct BatchRun {
+    pub(in crate::checks::landing) promotion: std::cell::Cell<Option<super::gate::AfterLand>>,
     submissions: Vec<(PathBuf, Vec<String>)>,
     commits: Vec<String>,
 }
 
 impl BatchRun {
-    pub(in crate::landing) fn waiting(
+    pub(in crate::checks::landing) fn waiting(
         state: &Path,
         workspace: &str,
         entries: &[Entry],
@@ -63,17 +63,17 @@ impl BatchRun {
         }
     }
 
-    pub(in crate::landing) fn held(
+    pub(in crate::checks::landing) fn held(
         &self,
         state: &Path,
         root: &Path,
-        target: &crate::landing::Target,
+        target: &crate::checks::landing::Target,
         base: &str,
-    ) -> Result<Option<crate::landing::Landed>, Error> {
+    ) -> Result<Option<crate::checks::landing::Landed>, Error> {
         if self.commits.is_empty() {
             return Ok(None);
         }
-        crate::landing::line::held_now(
+        crate::checks::landing::line::held_now(
             state,
             root,
             &target.remote,
@@ -83,7 +83,7 @@ impl BatchRun {
         )
     }
 
-    pub(in crate::landing) fn selected(
+    pub(in crate::checks::landing) fn selected(
         state: &Path,
         workspace: &str,
         entries: &[Entry],
@@ -97,7 +97,7 @@ impl BatchRun {
         Ok(())
     }
 
-    pub(in crate::landing) fn gate(&self, check: &str, start: bool) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn gate(&self, check: &str, start: bool) -> Result<(), Error> {
         let at = now_ms();
         for (path, _) in &self.submissions {
             update(path, |r| {
@@ -120,7 +120,7 @@ impl BatchRun {
         Ok(())
     }
 
-    pub(in crate::landing) fn pushing(
+    pub(in crate::checks::landing) fn pushing(
         &self,
         root: &Path,
         base: &str,
@@ -151,7 +151,7 @@ impl BatchRun {
         Ok(push)
     }
 
-    pub(in crate::landing) fn confirmed(
+    pub(in crate::checks::landing) fn confirmed(
         &self,
         state: &Path,
         root: &Path,
@@ -166,9 +166,9 @@ impl BatchRun {
         Ok(landing)
     }
 
-    pub(in crate::landing) fn failed_gate(&self, log: &Path) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn failed_gate(&self, log: &Path) -> Result<(), Error> {
         if !self.submissions.is_empty() {
-            let cause = crate::landing::gate_log::failure(log)?;
+            let cause = crate::checks::landing::gate_log::failure(log)?;
             for (dir, _) in &self.submissions {
                 super::owner::log(dir, &cause)?;
             }

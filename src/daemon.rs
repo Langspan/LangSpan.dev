@@ -521,7 +521,7 @@ mod unix {
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
         let (promotion_tick, ticks) = tokio::sync::watch::channel(());
-        tokio::spawn(crate::landing::follow::monitor_deadlines(
+        tokio::spawn(crate::checks::landing::follow::monitor_deadlines(
             directory.clone(),
             ticks,
         ));

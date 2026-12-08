@@ -31,7 +31,7 @@ impl Allowance {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub(in crate::landing) struct Recovery {
+pub(in crate::checks::landing) struct Recovery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) push_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,7 +58,7 @@ pub(in crate::landing) struct Recovery {
     allowance: Allowance,
 }
 
-pub(in crate::landing) struct Checkpoint<'a> {
+pub(in crate::checks::landing) struct Checkpoint<'a> {
     dir: &'a Path,
     data: RefCell<Recovery>,
     actor: &'static str,
@@ -197,12 +197,15 @@ impl<'a> Checkpoint<'a> {
         )
     }
 
-    pub(in crate::landing) fn watch_since(&self) -> String {
+    pub(in crate::checks::landing) fn watch_since(&self) -> String {
         let data = self.data.borrow();
         crate::time::clock::utc(data.deadline_ms.saturating_sub(LIMIT.as_millis() as u64))
     }
 
-    pub(in crate::landing) fn inventory_unavailable(&self, error: Error) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn inventory_unavailable(
+        &self,
+        error: Error,
+    ) -> Result<(), Error> {
         let mut data = self.data.borrow_mut();
         data.inventory_error = Some(error.to_string());
         let bounded = data.allowance.remaining_hosted_runs.is_some();
@@ -211,22 +214,22 @@ impl<'a> Checkpoint<'a> {
         if bounded { Err(error) } else { Ok(()) }
     }
 
-    pub(in crate::landing) fn replay(&self) -> Option<Option<(String, String)>> {
+    pub(in crate::checks::landing) fn replay(&self) -> Option<Option<(String, String)>> {
         let data = self.data.borrow();
         self.replay
             .get()
             .then(|| data.pr.clone().zip(data.candidate.clone()))
     }
 
-    pub(in crate::landing) fn expect_open(&self, number: u64, branch: String) {
+    pub(in crate::checks::landing) fn expect_open(&self, number: u64, branch: String) {
         self.open.replace(Some((number, branch)));
     }
 
-    pub(in crate::landing) fn take_open(&self) -> Option<(u64, String)> {
+    pub(in crate::checks::landing) fn take_open(&self) -> Option<(u64, String)> {
         self.open.take()
     }
 
-    pub(in crate::landing) fn reconciled(&self) {
+    pub(in crate::checks::landing) fn reconciled(&self) {
         self.replay.set(false);
     }
 
@@ -281,11 +284,16 @@ impl<'a> Checkpoint<'a> {
         self.start_probe()
     }
 
-    pub(in crate::landing) fn start_probe(&self) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn start_probe(&self) -> Result<(), Error> {
         self.save("reconcile promotion with the remote and coordinator")
     }
 
-    pub(in crate::landing) fn bind(&self, repo: &str, onto: &str, into: &str) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn bind(
+        &self,
+        repo: &str,
+        onto: &str,
+        into: &str,
+    ) -> Result<(), Error> {
         let target = [repo.to_owned(), onto.to_owned(), into.to_owned()];
         let mut data = self.data.borrow_mut();
         if let Some(bound) = &data.destination {
@@ -300,7 +308,7 @@ impl<'a> Checkpoint<'a> {
         self.save("read current promotion evidence")
     }
 
-    pub(in crate::landing) fn candidate(
+    pub(in crate::checks::landing) fn candidate(
         &self,
         root: &Path,
         head: &str,
@@ -311,7 +319,7 @@ impl<'a> Checkpoint<'a> {
             return Ok(());
         }
         if data.candidate.as_deref() != Some(head) {
-            data.tree = Some(crate::landing::checkout::policy_tree(root, head)?);
+            data.tree = Some(crate::checks::landing::checkout::policy_tree(root, head)?);
             data.candidate = Some(head.to_owned());
             data.pr = None;
         }
@@ -324,22 +332,22 @@ impl<'a> Checkpoint<'a> {
         self.save("reconcile the candidate and its pull request")
     }
 
-    pub(in crate::landing) fn needs_candidate(&self) -> bool {
+    pub(in crate::checks::landing) fn needs_candidate(&self) -> bool {
         self.data.borrow().candidate.is_none()
     }
 
-    pub(in crate::landing) fn pushed_oid(&self) -> Option<String> {
+    pub(in crate::checks::landing) fn pushed_oid(&self) -> Option<String> {
         self.data.borrow().pushed_oid.clone()
     }
 
-    pub(in crate::landing) fn unconfirmed_pr_head(&self) -> Option<String> {
+    pub(in crate::checks::landing) fn unconfirmed_pr_head(&self) -> Option<String> {
         let data = self.data.borrow();
         (self.replay.get() && data.pr.is_none())
             .then(|| data.candidate.clone())
             .flatten()
     }
 
-    pub(in crate::landing) fn observed(&self, id: u64, attempt: u64) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn observed(&self, id: u64, attempt: u64) -> Result<(), Error> {
         if self
             .data
             .borrow_mut()
@@ -351,7 +359,7 @@ impl<'a> Checkpoint<'a> {
         Ok(())
     }
 
-    pub(in crate::landing) fn reconcile_inventory(
+    pub(in crate::checks::landing) fn reconcile_inventory(
         &self,
         runs: BTreeSet<(u64, u64)>,
     ) -> Result<(), Error> {
@@ -369,20 +377,20 @@ impl<'a> Checkpoint<'a> {
         self.save("reconcile hosted workflow attempts")
     }
 
-    pub(in crate::landing) fn reserve(&self, action: &str) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn reserve(&self, action: &str) -> Result<(), Error> {
         self.reserve_action(action, None)
     }
 
-    pub(in crate::landing) fn reserve_enqueue(&self, intent: &str) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn reserve_enqueue(&self, intent: &str) -> Result<(), Error> {
         self.reserve_action("enqueue", Some(intent))
     }
 
-    pub(in crate::landing) fn enqueue_receipt(&self) -> (Option<String>, Option<String>) {
+    pub(in crate::checks::landing) fn enqueue_receipt(&self) -> (Option<String>, Option<String>) {
         let data = self.data.borrow();
         (data.enqueue_intent.clone(), data.queue_entry_id.clone())
     }
 
-    pub(in crate::landing) fn confirm_entry(&self, entry: &str) -> Result<(), Error> {
+    pub(in crate::checks::landing) fn confirm_entry(&self, entry: &str) -> Result<(), Error> {
         self.data.borrow_mut().queue_entry_id = Some(entry.to_owned());
         self.save("observe the confirmed queue entry")
     }
@@ -433,7 +441,7 @@ impl Recovery {
         }
     }
 
-    pub(in crate::landing) fn for_push(
+    pub(in crate::checks::landing) fn for_push(
         root: &Path,
         key: String,
         candidate: &str,

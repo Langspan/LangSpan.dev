@@ -39,7 +39,7 @@ pub fn ask(
     id: String,
     command: Command,
 ) -> Result<Outcome, crate::Error> {
-    crate::landing::ask(state_dir, id, command).map(|response| response.outcome)
+    crate::checks::landing::ask(state_dir, id, command).map(|response| response.outcome)
 }
 
 /// A partial UTF-8 key must return control to the bounded event poll.

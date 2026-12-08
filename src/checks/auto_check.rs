@@ -831,7 +831,7 @@ fn report(
     let command = Command::RecordCheck {
         workspace_id: workspace_id.into(),
         name: check.name.clone(),
-        command: crate::landing::command_line(&check.argv),
+        command: crate::checks::landing::command_line(&check.argv),
         tree_oid: finished.tree,
         head_oid: finished.head,
         inputs: Vec::new(),
@@ -852,7 +852,7 @@ fn report(
         command_id: finished
             .tests
             .as_ref()
-            .map(|_| crate::landing::command_id(&check.argv)),
+            .map(|_| crate::checks::landing::command_id(&check.argv)),
         tests: finished.tests,
         rerun: finished.rerun,
     };

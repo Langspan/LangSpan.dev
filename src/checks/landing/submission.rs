@@ -9,8 +9,11 @@ use std::{
     time::Instant,
 };
 
+#[path = "submission_batch_run.rs"]
 mod batch_run;
+#[path = "submission_owner.rs"]
 mod owner;
+#[path = "submission_reviewed.rs"]
 mod reviewed;
 pub(super) use batch_run::BatchRun;
 pub(super) use owner::Transient;
@@ -178,7 +181,7 @@ fn submit_selected(
 ) -> Result<PathBuf, Error> {
     let ready_ms = now_ms();
     let deadline = Instant::now() + super::GIT_BUDGET;
-    let (snapshot, _) = crate::client::status_from(state, &["workspaces"])?;
+    let (snapshot, _) = crate::ipc::client::status_from(state, &["workspaces"])?;
     let (root, workspace) = gate::registered(&snapshot, root, deadline)?;
     let config = gate::read(&root, "HEAD", deadline)?;
     let commits = select(&root, &config, deadline)?;

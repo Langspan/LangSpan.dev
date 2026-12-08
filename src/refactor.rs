@@ -193,7 +193,7 @@ pub(crate) fn run(state_dir: &Path, on: &On, op: Op) -> Result<Report, crate::Er
     if on.apply && on.session.is_none() {
         return Err("--apply needs --session ID: the session the change is journaled as (SOURCE.HOST, as `langspan status` shows it)".into());
     }
-    let root = crate::landing::workspace_root(state_dir, on.workspace)?;
+    let root = crate::checks::landing::workspace_root(state_dir, on.workspace)?;
     let (defs, coverage) = definitions(
         state_dir,
         on.workspace,
@@ -269,7 +269,7 @@ fn definitions(
     workspace: &str,
     name: &str,
 ) -> Result<(Vec<SymbolRef>, GraphCoverage), crate::Error> {
-    let response = crate::landing::ask(
+    let response = crate::checks::landing::ask(
         state_dir,
         hook::wire_id("refactor-symbol", &[workspace, name]),
         Command::GraphSymbol {
