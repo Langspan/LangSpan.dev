@@ -215,7 +215,7 @@ pub(crate) fn run_hook(
 /// The SSH command used for network Git when the owner has not chosen one:
 /// fail instead of asking for a passphrase or a host-key confirmation.
 /// Keys from an agent still work.
-pub const BATCH_SSH: &str = "ssh -o BatchMode=yes";
+pub(crate) const BATCH_SSH: &str = "ssh -o BatchMode=yes";
 /// What Git runs when it would ask a person for a username or password: a
 /// command that fails, so Git gives up at once. Credential helpers are asked
 /// before it and still answer.

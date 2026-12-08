@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 pub(crate) const FORMAT: &str = "langspan-source-index";
 pub(crate) const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
-pub(crate) const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 const PATH_BYTES: usize = 4096;
 const CUT: &str = "…";
 
