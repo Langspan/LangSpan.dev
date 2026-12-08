@@ -23,6 +23,13 @@ for an owner-directed revert through the same gate. Promotion pull
 requests require the full suite. The budget and measurements are in
 [ADR 0061](0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit).
 
+**Amendment (8 December 2026, owner decision).** A change that selects the
+wire contracts (`event_vectors` and `tolerant_responses`) gives that lane 120
+seconds and Tier 1 124, because rebuilding `langspan` for tests took 57 to
+75 seconds with every local build slot held. Every other change keeps 59
+seconds. `.langspan/land.json` allows 130 seconds. Moving the wire tests
+into `langspan-core` should bring the lane back under 60.
+
 ## Context
 
 Sessions in a shared checkout commit their own lines with `commit --mine`

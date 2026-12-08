@@ -136,6 +136,75 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
     }
 }
 
+fn gate_budget(paths: &[&str]) -> (u64, u64, Value) {
+    let output = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            r#"
+import json, runpy, sys
+gate = runpy.run_path("scripts/land-tier1.py")
+lanes = gate["plan"](sys.argv[1:])
+print(json.dumps([gate["DISCOVERY"], gate["budget"](lanes), lanes]))
+"#,
+        ])
+        .args(paths)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    (
+        reply[0].as_u64().unwrap(),
+        reply[1].as_u64().unwrap(),
+        reply[2].clone(),
+    )
+}
+
+fn lane_seconds(lane: &Value) -> u64 {
+    lane.as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step[0].as_u64().unwrap())
+        .sum()
+}
+
+#[test]
+fn only_a_change_that_selects_the_wire_contracts_gets_the_longer_tier1_budget() {
+    let config: Value =
+        serde_json::from_str(&fs::read_to_string(".langspan/land.json").unwrap()).unwrap();
+    let outer = config["timeout_s"].as_u64().unwrap();
+
+    let (discovery, budget, lanes) = gate_budget(&["src/lib.rs", "tests/store.rs"]);
+    assert_eq!(budget, 59, "a change without wire inputs keeps the 59 s tier1 budget");
+    for lane in lanes.as_array().unwrap() {
+        assert!(discovery + lane_seconds(lane) <= budget, "{lane}");
+    }
+
+    let (discovery, budget, lanes) = gate_budget(&["src/protocol.rs"]);
+    assert_eq!(budget, 124, "the wire contracts get room to rebuild langspan for tests");
+    assert!(budget < outer, "land.json must outlast the longest tier1 budget");
+    let mut wire = 0;
+    for lane in lanes.as_array().unwrap() {
+        let steps = lane.as_array().unwrap();
+        let is_wire = steps
+            .iter()
+            .any(|step| step[1].to_string().contains("tolerant_responses"));
+        if is_wire {
+            wire += 1;
+            assert_eq!(steps.len(), 1);
+            assert_eq!(steps[0][0], 120);
+        } else {
+            assert!(
+                discovery + lane_seconds(lane) <= 59,
+                "only the wire lane may use the longer budget: {lane}"
+            );
+        }
+        assert!(discovery + lane_seconds(lane) <= budget, "{lane}");
+    }
+    assert_eq!(wire, 1);
+}
+
 #[test]
 fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     let config: Value =
@@ -144,7 +213,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         config["gate"],
         json!(["sh", "scripts/land-gate.sh", "tier1"])
     );
-    assert_eq!(config["timeout_s"], 60);
+    assert_eq!(config["timeout_s"], 130);
     assert_eq!(config["quarantine"], ".langspan/quarantine.json");
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
     assert!(gate.contains("tier1) exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"));

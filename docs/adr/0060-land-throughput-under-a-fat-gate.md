@@ -12,7 +12,7 @@ LangSpan does not assign or sequence agent work
 ([ADR 0047](0047-coordinating-planned-work.md)).
 
 **Status, 4 December 2026.** The amendment to the decision below gives a ready
-landing the next free turn. Tier 1 has 60 seconds under the turn. Every
+landing the next free turn. Tier 1 has 60 seconds under the turn, or 124 when a change selects the wire contracts ([ADR 0054](0054-landing-gate-declared-in-the-repository.md)). Every
 trunk push starts the full Linux lane. A failed postsubmit holds the line
 for an owner-directed revert. [Measurements and scope](0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit)
 

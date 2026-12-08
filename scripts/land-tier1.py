@@ -9,6 +9,7 @@ import time
 
 
 TOTAL = 59
+WIRE_TOTAL = 124
 DISCOVERY = 3
 STEPS = (
     ("always", 2, "python3 -I -B scripts/gen-docs.py --check --root ."),
@@ -72,7 +73,7 @@ def contract_steps(paths):
     wire_tests = {"tests/event_vectors.rs", "tests/tolerant_responses.rs"}
     if core_or_protocol or wire_tests.intersection(paths) or any(
             p.startswith(("fixtures/", "src/protocol/")) for p in paths):
-        yield 55, nextest + ["--test", "event_vectors", "--test", "tolerant_responses"]
+        yield 120, nextest + ["--test", "event_vectors", "--test", "tolerant_responses"]
     if {"src/skill.md", "src/skill.rs", "src/cli/skill.rs", "src/hosts/vendor.rs"}.intersection(paths):
         skill = "cli::skill" if Path("src/cli/skill.rs").is_file() else "skill"
         name = f"{skill}::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes"
@@ -98,6 +99,14 @@ def plan(paths):
     seconds, cmd = CARGO_CHECK
     cargo = [(seconds, cmd.split() + package_args(rust))] if rust else []
     return [static, cargo] + [[step] for step in contract_steps(paths)]
+
+
+def wire(lane):
+    return any("tolerant_responses" in args for _, args in lane)
+
+
+def budget(lanes):
+    return WIRE_TOTAL if any(map(wire, lanes)) else TOTAL
 
 
 def stop(message):
@@ -137,10 +146,11 @@ def main():
     signal.signal(signal.SIGALRM, lambda *_: stop("path selection timed out"))
     signal.alarm(DISCOVERY)
     lanes = plan(changed_paths())
-    if any(DISCOVERY + sum(seconds for seconds, _ in lane) > TOTAL for lane in lanes):
+    if any(DISCOVERY + sum(seconds for seconds, _ in lane) > (WIRE_TOTAL if wire(lane) else TOTAL)
+           for lane in lanes):
         raise ValueError("declared tier1 lanes exceed the landing budget")
     signal.signal(signal.SIGALRM, lambda *_: stop("tier1 timed out"))
-    signal.setitimer(signal.ITIMER_REAL, TOTAL - (time.monotonic() - start))
+    signal.setitimer(signal.ITIMER_REAL, budget(lanes) - (time.monotonic() - start))
     with ThreadPoolExecutor(max_workers=len(lanes)) as workers:
         list(workers.map(run_lane, lanes))
     print("land-gate: passed", flush=True)
