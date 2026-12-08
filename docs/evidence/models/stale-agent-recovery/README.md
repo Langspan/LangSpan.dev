@@ -2,13 +2,13 @@
 
 Two callers race to adopt one session's uncommitted lines. The source stops answering, can exit without an end report, and can resume under a verified new process identity. Silence alone gives neither caller a claim. Once the coordinator records the exit, the first live caller can adopt. Its retry keeps that claim. If Bob ends, his next adoption request returns `session_ended`, even if the source is still running. [Adoption issue #161](https://github.com/Langspan/LangSpan.dev/issues/161) and [swarm epic #1142](https://github.com/Langspan/LangSpan.dev/issues/1142).
 
-## Rust transitions at `f8894b55`
+## Rust transitions at `f8894b55`, with Sweep and Resume updated for [#1378](https://github.com/Langspan/LangSpan.dev/issues/1378)
 
 | Model action | Implementation |
 | --- | --- |
-| Sweep | `src/daemon.rs::observe_processes` records a probe. `crates/langspan-core/src/sessions.rs::finished` accepts an observed exit as evidence the source ended. |
+| Sweep | `src/daemon/liveness_worker.rs::record_batch` records a periodic probe unless newer evidence arrived while it ran. `crates/langspan-core/src/sessions.rs::finished` accepts an observed exit as evidence the source ended. |
 | EndBob, Adopt | `crates/langspan-core/src/sessions.rs::decide_session_end` ends a caller. `crates/langspan-core/src/sessions.rs::adopt` decides its claim and `crates/langspan-core/src/sessions.rs::apply_session_adopted` records the transfer. The model keeps the set of all callers credited for this parcel so a later grant cannot hide an earlier one. |
-| Resume, Expire, ReplayOldGrant | `src/daemon/prepare.rs::prepare_resume` verifies the old process exited and the new one is alive. `crates/langspan-core/src/sessions/process.rs::apply` invalidates active leases on resume. `crates/langspan-core/src/lib.rs::expiry_events` ends a lease at its deadline. `src/store.rs::lease_valid` checks the recorded lease when the old admission reply is replayed. |
+| Resume, Expire, ReplayOldGrant | `src/daemon/liveness_worker.rs::probe_command` verifies the old process exited and the new one is alive. `crates/langspan-core/src/sessions/process.rs::apply` invalidates active leases on resume. `crates/langspan-core/src/lib.rs::expiry_events` ends a lease at its deadline. `src/store.rs::lease_valid` checks the recorded lease when the old admission reply is replayed. |
 
 ## Bounds and results
 
