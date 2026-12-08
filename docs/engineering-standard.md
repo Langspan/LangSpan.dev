@@ -2,7 +2,7 @@
 
 The principles LangSpan's code and reviews follow. Each row names the check
 that holds it, or starts with "Convention:" and says why a person must judge
-it. `tests/readme_and_agent_docs.rs` fails a row that does neither, and
+it. `scripts/knowledge-check.py` fails a row that does neither, and
 [the catalog](engineering/catalog.md) gives each principle an ID and a skill.
 
 ## The review groups
@@ -87,10 +87,6 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | Disposable implementations | Discard a candidate that misses its criteria after the budget. | Convention: a reviewer weighs complexity against the budget. |
 | Lossless failure summary | A shortened result keeps the exit status, counts and each failure's identity. | `scripts/test-integrity.py` fails a result with no counts. |
 | Protected acceptance criteria | Only the owner authorizes a change to a contract or its reference evidence. | Convention: the owner judges intent. |
-
-## Standards are enforced in CI
-
-A rule that matters has a check. A rule without one is marked **Convention** with the reason.
 
 ## Principles
 

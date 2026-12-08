@@ -79,6 +79,22 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
         std::os::unix::fs::symlink(format!("../../.agents/skills/{name}"), links.join(name))
             .unwrap();
     }
+    let standard = fs::read_to_string(root.join("docs/engineering-standard.md")).unwrap();
+    for token in standard.split('`').skip(1).step_by(2) {
+        if token.is_empty()
+            || token.contains(' ')
+            || token.starts_with('/')
+            || token.contains("..")
+            || !repo().join(token).is_file()
+        {
+            continue;
+        }
+        let stub = root.join(token);
+        if !stub.exists() {
+            fs::create_dir_all(stub.parent().unwrap()).unwrap();
+            fs::write(&stub, "").unwrap();
+        }
+    }
     assert!(skills.is_dir());
     root
 }
@@ -356,5 +372,63 @@ fn the_knowledge_check_requires_each_superseded_principle_to_name_an_active_repl
     assert!(
         !report.contains("VER-007") && !report.contains("superseded"),
         "valid superseded row triggered a superseded error: {report}"
+    );
+}
+
+#[test]
+fn the_knowledge_check_requires_each_principle_criterion_to_name_a_check_or_convention() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
+        return;
+    }
+    let original_row = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | Convention: a reviewer judges whether the feedback is noticeable. |";
+    let expected = "docs/engineering-standard.md: Hitstop: its criterion names no existing check and isn't marked Convention:; name the file that enforces it or start with \"Convention: <why a person must judge it>\"";
+    let clean = knowledge_copy("crit-clean");
+    let (_, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        clean.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&clean);
+    assert!(
+        !report.contains("its criterion names no existing check"),
+        "clean copy triggered a criterion error: {report}"
+    );
+    for (case, criterion) in [
+        ("neither", "Check that feedback is noticeable."),
+        ("missing-path", "`tests/no_such_check.rs`."),
+        ("bare-convention", "Convention:"),
+    ] {
+        let root = knowledge_copy(&format!("crit-{case}"));
+        let standard = root.join("docs/engineering-standard.md");
+        let text = fs::read_to_string(&standard).unwrap();
+        assert!(text.contains(original_row), "Hitstop row not found");
+        let replacement = format!(
+            "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | {criterion} |"
+        );
+        fs::write(&standard, text.replace(original_row, &replacement)).unwrap();
+        let (ok, report) = python(&[
+            "scripts/knowledge-check.py",
+            "--check",
+            root.to_str().unwrap(),
+        ]);
+        let _ = fs::remove_dir_all(&root);
+        assert!(!ok, "{case}: invalid criterion passed the check");
+        assert!(report.contains(expected), "{case}: {report}");
+    }
+    let root = knowledge_copy("crit-script");
+    let standard = root.join("docs/engineering-standard.md");
+    let text = fs::read_to_string(&standard).unwrap();
+    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `scripts/ratchets.py`. |";
+    fs::write(&standard, text.replace(original_row, replacement)).unwrap();
+    let (_, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        root.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&root);
+    assert!(
+        !report.contains("Hitstop") && !report.contains("its criterion names no existing check"),
+        "criterion naming an existing script failed the check: {report}"
     );
 }

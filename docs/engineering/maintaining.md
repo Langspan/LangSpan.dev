@@ -48,13 +48,8 @@ only for a guardrail with no positive form, next to the behavior you want.
 
 ## Add or change a principle
 
-1. Reuse an existing principle when the idea is the same; add an example to
-   it instead of a second definition.
-2. Every principle's acceptance criterion in the
-   [engineering standard](../engineering-standard.md) names the check that
-   enforces it, or starts with "Convention:" and says why a person must judge it.
-
-When retiring a principle, name its replacement.
+Reuse an existing principle when the idea is the same; add an example to
+it instead of a second definition. When retiring a principle, name its replacement.
 
 ## Add or change a skill
 
